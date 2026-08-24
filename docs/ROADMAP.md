@@ -160,6 +160,12 @@ Recorded here because it is the honest gate on live automated selling (see SESSI
    number as text; whether TG GET ingests an account that way is unproven. Capture one real
    submission before trusting an automated TG GET run.
 
+**Deferred credit is recognised (SESSION.md §19–20).** TG-Lion is not uniformly instant: its
+per-country receipt (`Account Received completed … Country wait time: N hrs`) is parsed as a
+quoted-with-deadline event, and the later `🎉 Congrats +<phone> Add <amount>$` message finalises the
+pending sale — `verified_at` set, credit delta kept as a `SaleAdjustment` (B19). Wire it in via the
+same reconcile path used for balances and listing.
+
 **Safe mode now relocks itself around hand sales** (SESSION.md §18): the manual "Sell by hand"
 drawer is a single "Record sale and sign out" button; a short, account-scoped release window opens
 for the sign-out and re-locks the moment it finishes, so safe mode can stay on by default without

@@ -26,7 +26,7 @@ and whether an account is destroyed.
 | Balance | `/settings` → `Balance sell \| 14.90 USD` | `/account` → `Total balance: 16.93$` | app: Balance / Pending / Income | — |
 | Tier | **VIP1** | — | Level 0 | — |
 | Channel | [@TGLion_API](https://t.me/TGLion_API) (210K) | — | `t.me/+MiVkVkSFEgxiZjlk` | `t.me/+WvuURnelU2kzM2Rk` |
-| Status | **active** — 24 sold, $14.90 held | **active** — 27 verified, $16.93 held | connected, unused | connected, unused |
+| Status | **active** — 26 sold, $17.65 held | **active** — 27 verified, $16.93 held | connected, unused | connected, unused |
 
 **Two corrections to what the notes assumed.** Neither buyer uses a `/sell` command: TG-Lion
 sells through an inline keyboard button, and TG GET simply receives an account with no command
@@ -85,12 +85,29 @@ review queue.
 
 ```
 Account ID: 1425822773   ·   Rank: VIP1
-Total buy: [0 account]   ·   Total sell: [24 account]
-Balance buy | 0.00 USD   ·   Balance sell | 14.90 USD
+Total buy: [0 account]   ·   Total sell: [26 account]
+Balance buy | 0.00 USD   ·   Balance sell | 17.65 USD
 ```
 
-Observed climbing 5.10 → 11.35 → 14.90 USD in a single day, which is what makes it worth
-mirroring (**B31**).
+Observed climbing 5.10 → 11.35 → 14.90 → 17.65 USD in a single day, which is what makes it worth
+mirroring (**B31**). `parse_balance` reads this verbatim format (Account ID / Rank / Total sell /
+Balance buy | / Balance sell |) with no adaptation.
+
+**Per-country wait time:** not every TG-Lion country credits immediately. `verification_seconds`
+is `None` in the seed (treated as instant), but the Fiji hand-off proved otherwise — the receipt
+carries the delay and the shelf that leads to a later `Congrats…Add` credit:
+
+```
+Account Received completed-[ 🇫🇯 ]
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+• Number: +6797919011
+• Sell price: 0.50 USD ✓
+• Country wait time: 18 hrs ✓
+```
+
+`parse_event` now reads that as a `RECEIVED` event with the quoted price **and** the deadline
+(`hours × 3600`). The later `🎉 Congrats +<phone> Add <amount>$` message finalises the pending sale
+(verified + `SaleAdjustment` on any credit delta) via `reconciliation.ingest`.
 
 **`/list`** first asks `Select price list type:` → **Sell** | **Buy**. *Sell* is the payout
 list — "We buy from you" — and it carries capacity inline:

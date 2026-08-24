@@ -1265,3 +1265,37 @@ Telegram session, and are not something a script should drive against the live m
 4. Read TG-Lion's `/settings` balance and mirror it via reconcile to the `buyer_balances` row.
 5. When the bot later sends `Congrats +6797919011 Add 0.50$`, run a reconcile — the listener now
    marks the sale verified and keeps the credit straight.
+
+## 20 · 2026-08-25 — the real `/settings` reply parses as-is; runbook handed to the operator
+
+Entry 19's runbook is split: the operator chose to run the live steps (`restart → record the
+TG-Lion pending sale → sign out → balance reconcile`) against their connected session. To check the
+balance parser before they did, I fed the **verbatim** `/settings` snapshot they pasted through
+`parse_balance`:
+
+```text
+👮: Hello, here are your account details:
+—————————————————•
+➖ Account ID: 1425822773
+➖ Rank: VIP1
+➖ Total buy: [0 account]
+➖ Total sell: [26 account]
+—————————————•
+➕ Balance buy | 0.00 USD
+ Balance sell | 17.65 USD
+```
+
+Result — **no code change needed** (the live mirror already parses):
+
+```python
+BuyerBalance(account_id=1425822773, balance_cents=1765, sold_count=26, rank='VIP1')
+```
+
+The stored mirror is now `$17.65` across `26 sold`, rank `VIP1` — up from the `$14.90 / 24` captured
+in BUYERS.md (§2). The same reconcile path (`POST /buyers/tglion/reconcile` or
+`reconcile --buyer tglion --file`) writes a `BuyerBalanceRow` with those values.
+
+**What is left for the operator (unchanged from entry 19):** restart the backend; correct the
+mistaken `NewOne $0.00` row for `+6797919011`; record the TG-Lion `$0.50` pending sale with the
+18-hr deadline; sign the account out; and run the reconcile once the bot posts
+`Congrats +6797919011 Add 0.50$` so the new listener finalises (verified + credit).

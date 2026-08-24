@@ -58,6 +58,15 @@ _TGLION_SOLD = re.compile(
     r"congrats\s*\+?(?P<phone>\d{6,15})\s*add\s*(?P<amount>[\d.,]+\s*\$?)", re.I
 )
 
+#: 📥 Account Received completed-[ 🇫🇯 ] … Number: +6797919011
+#:      • Sell price: 0.50 USD  • Country wait time: 18 hrs
+#:   (TG-Lion's per-country receipt — Fiji has a wait time, others are instant.)
+_TGLION_RECEIVED = re.compile(
+    r"account\s+received\s+completed.*?\+?(?P<phone>\d{6,15}).*?sell\s+price\s*[:•]\s*(?P<amount>[\d.,]+)",
+    re.I | re.S,
+)
+_TGLION_WAIT_HOURS = re.compile(r"wait\s+time\s*[:•]?\s*(?P<hours>\d+)\s*(?:hrs?|hour)", re.I)
+
 #: ❄️ Freeze +34643850914 No Add
 _TGLION_FREEZE = re.compile(r"freeze\s*\+?(?P<phone>\d{6,15})\s*no\s*add", re.I)
 
@@ -111,6 +120,17 @@ def parse_event(text: str) -> BuyerEvent | None:
             normalise_phone(m.group("phone")),
             price_cents=0,
             detail="frozen, no payment",
+            raw=raw,
+        )
+
+    if (m := _TGLION_RECEIVED.search(raw)) is not None:
+        window = _TGLION_WAIT_HOURS.search(raw)
+        return BuyerEvent(
+            EventKind.RECEIVED,
+            normalise_phone(m.group("phone")),
+            price_cents=bare_to_cents(m.group("amount")),
+            verification_seconds=int(window.group("hours")) * 3600 if window else None,
+            detail="quoted at receipt, not yet credited",
             raw=raw,
         )
 

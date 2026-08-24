@@ -17,9 +17,9 @@ from app.server.domain.buyer_messages import EventKind, parse_balance, parse_eve
 from app.server.domain.money import bare_to_cents, format_cents, to_cents
 from app.server.domain.states import Availability, Liveness, Verdict
 from app.server.infra.db import session_scope
-from app.server.infra.models import Account, BuyerBalanceRow, Offer, Sale
+from app.server.infra.models import Account, BuyerBalanceRow, Offer, Sale, SaleAdjustment
 from app.server.services import buyers as buyers_service
-from app.server.services import reconciliation
+from app.server.services import manual_sales, reconciliation
 from app.server.services.importing import Importer
 from tests.conftest import make_pair
 
@@ -27,6 +27,14 @@ FIXTURES = Path(__file__).parent / "fixtures" / "transcripts"
 
 TGLION_SOLD = "🎉 Congrats +34600333214 Add 1$"
 TGLION_FREEZE = "❄️ Freeze +34643850914 No Add"
+# TG-Lion's per-country receipt — Fiji waits 18 hours before crediting.
+TGLION_RECEIVED_FIJI = (
+    "Account Received completed-[ 🇫🇯 ]\n"
+    "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯\n"
+    "• Number: +6797919011\n"
+    "• Sell price: 0.50 USD ✓\n"
+    "• Country wait time: 18 hrs ✓"
+)
 TGGET_RECEIVED = (
     "📥 - Account received - Number • +351960320803 [ 🇵🇹 ] - Price ( 0.65 ) ! "
     "Account will be automatically verified after 3600 seconds •"
@@ -98,6 +106,14 @@ class TestParsing:
         assert event.phone == "351960320803"
         assert event.price_cents == 65
         assert event.verification_seconds == 3600
+
+    def test_tglion_receipt_quotes_a_price_and_an_hourly_wait(self) -> None:
+        """Fiji has an 18-hr TG-Lion wait: the receipt carries the price *and* the deadline."""
+        event = parse_event(TGLION_RECEIVED_FIJI)
+        assert event.kind is EventKind.RECEIVED
+        assert event.phone == "6797919011"
+        assert event.price_cents == 50
+        assert event.verification_seconds == 18 * 3600
 
     def test_tgget_credit(self) -> None:
         event = parse_event(TGGET_SOLD)
@@ -221,6 +237,42 @@ class TestReconcile:
             row = session.scalar(select(BuyerBalanceRow))
             assert row.balance_cents == 1693
             assert row.sold_count == 27
+
+    def test_a_pending_manual_sale_is_finalised_by_the_confirmation(self, seeded) -> None:
+        """A TG-Lion country with a wait time is pending until the 'Congrats...Add' arrives."""
+        phone = "34600333214"
+        with session_scope() as session:
+            manual_sales.record(session, phone, buyer_key="tglion", price_cents=50)
+
+        with session_scope() as session:
+            sale = session.scalar(select(Sale).where(Sale.account_phone == phone))
+            assert sale.verified_at is None
+            assert sale.price_cents == 50
+
+        report = self._ingest([f"🎉 Congrats +{phone} Add 0.50$"])
+        assert report.sales_already_known == 1
+
+        with session_scope() as session:
+            sale = session.scalar(select(Sale).where(Sale.account_phone == phone))
+            assert sale.verified_at is not None
+            assert sale.price_cents == 50  # credited == booked, no adjustment
+            assert len(session.scalars(select(SaleAdjustment)).all()) == 0
+
+    def test_a_confirmation_that_credits_more_writes_an_adjustment(self, seeded) -> None:
+        """B19: if the credited amount differs, the delta is a SaleAdjustment, not a rewrite."""
+        phone = "34643850914"
+        with session_scope() as session:
+            manual_sales.record(session, phone, buyer_key="tglion", price_cents=50)
+
+        self._ingest([f"🎉 Congrats +{phone} Add 0.55$"])
+
+        with session_scope() as session:
+            sale = session.scalar(select(Sale).where(Sale.account_phone == phone))
+            assert sale.verified_at is not None
+            assert sale.price_cents == 55
+            adj = session.scalar(select(SaleAdjustment))
+            assert adj is not None
+            assert adj.delta_cents == 5
 
     def test_reconciling_never_signs_anything_out(self, seeded) -> None:
         """These are records of things that already happened elsewhere."""

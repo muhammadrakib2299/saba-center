@@ -25,7 +25,7 @@ from ..domain.buyer_messages import BuyerEvent, EventKind, parse_balance, parse_
 from ..domain.states import AccountEventKind, Availability, Liveness, OfferState, Verdict
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Account, Buyer, BuyerBalanceRow, Offer, Sale
+from ..infra.models import Account, Buyer, BuyerBalanceRow, Offer, Sale, SaleAdjustment
 from . import audit
 
 log = get_logger("reconcile")
@@ -140,6 +140,40 @@ def ingest(
     return report
 
 
+def _finalize_sale(
+    session: Session,
+    sale: Sale,
+    event: BuyerEvent,
+    *,
+    source: str,
+) -> None:
+    """Finalise a recorded sale from the buyer's confirming message.
+
+    TG-Lion's ``Congrats +phone Add $X`` is the money-credited event for a country that
+    waited (Fiji: 18 hrs). A sale we already hold therefore flips from *pending* to
+    *verified* here, and if the credited amount differs from what was booked, the
+    difference is written as a SaleAdjustment (B19: corrections are new rows, history
+    stays truthful).
+    """
+    now = utcnow()
+    sale.verified_at = sale.verified_at or now
+    if not sale.raw_price_line:
+        sale.raw_price_line = event.raw[:500]
+
+    credited = event.price_cents
+    if credited is not None and credited != sale.price_cents:
+        session.add(
+            SaleAdjustment(
+                sale_id=sale.id,
+                delta_cents=credited - sale.price_cents,
+                reason=f"credited by {source}: {event.raw.strip()[:200]}",
+                created_by=source,
+                created_at=now,
+            )
+        )
+        sale.price_cents = credited
+
+
 def _apply(
     session: Session,
     buyer: Buyer,
@@ -196,6 +230,11 @@ def _apply(
     existing = _find_sale(session, buyer.id, event.phone)
     if existing is not None:
         report.sales_already_known += 1
+        # A pending sale (e.g. a TG-Lion country with a wait time) is *finalised* the
+        # moment the buyer's confirming message arrives: mark it verified and, if the
+        # credited amount differs from what we recorded, keep the difference as a
+        # truthful SaleAdjustment (B19) rather than silently rewriting history.
+        _finalize_sale(session, existing, event, source=source)
     else:
         price = event.price_cents or 0
         session.add(
@@ -209,6 +248,7 @@ def _apply(
                 price_source="bot_field",
                 raw_price_line=event.raw[:500],
                 sold_at=utcnow(),
+                verified_at=utcnow(),
                 source=source,
             )
         )

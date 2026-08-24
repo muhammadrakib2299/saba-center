@@ -1223,3 +1223,45 @@ $ ruff check <changed files>                    All checks passed!
 The remaining path to *automated* live selling is still operator-owned and observational (restart,
 reconcile, dry run, then one real live run) — nothing code-level blocks it, but no live gate is
 flipped without confirming one real submission format first.
+
+## 19 · 2026-08-25 — TG-Lion wait-time receipts and a "Congrats…Add" finalisation listener
+
+All hand-sales so far (entries 16–18) treated TG-Lion as *instant*. The operator's first real
+Fiji hand-off (`+6797919011`, sold to @TGLionAPI_bot) proved otherwise: TG-Lion's reply was
+`Account Received completed-[ 🇫🇯 ] … • Sell price: 0.50 USD • Country wait time: 18 hrs`. Money is
+only credited when the bot later sends `🎉 Congrats +6797919011 Add 0.50$`.
+
+### What changed (code, verified)
+
+- **`app/server/domain/buyer_messages.py`** — parse TG-Lion's per-country **receipt**: the
+  `Account Received completed … Sell price… Country wait time: N hrs` format is now an
+  `EventKind.RECEIVED` event carrying the quoted price **and** the deadline (`hours × 3600`).
+- **`app/server/services/reconciliation.py`** — when a buyer's confirming *credited* message
+  (`Congrats +phone Add $X`) arrives for a phone that already holds a pending sale, that sale is
+  **finalised**: `verified_at` is set, the confirming line is kept, and if the credited amount
+  differs from the booked one, the delta is written as a `SaleAdjustment` (B19 — history stays
+  truthful). Previously an already-recorded pending sale was just counted as "already known".
+
+This is the listener the operator asked for: it activates the moment TG-Lion's history (or a
+reconcile paste) is ingested via `POST /buyers/{key}/reconcile` / `reconcile --file`.
+
+### Verified
+
+```text
+$ pytest tests/test_p1_reconciliation.py   32 passed   (incl. TG-Lion FJ receipt + finalise tests)
+$ pytest test_p1+p3+p6                     73 passed   (2 known WinError flakes deselected)
+$ ruff check <changed>                     All checks passed!
+```
+
+### Live steps still owned by the operator (this entry did not touch the live database)
+
+The running app is **old code** on PID 3060; these need a restart + the operator's connected
+Telegram session, and are not something a script should drive against the live money DB:
+
+1. Restart the backend (to load all of entries 18–19).
+2. Record the **TG-Lion $0.50** sale for `+6797919011` with the **18-hr deadline** as **pending**
+   (the existing $0.00 NewOne row is a mistaken first entry — correct it, don't leave a phantom).
+3. **Sign out** `+6797919011` via the one-click "Record sale and sign out" button.
+4. Read TG-Lion's `/settings` balance and mirror it via reconcile to the `buyer_balances` row.
+5. When the bot later sends `Congrats +6797919011 Add 0.50$`, run a reconcile — the listener now
+   marks the sale verified and keeps the credit straight.

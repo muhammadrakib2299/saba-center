@@ -329,12 +329,14 @@ def test_a_hand_sale_cannot_be_recorded_twice(stock: FakeGateway) -> None:
         manual_sales.record(session, PHONE_B, buyer_key="tglion", price_cents=100)
 
 
-def test_signing_out_needs_a_token_and_safe_mode_off(stock: FakeGateway) -> None:
+def test_signing_out_still_needs_the_confirmation_token(stock: FakeGateway) -> None:
+    # Safe mode is no longer the manual gate (it releases automatically around the sign-out),
+    # but the confirmation token still is: a sign-out without it is refused before anything runs.
     from app.server.domain.errors import ConflictError
 
     with session_scope() as session, pytest.raises(ConflictError) as refused:
         manual_sales.record(session, PHONE_B, buyer_key="tg_get2", price_cents=65, sign_out=True)
-    assert refused.value.code == "telegram.safe_mode"
+    assert refused.value.code == "run.confirm_token_invalid"
     assert stock.logged_out == []
 
 
@@ -375,6 +377,47 @@ def test_a_hand_sale_with_sign_out_goes_through_the_door(
         assert stock.logged_out == [PHONE_B]
     finally:
         config.reset_settings_cache()
+
+
+def test_a_hand_sale_sign_out_uses_the_auto_safe_mode_release(stock: FakeGateway) -> None:
+    """Safe mode stays ON by default; the sign-out runs inside a scoped release window that
+    settlement re-locks as soon as the account is logged out. No TGSELL_SAFE_MODE=false needed."""
+    from app.server.services import safety
+
+    assert safety.active() is True  # baseline: locked
+    with session_scope() as session:
+        token = manual_sales.preview(session, PHONE_B, "tg_get2", sign_out=True)["confirm_token"]
+        assert token  # offered even though safe mode is on
+
+    # record() opens the account-scoped window and queues the sign-out.
+    with session_scope() as session:
+        result = manual_sales.record(
+            session,
+            PHONE_B,
+            buyer_key="tg_get2",
+            price_cents=65,
+            sign_out=True,
+            confirm_token=token,
+        )
+    # Window open: the guard is released for this account only — the global baseline
+    # (active() with no phone, used by automated run previews) stays ON so an automated
+    # live run can never slip through a manual sign-out window.
+    assert safety.active(PHONE_B) is False
+    assert safety.active() is True
+
+    assert run_once() is True  # settle_offer
+
+    with session_scope() as session:
+        offer = session.get(Offer, result["offer_id"])
+        assert offer.signed_out is True and offer.state is OfferState.SETTLED
+        account = session.scalar(select(Account).where(Account.phone == PHONE_B))
+        assert account.availability is Availability.SOLD
+        assert account.liveness is Liveness.DEAD
+    assert stock.logged_out == [PHONE_B]
+
+    # The moment the sign-out finished, the window closed and safe mode is back on for everyone.
+    assert safety.active(PHONE_B) is True
+    assert safety.active() is True
 
 
 def test_a_manual_sale_may_sign_out_even_for_the_mini_app_buyer(

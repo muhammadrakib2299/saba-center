@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ...config import get_settings
 from ...domain.classifier import Marker, danger_report, rules_version
 from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import mask
@@ -22,7 +21,7 @@ from ...infra.models import (
     Transcript,
 )
 from ...services import buyers as buyers_service
-from ...services import pricing, selling
+from ...services import pricing, safety, selling
 from ...worker import enqueue
 from ..deps import db_session, require_operator
 from ..schemas import (
@@ -242,7 +241,7 @@ def preview_run(
             )
         if not buyer.supports_automated_settlement:
             blockers.append(f"{buyer.display_name} settles manually in v1")
-        if get_settings().safe_mode:
+        if safety.active():
             blockers.append("safe mode is on")
         if not blockers:
             token, _hash = settlement.issue_confirm_token(

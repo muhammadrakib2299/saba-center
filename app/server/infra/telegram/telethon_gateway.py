@@ -16,6 +16,7 @@ from pathlib import Path
 
 from ...config import get_settings
 from ...infra.logging import get_logger
+from ...services import safety
 from .gateway import (
     AccountCredential,
     Identity,
@@ -168,10 +169,11 @@ class TelethonAccountSession:
         ]
 
     async def log_out(self) -> None:
-        if get_settings().safe_mode:
+        if safety.active(self._credential.phone):
             raise SafeModeError(
-                "Safe mode is on: refusing to sign an account out. "
-                "Turn it off deliberately, per run, when live selling is enabled."
+                "Safe mode is on: refusing to sign an account out. A manual sign-out "
+                "opens a short release window around the operation; none is open for "
+                "this account right now."
             )
         await self._client.log_out()
 

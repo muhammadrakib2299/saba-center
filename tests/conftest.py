@@ -32,11 +32,12 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     from app.server import config
     from app.server.infra import db
-    from app.server.services import auth
+    from app.server.services import auth, safety
 
     config.reset_settings_cache()
     db.reset_engine()
     auth.reset_for_tests()
+    safety.reset()
 
     settings = config.get_settings()
     settings.ensure_dirs()
@@ -53,6 +54,7 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     db.reset_engine()
     config.reset_settings_cache()
     auth.reset_for_tests()
+    safety.reset()
 
 
 @pytest.fixture()

@@ -24,7 +24,6 @@ import {
   Age,
   Button,
   Callout,
-  Checkbox,
   CopyButton,
   CountryCell,
   Drawer,
@@ -62,19 +61,15 @@ export function ManualSellDrawer({
     setBuyer((preferred ?? sellable[0]).key);
   }, [buyer, sellable, defaultBuyer]);
 
-  const [signOut, setSignOut] = useState(false);
+  // Sign-out is always requested for a hand-sale here: buyers like TG GET do not pay until
+  // the sold account is actually signed out. The backend opens a short, account-scoped
+  // release of safe mode around the sign-out and re-locks it right after.
   const preview = useQuery({
-    queryKey: ["manual-sale-preview", account.phone, buyer, signOut],
-    queryFn: () => api.manualSalePreview(account.phone, buyer, signOut),
+    queryKey: ["manual-sale-preview", account.phone, buyer],
+    queryFn: () => api.manualSalePreview(account.phone, buyer, true),
     enabled: !!buyer,
   });
   const shown = preview.data;
-
-  // Default the sign-out to what the buyer needs, once we know it.
-  useEffect(() => {
-    if (shown && shown.requires_sign_out && shown.can_sign_out_now && !signOut) setSignOut(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown?.buyer]);
 
   /* ---- the login code -------------------------------------------------- */
   const [phase, setPhase] = useState<Phase>("idle");
@@ -145,7 +140,6 @@ export function ManualSellDrawer({
   /* ---- recording ------------------------------------------------------- */
   const [price, setPrice] = useState<string>("");
   const [note, setNote] = useState("");
-  const [typed, setTyped] = useState("");
   useEffect(() => {
     if (shown?.suggested_price_cents !== null && shown?.suggested_price_cents !== undefined && !price) {
       setPrice((shown.suggested_price_cents / 100).toFixed(2));
@@ -153,8 +147,6 @@ export function ManualSellDrawer({
   }, [shown?.suggested_price_cents, price]);
 
   const priceCents = Math.round((parseFloat(price || "0") || 0) * 100);
-  const needsPhrase = signOut && !!shown?.confirmation_phrase;
-  const phraseOk = !needsPhrase || typed.trim() === shown?.confirmation_phrase;
 
   const record = useMutation({
     mutationFn: () =>
@@ -162,8 +154,8 @@ export function ManualSellDrawer({
         buyer,
         price_cents: priceCents,
         note: note || null,
-        sign_out: signOut,
-        confirm_token: signOut ? shown?.confirm_token : null,
+        sign_out: true,
+        confirm_token: shown?.confirm_token ?? null,
       }),
     onSuccess: (result) => {
       ["accounts", "account-stats", "sales", "sales-summary", "dashboard", "notifications", "onboarding", "runs"].forEach(
@@ -172,7 +164,7 @@ export function ManualSellDrawer({
       toast.success(
         "Sale recorded",
         result.sign_out_task_id
-          ? `${money(priceCents)} to ${shown?.display_name ?? buyer}. The sign-out is queued — watch the row.`
+          ? `${money(priceCents)} to ${shown?.display_name ?? buyer}. The sign-out is queued — watch the row; it must succeed for the buyer to pay.`
           : `${money(priceCents)} to ${shown?.display_name ?? buyer}. The account is marked sold.`,
       );
       onClose();
@@ -200,13 +192,13 @@ export function ManualSellDrawer({
         <>
           <Button onClick={onClose}>Close</Button>
           <Button
-            variant={signOut ? "danger" : "primary"}
+            variant="danger"
             loading={record.isPending}
-            disabled={blocked || !buyer || priceCents < 0 || !phraseOk || (signOut && !shown?.confirm_token)}
+            disabled={blocked || !buyer || priceCents < 0 || !shown?.confirm_token}
             onClick={() => record.mutate()}
           >
             <Icon.Check size={12} {...ICON} />
-            {signOut ? "Record sale and sign out" : "Record sale"}
+            Record sale and sign out
           </Button>
         </>
       }
@@ -358,32 +350,11 @@ export function ManualSellDrawer({
             />
           </Field>
 
-          <div className="mt-3 rounded-[9px] border border-line p-3">
-            <Checkbox
-              checked={signOut}
-              onChange={setSignOut}
-              label={
-                <span className="flex items-center gap-2">
-                  Sign this account out now
-                  {shown?.requires_sign_out && (
-                    <Pill value="this buyer needs it to pay" kind="plain" tone="warn" size="sm" />
-                  )}
-                </span>
-              }
-              description="Deletes the credential after archiving the pair — the one step that cannot be undone. It goes through the same door as an automated run."
-            />
-            {signOut && shown && !shown.can_sign_out_now && (
-              <Callout tone="bad" compact className="mt-2.5">
-                {shown.sign_out_blockers.join(" ")} You can still record the sale; the sign-out can be done later from the Sell screen.
-              </Callout>
-            )}
-            {signOut && shown?.confirmation_phrase && (
-              <div className="mt-2.5">
-                <Field label={`Type “${shown.confirmation_phrase}” to allow the sign-out`}>
-                  <input className={inputClass} value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" />
-                </Field>
-              </div>
-            )}
+          <div className="mt-3 rounded-[9px] border border-line bg-sunken px-3 py-2.5 text-[12px] leading-relaxed text-muted">
+            Sign out is included: the sold account is archived and signed out through the same
+            one-way door as an automated run, so the buyer gets a dead session and pays. Safe mode
+            stays on — it is released only for these few seconds during the sign-out and re-locked
+            the moment it finishes.
           </div>
         </StepCard>
       </div>

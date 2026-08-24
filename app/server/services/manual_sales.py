@@ -22,13 +22,12 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
 from ..domain.errors import ConflictError
 from ..domain.phones import country_name, mask
 from ..domain.states import Availability, OfferState, RunState, Verdict
 from ..infra.db import utcnow
 from ..infra.models import BuyerCountryPrice, Offer, Sale, SellRun, Transcript
-from . import audit, inventory, settlement
+from . import audit, inventory, safety, settlement
 from .buyers import get_buyer
 
 #: What to tell the operator to do, per buyer, in the buyer's own words.
@@ -53,7 +52,6 @@ def preview(session: Session, phone: str, buyer_key: str, *, sign_out: bool) -> 
     """Everything the manual-sale panel shows before the operator records anything."""
     account = inventory.get_account(session, phone)
     buyer = get_buyer(session, buyer_key)
-    settings = get_settings()
 
     warnings: list[str] = []
     blockers: list[str] = []
@@ -80,9 +78,9 @@ def preview(session: Session, phone: str, buyer_key: str, *, sign_out: bool) -> 
     )
     age = int((utcnow() - price_row.observed_at).total_seconds()) if price_row is not None else None
 
+    # Safe mode stays ON globally; the sign-out itself opens a short, account-scoped
+    # release window when it is queued (safety.defuse), so the preview can always offer it.
     sign_out_blockers: list[str] = []
-    if settings.safe_mode:
-        sign_out_blockers.append("Safe mode is on — turn it off in Settings first.")
     token = phrase = expires = None
     if sign_out and not blockers and not sign_out_blockers:
         token, _ = settlement.issue_confirm_token(session, buyer_key=buyer.key, phones=[phone])
@@ -133,25 +131,22 @@ def record(
     """
     account = inventory.get_account(session, phone)
     buyer = get_buyer(session, buyer_key)
-    settings = get_settings()
 
     if account.availability not in SELLABLE_BY_HAND:
         raise ConflictError(
             f"An account that is {account.availability} cannot be recorded as sold."
         )
     if sign_out:
-        if settings.safe_mode:
-            raise ConflictError(
-                "Safe mode is on. Record the sale without signing out, or turn safe mode off "
-                "deliberately first.",
-                code="telegram.safe_mode",
-            )
         if not confirm_token:
             raise ConflictError(
                 "Signing out needs the confirmation from the preview.",
                 code="run.confirm_token_invalid",
             )
         settlement.verify_confirm_token(session, confirm_token, buyer_key=buyer.key, phones=[phone])
+        # Safe mode stays on globally; the sign-out runs inside a short, account-scoped
+        # release window that settlement re-locks the instant it finishes. Open it here so
+        # the queued settle_offer task can pass the guard when the worker picks it up.
+        safety.defuse(phone)
 
     now = utcnow()
     run = SellRun(

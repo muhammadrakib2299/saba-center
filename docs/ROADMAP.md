@@ -160,6 +160,12 @@ Recorded here because it is the honest gate on live automated selling (see SESSI
    number as text; whether TG GET ingests an account that way is unproven. Capture one real
    submission before trusting an automated TG GET run.
 
+**Safe mode now relocks itself around hand sales** (SESSION.md §18): the manual "Sell by hand"
+drawer is a single "Record sale and sign out" button; a short, account-scoped release window opens
+for the sign-out and re-locks the moment it finishes, so safe mode can stay on by default without
+per-sale env surgery. Automated run previews still refuse whenever the global safe-mode baseline
+is on, so a manual window can't let an automated live run slip through.
+
 Until (2) and (3) are closed, **sell-by-hand is the proven path** and the app's own gates
 (safe mode, per-buyer live-runs) correctly refuse an automated live run.
 

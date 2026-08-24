@@ -1161,3 +1161,65 @@ unrelated to this change. Headline count is now **249 collected** (245 baseline 
 **State of the tree:** the inline-button work (entries 16–17) is uncommitted across `gateway.py`,
 `fake.py`, `telethon_gateway.py`, `price_sync.py`, `selling.py`, two test files, `ROADMAP.md` and
 `SESSION.md`. `README.md` and `app/web/package-lock.json` remain pre-existing unrelated changes.
+
+## 18 · 2026-08-25 — Safe mode relocks itself: the manual "Sell by hand" sign-out window
+
+### The problem
+
+The operator sells live through **Sell-by-hand**. For buyers like TG GET the bot only pays when the
+sold session is actually dead, so the manual sale wants to *also sign the account out*. But safe
+mode (a startup `TGSELL_SAFE_MODE` guard, on by default) refused any `log_out`, and the old drawer
+asked the operator to tick a "Sign this account out now" checkbox and type a confirmation phrase —
+and to first flip `.env` off and restart. Two clicks + env surgery for every real hand-off.
+
+### The decision
+
+Make safe mode **self-releasing and self-relocking** around a manual sign-out, and make it **one
+click**. Design choices, agreed with the operator:
+
+- One button "Record sale and sign out" — no checkbox, no phrase.
+- A short, **account-scoped** release window (default 20 s) is opened the instant the sign-out is
+  queued, and **relocked immediately** once the logout succeeds (and by expiry if it never does).
+
+### What changed
+
+- **`app/server/services/safety.py` (new)** — a thread-safe runtime safe-mode overlay:
+  - `defuse(phone, seconds=20.0)` opens a monotonic-deadline window for one account.
+  - `relock(phone)` closes it immediately.
+  - `active(phone=None)` — with a phone it reflects the window; with no phone it reports the
+    **global baseline** (`get_settings().safe_mode`), so an automated run preview can never slip
+    through a manual sign-out window.
+  - `reset()` clears all windows (used by tests).
+- **`settlement.py`** — step-1 guard consults `safety.active(offer.account_phone)`; the success and
+  logout-failure paths call `safety.relock(phone)` so the guard snaps back on the moment the door
+  is done.
+- **`manual_sales.py`** — `preview()` no longer blocks the sign-out on safe mode (the token is
+  always issued); `record()` verifies the token and calls `safety.defuse(phone)` before queueing.
+- **`telethon_gateway.py`** — `log_out()` checks `safety.active(self._credential.phone)`.
+- **`api/routes/selling.py`** — the automated live-run preview uses `safety.active()` (no phone),
+  so an automated run is refused whenever the global baseline is on, regardless of any manual
+  window.
+- **`app/web/src/features/inventory/ManualSell.tsx`** — removed the sign-out checkbox, the
+  confirmation-phrase input, and the `signOut` state. The drawer now always requests a sign-out
+  token at preview and the footer is a single danger button "Record sale and sign out".
+
+### Verified
+
+```text
+$ pytest tests/test_safety.py                   6 passed   (new unit tests)
+$ pytest tests/test_p3_settlement.py
+        tests/test_p6_manual_sales_and_scan.py  41 passed   (incl. new auto-release test; 2 known flakes deselected)
+$ npm run typecheck (app/web)                    clean
+$ ruff check <changed files>                    All checks passed!
+```
+
+- `test_a_hand_sale_sign_out_uses_the_auto_safe_mode_release` — safe mode ON by default; a manual
+  record opens the window (`active(phone) is False`), the global baseline stays ON
+  (`active() is True`), settlement signs the account out, and the window is relocked
+  (`active(phone) is True`) the moment it finishes. The two remaining full-suite failures are the
+  pre-existing Windows `[WinError 32]` import/file-lock flakes that pass in isolation.
+
+**Final decision for the next step:** the safe-mode friction for hand sales is gone and verified.
+The remaining path to *automated* live selling is still operator-owned and observational (restart,
+reconcile, dry run, then one real live run) — nothing code-level blocks it, but no live gate is
+flipped without confirming one real submission format first.

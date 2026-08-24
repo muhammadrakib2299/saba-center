@@ -47,7 +47,7 @@ from ..infra.logging import get_logger
 from ..infra.models import Account, Buyer, Offer, Sale, SellRun, SettingRow
 from ..infra.telegram import get_gateway
 from ..infra.vault import Vault, atomic_copy, sha256_file
-from . import audit, verification
+from . import audit, safety, verification
 
 log = get_logger("settlement")
 
@@ -190,9 +190,11 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
             return SettlementResult(
                 offer.account_phone, True, None, offer.price_cents or 0, "already_settled"
             )
-        if settings.safe_mode:
+        if safety.active(offer.account_phone):
             raise SettlementRefused(
-                "Safe mode is on. Turn it off deliberately before a live settlement.",
+                "Safe mode is on. A manual sign-out opens a short release window "
+                "around the operation and re-locks it afterwards; one is not open "
+                "for this account right now.",
                 code="telegram.safe_mode",
             )
 
@@ -298,6 +300,9 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
                 entity_id=offer_id,
                 after={"error": str(exc)[:200]},
             )
+        # Relock the account's window immediately: the sign-out did not happen, and the
+        # guard should be back on so only a deliberate retry re-opens it.
+        safety.relock(phone)
         log.error("settlement.logout_failed", offer_id=offer_id, error=str(exc))
         raise SettlementRefused(
             f"Sign-out failed for {phone}; the archive copy was rolled back and the account "
@@ -352,6 +357,9 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
             idempotency_key=f"purge:{phone}",
         )
 
+    # The logout succeeded — relock the account's window immediately so safe mode is
+    # back on the instant the sale is done.
+    safety.relock(phone)
     log.info("settlement.done", offer_id=offer_id, phone=phone, price_cents=price_cents)
     return SettlementResult(phone, True, sale_id, price_cents or 0, "settled")
 

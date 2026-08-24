@@ -39,8 +39,19 @@ class Settings(BaseSettings):
     safe_mode: bool = True
     """When true, any destructive Telegram call raises. P0 has none; it stays on."""
 
+    # --- telegram ----------------------------------------------------------
+    seller_api_id: int = 2040
+    seller_api_hash: str = "b18441a1ff607e10a989891a5462e627"
+    """Telegram Desktop's published application id. The seller account is the operator's
+    own; inventory accounts always dial with the api_id stored in their own sidecar."""
+
+    verify_concurrency: int = 4
+    verify_timeout_s: int = 45
+
     # --- behaviour ---------------------------------------------------------
     verification_stale_days: int = 7
+    retention_days: int = 30
+    """How long a revoked session copy is kept after a sale (**B22**)."""
     import_allowed_roots: list[str] = Field(default_factory=list)
     """Optional allow-list of directories the importer may read from. Empty = any
     readable path outside the vault."""

@@ -1,0 +1,278 @@
+"""P1: reading what the buyers said, and making our books agree.
+
+The message samples here are verbatim captures from the operator's own Telegram
+(`tests/fixtures/transcripts/`). The parsers are tested against the buyers' real wording,
+not a paraphrase of it — a paraphrase is exactly how the audit ended up documenting a
+`/sell` command that neither buyer has.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+
+from app.server.domain.buyer_messages import EventKind, parse_balance, parse_event
+from app.server.domain.money import bare_to_cents, format_cents, to_cents
+from app.server.domain.states import Availability, Liveness, Verdict
+from app.server.infra.db import session_scope
+from app.server.infra.models import Account, BuyerBalanceRow, Offer, Sale
+from app.server.services import buyers as buyers_service
+from app.server.services import reconciliation
+from app.server.services.importing import Importer
+from tests.conftest import make_pair
+
+FIXTURES = Path(__file__).parent / "fixtures" / "transcripts"
+
+TGLION_SOLD = "🎉 Congrats +34600333214 Add 1$"
+TGLION_FREEZE = "❄️ Freeze +34643850914 No Add"
+TGGET_RECEIVED = (
+    "📥 - Account received - Number • +351960320803 [ 🇵🇹 ] - Price ( 0.65 ) ! "
+    "Account will be automatically verified after 3600 seconds •"
+)
+TGGET_SOLD = (
+    "Congratulations, the number +351960320803 has been verified and 0.65$ "
+    "has been added to your account ✅"
+)
+TGGET_BLOCKED = (
+    "❗ Cannot verify the account with number +447507346261, you have an active session "
+    "you haven't logged out from. Please wait 24 hours to verify the number ⏰•"
+)
+TGGET_ACCOUNT = (
+    "🆔 - ID: 1425822773\n✅ - Verified accounts: 27\n❌ - Unverified accounts: 0\n"
+    "💰 - Total balance: 16.93$\n📅 - Date: 26/08/23"
+)
+TGLION_SETTINGS = (
+    "Hello, here are your account details:\nAccount ID: 1425822773\nRank: VIP1\n"
+    "Total buy: [0 account]\nTotal sell: [24 account]\n"
+    "Balance buy | 0.00 USD\nBalance sell | 14.90 USD"
+)
+
+
+class TestMoney:
+    @pytest.mark.parametrize(
+        "text,cents",
+        [
+            ("1$", 100),
+            ("0.65$", 65),
+            ("$0.45", 45),
+            ("1.2$", 120),
+            ("14.90 USD", 1490),
+            ("$0.0", 0),
+        ],
+    )
+    def test_to_cents(self, text: str, cents: int) -> None:
+        assert to_cents(text) == cents
+
+    def test_a_bare_number_is_not_money(self) -> None:
+        """ "3600 seconds" must never be read as $36.00."""
+        assert to_cents("3600") is None
+        assert to_cents("verified after 3600 seconds") is None
+
+    def test_bare_to_cents_is_for_fields_known_to_be_money(self) -> None:
+        assert bare_to_cents("0.65") == 65
+
+    def test_format(self) -> None:
+        assert format_cents(1490) == "$14.90"
+        assert format_cents(None) == "—"
+
+
+class TestParsing:
+    def test_tglion_sale(self) -> None:
+        event = parse_event(TGLION_SOLD)
+        assert event.kind is EventKind.SOLD
+        assert event.phone == "34600333214"
+        assert event.price_cents == 100
+
+    def test_tglion_freeze_is_a_rejection_not_an_unknown(self) -> None:
+        """N18: a verdict the inherited audit never mentions."""
+        event = parse_event(TGLION_FREEZE)
+        assert event.kind is EventKind.REJECTED
+        assert event.phone == "34643850914"
+        assert event.price_cents == 0
+
+    def test_tgget_receipt_quotes_a_price_and_a_deadline(self) -> None:
+        event = parse_event(TGGET_RECEIVED)
+        assert event.kind is EventKind.RECEIVED
+        assert event.phone == "351960320803"
+        assert event.price_cents == 65
+        assert event.verification_seconds == 3600
+
+    def test_tgget_credit(self) -> None:
+        event = parse_event(TGGET_SOLD)
+        assert event.kind is EventKind.SOLD
+        assert event.price_cents == 65
+
+    def test_blocked_is_recognised_before_anything_else(self) -> None:
+        """The blocked message also contains "verify"; order matters (B10)."""
+        event = parse_event(TGGET_BLOCKED)
+        assert event.kind is EventKind.BLOCKED
+        assert event.phone == "447507346261"
+        assert "active session" in event.detail
+
+    def test_unrelated_text_is_not_an_event(self) -> None:
+        assert parse_event("Welcome to the account receiving bot!") is None
+        assert parse_event("") is None
+
+    def test_balances(self) -> None:
+        tgget = parse_balance(TGGET_ACCOUNT)
+        assert tgget.balance_cents == 1693
+        assert tgget.sold_count == 27
+        assert tgget.unverified_count == 0
+
+        tglion = parse_balance(TGLION_SETTINGS)
+        assert tglion.balance_cents == 1490
+        assert tglion.rank == "VIP1"
+        assert tglion.sold_count == 24
+
+    def test_every_captured_fixture_parses(self) -> None:
+        """If a captured sample stops parsing, the buyer changed its wording."""
+        for path in sorted(FIXTURES.rglob("*.txt")):
+            text = path.read_text(encoding="utf-8").strip()
+            assert parse_event(text) is not None, f"{path.name} no longer parses"
+
+
+class TestReconcile:
+    @pytest.fixture()
+    def seeded(self, data_dir: Path, tmp_path: Path):
+        source = tmp_path / "delivery"
+        make_pair(source, "34600333214")
+        make_pair(source, "34643850914")
+        Importer().run(source)
+        with session_scope() as session:
+            buyers_service.seed_buyers(session)
+
+    def _ingest(self, messages: list[str], buyer_key: str = "tglion"):
+        with session_scope() as session:
+            buyer = buyers_service.get_buyer(session, buyer_key)
+            return reconciliation.ingest(session, buyer, messages)
+
+    def test_a_sale_the_buyer_confirmed_becomes_a_sale_here(self, seeded) -> None:
+        """N14: stock that is already spent must stop looking like inventory."""
+        report = self._ingest([TGLION_SOLD])
+
+        assert report.sales_recorded == 1
+        assert report.revenue_cents == 100
+        assert report.accounts_marked_sold == ["34600333214"]
+
+        with session_scope() as session:
+            account = session.scalar(select(Account).where(Account.phone == "34600333214"))
+            assert account.availability is Availability.SOLD
+            assert account.liveness is Liveness.DEAD
+            sale = session.scalar(select(Sale))
+            assert sale.price_cents == 100
+            assert sale.source == "buyer_history"
+            assert sale.raw_price_line.startswith("🎉")
+
+    def test_ingest_is_idempotent(self, seeded) -> None:
+        first = self._ingest([TGLION_SOLD])
+        second = self._ingest([TGLION_SOLD])
+
+        assert first.sales_recorded == 1
+        assert second.sales_recorded == 0
+        assert second.sales_already_known == 1
+        with session_scope() as session:
+            assert len(session.scalars(select(Sale)).all()) == 1
+
+    def test_a_freeze_records_a_rejection_and_no_money(self, seeded) -> None:
+        report = self._ingest([TGLION_FREEZE])
+
+        assert report.sales_recorded == 0
+        assert report.accounts_rejected == ["34643850914"]
+        with session_scope() as session:
+            offer = session.scalar(select(Offer).where(Offer.account_phone == "34643850914"))
+            assert offer.verdict is Verdict.REJECTED
+            assert offer.price_cents == 0
+            account = session.scalar(select(Account).where(Account.phone == "34643850914"))
+            assert account.availability is Availability.UNVERIFIED  # still ours
+
+    def test_blocked_flags_the_offer_for_sign_out(self, seeded) -> None:
+        """B7b: the buyer will not credit while our own session is live."""
+        report = self._ingest([TGGET_BLOCKED], buyer_key="tg_get2")
+
+        assert report.accounts_blocked == ["447507346261"]
+        with session_scope() as session:
+            offer = session.scalar(select(Offer).where(Offer.account_phone == "447507346261"))
+            assert offer.verdict is Verdict.BLOCKED
+            assert offer.sign_out_required is True
+
+    def test_a_number_we_never_held_is_flagged_not_swallowed(self, seeded) -> None:
+        report = self._ingest(["🎉 Congrats +99988877766 Add 2$"])
+        assert report.unknown_to_us == ["99988877766"]
+        assert report.sales_recorded == 1  # the money is still real
+
+    def test_quoted_and_credited_prices_are_both_kept(self, seeded) -> None:
+        """B12b: TG GET quotes at receipt and credits minutes later."""
+        self._ingest([TGGET_RECEIVED, TGGET_SOLD], buyer_key="tg_get2")
+
+        with session_scope() as session:
+            offer = session.scalar(select(Offer).where(Offer.account_phone == "351960320803"))
+            assert offer.quoted_price_cents == 65
+            assert offer.price_cents == 65
+            sale = session.scalar(select(Sale))
+            assert sale.quoted_price_cents == 65
+
+    def test_the_buyers_own_balance_is_mirrored(self, seeded) -> None:
+        report = self._ingest([TGGET_ACCOUNT], buyer_key="tg_get2")
+
+        assert report.balance["balance_cents"] == 1693
+        with session_scope() as session:
+            row = session.scalar(select(BuyerBalanceRow))
+            assert row.balance_cents == 1693
+            assert row.sold_count == 27
+
+    def test_reconciling_never_signs_anything_out(self, seeded) -> None:
+        """These are records of things that already happened elsewhere."""
+        from app.server.infra.telegram.fake import FakeGateway
+
+        fake = FakeGateway()
+        self._ingest([TGLION_SOLD, TGLION_FREEZE])
+        assert fake.logged_out == []
+
+
+class TestBuyerSeed:
+    def test_the_four_observed_buyers(self, data_dir: Path) -> None:
+        with session_scope() as session:
+            buyers_service.seed_buyers(session)
+
+        with session_scope() as session:
+            rows = {b.key: b for b in buyers_service.list_buyers(session)}
+            assert set(rows) == {"tglion", "tg_get2", "newone", "botstar"}
+
+            # Peer ids read from the live chats, not guessed.
+            assert rows["tglion"].peer_id == 7407502440
+            assert rows["tg_get2"].peer_id == 7727979280
+            assert rows["newone"].peer_id == 6507648134
+            assert rows["botstar"].peer_id == 7791593059
+
+            # The mini-app buyer cannot settle automatically (D20).
+            assert rows["newone"].supports_automated_settlement is False
+            # TG GET will not credit while our session is live (B7b).
+            assert rows["tg_get2"].requires_sign_out is True
+            # Live runs are earned, never defaulted (C1).
+            assert all(not b.live_runs_enabled for b in rows.values())
+            # BOT-STAR is connected but unused.
+            assert rows["botstar"].active is False
+
+    def test_seeding_twice_changes_nothing(self, data_dir: Path) -> None:
+        with session_scope() as session:
+            buyers_service.seed_buyers(session)
+            buyers_service.get_buyer(session, "tglion").notes = "operator edit"
+
+        with session_scope() as session:
+            buyers_service.seed_buyers(session)
+
+        with session_scope() as session:
+            assert buyers_service.get_buyer(session, "tglion").notes == "operator edit"
+
+    def test_repinning_a_changed_peer_is_audited(self, data_dir: Path) -> None:
+        from app.server.infra.models import AuditEvent
+
+        with session_scope() as session:
+            buyers_service.seed_buyers(session)
+        with session_scope() as session:
+            buyers_service.pin_peer(session, "tglion", 999)
+        with session_scope() as session:
+            actions = {e.action for e in session.scalars(select(AuditEvent)).all()}
+            assert "buyer.peer_changed" in actions

@@ -1,0 +1,124 @@
+"""Scheduled work, without a scheduler dependency.
+
+Each job records when it last ran in the ``settings`` table, and a tick enqueues whatever
+is due. That is enough for a handful of periodic jobs, it survives a restart (the timestamp
+is in the database, not in memory), and it means a silently dead job shows up as an ageing
+timestamp on the health panel rather than as an absence.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import timedelta
+
+from sqlalchemy.orm import Session
+
+from .infra.db import utcnow
+from .infra.logging import get_logger
+from .infra.models import SettingRow
+
+log = get_logger("jobs")
+
+LAST_RUN_PREFIX = "job.last_run."
+
+
+@dataclass(frozen=True, slots=True)
+class Job:
+    kind: str
+    every: timedelta
+    payload: dict
+    description: str
+
+
+JOBS: tuple[Job, ...] = (
+    Job(
+        kind="verify_sweep",
+        every=timedelta(hours=12),
+        payload={},
+        description="Re-prove stale accounts and measure how fast stock rots (M9).",
+    ),
+    Job(
+        kind="reconcile_all",
+        every=timedelta(hours=6),
+        payload={},
+        description="Compare our books with each buyer's own figures, both directions (D24).",
+    ),
+    Job(
+        kind="purge_sessions",
+        every=timedelta(days=1),
+        payload={},
+        description="Shred revoked session copies past the retention window (B22).",
+    ),
+    Job(
+        kind="backup",
+        every=timedelta(days=1),
+        payload={},
+        description="Encrypted database and vault snapshot.",
+    ),
+)
+
+
+def last_run_key(kind: str) -> str:
+    return f"{LAST_RUN_PREFIX}{kind}"
+
+
+def get_last_run(session: Session, kind: str):
+    row = session.get(SettingRow, last_run_key(kind))
+    if row is None or not row.value:
+        return None
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(str(row.value).replace("Z", "+00:00"))
+    except ValueError:  # pragma: no cover - a corrupt timestamp must not stop the app
+        return None
+
+
+def mark_ran(session: Session, kind: str) -> None:
+    key = last_run_key(kind)
+    stamp = utcnow().isoformat().replace("+00:00", "Z")
+    row = session.get(SettingRow, key)
+    if row is None:
+        session.add(SettingRow(key=key, value=stamp, updated_by="scheduler"))
+    else:
+        row.value = stamp
+
+
+def due(session: Session) -> list[Job]:
+    now = utcnow()
+    out: list[Job] = []
+    for job in JOBS:
+        last = get_last_run(session, job.kind)
+        if last is None or now - last >= job.every:
+            out.append(job)
+    return out
+
+
+def schedule_due(session: Session) -> list[str]:
+    """Enqueue every due job. Idempotent within a period: the timestamp moves on enqueue,
+    so a slow job is not queued twice."""
+    from .worker import enqueue
+
+    scheduled: list[str] = []
+    for job in due(session):
+        enqueue(session, job.kind, job.payload, idempotency_key=None)
+        mark_ran(session, job.kind)
+        scheduled.append(job.kind)
+    if scheduled:
+        log.info("jobs.scheduled", kinds=",".join(scheduled))
+    return scheduled
+
+
+def status(session: Session) -> list[dict]:
+    now = utcnow()
+    return [
+        {
+            "kind": job.kind,
+            "every_seconds": int(job.every.total_seconds()),
+            "description": job.description,
+            "last_run": (last := get_last_run(session, job.kind)) and last.isoformat(),
+            "age_seconds": int((now - last).total_seconds()) if last else None,
+            "due": last is None or (now - last) >= job.every,
+        }
+        for job in JOBS
+    ]

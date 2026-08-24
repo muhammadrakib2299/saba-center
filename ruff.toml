@@ -10,6 +10,9 @@ ignore = [
   "E501",    # the formatter owns line length
   "B008",    # FastAPI's Depends() in defaults is the framework's idiom
   "RUF012",  # ClassVar annotations on SQLAlchemy/Pydantic attrs add noise here
+  "RUF001",  # buyer UI strings contain the characters the buyers actually use (＋, –, →)
+  "RUF002",
+  "RUF003",
 ]
 
 [lint.per-file-ignores]

@@ -162,6 +162,139 @@ def cmd_stats(_: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_verify(args: argparse.Namespace) -> int:
+    """Prove accounts sign in. The first command that dials Telegram."""
+    import asyncio
+
+    from .services.verification import stale_candidates, verify_account
+
+    _unlock_or_exit()
+    if args.phone:
+        phones = [args.phone]
+    else:
+        with session_scope() as session:
+            phones = stale_candidates(session, limit=args.limit)
+
+    if not phones:
+        print("nothing is due for verification")
+        return 0
+
+    print(f"verifying {len(phones)} account(s) …")
+    print("")
+    counts: dict[str, int] = {}
+    for phone in phones:
+        try:
+            report = asyncio.run(verify_account(phone, owner="cli"))
+        except AppError as exc:
+            print(f"  {phone:<16} error        {exc.message}")
+            counts["error"] = counts.get("error", 0) + 1
+            continue
+        counts[report.outcome] = counts.get(report.outcome, 0) + 1
+        detail = f"  {report.detail}" if report.detail else ""
+        print(f"  {phone:<16} {report.outcome:<12} → {report.availability}{detail}")
+
+    print("")
+    print(" · ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+    return 0
+
+
+def cmd_buyers(args: argparse.Namespace) -> int:
+    from .services import buyers as buyers_service
+
+    with session_scope() as session:
+        if args.seed:
+            created = buyers_service.seed_buyers(session)
+            print(f"seeded: {', '.join(created) if created else 'nothing new'}")
+            print("")
+        for buyer in buyers_service.list_buyers(session):
+            flags = " ".join(
+                flag
+                for flag in (
+                    "active" if buyer.active else "inactive",
+                    "live-runs" if buyer.live_runs_enabled else "",
+                    "needs-signout" if buyer.requires_sign_out else "",
+                    "manual-settlement" if not buyer.supports_automated_settlement else "",
+                )
+                if flag
+            )
+            print(f"  {buyer.key:<10} {buyer.bot_handle:<24} peer {buyer.peer_id}  {flags}")
+    return 0
+
+
+def cmd_reconcile(args: argparse.Namespace) -> int:
+    """Ingest a buyer's own messages and make our books agree with them.
+
+    The file is whatever the operator pasted out of the chat, one message per block,
+    separated by blank lines. Nothing is sent to Telegram.
+    """
+    from .services import buyers as buyers_service
+    from .services import reconciliation
+
+    _unlock_or_exit()
+    text = Path(args.file).read_text(encoding="utf-8")
+    messages = [block.strip() for block in text.split("\n\n") if block.strip()]
+
+    with session_scope() as session:
+        buyer = buyers_service.get_buyer(session, args.buyer)
+        report = reconciliation.ingest(session, buyer, messages, actor="cli")
+
+    print(f"{report.messages_read} message(s) read · {report.events_parsed} understood")
+    print("")
+    print(f"  new sales recorded    {report.sales_recorded}  (${report.revenue_cents / 100:.2f})")
+    print(f"  already known         {report.sales_already_known}")
+    print(f"  accounts marked sold  {len(report.accounts_marked_sold)}")
+    for phone in report.accounts_marked_sold:
+        print(f"      +{phone}")
+    if report.accounts_rejected:
+        print(f"  rejected by the buyer {len(report.accounts_rejected)}")
+        for phone in report.accounts_rejected:
+            print(f"      +{phone}")
+    if report.accounts_blocked:
+        print(f"  blocked, session not signed out: {len(report.accounts_blocked)}")
+    if report.unknown_to_us:
+        print(f"  ! paid for numbers we never held: {', '.join(report.unknown_to_us)}")
+    if report.balance:
+        amount = (report.balance["balance_cents"] or 0) / 100
+        print(f"  their books: ${amount:.2f} across {report.balance['sold_count']} account(s)")
+    return 0
+
+
+def cmd_sales(args: argparse.Namespace) -> int:
+    from sqlalchemy import func
+
+    from .domain.money import format_cents
+    from .infra.models import Buyer, Sale
+
+    with session_scope() as session:
+        rows = session.execute(
+            select(Buyer.key, func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0))
+            .join(Sale, Sale.buyer_id == Buyer.id)
+            .group_by(Buyer.key)
+            .order_by(func.sum(Sale.price_cents).desc())
+        ).all()
+        total = session.scalar(select(func.coalesce(func.sum(Sale.price_cents), 0))) or 0
+        count = session.scalar(select(func.count(Sale.id))) or 0
+
+    if not rows:
+        print("no sales recorded yet")
+        return 0
+
+    for key, sales, amount in rows:
+        print(f"  {key:<10} {sales:>4} sale(s)  {format_cents(int(amount))}")
+    print("")
+    print(f"  {'total':<10} {count:>4} sale(s)  {format_cents(int(total))}")
+
+    if args.detail:
+        print("")
+        with session_scope() as session:
+            recent = session.scalars(select(Sale).order_by(Sale.sold_at.desc()).limit(args.detail))
+            for sale in recent:
+                stamp = f"{sale.sold_at:%Y-%m-%d %H:%M}"
+                price = format_cents(sale.price_cents)
+                print(f"    {stamp}  +{sale.account_phone:<15} {price:>8}  {sale.source}")
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -193,6 +326,24 @@ def main(argv: list[str] | None = None) -> int:
     p_accounts.set_defaults(func=cmd_accounts)
 
     sub.add_parser("stats", help="inventory summary").set_defaults(func=cmd_stats)
+
+    p_verify = sub.add_parser("verify", help="prove accounts sign in (dials Telegram)")
+    p_verify.add_argument("phone", nargs="?", default=None)
+    p_verify.add_argument("--limit", type=int, default=50, help="how many stale accounts")
+    p_verify.set_defaults(func=cmd_verify)
+
+    p_buyers = sub.add_parser("buyers", help="list buyer profiles")
+    p_buyers.add_argument("--seed", action="store_true", help="insert the observed buyers")
+    p_buyers.set_defaults(func=cmd_buyers)
+
+    p_reconcile = sub.add_parser("reconcile", help="ingest a buyer's own messages")
+    p_reconcile.add_argument("--buyer", required=True)
+    p_reconcile.add_argument("--file", required=True, help="messages, blank-line separated")
+    p_reconcile.set_defaults(func=cmd_reconcile)
+
+    p_sales = sub.add_parser("sales", help="what has been sold")
+    p_sales.add_argument("--detail", type=int, default=0, help="show the last N sales")
+    p_sales.set_defaults(func=cmd_sales)
 
     p_serve = sub.add_parser("serve", help="run the app")
     p_serve.add_argument("--host", default="127.0.0.1")

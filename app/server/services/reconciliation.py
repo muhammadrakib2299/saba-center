@@ -1,0 +1,235 @@
+"""Matching what we think we hold against what the buyers say they bought.
+
+This exists because of a finding, not a hunch. On 2026-08-24, seven of the thirty-one
+accounts sitting in the vault as fresh inventory had **already been sold** to TG-Lion the
+same day, and an eighth had been rejected outright. Nothing reconciled the delivery folder
+against the buyer's own confirmations, so a quarter of the stock was a ghost (**N14**).
+
+It also settles a subtler thing. An orphan sidecar is not usually a broken file — it is what
+a completed sale leaves behind, because `log_out()` deletes the `.session` and the `.json`
+stays (**N15**). Once the ledger knows a phone was sold, quarantine can stop calling that
+artefact broken.
+
+Input is a list of buyer messages. In P1 they come from a file the operator exports; from
+P2 the seller client reads the same history directly. The parsing is identical either way.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..domain.buyer_messages import BuyerEvent, EventKind, parse_balance, parse_events
+from ..domain.states import AccountEventKind, Availability, Liveness, OfferState, Verdict
+from ..infra.db import utcnow
+from ..infra.logging import get_logger
+from ..infra.models import Account, Buyer, BuyerBalanceRow, Offer, Sale
+from . import audit
+
+log = get_logger("reconcile")
+
+#: A buyer event maps to a verdict. Nothing here signs anything out: these are records of
+#: things that already happened elsewhere.
+EVENT_VERDICT: dict[EventKind, Verdict] = {
+    EventKind.SOLD: Verdict.SOLD,
+    EventKind.REJECTED: Verdict.REJECTED,
+    EventKind.BLOCKED: Verdict.BLOCKED,
+    EventKind.RECEIVED: Verdict.UNKNOWN,
+}
+
+
+@dataclass
+class ReconcileReport:
+    buyer_key: str
+    messages_read: int = 0
+    events_parsed: int = 0
+    sales_recorded: int = 0
+    sales_already_known: int = 0
+    accounts_marked_sold: list[str] = field(default_factory=list)
+    accounts_rejected: list[str] = field(default_factory=list)
+    accounts_blocked: list[str] = field(default_factory=list)
+    unknown_to_us: list[str] = field(default_factory=list)
+    """The buyer paid for a number we have no record of holding. Worth a human look."""
+    revenue_cents: int = 0
+    balance: dict | None = None
+
+    @property
+    def summary(self) -> str:
+        return (
+            f"{self.events_parsed} events · {self.sales_recorded} new sales "
+            f"(${self.revenue_cents / 100:.2f}) · {len(self.accounts_marked_sold)} accounts "
+            f"marked sold · {len(self.unknown_to_us)} unrecognised"
+        )
+
+
+def _find_sale(session: Session, buyer_id: int, phone: str) -> Sale | None:
+    return session.scalar(
+        select(Sale).where(Sale.buyer_id == buyer_id, Sale.account_phone == phone)
+    )
+
+
+def _find_offer(session: Session, buyer_id: int, phone: str) -> Offer | None:
+    return session.scalar(
+        select(Offer)
+        .where(Offer.buyer_id == buyer_id, Offer.account_phone == phone)
+        .order_by(Offer.id.desc())
+    )
+
+
+def ingest(
+    session: Session,
+    buyer: Buyer,
+    messages: list[str],
+    *,
+    source: str = "buyer_history",
+    actor: str = "operator",
+) -> ReconcileReport:
+    """Read a buyer's messages and make our books agree with them.
+
+    Idempotent: re-running over the same messages records nothing twice, because a sale is
+    keyed on (buyer, phone).
+    """
+    report = ReconcileReport(buyer_key=buyer.key, messages_read=len(messages))
+
+    for text in messages:
+        parsed = parse_balance(text)
+        if parsed is not None and parsed.balance_cents is not None:
+            session.add(
+                BuyerBalanceRow(
+                    buyer_id=buyer.id,
+                    balance_cents=parsed.balance_cents,
+                    sold_count=parsed.sold_count,
+                    unverified_count=parsed.unverified_count,
+                    rank=parsed.rank,
+                    source=source,
+                    raw=parsed.raw[:2000],
+                )
+            )
+            report.balance = {
+                "balance_cents": parsed.balance_cents,
+                "sold_count": parsed.sold_count,
+                "unverified_count": parsed.unverified_count,
+                "rank": parsed.rank,
+            }
+
+    events = parse_events(messages)
+    report.events_parsed = len(events)
+
+    for event in events:
+        if not event.phone:
+            continue
+        _apply(session, buyer, event, report, source=source, actor=actor)
+
+    audit.record(
+        session,
+        action="reconcile.ingest",
+        actor=actor,
+        entity_type="buyer",
+        entity_id=buyer.key,
+        after={
+            "messages": report.messages_read,
+            "events": report.events_parsed,
+            "new_sales": report.sales_recorded,
+            "revenue_cents": report.revenue_cents,
+            "marked_sold": report.accounts_marked_sold,
+        },
+    )
+    log.info("reconcile.done", buyer=buyer.key, summary=report.summary)
+    return report
+
+
+def _apply(
+    session: Session,
+    buyer: Buyer,
+    event: BuyerEvent,
+    report: ReconcileReport,
+    *,
+    source: str,
+    actor: str,
+) -> None:
+    account = session.scalar(
+        select(Account).where(Account.phone == event.phone, Account.deleted_at.is_(None))
+    )
+    if account is None and event.kind is EventKind.SOLD:
+        report.unknown_to_us.append(event.phone)
+
+    offer = _find_offer(session, buyer.id, event.phone)
+    if offer is None:
+        offer = Offer(
+            account_id=account.id if account else None,
+            account_phone=event.phone,
+            buyer_id=buyer.id,
+            state=OfferState.SETTLED,
+            dry_run=False,
+            source=source,
+            queued_at=utcnow(),
+            settled_at=utcnow(),
+        )
+        session.add(offer)
+        session.flush()
+    elif account is not None and offer.account_id is None:
+        offer.account_id = account.id
+
+    if event.kind is EventKind.RECEIVED:
+        offer.quoted_price_cents = event.price_cents
+        if event.verification_seconds:
+            offer.verification_deadline_at = utcnow()
+        offer.state = OfferState.AWAITING_REPLY
+        return
+
+    offer.verdict = EVENT_VERDICT[event.kind]
+    offer.error_detail = event.detail or None
+
+    if event.kind is EventKind.BLOCKED:
+        report.accounts_blocked.append(event.phone)
+        offer.sign_out_required = True
+        return
+
+    if event.kind is EventKind.REJECTED:
+        report.accounts_rejected.append(event.phone)
+        offer.price_cents = 0
+        return
+
+    # --- sold -------------------------------------------------------------
+    existing = _find_sale(session, buyer.id, event.phone)
+    if existing is not None:
+        report.sales_already_known += 1
+    else:
+        price = event.price_cents or 0
+        session.add(
+            Sale(
+                offer_id=offer.id,
+                buyer_id=buyer.id,
+                account_phone=event.phone,
+                account_country_iso=account.country_iso if account else None,
+                price_cents=price,
+                quoted_price_cents=offer.quoted_price_cents,
+                price_source="bot_field",
+                raw_price_line=event.raw[:500],
+                sold_at=utcnow(),
+                source=source,
+            )
+        )
+        offer.price_cents = price
+        offer.price_source = "bot_field"
+        report.sales_recorded += 1
+        report.revenue_cents += price
+
+    if account is not None and account.availability is not Availability.SOLD:
+        previous = account.availability
+        account.availability = Availability.SOLD
+        account.liveness = Liveness.DEAD
+        account.sold_offer_id = offer.id
+        account.updated_at = utcnow()
+        audit.account_event(
+            session,
+            account_id=account.id,
+            kind=AccountEventKind.SOLD,
+            from_state=previous.value,
+            to_state=Availability.SOLD.value,
+            actor=actor,
+            detail={"buyer": buyer.key, "price_cents": offer.price_cents, "source": source},
+        )
+        report.accounts_marked_sold.append(event.phone)

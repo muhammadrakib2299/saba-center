@@ -97,3 +97,72 @@ def map_legacy_status(raw: str | None) -> tuple[Liveness, Availability]:
     if not raw:
         return (Liveness.UNKNOWN, Availability.UNVERIFIED)
     return LEGACY_STATUS_MAP.get(raw.strip().lower(), (Liveness.UNKNOWN, Availability.UNVERIFIED))
+
+
+class Transport(StrEnum):
+    BOT_CHAT = "bot_chat"
+    MINI_APP = "mini_app"
+
+
+class Verdict(StrEnum):
+    """One reply maps to exactly one of these.
+
+    ``REJECTED`` covers TG-Lion's ``Freeze … No Add`` — a refusal with no payment, absent
+    from the inherited audit's vocabulary (**N18**).
+    """
+
+    SOLD = "sold"
+    DUPLICATE = "duplicate"
+    FAILED = "failed"
+    REJECTED = "rejected"
+    UNKNOWN = "unknown"
+    COUNTRY_FULL = "country_full"
+    BLOCKED = "blocked"
+    NEEDS_2FA = "needs_2fa"
+    SKIPPED_ALREADY_TRIED = "skipped_already_tried"
+    STOPPED = "stopped"
+
+
+#: The only verdicts that may reach the one-way door (**B7**).
+DESTRUCTIVE_VERDICTS = frozenset({Verdict.SOLD, Verdict.DUPLICATE})
+
+
+class OfferState(StrEnum):
+    QUEUED = "queued"
+    PRECHECK = "precheck"
+    DIALING = "dialing"
+    OFFERED = "offered"
+    AWAITING_REPLY = "awaiting_reply"
+    REPLIED = "replied"
+    CLASSIFIED = "classified"
+    SETTLING = "settling"
+    SETTLED = "settled"
+    NEEDS_ATTENTION = "needs_attention"
+    ABORTED = "aborted"
+
+
+TERMINAL_OFFER_STATES = frozenset(
+    {OfferState.SETTLED, OfferState.ABORTED, OfferState.NEEDS_ATTENTION}
+)
+
+
+class RunState(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    PAUSED = "paused"
+    STOPPING = "stopping"
+    STOPPED = "stopped"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class PriceSource(StrEnum):
+    CHANNEL = "channel"
+    COMMAND = "command"
+    MANUAL = "manual"
+
+
+class Capacity(StrEnum):
+    OPEN = "open"
+    FULL = "full"
+    UNKNOWN = "unknown"

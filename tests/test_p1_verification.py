@@ -1,0 +1,184 @@
+"""P1: proving an account signs in.
+
+Every case runs against the in-memory gateway, including the ones that must *not* touch an
+account. That is the point of the port — the rules that move inventory can be exercised
+exhaustively without dialling Telegram.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+
+from app.server.domain.errors import ConflictError
+from app.server.domain.states import Availability, Liveness
+from app.server.infra.db import session_scope, utcnow
+from app.server.infra.models import Account, AuditEvent
+from app.server.infra.telegram import VerifyOutcome, set_gateway
+from app.server.infra.telegram.fake import FakeGateway
+from app.server.services import inventory
+from app.server.services.importing import Importer
+from app.server.services.verification import stale_candidates, verify_account
+from tests.conftest import make_pair
+
+PHONE = "2385912118"
+
+pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture()
+def gateway(data_dir: Path):
+    fake = FakeGateway()
+    set_gateway(fake)
+    yield fake
+    set_gateway(None)
+
+
+@pytest.fixture()
+def imported(gateway, tmp_path: Path):
+    source = tmp_path / "delivery"
+    make_pair(source, PHONE)
+    Importer().run(source)
+    return gateway
+
+
+async def test_a_proved_sign_in_makes_an_account_sellable(imported) -> None:
+    imported.set_account(PHONE, outcome=VerifyOutcome.ALIVE, user_id=555, username="seller")
+
+    report = await verify_account(PHONE)
+
+    assert report.outcome == "alive"
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.SELLABLE
+        assert account.liveness is Liveness.ALIVE
+        assert account.telegram_user_id == 555
+        assert account.username == "seller"
+        assert account.last_verified_at is not None
+
+
+async def test_an_unregistered_key_is_dead_and_quarantined(imported) -> None:
+    imported.set_account(PHONE, outcome=VerifyOutcome.DEAD, detail="auth key is not registered")
+
+    await verify_account(PHONE)
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.liveness is Liveness.DEAD
+        assert account.availability is Availability.QUARANTINED
+
+
+async def test_a_cloud_password_locks_rather_than_kills(imported) -> None:
+    imported.set_account(PHONE, outcome=VerifyOutcome.NEEDS_2FA)
+
+    await verify_account(PHONE)
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.LOCKED_2FA
+        assert account.liveness is Liveness.ALIVE  # it answers; it is just locked
+
+
+async def test_unreachable_never_demotes(imported) -> None:
+    """R5: a proxy outage would otherwise turn the whole stock dead in one sweep."""
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        inventory.record_verification(
+            session,
+            account,
+            liveness=Liveness.ALIVE,
+            availability=Availability.SELLABLE,
+            result="alive",
+        )
+
+    imported.set_account(PHONE, outcome=VerifyOutcome.UNREACHABLE, detail="proxy refused")
+    report = await verify_account(PHONE)
+
+    assert report.outcome == "unreachable"
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.SELLABLE  # unchanged
+        assert account.liveness is Liveness.ALIVE
+        assert account.verify_result == "unreachable"
+
+
+async def test_a_held_account_stays_held_even_when_alive(imported) -> None:
+    """Holding is a decision. The network does not get to overrule it."""
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        inventory.set_availability(session, account, Availability.HELD, reason="keeping")
+
+    imported.set_account(PHONE, outcome=VerifyOutcome.ALIVE)
+    await verify_account(PHONE)
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.HELD
+        assert account.liveness is Liveness.ALIVE
+
+
+async def test_verification_never_signs_anything_out(imported) -> None:
+    """I3: only settlement may reach the one-way door — and P1 has no settlement."""
+    imported.set_account(PHONE, outcome=VerifyOutcome.ALIVE)
+    await verify_account(PHONE)
+    assert imported.logged_out == []
+
+
+async def test_the_lease_stops_two_clients_on_one_session(imported) -> None:
+    """B23: session files are SQLite; two clients corrupt them."""
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        account.lease_owner = "someone-else"
+        account.lease_until = utcnow() + timedelta(minutes=5)
+
+    with pytest.raises(ConflictError):
+        await verify_account(PHONE, owner="worker")
+
+
+async def test_the_lease_is_released_afterwards(imported) -> None:
+    imported.set_account(PHONE, outcome=VerifyOutcome.ALIVE)
+    await verify_account(PHONE)
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.lease_owner is None
+        assert account.lease_until is None
+
+
+async def test_verification_is_audited(imported) -> None:
+    imported.set_account(PHONE, outcome=VerifyOutcome.ALIVE)
+    await verify_account(PHONE)
+    with session_scope() as session:
+        actions = {e.action for e in session.scalars(select(AuditEvent)).all()}
+        assert "account.verified.alive" in actions
+
+
+async def test_stale_candidates_prefers_the_never_checked(imported) -> None:
+    with session_scope() as session:
+        assert stale_candidates(session) == [PHONE]
+
+    imported.set_account(PHONE, outcome=VerifyOutcome.ALIVE)
+    await verify_account(PHONE)
+
+    with session_scope() as session:
+        assert stale_candidates(session) == []  # freshly proved, not due again
+
+
+async def test_a_gateway_explosion_is_unreachable_not_death(imported) -> None:
+    class Exploding(FakeGateway):
+        async def account_session(self, credential):
+            raise RuntimeError("socket blew up")
+
+    exploding = Exploding()
+    set_gateway(exploding)
+    try:
+        report = await verify_account(PHONE)
+    finally:
+        set_gateway(imported)
+
+    assert report.outcome == "unreachable"
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.UNVERIFIED  # untouched

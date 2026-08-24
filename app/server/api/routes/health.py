@@ -14,10 +14,20 @@ from ...config import get_settings
 from ...domain.states import TaskState
 from ...infra.models import Account, QuarantineItem, Task
 from ...infra.secrets import secret_box
-from ..deps import db_session
-from ..schemas import HealthOut
+from ..deps import db_session, require_operator
+from ..schemas import HealthOut, JobStatusOut
 
 router = APIRouter(tags=["ops"])
+
+
+@router.get("/jobs", response_model=list[JobStatusOut])
+def job_status(
+    session: Session = Depends(db_session), _: str = Depends(require_operator)
+) -> list[JobStatusOut]:
+    """A silently dead job shows here as an ageing timestamp, not as an absence."""
+    from ... import jobs
+
+    return [JobStatusOut(**row) for row in jobs.status(session)]
 
 
 @router.get("/health", response_model=HealthOut)

@@ -359,3 +359,67 @@ cost is choosing wrong, not choosing slowly.
 
 **Left open:** one observed submission (**Q6**), the mini-app capture (**Q13**), cost per
 account (**Q1**), and payout mechanics (**Q2**).
+
+---
+
+## 2026-08-24 · Entry 7 — P1 shipped: verification, buyers, reconciliation
+
+**Asked:** complete every phase, one by one, verified.
+
+### Built
+
+| Component | Why |
+|-----------|-----|
+| `infra/telegram/gateway.py` | The port. Two client kinds, deliberately separate — the audit conflated them (**C5**) |
+| `infra/telegram/telethon_gateway.py` | The only module importing `telethon`. Telegram's exceptions are mapped to domain outcomes at the edge |
+| `infra/telegram/fake.py` | An in-memory Telegram. `log_out` records the call rather than deleting, so "must not sign out" is a real assertion |
+| `services/verification.py` | Proved sign-in (**B3**), leases (**B23**), and the rule that an unreachable account is never demoted |
+| `domain/money.py` | Integer cents, parsed once by `Decimal`. `"3600 seconds"` can never become $36.00 |
+| `domain/buyer_messages.py` | The buyers' real wording → facts. Blocked is matched before anything else, because it also contains "verify" |
+| `services/buyers.py` | The four observed buyers, seeded with their real peer ids and policies |
+| `services/reconciliation.py` | Makes our books agree with the buyer's own confirmations (**N14**) |
+| `services/retention.py`, `services/backup.py` | Shred revoked sessions (**B22**); `VACUUM INTO` + vault archive |
+| `jobs.py` | Periodic work without a scheduler dependency — the timestamp lives in the database, so a dead job ages visibly |
+| API + CLI | `verify`, `buyers --seed`, `reconcile`, `sales`; 24 endpoints |
+
+### Verified against the operator's real data
+
+```
+$ tgsell buyers --seed
+  tglion   @TGLionAPI_bot        peer 7407502440  active
+  tg_get2  @tg_get2_bot          peer 7727979280  active needs-signout
+  newone   @Virtual_Nuumberr_bot peer 6507648134  active manual-settlement
+  botstar  @STTAR1_BOT           peer 7791593059  inactive
+
+$ tgsell reconcile --buyer tglion --file data/inbox/tglion-2026-08-24.txt
+  14 message(s) read · 13 understood
+  new sales recorded    12  ($9.80)
+  accounts marked sold  7      ← exactly the seven predicted by hand
+  rejected by the buyer 1      ← +34643850914, "Freeze … No Add"
+  ! paid for numbers we never held: 5 more
+  their books: $14.90 across 24 account(s)
+
+$ tgsell stats
+  sold 7 · unverified 24        ← the vault stopped lying about what it holds
+```
+
+The five numbers TG-Lion paid for that we have no record of are not an error — they were
+sold from a folder that was never imported. They are flagged rather than swallowed, which
+is the point.
+
+### Test report
+
+```
+$ ruff check app/ tests/   All checks passed!
+$ pytest                   106 passed
+```
+
+39 new tests: verification outcomes (including "unreachable never demotes" and "a held
+account stays held"), money parsing, every captured fixture still parsing, reconciliation
+idempotency, and an assertion that neither verification nor reconciliation ever signs
+anything out.
+
+### Left open
+
+Selling itself (P2), the one-way door (P3), operations (P4). Real-Telegram verification is
+the operator's first run: nothing in the suite dials the network.

@@ -33,8 +33,12 @@ from ..domain.states import (
     CountrySource,
     ImportItemOutcome,
     Liveness,
+    OfferState,
     QuarantineReason,
+    RunState,
     TaskState,
+    Transport,
+    Verdict,
 )
 from .db import UtcDateTime, utcnow
 
@@ -287,3 +291,223 @@ class AccountEvent(Base):
     detail: Mapped[dict | None] = mapped_column(JSON)
 
     account: Mapped[Account] = relationship(back_populates="events")
+
+
+# --------------------------------------------------------------------------
+# P1: buyers, sellers, offers and money.
+#
+# `offers` is the unit of work *and* the unit of accounting. `sales` is append-only
+# and denormalises the phone and country, so the money record survives an account
+# being purged (**B12**, **B17**, **B19**).
+# --------------------------------------------------------------------------
+
+
+class Buyer(Base):
+    """A buying platform. Configuration, not code (**D17**)."""
+
+    __tablename__ = "buyers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(40), unique=True)
+    display_name: Mapped[str] = mapped_column(String(120))
+    bot_handle: Mapped[str] = mapped_column(String(80))
+    peer_id: Mapped[int | None] = mapped_column(BigInteger)
+    """The pinned identity. A handle is not one (**B13**, **N1**)."""
+    peer_pinned_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    transport: Mapped[Transport] = mapped_column(
+        _enum(Transport, "transport"), default=Transport.BOT_CHAT
+    )
+    commands: Mapped[dict] = mapped_column(JSON, default=dict)
+    dialogue: Mapped[list | None] = mapped_column(JSON)
+    rules_version: Mapped[str | None] = mapped_column(String(64))
+
+    expects_otp: Mapped[bool] = mapped_column(Boolean, default=False)
+    requires_2fa_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    requires_sign_out: Mapped[bool] = mapped_column(Boolean, default=False)
+    """TG GET will not credit while our own session is live (**B7b**, **N16**)."""
+    signout_on_duplicate: Mapped[bool] = mapped_column(Boolean, default=True)
+    supports_automated_settlement: Mapped[bool] = mapped_column(Boolean, default=True)
+    """0 for the mini-app buyer until its API is observed rather than guessed (**D20**)."""
+
+    verification_seconds: Mapped[int | None] = mapped_column(Integer)
+    code_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    code_wait_seconds: Mapped[int] = mapped_column(Integer, default=40)
+
+    active: Mapped[bool] = mapped_column(Boolean, default=False)
+    live_runs_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    """Earned by a reviewed dry run, never defaulted (**C1**)."""
+
+    sold_rate: Mapped[float | None] = mapped_column()
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+
+
+class SellerAccount(Base):
+    """One of the operator\'s own accounts. Never inventory, never sold (**B28**, **D19**)."""
+
+    __tablename__ = "seller_accounts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    phone: Mapped[str] = mapped_column(String(20), unique=True)
+    telegram_user_id: Mapped[int | None] = mapped_column(BigInteger)
+    username: Mapped[str] = mapped_column(String(255), default="")
+    label: Mapped[str] = mapped_column(String(80), default="")
+    authorized: Mapped[bool] = mapped_column(Boolean, default=False)
+    session_path: Mapped[str | None] = mapped_column(Text)
+    last_check_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class SellRun(Base):
+    __tablename__ = "sell_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    buyer_id: Mapped[int] = mapped_column(ForeignKey("buyers.id", ondelete="RESTRICT"), index=True)
+    seller_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("seller_accounts.id", ondelete="SET NULL")
+    )
+    state: Mapped[RunState] = mapped_column(_enum(RunState, "run_state"), default=RunState.QUEUED)
+    dry_run: Mapped[bool] = mapped_column(Boolean)
+    """No default: a run\'s dry/live nature is always explicit (**C1**)."""
+    params: Mapped[dict] = mapped_column(JSON, default=dict)
+    confirm_token_hash: Mapped[str | None] = mapped_column(String(64))
+    routing_reason: Mapped[dict | None] = mapped_column(JSON)
+    expected_revenue_cents: Mapped[int | None] = mapped_column(Integer)
+    candidate_count: Mapped[int] = mapped_column(Integer, default=0)
+    offered: Mapped[int] = mapped_column(Integer, default=0)
+    sold: Mapped[int] = mapped_column(Integer, default=0)
+    duplicate: Mapped[int] = mapped_column(Integer, default=0)
+    failed: Mapped[int] = mapped_column(Integer, default=0)
+    unknown: Mapped[int] = mapped_column(Integer, default=0)
+    earned_cents: Mapped[int] = mapped_column(Integer, default=0)
+    stop_reason: Mapped[str | None] = mapped_column(String(40))
+    rules_version: Mapped[str | None] = mapped_column(String(64))
+    started_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    ended_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    parent_run_id: Mapped[int | None] = mapped_column(Integer)
+
+
+class Offer(Base):
+    """One attempt to sell one account to one buyer."""
+
+    __tablename__ = "offers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sell_runs.id", ondelete="SET NULL"), index=True
+    )
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), index=True
+    )
+    account_phone: Mapped[str] = mapped_column(String(20), index=True)
+    """Kept even when the account row is gone — a legacy ledger row may have no account."""
+    buyer_id: Mapped[int] = mapped_column(ForeignKey("buyers.id", ondelete="RESTRICT"), index=True)
+    attempt_no: Mapped[int] = mapped_column(Integer, default=1)
+
+    state: Mapped[OfferState] = mapped_column(
+        _enum(OfferState, "offer_state"), default=OfferState.QUEUED
+    )
+    verdict: Mapped[Verdict | None] = mapped_column(_enum(Verdict, "verdict"), index=True)
+    rules_version: Mapped[str | None] = mapped_column(String(64))
+    matched_marker_id: Mapped[int | None] = mapped_column(Integer)
+
+    quoted_price_cents: Mapped[int | None] = mapped_column(Integer)
+    """What the buyer promised at receipt. TG GET quotes here and credits later (**B12b**)."""
+    price_cents: Mapped[int | None] = mapped_column(Integer)
+    price_source: Mapped[str | None] = mapped_column(String(16))
+
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=True)
+    proxy_id: Mapped[int | None] = mapped_column(Integer)
+    seller_account_id: Mapped[int | None] = mapped_column(Integer)
+    otp_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    otp_received: Mapped[bool] = mapped_column(Boolean, default=False)
+    sign_out_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    signed_out: Mapped[bool] = mapped_column(Boolean, default=False)
+    archive_manifest: Mapped[dict | None] = mapped_column(JSON)
+
+    error_code: Mapped[str | None] = mapped_column(String(60))
+    error_detail: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(20), default="app")
+    reviewed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    queued_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    replied_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    settled_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+    verification_deadline_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    __table_args__ = (
+        Index("ix_offers_account_buyer", "account_phone", "buyer_id"),
+        Index("ix_offers_review", "verdict", "reviewed_at"),
+    )
+
+
+class Transcript(Base):
+    """The evidence behind a verdict and a price."""
+
+    __tablename__ = "transcripts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id", ondelete="CASCADE"), unique=True)
+    messages: Mapped[list] = mapped_column(JSON, default=list)
+    raw_reply: Mapped[str | None] = mapped_column(Text)
+    captured_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class Sale(Base):
+    """Append-only money. The repository exposes no update but verification."""
+
+    __tablename__ = "sales"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    offer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("offers.id", ondelete="SET NULL"), unique=True
+    )
+    buyer_id: Mapped[int] = mapped_column(ForeignKey("buyers.id", ondelete="RESTRICT"), index=True)
+    account_phone: Mapped[str] = mapped_column(String(20), index=True)
+    account_country_iso: Mapped[str | None] = mapped_column(String(2))
+    price_cents: Mapped[int] = mapped_column(Integer)
+    quoted_price_cents: Mapped[int | None] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    price_source: Mapped[str] = mapped_column(String(16), default="bot_field")
+    raw_price_line: Mapped[str | None] = mapped_column(Text)
+    sold_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+    verification_deadline_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    verified_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    rejected_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    source: Mapped[str] = mapped_column(String(20), default="app")
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class SaleAdjustment(Base):
+    """Corrections are new rows. History stays truthful (**B19**)."""
+
+    __tablename__ = "sale_adjustments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sale_id: Mapped[int] = mapped_column(ForeignKey("sales.id", ondelete="CASCADE"), index=True)
+    delta_cents: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(String(80), default="operator")
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class BuyerBalanceRow(Base):
+    """The buyer\'s own books, mirrored. Never authoritative for ours (**D24**)."""
+
+    __tablename__ = "buyer_balances"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    buyer_id: Mapped[int] = mapped_column(ForeignKey("buyers.id", ondelete="CASCADE"), index=True)
+    balance_cents: Mapped[int | None] = mapped_column(Integer)
+    pending_cents: Mapped[int | None] = mapped_column(Integer)
+    income_cents: Mapped[int | None] = mapped_column(Integer)
+    sold_count: Mapped[int | None] = mapped_column(Integer)
+    unverified_count: Mapped[int | None] = mapped_column(Integer)
+    rank: Mapped[str | None] = mapped_column(String(24))
+    source: Mapped[str] = mapped_column(String(20), default="chat")
+    raw: Mapped[str | None] = mapped_column(Text)
+    fetched_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)

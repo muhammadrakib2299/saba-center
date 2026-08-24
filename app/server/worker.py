@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 import os
 import socket
 from collections.abc import Callable
@@ -31,9 +32,21 @@ log = get_logger("worker")
 
 LEASE_SECONDS = 300
 POLL_SECONDS = 0.5
+SCHEDULER_EVERY_TICKS = 120
 
-Handler = Callable[[dict[str, Any]], dict[str, Any]]
+Handler = Callable[[dict[str, Any]], Any]
 _handlers: dict[str, Handler] = {}
+
+
+def _call(func: Handler, payload: dict[str, Any]) -> dict[str, Any]:
+    """Handlers may be sync or async.
+
+    An async handler runs in its own event loop inside the worker thread, so Telegram work
+    never blocks the API's loop and never needs one to already exist.
+    """
+    if inspect.iscoroutinefunction(func):
+        return asyncio.run(func(payload)) or {}
+    return func(payload) or {}
 
 
 def handler(kind: str) -> Callable[[Handler], Handler]:
@@ -81,6 +94,85 @@ def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
         "orphans_resolved": report.orphans_resolved,
         "duration_ms": report.duration_ms,
     }
+
+
+@handler("verify_account")
+async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
+    from .services.verification import verify_account
+
+    report = await verify_account(str(payload["phone"]), owner=worker_id())
+    return {
+        "phone": report.phone,
+        "outcome": report.outcome,
+        "liveness": report.liveness,
+        "availability": report.availability,
+        "detail": report.detail,
+    }
+
+
+@handler("verify_sweep")
+def _verify_sweep(payload: dict[str, Any]) -> dict[str, Any]:
+    """Queue a verification per stale account. One task each, so one failure is one loss."""
+    from .services.verification import stale_candidates
+
+    limit = int(payload.get("limit", 500))
+    with session_scope() as session:
+        phones = stale_candidates(session, limit=limit)
+        for phone in phones:
+            enqueue(session, "verify_account", {"phone": phone}, account_id=None)
+    return {"queued": len(phones)}
+
+
+@handler("reconcile_buyer")
+def _reconcile_buyer(payload: dict[str, Any]) -> dict[str, Any]:
+    from .services import buyers as buyers_service
+    from .services import reconciliation
+
+    messages = [str(m) for m in payload.get("messages", [])]
+    with session_scope() as session:
+        buyer = buyers_service.get_buyer(session, str(payload["buyer"]))
+        report = reconciliation.ingest(
+            session, buyer, messages, source=str(payload.get("source", "buyer_history"))
+        )
+        return {
+            "buyer": report.buyer_key,
+            "events": report.events_parsed,
+            "new_sales": report.sales_recorded,
+            "revenue_cents": report.revenue_cents,
+            "marked_sold": report.accounts_marked_sold,
+            "unknown_to_us": report.unknown_to_us,
+        }
+
+
+@handler("reconcile_all")
+def _reconcile_all(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Placeholder until the seller client can read buyer history itself (P2).
+
+    It reports rather than pretending: a job that silently does nothing is worse than one
+    that says it has nothing to read.
+    """
+    from .services import buyers as buyers_service
+
+    with session_scope() as session:
+        active = [b.key for b in buyers_service.list_buyers(session, active_only=True)]
+    return {
+        "buyers": active,
+        "note": "buyer history is read by the seller client from P2; nothing to pull yet",
+    }
+
+
+@handler("purge_sessions")
+def _purge_sessions(_payload: dict[str, Any]) -> dict[str, Any]:
+    from .services.retention import purge_due
+
+    return purge_due()
+
+
+@handler("backup")
+def _backup(_payload: dict[str, Any]) -> dict[str, Any]:
+    from .services.backup import run_backup
+
+    return run_backup()
 
 
 # --- the loop --------------------------------------------------------------
@@ -143,7 +235,7 @@ def run_once(owner: str | None = None) -> bool:
         return True
 
     try:
-        result = func(payload)
+        result = _call(func, payload)
     except Exception as exc:
         with session_scope() as session:
             failed = session.get(Task, task_id)
@@ -174,7 +266,12 @@ def run_once(owner: str | None = None) -> bool:
 async def loop(stop: asyncio.Event) -> None:
     owner = worker_id()
     log.info("worker.started", owner=owner)
+    ticks = 0
     while not stop.is_set():
+        ticks += 1
+        if ticks % SCHEDULER_EVERY_TICKS == 1:
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(tick_scheduler)
         try:
             ran = await asyncio.to_thread(run_once, owner)
         except Exception as exc:  # pragma: no cover - the loop must never die
@@ -184,6 +281,14 @@ async def loop(stop: asyncio.Event) -> None:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=POLL_SECONDS)
     log.info("worker.stopped", owner=owner)
+
+
+def tick_scheduler() -> list[str]:
+    """Enqueue whatever periodic work is due. Cheap; runs every few seconds."""
+    from .jobs import schedule_due
+
+    with session_scope() as session:
+        return schedule_due(session)
 
 
 def recover_stale_leases() -> int:

@@ -18,13 +18,14 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, worker
 from .api import errors
-from .api.routes import accounts, health, imports
+from .api.routes import accounts, buyers, health, imports, sales
 from .api.routes import auth as auth_routes
 from .config import get_settings
 from .infra.db import session_scope
 from .infra.logging import configure_logging, get_logger
 from .schema import ensure_schema
 from .services import auth as auth_service
+from .services.buyers import seed_buyers
 
 log = get_logger("app")
 
@@ -54,6 +55,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     with session_scope() as session:
         if auth_service.autounlock_from_settings(session):
             log.warning("startup.autounlocked", reason="TGSELL_PASSPHRASE is set")
+        seeded = seed_buyers(session)
+        if seeded:
+            log.info("startup.buyers_seeded", keys=",".join(seeded))
 
     _stop_event = asyncio.Event()
     _worker_task = asyncio.create_task(worker.loop(_stop_event), name="tgsell-worker")
@@ -95,6 +99,8 @@ def create_app() -> FastAPI:
     app.include_router(auth_routes.router, prefix=api_prefix)
     app.include_router(accounts.router, prefix=api_prefix)
     app.include_router(imports.router, prefix=api_prefix)
+    app.include_router(buyers.router, prefix=api_prefix)
+    app.include_router(sales.router, prefix=api_prefix)
 
     if WEB_DIST.is_dir():
         app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")

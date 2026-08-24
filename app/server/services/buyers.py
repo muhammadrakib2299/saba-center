@@ -1,0 +1,227 @@
+"""Buyer profiles — configuration, not code (**D17**).
+
+The seed below is not a guess. Every peer id, command, transport and policy flag was read
+from the operator's own Telegram on 2026-08-24 and is documented in
+[`docs/BUYERS.md`](../../../docs/BUYERS.md). Two of them contradict what the inherited
+documentation assumed: neither chat buyer uses ``/sell``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..domain.errors import ConflictError, NotFoundError
+from ..domain.states import Transport
+from ..infra.db import utcnow
+from ..infra.models import Buyer
+from . import audit
+
+
+@dataclass(frozen=True, slots=True)
+class BuyerSeed:
+    key: str
+    display_name: str
+    bot_handle: str
+    peer_id: int
+    transport: Transport
+    commands: dict
+    active: bool
+    requires_sign_out: bool = False
+    supports_automated_settlement: bool = True
+    verification_seconds: int | None = None
+    notes: str = ""
+    channel: str = ""
+    entry: str = ""
+    price_source: str = ""
+    dialogue: list = field(default_factory=list)
+
+
+SEEDS: tuple[BuyerSeed, ...] = (
+    BuyerSeed(
+        key="tglion",
+        display_name="TG-LioN | API",
+        bot_handle="@TGLionAPI_bot",
+        peer_id=7407502440,
+        transport=Transport.BOT_CHAT,
+        commands={"start": "/start", "settings": "/settings", "prices": "/list"},
+        active=True,
+        verification_seconds=None,
+        entry="Sell Account (inline button) — there is no /sell",
+        price_source="/list → Sell, and the @TGLion_API channel",
+        channel="@TGLion_API",
+        notes=(
+            "Confirms unprompted, one line per account: 'Congrats +<phone> Add 1$'. "
+            "Rejects with 'Freeze +<phone> No Add' — a verdict the inherited audit never "
+            "mentions. Publishes capacity inline in the price list as '→ Full'. "
+            "Balance and rank via /settings."
+        ),
+        dialogue=[
+            {"step": "press", "button": "Sell Account"},
+            {"step": "submit_account"},
+            {"step": "await_final", "timeout_s": 600},
+            {"step": "classify"},
+        ],
+    ),
+    BuyerSeed(
+        key="tg_get2",
+        display_name="TG GET",
+        bot_handle="@tg_get2_bot",
+        peer_id=7727979280,
+        transport=Transport.BOT_CHAT,
+        commands={"start": "/start", "account": "/account", "prices": "/cap", "cancel": "/cancel"},
+        active=True,
+        requires_sign_out=True,
+        verification_seconds=3600,
+        entry="send the account — /start answers 'To start, send the default account'",
+        price_source="/cap",
+        notes=(
+            "Quotes the price at receipt and credits it minutes later, so an offer has two "
+            "prices. Refuses to verify while our own session is live: 'you have an active "
+            "session you haven't logged out from'. Verification window is per country — "
+            "3600s typically, 21600s for +44. /account mirrors verified and unverified counts."
+        ),
+        dialogue=[
+            {"step": "submit_account"},
+            {"step": "await", "kind": "received", "timeout_s": 60},
+            {"step": "capture", "field": "quoted_price"},
+            {"step": "capture", "field": "verification_deadline"},
+            {"step": "sign_out_required"},
+            {"step": "await_final", "timeout_s": 3600},
+            {"step": "classify"},
+        ],
+    ),
+    BuyerSeed(
+        key="newone",
+        display_name="NewOne Receiver",
+        bot_handle="@Virtual_Nuumberr_bot",
+        peer_id=6507648134,
+        transport=Transport.MINI_APP,
+        commands={"start": "/start"},
+        active=True,
+        supports_automated_settlement=False,
+        entry="＋ Sell account, inside the mini app",
+        price_source="in-app, plus its own channel",
+        channel="https://t.me/+MiVkVkSFEgxiZjlk",
+        notes=(
+            "A Telegram mini app with Balance / Pending / Income / Orders and levels. "
+            "Read-and-assist in v1 (D20): the app produces a work list, the operator "
+            "completes the sale, and the result is recorded against the offer. Automated "
+            "settlement stays off until its API is observed rather than guessed."
+        ),
+    ),
+    BuyerSeed(
+        key="botstar",
+        display_name="BOT - STAR",
+        bot_handle="@STTAR1_BOT",
+        peer_id=7791593059,
+        transport=Transport.BOT_CHAT,
+        commands={"start": "/start", "cancel": "/cancel"},
+        active=False,
+        entry="unknown — connected but never used",
+        price_source="its channel",
+        channel="https://t.me/+WvuURnelU2kzM2Rk",
+        notes="Configured, never used. Inert until someone gives it markers and a dry run.",
+    ),
+)
+
+
+def seed_buyers(session: Session, *, actor: str = "system") -> dict[str, int]:
+    """Insert the observed buyers. Existing rows are left alone — operator edits win."""
+    created: dict[str, int] = {}
+    for seed in SEEDS:
+        existing = session.scalar(select(Buyer).where(Buyer.key == seed.key))
+        if existing is not None:
+            continue
+        buyer = Buyer(
+            key=seed.key,
+            display_name=seed.display_name,
+            bot_handle=seed.bot_handle,
+            peer_id=seed.peer_id,
+            peer_pinned_at=utcnow(),
+            transport=seed.transport,
+            commands=seed.commands,
+            dialogue=seed.dialogue or None,
+            requires_sign_out=seed.requires_sign_out,
+            supports_automated_settlement=seed.supports_automated_settlement,
+            verification_seconds=seed.verification_seconds,
+            active=seed.active,
+            live_runs_enabled=False,
+            notes="\n".join(
+                part
+                for part in (
+                    f"Entry: {seed.entry}" if seed.entry else "",
+                    f"Prices: {seed.price_source}" if seed.price_source else "",
+                    f"Channel: {seed.channel}" if seed.channel else "",
+                    seed.notes,
+                )
+                if part
+            ),
+        )
+        session.add(buyer)
+        session.flush()
+        created[seed.key] = buyer.id
+        audit.record(
+            session,
+            action="buyer.seeded",
+            actor=actor,
+            entity_type="buyer",
+            entity_id=seed.key,
+            after={"peer_id": seed.peer_id, "transport": seed.transport.value},
+        )
+    return created
+
+
+def get_buyer(session: Session, key: str) -> Buyer:
+    buyer = session.scalar(select(Buyer).where(Buyer.key == key))
+    if buyer is None:
+        raise NotFoundError(f"No buyer with the key {key!r}.")
+    return buyer
+
+
+def list_buyers(session: Session, *, active_only: bool = False) -> list[Buyer]:
+    stmt = select(Buyer).order_by(Buyer.active.desc(), Buyer.key)
+    if active_only:
+        stmt = stmt.where(Buyer.active.is_(True))
+    return list(session.scalars(stmt))
+
+
+def pin_peer(session: Session, key: str, peer_id: int, *, actor: str = "operator") -> Buyer:
+    """Re-pin deliberately. A handle resolving elsewhere is a warning, not a routine event.
+
+    A deleted bot's handle can be re-registered by anyone, and this system hands login codes
+    to whatever answers (**N1**).
+    """
+    buyer = get_buyer(session, key)
+    if buyer.peer_id and buyer.peer_id != peer_id:
+        audit.record(
+            session,
+            action="buyer.peer_changed",
+            actor=actor,
+            entity_type="buyer",
+            entity_id=key,
+            before={"peer_id": buyer.peer_id},
+            after={"peer_id": peer_id},
+            note="A pinned identity changed. Confirm out of band before trusting it.",
+        )
+    buyer.peer_id = peer_id
+    buyer.peer_pinned_at = utcnow()
+    return buyer
+
+
+def set_live_runs(session: Session, key: str, enabled: bool, *, actor: str = "operator") -> Buyer:
+    buyer = get_buyer(session, key)
+    if enabled and not buyer.active:
+        raise ConflictError("An inactive buyer cannot have live runs enabled.")
+    buyer.live_runs_enabled = enabled
+    audit.record(
+        session,
+        action="buyer.live_runs",
+        actor=actor,
+        entity_type="buyer",
+        entity_id=key,
+        after={"live_runs_enabled": enabled},
+    )
+    return buyer

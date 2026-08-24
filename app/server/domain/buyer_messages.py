@@ -1,0 +1,193 @@
+"""Reading what a buyer said.
+
+Pure. No I/O. Every pattern here was captured verbatim from the operator's own Telegram on
+2026-08-24 and lives as a fixture in ``tests/fixtures/transcripts/``.
+
+This module answers *what happened*, not *what to do about it*. Turning an event into a
+verdict — and therefore into a decision about destroying a credential — is the classifier's
+job, and it uses operator-editable markers on top of these facts.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from enum import StrEnum
+
+from .money import bare_to_cents, to_cents
+from .phones import normalise_phone
+
+
+class EventKind(StrEnum):
+    SOLD = "sold"
+    """Money credited. TG-Lion: ``Congrats … Add 1$``; TG GET: ``… has been verified and 0.65$``."""
+    RECEIVED = "received"
+    """Acknowledged, price quoted, not yet paid. TG GET's first reply."""
+    REJECTED = "rejected"
+    """Refused outright with no payment. TG-Lion: ``Freeze … No Add``."""
+    BLOCKED = "blocked"
+    """Cannot verify while our own session is live. The reason sign-out is protocol (B7b)."""
+    BALANCE = "balance"
+    """A status/mirror message rather than an event about one account."""
+
+
+@dataclass(frozen=True, slots=True)
+class BuyerEvent:
+    kind: EventKind
+    phone: str = ""
+    price_cents: int | None = None
+    verification_seconds: int | None = None
+    detail: str = ""
+    raw: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class BuyerBalance:
+    account_id: int | None = None
+    balance_cents: int | None = None
+    sold_count: int | None = None
+    unverified_count: int | None = None
+    rank: str | None = None
+    raw: str = ""
+
+
+# --- per-account events -----------------------------------------------------
+
+#: 🎉 Congrats +34600333214 Add 1$
+_TGLION_SOLD = re.compile(
+    r"congrats\s*\+?(?P<phone>\d{6,15})\s*add\s*(?P<amount>[\d.,]+\s*\$?)", re.I
+)
+
+#: ❄️ Freeze +34643850914 No Add
+_TGLION_FREEZE = re.compile(r"freeze\s*\+?(?P<phone>\d{6,15})\s*no\s*add", re.I)
+
+#: 📥 - Account received - Number • +351960320803 [ 🇵🇹 ] - Price ( 0.65 ) !
+#:      Account will be automatically verified after 3600 seconds •
+_TGGET_RECEIVED = re.compile(
+    r"account\s+received.*?\+?(?P<phone>\d{6,15}).*?price\s*\(\s*(?P<amount>[\d.,]+)\s*\)",
+    re.I | re.S,
+)
+_TGGET_WINDOW = re.compile(r"verified\s+after\s+(?P<seconds>\d+)\s*seconds", re.I)
+
+#: Congratulations, the number +351960320803 has been verified and 0.65$ has been added…
+_TGGET_VERIFIED = re.compile(
+    r"number\s*\+?(?P<phone>\d{6,15})\s+has\s+been\s+verified\s+and\s+(?P<amount>[\d.,]+\s*\$?)",
+    re.I,
+)
+
+#: ❗ Cannot verify the account with number +447507346261, you have an active session…
+_TGGET_BLOCKED = re.compile(
+    r"cannot\s+verify\s+the\s+account\s+with\s+number\s*\+?(?P<phone>\d{6,15})(?P<rest>.*)",
+    re.I | re.S,
+)
+
+_ACTIVE_SESSION = re.compile(r"active\s+session", re.I)
+
+
+def parse_event(text: str) -> BuyerEvent | None:
+    """Read one buyer message. Returns ``None`` when it says nothing about an account.
+
+    Order matters here for the same reason it matters in the classifier: a *blocked*
+    message also contains the word "verify", and a *received* message contains a price
+    that is not yet money.
+    """
+    if not text:
+        return None
+    raw = text.strip()
+
+    if (m := _TGGET_BLOCKED.search(raw)) is not None:
+        detail = (
+            "active session not signed out"
+            if _ACTIVE_SESSION.search(m.group("rest"))
+            else "cannot verify"
+        )
+        return BuyerEvent(
+            EventKind.BLOCKED, normalise_phone(m.group("phone")), detail=detail, raw=raw
+        )
+
+    if (m := _TGLION_FREEZE.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.REJECTED,
+            normalise_phone(m.group("phone")),
+            price_cents=0,
+            detail="frozen, no payment",
+            raw=raw,
+        )
+
+    if (m := _TGGET_RECEIVED.search(raw)) is not None:
+        window = _TGGET_WINDOW.search(raw)
+        return BuyerEvent(
+            EventKind.RECEIVED,
+            normalise_phone(m.group("phone")),
+            price_cents=bare_to_cents(m.group("amount")),
+            verification_seconds=int(window.group("seconds")) if window else None,
+            detail="quoted at receipt, not yet credited",
+            raw=raw,
+        )
+
+    if (m := _TGGET_VERIFIED.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.SOLD,
+            normalise_phone(m.group("phone")),
+            price_cents=to_cents(m.group("amount")) or bare_to_cents(m.group("amount")),
+            detail="credited",
+            raw=raw,
+        )
+
+    if (m := _TGLION_SOLD.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.SOLD,
+            normalise_phone(m.group("phone")),
+            price_cents=to_cents(m.group("amount")) or bare_to_cents(m.group("amount")),
+            detail="credited",
+            raw=raw,
+        )
+
+    return None
+
+
+def parse_events(texts: list[str]) -> list[BuyerEvent]:
+    return [event for event in (parse_event(t) for t in texts) if event is not None]
+
+
+# --- balance mirrors --------------------------------------------------------
+
+_ID = re.compile(r"(?:account\s+)?id[:\s|]*?(\d{5,})", re.I)
+_VERIFIED_COUNT = re.compile(r"verified\s+accounts?\s*[:\-]?\s*(\d+)", re.I)
+_UNVERIFIED_COUNT = re.compile(r"unverified\s+accounts?\s*[:\-]?\s*(\d+)", re.I)
+_TOTAL_BALANCE = re.compile(r"total\s+balance\s*[:\-]?\s*([\d.,]+\s*\$?)", re.I)
+_BALANCE_SELL = re.compile(r"balance\s+sell\s*\|?\s*([\d.,]+\s*(?:USD|\$)?)", re.I)
+_TOTAL_SELL = re.compile(r"total\s+sell\s*:?\s*\[?\s*(\d+)", re.I)
+_RANK = re.compile(r"rank\s*[:\|]?\s*([A-Za-z0-9]+)", re.I)
+
+
+def parse_balance(text: str) -> BuyerBalance | None:
+    """TG GET's ``/account`` and TG-Lion's ``/settings`` — the buyer's own books.
+
+    Neither figure appears in any inherited ledger, which is exactly why reconciliation
+    reads them (**D24**).
+    """
+    if not text:
+        return None
+    raw = text.strip()
+
+    balance = _TOTAL_BALANCE.search(raw) or _BALANCE_SELL.search(raw)
+    verified = _VERIFIED_COUNT.search(raw)
+    total_sell = _TOTAL_SELL.search(raw)
+    if balance is None and verified is None and total_sell is None:
+        return None
+
+    account_id = _ID.search(raw)
+    unverified = _UNVERIFIED_COUNT.search(raw)
+    rank = _RANK.search(raw)
+
+    return BuyerBalance(
+        account_id=int(account_id.group(1)) if account_id else None,
+        balance_cents=to_cents(balance.group(1)) if balance else None,
+        sold_count=int(verified.group(1))
+        if verified
+        else (int(total_sell.group(1)) if total_sell else None),
+        unverified_count=int(unverified.group(1)) if unverified else None,
+        rank=rank.group(1) if rank else None,
+        raw=raw,
+    )

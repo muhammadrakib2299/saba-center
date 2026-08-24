@@ -150,7 +150,7 @@ class AccountPatch(BaseModel):
 
 
 class BulkAction(BaseModel):
-    action: str = Field(pattern="^(hold|release|quarantine)$")
+    action: str = Field(pattern="^(hold|release|quarantine|verify)$")
     phones: list[str] = Field(min_length=1, max_length=500)
     reason: str | None = None
 
@@ -248,3 +248,96 @@ class HealthOut(BaseModel):
     open_quarantine: int
     pending_tasks: int
     worker_running: bool
+
+
+# --- P1: verification, buyers, money ---------------------------------------
+
+
+class VerifyResultOut(BaseModel):
+    phone_masked: str
+    outcome: str
+    liveness: str
+    availability: str
+    detail: str = ""
+
+
+class BuyerOut(BaseModel):
+    key: str
+    display_name: str
+    bot_handle: str
+    peer_id: int | None
+    peer_pinned_at: datetime | None
+    transport: str
+    commands: dict
+    active: bool
+    live_runs_enabled: bool
+    requires_sign_out: bool
+    requires_2fa_password: bool
+    supports_automated_settlement: bool
+    verification_seconds: int | None
+    notes: str | None
+    sales_count: int
+    revenue_cents: int
+    revenue_display: str
+    offers_count: int
+    their_balance_cents: int | None = None
+    """What the buyer says it owes us. Never authoritative for our books (D24)."""
+    their_sold_count: int | None = None
+    their_balance_at: datetime | None = None
+
+
+class PinPeerRequest(BaseModel):
+    peer_id: int = Field(gt=0)
+
+
+class ReconcileRequest(BaseModel):
+    messages: list[str] = Field(min_length=1, max_length=5000)
+    source: str = "buyer_history"
+
+
+class ReconcileResultOut(BaseModel):
+    buyer_key: str
+    messages_read: int
+    events_parsed: int
+    sales_recorded: int
+    revenue_cents: int
+    accounts_marked_sold: list[str]
+    unknown_to_us: list[str]
+    unreadable: list[str] = Field(default_factory=list)
+
+
+class SaleOut(BaseModel):
+    id: int
+    phone_masked: str
+    country_iso: str | None
+    buyer: str
+    price_cents: int
+    price_display: str
+    quoted_price_cents: int | None
+    price_source: str
+    sold_at: datetime
+    verification_deadline_at: datetime | None
+    verified_at: datetime | None
+    source: str
+
+
+class SalesSummaryOut(BaseModel):
+    from_: datetime
+    to: datetime
+    count: int
+    gross_cents: int
+    quoted_cents: int
+    adjustments_cents: int
+    net_cents: int
+    net_display: str
+    per_buyer: list[dict]
+    per_country: list[dict]
+
+
+class JobStatusOut(BaseModel):
+    kind: str
+    every_seconds: int
+    description: str
+    last_run: str | None
+    age_seconds: int | None
+    due: bool

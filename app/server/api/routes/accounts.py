@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from ...domain.states import Availability
 from ...services import inventory
 from ...services.inventory import AccountFilter
+from ...worker import enqueue
 from ..deps import db_session, require_operator, stale_before
 from ..schemas import (
     AccountDetail,
@@ -26,6 +27,7 @@ from ..schemas import (
     BulkAction,
     Page,
     ProxyOut,
+    TaskOut,
 )
 
 router = APIRouter(prefix="/accounts", tags=["inventory"])
@@ -134,12 +136,38 @@ def patch_account(
     return get_account(phone, session=session, _="operator")
 
 
+@router.post("/{phone}/verify", response_model=TaskOut, status_code=202)
+def verify(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> TaskOut:
+    """Queue a proof-of-sign-in. Never runs inside the request — it dials Telegram."""
+    account = inventory.get_account(session, phone)
+    task = enqueue(
+        session,
+        "verify_account",
+        {"phone": account.phone},
+        account_id=account.id,
+        idempotency_key=None,
+    )
+    return TaskOut.model_validate(task)
+
+
 @router.post("/bulk", response_model=dict)
 def bulk(
     payload: BulkAction,
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> dict:
+    if payload.action == "verify":
+        queued = []
+        for phone in payload.phones:
+            account = inventory.get_account(session, phone)
+            enqueue(session, "verify_account", {"phone": account.phone}, account_id=account.id)
+            queued.append(phone)
+        return {"action": "verify", "changed": len(queued), "skipped": []}
+
     target = {
         "hold": Availability.HELD,
         "release": Availability.SELLABLE,

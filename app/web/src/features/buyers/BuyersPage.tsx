@@ -2,8 +2,8 @@
  * Buyers — configuration, and the marker tester.
  *
  * Every buyer is different: one wants a button pressed, one wants a bare forward, one pays
- * only once the account is signed out. All of that is configuration, not code, so adding
- * the fourth buyer costs a row in a table rather than a release (**B13**).
+ * only once the account is signed out. All of that is configuration, not code, so adding the
+ * fourth buyer costs a row in a table rather than a release (**B13**).
  *
  * The marker tester is the safety feature. Before a phrase is saved it is replayed against
  * every stored transcript, and the danger report says how many past replies it would newly
@@ -11,40 +11,58 @@
  * marker turns live runs off for that buyer until someone reviews a dry run.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type BuyerSummary, type MarkerTestResult } from "../../api/client";
+import { api, type BuyerSummary, type MarkerRow, type MarkerTestResult } from "../../api/client";
 import * as Icon from "../../components/icons";
+import { ICON } from "../../components/icons";
+import { DataTable, type Column } from "../../components/table";
 import { useToast } from "../../components/toast";
 import {
   Button,
+  Checkbox,
   EmptyState,
   Field,
   Grid,
   Modal,
   Page,
-  PageBody,
+  PageFill,
   PageHeader,
   Panel,
   Pill,
   RelativeTime,
   Row,
+  SearchInput,
   SkeletonText,
-  Td,
-  Th,
   cx,
   inputClass,
   money,
   problemOf,
   selectClass,
+  useTicker,
 } from "../../components/ui";
 
 const KINDS = ["sold", "duplicate", "failed", "rejected", "blocked", "needs_2fa", "country_full"];
 
 export function BuyersPage() {
+  useTicker(60_000);
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
   const [open, setOpen] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [onlyActive, setOnlyActive] = useState(false);
+
+  const rows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return (buyers.data ?? []).filter(
+      (buyer) =>
+        (!onlyActive || buyer.active) &&
+        (!needle ||
+          buyer.display_name.toLowerCase().includes(needle) ||
+          buyer.key.toLowerCase().includes(needle) ||
+          buyer.bot_handle.toLowerCase().includes(needle)),
+    );
+  }, [buyers.data, query, onlyActive]);
 
   const live = (buyers.data ?? []).filter((buyer) => buyer.live_runs_enabled).length;
   const active = (buyers.data ?? []).filter((buyer) => buyer.active).length;
@@ -53,7 +71,7 @@ export function BuyersPage() {
     <Page>
       <PageHeader
         title="Buyers"
-        icon={<Icon.Bot size={18} />}
+        icon={<Icon.Buyers size={17} {...ICON} />}
         subtitle={
           buyers.data
             ? `${buyers.data.length} configured · ${active} active · ${live} allowed to sell live`
@@ -61,62 +79,99 @@ export function BuyersPage() {
         }
         actions={
           <Button onClick={() => buyers.refetch()} loading={buyers.isFetching}>
-            <Icon.Refresh size={13} />
+            <Icon.Refresh size={12} {...ICON} />
             Refresh
           </Button>
         }
+        tools={
+          <>
+            <SearchInput
+              className="w-52"
+              value={query}
+              onChange={setQuery}
+              placeholder="Name or handle"
+            />
+            <Checkbox checked={onlyActive} onChange={setOnlyActive} label="active only" />
+            <span className="ml-auto text-[11px] text-faint">
+              Configuration, not code — each is pinned by peer id, because a handle is not an
+              identity
+            </span>
+          </>
+        }
       />
 
-      <PageBody>
+      <PageFill className="scroll-area">
         {buyers.isLoading ? (
           <Grid cols={2}>
-            <Panel loading skeleton={<SkeletonText lines={6} />} title="Loading">
-              <span />
-            </Panel>
-            <Panel loading skeleton={<SkeletonText lines={6} />} title="Loading">
-              <span />
-            </Panel>
+            {[1, 2].map((index) => (
+              <Panel key={index} title="Loading" loading skeleton={<SkeletonText lines={6} />}>
+                <span />
+              </Panel>
+            ))}
           </Grid>
         ) : buyers.isError ? (
-          <Panel title="Could not load buyers" error={buyers.error} onRetry={() => buyers.refetch()}>
+          <Panel
+            title="Could not load buyers"
+            error={buyers.error}
+            onRetry={() => buyers.refetch()}
+          >
             <span />
           </Panel>
-        ) : (buyers.data?.length ?? 0) === 0 ? (
+        ) : rows.length === 0 ? (
           <EmptyState
-            title="No buyers configured"
-            hint="Connect a Telegram account in Settings, then pick a bot out of its chat list to add it as a buyer."
-            icon={<Icon.Bot size={22} />}
+            title={query || onlyActive ? "No buyer matches" : "No buyers configured"}
+            hint={
+              query || onlyActive
+                ? "Clear the filter to see them all."
+                : "Connect a Telegram account in Settings, then pick a bot out of its chat list."
+            }
+            icon={<Icon.Buyers size={18} {...ICON} />}
           />
         ) : (
           <Grid cols={2}>
-            {(buyers.data ?? []).map((buyer) => (
-              <BuyerCard key={buyer.key} buyer={buyer} onMarkers={() => setOpen(buyer.key)} />
+            {rows.map((buyer, index) => (
+              <BuyerCard
+                key={buyer.key}
+                buyer={buyer}
+                rise={((index % 4) + 1) as 1 | 2 | 3 | 4}
+                onMarkers={() => setOpen(buyer.key)}
+              />
             ))}
           </Grid>
         )}
-      </PageBody>
+      </PageFill>
 
       {open && <MarkerPanel buyerKey={open} onClose={() => setOpen(null)} />}
     </Page>
   );
 }
 
-function BuyerCard({ buyer, onMarkers }: { buyer: BuyerSummary; onMarkers: () => void }) {
+function BuyerCard({
+  buyer,
+  onMarkers,
+  rise,
+}: {
+  buyer: BuyerSummary;
+  onMarkers: () => void;
+  rise: 1 | 2 | 3 | 4;
+}) {
   return (
     <Panel
       title={buyer.display_name}
-      icon={<Icon.Bot size={14} />}
+      icon={<Icon.Buyers size={13} {...ICON} />}
       hint={buyer.bot_handle}
-      className={cx(!buyer.active && "opacity-75")}
+      rise={rise}
+      className={cx(!buyer.active && "opacity-70")}
       actions={
         <>
           <Pill
             value={buyer.active ? "active" : "inactive"}
             kind="plain"
+            dot
             tone={buyer.active ? "good" : "neutral"}
           />
           <Pill
-            value={buyer.live_runs_enabled ? "live runs on" : "dry-run only"}
+            value={buyer.live_runs_enabled ? "live" : "dry only"}
             kind="plain"
             tone={buyer.live_runs_enabled ? "warn" : "neutral"}
             title={
@@ -129,11 +184,11 @@ function BuyerCard({ buyer, onMarkers }: { buyer: BuyerSummary; onMarkers: () =>
       }
       footer={
         buyer.peer_id
-          ? `Pinned to peer ${buyer.peer_id}${buyer.peer_pinned_at ? "" : " (never confirmed)"} — a handle is not an identity.`
-          : "Not pinned to a peer id. It cannot be talked to safely until it is."
+          ? `Pinned to peer ${buyer.peer_id}${buyer.peer_pinned_at ? "" : " (never confirmed)"}`
+          : "Not pinned to a peer id — it cannot be talked to safely until it is."
       }
     >
-      <div className="grid grid-cols-2 gap-x-5">
+      <div className="grid grid-cols-2 gap-x-4">
         <Row label="Transport">{buyer.transport.replace(/_/g, " ")}</Row>
         <Row label="Sales">
           {buyer.sales_count} · {buyer.revenue_display}
@@ -144,7 +199,7 @@ function BuyerCard({ buyer, onMarkers }: { buyer: BuyerSummary; onMarkers: () =>
         </Row>
         <Row label="Price command">
           {buyer.commands?.prices ? (
-            <code className="rounded bg-sunken px-1 py-0.5 font-mono text-[11.5px]">
+            <code className="rounded bg-sunken px-1 font-mono text-[11px]">
               {buyer.commands.prices}
             </code>
           ) : (
@@ -156,7 +211,7 @@ function BuyerCard({ buyer, onMarkers }: { buyer: BuyerSummary; onMarkers: () =>
             <>
               {money(buyer.their_balance_cents)}
               {buyer.their_balance_at && (
-                <span className="ml-1.5 text-[11px] text-faint">
+                <span className="ml-1 text-[10.5px] text-faint">
                   <RelativeTime value={buyer.their_balance_at} />
                 </span>
               )}
@@ -167,7 +222,7 @@ function BuyerCard({ buyer, onMarkers }: { buyer: BuyerSummary; onMarkers: () =>
         </Row>
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-1.5">
+      <div className="mt-2.5 flex flex-wrap gap-1">
         {buyer.requires_sign_out && (
           <Tag tone="warn">will not credit until the account is signed out</Tag>
         )}
@@ -176,13 +231,13 @@ function BuyerCard({ buyer, onMarkers }: { buyer: BuyerSummary; onMarkers: () =>
       </div>
 
       {buyer.notes && (
-        <p className="mt-3 whitespace-pre-line break-words text-[11.5px] leading-relaxed text-muted">
+        <p className="mt-2.5 line-clamp-4 whitespace-pre-line break-words text-[11px] leading-relaxed text-muted">
           {buyer.notes}
         </p>
       )}
 
-      <Button className="mt-3" onClick={onMarkers}>
-        <Icon.Filter size={13} />
+      <Button size="sm" className="mt-2.5" onClick={onMarkers}>
+        <Icon.Filter size={11} {...ICON} />
         Markers
       </Button>
     </Panel>
@@ -193,7 +248,7 @@ function Tag({ tone, children }: { tone: "warn" | "neutral"; children: React.Rea
   return (
     <span
       className={cx(
-        "rounded px-1.5 py-0.5 text-[11px] font-medium",
+        "rounded px-1.5 py-0.5 text-[10.5px] font-medium",
         tone === "warn" ? "bg-warn-soft text-warn" : "bg-neutral-soft text-neutral",
       )}
     >
@@ -201,6 +256,8 @@ function Tag({ tone, children }: { tone: "warn" | "neutral"; children: React.Rea
     </span>
   );
 }
+
+/* ====================================================================== markers */
 
 function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => void }) {
   const queryClient = useQueryClient();
@@ -211,7 +268,10 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
   const [isRegex, setIsRegex] = useState(false);
   const [danger, setDanger] = useState<MarkerTestResult | null>(null);
 
-  const markers = useQuery({ queryKey: ["markers", buyerKey], queryFn: () => api.markers(buyerKey) });
+  const markers = useQuery({
+    queryKey: ["markers", buyerKey],
+    queryFn: () => api.markers(buyerKey),
+  });
 
   const test = useMutation({
     mutationFn: () => api.testMarker(buyerKey, { kind, pattern, is_regex: isRegex }),
@@ -237,66 +297,79 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
     onError: (error) => toast.error("Could not save that", problemOf(error)?.detail),
   });
 
+  const columns: Column<MarkerRow>[] = [
+    {
+      key: "kind",
+      header: "Kind",
+      width: "112px",
+      filter: "select",
+      value: (row) => row.kind,
+      render: (row) => (
+        <Pill
+          value={row.kind}
+          kind="plain"
+          tone={row.kind === "sold" ? "good" : row.kind === "duplicate" ? "info" : "neutral"}
+        />
+      ),
+    },
+    {
+      key: "pattern",
+      header: "Pattern",
+      filter: "text",
+      value: (row) => row.pattern,
+      render: (row) => <span className="font-mono text-[11px]">{row.pattern}</span>,
+    },
+    {
+      key: "match",
+      header: "Match",
+      width: "64px",
+      value: (row) => (row.is_regex ? "regex" : "text"),
+      render: (row) => (
+        <span className="text-[11px] text-faint">{row.is_regex ? "regex" : "text"}</span>
+      ),
+    },
+    {
+      key: "source",
+      header: "Source",
+      width: "84px",
+      filter: "select",
+      value: (row) => row.source,
+      render: (row) => <span className="text-[11px] text-faint">{row.source}</span>,
+    },
+  ];
+
   return (
     <Modal
       width="lg"
       title={`Markers — ${buyerKey}`}
       subtitle="Evaluation order is fixed: duplicate → blocked → needs 2FA → country full → failed → rejected → sold. A reply that matches nothing is unknown, and unknown never destroys anything."
-      icon={<Icon.Filter size={17} />}
+      icon={<Icon.Filter size={16} {...ICON} />}
       onClose={onClose}
       footer={<Button onClick={onClose}>Close</Button>}
     >
-      <div className="overflow-hidden rounded-[8px] border border-line">
-        {markers.isLoading ? (
-          <div className="p-3">
-            <SkeletonText lines={4} />
-          </div>
-        ) : (markers.data?.length ?? 0) === 0 ? (
-          <EmptyState
-            title="No markers yet"
-            hint="Every reply will classify as unknown — which is safe, and sells nothing."
-            icon={<Icon.Filter size={18} />}
-            compact
-          />
-        ) : (
-          <table className="w-full border-collapse">
-            <thead className="thead">
-              <tr>
-                <Th width="110px">Kind</Th>
-                <Th>Pattern</Th>
-                <Th width="70px">Match</Th>
-                <Th width="90px">Source</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {(markers.data ?? []).map((marker) => (
-                <tr key={marker.id} className="row-hover">
-                  <Td>
-                    <Pill
-                      value={marker.kind}
-                      kind="plain"
-                      tone={
-                        marker.kind === "sold"
-                          ? "good"
-                          : marker.kind === "duplicate"
-                            ? "info"
-                            : "neutral"
-                      }
-                    />
-                  </Td>
-                  <Td className="font-mono text-[11.5px]">{marker.pattern}</Td>
-                  <Td className="text-[11.5px] text-faint">{marker.is_regex ? "regex" : "text"}</Td>
-                  <Td className="text-[11.5px] text-faint">{marker.source}</Td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+      <div className="max-h-[240px] overflow-hidden rounded-[8px] border border-line">
+        <DataTable
+          rows={markers.data ?? []}
+          columns={columns}
+          getKey={(row) => row.id}
+          loading={markers.isLoading}
+          sl={false}
+          controls={false}
+          dense
+          empty={
+            <EmptyState
+              title="No markers yet"
+              hint="Every reply will classify as unknown — which is safe, and sells nothing."
+              icon={<Icon.Filter size={16} {...ICON} />}
+              compact
+            />
+          }
+        />
       </div>
 
-      <section className="mt-4 rounded-[8px] border border-line p-3.5">
-        <h3 className="text-[13px] font-semibold text-ink">Add a marker</h3>
-        <div className="mt-2.5 grid gap-3 sm:grid-cols-[150px_1fr_auto]">
+      <section className="mt-3 rounded-[8px] border border-line p-3">
+        <h3 className="text-[12.5px] font-semibold text-ink">Add a marker</h3>
+        <div className="mt-2 grid gap-2.5 sm:grid-cols-[144px_1fr_auto]">
           <Field label="Kind">
             <select
               className={selectClass}
@@ -324,29 +397,23 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
               placeholder="congrats .* add"
             />
           </Field>
-          <div className="flex items-end pb-[3px]">
-            <label className="inline-flex h-[30px] cursor-pointer items-center gap-1.5 text-[12px] text-muted">
-              <input
-                type="checkbox"
+          <div className="flex items-end pb-[2px]">
+            <label className="inline-flex h-[28px] cursor-pointer items-center gap-1.5 text-[11.5px] text-muted">
+              <Checkbox
                 checked={isRegex}
-                onChange={(event) => {
-                  setIsRegex(event.target.checked);
+                onChange={(next) => {
+                  setIsRegex(next);
                   setDanger(null);
                 }}
-                className="accent-[var(--c-accent)]"
               />
               regex
             </label>
           </div>
         </div>
 
-        <div className="mt-3 flex items-center gap-2">
-          <Button
-            loading={test.isPending}
-            disabled={!pattern.trim()}
-            onClick={() => test.mutate()}
-          >
-            <Icon.Shield size={13} />
+        <div className="mt-2.5 flex items-center gap-2">
+          <Button loading={test.isPending} disabled={!pattern.trim()} onClick={() => test.mutate()}>
+            <Icon.Secure size={12} {...ICON} />
             Test against every transcript
           </Button>
           <Button
@@ -356,7 +423,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
             onClick={() => save.mutate()}
             title={danger ? undefined : "Test it first — that is the point of the tester"}
           >
-            <Icon.Check size={13} />
+            <Icon.Check size={12} {...ICON} />
             Save
           </Button>
         </div>
@@ -364,27 +431,27 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
         {danger && (
           <div
             className={cx(
-              "mt-3 rounded-[8px] p-3",
+              "mt-2.5 rounded-[8px] p-2.5",
               danger.is_dangerous ? "bg-bad-soft" : "bg-sunken",
             )}
           >
             <p
               className={cx(
-                "flex items-start gap-2 text-[12.5px] leading-relaxed",
+                "flex items-start gap-1.5 text-[12px] leading-relaxed",
                 danger.is_dangerous ? "font-medium text-bad" : "text-muted",
               )}
             >
               {danger.is_dangerous ? (
-                <Icon.Alert size={14} className="mt-0.5 shrink-0" />
+                <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
               ) : (
-                <Icon.Check size={14} className="mt-0.5 shrink-0 text-good" />
+                <Icon.Check size={13} {...ICON} className="mt-px shrink-0 text-good" />
               )}
               {danger.is_dangerous
                 ? `${danger.newly_destructive} past repl${danger.newly_destructive === 1 ? "y" : "ies"} would newly become a sale — those accounts would have been signed out.`
                 : `Checked ${danger.total_checked} transcript(s); nothing would newly become a sale.`}
             </p>
             {danger.changed.length > 0 && (
-              <ul className="mt-2 space-y-1 font-mono text-[11.5px] text-muted">
+              <ul className="mt-1.5 space-y-0.5 font-mono text-[11px] text-muted">
                 {danger.changed.slice(0, 6).map((change) => (
                   <li key={change.offer_id as number} className="truncate">
                     #{String(change.offer_id)} {String(change.before)} → {String(change.after)}:{" "}
@@ -393,7 +460,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
                 ))}
               </ul>
             )}
-            <p className="mt-2 text-[11.5px] text-muted">
+            <p className="mt-1.5 text-[11px] text-muted">
               Saving turns live runs off for this buyer until a dry run is reviewed again.
             </p>
           </div>

@@ -1,16 +1,18 @@
 /**
  * Prices — the screen that decides where stock goes.
  *
- * Three ways in, all ending in the same table:
+ * Three ways in, all ending in the same table: **hourly** on its own through the connected
+ * account, **on demand** with the refresh button, and **pasted** when a buyer answers
+ * somewhere the app cannot reach.
  *
- *   * **Hourly**, on its own, through the connected account.
- *   * **On demand**, with the refresh button, when you cannot wait an hour.
- *   * **Pasted**, when a buyer answers somewhere the app cannot reach.
+ * The matrix carries one column per active buyer, built at render time — adding a fourth
+ * buyer widens the table rather than needing a release. Beside the prices sit the two facts
+ * that turn a price list into a decision: how many accounts we **hold** for that country,
+ * and how many that buyer still **wants**. A high price for a country we hold nothing in is
+ * not an opportunity, and neither is a good price from a buyer who wants two.
  *
- * Every price shows its source, its age and — where the buyer publishes one — how many
- * accounts they still want. A stale price routes stock to the wrong buyer, which is the
- * expensive mistake, so age is never hidden and a line that failed to parse appears at the
- * top rather than disappearing: the old price was kept, and that is worth knowing (**B29**).
+ * A stale price routes stock to the wrong buyer, so age is never hidden, and a line that
+ * failed to parse appears rather than disappearing: the old price was kept (**B29**).
  */
 
 import { useMemo, useState } from "react";
@@ -18,6 +20,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type BuyerSummary, type PriceRow } from "../../api/client";
 import * as Icon from "../../components/icons";
+import { ICON } from "../../components/icons";
+import { DataTable, type Column } from "../../components/table";
 import { useToast } from "../../components/toast";
 import {
   Age,
@@ -27,24 +31,30 @@ import {
   Field,
   Modal,
   Page,
+  PageFill,
   PageHeader,
-  PageTable,
   Panel,
   Pill,
   SearchInput,
-  Segmented,
-  SkeletonRows,
-  Td,
-  Th,
   cx,
   inputClass,
   money,
   problemOf,
+  useTicker,
 } from "../../components/ui";
 
-type Sort = "country" | "best" | "spread";
+type MatrixRow = {
+  iso: string;
+  byBuyer: Record<string, PriceRow>;
+  stock: number;
+  best: number;
+  bestBuyer: string | null;
+  spread: number;
+  wanted: number | null;
+};
 
 export function PricesPage() {
+  useTicker(60_000);
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -52,20 +62,27 @@ export function PricesPage() {
   const [text, setText] = useState("");
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<Sort>("country");
   const [refreshing, setRefreshing] = useState<string | null>(null);
+  const [onlyStocked, setOnlyStocked] = useState(false);
 
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
-  const prices = useQuery({ queryKey: ["prices"], queryFn: () => api.prices(), refetchInterval: 120_000 });
+  const prices = useQuery({
+    queryKey: ["prices"],
+    queryFn: () => api.prices(),
+    refetchInterval: 120_000,
+  });
   const alerts = useQuery({ queryKey: ["price-alerts"], queryFn: api.priceAlerts });
   const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
+  const overview = useQuery({ queryKey: ["sell-overview"], queryFn: () => api.sellOverview({}) });
 
   const connected = (sellers.data ?? []).some((seller) => seller.authorized && seller.active);
+  const active = useMemo(() => (buyers.data ?? []).filter((b) => b.active), [buyers.data]);
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["prices"] });
     queryClient.invalidateQueries({ queryKey: ["price-alerts"] });
     queryClient.invalidateQueries({ queryKey: ["sell-overview"] });
+    queryClient.invalidateQueries({ queryKey: ["notifications"] });
   };
 
   const ingest = useMutation({
@@ -95,7 +112,7 @@ export function PricesPage() {
       } else {
         toast.success(
           `${report.parsed} prices read`,
-          `${report.updated} changed${report.listened.length ? ` · from ${report.listened.length} channel post(s)` : ""}${report.unreadable ? ` · ${report.unreadable} line(s) unreadable` : ""}`,
+          `${report.updated} changed${report.listened.length ? ` · ${report.listened.length} from channels` : ""}${report.unreadable ? ` · ${report.unreadable} unreadable` : ""}`,
         );
       }
     },
@@ -103,19 +120,23 @@ export function PricesPage() {
       toast.error("Could not refresh", problemOf(error)?.detail ?? (error as Error).message),
   });
 
-  const active = useMemo(() => (buyers.data ?? []).filter((buyer) => buyer.active), [buyers.data]);
+  /** How many sellable accounts we hold per country — the other half of the decision. */
+  const stock = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of overview.data?.countries ?? []) map.set(row.country, row.count);
+    return map;
+  }, [overview.data]);
 
-  /** country → buyer → price, so the grid reads the way the decision is made. */
-  const grid = useMemo(() => {
-    const rows = new Map<string, Record<string, PriceRow>>();
+  const rows = useMemo<MatrixRow[]>(() => {
+    const byCountry = new Map<string, Record<string, PriceRow>>();
     for (const row of prices.data ?? []) {
-      const bucket = rows.get(row.country_iso) ?? {};
+      const bucket = byCountry.get(row.country_iso) ?? {};
       bucket[row.buyer] = row;
-      rows.set(row.country_iso, bucket);
+      byCountry.set(row.country_iso, bucket);
     }
 
     const needle = query.trim().toLowerCase();
-    const entries = [...rows.entries()]
+    return [...byCountry.entries()]
       .filter(([iso]) => !needle || iso.toLowerCase().includes(needle))
       .map(([iso, byBuyer]) => {
         const usable = active
@@ -124,101 +145,225 @@ export function PricesPage() {
         const cents = usable.map((row) => row.price_cents);
         const best = cents.length ? Math.max(...cents) : 0;
         const worst = cents.length ? Math.min(...cents) : 0;
-        const bestBuyer =
-          usable.find((row) => row.price_cents === best)?.buyer ?? null;
-        return { iso, byBuyer, best, bestBuyer, spread: best - worst };
-      });
+        const wanted = usable.reduce<number | null>(
+          (sum, row) => (row.qty_wanted === null ? sum : (sum ?? 0) + row.qty_wanted),
+          null,
+        );
+        return {
+          iso,
+          byBuyer,
+          stock: stock.get(iso) ?? 0,
+          best,
+          bestBuyer: usable.find((row) => row.price_cents === best)?.buyer ?? null,
+          spread: best - worst,
+          wanted,
+        };
+      })
+      .filter((row) => !onlyStocked || row.stock > 0);
+  }, [prices.data, active, query, stock, onlyStocked]);
 
-    if (sort === "best") entries.sort((a, b) => b.best - a.best);
-    else if (sort === "spread") entries.sort((a, b) => b.spread - a.spread || b.best - a.best);
-    else entries.sort((a, b) => a.iso.localeCompare(b.iso));
-
-    return entries;
-  }, [prices.data, active, query, sort]);
-
-  /** How stale the freshest price from each buyer is — the header's honesty check. */
+  /** Freshness per buyer — the header's honesty check. */
   const freshness = useMemo(() => {
     const newest = new Map<string, number>();
     for (const row of prices.data ?? []) {
-      const at = new Date(row.observed_at).getTime();
-      newest.set(row.buyer, Math.max(newest.get(row.buyer) ?? 0, at));
+      newest.set(
+        row.buyer,
+        Math.max(newest.get(row.buyer) ?? 0, new Date(row.observed_at).getTime()),
+      );
     }
     return newest;
   }, [prices.data]);
 
-  const wanted = useMemo(
-    () =>
-      (prices.data ?? []).reduce(
-        (sum, row) => sum + (row.qty_wanted && row.capacity !== "full" ? row.qty_wanted : 0),
-        0,
+  const totalWanted = rows.reduce((sum, row) => sum + (row.wanted ?? 0), 0);
+  const opportunity = rows.reduce((sum, row) => sum + row.best * Math.min(row.stock, row.wanted ?? row.stock), 0);
+
+  const columns: Column<MatrixRow>[] = [
+    {
+      key: "country",
+      header: "Country",
+      width: "96px",
+      filter: "text",
+      sortable: true,
+      pin: true,
+      required: true,
+      value: (row) => row.iso,
+      render: (row) => <CountryCell iso={row.iso} />,
+      total: () => "Total",
+    },
+    {
+      key: "stock",
+      header: "Held",
+      width: "62px",
+      align: "right",
+      sortable: true,
+      title: "Sellable accounts we hold for this country",
+      value: (row) => row.stock,
+      total: (shown) => shown.reduce((sum, row) => sum + row.stock, 0),
+      render: (row) =>
+        row.stock > 0 ? (
+          <span className="font-medium tabular-nums text-ink">{row.stock}</span>
+        ) : (
+          <span className="text-faint">0</span>
+        ),
+    },
+    ...active.map<Column<MatrixRow>>((buyer) => ({
+      key: `b_${buyer.key}`,
+      header: buyer.display_name,
+      width: "118px",
+      align: "right" as const,
+      sortable: true,
+      group: "What each buyer pays",
+      value: (row) => row.byBuyer[buyer.key]?.price_cents ?? 0,
+      render: (row) => (
+        <PriceCell row={row.byBuyer[buyer.key]} isBest={row.bestBuyer === buyer.key} />
       ),
-    [prices.data],
-  );
+    })),
+    {
+      key: "best",
+      header: "Best",
+      width: "134px",
+      sortable: true,
+      value: (row) => row.best,
+      render: (row) =>
+        row.bestBuyer ? (
+          <span className="text-[12px]">
+            <span className="font-medium text-ink">{row.bestBuyer}</span>
+            <span className="ml-1.5 font-semibold tabular-nums text-good">{money(row.best)}</span>
+          </span>
+        ) : (
+          <span className="text-faint">no usable price</span>
+        ),
+      hideBelow: "lg",
+    },
+    {
+      key: "spread",
+      header: "Spread",
+      width: "80px",
+      align: "right",
+      sortable: true,
+      title: "What choosing the right buyer is worth for this country",
+      value: (row) => row.spread,
+      render: (row) =>
+        row.spread > 0 ? (
+          <span
+            className={cx(
+              "tabular-nums",
+              row.spread >= 20 ? "font-semibold text-warn" : "text-muted",
+            )}
+          >
+            +{money(row.spread)}
+          </span>
+        ) : (
+          <span className="text-faint">—</span>
+        ),
+      hideBelow: "md",
+    },
+    {
+      key: "wanted",
+      header: "Wanted",
+      width: "76px",
+      align: "right",
+      sortable: true,
+      title: "How many the buyers say they still want, added up",
+      value: (row) => row.wanted ?? -1,
+      total: (shown) => shown.reduce((sum, row) => sum + (row.wanted ?? 0), 0),
+      render: (row) =>
+        row.wanted === null ? (
+          <span className="text-faint" title="Not published">
+            —
+          </span>
+        ) : (
+          <span
+            className={cx(
+              "tabular-nums",
+              row.wanted === 0
+                ? "text-faint"
+                : row.stock > 0
+                  ? "font-medium text-accent"
+                  : "text-muted",
+            )}
+          >
+            {row.wanted}
+          </span>
+        ),
+    },
+  ];
 
   return (
     <Page>
       <PageHeader
         title="Prices"
-        icon={<Icon.Tag size={18} />}
+        icon={<Icon.Prices size={17} {...ICON} />}
         subtitle={
           prices.isLoading
             ? "Loading the matrix"
-            : `${grid.length} countries across ${active.length} active buyers${wanted ? ` · ${wanted} accounts wanted right now` : ""}`
+            : `${rows.length} countries · ${active.length} active buyers${totalWanted ? ` · ${totalWanted} accounts wanted` : ""}`
         }
         actions={
+          <Button
+            variant="primary"
+            loading={refresh.isPending && refreshing === "all"}
+            disabled={!connected || refresh.isPending}
+            title={
+              connected
+                ? "Ask every buyer now, and read their channels"
+                : "Connect a Telegram account in Settings first"
+            }
+            onClick={() => refresh.mutate(undefined)}
+          >
+            <Icon.Refresh size={12} {...ICON} />
+            Refresh all
+          </Button>
+        }
+        tools={
           <>
+            <SearchInput
+              value={query}
+              onChange={setQuery}
+              placeholder="Country code"
+              className="w-40"
+            />
             <Button
-              variant="primary"
-              loading={refresh.isPending && refreshing === "all"}
-              disabled={!connected || refresh.isPending}
-              title={
-                connected
-                  ? "Ask every buyer now, and read their channels"
-                  : "Connect a Telegram account in Settings first"
-              }
-              onClick={() => refresh.mutate(undefined)}
+              size="sm"
+              variant={onlyStocked ? "primary" : "default"}
+              onClick={() => setOnlyStocked((value) => !value)}
+              title="Only countries we actually hold stock in"
             >
-              <Icon.Refresh size={13} />
-              Refresh all
+              <Icon.Inventory size={11} {...ICON} />
+              Held only
             </Button>
+
+            <span className="ml-auto flex flex-wrap items-center gap-1.5">
+              {active.map((buyer) => (
+                <BuyerChip
+                  key={buyer.key}
+                  buyer={buyer}
+                  newest={freshness.get(buyer.key) ?? null}
+                  connected={connected}
+                  refreshing={refresh.isPending && refreshing === buyer.key}
+                  onRefresh={() => refresh.mutate(buyer.key)}
+                  onPaste={() => {
+                    setResult(null);
+                    setPasting(buyer.key);
+                  }}
+                />
+              ))}
+            </span>
           </>
         }
-      >
-        <SearchInput value={query} onChange={setQuery} placeholder="Country code" className="w-44" />
-        <Segmented
-          value={sort}
-          onChange={setSort}
-          options={[
-            { value: "country", label: "A–Z" },
-            { value: "best", label: "Best paid", title: "Highest price first" },
-            { value: "spread", label: "Widest spread", title: "Where the buyer choice matters most" },
-          ]}
-        />
-        <span className="ml-auto flex flex-wrap items-center gap-2">
-          {active.map((buyer) => (
-            <BuyerChip
-              key={buyer.key}
-              buyer={buyer}
-              newest={freshness.get(buyer.key) ?? null}
-              connected={connected}
-              refreshing={refresh.isPending && refreshing === buyer.key}
-              onRefresh={() => refresh.mutate(buyer.key)}
-              onPaste={() => {
-                setResult(null);
-                setPasting(buyer.key);
-              }}
-            />
-          ))}
-        </span>
-      </PageHeader>
+      />
 
-      <PageTable>
-        <div className="flex h-full min-h-0 flex-col gap-4">
+      <PageFill>
+        <div className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
           {!connected && !sellers.isLoading && (
-            <Panel title="No Telegram account is connected" icon={<Icon.Alert size={14} />}>
-              <p className="text-[12.5px] leading-relaxed text-muted">
+            <Panel
+              title="No Telegram account is connected"
+              icon={<Icon.Alert size={13} {...ICON} />}
+              rise={1}
+            >
+              <p className="text-[12px] leading-relaxed text-muted">
                 Prices are read through your own Telegram account — that is how the hourly sync
-                and the refresh button work. Until one is connected, prices can only be pasted in
+                and the refresh button work. Until one is connected they can only be pasted in
                 by hand.
               </p>
             </Panel>
@@ -227,15 +372,16 @@ export function PricesPage() {
           {!!alerts.data?.length && (
             <Panel
               title="Needs a look"
-              icon={<Icon.Alert size={14} />}
+              icon={<Icon.Alert size={13} {...ICON} />}
               hint={`${alerts.data.length} alert(s)`}
               bodyClassName="p-0"
+              rise={1}
             >
-              <ul className="max-h-[132px] overflow-auto">
-                {alerts.data.slice(0, 12).map((alert) => (
+              <ul className="scroll-area max-h-[104px]">
+                {alerts.data.slice(0, 20).map((alert) => (
                   <li
                     key={alert.id}
-                    className="flex items-center gap-2 border-b border-line px-4 py-1.5 text-[12.5px] last:border-0"
+                    className="flex items-center gap-2 border-b border-line px-3 py-1 text-[12px] last:border-0"
                   >
                     <Pill
                       value={alert.code === "price_drop" ? "drop" : "unreadable"}
@@ -249,7 +395,7 @@ export function PricesPage() {
                         {money(alert.to_cents)}
                       </span>
                     ) : (
-                      <span className="min-w-0 truncate font-mono text-[11.5px] text-muted">
+                      <span className="min-w-0 truncate font-mono text-[11px] text-muted">
                         {alert.detail}
                       </span>
                     )}
@@ -261,106 +407,71 @@ export function PricesPage() {
 
           <Panel
             title="The matrix"
-            icon={<Icon.Globe size={14} />}
-            hint="crossed-out means the buyer is full · ×n is how many they still want"
+            icon={<Icon.Globe size={13} {...ICON} />}
+            hint="crossed out means full · ×n is how many that buyer still wants"
             fill
-            loading={prices.isLoading}
-            busy={prices.isFetching}
-            error={prices.error}
-            onRetry={() => prices.refetch()}
-            skeleton={<SkeletonRows rows={12} cols={4} />}
             bodyClassName="p-0"
+            rise={2}
+            busy={prices.isFetching}
           >
-            {grid.length === 0 ? (
-              <EmptyState
-                title={query ? "No country matches" : "No prices yet"}
-                hint={
-                  query
-                    ? "Clear the filter to see the whole matrix."
-                    : "Refresh to ask every buyer, or paste a /list reply from Telegram."
-                }
-                icon={<Icon.Tag size={20} />}
-                action={
-                  !query && connected ? (
-                    <Button variant="primary" onClick={() => refresh.mutate(undefined)}>
-                      <Icon.Refresh size={13} />
-                      Refresh all
-                    </Button>
-                  ) : undefined
-                }
-              />
-            ) : (
-              <table className="w-full border-collapse">
-                <thead className="thead">
-                  <tr>
-                    <Th width="120px">Country</Th>
-                    {active.map((buyer) => (
-                      <Th key={buyer.key} align="right" width="130px">
-                        {buyer.display_name}
-                      </Th>
-                    ))}
-                    <Th width="160px">Best</Th>
-                    <Th align="right" width="90px">
-                      Spread
-                    </Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {grid.map((entry) => (
-                    <tr key={entry.iso} className="row-hover">
-                      <Td>
-                        <CountryCell iso={entry.iso} />
-                      </Td>
-                      {active.map((buyer) => (
-                        <Td key={buyer.key} align="right">
-                          <PriceCell
-                            row={entry.byBuyer[buyer.key]}
-                            isBest={entry.bestBuyer === buyer.key}
-                          />
-                        </Td>
-                      ))}
-                      <Td>
-                        {entry.bestBuyer ? (
-                          <span className="text-[12.5px]">
-                            <span className="font-medium text-ink">{entry.bestBuyer}</span>
-                            <span className="ml-1.5 tabular-nums text-good">
-                              {money(entry.best)}
-                            </span>
-                          </span>
-                        ) : (
-                          <span className="text-faint">no usable price</span>
-                        )}
-                      </Td>
-                      <Td align="right">
-                        {entry.spread > 0 ? (
-                          <span
-                            className={cx(
-                              "tabular-nums",
-                              entry.spread >= 20 ? "font-semibold text-warn" : "text-muted",
-                            )}
-                            title="How much the buyer choice is worth for this country"
-                          >
-                            +{money(entry.spread)}
-                          </span>
-                        ) : (
-                          <span className="text-faint">—</span>
-                        )}
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+            <DataTable
+              id="prices"
+              rows={rows}
+              columns={columns}
+              getKey={(row) => row.iso}
+              totals
+              striped
+              title={`${rows.length} countr${rows.length === 1 ? "y" : "ies"}`}
+              loading={prices.isLoading}
+              error={prices.error}
+              onRetry={() => prices.refetch()}
+              dense
+              empty={
+                <EmptyState
+                  title={query || onlyStocked ? "No country matches" : "No prices yet"}
+                  hint={
+                    query || onlyStocked
+                      ? "Clear the filter to see the whole matrix."
+                      : "Refresh to ask every buyer, or paste a price list from Telegram."
+                  }
+                  icon={<Icon.Prices size={16} {...ICON} />}
+                  action={
+                    !query && connected ? (
+                      <Button size="sm" variant="primary" onClick={() => refresh.mutate(undefined)}>
+                        <Icon.Refresh size={11} {...ICON} />
+                        Refresh all
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              }
+              footer={
+                <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span>
+                    {rows.length} row{rows.length === 1 ? "" : "s"}
+                  </span>
+                  {opportunity > 0 && (
+                    <span>
+                      Reachable now:{" "}
+                      <strong className="font-semibold text-ink">{money(opportunity)}</strong>{" "}
+                      <span className="text-faint">
+                        (best price × the smaller of what we hold and what they want)
+                      </span>
+                    </span>
+                  )}
+                </span>
+              }
+            />
           </Panel>
         </div>
-      </PageTable>
+      </PageFill>
 
       {pasting && (
         <Modal
           width="lg"
           title={`Paste the price list for ${pasting}`}
           subtitle="For when a buyer answers somewhere the app cannot reach. Flags, dashes, → Full and quantities are all understood; anything else is reported, never guessed."
-          icon={<Icon.Copy size={17} />}
+          icon={<Icon.Copy size={16} {...ICON} />}
           onClose={() => {
             setPasting(null);
             setResult(null);
@@ -374,7 +485,7 @@ export function PricesPage() {
                 disabled={!text.trim()}
                 onClick={() => ingest.mutate()}
               >
-                <Icon.Check size={13} />
+                <Icon.Check size={12} {...ICON} />
                 Read prices
               </Button>
             </>
@@ -383,7 +494,7 @@ export function PricesPage() {
           <Field label="The buyer's reply, verbatim">
             <textarea
               autoFocus
-              className={cx(inputClass, "h-56 resize-y py-2 font-mono text-[12px] leading-5")}
+              className={cx(inputClass, "h-52 resize-y py-2 font-mono text-[11.5px] leading-5")}
               value={text}
               onChange={(event) => setText(event.target.value)}
               placeholder={"🇺🇿+998–UZ: 0.40$\n🇰🇬+996–KG: 0.80$ → Full\n+7 | 🇷🇺 | Russia | x25 | 1.4$"}
@@ -391,19 +502,19 @@ export function PricesPage() {
           </Field>
 
           {result && (
-            <div className="mt-4 rounded-[8px] border border-line bg-sunken p-3 text-[12.5px]">
+            <div className="mt-3 rounded-[8px] border border-line bg-sunken p-2.5 text-[12px]">
               <p className="text-ink">
-                <strong className="tabular-nums">{String(result.parsed)}</strong> prices read ·{" "}
+                <strong className="tabular-nums">{String(result.parsed)}</strong> read ·{" "}
                 <strong className="tabular-nums">{String(result.updated)}</strong> changed ·{" "}
                 {(result.full_countries as string[])?.length ?? 0} full
               </p>
               {!!(result.unparsed as string[])?.length && (
-                <div className="mt-2">
+                <div className="mt-1.5">
                   <p className="text-warn">
                     {(result.unparsed as string[]).length} line(s) could not be read — the old
                     prices were kept:
                   </p>
-                  <ul className="mt-1 space-y-0.5 font-mono text-[11.5px] text-muted">
+                  <ul className="mt-1 space-y-0.5 font-mono text-[11px] text-muted">
                     {(result.unparsed as string[]).slice(0, 8).map((line) => (
                       <li key={line} className="truncate">
                         {line}
@@ -440,7 +551,7 @@ function BuyerChip({
   const hasCommand = !!buyer.commands?.prices;
 
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-line-strong bg-surface py-[3px] pl-2.5 pr-[3px] text-[12px]">
+    <span className="inline-flex items-center gap-1 rounded-[7px] border border-line-strong bg-surface py-[2px] pl-2 pr-[2px] text-[11.5px]">
       <span className="font-medium text-ink">{buyer.display_name}</span>
       <Age seconds={age} />
       <button
@@ -451,20 +562,24 @@ function BuyerChip({
           !connected
             ? "Connect a Telegram account first"
             : !hasCommand
-              ? "No price command is configured for this buyer"
+              ? "No price command configured for this buyer"
               : `Ask ${buyer.display_name} now`
         }
-        className="inline-flex h-[20px] w-[20px] items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+        className="press inline-flex h-[19px] w-[19px] items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
       >
-        {refreshing ? <Icon.Spinner size={12} /> : <Icon.Refresh size={12} />}
+        {refreshing ? (
+          <Icon.Spinner size={11} {...ICON} className="animate-spin" />
+        ) : (
+          <Icon.Refresh size={11} {...ICON} />
+        )}
       </button>
       <button
         type="button"
         onClick={onPaste}
         title={`Paste a price list for ${buyer.display_name}`}
-        className="inline-flex h-[20px] w-[20px] items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink"
+        className="press inline-flex h-[19px] w-[19px] items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink"
       >
-        <Icon.Copy size={12} />
+        <Icon.Copy size={11} {...ICON} />
       </button>
     </span>
   );
@@ -478,7 +593,7 @@ function PriceCell({ row, isBest }: { row?: PriceRow; isBest: boolean }) {
 
   return (
     <span
-      className="inline-flex items-center justify-end gap-1.5"
+      className="inline-flex items-center justify-end gap-1"
       title={
         [
           row.raw_line,
@@ -490,10 +605,7 @@ function PriceCell({ row, isBest }: { row?: PriceRow; isBest: boolean }) {
       }
     >
       {row.qty_wanted !== null && !full && (
-        <span
-          className="rounded bg-accent-soft px-1 py-px text-[10.5px] font-semibold tabular-nums text-accent"
-          title={`${row.qty_wanted} account(s) wanted`}
-        >
+        <span className="rounded bg-accent-soft px-1 text-[10px] font-semibold tabular-nums text-accent">
           ×{row.qty_wanted}
         </span>
       )}
@@ -508,9 +620,7 @@ function PriceCell({ row, isBest }: { row?: PriceRow; isBest: boolean }) {
       >
         {money(row.price_cents)}
       </span>
-      {full && <span className="text-[10px] font-semibold uppercase text-faint">full</span>}
+      {full && <span className="text-[9.5px] font-semibold uppercase text-faint">full</span>}
     </span>
   );
 }
-
-export type { BuyerSummary };

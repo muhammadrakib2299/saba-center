@@ -188,6 +188,18 @@ export const api = {
   proxies: () => request<ProxyRow[]>("/proxies"),
   checkProxies: () => request<ProxyRow[]>("/proxies/check", { method: "POST" }),
   jobs: () => request<JobRow[]>("/jobs"),
+  notifications: () => request<Notice[]>("/notifications"),
+  audit: (params: {
+    entity?: string;
+    action?: string;
+    actor?: string;
+    q?: string;
+    from_?: string;
+    to?: string;
+    page?: number;
+    page_size?: number;
+  }) => request<Page<AuditRow>>(`/audit${qs(params)}`),
+  auditActions: () => request<string[]>("/audit/actions"),
   dashboard: () => request<DashboardOut>("/reports/dashboard"),
   reconciliation: () => request<ReconciliationOut>("/reports/reconciliation"),
   backup: () => request<Task>("/backup", { method: "POST" }),
@@ -608,4 +620,31 @@ export type ReconciliationOut = {
   sold_but_not_signed_out: number[];
   signed_out_without_a_sale: number[];
   needs_attention: number[];
+};
+
+
+/** One thing currently asking for a person, from `services/notifications.py`. */
+export type Notice = {
+  key: string;
+  severity: "critical" | "warning" | "info";
+  title: string;
+  detail: string;
+  /** The screen that can act on it. */
+  to: string;
+  at: string | null;
+  count: number;
+};
+
+/** One append-only record of a change. */
+export type AuditRow = {
+  id: number;
+  at: string;
+  actor: string;
+  action: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  run_id: number | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  note: string | null;
 };

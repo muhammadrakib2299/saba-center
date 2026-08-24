@@ -1,0 +1,343 @@
+"""One feed for everything that wants a person's attention.
+
+The operator should not have to visit six screens to find out whether anything is wrong.
+This gathers what is already known — nothing here computes a new fact, it only collects the
+ones the rest of the system has already established — and hands back a single ordered list.
+
+Two rules:
+
+* **Every item names the screen that fixes it.** A notification you cannot act on is a
+  worry with no exit, and the operator learns to ignore the bell.
+* **Severity is about money and irreversibility, not volume.** An account sold and still
+  signed in outranks nine stale prices, because one of them is a door left open.
+
+Read state lives in the browser, not here: which of these the operator has already glanced
+at is a per-person, per-machine convenience, not a fact about the business worth storing in
+an append-only database.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..domain.states import Availability, OfferState, Verdict
+from ..infra.db import utcnow
+from ..infra.models import (
+    Account,
+    Buyer,
+    BuyerCountryPrice,
+    Offer,
+    PriceAlert,
+    Proxy,
+    QuarantineItem,
+    Sale,
+    SellerAccount,
+    Task,
+)
+
+#: Highest first. A feed sorted by time alone buries the one thing that matters.
+SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
+
+
+@dataclass
+class Notice:
+    key: str
+    """Stable across polls, so the browser can remember what has been read."""
+    severity: str
+    title: str
+    detail: str
+    to: str
+    """The screen that can act on it."""
+    at: datetime | None = None
+    count: int = 0
+    meta: dict = field(default_factory=dict)
+
+    def as_dict(self) -> dict:
+        return {
+            "key": self.key,
+            "severity": self.severity,
+            "title": self.title,
+            "detail": self.detail,
+            "to": self.to,
+            "at": self.at,
+            "count": self.count,
+        }
+
+
+def collect(session: Session) -> list[dict]:
+    """Everything currently worth a person's attention, worst first."""
+    now = utcnow()
+    out: list[Notice] = []
+
+    # -- money that can still be lost ---------------------------------------
+    signed_in = session.scalar(
+        select(func.count(Offer.id)).where(
+            Offer.verdict == Verdict.SOLD,
+            Offer.sign_out_required.is_(True),
+            Offer.signed_out.is_(False),
+        )
+    )
+    if signed_in:
+        out.append(
+            Notice(
+                key="sold_not_signed_out",
+                severity="critical",
+                title="Sold, but still signed in",
+                detail=(
+                    f"{signed_in} account(s) were paid for and can still be walked back "
+                    "into. The buyer may reverse the credit."
+                ),
+                to="/sell",
+                count=signed_in,
+            )
+        )
+
+    orphan_signouts = session.scalar(
+        select(func.count(Offer.id)).where(
+            Offer.signed_out.is_(True), Offer.verdict != Verdict.SOLD
+        )
+    )
+    if orphan_signouts:
+        out.append(
+            Notice(
+                key="signed_out_no_sale",
+                severity="critical",
+                title="Signed out without a sale",
+                detail=(
+                    f"{orphan_signouts} account(s) were destroyed and nothing was paid. "
+                    "This should always be zero."
+                ),
+                to="/sell",
+                count=orphan_signouts,
+            )
+        )
+
+    # Sales still inside the buyer's verification window: the money is not ours yet.
+    unverified = session.execute(
+        select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
+            Sale.verified_at.is_(None),
+            Sale.rejected_at.is_(None),
+            Sale.verification_deadline_at.is_not(None),
+            Sale.verification_deadline_at > now,
+        )
+    ).one()
+    if unverified[0]:
+        out.append(
+            Notice(
+                key="awaiting_verification",
+                severity="info",
+                title="Money not yet confirmed",
+                detail=(
+                    f"{unverified[0]} sale(s) worth ${unverified[1] / 100:.2f} are inside "
+                    "the buyer's verification window."
+                ),
+                to="/sales",
+                count=int(unverified[0]),
+            )
+        )
+
+    # -- work waiting on a person -------------------------------------------
+    needs_attention = session.scalar(
+        select(func.count(Offer.id)).where(Offer.state == OfferState.NEEDS_ATTENTION)
+    )
+    if needs_attention:
+        out.append(
+            Notice(
+                key="offers_need_attention",
+                severity="warning",
+                title="Offers flagged during a run",
+                detail=f"{needs_attention} offer(s) stopped and asked for a human.",
+                to="/sell",
+                count=needs_attention,
+            )
+        )
+
+    unknown_replies = session.scalar(
+        select(func.count(Offer.id)).where(
+            Offer.verdict == Verdict.UNKNOWN, Offer.reviewed_at.is_(None)
+        )
+    )
+    if unknown_replies:
+        out.append(
+            Notice(
+                key="unknown_replies",
+                severity="warning",
+                title="Replies nobody has read",
+                detail=(
+                    f"{unknown_replies} reply(ies) matched no known phrase. Each one sold "
+                    "nothing and taught the classifier nothing."
+                ),
+                to="/sell",
+                count=unknown_replies,
+            )
+        )
+
+    quarantined = session.scalar(
+        select(func.count(QuarantineItem.id)).where(QuarantineItem.resolved_at.is_(None))
+    )
+    if quarantined:
+        out.append(
+            Notice(
+                key="quarantine",
+                severity="warning",
+                title="Files that could not become accounts",
+                detail=f"{quarantined} artefact(s) are in quarantine.",
+                to="/imports",
+                count=quarantined,
+            )
+        )
+
+    # -- prices ---------------------------------------------------------------
+    alerts = list(
+        session.scalars(
+            select(PriceAlert)
+            .where(PriceAlert.acknowledged_at.is_(None))
+            .order_by(PriceAlert.created_at.desc())
+            .limit(50)
+        )
+    )
+    drops = [a for a in alerts if a.code == "price_drop"]
+    unreadable = [a for a in alerts if a.code != "price_drop"]
+    if drops:
+        worst = min(drops, key=lambda a: (a.to_cents or 0) - (a.from_cents or 0))
+        out.append(
+            Notice(
+                key="price_drops",
+                severity="warning",
+                title="A buyer cut its price",
+                detail=(
+                    f"{len(drops)} drop(s), worst: {(worst.country_iso or '??').upper()} "
+                    f"fell to ${(worst.to_cents or 0) / 100:.2f}."
+                ),
+                to="/prices",
+                at=drops[0].created_at,
+                count=len(drops),
+            )
+        )
+    if unreadable:
+        out.append(
+            Notice(
+                key="unreadable_prices",
+                severity="warning",
+                title="Price lines that could not be read",
+                detail=(
+                    f"{len(unreadable)} line(s) looked like prices and were not understood. "
+                    "The old prices were kept."
+                ),
+                to="/prices",
+                at=unreadable[0].created_at,
+                count=len(unreadable),
+            )
+        )
+
+    # A price older than the refresh window routes stock on stale information.
+    window = timedelta(seconds=get_settings().price_refresh_seconds * 3)
+    stale_buyers: list[str] = []
+    for buyer in session.scalars(select(Buyer).where(Buyer.active.is_(True))):
+        newest = session.scalar(
+            select(func.max(BuyerCountryPrice.observed_at)).where(
+                BuyerCountryPrice.buyer_id == buyer.id
+            )
+        )
+        if newest is None or (now - newest) > window:
+            stale_buyers.append(buyer.display_name)
+    if stale_buyers:
+        out.append(
+            Notice(
+                key="stale_prices",
+                severity="warning",
+                title="Prices have gone stale",
+                detail=f"No fresh list from {', '.join(stale_buyers[:3])}"
+                + (f" and {len(stale_buyers) - 3} more" if len(stale_buyers) > 3 else "")
+                + ". Routing refuses a price older than the window.",
+                to="/prices",
+                count=len(stale_buyers),
+            )
+        )
+
+    # -- the machinery --------------------------------------------------------
+    if not session.scalar(
+        select(func.count(SellerAccount.id)).where(
+            SellerAccount.authorized.is_(True), SellerAccount.active.is_(True)
+        )
+    ):
+        out.append(
+            Notice(
+                key="no_seller",
+                severity="warning",
+                title="No Telegram account is connected",
+                detail="Prices cannot be pulled and nothing can be offered until one is.",
+                to="/settings",
+                count=1,
+            )
+        )
+
+    dead_exits = list(session.scalars(select(Proxy).where(Proxy.health == "dead")))
+    if dead_exits:
+        total_exits = session.scalar(select(func.count(Proxy.id))) or 0
+        out.append(
+            Notice(
+                key="dead_exits",
+                severity="critical" if len(dead_exits) == total_exits else "warning",
+                title="An exit is not answering",
+                detail=(
+                    f"{len(dead_exits)} of {total_exits} exit(s) are down. "
+                    "Every Telegram connection leaves through one of these."
+                ),
+                to="/settings",
+                count=len(dead_exits),
+            )
+        )
+
+    dead_tasks = list(
+        session.scalars(
+            select(Task).where(Task.state == "dead").order_by(Task.updated_at.desc()).limit(20)
+        )
+    )
+    if dead_tasks:
+        out.append(
+            Notice(
+                key="dead_tasks",
+                severity="warning",
+                title="Background work gave up",
+                detail=(
+                    f"{len(dead_tasks)} task(s) failed past their retries. "
+                    f"Latest: {dead_tasks[0].kind}."
+                ),
+                to="/settings",
+                at=dead_tasks[0].updated_at,
+                count=len(dead_tasks),
+            )
+        )
+
+    # -- inventory hygiene ----------------------------------------------------
+    twofa_gap = session.scalar(
+        select(func.count(Account.id)).where(
+            Account.deleted_at.is_(None),
+            Account.twofa_present.is_(True),
+            Account.twofa_password_enc.is_(None),
+            Account.availability == Availability.SELLABLE,
+        )
+    )
+    if twofa_gap:
+        out.append(
+            Notice(
+                key="twofa_gap",
+                severity="warning",
+                title="Sellable stock with a 2FA gap",
+                detail=(
+                    f"{twofa_gap} sellable account(s) have two-step verification set and no "
+                    "stored password. A buyer that asks will refuse mid-sale."
+                ),
+                to="/inventory",
+                count=twofa_gap,
+            )
+        )
+
+    out.sort(key=lambda n: (SEVERITY_ORDER.get(n.severity, 9), -(n.count or 0)))
+    return [notice.as_dict() for notice in out]

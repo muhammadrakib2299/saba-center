@@ -3,15 +3,15 @@
 /* ===========================================================================
    Design tokens.
 
-   Every colour is solid — no translucency. A pill over a white card and the
-   same pill over a hovered row must be the same colour, or the eye reads two
-   different states. Alpha layers break that the moment anything sits behind
-   them, which in a dense table is constantly.
+   Every colour is a flat, opaque value — no translucency and no gradients. A
+   pill over a hovered row must be the same colour as the same pill over a
+   white card, or the eye reads two states where there is one; and a gradient
+   in a dense table is decoration that costs legibility.
 
    Theming works through two layers: `@theme` binds Tailwind's utility names to
    CSS variables, and those variables are redefined per theme. So `bg-surface`
-   is one class that follows light, dark and system without a single
-   `dark:` variant in the markup.
+   is one class that follows light, dark and system without a single `dark:`
+   variant anywhere in the markup.
    =========================================================================== */
 
 @theme {
@@ -30,6 +30,7 @@
   --color-accent: var(--c-accent);
   --color-accent-hover: var(--c-accent-hover);
   --color-accent-soft: var(--c-accent-soft);
+  --color-accent-line: var(--c-accent-line);
 
   --color-good: var(--c-good);
   --color-good-soft: var(--c-good-soft);
@@ -42,7 +43,7 @@
   --color-neutral: var(--c-neutral);
   --color-neutral-soft: var(--c-neutral-soft);
 
-  --radius-control: 6px;
+  --radius-control: 7px;
   --radius-panel: 10px;
 
   --font-sans:
@@ -53,97 +54,112 @@
 
 /* --- light (default, and what "system" resolves to in daylight) ----------- */
 :root {
-  --c-app: #f3f4f6;
+  --c-app: #f1f3f6;
   --c-surface: #ffffff;
   --c-raised: #ffffff;
-  --c-sunken: #f8f9fb;
-  --c-line: #e2e5ea;
-  --c-line-strong: #c8ced7;
+  --c-sunken: #f6f7f9;
+  --c-line: #e4e7ec;
+  --c-line-strong: #cbd1da;
 
-  --c-ink: #14171c;
-  --c-muted: #59616e;
-  --c-faint: #8a929e;
+  --c-ink: #12151a;
+  --c-muted: #58616e;
+  --c-faint: #8b939f;
   --c-inverse: #ffffff;
 
   --c-accent: #2563eb;
   --c-accent-hover: #1d4ed8;
-  --c-accent-soft: #e8efff;
+  --c-accent-soft: #e9efff;
+  --c-accent-line: #bcd0fb;
 
   --c-good: #15803d;
-  --c-good-soft: #e3f5e9;
+  --c-good-soft: #e2f4e8;
   --c-warn: #b45309;
-  --c-warn-soft: #fdf1de;
+  --c-warn-soft: #fdf0dc;
   --c-bad: #be123c;
-  --c-bad-soft: #fdeaee;
+  --c-bad-soft: #fde9ed;
   --c-info: #0e7490;
-  --c-info-soft: #e2f4f8;
+  --c-info-soft: #e0f3f8;
   --c-neutral: #4b5563;
-  --c-neutral-soft: #eef0f3;
+  --c-neutral-soft: #edeff2;
+
+  --shadow-panel: 0 1px 2px rgba(16, 20, 28, 0.04);
+  --shadow-pop: 0 8px 28px rgba(16, 20, 28, 0.12), 0 2px 6px rgba(16, 20, 28, 0.06);
+  --scrim: rgba(14, 18, 25, 0.42);
 
   color-scheme: light;
 }
 
 /* --- dark ---------------------------------------------------------------- */
 :root[data-theme="dark"] {
-  --c-app: #0d1015;
-  --c-surface: #151920;
-  --c-raised: #1b2029;
-  --c-sunken: #11151b;
-  --c-line: #242b36;
-  --c-line-strong: #38414f;
+  --c-app: #0c0f14;
+  --c-surface: #14181f;
+  --c-raised: #1a1f28;
+  --c-sunken: #10141a;
+  --c-line: #232a35;
+  --c-line-strong: #37414f;
 
-  --c-ink: #e7eaf0;
-  --c-muted: #9aa4b2;
+  --c-ink: #e8ebf1;
+  --c-muted: #9ba5b3;
   --c-faint: #6d7787;
-  --c-inverse: #0d1015;
+  --c-inverse: #0c0f14;
 
   --c-accent: #3b82f6;
   --c-accent-hover: #60a5fa;
-  --c-accent-soft: #17233c;
+  --c-accent-soft: #16233b;
+  --c-accent-line: #2b4470;
 
   --c-good: #4ade80;
-  --c-good-soft: #14301f;
+  --c-good-soft: #12301e;
   --c-warn: #fbbf24;
   --c-warn-soft: #33260c;
   --c-bad: #fb7185;
   --c-bad-soft: #3a1520;
   --c-info: #38bdf8;
-  --c-info-soft: #102b39;
-  --c-neutral: #9aa4b2;
-  --c-neutral-soft: #1e242e;
+  --c-info-soft: #0f2b39;
+  --c-neutral: #9ba5b3;
+  --c-neutral-soft: #1d232d;
+
+  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-pop: 0 10px 34px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --scrim: rgba(4, 6, 10, 0.62);
 
   color-scheme: dark;
 }
 
-/* Only when the operator has not chosen — "system" is the absence of a choice. */
+/* "System" is the absence of a choice — the media query decides. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
-    --c-app: #0d1015;
-    --c-surface: #151920;
-    --c-raised: #1b2029;
-    --c-sunken: #11151b;
-    --c-line: #242b36;
-    --c-line-strong: #38414f;
+    --c-app: #0c0f14;
+    --c-surface: #14181f;
+    --c-raised: #1a1f28;
+    --c-sunken: #10141a;
+    --c-line: #232a35;
+    --c-line-strong: #37414f;
 
-    --c-ink: #e7eaf0;
-    --c-muted: #9aa4b2;
+    --c-ink: #e8ebf1;
+    --c-muted: #9ba5b3;
     --c-faint: #6d7787;
-    --c-inverse: #0d1015;
+    --c-inverse: #0c0f14;
 
     --c-accent: #3b82f6;
     --c-accent-hover: #60a5fa;
-    --c-accent-soft: #17233c;
+    --c-accent-soft: #16233b;
+    --c-accent-line: #2b4470;
 
     --c-good: #4ade80;
-    --c-good-soft: #14301f;
+    --c-good-soft: #12301e;
     --c-warn: #fbbf24;
     --c-warn-soft: #33260c;
     --c-bad: #fb7185;
     --c-bad-soft: #3a1520;
     --c-info: #38bdf8;
-    --c-info-soft: #102b39;
-    --c-neutral: #9aa4b2;
-    --c-neutral-soft: #1e242e;
+    --c-info-soft: #0f2b39;
+    --c-neutral: #9ba5b3;
+    --c-neutral-soft: #1d232d;
+
+    --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-pop: 0 10px 34px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+    --scrim: rgba(4, 6, 10, 0.62);
 
     color-scheme: dark;
   }
@@ -154,7 +170,7 @@
   body,
   #root {
     height: 100%;
-    overflow: hidden; /* desktop software: the shell never scrolls, panels do */
+    overflow: hidden; /* desktop software: the shell never scrolls, regions do */
   }
 
   body {
@@ -164,6 +180,7 @@
     font-size: 13px;
     line-height: 1.45;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
     font-variant-numeric: tabular-nums;
   }
 
@@ -178,18 +195,71 @@
     color: #fff;
   }
 
-  /* A scrollbar that belongs to the app rather than to the browser. */
-  * {
+  :focus-visible {
+    outline: 2px solid var(--c-accent);
+    outline-offset: 1px;
+    border-radius: 5px;
+  }
+
+  /* Someone who has asked their machine to stop moving things means it. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* ---------------------------------------------------------------- panels */
+
+  .panel {
+    background-color: var(--c-surface);
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+  }
+
+  .pop {
+    background-color: var(--c-raised);
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-pop);
+  }
+
+  /* --------------------------------------------------------------- scrolling
+     Every long region scrolls inside itself. The gutter is reserved so content
+     does not shift by ten pixels the moment a list grows past its box. */
+  .scroll-area {
+    overflow: auto;
+    scrollbar-gutter: stable;
     scrollbar-width: thin;
     scrollbar-color: var(--c-line-strong) transparent;
   }
+
+  /* A strip that scrolls only when it has to, and never shows a bar for it —
+     a 3px scrollbar under a row of tabs reads as damage, not as a control. */
+  .scroll-x {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .scroll-x::-webkit-scrollbar {
+    display: none;
+  }
+
   *::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: 11px;
+    height: 11px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
   }
   *::-webkit-scrollbar-thumb {
     background: var(--c-line-strong);
-    border-radius: 8px;
+    border-radius: 999px;
     border: 3px solid transparent;
     background-clip: content-box;
   }
@@ -197,66 +267,177 @@
     background: var(--c-faint);
     background-clip: content-box;
   }
-
-  :focus-visible {
-    outline: 2px solid var(--c-accent);
-    outline-offset: 1px;
-    border-radius: 4px;
-  }
-}
-
-@layer components {
-  /* One place decides what a panel looks like. */
-  .panel {
-    background-color: var(--c-surface);
-    border: 1px solid var(--c-line);
-    border-radius: var(--radius-panel);
+  *::-webkit-scrollbar-corner {
+    background: transparent;
   }
 
-  /* Sticky table headers need an opaque background or rows show through. */
-  .thead {
+  /* ----------------------------------------------------------------- tables */
+
+  .thead th {
     background-color: var(--c-sunken);
     color: var(--c-faint);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    font-size: 10.5px;
+    font-weight: 650;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
   }
 
+  /* A hovered row gets a hairline on its leading edge rather than only a wash:
+     at this density a background change alone is easy to lose. */
+  .row-hover {
+    transition: background-color 110ms ease;
+    box-shadow: inset 2px 0 0 transparent;
+  }
   .row-hover:hover {
     background-color: var(--c-sunken);
+    box-shadow: inset 2px 0 0 var(--c-accent-line);
   }
 
+  /* ------------------------------------------------------------- animation */
+
+  /* Loading placeholders breathe between two flat greys. No sweep, because a
+     moving highlight is a gradient by another name. */
   .shimmer {
-    background: linear-gradient(
-      90deg,
-      var(--c-sunken) 25%,
-      var(--c-line) 37%,
-      var(--c-sunken) 63%
-    );
-    background-size: 400% 100%;
-    animation: shimmer 1.4s ease infinite;
+    background-color: var(--c-line);
+    animation: breathe 1.5s ease-in-out infinite;
   }
-  @keyframes shimmer {
-    0% {
-      background-position: 100% 50%;
-    }
+  @keyframes breathe {
+    0%,
     100% {
-      background-position: 0 50%;
+      background-color: var(--c-sunken);
+    }
+    50% {
+      background-color: var(--c-line);
     }
   }
 
-  @keyframes toast-in {
+  @keyframes rise {
     from {
       opacity: 0;
-      transform: translateX(12px);
+      transform: translateY(6px);
     }
     to {
       opacity: 1;
       transform: none;
     }
   }
-  .toast-in {
-    animation: toast-in 160ms ease-out;
+  /* Panels arrive a beat after the page, in order, so the eye is led down the
+     screen rather than hit with all of it at once. */
+  .rise {
+    animation: rise 240ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  }
+  .rise-1 { animation-delay: 30ms; }
+  .rise-2 { animation-delay: 60ms; }
+  .rise-3 { animation-delay: 90ms; }
+  .rise-4 { animation-delay: 120ms; }
+
+  @keyframes slide-in-right {
+    from {
+      opacity: 0;
+      transform: translateX(14px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .slide-in-right {
+    animation: slide-in-right 170ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  }
+
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .pop-in {
+    animation: pop-in 140ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+    transform-origin: top right;
+  }
+
+  @keyframes scrim-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  .scrim-in {
+    animation: scrim-in 130ms ease both;
+  }
+
+  @keyframes dialog-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .dialog-in {
+    animation: dialog-in 180ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  }
+
+  @keyframes drawer-in {
+    from { transform: translateX(100%); }
+    to { transform: none; }
+  }
+  .drawer-in {
+    animation: drawer-in 200ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  }
+
+  /* Charts draw themselves in: bars grow from the axis, lines write on. */
+  @keyframes grow-y {
+    from { transform: scaleY(0); }
+    to { transform: scaleY(1); }
+  }
+  .grow-y {
+    animation: grow-y 420ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+    transform-box: fill-box;
+    transform-origin: bottom;
+  }
+  @keyframes grow-x {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+  .grow-x {
+    animation: grow-x 460ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+    transform-origin: left;
+  }
+  @keyframes draw {
+    to { stroke-dashoffset: 0; }
+  }
+  .draw {
+    animation: draw 700ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  }
+
+  /* The unread dot on the bell. One pulse ring, not a beacon. */
+  @keyframes ping-ring {
+    0% { transform: scale(1); opacity: 0.55; }
+    75%, 100% { transform: scale(2.1); opacity: 0; }
+  }
+  .ping-ring::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: currentColor;
+    animation: ping-ring 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+
+  /* Buttons acknowledge the press. 60ms, not a bounce. */
+  .press {
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease,
+      transform 60ms ease;
+  }
+  .press:active:not(:disabled) {
+    transform: translateY(0.5px);
   }
 }

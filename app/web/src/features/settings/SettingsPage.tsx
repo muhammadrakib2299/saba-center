@@ -1,50 +1,58 @@
 /**
  * Settings — the accounts you sell *from*, then safety, exits, scheduled work and backups.
  *
+ * Tabbed rather than stacked. As one column this was the longest screen in the app and the
+ * backup button lived below three scrolls; as five tabs every section fits the window and
+ * the operator picks the one they came for.
+ *
  * Connected accounts come first because nothing else works without one: prices are read
  * through the operator's own Telegram, and so is every offer.
- *
- * Everything else here answers a question asked between runs. A job that has quietly
- * stopped shows as an ageing timestamp rather than as an absence.
  */
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
-import type { SellerRow } from "../../api/client";
+import type { JobRow, ProxyRow, SellerRow } from "../../api/client";
 import * as Icon from "../../components/icons";
+import { ICON } from "../../components/icons";
+import { DataTable, type Column } from "../../components/table";
 import { useToast } from "../../components/toast";
 import {
   Age,
   Button,
+  ConfirmDialog,
   EmptyState,
   Grid,
-  IconButton,
   Modal,
   Page,
-  PageBody,
+  PageFill,
   PageHeader,
   Panel,
   Pill,
   RelativeTime,
   Row,
-  SkeletonRows,
   SkeletonText,
-  Td,
-  Th,
+  Stat,
+  Tabs,
   cx,
   problemOf,
+  useTicker,
 } from "../../components/ui";
 import { ConnectAccountModal, DialogPicker } from "./ConnectAccount";
 
+type Tab = "accounts" | "safety" | "exits" | "schedule" | "backup";
+
 export function SettingsPage() {
+  useTicker(30_000);
   const queryClient = useQueryClient();
   const toast = useToast();
 
+  const [tab, setTab] = useState<Tab>("accounts");
   const [connecting, setConnecting] = useState(false);
   const [browsing, setBrowsing] = useState<SellerRow | null>(null);
   const [disconnecting, setDisconnecting] = useState<SellerRow | null>(null);
+  const [confirmBackup, setConfirmBackup] = useState(false);
 
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
   const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
@@ -56,6 +64,7 @@ export function SettingsPage() {
     mutationFn: api.checkProxies,
     onSuccess: (rows) => {
       queryClient.invalidateQueries({ queryKey: ["proxies"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
       const dead = rows.filter((row) => row.health === "dead").length;
       if (dead) toast.error("Exits are down", `${dead} of ${rows.length} did not answer.`);
       else toast.success("Exits checked", `${rows.length} answered.`);
@@ -65,8 +74,10 @@ export function SettingsPage() {
 
   const backup = useMutation({
     mutationFn: api.backup,
-    onSuccess: () =>
-      toast.success("Backup queued", "It will land in data/backups when the worker picks it up."),
+    onSuccess: () => {
+      setConfirmBackup(false);
+      toast.success("Backup queued", "It lands in data/backups when the worker picks it up.");
+    },
     onError: (error) => toast.error("Backup failed", problemOf(error)?.detail),
   });
 
@@ -74,361 +85,112 @@ export function SettingsPage() {
     mutationFn: (phone: string) => api.sellerDisconnect(phone),
     onSuccess: (_result, phone) => {
       queryClient.invalidateQueries({ queryKey: ["sellers"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
       setDisconnecting(null);
-      toast.success("Forgotten locally", `${phone} is no longer used. Its Telegram session was not revoked.`);
+      toast.success("Forgotten locally", `${phone} is no longer used. Telegram was not signed out.`);
     },
     onError: (error) => toast.error("Could not disconnect", problemOf(error)?.detail),
   });
 
-  const singleExit = proxies.data?.length === 1 && (proxies.data[0]?.accounts ?? 0) > 1;
+  const deadExits = (proxies.data ?? []).filter((row) => row.health === "dead").length;
+  const overdue = (jobs.data ?? []).filter((job) => job.due).length;
 
   return (
     <Page>
       <PageHeader
         title="Settings"
-        icon={<Icon.Sliders size={18} />}
+        icon={<Icon.Settings size={17} {...ICON} />}
         subtitle={
-          health.data
-            ? `v${health.data.version} · ${health.data.data_dir}`
-            : "Reading machine status"
+          health.data ? `v${health.data.version} · ${health.data.data_dir}` : "Reading status"
         }
         actions={
           <Button variant="primary" onClick={() => setConnecting(true)}>
-            <Icon.Plus size={13} />
+            <Icon.Plus size={12} {...ICON} />
             Connect an account
           </Button>
         }
       />
 
-      <PageBody className="space-y-4">
-        {/* ------------------------------------------------ connected accounts */}
-        <Panel
-          title="Your Telegram accounts"
-          icon={<Icon.Phone size={14} />}
-          hint="prices and offers both go through these"
-          loading={sellers.isLoading}
-          busy={sellers.isFetching}
-          error={sellers.error}
-          onRetry={() => sellers.refetch()}
-          skeleton={<SkeletonRows rows={2} cols={4} />}
-          bodyClassName="p-0"
-          actions={
-            <Button onClick={() => setConnecting(true)}>
-              <Icon.Plus size={13} />
-              Connect
-            </Button>
-          }
-          footer="Disconnecting forgets the account here. It does not sign it out of Telegram — that is reserved for inventory, where signing out is what completes a sale."
-        >
-          {(sellers.data?.length ?? 0) === 0 ? (
-            <EmptyState
-              title="No account is connected"
-              hint="The app reads live prices and sends offers through your own Telegram account. Connect one to start."
-              icon={<Icon.Phone size={20} />}
-              action={
-                <Button variant="primary" onClick={() => setConnecting(true)}>
-                  <Icon.Plus size={13} />
-                  Connect an account
-                </Button>
-              }
-            />
-          ) : (
-            <ul>
-              {(sellers.data ?? []).map((seller) => (
-                <li
-                  key={seller.phone}
-                  className="row-hover flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-0"
-                >
-                  <span
-                    className={cx(
-                      "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
-                      seller.authorized ? "bg-good-soft text-good" : "bg-bad-soft text-bad",
-                    )}
-                  >
-                    {seller.authorized ? <Icon.Check size={15} /> : <Icon.Alert size={15} />}
-                  </span>
+      <PageFill>
+        <Panel fill bodyClassName="p-0" rise={1}>
+          <Tabs
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              {
+                value: "accounts",
+                label: "Your accounts",
+                icon: <Icon.Phone size={12} {...ICON} />,
+                count: sellers.data?.length ?? 0,
+              },
+              { value: "safety", label: "Safety", icon: <Icon.Secure size={12} {...ICON} /> },
+              {
+                value: "exits",
+                label: "Exits",
+                icon: <Icon.Globe size={12} {...ICON} />,
+                count: deadExits,
+              },
+              {
+                value: "schedule",
+                label: "Scheduled work",
+                icon: <Icon.Clock size={12} {...ICON} />,
+                count: overdue,
+              },
+              { value: "backup", label: "Backup", icon: <Icon.Download size={12} {...ICON} /> },
+            ]}
+          />
 
-                  <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-2 truncate text-[13px] font-medium text-ink">
-                      {seller.label || seller.phone_masked}
-                      {seller.username && (
-                        <span className="font-normal text-muted">@{seller.username}</span>
-                      )}
-                      {!seller.active && <Pill value="paused" kind="plain" tone="neutral" />}
-                    </p>
-                    <p className="truncate font-mono text-[11px] text-faint">
-                      {seller.phone_masked}
-                      {seller.telegram_user_id ? ` · id ${seller.telegram_user_id}` : ""}
-                    </p>
-                  </div>
-
-                  <span className="hidden shrink-0 text-[11.5px] text-muted sm:block">
-                    checked <RelativeTime value={seller.last_check_at} />
-                  </span>
-
-                  <Button onClick={() => setBrowsing(seller)}>
-                    <Icon.Link size={13} />
-                    Bots &amp; channels
-                  </Button>
-                  <IconButton
-                    label="Disconnect"
-                    onClick={() => setDisconnecting(seller)}
-                    className="hover:text-bad"
-                  >
-                    <Icon.Trash size={14} />
-                  </IconButton>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-
-        {/* ------------------------------------------------------ safety + jobs */}
-        <Grid cols={2}>
-          <Panel
-            title="Safety"
-            icon={<Icon.Shield size={14} />}
-            loading={health.isLoading}
-            error={health.error}
-            onRetry={() => health.refetch()}
-            skeleton={<SkeletonText lines={3} />}
-          >
-            {health.data && (
-              <>
-                <div
-                  className={cx(
-                    "flex items-start gap-3 rounded-[8px] px-3.5 py-3",
-                    health.data.safe_mode ? "bg-good-soft" : "bg-bad-soft",
-                  )}
-                >
-                  <span className={health.data.safe_mode ? "text-good" : "text-bad"}>
-                    {health.data.safe_mode ? <Icon.Shield size={16} /> : <Icon.Alert size={16} />}
-                  </span>
-                  <div>
-                    <p
-                      className={cx(
-                        "text-[13px] font-semibold",
-                        health.data.safe_mode ? "text-good" : "text-bad",
-                      )}
-                    >
-                      Safe mode is {health.data.safe_mode ? "ON" : "OFF"}
-                    </p>
-                    <p
-                      className={cx(
-                        "mt-0.5 text-[12px] leading-relaxed",
-                        health.data.safe_mode ? "text-good" : "text-bad",
-                      )}
-                    >
-                      {health.data.safe_mode
-                        ? "No code path can sign an account out. Turn it off deliberately, per session, when you are ready to sell live."
-                        : "Settlement can sign accounts out. Every sale is irreversible."}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="mt-3">
-                  <Row label="Version">
-                    <span className="font-mono">{health.data.version}</span>
-                  </Row>
-                  <Row label="Data directory">
-                    <span className="font-mono text-[11.5px]">{health.data.data_dir}</span>
-                  </Row>
-                  <Row label="Accounts held">{health.data.accounts}</Row>
-                  <Row label="Worker">
-                    <span className={health.data.worker_running ? "text-good" : "text-bad"}>
-                      {health.data.worker_running ? "running" : "stopped"}
-                    </span>
-                  </Row>
-                  <Row label="Queue">{health.data.pending_tasks} pending</Row>
-                </div>
-              </>
+          <div className="scroll-area min-h-0 flex-1 p-3">
+            {tab === "accounts" && (
+              <AccountsTab
+                sellers={sellers.data ?? []}
+                loading={sellers.isLoading}
+                error={sellers.error}
+                onRetry={() => sellers.refetch()}
+                onConnect={() => setConnecting(true)}
+                onBrowse={setBrowsing}
+                onDisconnect={setDisconnecting}
+              />
             )}
-          </Panel>
 
-          <Panel
-            title="Reconciliation"
-            icon={<Icon.Activity size={14} />}
-            hint="what the books and the accounts disagree about"
-            loading={reconciliation.isLoading}
-            error={reconciliation.error}
-            onRetry={() => reconciliation.refetch()}
-            skeleton={<SkeletonText lines={3} />}
-          >
-            {reconciliation.data && (
-              <div className="space-y-2">
-                <Discrepancy
-                  label="Sold but not signed out"
-                  ids={reconciliation.data.sold_but_not_signed_out}
-                  hint="The money is recorded; the door can still be walked back through."
-                />
-                <Discrepancy
-                  label="Signed out without a sale"
-                  ids={reconciliation.data.signed_out_without_a_sale}
-                  hint="This should always be empty. An account was destroyed and nothing was paid for it."
-                  alarming
-                />
-                <Discrepancy
-                  label="Needs attention"
-                  ids={reconciliation.data.needs_attention}
-                  hint="Flagged during a run and not yet resolved."
-                />
-              </div>
+            {tab === "safety" && (
+              <SafetyTab
+                health={health.data}
+                loading={health.isLoading}
+                reconciliation={reconciliation.data}
+              />
             )}
-          </Panel>
-        </Grid>
 
-        {/* ------------------------------------------------------------ proxies */}
-        <Panel
-          title="Exits"
-          icon={<Icon.Globe size={14} />}
-          hint="every Telegram connection leaves through one of these"
-          loading={proxies.isLoading}
-          busy={proxies.isFetching}
-          error={proxies.error}
-          onRetry={() => proxies.refetch()}
-          skeleton={<SkeletonRows rows={3} cols={4} />}
-          bodyClassName="p-0"
-          actions={
-            <Button loading={check.isPending} onClick={() => check.mutate()}>
-              <Icon.Refresh size={13} />
-              Check now
-            </Button>
-          }
-          footer={
-            singleExit
-              ? "One exit serves every account: if it fails, every offer fails at once."
-              : undefined
-          }
-        >
-          {(proxies.data?.length ?? 0) === 0 ? (
-            <EmptyState
-              title="No proxies configured"
-              hint="Imported accounts carry their own exit in the sidecar file."
-              icon={<Icon.Globe size={20} />}
-              compact
-            />
-          ) : (
-            <table className="w-full border-collapse">
-              <thead className="thead">
-                <tr>
-                  <Th>Exit</Th>
-                  <Th>Health</Th>
-                  <Th align="right" width="90px">
-                    Accounts
-                  </Th>
-                  <Th width="120px">Checked</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {(proxies.data ?? []).map((proxy) => (
-                  <tr key={proxy.id} className="row-hover">
-                    <Td className="font-mono text-[12px]">
-                      {proxy.kind}://{proxy.host}:{proxy.port}
-                      {proxy.has_credentials && <span className="ml-1.5 text-faint">(auth)</span>}
-                    </Td>
-                    <Td>
-                      <Pill
-                        value={proxy.health}
-                        kind="plain"
-                        tone={
-                          proxy.health === "ok"
-                            ? "good"
-                            : proxy.health === "degraded"
-                              ? "warn"
-                              : proxy.health === "dead"
-                                ? "bad"
-                                : "neutral"
-                        }
-                      />
-                      {proxy.fail_count > 0 && (
-                        <span className="ml-2 text-[11.5px] text-muted">
-                          {proxy.fail_count} fails
-                        </span>
-                      )}
-                    </Td>
-                    <Td align="right">{proxy.accounts}</Td>
-                    <Td className="text-muted">
-                      <RelativeTime value={proxy.last_check_at} />
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </Panel>
+            {tab === "exits" && (
+              <ExitsTab
+                rows={proxies.data ?? []}
+                loading={proxies.isLoading}
+                error={proxies.error}
+                onRetry={() => proxies.refetch()}
+                checking={check.isPending}
+                onCheck={() => check.mutate()}
+              />
+            )}
 
-        {/* ----------------------------------------------------- scheduled work */}
-        <Panel
-          title="Scheduled work"
-          icon={<Icon.Clock size={14} />}
-          hint="the worker runs these on a timer"
-          loading={jobs.isLoading}
-          busy={jobs.isFetching}
-          error={jobs.error}
-          onRetry={() => jobs.refetch()}
-          skeleton={<SkeletonRows rows={5} cols={3} />}
-          bodyClassName="p-0"
-        >
-          <table className="w-full border-collapse">
-            <thead className="thead">
-              <tr>
-                <Th width="190px">Job</Th>
-                <Th>What it does</Th>
-                <Th width="80px">Every</Th>
-                <Th align="right" width="110px">
-                  Last run
-                </Th>
-              </tr>
-            </thead>
-            <tbody>
-              {(jobs.data ?? []).map((job) => (
-                <tr key={job.kind} className="row-hover">
-                  <Td className="font-mono text-[12px]">
-                    <span
-                      className={cx(
-                        "mr-2 inline-block h-[6px] w-[6px] rounded-full align-middle",
-                        job.due ? "bg-warn" : "bg-good",
-                      )}
-                    />
-                    {job.kind}
-                  </Td>
-                  <Td className="text-muted">{job.description}</Td>
-                  <Td className="text-muted">{formatEvery(job.every_seconds)}</Td>
-                  <Td align="right">
-                    {job.last_run ? (
-                      <Age
-                        seconds={job.age_seconds}
-                        warnAfter={job.every_seconds}
-                        badAfter={job.every_seconds * 3}
-                      />
-                    ) : (
-                      <span className="text-faint">never</span>
-                    )}
-                  </Td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Panel>
+            {tab === "schedule" && (
+              <ScheduleTab
+                rows={jobs.data ?? []}
+                loading={jobs.isLoading}
+                error={jobs.error}
+                onRetry={() => jobs.refetch()}
+              />
+            )}
 
-        {/* ------------------------------------------------------------- backup */}
-        <Panel title="Backup" icon={<Icon.Package size={14} />}>
-          <div className="flex items-start justify-between gap-4">
-            <p className="max-w-2xl text-[12.5px] leading-relaxed text-muted">
-              Writes a consistent database snapshot and a vault archive into{" "}
-              <code className="rounded bg-sunken px-1 py-0.5 font-mono text-[11.5px]">
-                data/backups
-              </code>
-              . Encrypt it or move it off this machine — it is a full copy of every credential
-              you hold.
-            </p>
-            <Button variant="primary" loading={backup.isPending} onClick={() => backup.mutate()}>
-              <Icon.Upload size={13} />
-              Back up now
-            </Button>
+            {tab === "backup" && (
+              <BackupTab
+                onBackup={() => setConfirmBackup(true)}
+                pending={backup.isPending}
+                dataDir={health.data?.data_dir}
+              />
+            )}
           </div>
         </Panel>
-      </PageBody>
+      </PageFill>
 
       {connecting && <ConnectAccountModal onClose={() => setConnecting(false)} />}
 
@@ -436,7 +198,7 @@ export function SettingsPage() {
         <Modal
           title={browsing.label || browsing.phone_masked}
           subtitle="Bots, channels and groups this account can reach. Add a bot as a buyer, or attach a channel as a buyer's price feed."
-          icon={<Icon.Link size={17} />}
+          icon={<Icon.Link size={16} {...ICON} />}
           width="lg"
           onClose={() => setBrowsing(null)}
           footer={<Button onClick={() => setBrowsing(null)}>Close</Button>}
@@ -446,37 +208,284 @@ export function SettingsPage() {
       )}
 
       {disconnecting && (
-        <Modal
+        <ConfirmDialog
           title="Disconnect this account?"
-          icon={<Icon.Alert size={17} />}
-          width="sm"
-          onClose={() => setDisconnecting(null)}
-          footer={
+          tone="danger"
+          icon={<Icon.Phone size={16} {...ICON} />}
+          body={
             <>
-              <Button onClick={() => setDisconnecting(null)}>Keep it</Button>
-              <Button
-                variant="danger"
-                loading={disconnect.isPending}
-                onClick={() => disconnect.mutate(disconnecting.phone)}
-              >
-                <Icon.Trash size={13} />
-                Disconnect
-              </Button>
+              {disconnecting.label || disconnecting.phone_masked} will no longer be used to read
+              prices or send offers.
+              <span className="mt-2 block text-muted">
+                The Telegram session is <strong className="font-semibold text-ink">not</strong>{" "}
+                revoked. Signing an account out is what completes a sale, so it never happens by
+                accident here.
+              </span>
             </>
           }
-        >
-          <p className="text-[13px] leading-relaxed text-ink">
-            {disconnecting.label || disconnecting.phone_masked} will no longer be used to read
-            prices or send offers.
-          </p>
-          <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
-            The Telegram session is <strong className="font-semibold text-ink">not</strong> revoked.
-            Signing an account out is what completes a sale, so it never happens by accident here —
-            do it from Telegram itself if you want the session gone.
-          </p>
-        </Modal>
+          confirmLabel="Disconnect"
+          cancelLabel="Keep it"
+          loading={disconnect.isPending}
+          onConfirm={() => disconnect.mutate(disconnecting.phone)}
+          onCancel={() => setDisconnecting(null)}
+        />
+      )}
+
+      {confirmBackup && (
+        <ConfirmDialog
+          title="Write a backup now?"
+          icon={<Icon.Download size={16} {...ICON} />}
+          body={
+            <>
+              A consistent database snapshot and a vault archive are written into{" "}
+              <code className="rounded bg-sunken px-1 font-mono text-[11.5px]">data/backups</code>.
+              <span className="mt-2 block text-muted">
+                The result is a full copy of every credential you hold. Encrypt it or move it off
+                this machine.
+              </span>
+            </>
+          }
+          confirmLabel="Back up"
+          loading={backup.isPending}
+          onConfirm={() => backup.mutate()}
+          onCancel={() => setConfirmBackup(false)}
+        />
       )}
     </Page>
+  );
+}
+
+/* ==================================================================== accounts */
+
+function AccountsTab({
+  sellers,
+  loading,
+  error,
+  onRetry,
+  onConnect,
+  onBrowse,
+  onDisconnect,
+}: {
+  sellers: SellerRow[];
+  loading: boolean;
+  error: unknown;
+  onRetry: () => void;
+  onConnect: () => void;
+  onBrowse: (row: SellerRow) => void;
+  onDisconnect: (row: SellerRow) => void;
+}) {
+  const connected = sellers.filter((row) => row.authorized).length;
+  return (
+    <Panel
+      title="Your Telegram accounts"
+      icon={<Icon.Phone size={13} {...ICON} />}
+      hint={
+        sellers.length
+          ? `${connected} connected of ${sellers.length} known`
+          : "prices and offers both go through these"
+      }
+      loading={loading}
+      error={error}
+      onRetry={onRetry}
+      skeleton={<SkeletonText lines={3} />}
+      bodyClassName="p-0"
+      actions={
+        <Button size="sm" onClick={onConnect}>
+          <Icon.Plus size={11} {...ICON} />
+          Connect
+        </Button>
+      }
+      footer="Disconnecting forgets the account here. It does not sign it out of Telegram — that is reserved for inventory, where signing out is what completes a sale."
+    >
+      {sellers.length === 0 ? (
+        <EmptyState
+          title="No account is connected"
+          hint="The app reads live prices and sends offers through your own Telegram account. Connect one to start."
+          icon={<Icon.Phone size={16} {...ICON} />}
+          action={
+            <Button size="sm" variant="primary" onClick={onConnect}>
+              <Icon.Plus size={11} {...ICON} />
+              Connect an account
+            </Button>
+          }
+        />
+      ) : (
+        <ul>
+          {sellers.map((seller) => (
+            <li
+              key={seller.phone}
+              className="row-hover flex items-center gap-3 border-b border-line px-3 py-2 last:border-0"
+            >
+              {/* Disconnecting is a decision, not a fault: it gets a neutral mark.
+                  The alarm colour is reserved for an account that should be working
+                  and is not. */}
+              <span
+                className={cx(
+                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+                  seller.authorized
+                    ? "bg-good-soft text-good"
+                    : "bg-neutral-soft text-neutral",
+                )}
+              >
+                {seller.authorized ? (
+                  <Icon.Check size={13} {...ICON} />
+                ) : (
+                  <Icon.LogOut size={13} {...ICON} />
+                )}
+              </span>
+
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-1.5 truncate text-[12.5px] font-medium text-ink">
+                  {seller.label || seller.phone_masked}
+                  {seller.username && (
+                    <span className="font-normal text-muted">@{seller.username}</span>
+                  )}
+                  {!seller.authorized ? (
+                    <Pill value="disconnected" kind="plain" tone="neutral" />
+                  ) : (
+                    !seller.active && <Pill value="paused" kind="plain" tone="neutral" />
+                  )}
+                </p>
+                <p className="truncate font-mono text-[10.5px] text-faint">
+                  {seller.phone_masked}
+                  {seller.telegram_user_id ? ` · id ${seller.telegram_user_id}` : ""}
+                </p>
+              </div>
+
+              <span className="hidden shrink-0 text-[11px] text-muted sm:block">
+                checked <RelativeTime value={seller.last_check_at} />
+              </span>
+
+              {seller.authorized ? (
+                <Button size="sm" onClick={() => onBrowse(seller)}>
+                  <Icon.Link size={11} {...ICON} />
+                  Bots &amp; channels
+                </Button>
+              ) : (
+                <Button size="sm" onClick={onConnect}>
+                  <Icon.Refresh size={11} {...ICON} />
+                  Reconnect
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                className="hover:text-bad"
+                onClick={() => onDisconnect(seller)}
+                title="Disconnect"
+              >
+                <Icon.Delete size={12} {...ICON} />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+/* ====================================================================== safety */
+
+function SafetyTab({
+  health,
+  loading,
+  reconciliation,
+}: {
+  health: { safe_mode: boolean; version: string; data_dir: string; accounts: number; pending_tasks: number; worker_running: boolean } | undefined;
+  loading: boolean;
+  reconciliation:
+    | { sold_but_not_signed_out: number[]; signed_out_without_a_sale: number[]; needs_attention: number[] }
+    | undefined;
+}) {
+  return (
+    <Grid cols={2}>
+      <Panel title="Safety" icon={<Icon.Secure size={13} {...ICON} />} loading={loading} rise={1}>
+        {health && (
+          <>
+            <div
+              className={cx(
+                "flex items-start gap-2.5 rounded-[8px] px-3 py-2.5",
+                health.safe_mode ? "bg-good-soft" : "bg-bad-soft",
+              )}
+            >
+              <span className={health.safe_mode ? "text-good" : "text-bad"}>
+                {health.safe_mode ? (
+                  <Icon.Secure size={15} {...ICON} />
+                ) : (
+                  <Icon.Insecure size={15} {...ICON} />
+                )}
+              </span>
+              <div>
+                <p
+                  className={cx(
+                    "text-[12.5px] font-semibold",
+                    health.safe_mode ? "text-good" : "text-bad",
+                  )}
+                >
+                  Safe mode is {health.safe_mode ? "ON" : "OFF"}
+                </p>
+                <p
+                  className={cx(
+                    "mt-0.5 text-[11.5px] leading-relaxed",
+                    health.safe_mode ? "text-good" : "text-bad",
+                  )}
+                >
+                  {health.safe_mode
+                    ? "No code path can sign an account out. Turn it off deliberately, per session, when you are ready to sell live."
+                    : "Settlement can sign accounts out. Every sale is irreversible."}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-2.5">
+              <Row label="Version">
+                <span className="font-mono">{health.version}</span>
+              </Row>
+              <Row label="Data directory">
+                <span className="font-mono text-[11px]">{health.data_dir}</span>
+              </Row>
+              <Row label="Accounts held">{health.accounts}</Row>
+              <Row label="Worker">
+                <span className={health.worker_running ? "text-good" : "text-bad"}>
+                  {health.worker_running ? "running" : "stopped"}
+                </span>
+              </Row>
+              <Row label="Queue">{health.pending_tasks} pending</Row>
+            </div>
+          </>
+        )}
+      </Panel>
+
+      <Panel
+        title="Reconciliation"
+        icon={<Icon.Activity size={13} {...ICON} />}
+        hint="what the books and the accounts disagree about"
+        rise={2}
+      >
+        {reconciliation ? (
+          <div className="space-y-2">
+            <Discrepancy
+              label="Sold but not signed out"
+              ids={reconciliation.sold_but_not_signed_out}
+              hint="The money is recorded; the door can still be walked back through."
+            />
+            <Discrepancy
+              label="Signed out without a sale"
+              ids={reconciliation.signed_out_without_a_sale}
+              hint="This should always be empty. An account was destroyed and nothing was paid for it."
+              alarming
+            />
+            <Discrepancy
+              label="Needs attention"
+              ids={reconciliation.needs_attention}
+              hint="Flagged during a run and not yet resolved."
+            />
+          </div>
+        ) : (
+          <SkeletonText lines={3} />
+        )}
+      </Panel>
+    </Grid>
   );
 }
 
@@ -493,15 +502,15 @@ function Discrepancy({
 }) {
   const tone = ids.length === 0 ? "good" : alarming ? "bad" : "warn";
   return (
-    <div className="flex items-start gap-3">
+    <div className="flex items-start gap-2.5">
       <span
         className={cx(
-          "mt-1 h-[7px] w-[7px] shrink-0 rounded-full",
+          "mt-1 h-[6px] w-[6px] shrink-0 rounded-full",
           tone === "good" ? "bg-good" : tone === "bad" ? "bg-bad" : "bg-warn",
         )}
       />
       <div className="min-w-0 flex-1">
-        <p className="flex items-baseline justify-between gap-3 text-[12.5px]">
+        <p className="flex items-baseline justify-between gap-3 text-[12px]">
           <span className="text-ink">{label}</span>
           <span
             className={cx(
@@ -513,10 +522,226 @@ function Discrepancy({
           </span>
         </p>
         {hint && ids.length > 0 && (
-          <p className="mt-0.5 text-[11.5px] leading-snug text-muted">{hint}</p>
+          <p className="mt-0.5 text-[11px] leading-snug text-muted">{hint}</p>
         )}
       </div>
     </div>
+  );
+}
+
+/* ======================================================================= exits */
+
+function ExitsTab({
+  rows,
+  loading,
+  error,
+  onRetry,
+  checking,
+  onCheck,
+}: {
+  rows: ProxyRow[];
+  loading: boolean;
+  error: unknown;
+  onRetry: () => void;
+  checking: boolean;
+  onCheck: () => void;
+}) {
+  const single = rows.length === 1 && (rows[0]?.accounts ?? 0) > 1;
+
+  const columns: Column<ProxyRow>[] = [
+    {
+      key: "exit",
+      header: "Exit",
+      filter: "text",
+      value: (row) => `${row.kind}://${row.host}:${row.port}`,
+      render: (row) => (
+        <span className="font-mono text-[11.5px]">
+          {row.kind}://{row.host}:{row.port}
+          {row.has_credentials && <span className="ml-1.5 text-faint">(auth)</span>}
+        </span>
+      ),
+    },
+    {
+      key: "health",
+      header: "Health",
+      width: "132px",
+      filter: "select",
+      value: (row) => row.health,
+      render: (row) => (
+        <span className="flex items-center gap-1.5">
+          <Pill
+            value={row.health}
+            kind="plain"
+            dot
+            tone={
+              row.health === "ok"
+                ? "good"
+                : row.health === "degraded"
+                  ? "warn"
+                  : row.health === "dead"
+                    ? "bad"
+                    : "neutral"
+            }
+          />
+          {row.fail_count > 0 && (
+            <span className="text-[11px] text-muted">{row.fail_count} fails</span>
+          )}
+        </span>
+      ),
+    },
+    {
+      key: "accounts",
+      header: "Accounts",
+      width: "84px",
+      align: "right",
+      sortable: true,
+      value: (row) => row.accounts,
+    },
+    {
+      key: "checked",
+      header: "Checked",
+      width: "110px",
+      sortable: true,
+      value: (row) => row.last_check_at ?? "",
+      render: (row) => (
+        <span className="text-muted">
+          <RelativeTime value={row.last_check_at} />
+        </span>
+      ),
+    },
+  ];
+
+  return (
+    <Panel
+      title="Exits"
+      icon={<Icon.Globe size={13} {...ICON} />}
+      hint="every Telegram connection leaves through one of these"
+      bodyClassName="p-0"
+      rise={1}
+      actions={
+        <Button size="sm" loading={checking} onClick={onCheck}>
+          <Icon.Refresh size={11} {...ICON} />
+          Check now
+        </Button>
+      }
+      footer={
+        single
+          ? "One exit serves every account: if it fails, every offer fails at once."
+          : undefined
+      }
+    >
+      <DataTable
+        id="exits"
+        rows={rows}
+        columns={columns}
+        getKey={(row) => row.id}
+        loading={loading}
+        error={error}
+        onRetry={onRetry}
+        rowTone={(row) => (row.health === "dead" ? "bad" : undefined)}
+        dense
+        empty={
+          <EmptyState
+            title="No proxies configured"
+            hint="Imported accounts carry their own exit in the sidecar file."
+            icon={<Icon.Globe size={16} {...ICON} />}
+            compact
+          />
+        }
+      />
+    </Panel>
+  );
+}
+
+/* ==================================================================== schedule */
+
+function ScheduleTab({
+  rows,
+  loading,
+  error,
+  onRetry,
+}: {
+  rows: JobRow[];
+  loading: boolean;
+  error: unknown;
+  onRetry: () => void;
+}) {
+  const columns: Column<JobRow>[] = [
+    {
+      key: "kind",
+      header: "Job",
+      width: "180px",
+      filter: "text",
+      value: (row) => row.kind,
+      render: (row) => (
+        <span className="flex items-center gap-1.5 font-mono text-[11.5px]">
+          <span
+            className={cx("h-[6px] w-[6px] shrink-0 rounded-full", row.due ? "bg-warn" : "bg-good")}
+          />
+          {row.kind}
+        </span>
+      ),
+    },
+    {
+      key: "description",
+      header: "What it does",
+      value: (row) => row.description,
+      render: (row) => <span className="text-muted">{row.description}</span>,
+    },
+    {
+      key: "every",
+      header: "Every",
+      width: "72px",
+      align: "right",
+      sortable: true,
+      value: (row) => row.every_seconds,
+      render: (row) => <span className="text-muted">{formatEvery(row.every_seconds)}</span>,
+    },
+    {
+      key: "last",
+      header: "Last run",
+      width: "92px",
+      align: "right",
+      sortable: true,
+      value: (row) => row.age_seconds ?? Number.MAX_SAFE_INTEGER,
+      render: (row) =>
+        row.last_run ? (
+          <Age
+            seconds={row.age_seconds}
+            warnAfter={row.every_seconds}
+            badAfter={row.every_seconds * 3}
+          />
+        ) : (
+          <span className="text-faint">never</span>
+        ),
+    },
+  ];
+
+  const overdue = rows.filter((row) => row.due).length;
+
+  return (
+    <Panel
+      title="Scheduled work"
+      icon={<Icon.Clock size={13} {...ICON} />}
+      hint="the worker runs these on a timer"
+      bodyClassName="p-0"
+      rise={1}
+      footer={
+        overdue > 0 ? `${overdue} overdue — is the worker running?` : "Everything has run on time."
+      }
+    >
+      <DataTable
+        id="jobs"
+        rows={rows}
+        columns={columns}
+        getKey={(row) => row.kind}
+        loading={loading}
+        error={error}
+        onRetry={onRetry}
+        rowTone={(row) => (row.due ? "warn" : undefined)}
+        dense
+      />
+    </Panel>
   );
 }
 
@@ -526,3 +751,56 @@ function formatEvery(seconds: number): string {
   if (seconds % 60 === 0) return `${seconds / 60}m`;
   return `${seconds}s`;
 }
+
+/* ====================================================================== backup */
+
+function BackupTab({
+  onBackup,
+  pending,
+  dataDir,
+}: {
+  onBackup: () => void;
+  pending: boolean;
+  dataDir?: string;
+}) {
+  return (
+    <Grid cols={2}>
+      <Panel title="Backup" icon={<Icon.Download size={13} {...ICON} />} rise={1}>
+        <p className="text-[12px] leading-relaxed text-muted">
+          Writes a consistent database snapshot and a vault archive into{" "}
+          <code className="rounded bg-sunken px-1 py-0.5 font-mono text-[11px]">data/backups</code>.
+        </p>
+        <p className="mt-2 flex items-start gap-1.5 rounded-[7px] bg-warn-soft px-2.5 py-2 text-[11.5px] leading-relaxed text-warn">
+          <Icon.Alert size={12} {...ICON} className="mt-px shrink-0" />
+          The result is a full copy of every credential you hold. Encrypt it, or move it off this
+          machine.
+        </p>
+        <Button variant="primary" className="mt-3" loading={pending} onClick={onBackup}>
+          <Icon.Download size={12} {...ICON} />
+          Back up now
+        </Button>
+      </Panel>
+
+      <Panel title="Where things live" icon={<Icon.Info size={13} {...ICON} />} rise={2}>
+        <Row label="Data directory">
+          <span className="font-mono text-[11px]">{dataDir ?? "—"}</span>
+        </Row>
+        <Row label="Database">
+          <span className="font-mono text-[11px]">app.db</span>
+        </Row>
+        <Row label="Vault">
+          <span className="font-mono text-[11px]">vault/</span>
+        </Row>
+        <Row label="Backups">
+          <span className="font-mono text-[11px]">backups/</span>
+        </Row>
+        <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+          Every account keeps its own immutable directory under the vault, so no import,
+          verification or purge can reach a neighbour's credentials.
+        </p>
+      </Panel>
+    </Grid>
+  );
+}
+
+export { Stat };

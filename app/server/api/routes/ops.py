@@ -6,15 +6,17 @@ is the money real, when did that account change, and is there a backup.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ...infra.models import AuditEvent
-from ...services import proxies, reporting
+from ...services import notifications, proxies, reporting
 from ...worker import enqueue
 from ..deps import db_session, require_operator
-from ..schemas import ProxyHealthOut, TaskOut
+from ..schemas import AuditOut, NoticeOut, Page, ProxyHealthOut, TaskOut
 
 router = APIRouter(tags=["ops"])
 
@@ -56,35 +58,95 @@ def otp(session: Session = Depends(db_session), _: str = Depends(require_operato
     return reporting.otp_success(session)
 
 
-@router.get("/audit", response_model=list[dict])
+@router.get("/audit", response_model=Page[AuditOut])
 def audit_log(
     entity: str | None = None,
     action: str | None = None,
-    limit: int = 100,
+    actor: str | None = None,
+    q: str | None = None,
+    from_: str | None = None,
+    to: str | None = None,
+    page: int = 1,
+    page_size: int = 50,
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
-) -> list[dict]:
-    """Why was this account signed out, which reply caused it, and who launched the run."""
-    stmt = select(AuditEvent).order_by(AuditEvent.at.desc()).limit(min(limit, 500))
+) -> Page[AuditOut]:
+    """Why was this account signed out, which reply caused it, and who launched the run.
+
+    Append-only and written in the same transaction as the change it describes, so this is
+    the record that settles an argument about what happened. Paged and searchable, because
+    the interesting entry is never on the first screen.
+    """
+    stmt = select(AuditEvent)
     if entity:
         stmt = stmt.where(AuditEvent.entity_type == entity)
     if action:
         stmt = stmt.where(AuditEvent.action.like(f"{action}%"))
-    return [
-        {
-            "id": event.id,
-            "at": event.at,
-            "actor": event.actor,
-            "action": event.action,
-            "entity_type": event.entity_type,
-            "entity_id": event.entity_id,
-            "run_id": event.run_id,
-            "before": event.before,
-            "after": event.after,
-            "note": event.note,
-        }
-        for event in session.scalars(stmt)
-    ]
+    if actor:
+        stmt = stmt.where(AuditEvent.actor == actor)
+    if from_:
+        stmt = stmt.where(AuditEvent.at >= datetime.fromisoformat(from_))
+    if to:
+        stmt = stmt.where(AuditEvent.at <= datetime.fromisoformat(to))
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                AuditEvent.action.like(like),
+                AuditEvent.entity_id.like(like),
+                AuditEvent.entity_type.like(like),
+                AuditEvent.actor.like(like),
+                AuditEvent.note.like(like),
+            )
+        )
+
+    total = session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+    page = max(1, page)
+    page_size = max(1, min(page_size, 200))
+    rows = session.scalars(
+        stmt.order_by(AuditEvent.at.desc(), AuditEvent.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+
+    return Page[AuditOut](
+        items=[
+            AuditOut(
+                id=event.id,
+                at=event.at,
+                actor=event.actor,
+                action=event.action,
+                entity_type=event.entity_type,
+                entity_id=event.entity_id,
+                run_id=event.run_id,
+                before=event.before,
+                after=event.after,
+                note=event.note,
+            )
+            for event in rows
+        ],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+@router.get("/audit/actions", response_model=list[str])
+def audit_actions(
+    session: Session = Depends(db_session), _: str = Depends(require_operator)
+) -> list[str]:
+    """The action names actually present, so the filter offers real choices."""
+    return sorted(
+        row for row in session.scalars(select(AuditEvent.action).distinct()) if row
+    )
+
+
+@router.get("/notifications", response_model=list[NoticeOut])
+def list_notifications(
+    session: Session = Depends(db_session), _: str = Depends(require_operator)
+) -> list[NoticeOut]:
+    """Everything currently asking for a person, worst first."""
+    return [NoticeOut(**row) for row in notifications.collect(session)]
 
 
 @router.post("/backup", response_model=TaskOut, status_code=202)

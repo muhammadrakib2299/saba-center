@@ -714,3 +714,80 @@ imports          completion report modal: found / imported / already held / quar
 
 **Still unproven, deliberately:** a live sell run against a real buyer, settlement, and the
 real vault's own data on screen — I did not type the operator's passphrase into a form.
+
+---
+
+## 13 · A second design pass, after looking at how other people do it
+
+**Asked for:** the pages still looked basic — better icons, better charts, small animations,
+inside scrollbars, responsiveness, a notification feature, a footer, one theme button rather
+than three, custom confirmation dialogs instead of the browser's, an activity-log page,
+search and per-column filtering, an SL column, and a harder think about which columns are
+worth showing. Then: go and read Mobbin, MUI, Untitled UI, Tailwind Plus and FlyonUI, and
+rework it again. No gradients anywhere.
+
+### What the references actually taught
+
+| Seen at | Taken |
+|---|---|
+| Untitled UI | Sort affordance drawn *always*, faintly — a control that appears only on hover is one most people never find. A count chip beside a panel title |
+| Tailwind Plus | The section header carries the explanation, and the primary action sits on the same line |
+| FlyonUI | **Pinned columns** and **striped rows** as first-class options — exactly what a matrix that grows a column per buyer needs |
+| MUI | **A totals row** in the footer; **row range** ("51–100 of 1,204") rather than "page 2 of 25"; a **rows-per-page** control; a **selection bar that replaces the toolbar**; a **density** switch; **column grouping** |
+
+### The table, rebuilt once
+
+`components/table.tsx` is now the only table in the app, and every screen supplies columns
+to it. It has: the SL column; sortable headers with a permanent faint arrow; a filter row
+sitting *inside* the header where the columns are; a pinned first column; a totals footer;
+striping, density and column visibility remembered per table; a selection bar that replaces
+the toolbar; column groups; and a sticky header over an internal scroll.
+
+Sorting and filtering are client-side by default and *server-side when the screen is
+server-paged* — filtering the fifty rows that happen to be on screen is not filtering, so
+Inventory and Activity both drive the filter row from the API.
+
+### Columns worth their width
+
+Two are computed rather than stored, and they are the ones that turn a list into a decision:
+
+* **Inventory → Worth and Best buyer.** An account is worth its country's best live price,
+  which moves hourly, so it belongs beside the row rather than in it.
+* **Prices → Held and Wanted.** A high price for a country holding no stock is not an
+  opportunity, and neither is a good price from a buyer who wants two. The footer adds a
+  reachable total: best price times the smaller of what we hold and what they want.
+* **Sales → the delta column.** Paid minus quoted: the only place a buyer quietly paying
+  under its own quote becomes visible.
+
+### The rest of the pass
+
+* **Icons** are now Lucide, re-exported under semantic names, so the picture can be
+  reconsidered without touching eight screens.
+* **Charts** draw themselves in, have hover crosshairs and value boxes, and use flat tints —
+  no gradients, including the loading skeleton, whose sweep became a two-colour pulse.
+* **Layout**: every page is a fixed header over regions that scroll inside themselves.
+  Settings became five tabs, Imports two, Sell two. Verified on all nine routes: the document
+  is never wider than the window, and the body never scrolls.
+* **Notifications**: a service collects everything currently wanting a person from facts the
+  system already established, ordered by consequence rather than volume — an account sold and
+  still signed in outranks nine stale prices. Every item names the screen that fixes it. Read
+  state lives in the browser.
+* **Activity log**: the audit endpoint became paged, searchable and filterable; the page shows
+  the before/after payload verbatim, because a summary of an audit record is the one thing you
+  cannot trust.
+* **One theme button** cycling light, dark and system; a **status footer**; and a custom
+  confirmation dialog everywhere — the browser's own is unable to say which accounts, unable
+  to colour the destructive choice, and steals focus from the whole window.
+
+### Fixed while testing it
+
+| Found | Fix |
+|---|---|
+| The notification panel opened below the sidebar's bottom edge, where the shell clips it | The dropdown gained a side option; the bell anchors upward |
+| A disconnected account rendered as a red alarm | Disconnecting is a decision, not a fault: neutral mark, a "disconnected" pill, and a Reconnect button |
+| The tab strip painted a scrollbar under itself | The horizontal strip scrolls without a bar |
+| A select with a width class lost to the base class again | Boxed in a fixed-width div, the same fix as the dialog picker |
+
+**Test report:** `220 passed` (10 new), ruff clean, typecheck clean, frontend builds,
+`cli doctor` reports no problems, 64 API endpoints. Every Tailwind breakpoint is present in
+the built stylesheet.

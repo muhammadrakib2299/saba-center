@@ -577,3 +577,34 @@ class PriceSyncOut(BaseModel):
     unreadable: int
     skipped: list[str]
     errors: list[str]
+
+
+# --- the activity log, and the one feed of things wanting attention ----------
+
+
+class AuditOut(BaseModel):
+    """One append-only record of a change, exactly as it was written."""
+
+    id: int
+    at: datetime
+    actor: str
+    action: str
+    entity_type: str | None = None
+    entity_id: str | None = None
+    run_id: int | None = None
+    before: dict | None = None
+    after: dict | None = None
+    note: str | None = None
+
+
+class NoticeOut(BaseModel):
+    key: str
+    """Stable across polls, so the browser can remember what has been read."""
+    severity: str
+    """critical | warning | info"""
+    title: str
+    detail: str
+    to: str
+    """The screen that can act on it."""
+    at: datetime | None = None
+    count: int = 0

@@ -131,12 +131,12 @@ export function ConnectAccountModal({ onClose }: { onClose: () => void }) {
     code: {
       title: "Enter the login code",
       subtitle: `Telegram sent a ${CODE_LENGTH}-digit code to ${phone} — check the Telegram app on that number, not SMS.`,
-      icon: <Icon.Key size={17} />,
+      icon: <Icon.Vault size={17} />,
     },
     password: {
       title: "Two-step verification",
       subtitle: "This account has a cloud password. It is used once to sign in and never stored.",
-      icon: <Icon.Shield size={17} />,
+      icon: <Icon.Secure size={17} />,
     },
     done: {
       title: "Connected",
@@ -164,7 +164,7 @@ export function ConnectAccountModal({ onClose }: { onClose: () => void }) {
               disabled={phone.replace(/\D/g, "").length < 7}
               onClick={() => start.mutate()}
             >
-              <Icon.Send size={13} />
+              <Icon.Sell size={13} />
               Send code
             </Button>
           </>
@@ -192,7 +192,7 @@ export function ConnectAccountModal({ onClose }: { onClose: () => void }) {
               disabled={password.length < 1}
               onClick={() => submitPassword.mutate()}
             >
-              <Icon.Shield size={13} />
+              <Icon.Secure size={13} />
               Sign in
             </Button>
           </>
@@ -247,11 +247,11 @@ export function ConnectAccountModal({ onClose }: { onClose: () => void }) {
               </span>
             </li>
             <li className="flex gap-2">
-              <Icon.Shield size={13} className="mt-0.5 shrink-0 text-faint" />
+              <Icon.Secure size={13} className="mt-0.5 shrink-0 text-faint" />
               <span>The code and any cloud password are used once and never stored.</span>
             </li>
             <li className="flex gap-2">
-              <Icon.Tag size={13} className="mt-0.5 shrink-0 text-faint" />
+              <Icon.Prices size={13} className="mt-0.5 shrink-0 text-faint" />
               <span>This account is what the app reads live prices through, every hour.</span>
             </li>
           </ul>
@@ -293,7 +293,7 @@ export function ConnectAccountModal({ onClose }: { onClose: () => void }) {
             />
           </Field>
           <p className="flex gap-2 rounded-[8px] bg-sunken px-3.5 py-3 text-[12px] leading-relaxed text-muted">
-            <Icon.Shield size={13} className="mt-0.5 shrink-0 text-faint" />
+            <Icon.Secure size={13} className="mt-0.5 shrink-0 text-faint" />
             Telegram verifies this without the password itself leaving your machine in a
             readable form. It is not written to the database.
           </p>
@@ -620,7 +620,7 @@ export function DialogPicker({
                 >
                   <span className="shrink-0 text-faint">
                     {dialog.kind === "bot" ? (
-                      <Icon.Bot size={15} />
+                      <Icon.Buyers size={15} />
                     ) : dialog.kind === "channel" ? (
                       <Icon.Megaphone size={15} />
                     ) : (

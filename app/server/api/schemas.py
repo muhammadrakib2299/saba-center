@@ -424,3 +424,53 @@ class MarkerTestResult(BaseModel):
     have been signed out."""
     is_dangerous: bool
     changed: list[dict]
+
+
+# --- P3: the confirmed run --------------------------------------------------
+
+
+class RunPreviewRequest(BaseModel):
+    buyer: str
+    phones: list[str] = Field(min_length=1, max_length=1000)
+    dry_run: bool = True
+    limit: int | None = Field(default=None, ge=1, le=1000)
+
+
+class RunPreviewOut(BaseModel):
+    buyer: str
+    display_name: str
+    dry_run: bool
+    candidates: list[str]
+    """Masked. The server holds the real set; the token binds it."""
+    count: int
+    per_country: dict[str, int]
+    expected_revenue_cents: int
+    rules_version: str | None
+    warnings: list[str]
+    blockers: list[str]
+    """Non-empty means this run cannot start; the UI shows these instead of the button."""
+    confirm_token: str | None = None
+    confirm_expires_at: datetime | None = None
+    confirmation_phrase: str | None = None
+    """What the operator must type. Present only for a live run."""
+
+
+class SettlementOut(BaseModel):
+    offer_id: int
+    phone_masked: str
+    signed_out: bool
+    sale_id: int | None
+    price_cents: int
+    step_reached: str
+
+
+class RecoveryOut(BaseModel):
+    resumable: list[int]
+    aborted: list[int]
+    needs_attention: list[int]
+
+
+class ReconcileInternalOut(BaseModel):
+    sold_but_not_signed_out: list[int]
+    signed_out_without_a_sale: list[int]
+    needs_attention: list[int]

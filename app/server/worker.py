@@ -132,6 +132,7 @@ async def _sell_run(payload: dict[str, Any]) -> dict[str, Any]:
         phones=[str(p) for p in payload.get("phones", [])],
         dry_run=bool(payload.get("dry_run", True)),
         limit=payload.get("limit"),
+        confirm_token=payload.get("confirm_token"),
     )
     return {
         "run_id": outcome.run_id,
@@ -140,6 +141,20 @@ async def _sell_run(payload: dict[str, Any]) -> dict[str, Any]:
         "counts": outcome.counts(),
         "earned_cents": outcome.earned_cents,
         "stop_reason": outcome.stop_reason,
+    }
+
+
+@handler("settle_offer")
+async def _settle_offer(payload: dict[str, Any]) -> dict[str, Any]:
+    from .services.settlement import settle
+
+    result = await settle(int(payload["offer_id"]))
+    return {
+        "phone": result.phone,
+        "signed_out": result.signed_out,
+        "sale_id": result.sale_id,
+        "price_cents": result.price_cents,
+        "step": result.step_reached,
     }
 
 

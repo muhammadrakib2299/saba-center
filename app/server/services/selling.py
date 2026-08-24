@@ -290,6 +290,7 @@ async def run_offers(
     seller_phone: str | None = None,
     actor: str = "operator",
     limit: int | None = None,
+    confirm_token: str | None = None,
 ) -> RunOutcome:
     """Offer a batch, one account at a time (**D15**).
 
@@ -316,6 +317,20 @@ async def run_offers(
                 f"{buyer.display_name} is a mini-app buyer: settlement is manual in v1 (D20)."
             )
 
+        selected = phones[:limit] if limit else phones
+        token_hash = None
+        if not dry_run:
+            # B15: a live run may only touch the accounts the operator was shown.
+            from .settlement import account_set_hash, verify_confirm_token
+
+            if not confirm_token:
+                raise ConflictError(
+                    "A live run needs a confirmation token naming the exact accounts.",
+                    code="run.confirm_token_invalid",
+                )
+            verify_confirm_token(session, confirm_token, buyer_key=buyer_key, phones=selected)
+            token_hash = account_set_hash(selected)
+
         seller = None
         if seller_phone:
             seller = session.scalar(
@@ -329,7 +344,8 @@ async def run_offers(
             seller_account_id=seller.id if seller else None,
             state=RunState.RUNNING,
             dry_run=dry_run,
-            params={"phones": phones[:limit] if limit else phones, "limit": limit},
+            confirm_token_hash=token_hash,
+            params={"phones": selected, "limit": limit},
             candidate_count=len(phones),
             rules_version=version,
         )
@@ -346,6 +362,7 @@ async def run_offers(
         )
 
     outcome = RunOutcome(run_id=run_id, buyer_key=buyer_key, dry_run=dry_run)
+    selected = phones[:limit] if limit else phones
     peer = PinnedPeer(peer_id=peer_id, handle=handle)
     gateway = get_gateway()
     seller_client = await gateway.seller_session(
@@ -353,7 +370,7 @@ async def run_offers(
     )
 
     try:
-        for phone in phones[:limit] if limit else phones:
+        for phone in selected:
             result = await _offer_one(
                 gateway,
                 seller_client,
@@ -366,6 +383,22 @@ async def run_offers(
                 version,
                 actor,
             )
+            if (
+                not dry_run
+                and result.verdict in DESTRUCTIVE_VERDICTS
+                and result.offer_id is not None
+            ):
+                from .settlement import SettlementRefused, settle
+
+                try:
+                    settled = await settle(result.offer_id, actor=actor)
+                    result.detail = f"settled: sale #{settled.sale_id}"
+                except SettlementRefused as exc:
+                    # The door refused. The verdict stands, the account is untouched, and
+                    # the offer waits in needs_attention for a human.
+                    result.detail = f"settlement refused: {exc.message}"
+                    log.error("run.settlement_refused", phone=result.phone, error=exc.code)
+
             outcome.offers.append(result)
             if result.verdict is Verdict.COUNTRY_FULL:
                 outcome.stop_reason = "country_full"

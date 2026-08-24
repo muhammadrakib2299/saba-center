@@ -462,3 +462,42 @@ With no markers at all, every captured message classifies as `unknown` — nothi
 by default.
 
 **Test report:** `156 passed`, ruff clean. 50 new tests.
+
+---
+
+## 2026-08-24 · Entry 9 — P3 shipped: the one-way door
+
+**Built.** `services/settlement.py` — confirmation tokens, the ordered destructive
+sequence, crash recovery, and internal reconciliation. Wired into runs, the worker and
+startup. Four new endpoints including `POST /sell/runs/preview`, which is where a live run
+gets its token.
+
+**The order is the design:**
+
+```
+1 assert    in the confirmed set · not a dry run · safe mode off · buyer settles automatically
+2 WRITE     the sale — in one transaction, integer cents
+3 ARCHIVE   copy · fsync · sha256 · verify by re-reading
+4 LOG OUT   the single call site in the codebase
+5 FINALISE  sold + dead, schedule the session purge
+```
+
+A crash at step 2 leaves a recorded sale with a live account: detectable, re-runnable,
+money safe. The reverse would leave a destroyed account with no record of the money.
+
+**Verified by fault injection**, not by inspection:
+
+| Test | Asserts |
+|------|---------|
+| Failed logout | Archive rolled back, account still ours, sale still recorded, offer in `needs_attention` |
+| Crash after the sale write | `recover()` marks it resumable; re-settling completes without a second sale row |
+| Interrupted awaiting-reply | **Never re-sent** — a duplicate command can sell an account that is already gone |
+| Interrupted dial | Account returns to the shelf as sellable |
+| Settle twice | Second call is a no-op; one logout, one sale |
+| Wrong verdict, dry run, safe mode, wrong account set, forged token, no token, mini-app buyer | All refused; nothing signed out |
+
+**The single-call-site test parses the AST** rather than grepping, so a docstring that
+mentions `log_out()` is not mistaken for a call to it. If a second call site ever appears,
+the suite fails and names the file and line.
+
+**Test report:** `175 passed`, ruff clean. 19 new tests.

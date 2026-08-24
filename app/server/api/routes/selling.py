@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ...config import get_settings
 from ...domain.classifier import Marker, danger_report, rules_version
 from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import mask
@@ -30,7 +31,11 @@ from ..schemas import (
     MarkerTestResult,
     PriceIngestRequest,
     PriceRowOut,
+    ReconcileInternalOut,
+    RecoveryOut,
     RunOut,
+    RunPreviewOut,
+    RunPreviewRequest,
     RunRequest,
     SellOverviewOut,
     SellOverviewRequest,
@@ -142,6 +147,128 @@ def overview(
 
 
 # --------------------------------------------------------------------- runs
+
+
+@router.post("/sell/runs/preview", response_model=RunPreviewOut)
+def preview_run(
+    payload: RunPreviewRequest,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> RunPreviewOut:
+    """What would happen, and — for a live run — the token that binds it.
+
+    The token names the exact accounts. If the list changes between here and the run, the
+    run is refused rather than executed against the wrong stock (**B15**).
+    """
+    from ...domain.money import format_cents
+    from ...services import settlement
+
+    buyer = buyers_service.get_buyer(session, payload.buyer)
+    phones = payload.phones[: payload.limit] if payload.limit else payload.phones
+
+    accounts = list(
+        session.scalars(
+            select(Account).where(Account.phone.in_(phones), Account.deleted_at.is_(None))
+        )
+    )
+    per_country: dict[str, int] = {}
+    for account in accounts:
+        iso = account.country_iso or "??"
+        per_country[iso] = per_country.get(iso, 0) + 1
+
+    prices = {
+        row.country_iso: row.price_cents
+        for row in session.scalars(
+            select(BuyerCountryPrice).where(BuyerCountryPrice.buyer_id == buyer.id)
+        )
+    }
+    expected = sum(prices.get(iso, 0) * count for iso, count in per_country.items())
+
+    warnings: list[str] = []
+    blockers: list[str] = []
+    missing = sorted(set(phones) - {a.phone for a in accounts})
+    if missing:
+        warnings.append(f"{len(missing)} number(s) are not in inventory and will be skipped")
+    unpriced = [iso for iso in per_country if iso not in prices]
+    if unpriced:
+        warnings.append(f"no price for {', '.join(sorted(unpriced))}")
+    if expected:
+        warnings.append(f"expected revenue {format_cents(expected)}")
+    if not buyer.active:
+        blockers.append(f"{buyer.display_name} is not active")
+    if buyer.peer_id is None:
+        blockers.append("this buyer has no pinned peer id")
+
+    token = None
+    expires = None
+    phrase = None
+    if not payload.dry_run:
+        if not buyer.live_runs_enabled:
+            blockers.append(
+                "no reviewed dry run under the current rules — dry-run first and read the transcripts"
+            )
+        if not buyer.supports_automated_settlement:
+            blockers.append(f"{buyer.display_name} settles manually in v1")
+        if get_settings().safe_mode:
+            blockers.append("safe mode is on")
+        if not blockers:
+            token, _hash = settlement.issue_confirm_token(
+                session, buyer_key=buyer.key, phones=[a.phone for a in accounts]
+            )
+            expires = utcnow() + settlement.CONFIRM_TTL
+            phrase = buyer.display_name
+
+    return RunPreviewOut(
+        buyer=buyer.key,
+        display_name=buyer.display_name,
+        dry_run=payload.dry_run,
+        candidates=[mask(a.phone) for a in accounts],
+        count=len(accounts),
+        per_country=per_country,
+        expected_revenue_cents=expected,
+        rules_version=buyer.rules_version,
+        warnings=warnings,
+        blockers=blockers,
+        confirm_token=token,
+        confirm_expires_at=expires,
+        confirmation_phrase=phrase,
+    )
+
+
+@router.get("/sell/recovery", response_model=RecoveryOut)
+def recovery_state(_: str = Depends(require_operator)) -> RecoveryOut:
+    """What the last restart found. Nothing is ever re-sent automatically."""
+    from ...services import settlement
+
+    return RecoveryOut(**settlement.recover())
+
+
+@router.get("/reports/reconciliation", response_model=ReconcileInternalOut)
+def internal_reconciliation(
+    session: Session = Depends(db_session), _: str = Depends(require_operator)
+) -> ReconcileInternalOut:
+    """Sales without a sign-out, sign-outs without a sale, offers stuck mid-door."""
+    from ...services import settlement
+
+    return ReconcileInternalOut(**settlement.reconcile_internal(session))
+
+
+@router.post("/offers/{offer_id}/settle", response_model=TaskOut, status_code=202)
+def settle_offer(
+    offer_id: int,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> TaskOut:
+    """Resume a settlement that stopped mid-door. Idempotent; never double-signs-out."""
+    if session.get(Offer, offer_id) is None:
+        raise NotFoundError(f"No offer {offer_id}.")
+    task = enqueue(
+        session,
+        "settle_offer",
+        {"offer_id": offer_id},
+        idempotency_key=f"settle:{offer_id}",
+    )
+    return TaskOut.model_validate(task)
 
 
 @router.post("/sell/runs", response_model=TaskOut, status_code=202)

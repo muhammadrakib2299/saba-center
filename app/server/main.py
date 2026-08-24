@@ -25,6 +25,7 @@ from .infra.db import session_scope
 from .infra.logging import configure_logging, get_logger
 from .schema import ensure_schema
 from .services import auth as auth_service
+from .services import settlement
 from .services.buyers import seed_buyers
 
 log = get_logger("app")
@@ -51,6 +52,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     reclaimed = worker.recover_stale_leases()
     if reclaimed:
         log.info("startup.leases_reclaimed", count=reclaimed)
+
+    # Nothing is ever re-sent automatically: ambiguity stops and asks (I9).
+    recovery = settlement.recover()
+    if any(recovery.values()):
+        log.warning("startup.recovery", **{k: len(v) for k, v in recovery.items()})
 
     with session_scope() as session:
         if auth_service.autounlock_from_settings(session):

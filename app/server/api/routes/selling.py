@@ -221,6 +221,17 @@ def preview_run(
     if buyer.peer_id is None:
         blockers.append("this buyer has no pinned peer id")
 
+    # A run — dry or live — talks to the buyer through the operator's own account. Without a
+    # connected one it cannot start; say so here rather than failing inside the worker.
+    from ...infra.models import SellerAccount
+
+    if not session.scalar(
+        select(SellerAccount.id).where(
+            SellerAccount.authorized.is_(True), SellerAccount.active.is_(True)
+        )
+    ):
+        blockers.append("no connected Telegram account to sell through — connect one in Settings")
+
     token = None
     expires = None
     phrase = None

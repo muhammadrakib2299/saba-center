@@ -297,8 +297,6 @@ async def run_offers(
     P2 never settles. A `sold` verdict is recorded, the money is noted, and the account is
     left exactly as it was — signing out is P3, behind the confirmation token.
     """
-    settings = get_settings()
-
     with session_scope() as session:
         buyer = session.scalar(select(Buyer).where(Buyer.key == buyer_key))
         if buyer is None:

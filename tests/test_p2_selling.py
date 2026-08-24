@@ -153,6 +153,43 @@ def _script(fake: FakeGateway, reply: str) -> None:
     fake.chat(TGLION_PEER).default_reply = [reply]
 
 
+class TestSellerWiring:
+    """The bug a real dry run caught: the run opened a hardcoded, unauthorised session
+    instead of the connected account, and died on the first Telegram call. A run must use
+    the connected account's own session, and refuse cleanly when there is none."""
+
+    async def test_a_run_uses_the_connected_seller_session(self, selling_world) -> None:
+        from app.server.services.sellers import seller_session_path
+
+        captured: dict[str, object] = {}
+        original = selling_world.seller_session
+
+        async def spy(phone, session_path):
+            captured["phone"] = phone
+            captured["path"] = session_path
+            return await original(phone, session_path)
+
+        selling_world.seller_session = spy  # type: ignore[method-assign]
+        _script(selling_world, SOLD)
+        await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+
+        assert captured["phone"] == "10000000000"
+        assert captured["path"] == seller_session_path("10000000000")
+
+    async def test_a_run_without_a_connected_account_is_refused_cleanly(
+        self, selling_world
+    ) -> None:
+        from app.server.domain.errors import ConflictError
+
+        with session_scope() as session:
+            for seller in session.scalars(select(SellerAccount)):
+                seller.authorized = False
+
+        with pytest.raises(ConflictError) as refused:
+            await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+        assert refused.value.code == "run.no_seller"
+
+
 class TestDryRun:
     async def test_a_dry_run_produces_a_verdict_and_a_transcript(self, selling_world) -> None:
         _script(selling_world, SOLD)

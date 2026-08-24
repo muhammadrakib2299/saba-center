@@ -55,22 +55,49 @@ POST   /accounts/{phone}/verify  → 202 task
 POST   /accounts/bulk            {action: verify|hold|release|quarantine, phones[]|filter, reason?}
 PATCH  /accounts/{phone}         {notes, held_reason, cost_cents, twofa_password}
 GET    /accounts/stats           counts by availability, country, staleness, 2FA gap
+GET    /accounts/export.csv      the current filter as CSV; phones masked unless ?reveal=true
+
+POST   /accounts/{phone}/login-code          → 202 task; result {code, source, waited_s}
+                                             reads the login code Telegram sends to the
+                                             account while a buyer signs in (manual sale)
+POST   /accounts/{phone}/manual-sale/preview {buyer, sign_out} → entry hint, listed price,
+                                             warnings, blockers, and — for a sign-out —
+                                             the confirmation token and phrase
+POST   /accounts/{phone}/manual-sale         {buyer, price_cents, quoted_price_cents?, note?,
+                                             sign_out, confirm_token?} → 201 {offer_id,
+                                             sale_id, availability, sign_out_task_id}
 ```
+
+Every account row carries `country_name`, `dial_code`, `proxy_health` and `register_time`
+beside the ISO code, so a screen never has to look them up.
+
+A manual sale writes the same rows an automated one does (a run, an offer with
+`source=manual`, a sale in integer cents) and marks the account sold through its own audited
+door. The optional sign-out is settlement itself — token, archive, the single `log_out` —
+never a shortcut.
 
 `buyer_offerable` returns exactly the accounts a given buyer would still take (**B6**).
 
 ### Imports
 
 ```
-POST   /imports                  {source_path, note?}   → 202 {task_id, import_id}
+POST   /imports/preview          {source_path} → what the import WOULD do, without copying:
+                                 {found, new, duplicates, resolves_orphans, orphans,
+                                  unreadable, legacy, by_country, items[{status, detail…}]}
+POST   /imports                  {source_path, note?, verify_after=true, check_proxies=true}
+                                 → 202 task. When the copy finishes, one verify_account task
+                                 is queued per new account and one check_proxies for the exits
 GET    /imports                  history with counts
-GET    /imports/{id}             detail + quarantined items with reasons
 GET    /imports/{id}/report      the modal payload: {found, imported, duplicates_skipped,
                                  quarantined, orphans_resolved, by_country[], warnings[],
                                  items[], duration_ms}
-POST   /imports/{id}/requeue     re-verify everything from this import
+GET    /imports/{id}/scan        the health scan so far: {total, checked, pending, sellable,
+                                 outcomes{alive,dead,banned,needs_2fa,unreachable,pending},
+                                 proxies[{host,port,health,accounts}], duplicates, done}
+POST   /imports/{id}/rescan      re-prove every account from this import and dial the exits
 GET    /quarantine               ?reason=          what was skipped and why   (F1, F2)
-POST   /quarantine/{id}/resolve  {action: retry|discard, note}
+GET    /onboarding               the six steps from an empty app to a live sale, each read
+                                 from the tables: seller · import · verify · prices · dry_run · live
 ```
 
 ### Buyers, dialogues and markers

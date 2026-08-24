@@ -180,9 +180,7 @@ def test_the_log_is_paged_newest_first(client) -> None:
     assert times == sorted(times, reverse=True), "newest first"
 
     second = client.get("/api/v1/audit", params={"page_size": 5, "page": 2}).json()
-    assert {row["id"] for row in first["items"]}.isdisjoint(
-        {row["id"] for row in second["items"]}
-    )
+    assert {row["id"] for row in first["items"]}.isdisjoint({row["id"] for row in second["items"]})
 
 
 def test_the_log_can_be_searched_and_filtered(client) -> None:

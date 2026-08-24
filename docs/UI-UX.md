@@ -279,3 +279,44 @@ Acceptance criteria, not polish. Every screen implements all eight.
 - Relative timestamps with the absolute value in a tooltip.
 - The tab title carries live progress (`(12/18) Selling — TG Sell`), so a backgrounded window
   still reports.
+
+## 9. The second table, and the tour
+
+*Added 2026-08-24, after the operator's review: "the pages look normal, especially the
+table."*
+
+### The table
+
+One toolbar instead of three filter surfaces. Left to right: a search box (`/` focuses it),
+**quick tabs** for the one dimension everyone filters by (state, with counts), a **Filters**
+panel listing every filterable column — countries as a checklist with full names, states as
+any-of, health and 2FA as one-of — and chips for whatever is applied. On the right: the
+count, **View** (columns, compact rows, stripes, row numbers, all remembered per table).
+
+Headings are menus: sort ascending or descending, a filter for that column, hide. The sort
+arrow is always drawn faintly; a filtered column shows a funnel. The identity column is
+pinned left and the **actions column is pinned right** — copy the number, sell by hand, and
+a menu with verify, hold and release — so a row stays recognisable and actionable while
+the middle scrolls. A floating bar over the table carries the bulk actions while rows are
+ticked; the toolbar does not jump. `j`/`k`/`Enter` walk the rows.
+
+Country cells carry a real SVG flag (Windows draws no flag emoji), the country's **name**,
+and the **dial code · ISO** underneath. Health is one glance: alive/dead, when it was last
+proved, and whether its exit answers.
+
+### The tour, and getting started
+
+A spotlight tour of eleven stops walks the order the work happens in — connect your own
+Telegram, import (with the preview scan), inventory and selling by hand, prices, dry run,
+buyers and markers, safe mode — navigating between screens as it goes. It offers itself
+once, on first unlock, and lives under **Help** with a "how a sale works" walkthrough and
+the shortcuts. The Dashboard keeps a six-step checklist, read from the tables rather than
+ticked by hand, until the first live sale; **Ctrl+K** jumps to any screen or finds a number.
+
+### Selling by hand
+
+A drawer with three numbered steps: copy the number (with the buyer's own entry method
+spelled out), **get the login code** — a task that dials the account through its own exit,
+reads the account's service chat first and listens second, then shows the code once, big,
+with a copy button — and record the sale, with the listed price prefilled and a sign-out
+option that goes through settlement with a typed confirmation.

@@ -64,7 +64,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
-const qs = (params: Record<string, unknown>) => {
+export const qs = (params: Record<string, unknown>) => {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === null || value === "") continue;
@@ -84,20 +84,72 @@ export const api = {
   lock: () => request<Session>("/auth/lock", { method: "POST" }),
 
   health: () => request<Health>("/health"),
+  onboarding: () => request<Onboarding>("/onboarding"),
 
   accounts: (params: AccountQuery) => request<Page<AccountSummary>>(`/accounts${qs(params)}`),
   account: (phone: string) => request<AccountDetail>(`/accounts/${phone}`),
   accountStats: () => request<AccountStats>("/accounts/stats"),
-  bulk: (action: "hold" | "release" | "quarantine", phones: string[], reason?: string) =>
+  /** The current filter as a spreadsheet. A URL, because the browser downloads it. */
+  accountsExportUrl: (params: AccountQuery & { reveal?: boolean }) =>
+    `${BASE}/accounts/export.csv${qs(params)}`,
+  verifyAccount: (phone: string) =>
+    request<Task>(`/accounts/${phone}/verify`, { method: "POST" }),
+  bulk: (action: "hold" | "release" | "quarantine" | "verify", phones: string[], reason?: string) =>
     request<BulkResult>("/accounts/bulk", {
       method: "POST",
       body: JSON.stringify({ action, phones, reason }),
     }),
 
-  startImport: (source_path: string, note?: string) =>
-    request<Task>("/imports", { method: "POST", body: JSON.stringify({ source_path, note }) }),
+  // --- selling one account by hand -------------------------------------------
+  /** Read the login code Telegram sends to the account while a buyer signs in. A task. */
+  loginCode: (phone: string, timeout_s?: number) =>
+    request<Task>(`/accounts/${phone}/login-code`, {
+      method: "POST",
+      body: JSON.stringify(timeout_s ? { timeout_s } : {}),
+    }),
+  manualSalePreview: (phone: string, buyer: string, sign_out: boolean) =>
+    request<ManualSalePreview>(`/accounts/${phone}/manual-sale/preview`, {
+      method: "POST",
+      body: JSON.stringify({ buyer, sign_out }),
+    }),
+  manualSale: (
+    phone: string,
+    body: {
+      buyer: string;
+      price_cents: number;
+      quoted_price_cents?: number | null;
+      note?: string | null;
+      sign_out: boolean;
+      confirm_token?: string | null;
+    },
+  ) =>
+    request<ManualSaleResult>(`/accounts/${phone}/manual-sale`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  // --- imports ---------------------------------------------------------------
+  importPreview: (source_path: string) =>
+    request<ImportPreview>("/imports/preview", {
+      method: "POST",
+      body: JSON.stringify({ source_path }),
+    }),
+  startImport: (
+    source_path: string,
+    note?: string,
+    options: { verify_after?: boolean; check_proxies?: boolean } = {},
+  ) =>
+    request<Task>("/imports", {
+      method: "POST",
+      body: JSON.stringify({ source_path, note, ...options }),
+    }),
   imports: () => request<ImportSummary[]>("/imports"),
   importReport: (id: number) => request<ImportReport>(`/imports/${id}/report`),
+  importScan: (id: number) => request<ImportScan>(`/imports/${id}/scan`),
+  importRescan: (id: number) =>
+    request<{ verify_queued: number; proxy_check: number }>(`/imports/${id}/rescan`, {
+      method: "POST",
+    }),
   task: (id: number) => request<Task>(`/tasks/${id}`),
   quarantine: (includeResolved = false) =>
     request<QuarantineItem[]>(`/quarantine${qs({ include_resolved: includeResolved })}`),
@@ -164,6 +216,7 @@ export const api = {
   runs: () => request<RunRow[]>("/sell/runs"),
   offers: (params: { run?: number; verdict?: string; unreviewed?: boolean } = {}) =>
     request<OfferRow[]>(`/offers${qs(params)}`),
+  settleOffer: (id: number) => request<Task>(`/offers/${id}/settle`, { method: "POST" }),
 
   markers: (buyer: string) => request<MarkerRow[]>(`/buyers/${buyer}/markers`),
   testMarker: (buyer: string, body: { kind: string; pattern: string; is_regex: boolean }) =>
@@ -205,7 +258,7 @@ export const api = {
   backup: () => request<Task>("/backup", { method: "POST" }),
 };
 
-// --- types (hand-written for P0; generated from OpenAPI when the surface grows) ---
+// --- types (hand-written; generated from OpenAPI when the surface grows) ---
 
 export type Session = {
   initialised: boolean;
@@ -227,7 +280,22 @@ export type Health = {
   open_quarantine: number;
   pending_tasks: number;
   worker_running: boolean;
+  /** Only true in a development instance routed at the in-memory Telegram. */
+  telegram_fake: boolean;
 };
+
+export type OnboardingStep = {
+  key: "seller" | "import" | "verify" | "prices" | "dry_run" | "live";
+  done: boolean;
+  count: number;
+  pending?: number;
+  age_seconds?: number | null;
+  live_buyers?: number;
+  safe_mode?: boolean;
+  to: string;
+};
+
+export type Onboarding = { steps: OnboardingStep[]; complete: boolean; telegram_fake: boolean };
 
 export type Page<T> = { items: T[]; page: number; page_size: number; total: number };
 
@@ -254,13 +322,16 @@ export type AccountSummary = {
   liveness: string;
   availability: string;
   country_iso: string | null;
+  country_name: string | null;
   country_source: string;
   dial_code: string | null;
   twofa_present: boolean;
   twofa_password_stored: boolean;
   proxy_id: number | null;
+  proxy_health: string | null;
   import_id: number | null;
   imported_at: string;
+  register_time: string | null;
   last_verified_at: string | null;
   verify_result: string | null;
   held_reason: string | null;
@@ -283,7 +354,6 @@ export type AccountDetail = AccountSummary & {
   reg_outcome: string | null;
   reg_provider: string | null;
   sidecar_country: string | null;
-  register_time: string | null;
   cost_cents: number | null;
   notes: string | null;
   vault_path: string;
@@ -310,9 +380,76 @@ export type Task = {
   state: string;
   attempts: number;
   last_error: string | null;
-  result: { import_id?: number } & Record<string, unknown> | null;
+  result: ({ import_id?: number; code?: string | null; source?: string; waited_s?: number; detail?: string } & Record<string, unknown>) | null;
   created_at: string;
   updated_at: string;
+};
+
+export type ManualSalePreview = {
+  buyer: string;
+  display_name: string;
+  buyer_handle: string;
+  entry_hint: string;
+  phone: string;
+  phone_masked: string;
+  country_iso: string | null;
+  country_name: string | null;
+  suggested_price_cents: number | null;
+  price_age_seconds: number | null;
+  requires_sign_out: boolean;
+  verification_seconds: number | null;
+  can_sign_out_now: boolean;
+  sign_out_blockers: string[];
+  twofa_present: boolean;
+  twofa_password_stored: boolean;
+  warnings: string[];
+  blockers: string[];
+  confirm_token: string | null;
+  confirmation_phrase: string | null;
+  confirm_expires_at: string | null;
+};
+
+export type ManualSaleResult = {
+  offer_id: number;
+  sale_id: number;
+  availability: string;
+  sign_out_task_id: number | null;
+};
+
+export type ImportPreviewItem = {
+  stem: string;
+  phone_masked: string;
+  status: "new" | "duplicate" | "resolves_orphan" | "orphan" | "unreadable" | "legacy";
+  detail: string;
+  country_iso: string | null;
+  country_name: string | null;
+  existing_availability: string | null;
+};
+
+export type ImportPreview = {
+  source_path: string;
+  found: number;
+  new: number;
+  duplicates: number;
+  resolves_orphans: number;
+  orphans: number;
+  unreadable: number;
+  legacy: number;
+  by_country: Record<string, number>;
+  warnings: string[];
+  items: ImportPreviewItem[];
+};
+
+export type ImportScan = {
+  import_id: number;
+  total: number;
+  checked: number;
+  pending: number;
+  sellable: number;
+  outcomes: Record<string, number>;
+  proxies: { id: number; host: string; port: number; kind: string; health: string; last_check_at: string | null; accounts: number }[];
+  duplicates: number;
+  done: boolean;
 };
 
 export type ImportSummary = {
@@ -355,7 +492,6 @@ export type QuarantineItem = {
   import_id: number | null;
 };
 
-
 // --- P2-P4 types -------------------------------------------------------------
 
 export type BuyerSummary = {
@@ -385,6 +521,8 @@ export type BuyerSummary = {
 export type PriceRow = {
   buyer: string;
   country_iso: string;
+  country_name: string | null;
+  dial_code: string | null;
   price_cents: number;
   capacity: string;
   source: string;
@@ -560,6 +698,7 @@ export type SaleRow = {
   id: number;
   phone_masked: string;
   country_iso: string | null;
+  country_name: string | null;
   buyer: string;
   price_cents: number;
   price_display: string;
@@ -621,7 +760,6 @@ export type ReconciliationOut = {
   signed_out_without_a_sale: number[];
   needs_attention: number[];
 };
-
 
 /** One thing currently asking for a person, from `services/notifications.py`. */
 export type Notice = {

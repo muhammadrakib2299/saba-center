@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import Settings, get_settings
@@ -118,6 +118,285 @@ def scan(root: Path) -> tuple[list[_Candidate], list[str]]:
             warnings.append(f"ignored unrelated file: {entry.name}")
 
     return list(grouped.values()), warnings
+
+
+@dataclass
+class PreviewItem:
+    stem: str
+    phone: str
+    phone_masked: str
+    status: str
+    """new · duplicate · resolves_orphan · orphan · unreadable · legacy"""
+    detail: str
+    country_iso: str | None = None
+    country_name: str | None = None
+    existing_availability: str | None = None
+
+
+@dataclass
+class ImportPreview:
+    """What an import *would* do, computed without copying a byte (**B1**, **B20**).
+
+    The scan the operator asked for: duplicates found by phone against inventory, orphans
+    against open quarantine, unreadable files by actually opening them.
+    """
+
+    source_path: str
+    found: int = 0
+    new: int = 0
+    duplicates: int = 0
+    resolves_orphans: int = 0
+    orphans: int = 0
+    unreadable: int = 0
+    legacy: int = 0
+    by_country: dict[str, int] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+    items: list[PreviewItem] = field(default_factory=list)
+
+
+def preview(source: Path) -> ImportPreview:
+    candidates, warnings = scan(source)
+    report = ImportPreview(source_path=str(source), warnings=list(warnings))
+    counts: Counter[str] = Counter()
+
+    with session_scope() as session:
+        for cand in candidates:
+            for extra in cand.extras:
+                report.legacy += 1
+                report.items.append(
+                    PreviewItem(
+                        stem=extra.name,
+                        phone=cand.phone,
+                        phone_masked=phones.mask(cand.phone) if cand.phone else extra.name,
+                        status="legacy",
+                        detail="a legacy state marker — quarantined as evidence, never read as state",
+                    )
+                )
+            if cand.session is None and cand.sidecar is None:
+                continue
+
+            item = _preview_one(session, cand)
+            report.items.append(item)
+            report.found += 1
+            if item.status == "new":
+                report.new += 1
+                if item.country_iso:
+                    counts[item.country_iso] += 1
+            elif item.status == "duplicate":
+                report.duplicates += 1
+            elif item.status == "resolves_orphan":
+                report.new += 1
+                report.resolves_orphans += 1
+                if item.country_iso:
+                    counts[item.country_iso] += 1
+            elif item.status == "orphan":
+                report.orphans += 1
+            else:
+                report.unreadable += 1
+
+    report.by_country = dict(counts.most_common())
+    return report
+
+
+def _preview_one(session: Session, cand: _Candidate) -> PreviewItem:
+    masked = phones.mask(cand.phone) if cand.phone else cand.stem
+    if not phones.is_plausible(cand.phone):
+        return PreviewItem(cand.stem, cand.phone, cand.stem, "unreadable", "not a phone number")
+
+    session_file, sidecar_file = cand.session, cand.sidecar
+    completes = False
+    if session_file is None or sidecar_file is None:
+        wanted = (
+            QuarantineReason.ORPHAN_SESSION
+            if session_file is None
+            else QuarantineReason.ORPHAN_SIDECAR
+        )
+        held = session.scalar(
+            select(QuarantineItem).where(
+                QuarantineItem.phone == cand.phone,
+                QuarantineItem.reason == wanted,
+                QuarantineItem.resolved_at.is_(None),
+            )
+        )
+        if held is not None and Path(held.stored_path).is_file():
+            completes = True
+            if session_file is None:
+                session_file = Path(held.stored_path)
+            else:
+                sidecar_file = Path(held.stored_path)
+
+    existing = session.scalar(
+        select(Account).where(Account.phone == cand.phone, Account.deleted_at.is_(None))
+    )
+    if existing is not None:
+        return PreviewItem(
+            cand.stem,
+            cand.phone,
+            masked,
+            "duplicate",
+            f"already in inventory as {existing.availability.value}",
+            country_iso=existing.country_iso,
+            country_name=phones.country_name(existing.country_iso),
+            existing_availability=existing.availability.value,
+        )
+
+    if session_file is None or sidecar_file is None:
+        missing = "session" if session_file is None else "sidecar"
+        return PreviewItem(
+            cand.stem,
+            cand.phone,
+            masked,
+            "orphan",
+            f"{missing} file is missing — would wait in quarantine for it",
+        )
+
+    try:
+        raw = json.loads(sidecar_file.read_text(encoding="utf-8-sig"))
+        sidecar = parse_sidecar(raw, fallback_phone=cand.phone)
+    except (OSError, json.JSONDecodeError, SidecarError) as exc:
+        return PreviewItem(cand.stem, cand.phone, masked, "unreadable", f"bad sidecar: {exc}")
+    try:
+        read_credential(session_file)
+    except SessionError as exc:
+        return PreviewItem(cand.stem, cand.phone, masked, "unreadable", f"bad session: {exc}")
+
+    country = phones.resolve_country(cand.phone, sidecar.reg_country)
+    return PreviewItem(
+        cand.stem,
+        cand.phone,
+        masked,
+        "resolves_orphan" if completes else "new",
+        "completes an orphan already in quarantine" if completes else "ready to import",
+        country_iso=country.iso,
+        country_name=phones.country_name(country.iso),
+    )
+
+
+# ------------------------------------------------------------ the health scan
+
+
+def schedule_scan(
+    session: Session,
+    import_id: int,
+    *,
+    verify: bool = True,
+    proxies: bool = True,
+    rerun: bool = False,
+) -> dict[str, int]:
+    """Queue a proof-of-sign-in for every account this import created, and one exit check.
+
+    This is step 8 of Workflow A: an import is not finished when the files are copied, it
+    is finished when every account has been asked whether it still signs in. One task per
+    account, so one flood-wait or one dead exit costs one account, not the batch.
+    """
+    from ..worker import enqueue
+
+    queued = 0
+    if verify:
+        for account in session.scalars(
+            select(Account).where(
+                Account.import_id == import_id,
+                Account.deleted_at.is_(None),
+                Account.availability != Availability.SOLD,
+            )
+        ):
+            # The first scan is idempotent per account, so a retried import task cannot
+            # queue the same proof twice. A deliberate re-scan gets fresh tasks.
+            enqueue(
+                session,
+                "verify_account",
+                {"phone": account.phone, "import_id": import_id},
+                account_id=account.id,
+                idempotency_key=None if rerun else f"verify:import:{import_id}:{account.phone}",
+            )
+            queued += 1
+    exits = 0
+    if proxies:
+        enqueue(session, "check_proxies", {"import_id": import_id})
+        exits = 1
+    audit.record(
+        session,
+        action="import.scan_scheduled",
+        entity_type="import",
+        entity_id=import_id,
+        after={"verify_queued": queued, "proxy_check": bool(exits)},
+    )
+    return {"verify_queued": queued, "proxy_check": exits}
+
+
+def scan_status(session: Session, import_id: int) -> dict:
+    """How far the health scan of one import has got, from facts already recorded."""
+    from ..domain.states import TaskState
+    from ..infra.models import Task
+
+    accounts = list(
+        session.scalars(
+            select(Account).where(Account.import_id == import_id, Account.deleted_at.is_(None))
+        )
+    )
+    ids = [a.id for a in accounts]
+    pending = 0
+    if ids:
+        pending = (
+            session.scalar(
+                select(func.count(Task.id)).where(
+                    Task.kind == "verify_account",
+                    Task.account_id.in_(ids),
+                    Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+                )
+            )
+            or 0
+        )
+
+    outcomes: Counter[str] = Counter()
+    checked = 0
+    for account in accounts:
+        if account.verify_result:
+            checked += 1
+            outcomes[account.verify_result] += 1
+        else:
+            outcomes["pending"] += 1
+
+    proxy_rows = []
+    proxy_ids = sorted({a.proxy_id for a in accounts if a.proxy_id})
+    for proxy_id in proxy_ids:
+        proxy = session.get(Proxy, proxy_id)
+        if proxy is None:
+            continue
+        proxy_rows.append(
+            {
+                "id": proxy.id,
+                "host": proxy.host,
+                "port": proxy.port,
+                "kind": proxy.kind,
+                "health": proxy.health,
+                "last_check_at": proxy.last_check_at,
+                "accounts": sum(1 for a in accounts if a.proxy_id == proxy.id),
+            }
+        )
+
+    duplicates = (
+        session.scalar(
+            select(func.count(ImportItem.id)).where(
+                ImportItem.import_id == import_id,
+                ImportItem.outcome == ImportItemOutcome.DUPLICATE,
+            )
+        )
+        or 0
+    )
+    sellable = sum(1 for a in accounts if a.availability is Availability.SELLABLE)
+
+    return {
+        "import_id": import_id,
+        "total": len(accounts),
+        "checked": checked,
+        "pending": pending,
+        "sellable": sellable,
+        "outcomes": dict(outcomes),
+        "proxies": proxy_rows,
+        "duplicates": duplicates,
+        "done": len(accounts) == 0 or (pending == 0 and checked == len(accounts)),
+    }
 
 
 def validate_source(path_str: str, settings: Settings | None = None) -> Path:

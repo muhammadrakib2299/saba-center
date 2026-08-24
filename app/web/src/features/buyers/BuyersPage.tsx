@@ -128,16 +128,18 @@ export function BuyersPage() {
             icon={<Icon.Buyers size={18} {...ICON} />}
           />
         ) : (
-          <Grid cols={2}>
-            {rows.map((buyer, index) => (
-              <BuyerCard
-                key={buyer.key}
-                buyer={buyer}
-                rise={((index % 4) + 1) as 1 | 2 | 3 | 4}
-                onMarkers={() => setOpen(buyer.key)}
-              />
-            ))}
-          </Grid>
+          <div data-tour="buyers-grid">
+            <Grid cols={2}>
+              {rows.map((buyer, index) => (
+                <BuyerCard
+                  key={buyer.key}
+                  buyer={buyer}
+                  rise={((index % 4) + 1) as 1 | 2 | 3 | 4}
+                  onMarkers={() => setOpen(buyer.key)}
+                />
+              ))}
+            </Grid>
+          </div>
         )}
       </PageFill>
 

@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ...domain.money import format_cents
-from ...domain.phones import mask
+from ...domain.phones import country_name, mask
 from ...infra.db import utcnow
 from ...infra.models import Buyer, Offer, Sale, SaleAdjustment, Transcript
 from ..deps import db_session, require_operator
@@ -63,6 +63,7 @@ def list_sales(
                 id=sale.id,
                 phone_masked=mask(sale.account_phone),
                 country_iso=sale.account_country_iso,
+                country_name=country_name(sale.account_country_iso),
                 buyer=buyer_key,
                 price_cents=sale.price_cents,
                 price_display=format_cents(sale.price_cents),

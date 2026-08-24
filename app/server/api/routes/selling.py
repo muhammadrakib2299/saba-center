@@ -95,11 +95,15 @@ def list_prices(
     stmt = select(BuyerCountryPrice)
     if buyer:
         stmt = stmt.where(BuyerCountryPrice.buyer_id == buyers_service.get_buyer(session, buyer).id)
+    from ...domain.phones import country_name, dial_code_for
+
     keys = {b.id: b.key for b in buyers_service.list_buyers(session)}
     return [
         PriceRowOut(
             buyer=keys.get(row.buyer_id, "?"),
             country_iso=row.country_iso,
+            country_name=country_name(row.country_iso),
+            dial_code=row.dial_code or dial_code_for(row.country_iso),
             price_cents=row.price_cents,
             capacity=row.capacity,
             qty_wanted=row.qty_wanted,

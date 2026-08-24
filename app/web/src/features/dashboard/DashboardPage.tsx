@@ -14,13 +14,14 @@
  * panel loads, fails and refreshes on its own and one slow query cannot blank the screen.
  */
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
 import type { SaleRow } from "../../api/client";
 import { AreaLine, Donut, HBars, Sparkline } from "../../components/charts";
+import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import {
@@ -40,6 +41,12 @@ import {
   money,
   useTicker,
 } from "../../components/ui";
+import {
+  GettingStarted,
+  checklistHidden,
+  setChecklistHidden,
+  useOnboarding,
+} from "../onboarding/GettingStarted";
 
 const DAY_MS = 86_400_000;
 
@@ -56,6 +63,9 @@ const AVAILABILITY_COLOR: Record<string, string> = {
 export function DashboardPage() {
   useTicker(60_000);
   const navigate = useNavigate();
+  const onboarding = useOnboarding();
+  const [hidden, setHidden] = useState(checklistHidden);
+  const showChecklist = !!onboarding.data && !onboarding.data.complete && !hidden;
 
   const dashboard = useQuery({
     queryKey: ["dashboard"],
@@ -103,7 +113,8 @@ export function DashboardPage() {
         .sort((a, b) => b.expected_cents - a.expected_cents)
         .slice(0, 10)
         .map((row) => ({
-          label: row.country.toUpperCase(),
+          label: countryName(row.country),
+          iso: row.country,
           value: row.expected_cents,
           hint: `${row.count} account(s) · best: ${row.best_buyer ?? "no price"} · ${money(row.expected_cents)}`,
         })),
@@ -155,8 +166,24 @@ export function DashboardPage() {
         }
       />
 
-      <PageFill>
-        <div className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
+      <PageFill className={showChecklist ? "scroll-area" : undefined}>
+        <div
+          className={cx(
+            "grid min-h-0 gap-3",
+            showChecklist ? "grid-rows-[auto_auto_minmax(0,1fr)]" : "h-full grid-rows-[auto_minmax(0,1fr)]",
+          )}
+          style={showChecklist ? { minHeight: "100%" } : undefined}
+        >
+          {showChecklist && onboarding.data && (
+            <GettingStarted
+              data={onboarding.data}
+              onHide={() => {
+                setChecklistHidden(true);
+                setHidden(true);
+              }}
+            />
+          )}
+
           {/* ------------------------------------------------------- tiles */}
           {dashboard.isLoading || stats.isLoading ? (
             <SkeletonTiles count={5} />
@@ -167,7 +194,20 @@ export function DashboardPage() {
                 value={stats.data?.by_availability.sellable ?? 0}
                 tone="good"
                 icon={<Icon.Inventory size={13} {...ICON} />}
-                sub={`${dashboard.data?.alive ?? 0} confirmed alive of ${stats.data?.total ?? 0} held`}
+                breakdown={[
+                  // Deliberately not a subset of the headline: these are the other states
+                  // stock can be in. Labelling them as parts of "sellable" would be a
+                  // breakdown that does not add up, which is worse than none.
+                  { label: "Not yet verified", value: stats.data?.by_availability.unverified ?? 0 },
+                  {
+                    label: "Held back",
+                    value:
+                      (stats.data?.by_availability.held ?? 0) +
+                      (stats.data?.by_availability.locked_2fa ?? 0),
+                    tone: "warn",
+                  },
+                  { label: "Alive in total", value: dashboard.data?.alive ?? 0, tone: "good" },
+                ]}
                 onClick={() => navigate("/inventory?availability=sellable")}
               />
               <Stat
@@ -184,7 +224,13 @@ export function DashboardPage() {
                 value={money(dashboard.data?.earned_today_cents)}
                 icon={<Icon.Up size={13} {...ICON} />}
                 delta={weekDelta}
-                sub={`${dashboard.data?.sold_today ?? 0} today · ${dashboard.data?.sold_week ?? 0} this week`}
+                breakdown={[
+                  { label: "Sold today", value: dashboard.data?.sold_today ?? 0 },
+                  {
+                    label: "This week",
+                    value: `${dashboard.data?.sold_week ?? 0} · ${money(dashboard.data?.earned_week_cents)}`,
+                  },
+                ]}
                 chart={<Sparkline values={daily.points.map((point) => point.value)} height={22} />}
                 onClick={() => navigate("/sales")}
               />
@@ -221,14 +267,32 @@ export function DashboardPage() {
                       : "good"
                 }
                 icon={<Icon.Alert size={13} {...ICON} />}
-                sub={`${money(dashboard.data?.unverified_money_cents)} still inside the verification window`}
+                breakdown={[
+                  {
+                    label: "Flagged in a run",
+                    value: dashboard.data?.needs_attention ?? 0,
+                    tone: (dashboard.data?.needs_attention ?? 0) > 0 ? "bad" : undefined,
+                  },
+                  {
+                    label: "Replies unread",
+                    value: dashboard.data?.unreviewed_unknowns ?? 0,
+                    tone: (dashboard.data?.unreviewed_unknowns ?? 0) > 0 ? "warn" : undefined,
+                  },
+                  {
+                    label: "Unconfirmed money",
+                    value: money(dashboard.data?.unverified_money_cents),
+                  },
+                ]}
                 onClick={() => navigate("/sell")}
               />
             </Grid>
           )}
 
           {/* ------------------------------------------------ the two columns */}
-          <div className="grid min-h-0 grid-cols-1 gap-3 lg:grid-cols-[1.45fr_1fr]">
+          <div
+            className="grid min-h-0 grid-cols-1 gap-3 lg:grid-cols-[1.45fr_1fr]"
+            style={showChecklist ? { minHeight: 520 } : undefined}
+          >
             {/* left */}
             <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
               <Panel
@@ -289,8 +353,10 @@ export function DashboardPage() {
                   <HBars
                     data={topCountries}
                     format={(cents) => money(cents)}
-                    leading={(point) => <Flag iso={point.label} />}
-                    labelWidth={62}
+                    leading={(point) => (
+                      <Flag iso={(point as { iso?: string }).iso ?? null} size={16} className="mr-1.5 align-middle" />
+                    )}
+                    labelWidth={118}
                   />
                 )}
               </Panel>

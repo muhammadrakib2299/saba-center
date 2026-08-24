@@ -133,6 +133,29 @@ class TelethonAccountSession:
         finally:
             self._client.remove_event_handler(on_message)
 
+    async def recent_login_code(self, max_age_s: int) -> str | None:
+        """The newest login code already sitting in the service chat, if it is fresh."""
+        import re
+        from datetime import UTC, datetime, timedelta
+
+        pattern = re.compile(r"\b(\d{5,6})\b")
+        cutoff = datetime.now(UTC) - timedelta(seconds=max_age_s)
+        try:
+            messages = await self._client.get_messages(SERVICE_NOTIFICATIONS_ID, limit=3)
+        except Exception as exc:  # the chat may not exist yet on a fresh account
+            log.info("telegram.service_chat_unreadable", detail=str(exc)[:120])
+            return None
+        for message in messages or []:
+            stamp = getattr(message, "date", None)
+            if stamp is not None and stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=UTC)
+            if stamp is not None and stamp < cutoff:
+                continue
+            match = pattern.search(getattr(message, "raw_text", "") or "")
+            if match:
+                return match.group(1)
+        return None
+
     async def authorizations(self) -> list[str]:
         """Other live sessions. TG GET refuses to pay while one exists (**B7b**)."""
         from telethon.tl import functions

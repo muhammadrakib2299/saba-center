@@ -15,10 +15,16 @@
 import {
   Activity,
   ArrowDown,
+  ArrowDownAZ,
   ArrowRight,
   ArrowUp,
+  ArrowUpAZ,
   ArrowUpDown,
+  ArrowUpRight,
+  BadgeCheck,
+  Banknote,
   Bell,
+  BookOpen,
   Bot,
   Boxes,
   CalendarDays,
@@ -27,46 +33,75 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   ChevronsLeft,
   ChevronsRight,
   CircleAlert,
   CircleCheck,
+  CircleDashed,
+  CircleDot,
   CircleHelp,
+  CircleX,
+  ClipboardCopy,
+  Columns3,
+  Command,
+  Compass,
   Copy,
+  CopyCheck,
   DollarSign,
   Download,
   Ellipsis,
   ExternalLink,
   Eye,
+  EyeOff,
+  FileSpreadsheet,
   Filter,
+  Fingerprint,
+  FlaskConical,
+  Funnel,
+  FunnelX,
   Globe,
+  HandCoins,
   Hash,
   History,
+  Hourglass,
   Inbox,
   Info,
   KeyRound,
+  Keyboard,
   LayoutDashboard,
+  Layers,
+  Lightbulb,
   Link2,
+  ListChecks,
   ListFilter,
   LoaderCircle,
   Lock,
   LogOut,
   Megaphone,
+  MessageSquare,
   Monitor,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Phone,
+  Pin,
+  PinOff,
   Play,
   Plus,
   RefreshCw,
+  Rocket,
   RotateCcw,
+  Rows3,
+  ScanSearch,
   ScrollText,
   Search,
   Send,
   Settings2,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
   SquareArrowOutUpRight,
   Sun,
   Tags,
@@ -78,6 +113,7 @@ import {
   Upload,
   Users,
   Wallet,
+  Wand2,
   X,
   Zap,
 } from "lucide-react";
@@ -93,13 +129,17 @@ export const Buyers = Bot;
 export const Imports = Upload;
 export const Settings = Settings2;
 export const ActivityLog = ScrollText;
+export const Lab = FlaskConical;
 
 /* -------------------------------------------------------------------- shell */
 
 export const CollapseSidebar = PanelLeftClose;
 export const ExpandSidebar = PanelLeftOpen;
-export { Sun, Moon, Monitor, Lock, LogOut, Bell };
+export { Sun, Moon, Monitor, Lock, LogOut, Bell, Command, Compass, Keyboard, BookOpen };
 export const Vault = KeyRound;
+export const Help = CircleHelp;
+export const Tour = Compass;
+export const Guide = BookOpen;
 
 /* ------------------------------------------------------------------ actions */
 
@@ -107,14 +147,22 @@ export {
   Check,
   CheckCheck,
   Copy,
+  CopyCheck,
   Download,
   Eye,
+  EyeOff,
   Filter,
+  Funnel,
+  FunnelX,
+  Pin,
+  PinOff,
   Play,
   Plus,
   Search,
   Upload,
   X,
+  ClipboardCopy,
+  SlidersHorizontal,
 };
 export const Refresh = RefreshCw;
 export const Reset = RotateCcw;
@@ -122,15 +170,46 @@ export const More = Ellipsis;
 export const Delete = Trash2;
 export const OpenExternal = SquareArrowOutUpRight;
 export const Link = Link2;
-export const Columns = ListFilter;
+export const Columns = Columns3;
+export const Density = Rows3;
+export const Export = FileSpreadsheet;
+export const Scan = ScanSearch;
+export const SellByHand = HandCoins;
+export const Otp = KeyRound;
+export const Verify = BadgeCheck;
+export const SortAsc = ArrowDownAZ;
+export const SortDesc = ArrowUpAZ;
 
 /* ------------------------------------------------------------------ meaning */
 
 export const Alert = TriangleAlert;
 export const Critical = CircleAlert;
 export const Ok = CircleCheck;
-export const Help = CircleHelp;
-export { Info, Zap, Globe, Users, Megaphone, Phone, Activity, History, Inbox, Hash };
+export const Fail = CircleX;
+export const Pending = CircleDashed;
+export const Dot = CircleDot;
+export {
+  Info,
+  Zap,
+  Globe,
+  Users,
+  Megaphone,
+  Phone,
+  Activity,
+  History,
+  Inbox,
+  Hash,
+  Sparkles,
+  Rocket,
+  Lightbulb,
+  ListChecks,
+  Layers,
+  Fingerprint,
+  MessageSquare,
+  Hourglass,
+  Wand2,
+  Banknote,
+};
 export const Secure = ShieldCheck;
 export const Insecure = ShieldAlert;
 export const Money = DollarSign;
@@ -146,12 +225,15 @@ export {
   ArrowUp,
   ArrowDown,
   ArrowUpDown,
+  ArrowUpRight,
   ChevronDown,
+  ChevronUp,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   ExternalLink,
+  ListFilter,
 };
 
 /* -------------------------------------------------------------------- state */

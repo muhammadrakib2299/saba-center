@@ -1,35 +1,32 @@
 /**
  * One table, used by every screen.
  *
- * Seven tables were drifting apart — different paddings, different empty states, sorting on
- * three of them, filters on none. This is the single implementation; a screen supplies only
- * its columns.
+ * The second version. The first put a filter box under every column heading and a
+ * toolbar of tiny icons above the table; it worked, and it looked like a spreadsheet
+ * someone was still setting up. This one is organised the way people actually use a
+ * table:
  *
- * What it does, and why each part earns its place:
+ * * **One toolbar.** Search on the left, then quick tabs for the one dimension everyone
+ *   filters by (state), then a **Filters** panel for everything else, then the chips for
+ *   what is currently applied. On the right: the count, the column chooser, density.
+ * * **Headers are menus.** Click a heading for sort, a filter on that column, pin, hide —
+ *   the controls live where the column is, without taking a row of the screen.
+ * * **A pinned identity column on the left and a pinned actions column on the right**, so
+ *   the row stays recognisable and actionable while the middle scrolls.
+ * * **A selection bar that floats** over the bottom of the table while rows are ticked,
+ *   naming the count and offering the bulk actions. The toolbar does not jump.
+ * * **Keyboard**: `j`/`k` move, `Enter` opens, `Esc` clears.
+ * * **A totals row**, striping, density and column visibility, remembered per table.
  *
- * * **SL column.** A stable row number, offset by the page, so "the fourth one" is a thing
- *   two people can say to each other.
- * * **Sortable headers**, with the arrow always faintly there. A control that only appears
- *   on hover is a control most people never find.
- * * **A filter row inside the header.** Per column, sitting where the column is, rather than
- *   a bank of controls above the table you have to map onto columns yourself. Text columns
- *   get a box; enumerated ones get a select built from the values actually present.
- * * **A pinned first column.** The matrices grow a column per buyer, so the country has to
- *   stay put while the prices scroll under it.
- * * **A totals row.** The sum of what is on screen, in the footer, aligned under its column.
- *   Reading a column of money and adding it up by eye is not a thing anyone should do.
- * * **Density, striping and column visibility**, remembered per table. A wide matrix wants
- *   stripes and compact rows; a six-column list does not.
- * * **A sticky header over an internal scroll.** The page does not move; the rows do.
- *
- * Sorting and filtering are client-side by default. Pass `sort`/`onSortChange` or
- * `filters`/`onFiltersChange` to drive them from the server — which is what a server-paged
- * screen must do, because filtering one page of fifty is not filtering.
+ * Sorting, filtering and search are client-side by default. Pass the controlled props to
+ * drive them from the server — which a server-paged screen must do, because filtering one
+ * page of fifty is not filtering.
  */
 
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { cx } from "./cx";
 import * as Icon from "./icons";
 import { ICON } from "./icons";
 import {
@@ -38,44 +35,68 @@ import {
   Dropdown,
   EmptyState,
   ErrorState,
+  FilterChips,
   IconButton,
+  Kbd,
+  MenuDivider,
   MenuItem,
+  MenuLabel,
+  Popover,
+  SearchInput,
+  Segmented,
   SkeletonRows,
-  cx,
   inputClass,
+  isTypingTarget,
   selectClass,
+  type FilterChip,
 } from "./ui";
 
 export type Align = "left" | "right" | "center";
 
+export type Option = string | { value: string; label: string };
+
 export type Column<T> = {
   key: string;
   header: ReactNode;
-  /** Fixed width. Give one to every column holding a number or a pill. */
+  /** Longer description, shown as a tooltip and in the column chooser. */
+  title?: string;
+  /** Fixed width. Give one to every column holding a number, a pill or a date. */
   width?: string;
   align?: Align;
-  /** The comparable, filterable value. Without it a column cannot sort or filter. */
+  /** The comparable, filterable, searchable value. Without it a column cannot sort or filter. */
   value?: (row: T) => string | number | null | undefined;
   /** What is drawn. Defaults to `value`. */
   render?: (row: T, index: number) => ReactNode;
   sortable?: boolean;
-  filter?: "text" | "select";
+  /** `text` — a box · `select` — one of · `multi` — any of (comma-joined in the filter map). */
+  filter?: "text" | "select" | "multi";
   /** Fixed choices for a select filter; otherwise built from the rows present. */
-  options?: string[];
-  title?: string;
+  options?: Option[];
+  /** Label in the Filters panel and on chips, when the header is too terse. */
+  filterLabel?: string;
   /** Hide below this breakpoint, so a narrow window drops detail instead of scrolling. */
   hideBelow?: "sm" | "md" | "lg" | "xl";
-  /** Keep visible while the table scrolls sideways. At most one column should ask. */
-  pin?: boolean;
+  /** Keep visible while the table scrolls sideways. `true` means left. */
+  pin?: boolean | "left" | "right";
   /** A footer cell — usually a sum. Given every row currently displayed. */
   total?: (rows: T[]) => ReactNode;
   /** A heading spanning this and its neighbours, drawn above the header row. */
   group?: string;
   /** Never offer to hide this one. */
   required?: boolean;
+  /** Off until someone turns it on in the column chooser. */
+  defaultHidden?: boolean;
+  /** Clip long text with an ellipsis rather than wrapping. */
+  ellipsis?: boolean;
 };
 
 export type SortState = { key: string; dir: "asc" | "desc" } | null;
+
+export type QuickFilter = {
+  value: string;
+  onChange: (next: string) => void;
+  options: { value: string; label: ReactNode; count?: number; title?: string }[];
+};
 
 const HIDE = {
   sm: "hidden sm:table-cell",
@@ -90,9 +111,11 @@ const ALIGN: Record<Align, string> = {
   center: "text-center",
 };
 
-/** Per-table preferences, remembered. Density and striping are personal and stable; which
- *  columns someone hides is the most personal of the three. */
-type Prefs = { dense: boolean; striped: boolean; hidden: string[] };
+const CHECK_W = 38;
+const NUMBER_W = 46;
+
+/** Per-table preferences, remembered. */
+type Prefs = { dense: boolean; striped: boolean; numbers: boolean; hidden: string[]; shown: string[] };
 
 function loadPrefs(id: string | undefined, fallback: Prefs): Prefs {
   if (!id) return fallback;
@@ -104,6 +127,20 @@ function loadPrefs(id: string | undefined, fallback: Prefs): Prefs {
   }
 }
 
+function px(width: string | undefined, fallback: number): number {
+  if (!width) return fallback;
+  const parsed = parseInt(width, 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function optionValue(option: Option): string {
+  return typeof option === "string" ? option : option.value;
+}
+
+function optionLabel(option: Option): string {
+  return typeof option === "string" ? option.replace(/_/g, " ") : option.label;
+}
+
 export function DataTable<T>({
   id,
   rows,
@@ -113,10 +150,11 @@ export function DataTable<T>({
   error,
   onRetry,
   empty,
-  sl = true,
+  sl = false,
   slStart = 0,
   onRowClick,
   rowTone,
+  activeKey,
   selected,
   onSelectedChange,
   selectionActions,
@@ -124,13 +162,26 @@ export function DataTable<T>({
   onSortChange,
   filters: controlledFilters,
   onFiltersChange,
-  showFilters = true,
+  search: controlledSearch,
+  onSearchChange,
+  searchPlaceholder = "Search",
+  searchable = true,
+  quick,
+  extraChips,
+  onClearAll,
+  actions,
+  actionsWidth = "112px",
+  toolbar,
+  toolbarLeft,
   dense: denseDefault = false,
   striped: stripedDefault = false,
   controls = true,
   totals,
   title,
   footer,
+  keyboard = false,
+  tourId,
+  minWidth,
 }: {
   /** Stable id, so density, striping and hidden columns are remembered for this table. */
   id?: string;
@@ -141,31 +192,63 @@ export function DataTable<T>({
   error?: unknown;
   onRetry?: () => void;
   empty?: ReactNode;
+  /** Row numbers on by default. The view menu can toggle them either way. */
   sl?: boolean;
   /** Offset for server paging, so page 2 starts at 51 rather than 1. */
   slStart?: number;
   onRowClick?: (row: T) => void;
   rowTone?: (row: T) => "bad" | "warn" | undefined;
+  /** The row currently open somewhere else (a drawer), drawn highlighted. */
+  activeKey?: string | number | null;
   selected?: Set<string>;
   onSelectedChange?: (next: Set<string>) => void;
-  /** Buttons for the bar that replaces the toolbar while rows are selected. */
+  /** Buttons for the bar that floats over the table while rows are selected. */
   selectionActions?: (selected: Set<string>) => ReactNode;
   sort?: SortState;
   onSortChange?: (next: SortState) => void;
   filters?: Record<string, string>;
   onFiltersChange?: (next: Record<string, string>) => void;
-  showFilters?: boolean;
+  /** The toolbar search. Client-side across every column's value unless controlled. */
+  search?: string;
+  onSearchChange?: (next: string) => void;
+  searchPlaceholder?: string;
+  /** Draw the search box. Off for small embedded lists. */
+  searchable?: boolean;
+  /** Quick tabs for the one dimension everyone filters by. */
+  quick?: QuickFilter;
+  /** Chips for filters that live outside the table (a URL flag, a date range). */
+  extraChips?: FilterChip[];
+  /** Clears everything — column filters, search and the extra chips. */
+  onClearAll?: () => void;
+  /** The pinned actions column. Return the buttons for one row. */
+  actions?: (row: T) => ReactNode;
+  actionsWidth?: string;
+  /** Extra controls at the right-hand end of the toolbar. */
+  toolbar?: ReactNode;
+  /** Extra controls after the search box. */
+  toolbarLeft?: ReactNode;
   dense?: boolean;
   striped?: boolean;
-  /** The density / stripes / columns menu above the table. */
+  /** The view menu (columns, density, stripes, numbers). */
   controls?: boolean;
   /** Draw the totals row. Only columns with a `total` contribute. */
   totals?: boolean;
   title?: ReactNode;
   footer?: ReactNode;
+  /** j / k / Enter navigation. */
+  keyboard?: boolean;
+  tourId?: string;
+  /** Force a horizontal scroll rather than squeezing columns below this width. */
+  minWidth?: string;
 }) {
   const [prefs, setPrefs] = useState<Prefs>(() =>
-    loadPrefs(id, { dense: denseDefault, striped: stripedDefault, hidden: [] }),
+    loadPrefs(id, {
+      dense: denseDefault,
+      striped: stripedDefault,
+      numbers: sl,
+      hidden: [],
+      shown: [],
+    }),
   );
 
   useEffect(() => {
@@ -179,33 +262,47 @@ export function DataTable<T>({
 
   const [ownSort, setOwnSort] = useState<SortState>(null);
   const [ownFilters, setOwnFilters] = useState<Record<string, string>>({});
+  const [ownSearch, setOwnSearch] = useState("");
+  const [menuKey, setMenuKey] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [scrollEdges, setScrollEdges] = useState({ left: false, right: false });
 
   const serverSorted = onSortChange !== undefined;
   const serverFiltered = onFiltersChange !== undefined;
+  const serverSearched = onSearchChange !== undefined;
 
   const sort = controlledSort !== undefined ? controlledSort : ownSort;
   const filters = controlledFilters ?? ownFilters;
+  const search = controlledSearch ?? ownSearch;
 
   const setSort = (next: SortState) => (onSortChange ? onSortChange(next) : setOwnSort(next));
   const setFilters = (next: Record<string, string>) =>
     onFiltersChange ? onFiltersChange(next) : setOwnFilters(next);
+  const setSearch = (next: string) => (onSearchChange ? onSearchChange(next) : setOwnSearch(next));
 
-  const visibleColumns = useMemo(
-    () => columns.filter((column) => column.required || !prefs.hidden.includes(column.key)),
-    [columns, prefs.hidden],
+  const isHidden = useCallback(
+    (column: Column<T>) => {
+      if (column.required) return false;
+      if (prefs.hidden.includes(column.key)) return true;
+      if (column.defaultHidden && !prefs.shown.includes(column.key)) return true;
+      return false;
+    },
+    [prefs.hidden, prefs.shown],
   );
 
-  const filterable = visibleColumns.filter((column) => column.filter && column.value);
-  const hasFilters = showFilters && filterable.length > 0;
-  const activeFilters = Object.values(filters).filter(Boolean).length;
+  const visibleColumns = useMemo(() => columns.filter((column) => !isHidden(column)), [columns, isHidden]);
+
+  const filterable = columns.filter((column) => column.filter && column.value);
+  const activeFilterKeys = Object.keys(filters).filter((key) => filters[key]);
   const hasGroups = visibleColumns.some((column) => column.group);
 
   /** Options for a select filter, from the values actually present. Offering a choice that
    *  matches nothing is a small lie the operator has to test to disprove. */
   const optionsFor = useMemo(() => {
-    const map = new Map<string, string[]>();
+    const map = new Map<string, Option[]>();
     for (const column of filterable) {
-      if (column.filter !== "select") continue;
+      if (column.filter === "text") continue;
       if (column.options) {
         map.set(column.key, column.options);
         continue;
@@ -223,16 +320,27 @@ export function DataTable<T>({
   const visible = useMemo(() => {
     let out = rows;
 
-    if (!serverFiltered && activeFilters) {
+    if (!serverSearched && search.trim()) {
+      const needle = search.trim().toLowerCase();
+      out = out.filter((row) =>
+        columns.some((column) => {
+          if (!column.value) return false;
+          const value = column.value(row);
+          return value !== null && value !== undefined && String(value).toLowerCase().includes(needle);
+        }),
+      );
+    }
+
+    if (!serverFiltered && activeFilterKeys.length) {
       out = out.filter((row) =>
         columns.every((column) => {
           const term = filters[column.key];
           if (!term || !column.value) return true;
           const value = column.value(row);
           const text = value === null || value === undefined ? "" : String(value);
-          return column.filter === "select"
-            ? text === term
-            : text.toLowerCase().includes(term.toLowerCase());
+          if (column.filter === "select") return text === term;
+          if (column.filter === "multi") return term.split(",").includes(text);
+          return text.toLowerCase().includes(term.toLowerCase());
         }),
       );
     }
@@ -256,10 +364,14 @@ export function DataTable<T>({
     }
 
     return out;
-  }, [rows, columns, filters, sort, activeFilters, serverFiltered, serverSorted]);
+  }, [rows, columns, filters, sort, search, activeFilterKeys.length, serverFiltered, serverSorted, serverSearched]);
 
-  const toggleSort = (column: Column<T>) => {
+  const toggleSort = (column: Column<T>, dir?: "asc" | "desc") => {
     if (!column.sortable || !column.value) return;
+    if (dir) {
+      setSort(sort?.key === column.key && sort.dir === dir ? null : { key: column.key, dir });
+      return;
+    }
     if (sort?.key !== column.key) setSort({ key: column.key, dir: "asc" });
     else if (sort.dir === "asc") setSort({ key: column.key, dir: "desc" });
     else setSort(null);
@@ -270,461 +382,472 @@ export function DataTable<T>({
   const allSelected = selectable && keys.length > 0 && keys.every((key) => selected!.has(key));
   const someSelected = selectable && keys.some((key) => selected!.has(key));
 
-  const pad = prefs.dense ? "px-2 py-[3px]" : "px-2.5 py-[6px]";
+  const rowHeight = prefs.dense ? "h-[32px]" : "h-[40px]";
+  const pad = prefs.dense ? "px-3 py-[3px]" : "px-3 py-[6px]";
+  const numbers = prefs.numbers;
 
-  /** Where a pinned column starts, once the gutter columns are accounted for. */
-  const pinLeft = (selectable ? 30 : 0) + (sl ? 42 : 0);
+  /* ---- pinned offsets ------------------------------------------------- */
+  const leftPinned = visibleColumns.filter((column) => column.pin === true || column.pin === "left");
+  const leftOffsets = new Map<string, number>();
+  let offset = (selectable ? CHECK_W : 0) + (numbers ? NUMBER_W : 0);
+  for (const column of leftPinned) {
+    leftOffsets.set(column.key, offset);
+    offset += px(column.width, 140);
+  }
+  const lastLeftPinned = leftPinned[leftPinned.length - 1]?.key;
+  const hasRight = !!actions;
 
-  const stickyCell = (column: Column<T>, header: boolean) =>
-    column.pin
-      ? cx(
-          "sticky z-10",
-          header ? "" : "bg-surface",
-          // The pinned column needs its own right-hand rule, or the columns sliding
-          // beneath it appear to belong to it.
-          "after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-line",
-        )
-      : "";
+  const pinClass = (column: Column<T>, isHeader: boolean, background: string) => {
+    const left = leftOffsets.get(column.key);
+    if (left === undefined) return "";
+    return cx(
+      "sticky z-[5]",
+      isHeader ? "" : background,
+      column.key === lastLeftPinned && scrollEdges.left && "pin-left-shadow",
+    );
+  };
+
+  /* ---- scroll edges ----------------------------------------------------- */
+  const scroller = useRef<HTMLDivElement>(null);
+  const onScroll = useCallback(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const left = element.scrollLeft > 0;
+    const right = element.scrollLeft + element.clientWidth < element.scrollWidth - 1;
+    setScrollEdges((current) =>
+      current.left === left && current.right === right ? current : { left, right },
+    );
+  }, []);
+  useEffect(() => {
+    onScroll();
+  }, [onScroll, visible.length, visibleColumns.length]);
+
+  /* ---- keyboard --------------------------------------------------------- */
+  useEffect(() => {
+    if (!keyboard) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (isTypingTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === "j" || event.key === "ArrowDown") {
+        event.preventDefault();
+        setCursor((current) => Math.min(visible.length - 1, (current ?? -1) + 1));
+      } else if (event.key === "k" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setCursor((current) => Math.max(0, (current ?? 1) - 1));
+      } else if (event.key === "Enter" && cursor !== null && visible[cursor] && onRowClick) {
+        event.preventDefault();
+        onRowClick(visible[cursor]);
+      } else if (event.key === "Escape") {
+        setCursor(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [keyboard, visible, cursor, onRowClick]);
+
+  useEffect(() => {
+    if (cursor === null) return;
+    scroller.current
+      ?.querySelector<HTMLElement>(`[data-row-index="${cursor}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [cursor]);
+
+  /* ---- chips ------------------------------------------------------------ */
+  const chips: FilterChip[] = [
+    ...(extraChips ?? []),
+    ...activeFilterKeys.map((key) => {
+      const column = columns.find((entry) => entry.key === key);
+      const raw = filters[key];
+      const options = optionsFor.get(key) ?? [];
+      const label = (value: string) =>
+        optionLabel(options.find((option) => optionValue(option) === value) ?? value);
+      return {
+        key: `col:${key}`,
+        label: String(column?.filterLabel ?? headerText(column?.header) ?? key),
+        value: column?.filter === "multi" ? raw.split(",").map(label).join(", ") : label(raw),
+        onRemove: () => setFilters({ ...filters, [key]: "" }),
+      };
+    }),
+  ];
+
+  const clearEverything = () => {
+    setFilters({});
+    setSearch("");
+    onClearAll?.();
+  };
 
   const showTotals = totals && visibleColumns.some((column) => column.total);
-
-  if (loading) return <SkeletonRows rows={12} cols={Math.min(visibleColumns.length + 1, 7)} />;
-  if (error) return <ErrorState error={error} onRetry={onRetry} />;
+  const hasToolbar = searchable || controls || !!title || !!quick || filterable.length > 0 || !!toolbar;
+  const filtersActive = activeFilterKeys.length;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="relative flex h-full min-h-0 flex-col" data-tour={tourId}>
       {/* ------------------------------------------------------------ toolbar */}
-      {(controls || title || (selectable && someSelected)) && (
-        <div
-          className={cx(
-            "flex h-[32px] shrink-0 items-center justify-between gap-2 border-b border-line px-2.5",
-            selectable && someSelected ? "bg-accent-soft" : "bg-sunken",
+      {hasToolbar && (
+        <div className="flex min-h-[44px] shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-1.5">
+          {searchable && (
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder={searchPlaceholder}
+              className="w-[220px]"
+              shortcut="/"
+            />
           )}
-        >
-          {selectable && someSelected ? (
-            <>
-              <span className="flex items-center gap-2 text-[12px] font-semibold text-accent">
-                <Icon.Check size={13} {...ICON} />
-                {selected!.size} selected
-              </span>
-              <div className="flex items-center gap-1.5">
-                {selectionActions?.(selected!)}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onSelectedChange!(new Set())}
-                  title="Clear the selection"
-                >
-                  <Icon.X size={11} {...ICON} />
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <span className="flex min-w-0 items-center gap-2 text-[11.5px] text-muted">
-                {title}
-                {activeFilters > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setFilters({})}
-                    className="press inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-[1px] text-[10.5px] font-semibold text-accent"
-                  >
-                    <Icon.Filter size={10} {...ICON} />
-                    {activeFilters} filter{activeFilters === 1 ? "" : "s"}
-                    <Icon.X size={10} {...ICON} />
-                  </button>
-                )}
-                {sort && (
-                  <button
-                    type="button"
-                    onClick={() => setSort(null)}
-                    className="press inline-flex items-center gap-1 rounded bg-neutral-soft px-1.5 py-[1px] text-[10.5px] font-semibold text-neutral"
-                  >
-                    {sort.dir === "asc" ? (
-                      <Icon.ArrowUp size={10} {...ICON} />
-                    ) : (
-                      <Icon.ArrowDown size={10} {...ICON} />
-                    )}
-                    {String(
-                      columns.find((column) => column.key === sort.key)?.header ?? sort.key,
-                    )}
-                    <Icon.X size={10} {...ICON} />
-                  </button>
-                )}
-              </span>
+          {quick && (
+            <Segmented value={quick.value} onChange={quick.onChange} options={quick.options} size="sm" />
+          )}
+          {toolbarLeft}
 
-              {controls && (
-                <div className="flex shrink-0 items-center gap-0.5">
-                  <IconButton
-                    size="sm"
-                    label={prefs.dense ? "Comfortable rows" : "Compact rows"}
-                    active={prefs.dense}
-                    onClick={() => setPrefs({ ...prefs, dense: !prefs.dense })}
-                  >
-                    <Icon.Columns size={13} {...ICON} className="rotate-90" />
-                  </IconButton>
-                  <IconButton
-                    size="sm"
-                    label={prefs.striped ? "Plain rows" : "Striped rows"}
-                    active={prefs.striped}
-                    onClick={() => setPrefs({ ...prefs, striped: !prefs.striped })}
-                  >
-                    <Icon.Columns size={13} {...ICON} />
-                  </IconButton>
-                  <Dropdown
-                    width={210}
-                    trigger={({ open, toggle }) => (
-                      <IconButton size="sm" label="Choose columns" active={open} onClick={toggle}>
-                        <Icon.Eye size={13} {...ICON} />
-                      </IconButton>
-                    )}
-                  >
-                    {() => (
-                      <>
-                        <p className="border-b border-line px-2.5 py-1.5 text-[11px] font-semibold text-muted">
-                          Columns
-                        </p>
-                        <div className="scroll-area max-h-64 py-0.5">
-                          {columns.map((column) => {
-                            const shown =
-                              column.required || !prefs.hidden.includes(column.key);
-                            return (
-                              <MenuItem
-                                key={column.key}
-                                icon={
-                                  shown ? (
-                                    <Icon.Check size={12} {...ICON} className="text-accent" />
-                                  ) : (
-                                    <span className="inline-block w-3" />
-                                  )
-                                }
-                                onClick={() => {
-                                  if (column.required) return;
-                                  setPrefs({
-                                    ...prefs,
-                                    hidden: shown
-                                      ? [...prefs.hidden, column.key]
-                                      : prefs.hidden.filter((key) => key !== column.key),
-                                  });
-                                }}
-                              >
-                                <span className={column.required ? "text-faint" : undefined}>
-                                  {column.header}
-                                </span>
-                              </MenuItem>
-                            );
-                          })}
-                        </div>
-                        {prefs.hidden.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setPrefs({ ...prefs, hidden: [] })}
-                            className="press w-full border-t border-line px-2.5 py-1.5 text-left text-[11.5px] text-accent"
-                          >
-                            Show every column
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </Dropdown>
-                </div>
-              )}
-            </>
+          {filterable.length > 0 && (
+            <Popover
+              open={filtersOpen}
+              onClose={() => setFiltersOpen(false)}
+              width={320}
+              anchor={
+                <Button
+                  size="sm"
+                  variant={filtersActive ? "soft" : "default"}
+                  onClick={() => setFiltersOpen((value) => !value)}
+                  data-tour="table-filters"
+                >
+                  <Icon.SlidersHorizontal size={12} {...ICON} />
+                  Filters
+                  {filtersActive > 0 && (
+                    <span className="rounded-full bg-accent px-1.5 text-[10px] font-bold text-accent-ink">
+                      {filtersActive}
+                    </span>
+                  )}
+                </Button>
+              }
+            >
+              <FiltersPanel
+                columns={filterable}
+                filters={filters}
+                optionsFor={optionsFor}
+                onChange={setFilters}
+                onClose={() => setFiltersOpen(false)}
+              />
+            </Popover>
           )}
+
+          {chips.length > 0 && <FilterChips chips={chips} onClear={clearEverything} />}
+
+          <span className="ml-auto flex shrink-0 items-center gap-1.5">
+            {title && <span className="text-[11.5px] tabular-nums text-muted">{title}</span>}
+            {toolbar}
+            {controls && (
+              <ViewMenu
+                columns={columns}
+                prefs={prefs}
+                isHidden={isHidden}
+                onPrefs={setPrefs}
+                numbersAvailable
+              />
+            )}
+          </span>
         </div>
       )}
 
       {/* -------------------------------------------------------------- table */}
-      <div className="scroll-area min-h-0 flex-1">
-        <table className="w-full border-collapse">
-          <thead className="thead sticky top-0 z-20">
-            {hasGroups && (
-              <tr>
-                {selectable && <th className="border-b border-line bg-sunken" />}
-                {sl && <th className="border-b border-line bg-sunken" />}
-                {groupSpans(visibleColumns).map((span, index) => (
-                  <th
-                    key={`${span.label ?? "none"}-${index}`}
-                    colSpan={span.count}
-                    className={cx(
-                      "border-b border-line bg-sunken px-2.5 py-1 text-center",
-                      span.label ? "text-faint" : "",
-                    )}
-                  >
-                    {span.label ?? ""}
-                  </th>
-                ))}
-              </tr>
-            )}
-
-            <tr>
-              {selectable && (
-                <th
-                  className="sticky left-0 z-10 w-[30px] border-b border-line bg-sunken px-2 py-1.5"
-                >
-                  <Checkbox
-                    checked={!!allSelected}
-                    indeterminate={someSelected}
-                    onChange={(next) => {
-                      const copy = new Set(selected);
-                      keys.forEach((key) => (next ? copy.add(key) : copy.delete(key)));
-                      onSelectedChange!(copy);
-                    }}
-                  />
-                </th>
-              )}
-
-              {sl && (
-                <th
-                  style={{ left: selectable ? 30 : 0 }}
-                  className="sticky z-10 w-[42px] border-b border-line bg-sunken px-2 py-1.5 text-right"
-                  title="Row number"
-                >
-                  SL
-                </th>
-              )}
-
-              {visibleColumns.map((column) => {
-                const sorted = sort?.key === column.key;
-                const canSort = column.sortable && column.value;
-                return (
-                  <th
-                    key={column.key}
-                    style={{
-                      width: column.width,
-                      left: column.pin ? pinLeft : undefined,
-                    }}
-                    title={column.title}
-                    className={cx(
-                      "border-b border-line bg-sunken px-2.5 py-1.5",
-                      ALIGN[column.align ?? "left"],
-                      column.hideBelow && HIDE[column.hideBelow],
-                      column.pin && "sticky z-10",
-                      canSort && "cursor-pointer select-none hover:text-ink",
-                    )}
-                    onClick={() => toggleSort(column)}
-                    aria-sort={
-                      sorted ? (sort!.dir === "asc" ? "ascending" : "descending") : undefined
-                    }
-                  >
-                    <span
+      <div ref={scroller} onScroll={onScroll} className="scroll-area min-h-0 flex-1">
+        {loading ? (
+          <SkeletonRows rows={12} cols={Math.min(visibleColumns.length + 1, 7)} />
+        ) : error ? (
+          <ErrorState error={error} onRetry={onRetry} />
+        ) : (
+          <table className="w-full border-collapse" style={{ minWidth }}>
+            <thead className="thead sticky top-0 z-20">
+              {hasGroups && (
+                <tr>
+                  {selectable && <th className="border-b border-line bg-surface" />}
+                  {numbers && <th className="border-b border-line bg-surface" />}
+                  {groupSpans(visibleColumns).map((span, index) => (
+                    <th
+                      key={`${span.label ?? "none"}-${index}`}
+                      colSpan={span.count}
                       className={cx(
-                        "inline-flex items-center gap-1",
-                        column.align === "right" && "flex-row-reverse",
-                        sorted && "text-accent",
+                        "border-b border-line bg-surface px-3 py-1 text-center text-[10.5px] font-semibold uppercase tracking-[0.05em]",
+                        span.label ? "text-faint" : "",
                       )}
                     >
-                      {column.header}
-                      {column.title && (
-                        <Icon.Help size={10} {...ICON} className="shrink-0 text-faint" />
-                      )}
-                      {canSort && (
-                        // Always drawn, faintly. A control that appears only on hover is a
-                        // control most people never find.
-                        <span className={sorted ? "text-accent" : "text-faint opacity-50"}>
-                          {sorted ? (
-                            sort!.dir === "asc" ? (
-                              <Icon.ArrowUp size={10} {...ICON} />
-                            ) : (
-                              <Icon.ArrowDown size={10} {...ICON} />
-                            )
-                          ) : (
-                            <Icon.ArrowUpDown size={10} {...ICON} />
-                          )}
-                        </span>
-                      )}
-                    </span>
-                  </th>
-                );
-              })}
-            </tr>
+                      {span.label ?? ""}
+                    </th>
+                  ))}
+                  {hasRight && <th className="border-b border-line bg-surface" />}
+                </tr>
+              )}
 
-            {hasFilters && (
               <tr>
                 {selectable && (
-                  <th className="sticky left-0 z-10 border-b border-line bg-surface px-2 py-1" />
-                )}
-                {sl && (
                   <th
-                    style={{ left: selectable ? 30 : 0 }}
-                    className="sticky z-10 border-b border-line bg-surface px-1 py-1 text-right"
+                    className="sticky left-0 z-[6] border-b border-line bg-surface px-3"
+                    style={{ width: CHECK_W }}
                   >
-                    {activeFilters > 0 && (
-                      <button
-                        type="button"
-                        title="Clear every column filter"
-                        onClick={() => setFilters({})}
-                        className="press rounded p-0.5 text-faint hover:text-bad"
-                      >
-                        <Icon.X size={11} {...ICON} />
-                      </button>
-                    )}
+                    <Checkbox
+                      checked={!!allSelected}
+                      indeterminate={someSelected}
+                      onChange={(next) => {
+                        const copy = new Set(selected);
+                        keys.forEach((key) => (next ? copy.add(key) : copy.delete(key)));
+                        onSelectedChange!(copy);
+                      }}
+                    />
                   </th>
                 )}
-                {visibleColumns.map((column) => (
+
+                {numbers && (
                   <th
-                    key={column.key}
-                    style={{ left: column.pin ? pinLeft : undefined }}
-                    className={cx(
-                      "border-b border-line bg-surface px-1 py-1 font-normal",
-                      column.hideBelow && HIDE[column.hideBelow],
-                      column.pin && "sticky z-10",
-                    )}
+                    style={{ left: selectable ? CHECK_W : 0, width: NUMBER_W }}
+                    className="sticky z-[6] border-b border-line bg-surface px-2 text-right"
+                    title="Row number"
                   >
-                    {column.filter === "text" && column.value && (
-                      <input
-                        value={filters[column.key] ?? ""}
-                        placeholder="…"
-                        onChange={(event) =>
-                          setFilters({ ...filters, [column.key]: event.target.value })
-                        }
-                        className={cx(
-                          inputClass,
-                          "h-[22px] px-1.5 text-[11px] normal-case tracking-normal",
-                        )}
-                      />
-                    )}
-                    {column.filter === "select" && column.value && (
-                      <select
-                        value={filters[column.key] ?? ""}
-                        onChange={(event) =>
-                          setFilters({ ...filters, [column.key]: event.target.value })
-                        }
-                        className={cx(
-                          selectClass,
-                          "h-[22px] px-1 text-[11px] normal-case tracking-normal",
-                        )}
-                      >
-                        <option value="">All</option>
-                        {(optionsFor.get(column.key) ?? []).map((option) => (
-                          <option key={option} value={option}>
-                            {option.replace(/_/g, " ")}
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    #
                   </th>
-                ))}
-              </tr>
-            )}
-          </thead>
+                )}
 
-          <tbody>
-            {visible.map((row, index) => {
-              const key = String(getKey(row));
-              const isSelected = selectable && selected!.has(key);
-              const tone = rowTone?.(row);
-              const zebra = prefs.striped && index % 2 === 1;
-              return (
-                <tr
-                  key={key}
-                  onClick={() => onRowClick?.(row)}
-                  className={cx(
-                    "border-b border-line",
-                    onRowClick && "cursor-pointer",
-                    isSelected ? "bg-accent-soft" : cx("row-hover", zebra && "bg-sunken"),
-                  )}
-                >
-                  {selectable && (
-                    <td
-                      className={cx("sticky left-0 z-10 px-2", isSelected ? "" : "bg-surface")}
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      <Checkbox
-                        checked={!!isSelected}
-                        onChange={(next) => {
-                          const copy = new Set(selected);
-                          if (next) copy.add(key);
-                          else copy.delete(key);
-                          onSelectedChange!(copy);
-                        }}
-                      />
-                    </td>
-                  )}
-
-                  {sl && (
-                    <td
-                      style={{ left: selectable ? 30 : 0 }}
+                {visibleColumns.map((column) => {
+                  const sorted = sort?.key === column.key;
+                  const canSort = !!(column.sortable && column.value);
+                  const canFilter = !!(column.filter && column.value);
+                  const hasMenu = canSort || canFilter || !column.required;
+                  const filtered = !!filters[column.key];
+                  return (
+                    <th
+                      key={column.key}
+                      style={{
+                        width: column.width,
+                        minWidth: column.width,
+                        left: leftOffsets.get(column.key),
+                      }}
                       className={cx(
-                        "sticky z-10 px-2 text-right text-[11px] tabular-nums",
-                        isSelected ? "" : "bg-surface",
-                        tone === "bad"
-                          ? "font-semibold text-bad"
-                          : tone === "warn"
-                            ? "font-semibold text-warn"
-                            : "text-faint",
+                        "h-[38px] border-b border-line bg-surface px-3 py-0 font-semibold",
+                        ALIGN[column.align ?? "left"],
+                        column.hideBelow && HIDE[column.hideBelow],
+                        pinClass(column, true, "bg-surface"),
+                        leftOffsets.has(column.key) && "z-[6]",
                       )}
                     >
-                      {slStart + index + 1}
+                      <Popover
+                        open={menuKey === column.key}
+                        onClose={() => setMenuKey(null)}
+                        align={column.align === "right" ? "right" : "left"}
+                        width={240}
+                        className="inline-block"
+                        anchor={
+                          <button
+                            type="button"
+                            title={column.title}
+                            disabled={!hasMenu}
+                            onClick={() => setMenuKey(menuKey === column.key ? null : column.key)}
+                            className={cx(
+                              "press inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 -mx-1",
+                              hasMenu && "hover:bg-sunken hover:text-ink",
+                              column.align === "right" && "flex-row-reverse",
+                              (sorted || filtered) && "text-accent",
+                            )}
+                          >
+                            <span>{column.header}</span>
+                            {filtered && <Icon.Funnel size={10} {...ICON} className="shrink-0" />}
+                            {canSort && (
+                              // Always drawn, faintly. A control that appears only on hover is a
+                              // control most people never find.
+                              <span
+                                className={cx(
+                                  "shrink-0",
+                                  sorted ? "text-accent" : "text-faint opacity-60",
+                                )}
+                              >
+                                {sorted ? (
+                                  sort!.dir === "asc" ? (
+                                    <Icon.ArrowUp size={11} {...ICON} />
+                                  ) : (
+                                    <Icon.ArrowDown size={11} {...ICON} />
+                                  )
+                                ) : (
+                                  <Icon.ArrowUpDown size={11} {...ICON} />
+                                )}
+                              </span>
+                            )}
+                          </button>
+                        }
+                      >
+                        <HeaderMenu
+                          column={column}
+                          sort={sort}
+                          filterValue={filters[column.key] ?? ""}
+                          options={optionsFor.get(column.key) ?? []}
+                          onSort={(dir) => {
+                            toggleSort(column, dir);
+                            setMenuKey(null);
+                          }}
+                          onFilter={(value) => setFilters({ ...filters, [column.key]: value })}
+                          onHide={() => {
+                            setPrefs({ ...prefs, hidden: [...prefs.hidden, column.key] });
+                            setMenuKey(null);
+                          }}
+                        />
+                      </Popover>
+                    </th>
+                  );
+                })}
+
+                {hasRight && (
+                  <th
+                    style={{ width: actionsWidth, minWidth: actionsWidth }}
+                    data-tour="table-actions"
+                    className={cx(
+                      "sticky right-0 z-[6] border-b border-line bg-surface px-2 text-right text-[11px] font-medium text-faint",
+                      scrollEdges.right && "pin-right-shadow",
+                    )}
+                  >
+                    Actions
+                  </th>
+                )}
+              </tr>
+            </thead>
+
+            <tbody>
+              {visible.map((row, index) => {
+                const key = String(getKey(row));
+                const isSelected = selectable && selected!.has(key);
+                const isActive = activeKey !== undefined && activeKey !== null && String(activeKey) === key;
+                const isCursor = cursor === index;
+                const tone = rowTone?.(row);
+                const zebra = prefs.striped && index % 2 === 1;
+                const background = isSelected
+                  ? "bg-accent-soft"
+                  : isCursor || isActive
+                    ? "bg-accent-soft"
+                    : zebra
+                      ? "bg-sunken"
+                      : "bg-surface";
+                return (
+                  <tr
+                    key={key}
+                    data-row-index={index}
+                    onClick={() => onRowClick?.(row)}
+                    className={cx(
+                      "border-b border-line",
+                      rowHeight,
+                      onRowClick && "cursor-pointer",
+                      isSelected || isActive || isCursor ? "row-active" : cx("row-hover", zebra && "bg-sunken"),
+                    )}
+                  >
+                    {selectable && (
+                      <td
+                        className={cx("sticky left-0 z-[5] px-3", background)}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <Checkbox
+                          checked={!!isSelected}
+                          onChange={(next) => {
+                            const copy = new Set(selected);
+                            if (next) copy.add(key);
+                            else copy.delete(key);
+                            onSelectedChange!(copy);
+                          }}
+                        />
+                      </td>
+                    )}
+
+                    {numbers && (
+                      <td
+                        style={{ left: selectable ? CHECK_W : 0 }}
+                        className={cx(
+                          "sticky z-[5] px-2 text-right text-[11px] tabular-nums",
+                          background,
+                          tone === "bad"
+                            ? "font-semibold text-bad"
+                            : tone === "warn"
+                              ? "font-semibold text-warn"
+                              : "text-faint",
+                        )}
+                      >
+                        {slStart + index + 1}
+                      </td>
+                    )}
+
+                    {visibleColumns.map((column) => (
+                      <td
+                        key={column.key}
+                        style={{ left: leftOffsets.get(column.key), width: column.width, minWidth: column.width }}
+                        className={cx(
+                          pad,
+                          "align-middle text-[12.5px]",
+                          ALIGN[column.align ?? "left"],
+                          column.hideBelow && HIDE[column.hideBelow],
+                          column.ellipsis && "max-w-0 truncate",
+                          pinClass(column, false, background),
+                        )}
+                      >
+                        {column.render
+                          ? column.render(row, index)
+                          : (column.value?.(row) ?? <span className="text-faint">—</span>)}
+                      </td>
+                    ))}
+
+                    {hasRight && (
+                      <td
+                        className={cx(
+                          "sticky right-0 z-[5] px-2 text-right",
+                          background,
+                          scrollEdges.right && "pin-right-shadow",
+                        )}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <span className="inline-flex items-center justify-end gap-0.5">
+                          {actions!(row)}
+                        </span>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+
+            {showTotals && visible.length > 0 && (
+              <tfoot className="sticky bottom-0 z-20">
+                <tr>
+                  {selectable && <td className="sticky left-0 z-[5] border-t border-line-strong bg-sunken px-3" />}
+                  {numbers && (
+                    <td
+                      style={{ left: selectable ? CHECK_W : 0 }}
+                      className="sticky z-[5] border-t border-line-strong bg-sunken px-2 text-right text-[10px] font-semibold uppercase tracking-wide text-faint"
+                    >
+                      Σ
                     </td>
                   )}
-
                   {visibleColumns.map((column) => (
                     <td
                       key={column.key}
-                      style={{ left: column.pin ? pinLeft : undefined }}
+                      style={{ left: leftOffsets.get(column.key) }}
                       className={cx(
                         pad,
-                        "align-middle text-[12.5px]",
+                        "border-t border-line-strong bg-sunken text-[12px] font-semibold text-ink",
                         ALIGN[column.align ?? "left"],
                         column.hideBelow && HIDE[column.hideBelow],
-                        column.pin && stickyCell(column, false),
-                        column.pin && isSelected && "bg-accent-soft",
+                        leftOffsets.has(column.key) && "sticky z-[5]",
                       )}
                     >
-                      {column.render
-                        ? column.render(row, index)
-                        : (column.value?.(row) ?? <span className="text-faint">—</span>)}
+                      {column.total?.(visible) ?? ""}
                     </td>
                   ))}
+                  {hasRight && <td className="sticky right-0 z-[5] border-t border-line-strong bg-sunken" />}
                 </tr>
-              );
-            })}
-          </tbody>
+              </tfoot>
+            )}
+          </table>
+        )}
 
-          {showTotals && visible.length > 0 && (
-            <tfoot className="sticky bottom-0 z-20">
-              <tr>
-                {selectable && (
-                  <td className="sticky left-0 z-10 border-t border-line-strong bg-sunken px-2" />
-                )}
-                {sl && (
-                  <td
-                    style={{ left: selectable ? 30 : 0 }}
-                    className="sticky z-10 border-t border-line-strong bg-sunken px-2 text-right text-[10px] font-semibold uppercase tracking-wide text-faint"
-                  >
-                    Σ
-                  </td>
-                )}
-                {visibleColumns.map((column) => (
-                  <td
-                    key={column.key}
-                    style={{ left: column.pin ? pinLeft : undefined }}
-                    className={cx(
-                      pad,
-                      "border-t border-line-strong bg-sunken text-[12px] font-semibold text-ink",
-                      ALIGN[column.align ?? "left"],
-                      column.hideBelow && HIDE[column.hideBelow],
-                      column.pin && "sticky z-10",
-                    )}
-                  >
-                    {column.total?.(visible) ?? ""}
-                  </td>
-                ))}
-              </tr>
-            </tfoot>
-          )}
-        </table>
-
-        {visible.length === 0 &&
-          (activeFilters > 0 && !serverFiltered ? (
+        {!loading && !error && visible.length === 0 &&
+          ((filtersActive > 0 || search) && !serverFiltered && !serverSearched ? (
             <EmptyState
-              title="No row matches these filters"
-              hint="Clear a column filter to widen the view."
-              icon={<Icon.Filter size={16} {...ICON} />}
+              title="No row matches"
+              hint="Clear a filter or the search to widen the view."
+              icon={<Icon.FunnelX size={16} {...ICON} />}
               compact
               action={
-                <Button size="sm" onClick={() => setFilters({})}>
+                <Button size="sm" onClick={clearEverything}>
                   <Icon.X size={11} {...ICON} />
                   Clear filters
                 </Button>
@@ -740,8 +863,29 @@ export function DataTable<T>({
           {footer}
         </div>
       )}
+
+      {/* --------------------------------------------------------- selection */}
+      {selectable && someSelected && (
+        <div className="float slide-up absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 px-2.5 py-2">
+          <span className="flex items-center gap-1.5 pl-1 pr-2 text-[12px] font-semibold text-ink">
+            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] text-accent-ink">
+              {selected!.size}
+            </span>
+            selected
+          </span>
+          <span className="h-5 w-px bg-line" />
+          {selectionActions?.(selected!)}
+          <IconButton size="sm" label="Clear the selection" onClick={() => onSelectedChange!(new Set())}>
+            <Icon.X size={12} {...ICON} />
+          </IconButton>
+        </div>
+      )}
     </div>
   );
+}
+
+function headerText(header: ReactNode): string | undefined {
+  return typeof header === "string" || typeof header === "number" ? String(header) : undefined;
 }
 
 /** Consecutive columns sharing a `group` become one spanning heading. */
@@ -753,6 +897,317 @@ function groupSpans<T>(columns: Column<T>[]): { label?: string; count: number }[
     else out.push({ label: column.group, count: 1 });
   }
   return out;
+}
+
+/* ================================================================ header menu */
+
+function HeaderMenu<T>({
+  column,
+  sort,
+  filterValue,
+  options,
+  onSort,
+  onFilter,
+  onHide,
+}: {
+  column: Column<T>;
+  sort: SortState;
+  filterValue: string;
+  options: Option[];
+  onSort: (dir: "asc" | "desc") => void;
+  onFilter: (value: string) => void;
+  onHide: () => void;
+}) {
+  const canSort = !!(column.sortable && column.value);
+  const canFilter = !!(column.filter && column.value);
+  return (
+    <div className="py-1">
+      {column.title && (
+        <p className="border-b border-line px-2.5 pb-2 pt-1 text-[11px] leading-snug text-muted">
+          {column.title}
+        </p>
+      )}
+      {canSort && (
+        <>
+          <MenuItem
+            icon={<Icon.SortAsc size={13} {...ICON} />}
+            active={sort?.key === column.key && sort.dir === "asc"}
+            onClick={() => onSort("asc")}
+          >
+            Sort ascending
+          </MenuItem>
+          <MenuItem
+            icon={<Icon.SortDesc size={13} {...ICON} />}
+            active={sort?.key === column.key && sort.dir === "desc"}
+            onClick={() => onSort("desc")}
+          >
+            Sort descending
+          </MenuItem>
+        </>
+      )}
+      {canFilter && (
+        <>
+          {canSort && <MenuDivider />}
+          <MenuLabel>Filter</MenuLabel>
+          <div className="px-2.5 pb-1.5">
+            <FilterControl column={column} value={filterValue} options={options} onChange={onFilter} />
+          </div>
+        </>
+      )}
+      {!column.required && (
+        <>
+          {(canSort || canFilter) && <MenuDivider />}
+          <MenuItem icon={<Icon.EyeOff size={13} {...ICON} />} onClick={onHide}>
+            Hide column
+          </MenuItem>
+        </>
+      )}
+    </div>
+  );
+}
+
+function FilterControl<T>({
+  column,
+  value,
+  options,
+  onChange,
+  autoFocus,
+}: {
+  column: Column<T>;
+  value: string;
+  options: Option[];
+  onChange: (value: string) => void;
+  autoFocus?: boolean;
+}) {
+  if (column.filter === "text") {
+    return (
+      <input
+        autoFocus={autoFocus}
+        value={value}
+        placeholder="Contains…"
+        onChange={(event) => onChange(event.target.value)}
+        className={cx(inputClass, "h-[28px] text-[12px]")}
+      />
+    );
+  }
+  if (column.filter === "select") {
+    return (
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className={cx(selectClass, "h-[28px] text-[12px]")}
+      >
+        <option value="">Any</option>
+        {options.map((option) => (
+          <option key={optionValue(option)} value={optionValue(option)}>
+            {optionLabel(option)}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  const chosen = new Set(value ? value.split(",") : []);
+  return (
+    <div className="scroll-area max-h-44 space-y-0.5">
+      {options.length === 0 && <p className="py-1 text-[11.5px] text-faint">Nothing to choose from.</p>}
+      {options.map((option) => {
+        const key = optionValue(option);
+        const on = chosen.has(key);
+        return (
+          <label
+            key={key}
+            className="flex cursor-pointer items-center gap-2 rounded px-1 py-[3px] text-[12px] hover:bg-sunken"
+          >
+            <Checkbox
+              checked={on}
+              onChange={(next) => {
+                const copy = new Set(chosen);
+                if (next) copy.add(key);
+                else copy.delete(key);
+                onChange([...copy].join(","));
+              }}
+            />
+            <span className="min-w-0 truncate capitalize text-ink">{optionLabel(option)}</span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ============================================================== filters panel */
+
+function FiltersPanel<T>({
+  columns,
+  filters,
+  optionsFor,
+  onChange,
+  onClose,
+}: {
+  columns: Column<T>[];
+  filters: Record<string, string>;
+  optionsFor: Map<string, Option[]>;
+  onChange: (next: Record<string, string>) => void;
+  onClose: () => void;
+}) {
+  const active = columns.filter((column) => filters[column.key]).length;
+  return (
+    <div className="flex flex-col">
+      <div className="flex items-center justify-between border-b border-line px-3 py-2">
+        <span className="text-[12.5px] font-semibold text-ink">Filters</span>
+        <span className="flex items-center gap-1">
+          {active > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => onChange({})}>
+              Clear all
+            </Button>
+          )}
+          <IconButton size="sm" label="Close" onClick={onClose}>
+            <Icon.X size={12} {...ICON} />
+          </IconButton>
+        </span>
+      </div>
+      <div className="scroll-area max-h-[60vh] space-y-3 px-3 py-3">
+        {columns.map((column, index) => (
+          <div key={column.key}>
+            <p className="mb-1 flex items-center justify-between text-[11.5px] font-medium text-muted">
+              <span>{column.filterLabel ?? column.header}</span>
+              {filters[column.key] && (
+                <button
+                  type="button"
+                  className="text-[11px] text-accent hover:underline"
+                  onClick={() => onChange({ ...filters, [column.key]: "" })}
+                >
+                  clear
+                </button>
+              )}
+            </p>
+            <FilterControl
+              column={column}
+              value={filters[column.key] ?? ""}
+              options={optionsFor.get(column.key) ?? []}
+              onChange={(value) => onChange({ ...filters, [column.key]: value })}
+              autoFocus={index === 0 && column.filter === "text"}
+            />
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center justify-between border-t border-line bg-sunken px-3 py-1.5 text-[11px] text-muted">
+        <span>Filters apply as you type.</span>
+        <Kbd>Esc</Kbd>
+      </div>
+    </div>
+  );
+}
+
+/* =================================================================== view menu */
+
+function ViewMenu<T>({
+  columns,
+  prefs,
+  isHidden,
+  onPrefs,
+  numbersAvailable,
+}: {
+  columns: Column<T>[];
+  prefs: Prefs;
+  isHidden: (column: Column<T>) => boolean;
+  onPrefs: (next: Prefs) => void;
+  numbersAvailable?: boolean;
+}) {
+  const hiddenCount = columns.filter((column) => isHidden(column)).length;
+  return (
+    <Dropdown
+      width={250}
+      trigger={({ open, toggle }) => (
+        <Button size="sm" variant={open ? "soft" : "default"} onClick={toggle} data-tour="table-view">
+          <Icon.Columns size={12} {...ICON} />
+          View
+          {hiddenCount > 0 && <span className="text-faint">· {hiddenCount} hidden</span>}
+        </Button>
+      )}
+    >
+      {() => (
+        <div className="py-1">
+          <MenuLabel>Rows</MenuLabel>
+          <MenuItem
+            icon={<Icon.Density size={13} {...ICON} />}
+            active={prefs.dense}
+            onClick={() => onPrefs({ ...prefs, dense: !prefs.dense })}
+            right={prefs.dense ? <Icon.Check size={12} {...ICON} /> : undefined}
+          >
+            Compact rows
+          </MenuItem>
+          <MenuItem
+            icon={<Icon.Layers size={13} {...ICON} />}
+            active={prefs.striped}
+            onClick={() => onPrefs({ ...prefs, striped: !prefs.striped })}
+            right={prefs.striped ? <Icon.Check size={12} {...ICON} /> : undefined}
+          >
+            Striped rows
+          </MenuItem>
+          {numbersAvailable && (
+            <MenuItem
+              icon={<Icon.Hash size={13} {...ICON} />}
+              active={prefs.numbers}
+              onClick={() => onPrefs({ ...prefs, numbers: !prefs.numbers })}
+              right={prefs.numbers ? <Icon.Check size={12} {...ICON} /> : undefined}
+            >
+              Row numbers
+            </MenuItem>
+          )}
+          <MenuDivider />
+          <MenuLabel>Columns</MenuLabel>
+          <div className="scroll-area max-h-64 pb-1">
+            {columns.map((column) => {
+              const shown = !isHidden(column);
+              return (
+                <MenuItem
+                  key={column.key}
+                  disabled={column.required}
+                  icon={
+                    shown ? (
+                      <Icon.Check size={12} {...ICON} className="text-accent" />
+                    ) : (
+                      <span className="inline-block w-3" />
+                    )
+                  }
+                  onClick={() => {
+                    if (column.required) return;
+                    if (shown) {
+                      onPrefs({
+                        ...prefs,
+                        hidden: [...prefs.hidden, column.key],
+                        shown: prefs.shown.filter((key) => key !== column.key),
+                      });
+                    } else {
+                      onPrefs({
+                        ...prefs,
+                        hidden: prefs.hidden.filter((key) => key !== column.key),
+                        shown: column.defaultHidden ? [...prefs.shown, column.key] : prefs.shown,
+                      });
+                    }
+                  }}
+                >
+                  <span className={column.required ? "text-faint" : undefined}>
+                    {headerText(column.header) ?? column.key}
+                  </span>
+                </MenuItem>
+              );
+            })}
+          </div>
+          {(prefs.hidden.length > 0 || prefs.shown.length > 0) && (
+            <button
+              type="button"
+              onClick={() => onPrefs({ ...prefs, hidden: [], shown: [] })}
+              className="press w-full border-t border-line px-2.5 py-2 text-left text-[11.5px] text-accent"
+            >
+              Reset columns
+            </button>
+          )}
+        </div>
+      )}
+    </Dropdown>
+  );
 }
 
 /* ================================================================= pagination */
@@ -793,11 +1248,11 @@ export function Pagination({
         {onPageSize && pageSize && (
           <span className="flex items-center gap-1">
             <span className="text-faint">Rows</span>
-            <div className="w-[62px]">
+            <div className="w-[76px]">
               <select
                 value={pageSize}
                 onChange={(event) => onPageSize(Number(event.target.value))}
-                className={cx(selectClass, "h-[22px] px-1 text-[11px]")}
+                className={cx(selectClass, "h-[24px] px-1.5 text-[11px]")}
               >
                 {PAGE_SIZES.map((size) => (
                   <option key={size} value={size}>
@@ -811,12 +1266,7 @@ export function Pagination({
       </span>
 
       <div className="flex items-center gap-0.5">
-        <IconButton
-          size="sm"
-          label="First page"
-          disabled={page <= 1}
-          onClick={() => onPage(1)}
-        >
+        <IconButton size="sm" label="First page" disabled={page <= 1} onClick={() => onPage(1)}>
           <Icon.ChevronsLeft size={13} {...ICON} />
         </IconButton>
         <Button variant="ghost" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
@@ -826,21 +1276,11 @@ export function Pagination({
         <span className="px-1.5 text-[11px] tabular-nums text-faint">
           {page} / {pages}
         </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={page >= pages}
-          onClick={() => onPage(page + 1)}
-        >
+        <Button variant="ghost" size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>
           Next
           <Icon.ChevronRight size={13} {...ICON} />
         </Button>
-        <IconButton
-          size="sm"
-          label="Last page"
-          disabled={page >= pages}
-          onClick={() => onPage(pages)}
-        >
+        <IconButton size="sm" label="Last page" disabled={page >= pages} onClick={() => onPage(pages)}>
           <Icon.ChevronsRight size={13} {...ICON} />
         </IconButton>
       </div>

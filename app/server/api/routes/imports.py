@@ -16,19 +16,59 @@ from ...domain.errors import NotFoundError
 from ...domain.phones import mask
 from ...infra.models import ImportItem, ImportRun, QuarantineItem, Task
 from ...services import audit
-from ...services.importing import validate_source
+from ...services.importing import preview, scan_status, schedule_scan, validate_source
 from ...worker import enqueue
 from ..deps import db_session, require_operator
 from ..schemas import (
     ImportItemOut,
+    ImportPreviewItemOut,
+    ImportPreviewOut,
+    ImportPreviewRequest,
     ImportReportOut,
     ImportRequest,
+    ImportScanOut,
     ImportSummary,
     QuarantineOut,
     TaskOut,
 )
 
 router = APIRouter(tags=["imports"])
+
+
+@router.post("/imports/preview", response_model=ImportPreviewOut)
+def preview_import(
+    payload: ImportPreviewRequest,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ImportPreviewOut:
+    """Scan a folder without copying anything: what is new, what is already held, what
+    is half a pair, what cannot be read. The answer to "what will this import do?"."""
+    source = validate_source(payload.source_path)
+    report = preview(source)
+    return ImportPreviewOut(
+        source_path=report.source_path,
+        found=report.found,
+        new=report.new,
+        duplicates=report.duplicates,
+        resolves_orphans=report.resolves_orphans,
+        orphans=report.orphans,
+        unreadable=report.unreadable,
+        legacy=report.legacy,
+        by_country=report.by_country,
+        warnings=report.warnings,
+        items=[
+            ImportPreviewItemOut(
+                stem=item.stem,
+                phone_masked=item.phone_masked,
+                status=item.status,
+                detail=item.detail,
+                country_iso=item.country_iso,
+                country_name=item.country_name,
+                existing_availability=item.existing_availability,
+            )
+            for item in report.items
+        ],
+    )
 
 
 @router.post("/imports", response_model=TaskOut, status_code=202)
@@ -41,16 +81,51 @@ def start_import(
     task = enqueue(
         session,
         "import_path",
-        {"source_path": str(source), "note": payload.note},
+        {
+            "source_path": str(source),
+            "note": payload.note,
+            "verify_after": payload.verify_after,
+            "check_proxies": payload.check_proxies,
+        },
     )
     audit.record(
         session,
         action="import.requested",
         entity_type="task",
         entity_id=task.id,
-        after={"source_path": str(source), "note": payload.note},
+        after={
+            "source_path": str(source),
+            "note": payload.note,
+            "verify_after": payload.verify_after,
+            "check_proxies": payload.check_proxies,
+        },
     )
     return TaskOut.model_validate(task)
+
+
+@router.get("/imports/{import_id}/scan", response_model=ImportScanOut)
+def import_scan(
+    import_id: int,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ImportScanOut:
+    """How far the post-import health scan has got: verified, dead, 2FA, unreachable,
+    and whether the exits answered."""
+    if session.get(ImportRun, import_id) is None:
+        raise NotFoundError(f"No import with id {import_id}.")
+    return ImportScanOut(**scan_status(session, import_id))
+
+
+@router.post("/imports/{import_id}/rescan", response_model=dict, status_code=202)
+def import_rescan(
+    import_id: int,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> dict:
+    """Re-prove every account from this import and dial the exits again."""
+    if session.get(ImportRun, import_id) is None:
+        raise NotFoundError(f"No import with id {import_id}.")
+    return schedule_scan(session, import_id, verify=True, proxies=True, rerun=True)
 
 
 @router.get("/imports", response_model=list[ImportSummary])

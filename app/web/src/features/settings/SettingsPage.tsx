@@ -9,8 +9,9 @@
  * through the operator's own Telegram, and so is every offer.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 
 import { api } from "../../api/client";
 import type { JobRow, ProxyRow, SellerRow } from "../../api/client";
@@ -42,14 +43,33 @@ import {
 import { ConnectAccountModal, DialogPicker } from "./ConnectAccount";
 
 type Tab = "accounts" | "safety" | "exits" | "schedule" | "backup";
+const TABS: Tab[] = ["accounts", "safety", "exits", "schedule", "backup"];
 
 export function SettingsPage() {
   useTicker(30_000);
   const queryClient = useQueryClient();
   const toast = useToast();
 
-  const [tab, setTab] = useState<Tab>("accounts");
+  // The tab lives in the URL so the tour, the palette and a pasted link can open a
+  // specific one; `?connect=1` opens the connect flow straight away.
+  const [params, setParams] = useSearchParams();
+  const tabParam = params.get("tab") as Tab | null;
+  const tab: Tab = tabParam && TABS.includes(tabParam) ? tabParam : "accounts";
+  const setTab = (next: Tab) => {
+    const search = new URLSearchParams(params);
+    search.set("tab", next);
+    setParams(search, { replace: true });
+  };
   const [connecting, setConnecting] = useState(false);
+  useEffect(() => {
+    if (params.get("connect") === "1") {
+      setConnecting(true);
+      const search = new URLSearchParams(params);
+      search.delete("connect");
+      setParams(search, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.get("connect")]);
   const [browsing, setBrowsing] = useState<SellerRow | null>(null);
   const [disconnecting, setDisconnecting] = useState<SellerRow | null>(null);
   const [confirmBackup, setConfirmBackup] = useState(false);
@@ -278,6 +298,7 @@ function AccountsTab({
   return (
     <Panel
       title="Your Telegram accounts"
+      tourId="settings-accounts"
       icon={<Icon.Phone size={13} {...ICON} />}
       hint={
         sellers.length
@@ -399,7 +420,7 @@ function SafetyTab({
 }) {
   return (
     <Grid cols={2}>
-      <Panel title="Safety" icon={<Icon.Secure size={13} {...ICON} />} loading={loading} rise={1}>
+      <Panel title="Safety" icon={<Icon.Secure size={13} {...ICON} />} loading={loading} rise={1} tourId="settings-safety">
         {health && (
           <>
             <div
@@ -436,6 +457,13 @@ function SafetyTab({
                 </p>
               </div>
             </div>
+
+            <p className="mt-2.5 text-[11.5px] leading-relaxed text-muted">
+              Safe mode is decided when the app starts:{" "}
+              <code className="rounded bg-sunken px-1 font-mono text-[11px]">TGSELL_SAFE_MODE=false</code> in{" "}
+              <code className="rounded bg-sunken px-1 font-mono text-[11px]">.env</code>, then restart. Keeping it
+              out of the UI is deliberate — a live run should never be one accidental click away from a dry one.
+            </p>
 
             <div className="mt-2.5">
               <Row label="Version">

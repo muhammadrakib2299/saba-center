@@ -1,37 +1,50 @@
 /**
  * Imports — take delivery, and know exactly what arrived.
  *
- * One pair at a time, never in bulk: a folder with one broken file still imports the other
- * ninety-nine, and the broken one is named rather than swallowed (**B1**). Duplicates are a
- * normal outcome, not an error — re-running over the same folder is safe, and is the usual
- * way to pick up a partial delivery.
+ * Three moments, in order:
  *
- * The completion report is a modal because it is the one moment that must be *read* rather
- * than noticed. Its counts always reconcile; when they do not it says so, because a silent
- * arithmetic error in an inventory system is the worst kind.
+ * 1. **Preview.** The folder is scanned before anything is copied: numbers already held,
+ *    half-pairs, files that cannot be read. The answer to "what will this do?" costs a
+ *    second and no disk.
+ * 2. **Import.** One pair at a time, each on its own transaction; duplicates are a normal
+ *    outcome, never an error (**B1**). Nothing in the source folder is modified.
+ * 3. **Scan.** Every new account is dialled to prove it still signs in, and its exit is
+ *    checked. The report modal stays open and fills in as results land.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 
-import { api, ApiError, type ImportReport, type ImportSummary, type QuarantineItem } from "../../api/client";
+import {
+  api,
+  ApiError,
+  type ImportPreview,
+  type ImportReport,
+  type ImportSummary,
+  type QuarantineItem,
+} from "../../api/client";
+import { countryName } from "../../components/countries";
+import { Flag } from "../../components/flag";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
 import { useToast } from "../../components/toast";
 import {
   Button,
+  Callout,
+  Checkbox,
   EmptyState,
   Field,
-  Grid,
   Modal,
   Page,
   PageFill,
   PageHeader,
   Panel,
   Pill,
+  Progress,
   RelativeTime,
-  Stat,
+  Segmented,
   Tabs,
   cx,
   inputClass,
@@ -45,6 +58,9 @@ export function ImportsPage() {
 
   const [path, setPath] = useState("");
   const [note, setNote] = useState("");
+  const [verifyAfter, setVerifyAfter] = useState(true);
+  const [checkProxies, setCheckProxies] = useState(true);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [taskId, setTaskId] = useState<number | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [problem, setProblem] = useState<ApiError | null>(null);
@@ -53,10 +69,23 @@ export function ImportsPage() {
   const imports = useQuery({ queryKey: ["imports"], queryFn: api.imports });
   const quarantine = useQuery({ queryKey: ["quarantine"], queryFn: () => api.quarantine(false) });
 
+  const scan = useMutation({
+    mutationFn: () => api.importPreview(path),
+    onSuccess: (result) => {
+      setProblem(null);
+      setPreview(result);
+    },
+    onError: (error) => {
+      setPreview(null);
+      setProblem(error as ApiError);
+    },
+  });
+
   const start = useMutation({
-    mutationFn: () => api.startImport(path, note || undefined),
+    mutationFn: () => api.startImport(path, note || undefined, { verify_after: verifyAfter, check_proxies: checkProxies }),
     onSuccess: (task) => {
       setProblem(null);
+      setPreview(null);
       setTaskId(task.id);
     },
     onError: (error) => setProblem(error as ApiError),
@@ -77,7 +106,7 @@ export function ImportsPage() {
     api.importReport(Number(finished.result.import_id)).then((loaded) => {
       setReport(loaded);
       setTaskId(null);
-      ["imports", "quarantine", "accounts", "account-stats", "notifications"].forEach((key) =>
+      ["imports", "quarantine", "accounts", "account-stats", "notifications", "onboarding"].forEach((key) =>
         queryClient.invalidateQueries({ queryKey: [key] }),
       );
       toast.success(
@@ -88,12 +117,13 @@ export function ImportsPage() {
   }, [task.data, queryClient, toast]);
 
   const running = taskId !== null && task.data?.state !== "done";
+  const pathChanged = preview !== null && preview.source_path !== path.trim() && preview.source_path.toLowerCase() !== path.trim().toLowerCase();
 
   const historyColumns: Column<ImportSummary>[] = [
     {
       key: "when",
       header: "When",
-      width: "96px",
+      width: "110px",
       sortable: true,
       value: (row) => row.started_at,
       render: (row) => (
@@ -106,6 +136,7 @@ export function ImportsPage() {
       key: "source",
       header: "Source",
       filter: "text",
+      ellipsis: true,
       value: (row) => row.source_path,
       render: (row) => (
         <span className="truncate" title={row.source_path}>
@@ -114,27 +145,20 @@ export function ImportsPage() {
         </span>
       ),
     },
-    {
-      key: "found",
-      header: "Found",
-      width: "64px",
-      align: "right",
-      sortable: true,
-      value: (row) => row.found_pairs,
-    },
+    { key: "found", header: "Found", width: "72px", align: "right", sortable: true, value: (row) => row.found_pairs },
     {
       key: "imported",
       header: "Imported",
-      width: "76px",
+      width: "84px",
       align: "right",
       sortable: true,
       value: (row) => row.imported,
-      render: (row) => <span className="font-medium text-good">{row.imported}</span>,
+      render: (row) => <span className="font-semibold text-good">{row.imported}</span>,
     },
     {
       key: "duplicates",
-      header: "Held already",
-      width: "94px",
+      header: "Already held",
+      width: "104px",
       align: "right",
       sortable: true,
       value: (row) => row.duplicates_skipped,
@@ -144,42 +168,20 @@ export function ImportsPage() {
     {
       key: "quarantined",
       header: "Quarantined",
-      width: "94px",
+      width: "104px",
       align: "right",
       sortable: true,
       value: (row) => row.quarantined,
-      render: (row) => (
-        <span className={row.quarantined ? "font-medium text-warn" : "text-faint"}>
-          {row.quarantined}
-        </span>
-      ),
+      render: (row) => <span className={row.quarantined ? "font-semibold text-warn" : "text-faint"}>{row.quarantined}</span>,
     },
     {
       key: "resolved",
       header: "Resolved",
-      width: "78px",
+      width: "84px",
       align: "right",
       value: (row) => row.orphans_resolved,
       render: (row) => <span className="text-muted">{row.orphans_resolved || "—"}</span>,
       hideBelow: "lg",
-    },
-    {
-      key: "report",
-      header: "",
-      width: "72px",
-      align: "right",
-      render: (row) => (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={(event) => {
-            event.stopPropagation();
-            api.importReport(row.id).then(setReport);
-          }}
-        >
-          Report
-        </Button>
-      ),
     },
   ];
 
@@ -187,7 +189,7 @@ export function ImportsPage() {
     {
       key: "reason",
       header: "Reason",
-      width: "150px",
+      width: "160px",
       filter: "select",
       value: (row) => row.reason,
       render: (row) => <Pill value={row.reason} kind="plain" tone="warn" />,
@@ -196,6 +198,7 @@ export function ImportsPage() {
       key: "file",
       header: "File",
       filter: "text",
+      ellipsis: true,
       value: (row) => row.filename,
       render: (row) => <span className="font-mono text-[11px]">{row.filename}</span>,
     },
@@ -204,13 +207,12 @@ export function ImportsPage() {
       header: "Number",
       width: "132px",
       value: (row) => row.phone_masked ?? "",
-      render: (row) => (
-        <span className="font-mono text-[11px] text-muted">{row.phone_masked ?? "—"}</span>
-      ),
+      render: (row) => <span className="font-mono text-[11px] text-muted">{row.phone_masked ?? "—"}</span>,
     },
     {
       key: "note",
       header: "Note",
+      ellipsis: true,
       value: (row) => row.note ?? "",
       render: (row) => <span className="text-muted">{row.note ?? "—"}</span>,
       hideBelow: "md",
@@ -234,70 +236,75 @@ export function ImportsPage() {
       <PageHeader
         title="Imports"
         icon={<Icon.Imports size={17} {...ICON} />}
-        subtitle="Point at any local folder of .session and .json pairs. Files are copied, never moved, and re-running over the same folder is safe."
+        subtitle="Point at any local folder of .session and .json pairs. Files are copied, never moved; re-running over the same folder is safe."
       />
 
       <PageFill>
         <div className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
-          <Panel title="Take delivery" icon={<Icon.Imports size={13} {...ICON} />} rise={1}>
+          <Panel
+            title="Take delivery"
+            icon={<Icon.Imports size={13} {...ICON} />}
+            hint="preview first, then import — every new account is health-checked afterwards"
+            rise={1}
+            tourId="import-form"
+          >
             <div className="flex flex-wrap items-end gap-2.5">
-              <div className="min-w-[280px] flex-1">
-                <Field label="Folder" hint="e.g. D:\SB Pro\TG AC - Session & Json">
+              <div className="min-w-[300px] flex-1">
+                <Field label="Folder" hint="e.g. D:\SB Pro\TG AC - Session & Json — the registrator's output, a delivery folder, a USB stick">
                   <input
-                    className={cx(inputClass, "font-mono text-[11.5px]")}
+                    className={cx(inputClass, "font-mono text-[12px]")}
                     value={path}
                     placeholder="D:\…"
                     onChange={(event) => setPath(event.target.value)}
-                    onKeyDown={(event) =>
-                      event.key === "Enter" && path && !running && start.mutate()
-                    }
+                    onKeyDown={(event) => event.key === "Enter" && path && !running && !scan.isPending && scan.mutate()}
                   />
                 </Field>
               </div>
               <div className="w-[200px]">
                 <Field label="Note (optional)">
-                  <input
-                    className={inputClass}
-                    value={note}
-                    placeholder="delivery 19 Aug"
-                    onChange={(event) => setNote(event.target.value)}
-                  />
+                  <input className={inputClass} value={note} placeholder="delivery 19 Aug" onChange={(event) => setNote(event.target.value)} />
                 </Field>
               </div>
+              <Button loading={scan.isPending} disabled={!path || running} onClick={() => scan.mutate()}>
+                <Icon.Scan size={12} {...ICON} />
+                Preview
+              </Button>
               <Button
                 variant="primary"
                 loading={start.isPending || running}
                 disabled={!path}
                 onClick={() => start.mutate()}
+                title={preview ? undefined : "You can import without previewing; the same checks run either way."}
               >
                 <Icon.Imports size={12} {...ICON} />
-                {running ? "Importing" : "Import"}
+                {running ? "Importing" : preview && !pathChanged ? `Import ${preview.new} new` : "Import"}
               </Button>
             </div>
 
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <Checkbox checked={verifyAfter} onChange={setVerifyAfter} label="Verify each new account after import" />
+              <Checkbox checked={checkProxies} onChange={setCheckProxies} label="Check the proxy exits" />
+              <span className="text-[11px] text-faint">Both run in the worker; the report fills in as results land.</span>
+            </div>
+
             {running && (
-              <p className="mt-2 flex items-center gap-1.5 text-[11.5px] text-muted">
-                <Icon.Spinner size={12} {...ICON} className="animate-spin" />
-                Reading one pair at a time — duplicates skipped, broken artefacts quarantined,
-                and nothing in the source folder modified.
-              </p>
+              <Callout tone="info" compact className="mt-3" icon={<Icon.Spinner size={13} {...ICON} className="animate-spin" />}>
+                Reading one pair at a time — duplicates skipped, broken artefacts quarantined, and nothing in the source folder modified.
+              </Callout>
             )}
 
             {problem && (
-              <p className="mt-2 flex items-start gap-1.5 rounded-[7px] bg-bad-soft px-2.5 py-2 text-[12px] text-bad">
-                <Icon.Alert size={12} {...ICON} className="mt-px shrink-0" />
-                <span>
-                  {problem.problem.detail}{" "}
-                  <span className="font-mono text-[11px]">({problem.code})</span>
-                </span>
-              </p>
+              <Callout tone="bad" compact className="mt-3">
+                {problem.problem.detail} <span className="font-mono text-[11px]">({problem.code})</span>
+              </Callout>
             )}
             {task.data?.state === "dead" && (
-              <p className="mt-2 flex items-start gap-1.5 rounded-[7px] bg-bad-soft px-2.5 py-2 text-[12px] text-bad">
-                <Icon.Alert size={12} {...ICON} className="mt-px shrink-0" />
+              <Callout tone="bad" compact className="mt-3">
                 {task.data.last_error}
-              </p>
+              </Callout>
             )}
+
+            {preview && !running && <PreviewSummary preview={preview} stale={pathChanged} />}
           </Panel>
 
           <Panel fill bodyClassName="p-0" rise={2}>
@@ -305,18 +312,8 @@ export function ImportsPage() {
               value={tab}
               onChange={setTab}
               tabs={[
-                {
-                  value: "history",
-                  label: "History",
-                  icon: <Icon.History size={12} {...ICON} />,
-                  count: imports.data?.length ?? 0,
-                },
-                {
-                  value: "quarantine",
-                  label: "Quarantine",
-                  icon: <Icon.Alert size={12} {...ICON} />,
-                  count: quarantine.data?.length ?? 0,
-                },
+                { value: "history", label: "History", icon: <Icon.History size={13} {...ICON} />, count: imports.data?.length ?? 0 },
+                { value: "quarantine", label: "Quarantine", icon: <Icon.Alert size={13} {...ICON} />, count: quarantine.data?.length ?? 0 },
               ]}
             />
 
@@ -333,6 +330,14 @@ export function ImportsPage() {
                   onRowClick={(row) => api.importReport(row.id).then(setReport)}
                   rowTone={(row) => (row.quarantined ? "warn" : undefined)}
                   dense
+                  searchPlaceholder="Folder or note"
+                  actions={(row) => (
+                    <Button size="sm" variant="ghost" onClick={() => api.importReport(row.id).then(setReport)}>
+                      Report
+                      <Icon.ChevronRight size={12} {...ICON} />
+                    </Button>
+                  )}
+                  actionsWidth="96px"
                   empty={
                     <EmptyState
                       title="Nothing imported yet"
@@ -351,6 +356,7 @@ export function ImportsPage() {
                   error={quarantine.error}
                   onRetry={() => quarantine.refetch()}
                   dense
+                  searchPlaceholder="File or number"
                   empty={
                     <EmptyState
                       title="Nothing in quarantine"
@@ -370,121 +376,384 @@ export function ImportsPage() {
   );
 }
 
-function ImportReportModal({ report, onClose }: { report: ImportReport; onClose: () => void }) {
-  const nothingNew = report.imported === 0 && report.found > 0;
+/* ============================================================ preview summary */
 
+function PreviewSummary({ preview, stale }: { preview: ImportPreview; stale: boolean }) {
+  const [filter, setFilter] = useState<string>("all");
+  const shown = preview.items.filter((item) => filter === "all" || item.status === filter || (filter === "new" && item.status === "resolves_orphan"));
+  const tiles = [
+    { key: "new", label: "New", value: preview.new, tone: "text-good" },
+    { key: "duplicate", label: "Already held", value: preview.duplicates, tone: preview.duplicates ? "text-muted" : "text-faint" },
+    { key: "orphan", label: "Half a pair", value: preview.orphans, tone: preview.orphans ? "text-warn" : "text-faint" },
+    { key: "unreadable", label: "Unreadable", value: preview.unreadable, tone: preview.unreadable ? "text-bad" : "text-faint" },
+  ];
   return (
-    <Modal
-      width="lg"
-      title="Import complete"
-      subtitle={report.source_path}
-      icon={<Icon.Check size={16} {...ICON} />}
-      onClose={onClose}
-      footer={
-        <Button variant="primary" onClick={onClose}>
-          Done
-        </Button>
-      }
-    >
-      <p className="text-[11px] text-faint">took {(report.duration_ms / 1000).toFixed(1)} s</p>
-
-      <div className="mt-2.5">
-        <Grid cols={4}>
-          <Stat label="Found" value={report.found} />
-          <Stat label="Imported" value={report.imported} tone="good" />
-          <Stat label="Already held" value={report.duplicates_skipped} />
-          <Stat
-            label="Quarantined"
-            value={report.quarantined}
-            tone={report.quarantined ? "warn" : "neutral"}
-          />
-        </Grid>
+    <div className={cx("mt-3 rounded-[10px] border border-line bg-sunken", stale && "opacity-60")}>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-line px-3 py-2">
+        <span className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
+          <Icon.Scan size={13} {...ICON} className="text-accent" />
+          Scanned {preview.found} item{preview.found === 1 ? "" : "s"}
+          {stale && <span className="font-normal text-faint">— for a different path; preview again</span>}
+        </span>
+        {tiles.map((tile) => (
+          <button
+            key={tile.key}
+            type="button"
+            onClick={() => setFilter(filter === tile.key ? "all" : tile.key)}
+            className={cx(
+              "press rounded-[6px] px-1.5 py-0.5 text-[12px]",
+              filter === tile.key ? "bg-accent-soft text-accent" : "hover:bg-surface",
+            )}
+          >
+            <span className={cx("font-semibold tabular-nums", tile.tone)}>{tile.value}</span>{" "}
+            <span className="text-muted">{tile.label}</span>
+          </button>
+        ))}
+        {preview.resolves_orphans > 0 && (
+          <span className="text-[11.5px] text-good">{preview.resolves_orphans} complete an orphan already waiting</span>
+        )}
+        {Object.keys(preview.by_country).length > 0 && (
+          <span className="ml-auto flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+            {Object.entries(preview.by_country).slice(0, 8).map(([iso, count]) => (
+              <span key={iso} className="inline-flex items-center gap-1 rounded bg-surface px-1.5 py-0.5 ring-1 ring-line">
+                <Flag iso={iso} size={14} />
+                {iso.toUpperCase()} {count}
+              </span>
+            ))}
+          </span>
+        )}
       </div>
-
-      {report.orphans_resolved > 0 && (
-        <p className="mt-2.5 flex items-center gap-1.5 rounded-[7px] bg-good-soft px-2.5 py-2 text-[12px] text-good">
-          <Icon.Check size={13} {...ICON} className="shrink-0" />
-          {report.orphans_resolved} orphan{report.orphans_resolved === 1 ? "" : "s"} completed by
-          this import.
+      {preview.new === 0 && preview.found > 0 && (
+        <p className="border-b border-line px-3 py-2 text-[12px] text-muted">
+          Nothing new here — every number is already held or cannot be paired. Importing is harmless and changes nothing.
         </p>
       )}
-
-      {Object.keys(report.by_country).length > 0 && (
-        <p className="mt-2.5 text-[12px] text-ink">
-          <span className="text-muted">By country </span>
-          {Object.entries(report.by_country)
-            .map(([iso, count]) => `${iso.toUpperCase()} ${count}`)
-            .join(" · ")}
-        </p>
-      )}
-
-      {nothingNew && (
-        <p className="mt-2.5 flex gap-1.5 rounded-[7px] bg-sunken px-2.5 py-2 text-[12px] text-muted">
-          <Icon.Info size={13} {...ICON} className="mt-px shrink-0 text-faint" />
-          Nothing new arrived — every item was already held or could not be paired. That is a
-          normal result for a folder you have imported before.
-        </p>
-      )}
-
-      {report.warnings.map((warning) => (
-        <p
-          key={warning}
-          className="mt-2 flex gap-1.5 rounded-[7px] bg-warn-soft px-2.5 py-2 text-[12px] text-warn"
-        >
-          <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
+      {preview.warnings.map((warning) => (
+        <p key={warning} className="border-b border-line px-3 py-1.5 text-[11.5px] text-warn">
           {warning}
         </p>
       ))}
+      <div className="scroll-area max-h-56">
+        <table className="w-full border-collapse">
+          <thead className="thead sticky top-0">
+            <tr>
+              <th className="border-b border-line px-3 py-1.5 text-left">File</th>
+              <th className="w-[120px] border-b border-line px-3 py-1.5 text-left">Number</th>
+              <th className="w-[130px] border-b border-line px-3 py-1.5 text-left">Result</th>
+              <th className="border-b border-line px-3 py-1.5 text-left">Detail</th>
+              <th className="w-[150px] border-b border-line px-3 py-1.5 text-left">Country</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((item, index) => (
+              <tr key={`${item.stem}-${index}`} className="row-hover border-b border-line bg-surface last:border-0">
+                <td className="px-3 py-1 font-mono text-[11px] text-ink">{item.stem}</td>
+                <td className="px-3 py-1 font-mono text-[11px] text-muted">{item.phone_masked}</td>
+                <td className="px-3 py-1">
+                  <Pill
+                    size="sm"
+                    kind="plain"
+                    value={item.status === "resolves_orphan" ? "completes orphan" : item.status}
+                    tone={
+                      item.status === "new" || item.status === "resolves_orphan"
+                        ? "good"
+                        : item.status === "duplicate"
+                          ? "neutral"
+                          : item.status === "orphan"
+                            ? "warn"
+                            : "bad"
+                    }
+                  />
+                </td>
+                <td className="px-3 py-1 text-[11.5px] text-muted">{item.detail}</td>
+                <td className="px-3 py-1 text-[11.5px] text-muted">
+                  {item.country_iso ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <Flag iso={item.country_iso} size={14} />
+                      {item.country_name ?? countryName(item.country_iso)}
+                    </span>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+              </tr>
+            ))}
+            {shown.length === 0 && (
+              <tr>
+                <td colSpan={5} className="px-3 py-4 text-center text-[11.5px] text-faint">
+                  Nothing in this group.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
 
-      {!report.reconciles && (
-        <p className="mt-2 flex gap-1.5 rounded-[7px] bg-bad-soft px-2.5 py-2 text-[12px] font-medium text-bad">
-          <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
-          Counts do not reconcile. This is a bug — please report it.
-        </p>
+/* ================================================================ report modal */
+
+function ImportReportModal({ report, onClose }: { report: ImportReport; onClose: () => void }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [view, setView] = useState<"all" | "imported" | "duplicate" | "quarantined">("all");
+  const nothingNew = report.imported === 0 && report.found > 0;
+
+  const scan = useQuery({
+    queryKey: ["import-scan", report.import_id],
+    queryFn: () => api.importScan(report.import_id),
+    refetchInterval: (query) => (query.state.data?.done ? false : 1500),
+  });
+
+  const rescan = useMutation({
+    mutationFn: () => api.importRescan(report.import_id),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["import-scan", report.import_id] });
+      toast.success("Scan queued", `${result.verify_queued} account(s) will be dialled again.`);
+    },
+  });
+
+  const items = useMemo(
+    () =>
+      report.items.filter((item) =>
+        view === "all"
+          ? true
+          : view === "imported"
+            ? item.outcome === "imported" || item.outcome === "resolved"
+            : item.outcome === view,
+      ),
+    [report.items, view],
+  );
+
+  const scanData = scan.data;
+  const outcomes = scanData?.outcomes ?? {};
+
+  return (
+    <Modal
+      width="xl"
+      title={nothingNew ? "Nothing new arrived" : "Import complete"}
+      subtitle={
+        <span className="font-mono text-[11px]">
+          {report.source_path} · {(report.duration_ms / 1000).toFixed(1)} s
+        </span>
+      }
+      icon={<Icon.Check size={16} {...ICON} />}
+      onClose={onClose}
+      footer={
+        <>
+          {report.quarantined > 0 && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                onClose();
+              }}
+            >
+              View quarantine
+            </Button>
+          )}
+          <Button
+            onClick={() => {
+              onClose();
+              navigate(`/inventory?import=${report.import_id}`);
+            }}
+          >
+            <Icon.Inventory size={12} {...ICON} />
+            Open these accounts
+          </Button>
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        </>
+      }
+    >
+      {/* ------------------------------------------------------- the counts */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <Tile label="Found" value={report.found} />
+        <Tile label="Imported" value={report.imported} tone="good" />
+        <Tile label="Already held" value={report.duplicates_skipped} tone={report.duplicates_skipped ? "neutral" : "faint"} />
+        <Tile label="Quarantined" value={report.quarantined} tone={report.quarantined ? "warn" : "faint"} />
+      </div>
+
+      <div className="mt-3 space-y-2">
+        {report.orphans_resolved > 0 && (
+          <Callout tone="good" compact>
+            {report.orphans_resolved} orphan{report.orphans_resolved === 1 ? "" : "s"} completed by this import.
+          </Callout>
+        )}
+        {nothingNew && (
+          <Callout tone="neutral" compact>
+            Every item was already held or could not be paired. That is a normal result for a folder you have imported before.
+          </Callout>
+        )}
+        {report.warnings.map((warning) => (
+          <Callout key={warning} tone="warn" compact>
+            {warning}
+          </Callout>
+        ))}
+        {!report.reconciles && (
+          <Callout tone="bad" compact>
+            Counts do not reconcile. This is a bug — please report it.
+          </Callout>
+        )}
+      </div>
+
+      {/* ----------------------------------------------------- the scan */}
+      {report.imported > 0 && (
+        <section className="mt-4 rounded-[10px] border border-line">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
+            <span className="flex items-center gap-2 text-[12.5px] font-semibold text-ink">
+              {scanData && !scanData.done ? (
+                <Icon.Spinner size={13} {...ICON} className="animate-spin text-accent" />
+              ) : (
+                <Icon.Verify size={13} {...ICON} className="text-good" />
+              )}
+              Health scan
+              <span className="font-normal text-muted">
+                {scanData
+                  ? scanData.done
+                    ? `${scanData.checked} of ${scanData.total} checked`
+                    : `${scanData.checked} of ${scanData.total} checked · ${scanData.pending} waiting`
+                  : "starting"}
+              </span>
+            </span>
+            <Button size="sm" variant="ghost" loading={rescan.isPending} onClick={() => rescan.mutate()}>
+              <Icon.Refresh size={11} {...ICON} />
+              Scan again
+            </Button>
+          </div>
+          <div className="px-3 py-2.5">
+            <Progress value={scanData?.checked ?? 0} max={scanData?.total ?? report.imported} tone={scanData?.done ? "good" : "accent"} />
+            <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+              <Outcome label="alive · sellable" value={outcomes.alive ?? 0} tone="text-good" />
+              <Outcome label="dead" value={outcomes.dead ?? 0} tone="text-bad" />
+              <Outcome label="banned" value={outcomes.banned ?? 0} tone="text-bad" />
+              <Outcome label="cloud password" value={outcomes.needs_2fa ?? 0} tone="text-warn" />
+              <Outcome label="unreachable" value={outcomes.unreachable ?? 0} tone="text-warn" />
+              <Outcome label="waiting" value={outcomes.pending ?? 0} tone="text-faint" />
+            </div>
+            {scanData && scanData.proxies.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
+                <span className="text-faint">Exits:</span>
+                {scanData.proxies.map((proxy) => (
+                  <span key={proxy.id} className="inline-flex items-center gap-1.5 rounded bg-sunken px-2 py-0.5 ring-1 ring-line">
+                    <span
+                      className={cx(
+                        "h-[6px] w-[6px] rounded-full",
+                        proxy.health === "ok" ? "bg-good" : proxy.health === "dead" ? "bg-bad" : proxy.health === "degraded" ? "bg-warn" : "bg-line-strong",
+                      )}
+                    />
+                    <span className="font-mono">
+                      {proxy.host}:{proxy.port}
+                    </span>
+                    <span className="text-faint">
+                      {proxy.health} · {proxy.accounts} account{proxy.accounts === 1 ? "" : "s"}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            )}
+            {(outcomes.unreachable ?? 0) > 0 && (
+              <Callout tone="warn" compact className="mt-2.5">
+                Unreachable is a network answer, not a verdict: those accounts were left exactly as they were. Check the exit, then scan again.
+              </Callout>
+            )}
+          </div>
+        </section>
       )}
 
+      {/* ------------------------------------------------------ per file */}
+      <div className="mt-4 flex items-center justify-between gap-3">
+        <p className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-faint">Every file</p>
+        <Segmented
+          size="sm"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "all", label: "All", count: report.items.length },
+            { value: "imported", label: "Imported", count: report.imported },
+            { value: "duplicate", label: "Duplicates", count: report.duplicates_skipped },
+            { value: "quarantined", label: "Quarantined", count: report.quarantined },
+          ]}
+        />
+      </div>
       {report.items.length === 0 ? (
-        <p className="mt-3 rounded-[8px] border border-line bg-sunken px-2.5 py-2 text-[11.5px] text-muted">
+        <p className="mt-2 rounded-[8px] border border-line bg-sunken px-2.5 py-2 text-[11.5px] text-muted">
           No per-file detail was recorded for this import.
         </p>
       ) : (
-        <div className="scroll-area mt-3 max-h-60 rounded-[8px] border border-line">
+        <div className="scroll-area mt-2 max-h-60 rounded-[8px] border border-line">
           <table className="w-full border-collapse">
             <thead className="thead sticky top-0">
               <tr>
-                <th className="border-b border-line px-2.5 py-1.5 text-left">Number</th>
-                <th className="w-[104px] border-b border-line px-2.5 py-1.5 text-left">Outcome</th>
-                <th className="border-b border-line px-2.5 py-1.5 text-left">Detail</th>
-                <th className="w-[56px] border-b border-line px-2.5 py-1.5 text-left">Country</th>
+                <th className="border-b border-line px-3 py-1.5 text-left">Number</th>
+                <th className="w-[112px] border-b border-line px-3 py-1.5 text-left">Outcome</th>
+                <th className="border-b border-line px-3 py-1.5 text-left">Detail</th>
+                <th className="w-[150px] border-b border-line px-3 py-1.5 text-left">Country</th>
               </tr>
             </thead>
             <tbody>
-              {report.items.map((item, index) => (
+              {items.map((item, index) => (
                 <tr key={index} className="row-hover border-b border-line last:border-0">
-                  <td className="px-2.5 py-1 font-mono text-[11px]">{item.phone_masked}</td>
-                  <td className="px-2.5 py-1">
-                    <span
-                      className={cx(
-                        "text-[11px] font-semibold",
-                        (item.outcome === "imported" || item.outcome === "resolved") &&
-                          "text-good",
-                        item.outcome === "duplicate" && "text-muted",
-                        item.outcome === "quarantined" && "text-warn",
-                      )}
-                    >
-                      {item.outcome}
-                    </span>
+                  <td className="px-3 py-1 font-mono text-[11px]">{item.phone_masked}</td>
+                  <td className="px-3 py-1">
+                    <Pill
+                      size="sm"
+                      kind="plain"
+                      value={item.outcome}
+                      tone={
+                        item.outcome === "imported" || item.outcome === "resolved"
+                          ? "good"
+                          : item.outcome === "duplicate"
+                            ? "neutral"
+                            : "warn"
+                      }
+                    />
                   </td>
-                  <td className="px-2.5 py-1 text-[11px] text-muted">{item.detail}</td>
-                  <td className="px-2.5 py-1 text-[11px] uppercase text-faint">
-                    {item.country_iso ?? ""}
+                  <td className="px-3 py-1 text-[11px] text-muted">{item.detail}</td>
+                  <td className="px-3 py-1 text-[11px] text-muted">
+                    {item.country_iso ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Flag iso={item.country_iso} size={14} />
+                        {countryName(item.country_iso)}
+                      </span>
+                    ) : (
+                      ""
+                    )}
                   </td>
                 </tr>
               ))}
+              {items.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-3 py-4 text-center text-[11.5px] text-faint">
+                    Nothing in this group.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       )}
     </Modal>
+  );
+}
+
+function Tile({ label, value, tone = "ink" }: { label: string; value: number; tone?: "ink" | "good" | "warn" | "neutral" | "faint" }) {
+  const color = { ink: "text-ink", good: "text-good", warn: "text-warn", neutral: "text-muted", faint: "text-faint" }[tone];
+  return (
+    <div className="rounded-[9px] border border-line bg-sunken px-3 py-2">
+      <p className="text-[11px] font-medium text-muted">{label}</p>
+      <p className={cx("mt-0.5 text-[22px] font-semibold leading-none tabular-nums", color)}>{value}</p>
+    </div>
+  );
+}
+
+function Outcome({ label, value, tone }: { label: string; value: number; tone: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className={cx("font-semibold tabular-nums", value ? tone : "text-faint")}>{value}</span>
+      <span className="text-muted">{label}</span>
+    </span>
   );
 }

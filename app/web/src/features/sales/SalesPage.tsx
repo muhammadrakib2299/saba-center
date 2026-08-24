@@ -30,7 +30,6 @@ import {
   Panel,
   Pill,
   RelativeTime,
-  SearchInput,
   Segmented,
   SkeletonChart,
   Stat,
@@ -52,7 +51,6 @@ export function SalesPage() {
   useTicker(60_000);
 
   const [range, setRange] = useState<string>("30");
-  const [query, setQuery] = useState("");
   const days = Number(range);
   const from = useMemo(() => new Date(Date.now() - days * DAY_MS).toISOString(), [days]);
 
@@ -67,16 +65,7 @@ export function SalesPage() {
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
 
   const all = sales.data?.items ?? [];
-  const rows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return all;
-    return all.filter(
-      (sale) =>
-        sale.phone_masked.toLowerCase().includes(needle) ||
-        sale.buyer.toLowerCase().includes(needle) ||
-        (sale.country_iso ?? "").toLowerCase().includes(needle),
-    );
-  }, [all, query]);
+  const rows = all;
 
   const daily = useMemo(() => {
     const buckets = Math.min(days, 30);
@@ -131,10 +120,10 @@ export function SalesPage() {
     {
       key: "country",
       header: "Country",
-      width: "88px",
+      width: "170px",
       filter: "select",
       value: (row) => (row.country_iso ?? "").toUpperCase(),
-      render: (row) => <CountryCell iso={row.country_iso} />,
+      render: (row) => <CountryCell iso={row.country_iso} name={row.country_name} />,
     },
     {
       key: "buyer",
@@ -255,12 +244,7 @@ export function SalesPage() {
         }
         tools={
           <>
-            <SearchInput
-              className="w-52"
-              value={query}
-              onChange={setQuery}
-              placeholder="Number, buyer or country"
-            />
+            <span className="text-[11.5px] text-muted">Window</span>
             <Segmented
               value={range}
               onChange={setRange}
@@ -268,9 +252,6 @@ export function SalesPage() {
             />
             <span className="text-[11px] text-faint">
               {new Date(from).toLocaleDateString()} → today
-            </span>
-            <span className="ml-auto text-[11px] tabular-nums text-faint">
-              {rows.length} of {all.length} shown
             </span>
           </>
         }
@@ -393,7 +374,8 @@ export function SalesPage() {
               columns={columns}
               getKey={(row) => row.id}
               totals
-              title={`${rows.length} sale${rows.length === 1 ? "" : "s"} shown`}
+              searchPlaceholder="Number, buyer or country"
+              title={`${rows.length} sale${rows.length === 1 ? "" : "s"}`}
               loading={sales.isLoading}
               error={sales.error}
               onRetry={() => sales.refetch()}

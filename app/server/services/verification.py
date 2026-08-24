@@ -116,12 +116,14 @@ def build_credential(session: Session, account: Account) -> AccountCredential:
     )
 
 
-def _acquire_lease(session: Session, account: Account, owner: str) -> bool:
+def _acquire_lease(
+    session: Session, account: Account, owner: str, *, seconds: int = LEASE_SECONDS
+) -> bool:
     now = utcnow()
     if account.lease_until and account.lease_until > now and account.lease_owner != owner:
         return False
     account.lease_owner = owner
-    account.lease_until = now + timedelta(seconds=LEASE_SECONDS)
+    account.lease_until = now + timedelta(seconds=seconds)
     return True
 
 
@@ -215,6 +217,81 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         return VerificationReport(
             phone, result.outcome.value, liveness.value, availability.value, result.detail
         )
+
+
+@dataclass(frozen=True, slots=True)
+class LoginCodeReport:
+    phone: str
+    code: str | None
+    source: str
+    """``recent`` — already in the service chat · ``waited`` — arrived while listening ·
+    ``none`` — nothing came."""
+    waited_s: int
+    detail: str = ""
+
+
+async def read_login_code(
+    phone: str, *, timeout_s: int | None = None, owner: str = "worker"
+) -> LoginCodeReport:
+    """Read the login code Telegram sends *to this account* when a buyer signs in.
+
+    This is the manual-sale counterpart of the dialogue's ``read_otp`` step: the operator
+    has pasted the number into a buyer bot by hand, the buyer is signing in, and the code
+    lands in the account's own service chat. It is read once, shown once, and never
+    written to the audit trail — the trail records that a code was read, not what it was.
+
+    Read-only. Nothing here can sign anything out.
+    """
+    import time
+
+    wait = timeout_s or get_settings().login_code_wait_seconds
+
+    with session_scope() as session:
+        account = session.scalar(
+            select(Account).where(Account.phone == phone, Account.deleted_at.is_(None))
+        )
+        if account is None:
+            raise NotFoundError(f"No account with the number {phone}.")
+        if account.availability is Availability.SOLD:
+            raise ConflictError("That account is sold; its session is gone.")
+        if not _acquire_lease(session, account, owner, seconds=wait + 90):
+            raise ConflictError(f"{phone} is already in use by {account.lease_owner}.")
+        credential = build_credential(session, account)
+
+    started = time.monotonic()
+    code: str | None = None
+    source = "none"
+    detail = ""
+    client = None
+    try:
+        client = await get_gateway().account_session(credential)
+        code = await client.recent_login_code(90)
+        if code:
+            source = "recent"
+        else:
+            code = await client.wait_for_login_code(wait)
+            source = "waited" if code else "none"
+    except Exception as exc:
+        detail = str(exc)[:300]
+    finally:
+        if client is not None:
+            await client.close()
+    waited = int(time.monotonic() - started)
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == phone))
+        assert account is not None
+        _release_lease(account)
+        audit.record(
+            session,
+            action="account.login_code_read" if code else "account.login_code_missing",
+            actor=owner,
+            entity_type="account",
+            entity_id=phone,
+            after={"source": source, "waited_s": waited, "detail": detail},
+        )
+    log.info("login_code.read", phone=phone, source=source, waited_s=waited)
+    return LoginCodeReport(phone, code, source, waited, detail)
 
 
 def stale_candidates(session: Session, *, limit: int = 500) -> list[str]:

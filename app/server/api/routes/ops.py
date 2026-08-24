@@ -13,12 +13,20 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ...infra.models import AuditEvent
-from ...services import notifications, proxies, reporting
+from ...services import notifications, onboarding, proxies, reporting
 from ...worker import enqueue
 from ..deps import db_session, require_operator
-from ..schemas import AuditOut, NoticeOut, Page, ProxyHealthOut, TaskOut
+from ..schemas import AuditOut, NoticeOut, OnboardingOut, Page, ProxyHealthOut, TaskOut
 
 router = APIRouter(tags=["ops"])
+
+
+@router.get("/onboarding", response_model=OnboardingOut)
+def onboarding_status(
+    session: Session = Depends(db_session), _: str = Depends(require_operator)
+) -> OnboardingOut:
+    """Which of the six steps from an empty app to a live sale are done."""
+    return OnboardingOut(**onboarding.status(session))
 
 
 @router.get("/proxies", response_model=list[ProxyHealthOut])
@@ -136,9 +144,7 @@ def audit_actions(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
 ) -> list[str]:
     """The action names actually present, so the filter offers real choices."""
-    return sorted(
-        row for row in session.scalars(select(AuditEvent.action).distinct()) if row
-    )
+    return sorted(row for row in session.scalars(select(AuditEvent.action).distinct()) if row)
 
 
 @router.get("/notifications", response_model=list[NoticeOut])

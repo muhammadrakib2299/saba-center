@@ -2,31 +2,38 @@
  * The shared vocabulary: layout, panels, controls, dialogs, cells.
  *
  * Everything visual is decided here once. A page composes these and sets no colours,
- * paddings or font sizes of its own — that is the only way nine screens stay looking like
+ * paddings or font sizes of its own — that is the only way ten screens stay looking like
  * one program.
  *
  * The scale, so it stops being re-invented per screen:
  *
  *   page gutter     16px (px-4)        gap between panels   12px (gap-3)
- *   panel header    12px tall band     panel body           12px (p-3), 0 for tables
- *   table cell      10/6px, 32px row   control height       28px
- *   page title      14px semibold      panel title          12.5px semibold
- *   body            13px               meta                 10.5px uppercase, tracked
- *
- * Tighter than the last pass on purpose: the screens were scrolling for content that could
- * have fitted, and a dense table the operator reads for an hour is worth more than air.
+ *   topbar          56px               panel header         38px
+ *   control height  30px (md)          table row            36px / 30px compact
+ *   page title      15px semibold      panel title          13px semibold
+ *   body            13px               meta                 11px, sentence case
  *
  * Colours are flat tokens from `styles.css`. No alpha, no gradients.
  */
 
 import type { ReactNode } from "react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
+import { countryName, isoLabel } from "./countries";
+import { cx } from "./cx";
+import { Flag } from "./flag";
 import * as Icon from "./icons";
 import { ICON } from "./icons";
 
-export const cx = (...parts: (string | false | null | undefined)[]) =>
-  parts.filter(Boolean).join(" ");
+export { cx };
 
 /* ======================================================================== page */
 
@@ -37,12 +44,16 @@ export function Page({ children }: { children: ReactNode }) {
   return <div className="flex h-full min-h-0 flex-col">{children}</div>;
 }
 
+/** What the shell wants drawn at the right-hand end of every page header: help, the
+ *  bell, the theme, the lock. Provided once by the shell; every page inherits it. */
+export const HeaderToolsContext = createContext<ReactNode>(null);
+
 /**
- * The bar across the top of every screen.
+ * The topbar: the bar across the top of every screen.
  *
- * Its left padding matches the sidebar's, and its height matches the sidebar's brand block,
- * so the two headers form one continuous band rather than two rectangles that nearly line
- * up. `tools` sits on a second row only when there is something to put there.
+ * Left: what this screen is. Middle-right: what you can do to it. Far right: the tools
+ * that follow you everywhere. One band, the same height as the sidebar's brand block,
+ * so the two form one continuous line rather than two rectangles that nearly line up.
  */
 export function PageHeader({
   title,
@@ -50,26 +61,41 @@ export function PageHeader({
   icon,
   actions,
   tools,
+  tourId,
 }: {
   title: string;
   subtitle?: ReactNode;
   icon?: ReactNode;
   actions?: ReactNode;
   tools?: ReactNode;
+  tourId?: string;
 }) {
+  const global = useContext(HeaderToolsContext);
   return (
-    <header className="shrink-0 border-b border-line bg-surface">
-      <div className="flex h-[52px] items-center justify-between gap-4 px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
-          {icon && <span className="shrink-0 text-muted">{icon}</span>}
+    <header className="shrink-0 border-b border-line bg-surface" data-tour={tourId}>
+      <div className="flex h-[56px] items-center justify-between gap-4 px-4">
+        <div className="flex min-w-0 items-center gap-3">
+          {icon && (
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-soft text-accent">
+              {icon}
+            </span>
+          )}
           <div className="min-w-0">
-            <h1 className="truncate text-[14px] font-semibold leading-tight text-ink">{title}</h1>
+            <h1 className="truncate text-[15px] font-semibold leading-tight text-ink">{title}</h1>
             {subtitle && (
               <p className="truncate text-[11.5px] leading-tight text-muted">{subtitle}</p>
             )}
           </div>
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {actions}
+          {global && (
+            <>
+              {actions && <span className="mx-1.5 h-5 w-px bg-line" />}
+              {global}
+            </>
+          )}
+        </div>
       </div>
       {tools && (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-line bg-sunken px-4 py-1.5">
@@ -129,6 +155,7 @@ export function Panel({
   fill,
   scroll,
   rise,
+  tourId,
   ...state
 }: PanelState & {
   title?: ReactNode;
@@ -145,9 +172,12 @@ export function Panel({
   scroll?: boolean;
   /** Stagger index, so a row of panels arrives left to right. */
   rise?: 1 | 2 | 3 | 4;
+  /** Anchor for the site tour. */
+  tourId?: string;
 }) {
   return (
     <section
+      data-tour={tourId}
       className={cx(
         // `min-w-0` matters inside a grid: a child's default `min-width: auto` lets one long
         // unbreakable line push the column past the viewport, and the page then scrolls
@@ -160,12 +190,10 @@ export function Panel({
       )}
     >
       {(title || actions) && (
-        <div className="flex h-[34px] shrink-0 items-center justify-between gap-3 border-b border-line px-3">
-          <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex h-[38px] shrink-0 items-center justify-between gap-3 border-b border-line px-3">
+          <div className="flex min-w-0 items-center gap-2">
             {icon && <span className="shrink-0 text-faint">{icon}</span>}
-            {title && (
-              <h2 className="truncate text-[12.5px] font-semibold text-ink">{title}</h2>
-            )}
+            {title && <h2 className="truncate text-[13px] font-semibold text-ink">{title}</h2>}
             {state.busy && !state.loading && (
               <Icon.Spinner
                 size={11}
@@ -263,7 +291,7 @@ export function Tabs<T extends string>({
 }) {
   return (
     <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line">
-      <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto scroll-x">
+      <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto scroll-x px-1">
         {tabs.map((tab) => {
           const active = tab.value === value;
           return (
@@ -273,16 +301,16 @@ export function Tabs<T extends string>({
               onClick={() => onChange(tab.value)}
               aria-current={active}
               className={cx(
-                "press relative flex h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-[12.5px] font-medium",
-                active ? "text-accent" : "text-muted hover:text-ink",
+                "press relative flex h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-[12.5px] font-medium",
+                active ? "text-ink" : "text-muted hover:text-ink",
               )}
             >
-              {tab.icon}
+              <span className={active ? "text-accent" : "text-faint"}>{tab.icon}</span>
               {tab.label}
               {tab.count !== undefined && tab.count > 0 && (
                 <span
                   className={cx(
-                    "rounded px-1 text-[10px] font-bold tabular-nums",
+                    "rounded-full px-1.5 text-[10.5px] font-semibold tabular-nums",
                     active ? "bg-accent-soft text-accent" : "bg-neutral-soft text-neutral",
                   )}
                 >
@@ -313,6 +341,8 @@ export function Stat({
   onClick,
   chart,
   delta,
+  breakdown,
+  tourId,
 }: {
   label: string;
   value: ReactNode;
@@ -325,6 +355,10 @@ export function Stat({
   chart?: ReactNode;
   /** Signed change against the previous period. */
   delta?: { value: number; label: string } | null;
+  /** Two or three lines under the number, saying what it is made of. A headline with no
+   *  composition is a number you have to go somewhere else to understand. */
+  breakdown?: { label: string; value: ReactNode; tone?: "good" | "warn" | "bad" }[];
+  tourId?: string;
 }) {
   const toneText = {
     neutral: "text-ink",
@@ -333,21 +367,35 @@ export function Stat({
     bad: "text-bad",
     accent: "text-accent",
   }[tone];
+  const toneTile = {
+    neutral: "bg-neutral-soft text-neutral",
+    good: "bg-good-soft text-good",
+    warn: "bg-warn-soft text-warn",
+    bad: "bg-bad-soft text-bad",
+    accent: "bg-accent-soft text-accent",
+  }[tone];
 
   const body = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <span className="truncate text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint">
-          {label}
-        </span>
-        {icon && <span className="shrink-0 text-faint">{icon}</span>}
+        <span className="truncate pt-0.5 text-[11.5px] font-medium text-muted">{label}</span>
+        {icon && (
+          <span
+            className={cx(
+              "flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px]",
+              toneTile,
+            )}
+          >
+            {icon}
+          </span>
+        )}
       </div>
 
       {loading ? (
         <div className="mt-2 h-6 w-20 rounded shimmer" />
       ) : (
         <div className="mt-1 flex items-baseline gap-1.5">
-          <p className={cx("text-[22px] font-semibold leading-none tabular-nums", toneText)}>
+          <p className={cx("text-[24px] font-semibold leading-none tabular-nums", toneText)}>
             {value}
           </p>
           {delta && delta.value !== 0 && (
@@ -370,23 +418,351 @@ export function Stat({
       )}
 
       {sub && !loading && (
-        <p className="mt-1 line-clamp-2 text-[10.5px] leading-snug text-muted">{sub}</p>
+        <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted">{sub}</p>
       )}
-      {chart && !loading && <div className="mt-1.5">{chart}</div>}
+
+      {breakdown && !loading && breakdown.length > 0 && (
+        <ul className="mt-2 space-y-[2px]">
+          {breakdown.map((line) => (
+            <li
+              key={line.label}
+              className="flex items-baseline justify-between gap-2 text-[11px]"
+            >
+              <span className="truncate text-faint">{line.label}</span>
+              <span
+                className={cx(
+                  "shrink-0 font-medium tabular-nums",
+                  line.tone === "good"
+                    ? "text-good"
+                    : line.tone === "warn"
+                      ? "text-warn"
+                      : line.tone === "bad"
+                        ? "text-bad"
+                        : "text-muted",
+                )}
+              >
+                {line.value}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {chart && !loading && <div className="mt-2">{chart}</div>}
     </>
   );
 
-  const base = "panel rise px-3 py-2.5 text-left";
+  const base = "panel rise px-3.5 py-3 text-left";
   return onClick ? (
     <button
       type="button"
       onClick={onClick}
+      data-tour={tourId}
       className={cx(base, "press hover:border-line-strong hover:bg-sunken")}
     >
       {body}
     </button>
   ) : (
-    <div className={base}>{body}</div>
+    <div className={base} data-tour={tourId}>
+      {body}
+    </div>
+  );
+}
+
+/* ==================================================================== banners */
+
+/**
+ * A strip across the top of the window for a condition that affects everything.
+ *
+ * Reserved for state that changes what every other screen means — safe mode off, the worker
+ * stopped. A banner for a per-screen problem trains people to close banners.
+ */
+export function Banner({
+  tone = "warn",
+  icon,
+  children,
+  action,
+  onDismiss,
+}: {
+  tone?: "warn" | "bad" | "info";
+  icon?: ReactNode;
+  children: ReactNode;
+  action?: ReactNode;
+  onDismiss?: () => void;
+}) {
+  const styles = {
+    warn: "bg-warn-soft text-warn",
+    bad: "bg-bad-soft text-bad",
+    info: "bg-accent-soft text-accent",
+  }[tone];
+
+  return (
+    <div
+      className={cx(
+        "flex h-[30px] shrink-0 items-center gap-2 border-b border-line px-4 text-[11.5px]",
+        styles,
+      )}
+      role="status"
+    >
+      {icon && <span className="shrink-0">{icon}</span>}
+      <span className="min-w-0 flex-1 truncate font-medium">{children}</span>
+      {action}
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss"
+          className="press shrink-0 rounded p-0.5 opacity-70 hover:opacity-100"
+        >
+          <Icon.X size={12} {...ICON} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * An inline note inside a panel or dialog. One tone, one icon, one sentence or two.
+ *
+ * Every screen was drawing its own `flex gap-1.5 rounded bg-x-soft` box; this is that box,
+ * once, so an amber note on Imports is the same amber note as on Sell.
+ */
+export function Callout({
+  tone = "info",
+  icon,
+  title,
+  children,
+  className,
+  compact,
+  action,
+}: {
+  tone?: "info" | "good" | "warn" | "bad" | "neutral";
+  icon?: ReactNode;
+  title?: ReactNode;
+  children?: ReactNode;
+  className?: string;
+  compact?: boolean;
+  action?: ReactNode;
+}) {
+  const styles = {
+    info: "bg-accent-soft text-accent",
+    good: "bg-good-soft text-good",
+    warn: "bg-warn-soft text-warn",
+    bad: "bg-bad-soft text-bad",
+    neutral: "bg-sunken text-muted",
+  }[tone];
+  const glyph =
+    icon ??
+    (tone === "good" ? (
+      <Icon.Ok size={14} {...ICON} />
+    ) : tone === "warn" || tone === "bad" ? (
+      <Icon.Alert size={14} {...ICON} />
+    ) : (
+      <Icon.Info size={14} {...ICON} />
+    ));
+  return (
+    <div
+      className={cx(
+        "flex items-start gap-2.5 rounded-[9px]",
+        compact ? "px-2.5 py-2 text-[11.5px]" : "px-3 py-2.5 text-[12px]",
+        styles,
+        className,
+      )}
+    >
+      <span className="mt-px shrink-0">{glyph}</span>
+      <div className="min-w-0 flex-1 leading-relaxed">
+        {title && <p className="font-semibold">{title}</p>}
+        {children && <div className={cx(title ? "mt-0.5" : undefined, "break-words")}>{children}</div>}
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
+  );
+}
+
+/* ================================================================ filter chips */
+
+export type FilterChip = { key: string; label: string; value: string; onRemove: () => void };
+
+/**
+ * The filters currently applied, each removable on its own.
+ *
+ * A row of checkboxes says what you *could* filter by; a row of chips says what you *are*
+ * filtering by, which is the question someone staring at an unexpected row count is
+ * actually asking.
+ */
+export function FilterChips({
+  chips,
+  onClear,
+  children,
+}: {
+  chips: FilterChip[];
+  onClear?: () => void;
+  /** The "add a filter" control, drawn after the chips. */
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {chips.map((chip) => (
+        <span
+          key={chip.key}
+          className="inline-flex h-[26px] items-center gap-1 rounded-full border border-accent-line bg-accent-soft pl-2.5 pr-1 text-[11.5px] text-accent"
+        >
+          {chip.label && <span className="opacity-70">{chip.label}</span>}
+          <span className="font-semibold">{chip.value}</span>
+          <button
+            type="button"
+            onClick={chip.onRemove}
+            aria-label={`Remove the ${chip.label || chip.value} filter`}
+            className="press rounded-full p-0.5 opacity-70 hover:bg-accent-line hover:opacity-100"
+          >
+            <Icon.X size={11} {...ICON} />
+          </button>
+        </span>
+      ))}
+      {children}
+      {chips.length > 1 && onClear && (
+        <button
+          type="button"
+          onClick={onClear}
+          className="press inline-flex h-[26px] items-center gap-1 rounded-full px-2 text-[11.5px] text-muted hover:text-bad"
+        >
+          <Icon.X size={11} {...ICON} />
+          Clear all
+        </button>
+      )}
+    </div>
+  );
+}
+
+/* =============================================================== identity cell */
+
+/**
+ * A two-line cell: what the row *is* on top, what identifies it underneath, with a status
+ * mark on the left.
+ */
+export function IdentityCell({
+  mark,
+  tone = "neutral",
+  primary,
+  secondary,
+}: {
+  /** One or two characters, or a small icon. */
+  mark?: ReactNode;
+  tone?: Tone;
+  primary: ReactNode;
+  secondary?: ReactNode;
+}) {
+  return (
+    <span className="flex items-center gap-2.5">
+      {mark !== undefined && (
+        <span
+          className={cx(
+            "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[8px] text-[10px] font-bold uppercase",
+            TONES[tone],
+          )}
+        >
+          {mark}
+        </span>
+      )}
+      <span className="min-w-0">
+        <span className="block truncate leading-tight text-ink">{primary}</span>
+        {secondary && (
+          <span className="block truncate text-[11px] leading-tight text-faint">{secondary}</span>
+        )}
+      </span>
+    </span>
+  );
+}
+
+/** Write to the clipboard and say so for a moment. */
+export function useCopy(timeout = 1400) {
+  const [copied, setCopied] = useState(false);
+  const copy = (value: string) => {
+    navigator.clipboard?.writeText(value).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), timeout);
+      },
+      () => undefined,
+    );
+  };
+  return { copied, copy };
+}
+
+/** A small copy control that confirms itself. */
+export function CopyButton({
+  value,
+  label = "Copy",
+  size = "sm",
+  className,
+  children,
+}: {
+  value: string;
+  label?: string;
+  size?: "sm" | "md";
+  className?: string;
+  children?: ReactNode;
+}) {
+  const { copied, copy } = useCopy();
+  if (children) {
+    return (
+      <Button
+        size={size}
+        variant={copied ? "soft" : "default"}
+        className={className}
+        onClick={(event) => {
+          event.stopPropagation();
+          copy(value);
+        }}
+      >
+        {copied ? <Icon.CopyCheck size={12} {...ICON} /> : <Icon.Copy size={12} {...ICON} />}
+        {copied ? "Copied" : children}
+      </Button>
+    );
+  }
+  return (
+    <IconButton
+      size={size}
+      label={copied ? "Copied" : label}
+      className={cx(copied && "text-good", className)}
+      onClick={(event) => {
+        event.stopPropagation();
+        copy(value);
+      }}
+    >
+      {copied ? (
+        <Icon.Check size={size === "sm" ? 12 : 14} {...ICON} className="text-good" />
+      ) : (
+        <Icon.Copy size={size === "sm" ? 12 : 14} {...ICON} />
+      )}
+    </IconButton>
+  );
+}
+
+/** A value with a copy button that confirms itself, and stays out of the way until hovered. */
+export function CopyValue({ value, mono = true }: { value: string; mono?: boolean }) {
+  const { copied, copy } = useCopy();
+  return (
+    <span className="group inline-flex min-w-0 items-center gap-1">
+      <span className={cx("truncate", mono && "font-mono text-[11.5px]")}>{value}</span>
+      <button
+        type="button"
+        aria-label="Copy"
+        onClick={(event) => {
+          event.stopPropagation();
+          copy(value);
+        }}
+        className={cx(
+          "press shrink-0 rounded p-0.5 text-faint hover:text-ink group-hover:opacity-100",
+          copied ? "opacity-100" : "opacity-0",
+        )}
+      >
+        {copied ? (
+          <Icon.Check size={11} {...ICON} className="text-good" />
+        ) : (
+          <Icon.Copy size={11} {...ICON} />
+        )}
+      </button>
+    </span>
   );
 }
 
@@ -405,7 +781,7 @@ const TONES = {
 
 export type Tone = keyof typeof TONES;
 
-const AVAILABILITY_TONE: Record<string, Tone> = {
+export const AVAILABILITY_TONE: Record<string, Tone> = {
   sellable: "good",
   unverified: "neutral",
   held: "warn",
@@ -415,12 +791,16 @@ const AVAILABILITY_TONE: Record<string, Tone> = {
   quarantined: "bad",
 };
 
-const LIVENESS_TONE: Record<string, Tone> = {
+export const LIVENESS_TONE: Record<string, Tone> = {
   alive: "good",
   unknown: "neutral",
   dead: "bad",
   banned: "bad",
 };
+
+export function toneClass(tone: Tone): string {
+  return TONES[tone];
+}
 
 export function Pill({
   value,
@@ -428,6 +808,7 @@ export function Pill({
   tone,
   title,
   dot,
+  size = "md",
 }: {
   value: string;
   kind?: "availability" | "liveness" | "plain";
@@ -435,6 +816,7 @@ export function Pill({
   title?: string;
   /** A leading dot, for states that are also read at a glance from a distance. */
   dot?: boolean;
+  size?: "sm" | "md";
 }) {
   const resolved =
     tone ?? (kind === "liveness" ? LIVENESS_TONE[value] : AVAILABILITY_TONE[value]) ?? "neutral";
@@ -442,11 +824,12 @@ export function Pill({
     <span
       title={title}
       className={cx(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-[2px] text-[10.5px] font-semibold leading-none",
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full font-semibold leading-none",
+        size === "sm" ? "h-[18px] px-1.5 text-[10px]" : "h-[21px] px-2 text-[11px]",
         TONES[resolved],
       )}
     >
-      {dot && <span className="h-[5px] w-[5px] rounded-full bg-current" />}
+      {dot && <span className="h-[6px] w-[6px] rounded-full bg-current" />}
       {value.replace(/_/g, " ")}
     </span>
   );
@@ -456,7 +839,7 @@ export function Count({ value, tone = "neutral" }: { value: number; tone?: Tone 
   return (
     <span
       className={cx(
-        "inline-flex h-[17px] min-w-[17px] items-center justify-center rounded px-1 text-[10px] font-bold tabular-nums",
+        "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10.5px] font-bold tabular-nums",
         TONES[tone],
       )}
     >
@@ -465,29 +848,55 @@ export function Count({ value, tone = "neutral" }: { value: number; tone?: Tone 
   );
 }
 
+export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
+  return <kbd className={cx("kbd", className)}>{children}</kbd>;
+}
+
 /* ======================================================================= cells */
 
-/** Masked by default: screens get shared, and recorded. Click reveals for ten seconds. */
-export function PhoneCell({ phone, masked }: { phone: string; masked: string }) {
+/**
+ * A phone number, masked by default: screens get shared and recorded. Click reveals it
+ * for ten seconds; the copy control always copies the full number, because that is the
+ * only thing anyone copies a phone number for.
+ */
+export function PhoneCell({
+  phone,
+  masked,
+  copy = true,
+  reveal: forceReveal,
+}: {
+  phone: string;
+  masked: string;
+  copy?: boolean;
+  reveal?: boolean;
+}) {
   const [revealed, setRevealed] = useState(false);
   useEffect(() => {
     if (!revealed) return;
     const timer = setTimeout(() => setRevealed(false), 10_000);
     return () => clearTimeout(timer);
   }, [revealed]);
+  const shown = forceReveal || revealed;
 
   return (
-    <button
-      type="button"
-      onClick={(event) => {
-        event.stopPropagation();
-        setRevealed((value) => !value);
-      }}
-      title={revealed ? "Hide" : "Reveal for 10 seconds"}
-      className="press font-mono text-[12px] tabular-nums text-ink hover:text-accent"
-    >
-      {revealed ? `+${phone}` : masked}
-    </button>
+    <span className="group inline-flex items-center gap-1">
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          setRevealed((value) => !value);
+        }}
+        title={shown ? "Hide" : "Reveal for 10 seconds"}
+        className="press font-mono text-[12px] tabular-nums text-ink hover:text-accent"
+      >
+        {shown ? `+${phone}` : masked}
+      </button>
+      {copy && (
+        <span className="opacity-0 transition-opacity group-hover:opacity-100">
+          <CopyButton value={`+${phone}`} label="Copy the full number" />
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -502,60 +911,64 @@ export function flagOf(iso: string): string {
   );
 }
 
+export { Flag };
+
 /**
- * Does this machine actually draw country flags?
- *
- * Windows does not ship them. A regional-indicator pair the font cannot compose falls back
- * to two letter tiles, so a flag beside its ISO code reads as the code twice. Measuring
- * settles it: a composed flag is one glyph, narrower than the two letters it is made of.
+ * Country: a flag, the name a person reads, and the two facts a machine needs — the dial
+ * code and the ISO code — in smaller type underneath. One cell, three questions answered.
  */
-let flagSupport: boolean | null = null;
-
-function supportsFlagEmoji(): boolean {
-  if (flagSupport !== null) return flagSupport;
-  try {
-    const context = document.createElement("canvas").getContext("2d");
-    if (!context) return (flagSupport = false);
-    context.font = "16px sans-serif";
-    const composed = context.measureText(flagOf("US")).width;
-    const letters = context.measureText(String.fromCodePoint(FLAG_BASE)).width * 2;
-    flagSupport = letters > 0 && composed < letters * 0.9;
-  } catch {
-    flagSupport = false;
-  }
-  return flagSupport;
-}
-
-/** A flag where the machine can draw one, nothing where it cannot — the code beside it
- *  already carries the information. */
-export function Flag({ iso, className }: { iso: string; className?: string }) {
-  if (!iso || !supportsFlagEmoji()) return null;
-  return <span className={cx("mr-1.5", className)}>{flagOf(iso)}</span>;
-}
-
-export function CountryCell({ iso, source }: { iso: string | null; source?: string }) {
+export function CountryCell({
+  iso,
+  name,
+  dial,
+  source,
+  compact,
+}: {
+  iso: string | null;
+  name?: string | null;
+  dial?: string | null;
+  source?: string;
+  /** One line: flag + code. For matrices where the country is the row's title. */
+  compact?: boolean;
+}) {
   if (!iso) {
     return (
       <span
-        className="text-faint"
+        className="inline-flex items-center gap-2 text-faint"
         title="No reliable country — excluded from country-targeted runs (R4)"
       >
-        ??
+        <Flag iso={null} size={18} />
+        <span>
+          <span className="block leading-tight">Unknown</span>
+          {!compact && <span className="block text-[10.5px] leading-tight">no country</span>}
+        </span>
       </span>
     );
   }
+  const label = name ?? countryName(iso);
+  const code = isoLabel(iso);
   return (
     <span
-      className="whitespace-nowrap"
-      title={source === "sidecar" ? "from the sidecar, not the number" : undefined}
+      className="inline-flex min-w-0 items-center gap-2"
+      title={source === "sidecar" ? `${label} — from the sidecar, not the number` : undefined}
     >
-      <Flag iso={iso} />
-      <span className="font-medium uppercase text-ink">{iso}</span>
-      {source === "sidecar" && (
-        <span className="ml-1 text-warn" title="sidecar fallback">
-          *
+      <Flag iso={iso} size={compact ? 16 : 20} />
+      <span className="min-w-0">
+        <span className="block truncate leading-tight text-ink">
+          {compact ? code : label}
+          {source === "sidecar" && (
+            <span className="ml-1 text-warn" title="sidecar fallback">
+              *
+            </span>
+          )}
         </span>
-      )}
+        {!compact && (
+          <span className="block truncate text-[10.5px] leading-tight text-faint">
+            {dial ? `${dial} · ` : ""}
+            {code}
+          </span>
+        )}
+      </span>
     </span>
   );
 }
@@ -610,9 +1023,95 @@ export function money(cents: number | null | undefined, currency = "USD"): strin
 /** A definition row — label left, value right. */
 export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-line py-1 last:border-0">
+    <div className="flex items-baseline justify-between gap-4 border-b border-line py-1.5 last:border-0">
       <span className="shrink-0 truncate text-[11.5px] text-muted">{label}</span>
       <span className="min-w-0 truncate text-right text-[12px] text-ink">{children}</span>
+    </div>
+  );
+}
+
+/** Numbered steps, for guides and multi-step panels. */
+export function Steps({
+  steps,
+  active,
+}: {
+  steps: { title: ReactNode; body?: ReactNode; done?: boolean }[];
+  active?: number;
+}) {
+  return (
+    <ol className="space-y-0">
+      {steps.map((step, index) => {
+        const isActive = active === index;
+        const last = index === steps.length - 1;
+        return (
+          <li key={index} className="relative flex gap-3 pb-4 last:pb-0">
+            {!last && (
+              <span
+                className={cx(
+                  "absolute left-[11px] top-6 h-[calc(100%-18px)] w-px",
+                  step.done ? "bg-good" : "bg-line",
+                )}
+              />
+            )}
+            <span
+              className={cx(
+                "relative z-10 flex h-[23px] w-[23px] shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
+                step.done
+                  ? "bg-good text-white"
+                  : isActive
+                    ? "bg-accent text-accent-ink"
+                    : "bg-sunken text-faint ring-1 ring-line-strong",
+              )}
+            >
+              {step.done ? <Icon.Check size={12} {...ICON} /> : index + 1}
+            </span>
+            <div className="min-w-0 flex-1 pt-[3px]">
+              <p
+                className={cx(
+                  "text-[12.5px] font-medium leading-snug",
+                  isActive ? "text-ink" : step.done ? "text-muted" : "text-ink",
+                )}
+              >
+                {step.title}
+              </p>
+              {step.body && (
+                <div className="mt-0.5 text-[11.5px] leading-relaxed text-muted">{step.body}</div>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** A flat progress bar. */
+export function Progress({
+  value,
+  max,
+  tone = "accent",
+  className,
+}: {
+  value: number;
+  max: number;
+  tone?: "accent" | "good" | "warn" | "bad";
+  className?: string;
+}) {
+  const fill = {
+    accent: "bg-accent",
+    good: "bg-good",
+    warn: "bg-warn",
+    bad: "bg-bad",
+  }[tone];
+  const pct = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0;
+  return (
+    <div
+      className={cx("h-[6px] w-full overflow-hidden rounded-full bg-sunken", className)}
+      role="progressbar"
+      aria-valuenow={value}
+      aria-valuemax={max}
+    >
+      <div className={cx("h-full rounded-full transition-[width] duration-300", fill)} style={{ width: `${pct}%` }} />
     </div>
   );
 }
@@ -627,7 +1126,7 @@ export function EmptyState({
   compact,
 }: {
   title: string;
-  hint?: string;
+  hint?: ReactNode;
   action?: ReactNode;
   icon?: ReactNode;
   compact?: boolean;
@@ -640,13 +1139,13 @@ export function EmptyState({
       )}
     >
       {icon && (
-        <span className="mb-0.5 flex h-9 w-9 items-center justify-center rounded-full bg-sunken text-faint">
+        <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-[12px] bg-sunken text-faint ring-1 ring-line">
           {icon}
         </span>
       )}
-      <p className="text-[12.5px] font-medium text-ink">{title}</p>
+      <p className="text-[13px] font-semibold text-ink">{title}</p>
       {hint && <p className="max-w-sm text-[11.5px] leading-relaxed text-muted">{hint}</p>}
-      {action && <div className="mt-1.5">{action}</div>}
+      {action && <div className="mt-2">{action}</div>}
     </div>
   );
 }
@@ -660,7 +1159,7 @@ export function problemOf(error: unknown): Problem | undefined {
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const problem = problemOf(error);
   return (
-    <div className="m-2 rounded-[8px] bg-bad-soft p-3">
+    <div className="m-2 rounded-[9px] bg-bad-soft p-3">
       <div className="flex items-start gap-2">
         <Icon.Alert size={14} {...ICON} className="mt-0.5 shrink-0 text-bad" />
         <div className="min-w-0 flex-1">
@@ -699,11 +1198,11 @@ export function SkeletonText({ lines = 4 }: { lines?: number }) {
 }
 
 export function SkeletonRows({ rows = 10, cols = 5 }: { rows?: number; cols?: number }) {
-  const widths = ["w-24", "w-10", "w-16", "w-14", "w-20", "w-12"];
+  const widths = ["w-28", "w-14", "w-20", "w-16", "w-24", "w-12", "w-20"];
   return (
     <div>
       {Array.from({ length: rows }).map((_, row) => (
-        <div key={row} className="flex h-[32px] items-center gap-4 border-b border-line px-3">
+        <div key={row} className="flex h-[36px] items-center gap-5 border-b border-line px-3">
           {Array.from({ length: cols }).map((_, col) => (
             <div key={col} className={cx("h-2.5 rounded shimmer", widths[col % widths.length])} />
           ))}
@@ -717,9 +1216,9 @@ export function SkeletonTiles({ count = 4 }: { count?: number }) {
   return (
     <Grid cols={4}>
       {Array.from({ length: count }).map((_, index) => (
-        <div key={index} className="panel px-3 py-2.5">
+        <div key={index} className="panel px-3.5 py-3">
           <div className="h-2 w-14 rounded shimmer" />
-          <div className="mt-2.5 h-5 w-16 rounded shimmer" />
+          <div className="mt-3 h-5 w-16 rounded shimmer" />
           <div className="mt-2 h-2 w-20 rounded shimmer" />
         </div>
       ))}
@@ -753,17 +1252,19 @@ export function Loading({ label = "Loading", pad = 8 }: { label?: string; pad?: 
 /* ==================================================================== controls */
 
 const BUTTON_VARIANTS = {
-  primary: "bg-accent text-white hover:bg-accent-hover border border-transparent",
-  default: "border border-line-strong bg-surface text-ink hover:bg-sunken",
-  danger: "bg-bad text-white hover:opacity-90 border border-transparent",
+  primary: "bg-accent text-accent-ink hover:bg-accent-hover border border-transparent shadow-sm",
+  default: "border border-line-strong bg-surface text-ink hover:bg-sunken shadow-sm",
+  soft: "border border-transparent bg-accent-soft text-accent hover:bg-accent-line",
+  danger: "bg-bad text-white hover:opacity-90 border border-transparent shadow-sm",
   subtle: "border border-transparent bg-sunken text-ink hover:bg-neutral-soft",
   ghost: "border border-transparent text-muted hover:bg-sunken hover:text-ink",
+  link: "border border-transparent text-accent hover:underline px-0",
 } as const;
 
 const BUTTON_SIZES = {
-  sm: "h-[24px] gap-1 px-1.5 text-[11.5px]",
-  md: "h-[28px] gap-1.5 px-2.5 text-[12px]",
-  lg: "h-[34px] gap-2 px-3.5 text-[13px]",
+  sm: "h-[26px] gap-1 px-2 text-[11.5px]",
+  md: "h-[30px] gap-1.5 px-2.5 text-[12px]",
+  lg: "h-[36px] gap-2 px-3.5 text-[13px]",
 } as const;
 
 export function Button({
@@ -780,10 +1281,11 @@ export function Button({
 }) {
   return (
     <button
+      type="button"
       {...props}
       disabled={props.disabled || loading}
       className={cx(
-        "press inline-flex items-center justify-center rounded-[7px] font-medium",
+        "press inline-flex items-center justify-center whitespace-nowrap rounded-[8px] font-medium",
         "disabled:cursor-not-allowed disabled:opacity-45",
         BUTTON_SIZES[size],
         BUTTON_VARIANTS[variant],
@@ -802,21 +1304,28 @@ export function IconButton({
   active,
   size = "md",
   children,
+  tone,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
   label: string;
   active?: boolean;
   size?: "sm" | "md";
+  tone?: "danger";
 }) {
   return (
     <button
+      type="button"
       {...props}
       title={label}
       aria-label={label}
       className={cx(
         "press inline-flex items-center justify-center rounded-[7px]",
-        size === "sm" ? "h-[24px] w-[24px]" : "h-[28px] w-[28px]",
-        active ? "bg-accent-soft text-accent" : "text-muted hover:bg-sunken hover:text-ink",
+        size === "sm" ? "h-[24px] w-[24px]" : "h-[30px] w-[30px]",
+        active
+          ? "bg-accent-soft text-accent"
+          : tone === "danger"
+            ? "text-muted hover:bg-bad-soft hover:text-bad"
+            : "text-muted hover:bg-sunken hover:text-ink",
         "disabled:cursor-not-allowed disabled:opacity-45",
         className,
       )}
@@ -831,16 +1340,19 @@ export function Field({
   hint,
   error,
   children,
+  right,
 }: {
   label: string;
   hint?: ReactNode;
   error?: string | null;
   children: ReactNode;
+  right?: ReactNode;
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint">
-        {label}
+      <span className="mb-1 flex items-center justify-between text-[11.5px] font-medium text-muted">
+        <span>{label}</span>
+        {right}
       </span>
       {children}
       {error ? (
@@ -853,10 +1365,13 @@ export function Field({
 }
 
 export const inputClass =
-  "h-[28px] w-full rounded-[7px] border border-line-strong bg-surface px-2 text-[12.5px] text-ink " +
-  "placeholder:text-faint outline-none transition-colors focus:border-accent";
+  "h-[30px] w-full rounded-[8px] border border-line-strong bg-surface px-2.5 text-[12.5px] text-ink " +
+  "placeholder:text-faint outline-none transition-[border-color,box-shadow] focus:border-accent " +
+  "focus:shadow-[0_0_0_3px_var(--c-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60";
 
-export const selectClass = cx(inputClass, "cursor-pointer pr-6");
+export const selectClass = cx(inputClass, "cursor-pointer pr-7");
+
+export const textareaClass = cx(inputClass, "h-auto min-h-[80px] resize-y py-2 leading-relaxed");
 
 export function SearchInput({
   value,
@@ -864,28 +1379,34 @@ export function SearchInput({
   placeholder = "Search",
   className,
   autoFocus,
+  shortcut,
+  inputRef,
 }: {
   value: string;
   onChange: (next: string) => void;
   placeholder?: string;
   className?: string;
   autoFocus?: boolean;
+  /** A key hint drawn at the right-hand end, e.g. "/". */
+  shortcut?: string;
+  inputRef?: React.Ref<HTMLInputElement>;
 }) {
   return (
     <div className={cx("relative", className)}>
       <Icon.Search
-        size={12}
+        size={13}
         {...ICON}
-        className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-faint"
+        className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint"
       />
       <input
+        ref={inputRef}
         value={value}
         autoFocus={autoFocus}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
-        className={cx(inputClass, "pl-[26px]", value && "pr-6")}
+        className={cx(inputClass, "pl-[28px]", value ? "pr-7" : shortcut ? "pr-9" : "")}
       />
-      {value && (
+      {value ? (
         <button
           type="button"
           onClick={() => onChange("")}
@@ -894,6 +1415,12 @@ export function SearchInput({
         >
           <Icon.X size={11} {...ICON} />
         </button>
+      ) : (
+        shortcut && (
+          <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2">
+            <Kbd>{shortcut}</Kbd>
+          </span>
+        )
       )}
     </div>
   );
@@ -904,30 +1431,44 @@ export function Segmented<T extends string>({
   options,
   value,
   onChange,
+  size = "md",
 }: {
-  options: { value: T; label: ReactNode; title?: string }[];
+  options: { value: T; label: ReactNode; title?: string; count?: number }[];
   value: T;
   onChange: (next: T) => void;
+  size?: "sm" | "md";
 }) {
   return (
-    <div className="inline-flex rounded-[7px] border border-line-strong bg-sunken p-[2px]">
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          title={option.title}
-          onClick={() => onChange(option.value)}
-          aria-pressed={value === option.value}
-          className={cx(
-            "press inline-flex h-[22px] items-center gap-1 rounded-[5px] px-2 text-[11.5px] font-medium",
-            value === option.value
-              ? "bg-surface text-ink shadow-sm"
-              : "text-muted hover:text-ink",
-          )}
-        >
-          {option.label}
-        </button>
-      ))}
+    <div className="inline-flex rounded-[8px] border border-line-strong bg-sunken p-[2px]">
+      {options.map((option) => {
+        const active = value === option.value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            title={option.title}
+            onClick={() => onChange(option.value)}
+            aria-pressed={active}
+            className={cx(
+              "press inline-flex items-center gap-1.5 rounded-[6px] font-medium",
+              size === "sm" ? "h-[22px] px-2 text-[11.5px]" : "h-[24px] px-2.5 text-[12px]",
+              active ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
+            )}
+          >
+            {option.label}
+            {option.count !== undefined && (
+              <span
+                className={cx(
+                  "rounded-full px-1.5 text-[10px] font-semibold tabular-nums",
+                  active ? "bg-accent-soft text-accent" : "bg-neutral-soft text-neutral",
+                )}
+              >
+                {option.count}
+              </span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -952,15 +1493,15 @@ export function Toggle({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cx(
-        "relative inline-flex h-[17px] w-[30px] shrink-0 items-center rounded-full transition-colors",
+        "relative inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full transition-colors",
         checked ? "bg-accent" : "bg-line-strong",
         disabled && "cursor-not-allowed opacity-45",
       )}
     >
       <span
         className={cx(
-          "inline-block h-[13px] w-[13px] rounded-full bg-white transition-transform",
-          checked ? "translate-x-[15px]" : "translate-x-[2px]",
+          "inline-block h-[14px] w-[14px] rounded-full bg-white shadow-sm transition-transform",
+          checked ? "translate-x-[16px]" : "translate-x-[2px]",
         )}
       />
     </button>
@@ -972,11 +1513,13 @@ export function Checkbox({
   onChange,
   label,
   indeterminate,
+  description,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
-  label?: string;
+  label?: ReactNode;
   indeterminate?: boolean;
+  description?: ReactNode;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -989,15 +1532,27 @@ export function Checkbox({
       type="checkbox"
       checked={checked}
       onChange={(event) => onChange(event.target.checked)}
-      className="h-[13px] w-[13px] cursor-pointer accent-[var(--c-accent)]"
+      onClick={(event) => event.stopPropagation()}
+      className="h-[14px] w-[14px] shrink-0 cursor-pointer rounded accent-[var(--c-accent)]"
     />
   );
 
   if (!label) return input;
+  if (description) {
+    return (
+      <label className="flex cursor-pointer select-none items-start gap-2.5">
+        <span className="pt-[2px]">{input}</span>
+        <span className="min-w-0">
+          <span className="block text-[12.5px] font-medium text-ink">{label}</span>
+          <span className="block text-[11.5px] leading-snug text-muted">{description}</span>
+        </span>
+      </label>
+    );
+  }
   return (
     <label
       className={cx(
-        "press inline-flex h-[26px] cursor-pointer select-none items-center gap-1.5 rounded-[7px] border px-2 text-[11.5px]",
+        "press inline-flex h-[28px] cursor-pointer select-none items-center gap-1.5 rounded-[8px] border px-2 text-[11.5px]",
         checked
           ? "border-accent bg-accent-soft text-accent"
           : "border-line-strong bg-surface text-muted hover:text-ink",
@@ -1010,6 +1565,23 @@ export function Checkbox({
 }
 
 /* ==================================================================== dropdown */
+
+/** Close on outside click or Escape. Shared by every floating thing. */
+function useDismissable(open: boolean, close: () => void, box: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: MouseEvent) => {
+      if (box.current && !box.current.contains(event.target as Node)) close();
+    };
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && close();
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, close, box]);
+}
 
 /**
  * A popover anchored to its trigger. Closes on outside click, Escape, or a choice.
@@ -1033,20 +1605,8 @@ export function Dropdown({
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (event: MouseEvent) => {
-      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  const close = () => setOpen(false);
+  useDismissable(open, close, box);
 
   return (
     <div ref={box} className="relative">
@@ -1060,7 +1620,48 @@ export function Dropdown({
           )}
           style={{ width }}
         >
-          {children(() => setOpen(false))}
+          {children(close)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A controlled popover: the caller owns `open`. For filter panels and column menus. */
+export function Popover({
+  open,
+  onClose,
+  anchor,
+  children,
+  align = "left",
+  side = "bottom",
+  width = 300,
+  className,
+}: {
+  open: boolean;
+  onClose: () => void;
+  anchor: ReactNode;
+  children: ReactNode;
+  align?: "left" | "right";
+  side?: "bottom" | "top";
+  width?: number | string;
+  className?: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  useDismissable(open, onClose, box);
+  return (
+    <div ref={box} className={cx("relative", className)}>
+      {anchor}
+      {open && (
+        <div
+          className={cx(
+            "pop pop-in absolute z-50",
+            align === "right" ? "right-0" : "left-0",
+            side === "top" ? "bottom-full mb-1.5 origin-bottom" : "top-full mt-1.5",
+          )}
+          style={{ width }}
+        >
+          {children}
         </div>
       )}
     </div>
@@ -1072,25 +1673,47 @@ export function MenuItem({
   children,
   onClick,
   tone,
+  disabled,
+  right,
+  active,
 }: {
   icon?: ReactNode;
   children: ReactNode;
   onClick?: () => void;
   tone?: "danger";
+  disabled?: boolean;
+  right?: ReactNode;
+  active?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       className={cx(
-        "press flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12.5px]",
+        "press flex w-full items-center gap-2.5 px-2.5 py-[7px] text-left text-[12.5px]",
+        "disabled:cursor-not-allowed disabled:opacity-45",
         tone === "danger" ? "text-bad hover:bg-bad-soft" : "text-ink hover:bg-sunken",
+        active && "bg-accent-soft text-accent",
       )}
     >
-      {icon && <span className="shrink-0 text-faint">{icon}</span>}
-      {children}
+      {icon && <span className={cx("shrink-0", active ? "text-accent" : "text-faint")}>{icon}</span>}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {right && <span className="shrink-0 text-faint">{right}</span>}
     </button>
   );
+}
+
+export function MenuLabel({ children }: { children: ReactNode }) {
+  return (
+    <p className="px-2.5 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-faint">
+      {children}
+    </p>
+  );
+}
+
+export function MenuDivider() {
+  return <div className="my-1 border-t border-line" />;
 }
 
 /* ===================================================================== dialogs */
@@ -1112,6 +1735,7 @@ export function Modal({
   width = "md",
   icon,
   bodyClassName,
+  tone,
 }: {
   title: string;
   subtitle?: ReactNode;
@@ -1121,6 +1745,7 @@ export function Modal({
   width?: "sm" | "md" | "lg" | "xl";
   icon?: ReactNode;
   bodyClassName?: string;
+  tone?: "danger";
 }) {
   useDismiss(onClose);
   const max = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl" }[width];
@@ -1136,13 +1761,22 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         onClick={(event) => event.stopPropagation()}
-        className={cx("pop dialog-in flex max-h-[88vh] w-full flex-col", max)}
+        className={cx("float dialog-in flex max-h-[88vh] w-full flex-col overflow-hidden", max)}
       >
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-4 py-3">
-          <div className="flex min-w-0 items-start gap-2.5">
-            {icon && <span className="mt-px shrink-0 text-accent">{icon}</span>}
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-4 py-3.5">
+          <div className="flex min-w-0 items-start gap-3">
+            {icon && (
+              <span
+                className={cx(
+                  "mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px]",
+                  tone === "danger" ? "bg-bad-soft text-bad" : "bg-accent-soft text-accent",
+                )}
+              >
+                {icon}
+              </span>
+            )}
             <div className="min-w-0">
-              <h2 className="text-[13.5px] font-semibold leading-tight text-ink">{title}</h2>
+              <h2 className="text-[14px] font-semibold leading-tight text-ink">{title}</h2>
               {subtitle && (
                 <p className="mt-1 text-[11.5px] leading-snug text-muted">{subtitle}</p>
               )}
@@ -1174,13 +1808,18 @@ export function Drawer({
   children,
   footer,
   width = "max-w-xl",
+  icon,
+  header,
 }: {
-  title: string;
+  title: ReactNode;
   subtitle?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
   width?: string;
+  icon?: ReactNode;
+  /** Controls drawn beside the close button. */
+  header?: ReactNode;
 }) {
   useDismiss(onClose);
   return (
@@ -1197,13 +1836,23 @@ export function Drawer({
         )}
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 py-3">
-          <div className="min-w-0">
-            <h2 className="truncate font-mono text-[13px] font-semibold text-ink">{title}</h2>
-            {subtitle && <p className="mt-0.5 text-[11.5px] text-muted">{subtitle}</p>}
+          <div className="flex min-w-0 items-start gap-3">
+            {icon && (
+              <span className="mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-soft text-accent">
+                {icon}
+              </span>
+            )}
+            <div className="min-w-0">
+              <h2 className="truncate text-[14px] font-semibold leading-tight text-ink">{title}</h2>
+              {subtitle && <div className="mt-0.5 text-[11.5px] text-muted">{subtitle}</div>}
+            </div>
           </div>
-          <IconButton label="Close" onClick={onClose} className="-mr-1">
-            <Icon.X size={14} {...ICON} />
-          </IconButton>
+          <div className="flex shrink-0 items-center gap-1">
+            {header}
+            <IconButton label="Close" onClick={onClose} className="-mr-1">
+              <Icon.X size={14} {...ICON} />
+            </IconButton>
+          </div>
         </div>
         <div className="scroll-area min-h-0 flex-1 p-4">{children}</div>
         {footer && (
@@ -1220,9 +1869,9 @@ export function Drawer({
  * The confirmation dialog.
  *
  * The browser's own `confirm()` is never used: it cannot say which accounts, cannot colour
- * the destructive choice, cannot be read by a screen reader in this app's voice, and on
- * Windows it steals focus from the whole window. When the thing being confirmed destroys
- * something, `phrase` demands it be typed out — a reflex click cannot get past that.
+ * the destructive choice, and on Windows it steals focus from the whole window. When the
+ * thing being confirmed destroys something, `phrase` demands it be typed out — a reflex
+ * click cannot get past that.
  */
 export function ConfirmDialog({
   title,
@@ -1256,6 +1905,7 @@ export function ConfirmDialog({
     <Modal
       width="sm"
       title={title}
+      tone={tone === "danger" ? "danger" : undefined}
       icon={icon ?? (tone === "danger" ? <Icon.Alert size={16} {...ICON} /> : undefined)}
       onClose={onCancel}
       footer={
@@ -1277,10 +1927,7 @@ export function ConfirmDialog({
       <div className="text-[12.5px] leading-relaxed text-ink">{body}</div>
       {phrase && (
         <div className="mt-3">
-          <label
-            htmlFor={inputId}
-            className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint"
-          >
+          <label htmlFor={inputId} className="mb-1 block text-[11.5px] font-medium text-muted">
             Type “{phrase}” to continue
           </label>
           <input
@@ -1325,4 +1972,49 @@ export function useTicker(ms = 30_000) {
     const timer = setInterval(() => setTick((value) => value + 1), ms);
     return () => clearInterval(timer);
   }, [ms]);
+}
+
+/** Is the keyboard focus inside something that types? A shortcut must never eat a key
+ *  someone is typing into a field. */
+export function isTypingTarget(target: EventTarget | null): boolean {
+  const element = target as HTMLElement | null;
+  if (!element) return false;
+  const tag = element.tagName;
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    element.isContentEditable === true
+  );
+}
+
+/**
+ * A global key. `combo` is "ctrl+k", "/", "?", "escape" — modifiers in any order.
+ * Ignored while typing unless `always` is set (Escape usually wants that).
+ */
+export function useHotkey(
+  combo: string,
+  handler: (event: KeyboardEvent) => void,
+  options: { always?: boolean; enabled?: boolean } = {},
+) {
+  const saved = useRef(handler);
+  saved.current = handler;
+  const { always = false, enabled = true } = options;
+  useEffect(() => {
+    if (!enabled) return;
+    const parts = combo.toLowerCase().split("+");
+    const key = parts[parts.length - 1];
+    const wantCtrl = parts.includes("ctrl") || parts.includes("cmd") || parts.includes("mod");
+    const wantShift = parts.includes("shift");
+    const onKey = (event: KeyboardEvent) => {
+      const pressed = event.key.toLowerCase();
+      if (pressed !== key && !(key === "escape" && pressed === "esc")) return;
+      if (wantCtrl !== (event.ctrlKey || event.metaKey)) return;
+      if (wantShift && !event.shiftKey) return;
+      if (!always && !wantCtrl && isTypingTarget(event.target)) return;
+      saved.current(event);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [combo, always, enabled]);
 }

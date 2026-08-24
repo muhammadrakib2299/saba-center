@@ -1,39 +1,50 @@
 /**
- * The shell: sidebar, routes, status footer, and the lock screen.
+ * The shell: the rail, the topbar tools, routes, the status footer, and the lock screen.
  *
- * Three fixed edges and one moving middle. The window never scrolls; the sidebar is fixed,
- * every page header is fixed, the footer is fixed, and exactly one region inside each page
- * moves. That matters here because the operator reads these tables for an hour at a time.
+ * Three fixed edges and one moving middle. The window never scrolls; the rail is fixed,
+ * every page's topbar is fixed, the footer is fixed, and exactly one region inside each
+ * page moves. That matters here because the operator reads these tables for an hour at a
+ * time.
  *
- * The sidebar's brand block is the same height as a page header, so the two form one
- * continuous band across the top rather than two rectangles that nearly line up.
+ * The rail is darker than the page in both themes, so navigation reads as the frame and
+ * the content as the work. The topbar carries the page's own actions on the left of a
+ * hairline and the tools that follow you everywhere — search, help, the bell, the theme,
+ * the lock — on the right of it.
  */
 
-import { useCallback, useEffect, useState } from "react";
-import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError } from "./api/client";
+import { CommandPalette, useCommandHotkey, type Command } from "./components/command";
 import * as Icon from "./components/icons";
 import { ICON } from "./components/icons";
 import { NotificationBell, useNotifications } from "./components/notifications";
 import { ThemeProvider, useTheme } from "./components/theme";
 import { ToastProvider } from "./components/toast";
+import { TourProvider, useTour } from "./components/tour";
 import {
+  Banner,
   Button,
   ConfirmDialog,
-  Count,
   Field,
   Footer,
+  HeaderToolsContext,
   IconButton,
+  Kbd,
   cx,
   inputClass,
+  useHotkey,
 } from "./components/ui";
 import { ActivityPage } from "./features/activity/ActivityPage";
 import { BuyersPage } from "./features/buyers/BuyersPage";
 import { DashboardPage } from "./features/dashboard/DashboardPage";
 import { ImportsPage } from "./features/imports/ImportsPage";
 import { InventoryPage } from "./features/inventory/InventoryPage";
+import { AccountsLabPage } from "./features/lab/AccountsLabPage";
+import { HelpMenu, Shortcuts, WelcomeDialog } from "./features/onboarding/HelpMenu";
+import { MAIN_TOUR } from "./features/onboarding/tourSteps";
 import { PricesPage } from "./features/prices/PricesPage";
 import { SalesPage } from "./features/sales/SalesPage";
 import { SellPage } from "./features/sell/SellPage";
@@ -44,22 +55,45 @@ type NavItem = {
   label: string;
   icon: typeof Icon.Dashboard;
   badge?: "attention" | "quarantine";
+  soon?: boolean;
+  key: string;
 };
 
-const NAV: NavItem[] = [
-  { to: "/dashboard", label: "Dashboard", icon: Icon.Dashboard },
-  { to: "/inventory", label: "Inventory", icon: Icon.Inventory },
-  { to: "/sell", label: "Sell", icon: Icon.Sell, badge: "attention" },
-  { to: "/prices", label: "Prices", icon: Icon.Prices },
-  { to: "/sales", label: "Sales", icon: Icon.Sales },
-  { to: "/buyers", label: "Buyers", icon: Icon.Buyers },
-  { to: "/imports", label: "Imports", icon: Icon.Imports, badge: "quarantine" },
-];
-
-/** Below the rule: things you reach for occasionally rather than work inside. */
-const NAV_FOOT: NavItem[] = [
-  { to: "/activity", label: "Activity log", icon: Icon.ActivityLog },
-  { to: "/settings", label: "Settings", icon: Icon.Settings },
+/**
+ * The navigation, grouped by what you are *doing* rather than listed flat.
+ *
+ * Ten equal-weight items is a list you re-read every time. Four short groups — the day's
+ * work, the money, the machinery, the lab — is a shape you learn once.
+ */
+const NAV: { label: string; items: NavItem[] }[] = [
+  {
+    label: "Trade",
+    items: [
+      { to: "/dashboard", label: "Dashboard", icon: Icon.Dashboard, key: "d" },
+      { to: "/inventory", label: "Inventory", icon: Icon.Inventory, key: "i" },
+      { to: "/sell", label: "Sell", icon: Icon.Sell, badge: "attention", key: "s" },
+      { to: "/prices", label: "Prices", icon: Icon.Prices, key: "p" },
+    ],
+  },
+  {
+    label: "Money",
+    items: [
+      { to: "/sales", label: "Sales", icon: Icon.Sales, key: "m" },
+      { to: "/buyers", label: "Buyers", icon: Icon.Buyers, key: "b" },
+    ],
+  },
+  {
+    label: "System",
+    items: [
+      { to: "/imports", label: "Imports", icon: Icon.Imports, badge: "quarantine", key: "t" },
+      { to: "/activity", label: "Activity log", icon: Icon.ActivityLog, key: "a" },
+      { to: "/settings", label: "Settings", icon: Icon.Settings, key: "," },
+    ],
+  },
+  {
+    label: "Labs",
+    items: [{ to: "/lab", label: "Accounts Lab", icon: Icon.Lab, soon: true, key: "l" }],
+  },
 ];
 
 const COLLAPSE_KEY = "tgsell.sidebar";
@@ -68,7 +102,9 @@ export function App() {
   return (
     <ThemeProvider>
       <ToastProvider>
-        <Gate />
+        <TourProvider>
+          <Gate />
+        </TourProvider>
       </ToastProvider>
     </ThemeProvider>
   );
@@ -92,6 +128,10 @@ function Gate() {
 }
 
 function Shell() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const tour = useTour();
+  const { theme, setTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(COLLAPSE_KEY) === "1";
@@ -99,6 +139,9 @@ function Shell() {
       return false;
     }
   });
+  const [palette, setPalette] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
+  const [confirmLock, setConfirmLock] = useState(false);
 
   const toggle = useCallback(() => {
     setCollapsed((current) => {
@@ -112,56 +155,6 @@ function Shell() {
     });
   }, []);
 
-  // Ctrl+B, the shortcut every editor uses for exactly this.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "b") {
-        event.preventDefault();
-        toggle();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [toggle]);
-
-  return (
-    <div className="flex h-full overflow-hidden bg-app text-ink">
-      <Sidebar collapsed={collapsed} onToggle={toggle} />
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <Routes>
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/inventory" element={<InventoryPage />} />
-            <Route path="/sell" element={<SellPage />} />
-            <Route path="/prices" element={<PricesPage />} />
-            <Route path="/sales" element={<SalesPage />} />
-            <Route path="/buyers" element={<BuyersPage />} />
-            <Route path="/imports" element={<ImportsPage />} />
-            <Route path="/activity" element={<ActivityPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
-          </Routes>
-        </main>
-        <StatusBar />
-      </div>
-    </div>
-  );
-}
-
-/* ===================================================================== sidebar */
-
-function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
-  const queryClient = useQueryClient();
-  const [confirmLock, setConfirmLock] = useState(false);
-
-  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
-  const dashboard = useQuery({
-    queryKey: ["dashboard"],
-    queryFn: api.dashboard,
-    refetchInterval: 60_000,
-  });
-
   const lock = useMutation({
     mutationFn: api.lock,
     onSuccess: () => {
@@ -170,68 +163,156 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
     },
   });
 
-  const badges: Record<string, number> = {
-    attention: dashboard.data?.needs_attention ?? 0,
-    quarantine: health.data?.open_quarantine ?? 0,
-  };
+  // Ctrl+B, the shortcut every editor uses for exactly this.
+  useHotkey("ctrl+b", (event) => {
+    event.preventDefault();
+    toggle();
+  });
+  useHotkey("?", () => setShortcuts(true));
+  useCommandHotkey(useCallback(() => setPalette(true), []));
+
+  // "g then i" — two keystrokes, the way GitHub and Linear do it.
+  useEffect(() => {
+    let armed = 0;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target &&
+        (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable);
+      if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === "g") {
+        armed = Date.now();
+        return;
+      }
+      if (armed && Date.now() - armed < 1200) {
+        const item = NAV.flatMap((group) => group.items).find((entry) => entry.key === event.key);
+        if (item) {
+          event.preventDefault();
+          navigate(item.to);
+        }
+      }
+      armed = 0;
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navigate]);
+
+  const commands = useMemo<Command[]>(
+    () => [
+      ...NAV.flatMap((group) =>
+        group.items.map<Command>((item) => ({
+          id: `go:${item.to}`,
+          label: item.label,
+          hint: item.soon ? "Coming soon" : `g ${item.key}`,
+          icon: <item.icon size={14} {...ICON} />,
+          group: "Go to",
+          keywords: group.label,
+          run: () => navigate(item.to),
+        })),
+      ),
+      {
+        id: "tour",
+        label: "Take the tour",
+        icon: <Icon.Tour size={14} {...ICON} />,
+        group: "Actions",
+        keywords: "help onboarding guide",
+        run: () => tour.start(MAIN_TOUR, "main"),
+      },
+      {
+        id: "theme",
+        label: `Theme: ${theme} → ${theme === "light" ? "dark" : theme === "dark" ? "system" : "light"}`,
+        icon: <Icon.Moon size={14} {...ICON} />,
+        group: "Actions",
+        keywords: "dark light system appearance",
+        run: () => setTheme(theme === "light" ? "dark" : theme === "dark" ? "system" : "light"),
+      },
+      {
+        id: "shortcuts",
+        label: "Keyboard shortcuts",
+        icon: <Icon.Keyboard size={14} {...ICON} />,
+        group: "Actions",
+        run: () => setShortcuts(true),
+      },
+      {
+        id: "connect",
+        label: "Connect a Telegram account",
+        icon: <Icon.Phone size={14} {...ICON} />,
+        group: "Actions",
+        keywords: "seller login settings",
+        run: () => navigate("/settings?connect=1"),
+      },
+      {
+        id: "import",
+        label: "Import a folder",
+        icon: <Icon.Imports size={14} {...ICON} />,
+        group: "Actions",
+        run: () => navigate("/imports"),
+      },
+      {
+        id: "lock",
+        label: "Lock the vault",
+        icon: <Icon.Lock size={14} {...ICON} />,
+        group: "Actions",
+        run: () => setConfirmLock(true),
+      },
+    ],
+    [navigate, tour, theme, setTheme],
+  );
+
+  const tools = useMemo(
+    () => (
+      <>
+        <button
+          type="button"
+          onClick={() => setPalette(true)}
+          title="Search or jump anywhere (Ctrl+K)"
+          data-tour="search"
+          className="press hidden h-[30px] items-center gap-2 rounded-[8px] border border-line-strong bg-surface pl-2.5 pr-1.5 text-[12px] text-muted hover:bg-sunken hover:text-ink lg:inline-flex"
+        >
+          <Icon.Search size={13} {...ICON} />
+          <span className="w-[120px] text-left">Search or jump…</span>
+          <Kbd>Ctrl K</Kbd>
+        </button>
+        <HelpMenu />
+        <NotificationBell />
+        <ThemeButton />
+        <IconButton label="Lock the vault" onClick={() => setConfirmLock(true)} tone="danger">
+          <Icon.Lock size={15} {...ICON} />
+        </IconButton>
+      </>
+    ),
+    [],
+  );
 
   return (
-    <>
-      <nav
-        className={cx(
-          "flex shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-150",
-          collapsed ? "w-[52px]" : "w-[200px]",
-        )}
-      >
-        {/* Same height as a page header, so the two form one band. */}
-        <div
-          className={cx(
-            "flex h-[52px] shrink-0 items-center border-b border-line",
-            collapsed ? "justify-center px-2" : "justify-between pl-3.5 pr-1.5",
-          )}
-        >
-          {!collapsed && (
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[7px] bg-accent text-white">
-                <Icon.Sell size={14} {...ICON} />
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-[12.5px] font-semibold leading-tight">TG Sell</p>
-                <p className="truncate text-[10px] leading-tight text-faint">Automations</p>
-              </div>
-            </div>
-          )}
-          <IconButton
-            label={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
-            onClick={onToggle}
-          >
-            {collapsed ? (
-              <Icon.ExpandSidebar size={15} {...ICON} />
-            ) : (
-              <Icon.CollapseSidebar size={15} {...ICON} />
-            )}
-          </IconButton>
+    <HeaderToolsContext.Provider value={tools}>
+      <div className="flex h-full overflow-hidden bg-app text-ink">
+        <Sidebar collapsed={collapsed} onToggle={toggle} />
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <SystemBanner />
+          <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <Routes>
+              <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/inventory" element={<InventoryPage />} />
+              <Route path="/sell" element={<SellPage />} />
+              <Route path="/prices" element={<PricesPage />} />
+              <Route path="/sales" element={<SalesPage />} />
+              <Route path="/buyers" element={<BuyersPage />} />
+              <Route path="/imports" element={<ImportsPage />} />
+              <Route path="/activity" element={<ActivityPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/lab" element={<AccountsLabPage />} />
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            </Routes>
+          </main>
+          <StatusBar />
         </div>
+      </div>
 
-        <ul className={cx("flex-1 space-y-[2px] overflow-y-auto py-2", collapsed ? "px-1.5" : "px-2")}>
-          {NAV.map((item) => (
-            <NavRow
-              key={item.to}
-              item={item}
-              collapsed={collapsed}
-              badge={item.badge ? badges[item.badge] : 0}
-            />
-          ))}
-        </ul>
-
-        <div className={cx("space-y-[2px] border-t border-line py-2", collapsed ? "px-1.5" : "px-2")}>
-          {NAV_FOOT.map((item) => (
-            <NavRow key={item.to} item={item} collapsed={collapsed} badge={0} />
-          ))}
-        </div>
-
-        <SidebarTools collapsed={collapsed} onLock={() => setConfirmLock(true)} />
-      </nav>
+      <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
+      {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}
+      <WelcomeDialog />
 
       {confirmLock && (
         <ConfirmDialog
@@ -253,7 +334,132 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
           onCancel={() => setConfirmLock(false)}
         />
       )}
-    </>
+    </HeaderToolsContext.Provider>
+  );
+}
+
+/**
+ * One strip across the top, for the condition that changes what every screen means.
+ *
+ * Only three things qualify. Safe mode off means a run can destroy an account. A stopped
+ * worker means nothing scheduled is happening. A development instance on the fake Telegram
+ * means nothing on screen is real. Anything narrower belongs on the screen it affects, or
+ * in the bell — a banner for a local problem teaches people to close banners.
+ */
+function SystemBanner() {
+  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
+  const data = health.data;
+  if (!data) return null;
+
+  if (!data.worker_running) {
+    return (
+      <Banner tone="bad" icon={<Icon.Alert size={13} {...ICON} />}>
+        The worker is not running. Nothing scheduled will happen — no price refresh, no
+        verification sweep, no backup.
+      </Banner>
+    );
+  }
+
+  if (data.telegram_fake) {
+    return (
+      <Banner tone="info" icon={<Icon.Lab size={13} {...ICON} />}>
+        Development instance: every Telegram call goes to an in-memory fake. Nothing here talks
+        to a real account or a real buyer.
+      </Banner>
+    );
+  }
+
+  if (!data.safe_mode) {
+    return (
+      <Banner tone="warn" icon={<Icon.Insecure size={13} {...ICON} />}>
+        Safe mode is off. A live run can sign accounts out, and that cannot be undone.
+      </Banner>
+    );
+  }
+
+  return null;
+}
+
+/* ===================================================================== sidebar */
+
+function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
+  const dashboard = useQuery({
+    queryKey: ["dashboard"],
+    queryFn: api.dashboard,
+    refetchInterval: 60_000,
+  });
+
+  const badges: Record<string, number> = {
+    attention: (dashboard.data?.needs_attention ?? 0) + (dashboard.data?.unreviewed_unknowns ?? 0),
+    quarantine: health.data?.open_quarantine ?? 0,
+  };
+
+  return (
+    <nav
+      data-tour="nav"
+      className={cx(
+        "flex shrink-0 flex-col border-r border-rail-line bg-rail text-rail-ink transition-[width] duration-150",
+        collapsed ? "w-[60px]" : "w-[216px]",
+      )}
+    >
+      {/* The brand block is the same height as a page's topbar, so the two form one band. */}
+      <div
+        className={cx(
+          "flex h-[56px] shrink-0 items-center border-b border-rail-line",
+          collapsed ? "justify-center px-2" : "justify-between pl-3.5 pr-2",
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[9px] bg-accent text-accent-ink shadow-sm">
+            <Icon.Sell size={15} {...ICON} />
+          </span>
+          {!collapsed && (
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-semibold leading-tight text-rail-ink">TG Sell</p>
+              <p className="truncate text-[10.5px] leading-tight text-rail-muted">Automations</p>
+            </div>
+          )}
+        </div>
+        {!collapsed && (
+          <button
+            type="button"
+            onClick={onToggle}
+            title="Collapse sidebar (Ctrl+B)"
+            aria-label="Collapse sidebar"
+            className="press flex h-7 w-7 items-center justify-center rounded-[7px] text-rail-muted hover:bg-rail-raised hover:text-rail-ink"
+          >
+            <Icon.CollapseSidebar size={15} {...ICON} />
+          </button>
+        )}
+      </div>
+
+      <div className={cx("scroll-area flex-1 py-3", collapsed ? "px-2" : "px-2.5")}>
+        {NAV.map((group, index) => (
+          <div key={group.label} className={index > 0 ? "mt-4" : undefined}>
+            {collapsed ? (
+              index > 0 && <div className="mx-2 mb-2 border-t border-rail-line" />
+            ) : (
+              <p className="mb-1 px-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-rail-muted">
+                {group.label}
+              </p>
+            )}
+            <ul className="space-y-[2px]">
+              {group.items.map((item) => (
+                <NavRow
+                  key={item.to}
+                  item={item}
+                  collapsed={collapsed}
+                  badge={item.badge ? badges[item.badge] : 0}
+                />
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+
+      <RailStatus collapsed={collapsed} onToggle={onToggle} />
+    </nav>
   );
 }
 
@@ -271,47 +477,111 @@ function NavRow({
       <NavLink
         to={item.to}
         title={collapsed ? item.label : undefined}
+        data-tour={`nav-${item.to.slice(1)}`}
         className={({ isActive }) =>
           cx(
-            "press relative flex h-[30px] items-center gap-2.5 rounded-[7px] text-[12.5px] font-medium",
+            "press relative flex h-[34px] items-center gap-2.5 rounded-[8px] text-[12.5px] font-medium",
             collapsed ? "justify-center px-0" : "px-2.5",
-            isActive ? "bg-accent text-white" : "text-muted hover:bg-sunken hover:text-ink",
+            isActive
+              ? "bg-rail-raised text-rail-ink shadow-[inset_2px_0_0_var(--c-rail-accent)]"
+              : "text-rail-muted hover:bg-rail-raised hover:text-rail-ink",
           )
         }
       >
-        <item.icon size={15} {...ICON} className="shrink-0" />
-        {!collapsed && <span className="truncate">{item.label}</span>}
-        {!collapsed && badge > 0 && (
-          <span className="ml-auto">
-            <Count value={badge} tone={item.badge === "attention" ? "warn" : "neutral"} />
-          </span>
-        )}
-        {collapsed && badge > 0 && (
-          <span
-            className="absolute right-[6px] top-[5px] h-[6px] w-[6px] rounded-full bg-warn ring-2 ring-[var(--c-surface)]"
-            aria-hidden="true"
-          />
+        {({ isActive }) => (
+          <>
+            <item.icon
+              size={16}
+              {...ICON}
+              className={cx("shrink-0", isActive ? "text-rail-accent" : "")}
+            />
+            {!collapsed && <span className="truncate">{item.label}</span>}
+            {!collapsed && item.soon && (
+              <span className="ml-auto rounded-full bg-rail-raised px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-wide text-rail-accent ring-1 ring-rail-line">
+                soon
+              </span>
+            )}
+            {!collapsed && badge > 0 && (
+              <span
+                className={cx(
+                  "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10.5px] font-bold tabular-nums",
+                  item.badge === "attention" ? "bg-warn text-white" : "bg-rail-raised text-rail-ink ring-1 ring-rail-line",
+                )}
+              >
+                {badge > 99 ? "99+" : badge}
+              </span>
+            )}
+            {collapsed && badge > 0 && (
+              <span
+                className="absolute right-[7px] top-[6px] h-[7px] w-[7px] rounded-full bg-warn ring-2 ring-[var(--c-rail)]"
+                aria-hidden="true"
+              />
+            )}
+          </>
         )}
       </NavLink>
     </li>
   );
 }
 
-/** Notifications, theme, lock. Everything that is a control rather than a place. */
-function SidebarTools({ collapsed, onLock }: { collapsed: boolean; onLock: () => void }) {
+/** The bottom of the rail: worker · vault · safe mode, and the collapse control when the
+ *  rail is narrow. Always visible, because a stopped worker should never be something you
+ *  find out by navigating somewhere. */
+function RailStatus({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
+  const data = health.data;
+  const rows = [
+    { label: "Worker", ok: !!data?.worker_running, text: data?.worker_running ? "running" : "stopped" },
+    { label: "Vault", ok: !!data?.vault_unlocked, text: data?.vault_unlocked ? "unlocked" : "locked" },
+    {
+      label: "Safe mode",
+      ok: !!data?.safe_mode,
+      text: data?.safe_mode ? "on" : "OFF",
+      bad: data ? !data.safe_mode : false,
+    },
+  ];
+
+  if (collapsed) {
+    return (
+      <div className="flex shrink-0 flex-col items-center gap-2 border-t border-rail-line px-2 py-2.5">
+        <div className="flex items-center gap-1" title={rows.map((r) => `${r.label}: ${r.text}`).join(" · ")}>
+          {rows.map((row) => (
+            <span
+              key={row.label}
+              className={cx("h-[6px] w-[6px] rounded-full", row.ok ? "bg-good" : "bg-bad", row.bad && "live-dot")}
+            />
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={onToggle}
+          title="Expand sidebar (Ctrl+B)"
+          aria-label="Expand sidebar"
+          className="press flex h-7 w-7 items-center justify-center rounded-[7px] text-rail-muted hover:bg-rail-raised hover:text-rail-ink"
+        >
+          <Icon.ExpandSidebar size={15} {...ICON} />
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <div
-      className={cx(
-        "flex shrink-0 items-center gap-1 border-t border-line py-2",
-        collapsed ? "flex-col px-1.5" : "px-2",
-      )}
-    >
-      <NotificationBell collapsed={collapsed} />
-      <ThemeButton />
-      {!collapsed && <span className="flex-1" />}
-      <IconButton label="Lock the vault" onClick={onLock} className="hover:text-bad">
-        <Icon.Lock size={15} {...ICON} />
-      </IconButton>
+    <div className="shrink-0 border-t border-rail-line p-2.5" data-tour="rail-status">
+      <div className="rounded-[9px] bg-rail-raised px-2.5 py-2 ring-1 ring-rail-line">
+        {rows.map((row) => (
+          <div key={row.label} className="flex items-center justify-between py-[2px] text-[11px]">
+            <span className="text-rail-muted">{row.label}</span>
+            <span className={cx("flex items-center gap-1.5 font-medium", row.bad ? "text-bad" : "text-rail-ink")}>
+              <span className={cx("h-[6px] w-[6px] rounded-full", row.ok ? "bg-good" : "bg-bad", row.bad && "live-dot")} />
+              {row.text}
+            </span>
+          </div>
+        ))}
+        <div className="mt-1 flex items-center justify-between border-t border-rail-line pt-1.5 text-[10.5px] text-rail-muted">
+          <span className="tabular-nums">{data?.accounts ?? 0} accounts</span>
+          <span>v{data?.version ?? "—"}</span>
+        </div>
+      </div>
     </div>
   );
 }
@@ -319,9 +589,8 @@ function SidebarTools({ collapsed, onLock }: { collapsed: boolean; onLock: () =>
 /**
  * One button, cycling light → dark → system.
  *
- * A three-way segmented control spent a row of the sidebar explaining a choice most people
- * make once. The icon shows what is in force — the sun, the moon, or the monitor when the
- * machine is deciding — and the tooltip says what a click will do next.
+ * The icon shows what is in force — the sun, the moon, or the monitor when the machine is
+ * deciding — and the tooltip says what a click will do next.
  */
 function ThemeButton() {
   const { theme, resolved, setTheme } = useTheme();
@@ -344,6 +613,7 @@ function ThemeButton() {
     <IconButton
       label={`Theme: ${describe(theme)}. Click for ${describe(next)}.`}
       onClick={() => setTheme(next)}
+      data-tour="theme"
     >
       {current}
     </IconButton>
@@ -352,8 +622,7 @@ function ThemeButton() {
 
 /* =================================================================== status bar */
 
-/** The strip along the bottom of the window. Always visible, because a locked vault or a
- *  stopped worker should never be something you find out by navigating somewhere. */
+/** The strip along the bottom of the window. */
 function StatusBar() {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
   const { unread, critical } = useNotifications();
@@ -367,14 +636,16 @@ function StatusBar() {
             ok={!!data?.worker_running}
             label={data?.worker_running ? "Worker running" : "Worker stopped"}
           />
-          <Dot ok={!!data?.vault_unlocked} label={data?.vault_unlocked ? "Vault unlocked" : "Vault locked"} />
           <Dot
             ok={!!data?.safe_mode}
             label={data?.safe_mode ? "Safe mode on" : "Safe mode OFF — sales are irreversible"}
             tone={data?.safe_mode ? "good" : "bad"}
           />
           {!!data?.pending_tasks && (
-            <span className="tabular-nums">{data.pending_tasks} queued</span>
+            <span className="flex items-center gap-1.5 tabular-nums">
+              <Icon.Spinner size={11} {...ICON} className="animate-spin text-faint" />
+              {data.pending_tasks} task{data.pending_tasks === 1 ? "" : "s"} queued
+            </span>
           )}
         </>
       }
@@ -385,7 +656,10 @@ function StatusBar() {
               {unread.length} notification{unread.length === 1 ? "" : "s"}
             </span>
           )}
-          <span className="tabular-nums">{data?.accounts ?? 0} accounts</span>
+          <span className="hidden items-center gap-1 md:flex">
+            <Kbd>Ctrl K</Kbd>
+            <span className="text-faint">jump</span>
+          </span>
           <span className="text-faint">v{data?.version ?? "—"}</span>
         </>
       }
@@ -421,59 +695,71 @@ function LockScreen({ initialised }: { initialised: boolean }) {
 
   return (
     <div className="flex h-full items-center justify-center bg-app p-6">
-      <div className="panel dialog-in w-full max-w-[368px] p-6">
-        <div className="mb-4 flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-[9px] bg-accent text-white">
-            {initialised ? <Icon.Lock size={17} {...ICON} /> : <Icon.Vault size={17} {...ICON} />}
+      <div className="w-full max-w-[400px]">
+        <div className="mb-5 flex items-center gap-3">
+          <span className="flex h-11 w-11 items-center justify-center rounded-[12px] bg-accent text-accent-ink shadow-sm">
+            <Icon.Sell size={20} {...ICON} />
           </span>
           <div>
-            <h1 className="text-[14.5px] font-semibold leading-tight text-ink">
-              {initialised ? "Unlock the vault" : "Set a passphrase"}
-            </h1>
-            <p className="text-[10.5px] text-faint">TG Sell Automations</p>
+            <p className="text-[16px] font-semibold leading-tight text-ink">TG Sell Automations</p>
+            <p className="text-[11.5px] text-muted">Inventory · prices · recorded sales</p>
           </div>
         </div>
 
-        <p className="text-[12px] leading-relaxed text-muted">
-          {initialised
-            ? "The passphrase decrypts the stored secrets. Without it the app can read nothing sensitive."
-            : "This encrypts every stored secret, bound to this machine. There is no recovery — write it down somewhere safe."}
-        </p>
+        <div className="panel dialog-in p-6">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-accent-soft text-accent">
+              {initialised ? <Icon.Lock size={16} {...ICON} /> : <Icon.Vault size={16} {...ICON} />}
+            </span>
+            <h1 className="text-[15px] font-semibold leading-tight text-ink">
+              {initialised ? "Unlock the vault" : "Set a passphrase"}
+            </h1>
+          </div>
 
-        <form
-          className="mt-4 space-y-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit.mutate();
-          }}
-        >
-          <Field label="Passphrase">
-            <input
-              type="password"
-              autoFocus
-              autoComplete="current-password"
-              className={cx(inputClass, "h-[34px]")}
-              value={passphrase}
-              onChange={(event) => setPassphrase(event.target.value)}
-            />
-          </Field>
-          {error && (
-            <p className="flex items-start gap-2 rounded-[7px] bg-bad-soft px-2.5 py-2 text-[11.5px] text-bad">
-              <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
-              {error}
-            </p>
-          )}
-          <Button
-            variant="primary"
-            size="lg"
-            className="w-full"
-            type="submit"
-            loading={submit.isPending}
-            disabled={passphrase.trim().length < 8}
+          <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
+            {initialised
+              ? "The passphrase decrypts the stored secrets. Without it the app can read nothing sensitive."
+              : "This encrypts every stored secret, bound to this machine. There is no recovery — write it down somewhere safe."}
+          </p>
+
+          <form
+            className="mt-4 space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submit.mutate();
+            }}
           >
-            {initialised ? "Unlock" : "Create vault"}
-          </Button>
-        </form>
+            <Field label="Passphrase">
+              <input
+                type="password"
+                autoFocus
+                autoComplete="current-password"
+                className={cx(inputClass, "h-[38px] text-[14px]")}
+                value={passphrase}
+                onChange={(event) => setPassphrase(event.target.value)}
+              />
+            </Field>
+            {error && (
+              <p className="flex items-start gap-2 rounded-[8px] bg-bad-soft px-2.5 py-2 text-[11.5px] text-bad">
+                <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
+                {error}
+              </p>
+            )}
+            <Button
+              variant="primary"
+              size="lg"
+              className="w-full"
+              type="submit"
+              loading={submit.isPending}
+              disabled={passphrase.trim().length < 8}
+            >
+              {initialised ? "Unlock" : "Create vault"}
+            </Button>
+          </form>
+        </div>
+        <p className="mt-3 text-center text-[11px] text-faint">
+          Runs on 127.0.0.1 only. Nothing leaves this machine except what you send to a buyer.
+        </p>
       </div>
     </div>
   );

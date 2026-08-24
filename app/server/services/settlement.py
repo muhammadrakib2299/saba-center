@@ -198,7 +198,11 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
 
         buyer = session.get(Buyer, offer.buyer_id)
         assert buyer is not None
-        if not buyer.supports_automated_settlement:
+        # A manual sale *is* the D20 path: the operator completed it in the buyer's own
+        # app and is now asking for the sign-out deliberately, behind the same token.
+        # The automation ban protects against a script driving an unobserved API, not
+        # against a person who has already been paid.
+        if not buyer.supports_automated_settlement and offer.source != "manual":
             raise SettlementRefused(
                 f"{buyer.display_name} settles manually in v1 (D20).",
                 code="buyer.settlement_not_automated",

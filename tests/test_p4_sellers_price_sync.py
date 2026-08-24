@@ -50,7 +50,7 @@ def test_quantity_is_read_from_every_format(line: str, expected: int) -> None:
 
 
 def test_a_missing_quantity_is_unknown_not_zero() -> None:
-    """"Not published" and "none wanted" are different facts, and only one of them
+    """ "Not published" and "none wanted" are different facts, and only one of them
     should stop us offering."""
     quote = parse_line("🇺🇿+998–UZ: 0.40$")
     assert quote is not None
@@ -138,7 +138,9 @@ def test_sync_asks_each_buyer_and_stores_what_comes_back(data_dir) -> None:
     _seed_buyer_and_seller()
 
     fake = FakeGateway()
-    fake.add_chat(555, handle="@tglion", replies={"/list": ["🇺🇿+998–UZ: 0.40$ x25\n🇷🇺+7–RU: 1.40$"]})
+    fake.add_chat(
+        555, handle="@tglion", replies={"/list": ["🇺🇿+998–UZ: 0.40$ x25\n🇷🇺+7–RU: 1.40$"]}
+    )
     set_gateway(fake)
     try:
         report = asyncio.run(sync_all(actor="test"))
@@ -664,6 +666,7 @@ def test_unreviewed_offers_are_the_ones_waiting_on_a_person(client) -> None:
     phones = {row["phone_masked"] for row in rows}
 
     assert len(rows) == 2, f"expected the two that need a person, got {len(rows)}"
-    assert all("SOLD" not in str(row["state"]).upper() or row["state"] == "needs_attention"
-               for row in rows)
+    assert all(
+        "SOLD" not in str(row["state"]).upper() or row["state"] == "needs_attention" for row in rows
+    )
     assert len(phones) == 2

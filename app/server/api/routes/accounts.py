@@ -11,10 +11,13 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ...domain.phones import country_name, mask
 from ...domain.states import Availability
-from ...services import inventory
+from ...infra.models import Proxy
+from ...services import inventory, manual_sales
 from ...services.inventory import AccountFilter
 from ...worker import enqueue
 from ..deps import db_session, require_operator, stale_before
@@ -25,12 +28,44 @@ from ..schemas import (
     AccountStats,
     AccountSummary,
     BulkAction,
+    LoginCodeRequest,
+    ManualSaleOut,
+    ManualSalePreviewOut,
+    ManualSalePreviewRequest,
+    ManualSaleRequest,
     Page,
     ProxyOut,
     TaskOut,
 )
 
 router = APIRouter(prefix="/accounts", tags=["inventory"])
+
+
+def _proxy_health(session: Session) -> dict[int, str]:
+    """One query, not one per row: the exit is part of every account's health."""
+    return {row.id: row.health for row in session.scalars(select(Proxy))}
+
+
+def _filter(
+    availability: list[str] | None,
+    liveness: list[str] | None,
+    country: list[str] | None,
+    q: str | None,
+    stale: bool | None,
+    has_2fa: bool | None,
+    import_id: int | None,
+    country_ambiguous: bool | None,
+) -> AccountFilter:
+    return AccountFilter(
+        availability=availability or (),
+        liveness=liveness or (),
+        country=country or (),
+        q=q,
+        stale=stale,
+        has_2fa=has_2fa,
+        import_id=import_id,
+        country_ambiguous=country_ambiguous,
+    )
 
 
 @router.get("", response_model=Page[AccountSummary])
@@ -49,23 +84,111 @@ def list_accounts(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> Page[AccountSummary]:
-    flt = AccountFilter(
-        availability=availability or (),
-        liveness=liveness or (),
-        country=country or (),
-        q=q,
-        stale=stale,
-        has_2fa=has_2fa,
-        import_id=import_id,
-        country_ambiguous=country_ambiguous,
-    )
+    flt = _filter(availability, liveness, country, q, stale, has_2fa, import_id, country_ambiguous)
     rows, total = inventory.list_accounts(session, flt, page=page, page_size=page_size, sort=sort)
     cutoff: datetime = stale_before()  # type: ignore[assignment]
+    health = _proxy_health(session)
     return Page[AccountSummary](
-        items=[AccountSummary.from_account(a, stale_before=cutoff) for a in rows],
+        items=[
+            AccountSummary.from_account(
+                a, stale_before=cutoff, proxy_health=health.get(a.proxy_id) if a.proxy_id else None
+            )
+            for a in rows
+        ],
         page=page,
         page_size=page_size,
         total=total,
+    )
+
+
+@router.get("/export.csv")
+def export_csv(
+    availability: Annotated[list[str] | None, Query()] = None,
+    liveness: Annotated[list[str] | None, Query()] = None,
+    country: Annotated[list[str] | None, Query()] = None,
+    q: str | None = None,
+    stale: bool | None = None,
+    has_2fa: bool | None = None,
+    import_id: int | None = None,
+    country_ambiguous: bool | None = None,
+    sort: str = "-imported_at",
+    reveal: bool = False,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+):
+    """The current filter, as a spreadsheet. Phones masked unless asked otherwise.
+
+    Nothing secret can appear here — the row model cannot carry it — and leading
+    formula characters are escaped because the names came from a registrator, not us.
+    """
+    import csv
+    import io
+
+    from fastapi.responses import StreamingResponse
+
+    flt = _filter(availability, liveness, country, q, stale, has_2fa, import_id, country_ambiguous)
+    rows, _total = inventory.list_accounts(session, flt, page=1, page_size=200, sort=sort)
+    # Everything matching, not one page: 200 is the API's page cap, so walk the pages.
+    page = 2
+    while len(rows) < _total:
+        more, _ = inventory.list_accounts(session, flt, page=page, page_size=200, sort=sort)
+        if not more:
+            break
+        rows.extend(more)
+        page += 1
+
+    health = _proxy_health(session)
+
+    def safe(value: object) -> str:
+        text = "" if value is None else str(value)
+        return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(
+        [
+            "phone",
+            "country",
+            "country_name",
+            "dial_code",
+            "state",
+            "alive",
+            "name",
+            "username",
+            "twofa",
+            "verified_at",
+            "verify_result",
+            "proxy_health",
+            "imported_at",
+            "registered_at",
+            "import_id",
+        ]
+    )
+    for account in rows:
+        writer.writerow(
+            [
+                account.phone if reveal else mask(account.phone),
+                (account.country_iso or "").upper(),
+                country_name(account.country_iso) or "",
+                safe(account.dial_code or ""),
+                account.availability.value,
+                account.liveness.value,
+                safe(" ".join(p for p in (account.first_name, account.last_name) if p)),
+                safe(account.username or ""),
+                "set" if account.twofa_present else "",
+                account.last_verified_at.isoformat() if account.last_verified_at else "",
+                account.verify_result or "",
+                health.get(account.proxy_id, "") if account.proxy_id else "",
+                account.imported_at.isoformat(),
+                account.register_time.isoformat() if account.register_time else "",
+                account.import_id or "",
+            ]
+        )
+    buffer.seek(0)
+    return StreamingResponse(
+        iter([buffer.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="inventory.csv"'},
     )
 
 
@@ -84,22 +207,22 @@ def get_account(
 ) -> AccountDetail:
     account = inventory.get_account(session, phone)
     cutoff: datetime = stale_before()  # type: ignore[assignment]
-    base = AccountSummary.from_account(account, stale_before=cutoff)
-
-    proxy = None
-    if account.proxy_id:
-        from ...infra.models import Proxy  # local import keeps the module graph flat
-
-        row = session.get(Proxy, account.proxy_id)
-        if row is not None:
-            proxy = ProxyOut(
-                id=row.id,
-                kind=row.kind,
-                host=row.host,
-                port=row.port,
-                has_credentials=bool(row.username or row.password_enc),
-                health=row.health,
-            )
+    row = session.get(Proxy, account.proxy_id) if account.proxy_id else None
+    base = AccountSummary.from_account(
+        account, stale_before=cutoff, proxy_health=row.health if row is not None else None
+    )
+    proxy = (
+        ProxyOut(
+            id=row.id,
+            kind=row.kind,
+            host=row.host,
+            port=row.port,
+            has_credentials=bool(row.username or row.password_enc),
+            health=row.health,
+        )
+        if row is not None
+        else None
+    )
 
     return AccountDetail(
         **base.model_dump(),
@@ -109,7 +232,6 @@ def get_account(
         reg_outcome=account.reg_outcome,
         reg_provider=account.reg_provider,
         sidecar_country=account.sidecar_country,
-        register_time=account.register_time,
         cost_cents=account.cost_cents,
         notes=account.notes,
         vault_path=account.vault_path,
@@ -152,6 +274,70 @@ def verify(
         idempotency_key=None,
     )
     return TaskOut.model_validate(task)
+
+
+@router.post("/{phone}/login-code", response_model=TaskOut, status_code=202)
+def login_code(
+    phone: str,
+    payload: LoginCodeRequest | None = None,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> TaskOut:
+    """Read the login code Telegram sends to this account while a buyer signs in.
+
+    The manual-sale handover. It dials as the account, so it is a task; the UI polls it
+    and shows the code once. Read-only — this path has no verb that signs anything out.
+    """
+    account = inventory.get_account(session, phone)
+    if account.availability is Availability.SOLD:
+        from ...domain.errors import ConflictError
+
+        raise ConflictError("That account is sold; its session is gone.")
+    task = enqueue(
+        session,
+        "read_login_code",
+        {"phone": account.phone, "timeout_s": payload.timeout_s if payload else None},
+        account_id=account.id,
+    )
+    return TaskOut.model_validate(task)
+
+
+@router.post("/{phone}/manual-sale/preview", response_model=ManualSalePreviewOut)
+def manual_sale_preview(
+    phone: str,
+    payload: ManualSalePreviewRequest,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ManualSalePreviewOut:
+    """What recording a hand-sale would do, and — if asked — the token for the sign-out."""
+    return ManualSalePreviewOut(
+        **manual_sales.preview(session, phone, payload.buyer, sign_out=payload.sign_out)
+    )
+
+
+@router.post("/{phone}/manual-sale", response_model=ManualSaleOut, status_code=201)
+def manual_sale(
+    phone: str,
+    payload: ManualSaleRequest,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ManualSaleOut:
+    """Record a sale made by hand. The books get a row; the account becomes sold.
+
+    Signing out is optional and goes through settlement — the same token, archive and
+    single ``log_out`` call site as an automated run.
+    """
+    result = manual_sales.record(
+        session,
+        phone,
+        buyer_key=payload.buyer,
+        price_cents=payload.price_cents,
+        quoted_price_cents=payload.quoted_price_cents,
+        note=payload.note,
+        sign_out=payload.sign_out,
+        confirm_token=payload.confirm_token,
+    )
+    return ManualSaleOut(**result)
 
 
 @router.post("/bulk", response_model=dict)

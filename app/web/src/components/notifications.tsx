@@ -18,9 +18,10 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../api/client";
 import type { Notice } from "../api/client";
+import { cx } from "./cx";
 import * as Icon from "./icons";
 import { ICON } from "./icons";
-import { Button, Dropdown, EmptyState, RelativeTime, cx } from "./ui";
+import { Button, Dropdown, EmptyState, RelativeTime } from "./ui";
 
 const READ_KEY = "tgsell.notifications.read";
 
@@ -88,7 +89,13 @@ const SEVERITY: Record<Notice["severity"], { tone: string; dot: string; Icon: ty
     info: { tone: "text-accent", dot: "bg-accent", Icon: Icon.Info },
   };
 
-export function NotificationBell({ collapsed }: { collapsed?: boolean }) {
+export function NotificationBell({
+  side = "bottom",
+  align = "right",
+}: {
+  side?: "top" | "bottom";
+  align?: "left" | "right";
+}) {
   const navigate = useNavigate();
   const { notices, unread, critical, isLoading, markAllRead, markRead, isRead } =
     useNotifications();
@@ -104,22 +111,22 @@ export function NotificationBell({ collapsed }: { collapsed?: boolean }) {
 
   return (
     <Dropdown
-      align="left"
-      side="top"
-      width={collapsed ? 300 : 340}
+      align={align}
+      side={side}
+      width={360}
       trigger={({ open, toggle }) => (
         <button
           type="button"
           onClick={toggle}
           title={label}
           aria-label={label}
+          data-tour="bell"
           className={cx(
-            "press relative inline-flex items-center justify-center rounded-[7px]",
-            collapsed ? "h-[28px] w-[28px]" : "h-[28px] w-[28px]",
+            "press relative inline-flex h-[30px] w-[30px] items-center justify-center rounded-[8px]",
             open ? "bg-accent-soft text-accent" : "text-muted hover:bg-sunken hover:text-ink",
           )}
         >
-          {count > 0 ? <Icon.Bell size={15} {...ICON} /> : <Icon.Bell size={15} {...ICON} />}
+          <Icon.Bell size={16} {...ICON} />
           {count > 0 && (
             <span
               className={cx(
@@ -154,7 +161,7 @@ export function NotificationBell({ collapsed }: { collapsed?: boolean }) {
             )}
           </div>
 
-          <div className="scroll-area max-h-[380px]">
+          <div className="scroll-area max-h-[420px]">
             {isLoading ? (
               <div className="space-y-2 p-3">
                 {[0, 1, 2].map((index) => (
@@ -183,7 +190,7 @@ export function NotificationBell({ collapsed }: { collapsed?: boolean }) {
                           close();
                         }}
                         className={cx(
-                          "press flex w-full items-start gap-2.5 border-b border-line px-3 py-2 text-left last:border-0 hover:bg-sunken",
+                          "press flex w-full items-start gap-2.5 border-b border-line px-3 py-2.5 text-left last:border-0 hover:bg-sunken",
                           seen && "opacity-60",
                         )}
                       >

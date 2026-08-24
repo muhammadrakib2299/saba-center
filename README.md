@@ -8,10 +8,30 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 `eel/bottle/gevent` on `127.0.0.1:7777`), audited 2026-08-23. That audit is preserved in
 [`docs/audit/2026-08-23/`](docs/audit/2026-08-23/).
 
-> **Status: P0–P4 built and tested; not yet run against live Telegram.** `safe_mode` is
+> **Status: P0–P6 built and tested; not yet run against live Telegram.** `safe_mode` is
 > on, so no code path can sign an account out until you turn it off deliberately. The
 > whole selling engine — pre-flight, dialogue, classifier, settlement, recovery — is
-> exercised by 175 tests against an in-memory Telegram. The first real run is yours.
+> exercised by 244 tests against an in-memory Telegram. The first real run is yours.
+
+## On screen
+
+Ten screens behind one rail: **Dashboard** (a six-step getting-started checklist until the
+first live sale), **Inventory** (the working table: country with flag, name and dial code;
+state; health; worth at today's best price; a pinned actions column), **Sell**, **Prices**,
+**Sales**, **Buyers**, **Imports**, **Activity log**, **Settings**, and the **Accounts Lab**
+placeholder. `Help` in the topbar starts a spotlight tour of the whole flow; `Ctrl+K` jumps
+anywhere or finds a number.
+
+Two things you can do by hand, without a run:
+
+* **Preview an import** — the folder is scanned for numbers already held, half-pairs and
+  unreadable files *before* anything is copied. After an import every new account is dialled
+  to prove it still signs in, and its proxy exit is checked; the report fills in live.
+* **Sell one account yourself** — from a row's actions: copy the number, paste it to the
+  buyer's bot or app, then *Get the login code* — the app reads the code Telegram sends to
+  the account being sold and shows it once — and record the sale. If the buyer needs the
+  account signed out to pay (TG GET does), the sign-out runs through the same confirmation,
+  archive and single `log_out` call site as an automated run.
 
 ---
 

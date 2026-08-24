@@ -31,6 +31,9 @@ class FakeAccount:
     user_id: int = 1000
     username: str = ""
     login_code: str | None = "12345"
+    recent_login_code: str | None = None
+    """What is already in the service chat when we start listening. None by default so
+    tests that assert on the *wait* path keep meaning what they say."""
     other_authorizations: list[str] = field(default_factory=list)
     detail: str = ""
     retry_after_s: int | None = None
@@ -71,6 +74,10 @@ class FakeAccountSession:
     async def wait_for_login_code(self, timeout_s: int) -> str | None:
         self._gateway.calls.append(("wait_for_login_code", self._credential.phone))
         return self._state.login_code
+
+    async def recent_login_code(self, max_age_s: int) -> str | None:
+        self._gateway.calls.append(("recent_login_code", self._credential.phone))
+        return self._state.recent_login_code
 
     async def authorizations(self) -> list[str]:
         return list(self._state.other_authorizations)

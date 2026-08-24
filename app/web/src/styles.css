@@ -1,17 +1,26 @@
 @import "tailwindcss";
 
+/* Bundled, not fetched: this runs on a workstation that may be offline, and a table
+   drawn in a fallback font for two seconds and then reflowed is the kind of thing an
+   operator notices without being able to say why. */
+@import "@fontsource-variable/inter/opsz.css";
+@import "@fontsource-variable/jetbrains-mono";
+
 /* ===========================================================================
    Design tokens.
 
    Every colour is a flat, opaque value — no translucency and no gradients. A
    pill over a hovered row must be the same colour as the same pill over a
-   white card, or the eye reads two states where there is one; and a gradient
-   in a dense table is decoration that costs legibility.
+   white card, or the eye reads two states where there is one.
 
    Theming works through two layers: `@theme` binds Tailwind's utility names to
    CSS variables, and those variables are redefined per theme. So `bg-surface`
    is one class that follows light, dark and system without a single `dark:`
    variant anywhere in the markup.
+
+   Two families of surface: the **canvas** (app, surface, raised, sunken) where
+   the work happens, and the **rail** (sidebar) which is deliberately darker in
+   both themes so the navigation reads as the frame and the content as the page.
    =========================================================================== */
 
 @theme {
@@ -31,6 +40,7 @@
   --color-accent-hover: var(--c-accent-hover);
   --color-accent-soft: var(--c-accent-soft);
   --color-accent-line: var(--c-accent-line);
+  --color-accent-ink: var(--c-accent-ink);
 
   --color-good: var(--c-good);
   --color-good-soft: var(--c-good-soft);
@@ -43,70 +53,89 @@
   --color-neutral: var(--c-neutral);
   --color-neutral-soft: var(--c-neutral-soft);
 
-  --radius-control: 7px;
-  --radius-panel: 10px;
+  --color-rail: var(--c-rail);
+  --color-rail-raised: var(--c-rail-raised);
+  --color-rail-line: var(--c-rail-line);
+  --color-rail-ink: var(--c-rail-ink);
+  --color-rail-muted: var(--c-rail-muted);
+  --color-rail-accent: var(--c-rail-accent);
+
+  --radius-control: 8px;
+  --radius-panel: 12px;
 
   --font-sans:
-    "Segoe UI Variable Text", "Segoe UI", Inter, -apple-system, BlinkMacSystemFont, system-ui,
-    sans-serif;
-  --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, "SF Mono", ui-monospace, monospace;
+    "Inter Variable", "Segoe UI Variable Text", "Segoe UI", Inter, -apple-system,
+    BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono:
+    "JetBrains Mono Variable", "Cascadia Mono", "JetBrains Mono", Consolas, "SF Mono",
+    ui-monospace, monospace;
 }
 
 /* --- light (default, and what "system" resolves to in daylight) ----------- */
 :root {
-  --c-app: #f1f3f6;
+  --c-app: #f3f4f7;
   --c-surface: #ffffff;
   --c-raised: #ffffff;
-  --c-sunken: #f6f7f9;
-  --c-line: #e4e7ec;
-  --c-line-strong: #cbd1da;
+  --c-sunken: #f7f8fa;
+  --c-line: #e7e9ee;
+  --c-line-strong: #d3d7df;
 
-  --c-ink: #12151a;
-  --c-muted: #58616e;
-  --c-faint: #8b939f;
+  --c-ink: #10141d;
+  --c-muted: #57627a;
+  --c-faint: #8b95a8;
   --c-inverse: #ffffff;
 
-  --c-accent: #2563eb;
-  --c-accent-hover: #1d4ed8;
-  --c-accent-soft: #e9efff;
-  --c-accent-line: #bcd0fb;
+  --c-accent: #4f46e5;
+  --c-accent-hover: #4338ca;
+  --c-accent-soft: #eceefd;
+  --c-accent-line: #c5c9f7;
+  --c-accent-ink: #ffffff;
 
   --c-good: #15803d;
-  --c-good-soft: #e2f4e8;
+  --c-good-soft: #e3f5ea;
   --c-warn: #b45309;
-  --c-warn-soft: #fdf0dc;
-  --c-bad: #be123c;
-  --c-bad-soft: #fde9ed;
+  --c-warn-soft: #fdf0da;
+  --c-bad: #d1274a;
+  --c-bad-soft: #fde8ec;
   --c-info: #0e7490;
-  --c-info-soft: #e0f3f8;
-  --c-neutral: #4b5563;
-  --c-neutral-soft: #edeff2;
+  --c-info-soft: #dff3f8;
+  --c-neutral: #5b6678;
+  --c-neutral-soft: #eef0f4;
 
-  --shadow-panel: 0 1px 2px rgba(16, 20, 28, 0.04);
-  --shadow-pop: 0 8px 28px rgba(16, 20, 28, 0.12), 0 2px 6px rgba(16, 20, 28, 0.06);
-  --scrim: rgba(14, 18, 25, 0.42);
+  --c-rail: #12172a;
+  --c-rail-raised: #1b2238;
+  --c-rail-line: #232b45;
+  --c-rail-ink: #e9ecf5;
+  --c-rail-muted: #8d97b3;
+  --c-rail-accent: #a5b4fc;
+
+  --shadow-panel: 0 1px 2px rgba(16, 20, 28, 0.05), 0 0 0 1px rgba(16, 20, 28, 0.02);
+  --shadow-pop: 0 12px 32px rgba(16, 20, 28, 0.14), 0 2px 6px rgba(16, 20, 28, 0.06);
+  --shadow-float: 0 18px 48px rgba(16, 20, 28, 0.22), 0 2px 8px rgba(16, 20, 28, 0.1);
+  --scrim: rgba(12, 16, 26, 0.48);
 
   color-scheme: light;
 }
 
 /* --- dark ---------------------------------------------------------------- */
 :root[data-theme="dark"] {
-  --c-app: #0c0f14;
-  --c-surface: #14181f;
-  --c-raised: #1a1f28;
-  --c-sunken: #10141a;
-  --c-line: #232a35;
-  --c-line-strong: #37414f;
+  --c-app: #0b0d12;
+  --c-surface: #12151c;
+  --c-raised: #181c25;
+  --c-sunken: #0f1218;
+  --c-line: #212633;
+  --c-line-strong: #323a4b;
 
-  --c-ink: #e8ebf1;
-  --c-muted: #9ba5b3;
-  --c-faint: #6d7787;
-  --c-inverse: #0c0f14;
+  --c-ink: #e7eaf0;
+  --c-muted: #9aa4b6;
+  --c-faint: #6c7588;
+  --c-inverse: #0b0d12;
 
-  --c-accent: #3b82f6;
-  --c-accent-hover: #60a5fa;
-  --c-accent-soft: #16233b;
-  --c-accent-line: #2b4470;
+  --c-accent: #818cf8;
+  --c-accent-hover: #a5b4fc;
+  --c-accent-soft: #1d2242;
+  --c-accent-line: #364077;
+  --c-accent-ink: #0b0d12;
 
   --c-good: #4ade80;
   --c-good-soft: #12301e;
@@ -116,12 +145,20 @@
   --c-bad-soft: #3a1520;
   --c-info: #38bdf8;
   --c-info-soft: #0f2b39;
-  --c-neutral: #9ba5b3;
-  --c-neutral-soft: #1d232d;
+  --c-neutral: #9aa4b6;
+  --c-neutral-soft: #1d232e;
 
-  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-pop: 0 10px 34px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
-  --scrim: rgba(4, 6, 10, 0.62);
+  --c-rail: #0d1017;
+  --c-rail-raised: #161a24;
+  --c-rail-line: #1f2431;
+  --c-rail-ink: #e7eaf0;
+  --c-rail-muted: #7f899c;
+  --c-rail-accent: #a5b4fc;
+
+  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --shadow-float: 0 20px 56px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.5);
+  --scrim: rgba(3, 5, 9, 0.66);
 
   color-scheme: dark;
 }
@@ -129,22 +166,23 @@
 /* "System" is the absence of a choice — the media query decides. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
-    --c-app: #0c0f14;
-    --c-surface: #14181f;
-    --c-raised: #1a1f28;
-    --c-sunken: #10141a;
-    --c-line: #232a35;
-    --c-line-strong: #37414f;
+    --c-app: #0b0d12;
+    --c-surface: #12151c;
+    --c-raised: #181c25;
+    --c-sunken: #0f1218;
+    --c-line: #212633;
+    --c-line-strong: #323a4b;
 
-    --c-ink: #e8ebf1;
-    --c-muted: #9ba5b3;
-    --c-faint: #6d7787;
-    --c-inverse: #0c0f14;
+    --c-ink: #e7eaf0;
+    --c-muted: #9aa4b6;
+    --c-faint: #6c7588;
+    --c-inverse: #0b0d12;
 
-    --c-accent: #3b82f6;
-    --c-accent-hover: #60a5fa;
-    --c-accent-soft: #16233b;
-    --c-accent-line: #2b4470;
+    --c-accent: #818cf8;
+    --c-accent-hover: #a5b4fc;
+    --c-accent-soft: #1d2242;
+    --c-accent-line: #364077;
+    --c-accent-ink: #0b0d12;
 
     --c-good: #4ade80;
     --c-good-soft: #12301e;
@@ -154,12 +192,20 @@
     --c-bad-soft: #3a1520;
     --c-info: #38bdf8;
     --c-info-soft: #0f2b39;
-    --c-neutral: #9ba5b3;
-    --c-neutral-soft: #1d232d;
+    --c-neutral: #9aa4b6;
+    --c-neutral-soft: #1d232e;
 
-    --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-pop: 0 10px 34px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
-    --scrim: rgba(4, 6, 10, 0.62);
+    --c-rail: #0d1017;
+    --c-rail-raised: #161a24;
+    --c-rail-line: #1f2431;
+    --c-rail-ink: #e7eaf0;
+    --c-rail-muted: #7f899c;
+    --c-rail-accent: #a5b4fc;
+
+    --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.45);
+    --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+    --shadow-float: 0 20px 56px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.5);
+    --scrim: rgba(3, 5, 9, 0.66);
 
     color-scheme: dark;
   }
@@ -182,6 +228,18 @@
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
     font-variant-numeric: tabular-nums;
+    /* Inter's alternates: the open digit four and the single-storey a read better in
+       dense tables of numbers and short codes. */
+    font-feature-settings:
+      "cv11" 1,
+      "ss01" 1,
+      "tnum" 1;
+  }
+
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.012em;
   }
 
   /* Numbers in a column must line up or they cannot be compared at a glance. */
@@ -190,15 +248,22 @@
     font-variant-numeric: tabular-nums;
   }
 
+  code,
+  kbd,
+  pre,
+  .font-mono {
+    font-feature-settings: "liga" 0;
+  }
+
   ::selection {
     background: var(--c-accent);
-    color: #fff;
+    color: var(--c-accent-ink);
   }
 
   :focus-visible {
     outline: 2px solid var(--c-accent);
     outline-offset: 1px;
-    border-radius: 5px;
+    border-radius: 6px;
   }
 
   /* Someone who has asked their machine to stop moving things means it. */
@@ -230,6 +295,13 @@
     box-shadow: var(--shadow-pop);
   }
 
+  .float {
+    background-color: var(--c-raised);
+    border: 1px solid var(--c-line-strong);
+    border-radius: 14px;
+    box-shadow: var(--shadow-float);
+  }
+
   /* --------------------------------------------------------------- scrolling
      Every long region scrolls inside itself. The gutter is reserved so content
      does not shift by ten pixels the moment a list grows past its box. */
@@ -240,8 +312,7 @@
     scrollbar-color: var(--c-line-strong) transparent;
   }
 
-  /* A strip that scrolls only when it has to, and never shows a bar for it —
-     a 3px scrollbar under a row of tabs reads as damage, not as a control. */
+  /* A strip that scrolls only when it has to, and never shows a bar for it. */
   .scroll-x {
     overflow-x: auto;
     scrollbar-width: none;
@@ -251,8 +322,8 @@
   }
 
   *::-webkit-scrollbar {
-    width: 11px;
-    height: 11px;
+    width: 10px;
+    height: 10px;
   }
   *::-webkit-scrollbar-track {
     background: transparent;
@@ -274,23 +345,56 @@
   /* ----------------------------------------------------------------- tables */
 
   .thead th {
-    background-color: var(--c-sunken);
-    color: var(--c-faint);
-    font-size: 10.5px;
-    font-weight: 650;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    background-color: var(--c-surface);
+    color: var(--c-muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
   }
 
-  /* A hovered row gets a hairline on its leading edge rather than only a wash:
-     at this density a background change alone is easy to lose. */
+  /* A hovered row gets a wash *and* a hairline on its leading edge: at this
+     density a background change alone is easy to lose. */
   .row-hover {
-    transition: background-color 110ms ease;
-    box-shadow: inset 2px 0 0 transparent;
+    transition: background-color 90ms ease;
   }
   .row-hover:hover {
     background-color: var(--c-sunken);
+  }
+  .row-hover:hover > td:first-child {
     box-shadow: inset 2px 0 0 var(--c-accent-line);
+  }
+  .row-active > td {
+    background-color: var(--c-accent-soft) !important;
+  }
+
+  /* Pinned columns need their own edge once the table scrolls under them. */
+  .pin-left-shadow {
+    box-shadow: 4px 0 8px -6px rgba(16, 20, 28, 0.35);
+  }
+  .pin-right-shadow {
+    box-shadow: -4px 0 8px -6px rgba(16, 20, 28, 0.35);
+  }
+
+  /* ------------------------------------------------------------- keyboard */
+
+  .kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border: 1px solid var(--c-line-strong);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    background: var(--c-sunken);
+    color: var(--c-muted);
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1;
   }
 
   /* ------------------------------------------------------------- animation */
@@ -321,8 +425,6 @@
       transform: none;
     }
   }
-  /* Panels arrive a beat after the page, in order, so the eye is led down the
-     screen rather than hit with all of it at once. */
   .rise {
     animation: rise 240ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
   }
@@ -343,6 +445,20 @@
   }
   .slide-in-right {
     animation: slide-in-right 170ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  }
+
+  @keyframes slide-up {
+    from {
+      opacity: 0;
+      transform: translate(-50%, 12px);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+  }
+  .slide-up {
+    animation: slide-up 180ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
   }
 
   @keyframes pop-in {
@@ -427,6 +543,30 @@
     border-radius: 999px;
     background: currentColor;
     animation: ping-ring 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+
+  /* A live dot: something is happening right now. */
+  @keyframes live-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+  .live-dot {
+    animation: live-pulse 1.4s ease-in-out infinite;
+  }
+
+  /* The tour's spotlight. A box-shadow the size of the viewport is the cheapest
+     way to dim everything except one rectangle without a second layer. */
+  .spotlight {
+    position: fixed;
+    z-index: 90;
+    border-radius: 10px;
+    box-shadow: 0 0 0 9999px var(--scrim), 0 0 0 3px var(--c-accent);
+    transition:
+      top 220ms cubic-bezier(0.2, 0.8, 0.3, 1),
+      left 220ms cubic-bezier(0.2, 0.8, 0.3, 1),
+      width 220ms cubic-bezier(0.2, 0.8, 0.3, 1),
+      height 220ms cubic-bezier(0.2, 0.8, 0.3, 1);
+    pointer-events: none;
   }
 
   /* Buttons acknowledge the press. 60ms, not a bounce. */

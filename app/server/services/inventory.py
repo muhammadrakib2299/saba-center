@@ -225,6 +225,46 @@ def set_availability(
     return account
 
 
+def record_manual_sale_state(
+    session: Session, account: Account, *, offer_id: int, actor: str = "operator"
+) -> Account:
+    """Mark an account sold because the operator sold it by hand.
+
+    Deliberately separate from :func:`set_availability`, which refuses ``sold`` so that a
+    bulk action can never reach the terminal state by accident. This is the one other
+    door, and it is audited as its own action. It changes nothing about the credential:
+    signing out stays with settlement.
+    """
+    if account.availability is Availability.SOLD:
+        raise ConflictError("That account is already sold.")
+    if account.availability is Availability.QUARANTINED:
+        raise ConflictError("A quarantined account cannot be recorded as sold.")
+
+    previous = account.availability
+    account.availability = Availability.SOLD
+    account.held_reason = None
+    account.updated_at = utcnow()
+    audit.account_event(
+        session,
+        account_id=account.id,
+        kind=AccountEventKind.SOLD,
+        from_state=previous.value,
+        to_state=Availability.SOLD.value,
+        actor=actor,
+        detail={"offer_id": offer_id, "manual": True},
+    )
+    audit.record(
+        session,
+        action="account.sold_manually",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        before={"availability": previous.value},
+        after={"availability": Availability.SOLD.value, "offer_id": offer_id},
+    )
+    return account
+
+
 def record_verification(
     session: Session,
     account: Account,

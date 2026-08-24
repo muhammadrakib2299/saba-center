@@ -791,3 +791,90 @@ Two are computed rather than stored, and they are the ones that turn a list into
 **Test report:** `220 passed` (10 new), ruff clean, typecheck clean, frontend builds,
 `cli doctor` reports no problems, 64 API endpoints. Every Tailwind breakpoint is present in
 the built stylesheet.
+
+---
+
+## 14 · The review: "looks normal, especially the table" — and the things around it
+
+**Asked for:** every page, component, rail, topbar, font, colour, icon reconsidered; the
+table redesigned, including where the filters live; a site tour for someone who opens the
+app cold — what it is, what to add, where, how selling works, what must be true before a
+run; more table columns, the country as a full name with dial code and ISO code; an actions
+column for selling one account by hand (copy the number, then copy the login code); imports
+that scan for duplicates and check every account's health and proxy; an "Accounts Lab"
+menu that says *coming soon*; and my own suggestions on top.
+
+### Backend (P6)
+
+| Piece | Why |
+|---|---|
+| `domain/phones.py` `country_name` / `dial_code_for` | The number library already knows the names; every account, price and sale row now carries `country_name` and `dial_code` |
+| `services/importing.py` `preview()` | The scan the operator asked for: duplicates against inventory, half-pairs against open quarantine, unreadable files by opening them — **before a byte is copied** |
+| `schedule_scan()` / `scan_status()` | Workflow A step 8 finally exists: an import queues one `verify_account` per new account (idempotent) and one `check_proxies`; `/imports/{id}/scan` reports progress and `/rescan` re-proves |
+| `services/verification.py` `read_login_code()` | The manual-sale handover. Reads the account's own service chat **first** (a buyer who signs in immediately has already triggered the code), listens second; the audit records that a code was read, never which |
+| `services/manual_sales.py` | A hand-sale writes the same rows a run does — run, offer `source=manual`, sale in cents — and marks the account sold through its own audited door. The optional sign-out **is settlement**: token, archive, the single `log_out`. No quieter way was added |
+| `settlement.py` | A manual offer may settle even for the mini-app buyer: D20 forbids *automating* NewOne, not a person who has already been paid |
+| `worker.py` | Interactive kinds (`read_login_code`, `settle_offer`) are claimed before scheduled work, so a code read never queues behind an hourly proxy sweep |
+| `services/onboarding.py` | Six steps to a live sale, each read from the tables rather than ticked by hand |
+| `GET /accounts/export.csv` | The current filter as a spreadsheet, masked unless asked |
+| `TGSELL_TELEGRAM_FAKE` | Development only: routes every Telegram call at the in-memory fake so the whole UI can be driven in a browser against a throwaway data directory. `/health` reports it and the shell shows a banner |
+
+### Frontend
+
+* **Design system.** Inter and JetBrains Mono bundled (no fetch on a workstation that may
+  be offline), indigo accent, a darker **rail** in both themes so navigation reads as the
+  frame, a **topbar** on every page carrying the page's actions and the global tools —
+  search/jump, Help, the bell, theme, lock — with a hairline between them.
+* **The table, rebuilt.** One toolbar: search (`/`), quick tabs with counts, a **Filters**
+  panel built from the columns (countries as a checklist by name, states any-of, health and
+  2FA one-of), chips for what is applied. Headings are menus — sort, filter, hide. Identity
+  pinned left, **actions pinned right**, a floating selection bar, `j`/`k`/`Enter`, totals,
+  View for columns/density/stripes/numbers. Inventory gained Health (alive · last proof ·
+  exit), Worth with the best buyer beneath, and hidden-by-default Registered, Imported,
+  Username and Exit columns.
+* **Country cells.** A real SVG flag (Windows draws no flag emoji — the reason the first pass
+  showed "SY SY"), the name, and `dial · ISO` underneath. Flags load as one lazy chunk.
+* **Selling by hand.** Three numbered steps in a drawer: copy the number with the buyer's
+  own entry method spelled out; get the login code — shown once, big, with a copy button;
+  record the sale with the listed price prefilled and a sign-out option behind a typed
+  confirmation. The buyer defaults to today's best payer for that country.
+* **Imports.** Preview before import, two scan options, and a report modal that fills in
+  live: alive · dead · cloud password · unreachable · waiting, plus each exit's health.
+* **Onboarding.** A welcome dialog on first unlock; an eleven-stop spotlight tour that
+  navigates between screens (and to a specific Settings tab); a getting-started checklist on
+  the Dashboard; a "how a sale works" walkthrough and the shortcuts under Help.
+* **Ctrl+K** palette — every screen, the actions, and "find this number in inventory".
+  `g` then a letter jumps too.
+* **Accounts Lab** — the placeholder, with what it will be: profile polish, warm-up, session
+  hygiene, batches.
+
+### Verified, by using it
+
+A throwaway instance (own data directory, own disposable passphrase, the fake Telegram, 53
+synthetic pairs + 3 oddities) driven in Chrome:
+
+```
+preview        56 found · 53 new · 2 half a pair · 1 unreadable — nothing copied
+import         53 imported · 53 verify tasks + 1 exit check queued automatically
+scan           53 of 53 checked → 53 alive, sellable · exit degraded (unroutable in the sandbox)
+prices         25 + 19 read from the captured lists → matrix with names and dial codes
+tour           11 stops, every screen, keyboard driven, Settings tab targeted by URL
+inventory      filters panel · header menus · view menu · flags · health · worth
+sell by hand   number copied → login code 12345 read from the fake → sale recorded
+               → row sold · Sales shows it (source: manual) · Activity shows all three rows
+               → "sold but still signed in" notice raised, as it should for TG GET
+real folder    `Accounts files/` previewed read-only: 3 pairs, 2 orphans, reasons given
+dark / light   every screen · collapsed rail · Ctrl+K · Ctrl+B
+```
+
+Fixed while using it: header labels truncated inside table cells (a percentage max-width
+inside a `<th>` resolves to nothing); the tour spotlight froze around a panel's loading
+skeleton (it now follows the element with a ResizeObserver); a login-code read could wait
+behind an 8-second proxy dial (interactive tasks go first); two screens had both a page
+search and a table search (one each now).
+
+**Test report:** `243 passed` (23 new), ruff clean, `tsc` clean, frontend builds
+(flags in a 236 kB lazy chunk), 72 API endpoints.
+
+**Still deliberately unproven:** a real login-code read and a real hand-sale against a live
+buyer — the fake returns `12345`; the operator's first real one is theirs to make.

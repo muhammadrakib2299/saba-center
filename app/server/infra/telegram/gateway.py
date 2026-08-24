@@ -113,6 +113,15 @@ class AccountSession(Protocol):
 
     async def wait_for_login_code(self, timeout_s: int) -> str | None: ...
 
+    async def recent_login_code(self, max_age_s: int) -> str | None:
+        """A code that arrived *before* anyone started listening.
+
+        A buyer that signs in the moment the number is pasted has already triggered the
+        code by the time the operator clicks "get code"; waiting for a *new* message would
+        then wait forever. Read the service chat first, listen second.
+        """
+        ...
+
     async def authorizations(self) -> list[str]: ...
 
     async def log_out(self) -> None:

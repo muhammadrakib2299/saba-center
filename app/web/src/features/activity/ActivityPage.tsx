@@ -29,6 +29,7 @@ import {
   Panel,
   Pill,
   RelativeTime,
+  CopyValue,
   Row,
   SearchInput,
   Segmented,
@@ -146,7 +147,7 @@ export function ActivityPage() {
       value: (row) => row.entity_id ?? "",
       render: (row) =>
         row.entity_id ? (
-          <span className="truncate font-mono text-[11.5px] text-ink">{row.entity_id}</span>
+          <CopyValue value={row.entity_id} />
         ) : (
           <span className="text-faint">—</span>
         ),
@@ -269,10 +270,12 @@ export function ActivityPage() {
             columns={columns}
             getKey={(row) => row.id}
             slStart={(page - 1) * pageSize}
+            searchable={false}
             loading={events.isLoading}
             error={events.error}
             onRetry={() => events.refetch()}
             onRowClick={setOpen}
+            activeKey={open?.id}
             filters={filters}
             onFiltersChange={(next) => {
               setFilters(next);
@@ -350,7 +353,7 @@ function EventDrawer({ event, onClose }: { event: AuditRow; onClose: () => void 
           <Row label="Actor">{event.actor}</Row>
           <Row label="Entity">{event.entity_type ?? "—"}</Row>
           <Row label="Subject">
-            <span className="font-mono text-[11.5px]">{event.entity_id ?? "—"}</span>
+            {event.entity_id ? <CopyValue value={event.entity_id} /> : "—"}
           </Row>
           <Row label="Record">#{event.id}</Row>
         </div>

@@ -19,6 +19,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type BuyerSummary, type PriceRow } from "../../api/client";
+import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
@@ -35,7 +36,6 @@ import {
   PageHeader,
   Panel,
   Pill,
-  SearchInput,
   cx,
   inputClass,
   money,
@@ -137,7 +137,10 @@ export function PricesPage() {
 
     const needle = query.trim().toLowerCase();
     return [...byCountry.entries()]
-      .filter(([iso]) => !needle || iso.toLowerCase().includes(needle))
+      .filter(
+        ([iso]) =>
+          !needle || iso.toLowerCase().includes(needle) || countryName(iso).toLowerCase().includes(needle),
+      )
       .map(([iso, byBuyer]) => {
         const usable = active
           .map((buyer) => byBuyer[buyer.key])
@@ -181,13 +184,17 @@ export function PricesPage() {
     {
       key: "country",
       header: "Country",
-      width: "96px",
-      filter: "text",
+      width: "176px",
       sortable: true,
       pin: true,
       required: true,
-      value: (row) => row.iso,
-      render: (row) => <CountryCell iso={row.iso} />,
+      value: (row) => `${countryName(row.iso)} ${row.iso}`,
+      render: (row) => (
+        <CountryCell
+          iso={row.iso}
+          dial={Object.values(row.byBuyer).find((entry) => entry.dial_code)?.dial_code}
+        />
+      ),
       total: () => "Total",
     },
     {
@@ -317,22 +324,9 @@ export function PricesPage() {
         }
         tools={
           <>
-            <SearchInput
-              value={query}
-              onChange={setQuery}
-              placeholder="Country code"
-              className="w-40"
-            />
-            <Button
-              size="sm"
-              variant={onlyStocked ? "primary" : "default"}
-              onClick={() => setOnlyStocked((value) => !value)}
-              title="Only countries we actually hold stock in"
-            >
-              <Icon.Inventory size={11} {...ICON} />
-              Held only
-            </Button>
-
+            <span className="text-[11.5px] text-muted">
+              Freshness per buyer — refresh one, or paste a list the app could not reach:
+            </span>
             <span className="ml-auto flex flex-wrap items-center gap-1.5">
               {active.map((buyer) => (
                 <BuyerChip
@@ -413,6 +407,7 @@ export function PricesPage() {
             bodyClassName="p-0"
             rise={2}
             busy={prices.isFetching}
+            tourId="prices-matrix"
           >
             <DataTable
               id="prices"
@@ -422,6 +417,20 @@ export function PricesPage() {
               totals
               striped
               title={`${rows.length} countr${rows.length === 1 ? "y" : "ies"}`}
+              search={query}
+              onSearchChange={setQuery}
+              searchPlaceholder="Country name or code"
+              toolbarLeft={
+                <Button
+                  size="sm"
+                  variant={onlyStocked ? "soft" : "default"}
+                  onClick={() => setOnlyStocked((value) => !value)}
+                  title="Only countries we actually hold stock in"
+                >
+                  <Icon.Inventory size={11} {...ICON} />
+                  Held only
+                </Button>
+              }
               loading={prices.isLoading}
               error={prices.error}
               onRetry={() => prices.refetch()}

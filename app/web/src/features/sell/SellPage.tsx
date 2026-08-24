@@ -15,6 +15,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError, type RunPreview } from "../../api/client";
+import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
@@ -79,6 +80,15 @@ export function SellPage() {
     return map;
   }, [prices.data]);
 
+  /** country → dial code, from whichever price row carried one. */
+  const dial = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of prices.data ?? []) {
+      if (row.dial_code && !map.has(row.country_iso)) map.set(row.country_iso, row.dial_code);
+    }
+    return map;
+  }, [prices.data]);
+
   const phonesFor = async () => {
     const accounts = await api.accounts({
       availability: ["sellable"],
@@ -135,13 +145,12 @@ export function SellPage() {
     {
       key: "country",
       header: "Country",
-      width: "96px",
-      filter: "text",
+      width: "176px",
       sortable: true,
       pin: true,
       required: true,
-      value: (row) => row.country,
-      render: (row) => <CountryCell iso={row.country} />,
+      value: (row) => `${countryName(row.country)} ${row.country}`,
+      render: (row) => <CountryCell iso={row.country} dial={dial.get(row.country)} />,
       total: () => "Total",
     },
     {
@@ -301,6 +310,7 @@ export function SellPage() {
               bodyClassName="p-0"
               rise={1}
               busy={overview.isFetching}
+              tourId="sell-matrix"
             >
               <DataTable
                 id="sell-matrix"

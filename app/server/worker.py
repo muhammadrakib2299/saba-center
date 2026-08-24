@@ -85,6 +85,18 @@ def enqueue(
 def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
     source = validate_source(str(payload["source_path"]))
     report = Importer().run(Path(source), note=payload.get("note"))
+
+    # Workflow A, step 8: copying the files is not the end of an import. Every new
+    # account is asked whether it still signs in, and the exits are dialled once.
+    scan = {"verify_queued": 0, "proxy_check": 0}
+    verify = bool(payload.get("verify_after", True))
+    proxies = bool(payload.get("check_proxies", True))
+    if (verify or proxies) and report.imported:
+        from .services.importing import schedule_scan
+
+        with session_scope() as session:
+            scan = schedule_scan(session, report.import_id, verify=verify, proxies=proxies)
+
     return {
         "import_id": report.import_id,
         "found": report.found,
@@ -93,6 +105,26 @@ def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
         "quarantined": report.quarantined,
         "orphans_resolved": report.orphans_resolved,
         "duration_ms": report.duration_ms,
+        **scan,
+    }
+
+
+@handler("read_login_code")
+async def _read_login_code(payload: dict[str, Any]) -> dict[str, Any]:
+    """The manual-sale handover: read the code Telegram sent to the account being sold."""
+    from .services.verification import read_login_code
+
+    report = await read_login_code(
+        str(payload["phone"]),
+        timeout_s=int(payload["timeout_s"]) if payload.get("timeout_s") else None,
+        owner=worker_id(),
+    )
+    return {
+        "phone": report.phone,
+        "code": report.code,
+        "source": report.source,
+        "waited_s": report.waited_s,
+        "detail": report.detail,
     }
 
 
@@ -258,16 +290,27 @@ def _backup(_payload: dict[str, Any]) -> dict[str, Any]:
 
 
 # --- the loop --------------------------------------------------------------
+#: Tasks a person is watching a spinner for. They are claimed before scheduled work, so a
+#: login-code read never queues behind an hourly proxy sweep.
+INTERACTIVE_KINDS = ("read_login_code", "settle_offer")
+
+
 def claim_one(session: Session, owner: str) -> Task | None:
-    """Claim the oldest due task whose account is not already leased (B23)."""
+    """Claim the oldest due task whose account is not already leased (B23).
+
+    Interactive kinds go first; among equals, the oldest wins.
+    """
+    from sqlalchemy import case
+
     now = utcnow()
+    priority = case((Task.kind.in_(INTERACTIVE_KINDS), 0), else_=1)
     candidates = session.scalars(
         select(Task)
         .where(
             Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
             Task.next_run_at <= now,
         )
-        .order_by(Task.next_run_at, Task.id)
+        .order_by(priority, Task.next_run_at, Task.id)
         .limit(20)
     ).all()
 

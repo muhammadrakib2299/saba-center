@@ -15,7 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from ..domain.phones import mask
+from ..domain.phones import country_name, dial_code_for, mask
 
 #: Field names that must never appear in a response model. Enforced by test.
 FORBIDDEN_FIELDS = {
@@ -55,21 +55,29 @@ class AccountSummary(BaseModel):
     liveness: str
     availability: str
     country_iso: str | None
+    country_name: str | None = None
+    """``Spain`` — the ISO code is for machines; a person reads the name."""
     country_source: str
     dial_code: str | None
     twofa_present: bool
     twofa_password_stored: bool
     """The R2 gap is ``twofa_present and not twofa_password_stored`` — visible, never the secret."""
     proxy_id: int | None
+    proxy_health: str | None = None
+    """ok · degraded · dead · unknown, from the last exit check. The exit is half the
+    account's health: a dead proxy makes a live account unreachable."""
     import_id: int | None
     imported_at: datetime
+    register_time: datetime | None = None
     last_verified_at: datetime | None
     verify_result: str | None
     held_reason: str | None
     is_stale: bool
 
     @classmethod
-    def from_account(cls, account: Any, *, stale_before: datetime) -> AccountSummary:
+    def from_account(
+        cls, account: Any, *, stale_before: datetime, proxy_health: str | None = None
+    ) -> AccountSummary:
         return cls(
             phone=account.phone,
             phone_masked=mask(account.phone),
@@ -79,13 +87,16 @@ class AccountSummary(BaseModel):
             liveness=str(account.liveness),
             availability=str(account.availability),
             country_iso=account.country_iso,
+            country_name=country_name(account.country_iso),
             country_source=str(account.country_source),
-            dial_code=account.dial_code,
+            dial_code=account.dial_code or dial_code_for(account.country_iso),
             twofa_present=bool(account.twofa_present),
             twofa_password_stored=account.twofa_password_enc is not None,
             proxy_id=account.proxy_id,
+            proxy_health=proxy_health,
             import_id=account.import_id,
             imported_at=account.imported_at,
+            register_time=account.register_time,
             last_verified_at=account.last_verified_at,
             verify_result=account.verify_result,
             held_reason=account.held_reason,
@@ -124,7 +135,6 @@ class AccountDetail(AccountSummary):
     reg_outcome: str | None = None
     reg_provider: str | None = None
     sidecar_country: str | None = None
-    register_time: datetime | None = None
     cost_cents: int | None = None
     notes: str | None = None
     vault_path: str
@@ -158,6 +168,56 @@ class BulkAction(BaseModel):
 class ImportRequest(BaseModel):
     source_path: str = Field(min_length=1)
     note: str | None = None
+    verify_after: bool = True
+    """Queue a proof-of-sign-in for every new account once the copy is done."""
+    check_proxies: bool = True
+    """Dial each exit the new accounts use."""
+
+
+class ImportPreviewRequest(BaseModel):
+    source_path: str = Field(min_length=1)
+
+
+class ImportPreviewItemOut(BaseModel):
+    stem: str
+    phone_masked: str
+    status: str
+    """new · duplicate · resolves_orphan · orphan · unreadable · legacy"""
+    detail: str
+    country_iso: str | None = None
+    country_name: str | None = None
+    existing_availability: str | None = None
+
+
+class ImportPreviewOut(BaseModel):
+    """What an import would do — duplicates, orphans and unreadable files found before
+    anything is copied."""
+
+    source_path: str
+    found: int
+    new: int
+    duplicates: int
+    resolves_orphans: int
+    orphans: int
+    unreadable: int
+    legacy: int
+    by_country: dict[str, int]
+    warnings: list[str]
+    items: list[ImportPreviewItemOut]
+
+
+class ImportScanOut(BaseModel):
+    """Progress of the health scan that follows an import."""
+
+    import_id: int
+    total: int
+    checked: int
+    pending: int
+    sellable: int
+    outcomes: dict[str, int]
+    proxies: list[dict]
+    duplicates: int
+    done: bool
 
 
 class ImportItemOut(BaseModel):
@@ -259,6 +319,66 @@ class HealthOut(BaseModel):
     open_quarantine: int
     pending_tasks: int
     worker_running: bool
+    telegram_fake: bool = False
+    """True only in a development instance routed at the in-memory Telegram."""
+
+
+# --- selling one account by hand ---------------------------------------------
+
+
+class LoginCodeRequest(BaseModel):
+    timeout_s: int | None = Field(default=None, ge=10, le=600)
+
+
+class ManualSalePreviewRequest(BaseModel):
+    buyer: str
+    sign_out: bool = False
+
+
+class ManualSalePreviewOut(BaseModel):
+    buyer: str
+    display_name: str
+    buyer_handle: str
+    entry_hint: str
+    phone: str
+    phone_masked: str
+    country_iso: str | None
+    country_name: str | None
+    suggested_price_cents: int | None
+    price_age_seconds: int | None
+    requires_sign_out: bool
+    verification_seconds: int | None
+    can_sign_out_now: bool
+    sign_out_blockers: list[str]
+    twofa_present: bool
+    twofa_password_stored: bool
+    warnings: list[str]
+    blockers: list[str]
+    confirm_token: str | None = None
+    confirmation_phrase: str | None = None
+    confirm_expires_at: datetime | None = None
+
+
+class ManualSaleRequest(BaseModel):
+    buyer: str
+    price_cents: int = Field(ge=0, le=100_000)
+    quoted_price_cents: int | None = Field(default=None, ge=0, le=100_000)
+    note: str | None = Field(default=None, max_length=500)
+    sign_out: bool = False
+    confirm_token: str | None = None
+
+
+class ManualSaleOut(BaseModel):
+    offer_id: int
+    sale_id: int
+    availability: str
+    sign_out_task_id: int | None = None
+
+
+class OnboardingOut(BaseModel):
+    steps: list[dict]
+    complete: bool
+    telegram_fake: bool = False
 
 
 # --- P1: verification, buyers, money ---------------------------------------
@@ -321,6 +441,7 @@ class SaleOut(BaseModel):
     id: int
     phone_masked: str
     country_iso: str | None
+    country_name: str | None = None
     buyer: str
     price_cents: int
     price_display: str
@@ -365,6 +486,8 @@ class PriceIngestRequest(BaseModel):
 class PriceRowOut(BaseModel):
     buyer: str
     country_iso: str
+    country_name: str | None = None
+    dial_code: str | None = None
     price_cents: int
     capacity: str
     qty_wanted: int | None = None

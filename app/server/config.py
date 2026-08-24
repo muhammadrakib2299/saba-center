@@ -48,6 +48,13 @@ class Settings(BaseSettings):
     price_refresh_seconds: int = 3600
     """How often prices are pulled. Buyers move them within a day (**N17**)."""
 
+    telegram_fake: bool = False
+    """Development only. Route every Telegram call to the in-memory fake, so the UI can be
+    exercised end to end against a throwaway data directory. Reported by /health."""
+
+    login_code_wait_seconds: int = 120
+    """How long the manual-sale login-code reader listens before giving up."""
+
     verify_concurrency: int = 4
     verify_timeout_s: int = 45
 

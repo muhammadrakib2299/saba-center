@@ -52,4 +52,5 @@ def health(session: Session = Depends(db_session)) -> HealthOut:
         )
         or 0,
         worker_running=worker_is_running(),
+        telegram_fake=settings.telegram_fake,
     )

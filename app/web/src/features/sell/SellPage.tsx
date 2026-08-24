@@ -1,32 +1,50 @@
 /**
  * Sell — the matrix, the gate, and the run.
  *
- * The dry-run toggle defaults to dry, the limit starts small, and a live run cannot be
- * started until the server hands back a confirmation token naming the exact accounts. If
- * the server lists any blocker, the button is replaced by the reasons rather than being
- * greyed out with no explanation.
+ * The dry-run toggle defaults to dry, the limit starts small, and a live run cannot start
+ * until the server hands back a confirmation token naming the exact accounts. If the server
+ * lists a blocker, the button is replaced by the reason rather than greyed out with no
+ * explanation — a disabled button that will not say why is the worst control in software.
+ *
+ * The matrix now carries each buyer's published demand where they publish one: a country
+ * where somebody wants forty accounts at $0.55 is a different opportunity from one where
+ * they want two at $0.90, and the price alone does not say which.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, ApiError, type RunPreview, type SellOverview } from "../../api/client";
+import { api, ApiError, type RunPreview } from "../../api/client";
+import * as Icon from "../../components/icons";
+import { useToast } from "../../components/toast";
 import {
+  Age,
   Button,
   CountryCell,
   EmptyState,
-  ErrorState,
   Field,
+  Grid,
   Modal,
+  Page,
+  PageBody,
+  PageHeader,
+  Panel,
+  Pill,
   RelativeTime,
-  Skeleton,
+  SkeletonRows,
+  Stat,
+  Td,
+  Th,
   cx,
   inputClass,
   money,
+  selectClass,
 } from "../../components/ui";
 
 export function SellPage() {
   const queryClient = useQueryClient();
+  const toast = useToast();
+
   const [buyer, setBuyer] = useState<string | null>(null);
   const [country, setCountry] = useState<string | null>(null);
   const [limit, setLimit] = useState(10);
@@ -35,27 +53,37 @@ export function SellPage() {
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const overview = useQuery({
-    queryKey: ["sell-overview"],
-    queryFn: () => api.sellOverview({}),
-  });
+  const overview = useQuery({ queryKey: ["sell-overview"], queryFn: () => api.sellOverview({}) });
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  const prices = useQuery({ queryKey: ["prices"], queryFn: () => api.prices() });
   const runs = useQuery({ queryKey: ["runs"], queryFn: () => api.runs(), refetchInterval: 5000 });
+  const unreviewed = useQuery({
+    queryKey: ["offers", "unreviewed"],
+    queryFn: () => api.offers({ unreviewed: true }),
+    refetchInterval: 30_000,
+  });
+
+  /** buyer|country → how many that buyer still says they want. */
+  const demand = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of prices.data ?? []) {
+      if (row.qty_wanted !== null) map.set(`${row.buyer}|${row.country_iso}`, row.qty_wanted);
+    }
+    return map;
+  }, [prices.data]);
+
+  const phonesFor = async () => {
+    const accounts = await api.accounts({
+      availability: ["sellable"],
+      country: country ? [country] : undefined,
+      page_size: limit,
+    });
+    return accounts.items.map((account) => account.phone);
+  };
 
   const previewMutation = useMutation({
-    mutationFn: async () => {
-      const accounts = await api.accounts({
-        availability: ["sellable"],
-        country: country ? [country] : undefined,
-        page_size: limit,
-      });
-      return api.previewRun({
-        buyer: buyer as string,
-        phones: accounts.items.map((a) => a.phone),
-        dry_run: dryRun,
-        limit,
-      });
-    },
+    mutationFn: async () =>
+      api.previewRun({ buyer: buyer as string, phones: await phonesFor(), dry_run: dryRun, limit }),
     onSuccess: (data) => {
       setPreview(data);
       setError(null);
@@ -64,148 +92,250 @@ export function SellPage() {
   });
 
   const startRun = useMutation({
-    mutationFn: async () => {
-      const accounts = await api.accounts({
-        availability: ["sellable"],
-        country: country ? [country] : undefined,
-        page_size: limit,
-      });
-      return api.startRun({
+    mutationFn: async () =>
+      api.startRun({
         buyer: buyer as string,
-        phones: accounts.items.map((a) => a.phone),
+        phones: await phonesFor(),
         dry_run: dryRun,
         limit,
         confirm_token: preview?.confirm_token ?? undefined,
-      });
-    },
+      }),
     onSuccess: () => {
+      const wasDry = preview?.dry_run ?? true;
+      const count = preview?.count ?? 0;
       setPreview(null);
       setTyped("");
       queryClient.invalidateQueries({ queryKey: ["runs"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["sell-overview"] });
+      toast.success(
+        wasDry ? "Dry run started" : "Live run started",
+        `${count} account${count === 1 ? "" : "s"} to ${preview?.display_name ?? buyer}. Watch it below.`,
+      );
     },
     onError: (err) => setError((err as ApiError).problem?.detail ?? "The run was refused."),
   });
 
-  const data: SellOverview | undefined = overview.data;
-  const activeBuyers = (buyers.data ?? []).filter((b) => b.active);
+  const data = overview.data;
+  const activeBuyers = useMemo(
+    () => (buyers.data ?? []).filter((row) => row.active),
+    [buyers.data],
+  );
+  const selectedCountry = data?.countries.find((row) => row.country === country);
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Sell</h1>
-          {data && (
-            <p className="text-sm text-slate-500">
-              {data.sellable_total} sellable · expected{" "}
-              <strong className="text-slate-700 dark:text-slate-200">
-                {money(data.expected_total_cents)}
-              </strong>{" "}
-              at best prices
-              {data.price_age_seconds !== null && (
-                <> · prices {Math.round(data.price_age_seconds / 60)} min old</>
-              )}
-            </p>
-          )}
-        </div>
-      </header>
+    <Page>
+      <PageHeader
+        title="Sell"
+        icon={<Icon.Send size={18} />}
+        subtitle={
+          data
+            ? `${data.sellable_total} sellable · ${data.countries.length} countries with stock`
+            : "Working out what is sellable"
+        }
+        actions={
+          <Button onClick={() => overview.refetch()} loading={overview.isFetching}>
+            <Icon.Refresh size={13} />
+            Recalculate
+          </Button>
+        }
+      />
 
-      <div className="min-h-0 flex-1 overflow-auto p-5">
-        {overview.isLoading && <Skeleton rows={8} />}
-        {overview.isError && <ErrorState error={overview.error} onRetry={() => overview.refetch()} />}
-        {data && data.countries.length === 0 && (
-          <EmptyState
-            title="Nothing sellable"
-            hint="Import and verify accounts first, then pull buyer prices."
+      <PageBody className="space-y-4">
+        <Grid cols={4}>
+          <Stat
+            label="Sellable"
+            value={data?.sellable_total ?? 0}
+            icon={<Icon.Package size={14} />}
+            loading={overview.isLoading}
+            tone="good"
           />
-        )}
+          <Stat
+            label="Expected at best prices"
+            value={money(data?.expected_total_cents)}
+            icon={<Icon.Dollar size={14} />}
+            loading={overview.isLoading}
+            tone="accent"
+            sub="routing each country to whoever pays most"
+          />
+          <Stat
+            label="Price age"
+            value={
+              data?.price_age_seconds !== null && data?.price_age_seconds !== undefined ? (
+                <Age seconds={data.price_age_seconds} />
+              ) : (
+                "—"
+              )
+            }
+            icon={<Icon.Clock size={14} />}
+            loading={overview.isLoading}
+            sub={
+              data?.unpriced_countries.length
+                ? `${data.unpriced_countries.length} countries have no usable price`
+                : "every country with stock is priced"
+            }
+          />
+          <Stat
+            label="Replies to read"
+            value={unreviewed.data?.length ?? 0}
+            icon={<Icon.Alert size={14} />}
+            loading={unreviewed.isLoading}
+            tone={(unreviewed.data?.length ?? 0) > 0 ? "warn" : "good"}
+            sub="a reply nobody classified sold nothing and taught nothing"
+          />
+        </Grid>
 
-        {data && data.countries.length > 0 && (
-          <section>
-            <h2 className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
-              Buyer × country
-            </h2>
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
-                <tr className="border-b border-slate-200 dark:border-slate-800">
-                  <th className="py-2 font-medium">Country</th>
-                  <th className="py-2 font-medium text-right">Held</th>
-                  {activeBuyers.map((b) => (
-                    <th key={b.key} className="py-2 font-medium">
-                      {b.display_name}
-                    </th>
+        {/* --------------------------------------------------------- matrix */}
+        <Panel
+          title="Buyer × country"
+          icon={<Icon.Globe size={14} />}
+          hint="click a price to plan a run · ×n is how many that buyer still wants"
+          loading={overview.isLoading}
+          busy={overview.isFetching}
+          error={overview.error}
+          onRetry={() => overview.refetch()}
+          skeleton={<SkeletonRows rows={8} cols={5} />}
+          bodyClassName="p-0"
+        >
+          {(data?.countries.length ?? 0) === 0 ? (
+            <EmptyState
+              title="Nothing sellable"
+              hint="Import and verify accounts first, then pull buyer prices."
+              icon={<Icon.Package size={20} />}
+            />
+          ) : (
+            <table className="w-full border-collapse">
+              <thead className="thead">
+                <tr>
+                  <Th width="110px">Country</Th>
+                  <Th align="right" width="70px">
+                    Held
+                  </Th>
+                  {activeBuyers.map((row) => (
+                    <Th key={row.key} align="center">
+                      {row.display_name}
+                    </Th>
                   ))}
-                  <th className="py-2 font-medium text-right">Expected</th>
+                  <Th align="right" width="110px">
+                    Expected
+                  </Th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {data.countries.map((row) => (
-                  <tr key={row.country} className="h-10">
-                    <td>
+              <tbody>
+                {(data?.countries ?? []).map((row) => (
+                  <tr key={row.country} className={cx(country === row.country ? "bg-accent-soft" : "row-hover")}>
+                    <Td>
                       <CountryCell iso={row.country} />
-                    </td>
-                    <td className="text-right tabular-nums text-slate-600 dark:text-slate-300">
+                    </Td>
+                    <Td align="right" className="text-muted">
                       {row.count}
-                    </td>
-                    {activeBuyers.map((b) => {
-                      const cell = row.per_buyer.find((p) => p.buyer === b.key);
-                      const isBest = row.best_buyer === b.key;
-                      const blocked = cell?.capacity === "full" || cell?.price_cents === null;
+                    </Td>
+                    {activeBuyers.map((entry) => {
+                      const cell = row.per_buyer.find((item) => item.buyer === entry.key);
+                      const isBest = row.best_buyer === entry.key;
+                      const blocked =
+                        !cell || cell.capacity === "full" || cell.price_cents === null;
+                      const wanted = demand.get(`${entry.key}|${row.country}`);
                       return (
-                        <td key={b.key}>
+                        <Td key={entry.key} align="center">
                           <button
                             type="button"
-                            disabled={blocked || !cell}
+                            disabled={blocked}
                             onClick={() => {
-                              setBuyer(b.key);
+                              setBuyer(entry.key);
                               setCountry(row.country);
-                              setLimit(Math.min(row.count, 10));
+                              setLimit(Math.min(row.count, wanted && wanted > 0 ? wanted : 10));
+                              setError(null);
                             }}
-                            title={row.reason}
+                            title={
+                              blocked
+                                ? cell?.capacity === "full"
+                                  ? `${entry.display_name} is full for ${row.country.toUpperCase()}`
+                                  : `No usable price from ${entry.display_name}`
+                                : `${row.reason} · click to plan a run`
+                            }
                             className={cx(
-                              "rounded px-2 py-1 text-sm tabular-nums transition-colors",
-                              blocked && "cursor-not-allowed text-slate-400 line-through",
-                              !blocked && isBest &&
-                                "bg-emerald-500/10 font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300",
-                              !blocked && !isBest &&
-                                "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
+                              "inline-flex items-center gap-1.5 rounded-[6px] px-2 py-1 tabular-nums transition-colors",
+                              blocked && "cursor-not-allowed text-faint line-through",
+                              !blocked &&
+                                isBest &&
+                                "bg-good-soft font-semibold text-good hover:brightness-95",
+                              !blocked && !isBest && "text-muted hover:bg-sunken hover:text-ink",
                             )}
                           >
                             {cell?.price_cents !== null && cell?.price_cents !== undefined
-                              ? `${row.count} · ${money(cell.price_cents)}`
+                              ? money(cell.price_cents)
                               : "—"}
+                            {!blocked && wanted !== undefined && (
+                              <span
+                                className={cx(
+                                  "rounded px-1 py-px text-[10.5px] font-semibold",
+                                  wanted === 0
+                                    ? "bg-neutral-soft text-neutral"
+                                    : "bg-accent-soft text-accent",
+                                )}
+                                title={`${entry.display_name} still wants ${wanted}`}
+                              >
+                                ×{wanted}
+                              </span>
+                            )}
+                            {!blocked && cell?.price_age_seconds !== null && (
+                              <Age seconds={cell?.price_age_seconds} />
+                            )}
                           </button>
-                        </td>
+                        </Td>
                       );
                     })}
-                    <td className="text-right tabular-nums font-medium text-slate-800 dark:text-slate-100">
+                    <Td align="right" className="font-medium">
                       {money(row.expected_cents)}
-                    </td>
+                    </Td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </section>
-        )}
+          )}
+        </Panel>
 
+        {/* ------------------------------------------------------ the plan */}
         {buyer && (
-          <section className="mt-6 max-w-2xl rounded border border-slate-200 p-4 dark:border-slate-800">
-            <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-              Offer {country?.toUpperCase()} to {buyer}
-            </h2>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <Panel
+            title={`Offer ${country?.toUpperCase()} to ${
+              activeBuyers.find((row) => row.key === buyer)?.display_name ?? buyer
+            }`}
+            icon={<Icon.Play size={14} />}
+            hint={
+              selectedCountry
+                ? `${selectedCountry.count} held · ${selectedCountry.reason}`
+                : undefined
+            }
+            actions={
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setBuyer(null);
+                  setCountry(null);
+                  setError(null);
+                }}
+              >
+                <Icon.X size={13} />
+                Clear
+              </Button>
+            }
+          >
+            <div className="grid gap-3 sm:grid-cols-[120px_220px_1fr]">
               <Field label="How many">
                 <input
                   type="number"
                   min={1}
+                  max={selectedCountry?.count ?? 999}
                   className={inputClass}
                   value={limit}
                   onChange={(event) => setLimit(Math.max(1, Number(event.target.value)))}
                 />
               </Field>
-              <Field label="Mode" hint="Dry runs talk to the buyer but destroy nothing.">
+              <Field label="Mode" hint="Dry runs talk to the buyer and destroy nothing.">
                 <select
-                  className={inputClass}
+                  className={selectClass}
                   value={dryRun ? "dry" : "live"}
                   onChange={(event) => setDryRun(event.target.value === "dry")}
                 >
@@ -216,82 +346,157 @@ export function SellPage() {
               <div className="flex items-end">
                 <Button
                   variant={dryRun ? "primary" : "danger"}
-                  className="w-full justify-center"
-                  disabled={previewMutation.isPending}
+                  className="w-[160px]"
+                  loading={previewMutation.isPending}
                   onClick={() => previewMutation.mutate()}
                 >
-                  {previewMutation.isPending ? "Checking…" : "Preview"}
+                  <Icon.Check size={13} />
+                  Preview
                 </Button>
               </div>
             </div>
-            {error && <p className="mt-3 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
-          </section>
+
+            {!dryRun && (
+              <p className="mt-3 flex items-start gap-2 rounded-[8px] bg-bad-soft px-3 py-2.5 text-[12.5px] leading-relaxed text-bad">
+                <Icon.Alert size={14} className="mt-0.5 shrink-0" />
+                A live run signs each sold account out and deletes its session permanently.
+                Nothing about that is reversible.
+              </p>
+            )}
+
+            {error && (
+              <p className="mt-3 flex items-start gap-2 rounded-[8px] bg-bad-soft px-3 py-2 text-[12.5px] text-bad">
+                <Icon.Alert size={14} className="mt-px shrink-0" />
+                {error}
+              </p>
+            )}
+          </Panel>
         )}
 
-        <section className="mt-8">
-          <h2 className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-200">Runs</h2>
-          {runs.data?.length === 0 && <EmptyState title="No runs yet" />}
-          {!!runs.data?.length && (
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
-                <tr className="border-b border-slate-200 dark:border-slate-800">
-                  <th className="py-2 font-medium">When</th>
-                  <th className="py-2 font-medium">Buyer</th>
-                  <th className="py-2 font-medium">Mode</th>
-                  <th className="py-2 font-medium">State</th>
-                  <th className="py-2 font-medium text-right">Offered</th>
-                  <th className="py-2 font-medium text-right">Sold</th>
-                  <th className="py-2 font-medium text-right">Unknown</th>
-                  <th className="py-2 font-medium text-right">Earned</th>
+        {/* ----------------------------------------------------- attention */}
+        {(unreviewed.data?.length ?? 0) > 0 && (
+          <Panel
+            title="Replies nobody has read"
+            icon={<Icon.Alert size={14} />}
+            hint="each one sold nothing and taught the classifier nothing"
+            bodyClassName="p-0"
+            busy={unreviewed.isFetching}
+          >
+            <table className="w-full border-collapse">
+              <thead className="thead">
+                <tr>
+                  <Th width="140px">Account</Th>
+                  <Th width="110px">Buyer</Th>
+                  <Th width="90px">State</Th>
+                  <Th>What came back</Th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {runs.data.map((run) => (
-                  <tr key={run.id} className="h-9">
-                    <td className="text-slate-500">
+              <tbody>
+                {(unreviewed.data ?? []).slice(0, 20).map((offer) => (
+                  <tr key={offer.id} className="row-hover">
+                    <Td className="font-mono text-[12px]">{offer.phone_masked}</Td>
+                    <Td>{offer.buyer}</Td>
+                    <Td>
+                      <Pill value={offer.state} kind="plain" tone="warn" />
+                    </Td>
+                    <Td className="text-muted">
+                      <span className="line-clamp-1">{offer.detail ?? "—"}</span>
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Panel>
+        )}
+
+        {/* --------------------------------------------------------- runs */}
+        <Panel
+          title="Runs"
+          icon={<Icon.Activity size={14} />}
+          loading={runs.isLoading}
+          busy={runs.isFetching}
+          error={runs.error}
+          onRetry={() => runs.refetch()}
+          skeleton={<SkeletonRows rows={5} cols={6} />}
+          bodyClassName="p-0"
+        >
+          {(runs.data?.length ?? 0) === 0 ? (
+            <EmptyState
+              title="No runs yet"
+              hint="A dry run costs nothing and tells you exactly what a live one would do."
+              icon={<Icon.Play size={20} />}
+              compact
+            />
+          ) : (
+            <table className="w-full border-collapse">
+              <thead className="thead">
+                <tr>
+                  <Th width="100px">When</Th>
+                  <Th width="110px">Buyer</Th>
+                  <Th width="70px">Mode</Th>
+                  <Th>State</Th>
+                  <Th align="right" width="80px">
+                    Offered
+                  </Th>
+                  <Th align="right" width="70px">
+                    Sold
+                  </Th>
+                  <Th align="right" width="80px">
+                    Unknown
+                  </Th>
+                  <Th align="right" width="90px">
+                    Earned
+                  </Th>
+                </tr>
+              </thead>
+              <tbody>
+                {(runs.data ?? []).map((run) => (
+                  <tr key={run.id} className="row-hover">
+                    <Td className="text-muted">
                       <RelativeTime value={run.started_at} />
-                    </td>
-                    <td>{run.buyer}</td>
-                    <td>
-                      <span
-                        className={cx(
-                          "rounded px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset",
-                          run.dry_run
-                            ? "bg-slate-500/10 text-slate-600 ring-slate-500/25 dark:text-slate-300"
-                            : "bg-rose-500/10 text-rose-700 ring-rose-500/25 dark:text-rose-300",
-                        )}
-                      >
-                        {run.dry_run ? "dry" : "live"}
-                      </span>
-                    </td>
-                    <td className="text-slate-500">
+                    </Td>
+                    <Td>{run.buyer}</Td>
+                    <Td>
+                      <Pill
+                        value={run.dry_run ? "dry" : "live"}
+                        kind="plain"
+                        tone={run.dry_run ? "neutral" : "bad"}
+                      />
+                    </Td>
+                    <Td className="text-muted">
                       {run.state}
                       {run.stop_reason && run.stop_reason !== "completed" && (
-                        <span className="ml-1 text-amber-600 dark:text-amber-400">
-                          ({run.stop_reason})
-                        </span>
+                        <span className="ml-1.5 text-warn">({run.stop_reason})</span>
                       )}
-                    </td>
-                    <td className="text-right tabular-nums">{run.offered}</td>
-                    <td className="text-right tabular-nums text-emerald-700 dark:text-emerald-400">
+                    </Td>
+                    <Td align="right">{run.offered}</Td>
+                    <Td align="right" className="font-medium text-good">
                       {run.sold}
-                    </td>
-                    <td className="text-right tabular-nums text-amber-700 dark:text-amber-400">
+                    </Td>
+                    <Td align="right" className={run.unknown > 0 ? "text-warn" : "text-faint"}>
                       {run.unknown}
-                    </td>
-                    <td className="text-right tabular-nums">{money(run.earned_cents)}</td>
+                    </Td>
+                    <Td align="right" className="font-medium">
+                      {money(run.earned_cents)}
+                    </Td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
-        </section>
-      </div>
+        </Panel>
+      </PageBody>
 
       {preview && (
         <Modal
-          wide
+          width="lg"
           title={preview.dry_run ? "Dry run" : "This cannot be undone"}
+          subtitle={
+            preview.dry_run
+              ? "The buyer will be talked to. Nothing will be signed out and nothing will be deleted."
+              : "Each confirmed sale signs that account out and deletes its session file permanently."
+          }
+          icon={preview.dry_run ? <Icon.Play size={17} /> : <Icon.Alert size={17} />}
           onClose={() => {
             setPreview(null);
             setTyped("");
@@ -309,10 +514,8 @@ export function SellPage() {
               {preview.blockers.length === 0 && (
                 <Button
                   variant={preview.dry_run ? "primary" : "danger"}
-                  disabled={
-                    startRun.isPending ||
-                    (!preview.dry_run && typed.trim() !== preview.confirmation_phrase)
-                  }
+                  loading={startRun.isPending}
+                  disabled={!preview.dry_run && typed.trim() !== preview.confirmation_phrase}
                   onClick={() => startRun.mutate()}
                 >
                   {preview.dry_run ? "Start dry run" : `Sell ${preview.count} accounts`}
@@ -321,19 +524,48 @@ export function SellPage() {
             </>
           }
         >
-          <p className="text-sm text-slate-700 dark:text-slate-200">
-            <strong>{preview.count}</strong> account{preview.count === 1 ? "" : "s"} will be offered
-            to <strong>{preview.display_name}</strong>.
+          <p className="text-[13px] text-ink">
+            <strong className="font-semibold">{preview.count}</strong> account
+            {preview.count === 1 ? "" : "s"} will be offered to{" "}
+            <strong className="font-semibold">{preview.display_name}</strong>
+            {preview.expected_revenue_cents > 0 && (
+              <>
+                , for an expected{" "}
+                <strong className="font-semibold">{money(preview.expected_revenue_cents)}</strong>
+              </>
+            )}
+            .
           </p>
-          {preview.expected_revenue_cents > 0 && (
-            <p className="mt-1 text-sm text-slate-500">
-              Expected revenue {money(preview.expected_revenue_cents)}.
-            </p>
+
+          {preview.blockers.length > 0 && (
+            <div className="mt-4 rounded-[8px] bg-warn-soft p-3">
+              <p className="text-[12.5px] font-semibold text-warn">This run cannot start:</p>
+              <ul className="mt-1 space-y-0.5 text-[12.5px] text-warn">
+                {preview.blockers.map((blocker) => (
+                  <li key={blocker} className="flex gap-2">
+                    <span>·</span>
+                    <span>{blocker}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {preview.warnings.length > 0 && (
+            <ul className="mt-3 space-y-1 text-[12.5px] text-muted">
+              {preview.warnings.map((warning) => (
+                <li key={warning} className="flex gap-2">
+                  <Icon.Info size={13} className="mt-0.5 shrink-0 text-faint" />
+                  <span>{warning}</span>
+                </li>
+              ))}
+            </ul>
           )}
 
           {!preview.dry_run && preview.blockers.length === 0 && (
-            <div className="mt-4 rounded border border-rose-300 bg-rose-50 p-3 dark:border-rose-900 dark:bg-rose-950/40">
-              <p className="text-sm font-medium text-rose-800 dark:text-rose-200">
+            <div className="mt-4 rounded-[8px] bg-bad-soft p-3.5">
+              <p className="mb-3 flex items-start gap-2 text-[12.5px] font-medium leading-relaxed text-bad">
+                <Icon.Alert size={14} className="mt-0.5 shrink-0" />
                 Each confirmed sale signs that account out and deletes its session file
                 permanently. This cannot be undone.
               </p>
@@ -348,32 +580,11 @@ export function SellPage() {
             </div>
           )}
 
-          {preview.blockers.length > 0 && (
-            <div className="mt-4 rounded border border-amber-300 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
-              <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
-                This run cannot start:
-              </p>
-              <ul className="mt-1 list-inside list-disc text-sm text-amber-900 dark:text-amber-200">
-                {preview.blockers.map((blocker) => (
-                  <li key={blocker}>{blocker}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {preview.warnings.length > 0 && (
-            <ul className="mt-3 space-y-1 text-sm text-slate-500">
-              {preview.warnings.map((warning) => (
-                <li key={warning}>· {warning}</li>
-              ))}
-            </ul>
-          )}
-
-          <div className="mt-4 max-h-48 overflow-auto rounded border border-slate-200 p-2 dark:border-slate-800">
-            <p className="mb-1 text-xs uppercase tracking-wide text-slate-500">
+          <div className="mt-4">
+            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-faint">
               Exactly these accounts
             </p>
-            <ul className="grid grid-cols-2 gap-x-4 font-mono text-xs text-slate-600 dark:text-slate-300 sm:grid-cols-3">
+            <ul className="grid max-h-48 grid-cols-2 gap-x-4 overflow-auto rounded-[8px] border border-line bg-sunken p-2.5 font-mono text-[11.5px] text-muted sm:grid-cols-3">
               {preview.candidates.map((phone) => (
                 <li key={phone}>{phone}</li>
               ))}
@@ -381,6 +592,6 @@ export function SellPage() {
           </div>
         </Modal>
       )}
-    </div>
+    </Page>
   );
 }

@@ -111,6 +111,40 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ text, source }),
     }),
+  /** Ask one buyer, or every buyer, for its price list right now. The same code the
+   *  hourly job runs — the button just skips the wait. */
+  refreshPrices: (buyer?: string) =>
+    request<PriceSync>(buyer ? `/buyers/${buyer}/prices/refresh` : "/prices/refresh", {
+      method: "POST",
+    }),
+
+  // --- the operator's own connected Telegram accounts -----------------------
+  sellers: () => request<SellerRow[]>("/sellers"),
+  sellerStart: (phone: string) =>
+    request<SellerLogin>("/sellers/login/start", {
+      method: "POST",
+      body: JSON.stringify({ phone }),
+    }),
+  sellerCode: (login_id: string, code: string) =>
+    request<SellerLogin>("/sellers/login/code", {
+      method: "POST",
+      body: JSON.stringify({ login_id, code }),
+    }),
+  sellerPassword: (login_id: string, password: string) =>
+    request<SellerLogin>("/sellers/login/password", {
+      method: "POST",
+      body: JSON.stringify({ login_id, password }),
+    }),
+  sellerCancel: (login_id: string) =>
+    request<Record<string, string>>(`/sellers/login/${login_id}/cancel`, { method: "POST" }),
+  sellerDialogs: (phone: string) => request<Dialog[]>(`/sellers/${encodeURIComponent(phone)}/dialogs`),
+  sellerAttach: (phone: string, body: AttachRequest) =>
+    request<AttachResult>(`/sellers/${encodeURIComponent(phone)}/attach`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  sellerDisconnect: (phone: string) =>
+    request<Record<string, string>>(`/sellers/${encodeURIComponent(phone)}`, { method: "DELETE" }),
 
   sellOverview: (body: { countries?: string[]; phones?: string[] }) =>
     request<SellOverview>("/sell/overview", { method: "POST", body: JSON.stringify(body) }),
@@ -141,8 +175,14 @@ export const api = {
     request<MarkerRow>(`/buyers/${buyer}/markers`, { method: "POST", body: JSON.stringify(body) }),
 
   // --- money and ops --------------------------------------------------------
-  sales: (params: { from_?: string; to?: string; buyer?: string }) =>
-    request<Page<SaleRow>>(`/sales${qs(params)}`),
+  sales: (params: {
+    from_?: string;
+    to?: string;
+    buyer?: string;
+    country?: string;
+    page?: number;
+    page_size?: number;
+  }) => request<Page<SaleRow>>(`/sales${qs(params)}`),
   salesSummary: (params: { from_?: string; to?: string }) =>
     request<SalesSummary>(`/sales/summary${qs(params)}`),
   proxies: () => request<ProxyRow[]>("/proxies"),
@@ -338,6 +378,70 @@ export type PriceRow = {
   source: string;
   observed_at: string;
   raw_line: string | null;
+  /** How many the buyer still wants, when the list says so. `null` is "not published",
+   *  which is not the same as none wanted. */
+  qty_wanted: number | null;
+};
+
+export type PriceSync = {
+  asked: string[];
+  listened: string[];
+  parsed: number;
+  updated: number;
+  unreadable: number;
+  skipped: string[];
+  errors: string[];
+};
+
+/** One of the operator's own Telegram accounts — the ones the app sells *from*. */
+export type SellerRow = {
+  phone: string;
+  phone_masked: string;
+  label: string;
+  username: string;
+  telegram_user_id: number | null;
+  authorized: boolean;
+  active: boolean;
+  last_check_at: string | null;
+  created_at: string;
+};
+
+export type Dialog = {
+  peer_id: number;
+  kind: "bot" | "channel" | "group";
+  title: string;
+  username: string | null;
+  participants: number | null;
+  verified: boolean;
+};
+
+export type SellerLogin = {
+  /** code_sent · password_needed · connected · already_authorized */
+  status: string;
+  login_id: string | null;
+  phone: string | null;
+  username: string | null;
+  name: string | null;
+  telegram_user_id: number | null;
+  hint: string | null;
+  expires_in_s: number | null;
+  dialogs: Dialog[];
+};
+
+export type AttachRequest = {
+  peer_id: number;
+  kind: "bot" | "channel" | "group";
+  title?: string;
+  username?: string | null;
+  buyer_key?: string | null;
+  prices_command?: string | null;
+};
+
+export type AttachResult = {
+  status: string;
+  buyer?: string;
+  channel?: number;
+  peer_id?: number;
 };
 
 export type PriceAlert = {

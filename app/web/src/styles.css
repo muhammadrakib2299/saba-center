@@ -1,19 +1,262 @@
 @import "tailwindcss";
 
-/* Density over decoration: one accent, semantic colour reserved for meaning, and a
-   dark mode that follows the operator's system because this gets used at night. */
+/* ===========================================================================
+   Design tokens.
+
+   Every colour is solid — no translucency. A pill over a white card and the
+   same pill over a hovered row must be the same colour, or the eye reads two
+   different states. Alpha layers break that the moment anything sits behind
+   them, which in a dense table is constantly.
+
+   Theming works through two layers: `@theme` binds Tailwind's utility names to
+   CSS variables, and those variables are redefined per theme. So `bg-surface`
+   is one class that follows light, dark and system without a single
+   `dark:` variant in the markup.
+   =========================================================================== */
+
+@theme {
+  --color-app: var(--c-app);
+  --color-surface: var(--c-surface);
+  --color-raised: var(--c-raised);
+  --color-sunken: var(--c-sunken);
+  --color-line: var(--c-line);
+  --color-line-strong: var(--c-line-strong);
+
+  --color-ink: var(--c-ink);
+  --color-muted: var(--c-muted);
+  --color-faint: var(--c-faint);
+  --color-inverse: var(--c-inverse);
+
+  --color-accent: var(--c-accent);
+  --color-accent-hover: var(--c-accent-hover);
+  --color-accent-soft: var(--c-accent-soft);
+
+  --color-good: var(--c-good);
+  --color-good-soft: var(--c-good-soft);
+  --color-warn: var(--c-warn);
+  --color-warn-soft: var(--c-warn-soft);
+  --color-bad: var(--c-bad);
+  --color-bad-soft: var(--c-bad-soft);
+  --color-info: var(--c-info);
+  --color-info-soft: var(--c-info-soft);
+  --color-neutral: var(--c-neutral);
+  --color-neutral-soft: var(--c-neutral-soft);
+
+  --radius-control: 6px;
+  --radius-panel: 10px;
+
+  --font-sans:
+    "Segoe UI Variable Text", "Segoe UI", Inter, -apple-system, BlinkMacSystemFont, system-ui,
+    sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, "SF Mono", ui-monospace, monospace;
+}
+
+/* --- light (default, and what "system" resolves to in daylight) ----------- */
+:root {
+  --c-app: #f3f4f6;
+  --c-surface: #ffffff;
+  --c-raised: #ffffff;
+  --c-sunken: #f8f9fb;
+  --c-line: #e2e5ea;
+  --c-line-strong: #c8ced7;
+
+  --c-ink: #14171c;
+  --c-muted: #59616e;
+  --c-faint: #8a929e;
+  --c-inverse: #ffffff;
+
+  --c-accent: #2563eb;
+  --c-accent-hover: #1d4ed8;
+  --c-accent-soft: #e8efff;
+
+  --c-good: #15803d;
+  --c-good-soft: #e3f5e9;
+  --c-warn: #b45309;
+  --c-warn-soft: #fdf1de;
+  --c-bad: #be123c;
+  --c-bad-soft: #fdeaee;
+  --c-info: #0e7490;
+  --c-info-soft: #e2f4f8;
+  --c-neutral: #4b5563;
+  --c-neutral-soft: #eef0f3;
+
+  color-scheme: light;
+}
+
+/* --- dark ---------------------------------------------------------------- */
+:root[data-theme="dark"] {
+  --c-app: #0d1015;
+  --c-surface: #151920;
+  --c-raised: #1b2029;
+  --c-sunken: #11151b;
+  --c-line: #242b36;
+  --c-line-strong: #38414f;
+
+  --c-ink: #e7eaf0;
+  --c-muted: #9aa4b2;
+  --c-faint: #6d7787;
+  --c-inverse: #0d1015;
+
+  --c-accent: #3b82f6;
+  --c-accent-hover: #60a5fa;
+  --c-accent-soft: #17233c;
+
+  --c-good: #4ade80;
+  --c-good-soft: #14301f;
+  --c-warn: #fbbf24;
+  --c-warn-soft: #33260c;
+  --c-bad: #fb7185;
+  --c-bad-soft: #3a1520;
+  --c-info: #38bdf8;
+  --c-info-soft: #102b39;
+  --c-neutral: #9aa4b2;
+  --c-neutral-soft: #1e242e;
+
+  color-scheme: dark;
+}
+
+/* Only when the operator has not chosen — "system" is the absence of a choice. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    --c-app: #0d1015;
+    --c-surface: #151920;
+    --c-raised: #1b2029;
+    --c-sunken: #11151b;
+    --c-line: #242b36;
+    --c-line-strong: #38414f;
+
+    --c-ink: #e7eaf0;
+    --c-muted: #9aa4b2;
+    --c-faint: #6d7787;
+    --c-inverse: #0d1015;
+
+    --c-accent: #3b82f6;
+    --c-accent-hover: #60a5fa;
+    --c-accent-soft: #17233c;
+
+    --c-good: #4ade80;
+    --c-good-soft: #14301f;
+    --c-warn: #fbbf24;
+    --c-warn-soft: #33260c;
+    --c-bad: #fb7185;
+    --c-bad-soft: #3a1520;
+    --c-info: #38bdf8;
+    --c-info-soft: #102b39;
+    --c-neutral: #9aa4b2;
+    --c-neutral-soft: #1e242e;
+
+    color-scheme: dark;
+  }
+}
+
 @layer base {
-  html {
-    color-scheme: light dark;
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden; /* desktop software: the shell never scrolls, panels do */
   }
+
   body {
-    @apply bg-white text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100;
+    background-color: var(--c-app);
+    color: var(--c-ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
     font-variant-numeric: tabular-nums;
   }
-  table {
+
+  /* Numbers in a column must line up or they cannot be compared at a glance. */
+  table,
+  .tnum {
     font-variant-numeric: tabular-nums;
   }
+
   ::selection {
-    @apply bg-indigo-200 dark:bg-indigo-800;
+    background: var(--c-accent);
+    color: #fff;
+  }
+
+  /* A scrollbar that belongs to the app rather than to the browser. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--c-line-strong) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--c-line-strong);
+    border-radius: 8px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: var(--c-faint);
+    background-clip: content-box;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--c-accent);
+    outline-offset: 1px;
+    border-radius: 4px;
+  }
+}
+
+@layer components {
+  /* One place decides what a panel looks like. */
+  .panel {
+    background-color: var(--c-surface);
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-panel);
+  }
+
+  /* Sticky table headers need an opaque background or rows show through. */
+  .thead {
+    background-color: var(--c-sunken);
+    color: var(--c-faint);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .row-hover:hover {
+    background-color: var(--c-sunken);
+  }
+
+  .shimmer {
+    background: linear-gradient(
+      90deg,
+      var(--c-sunken) 25%,
+      var(--c-line) 37%,
+      var(--c-sunken) 63%
+    );
+    background-size: 400% 100%;
+    animation: shimmer 1.4s ease infinite;
+  }
+  @keyframes shimmer {
+    0% {
+      background-position: 100% 50%;
+    }
+    100% {
+      background-position: 0 50%;
+    }
+  }
+
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateX(12px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .toast-in {
+    animation: toast-in 160ms ease-out;
   }
 }

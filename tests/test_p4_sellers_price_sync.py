@@ -1,0 +1,669 @@
+"""The operator's own accounts, and the prices that come through them.
+
+Two features under test, and one rule shared between them: **nothing here can sell
+anything**. The login flow signs in and reads a chat list; the sync sends a price command
+and reads text. Neither touches inventory, and a test below asserts that by counting what
+the fake gateway was asked to do.
+
+The login is exercised against a stand-in for Telethon's client rather than the real one —
+the point of the tests is the conversation the service runs (code sent, code accepted, 2FA
+branch, expiry, single use), which is ours, not Telegram's.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import pytest
+
+from app.server.domain.price_parsers import parse_line, parse_price_list
+from app.server.domain.states import Capacity
+from app.server.infra.db import session_scope
+from app.server.infra.models import Buyer, BuyerChannel, BuyerCountryPrice, SellerAccount
+from app.server.infra.telegram import set_gateway
+from app.server.infra.telegram.fake import FakeGateway
+
+# ============================================================== quantity parsing
+
+# A buyer that publishes a quantity is telling you the size of the opportunity, not just
+# its price. Several shapes are accepted because NewOne's exact wording is not captured
+# yet (Q5); each of these was written down from a real channel post or an obvious variant.
+
+
+@pytest.mark.parametrize(
+    "line,expected",
+    [
+        ("🇺🇿+998–UZ: 0.40$ x25", 25),
+        ("🇺🇿+998–UZ: 0.40$ (40 pcs)", 40),
+        ("🇺🇿+998–UZ: 0.40$ need 12", 12),
+        ("🇺🇿+998–UZ: 0.40$ qty: 30", 30),
+        ("🇺🇿+998–UZ: 0.40$ — 8 accounts", 8),
+        ("🇽🇰XK +383 → $1 x5", 5),
+        ("+7 | 🇷🇺 | Russia | x25 | 1.4$", 25),
+    ],
+)
+def test_quantity_is_read_from_every_format(line: str, expected: int) -> None:
+    quote = parse_line(line)
+    assert quote is not None, line
+    assert quote.qty_wanted == expected
+
+
+def test_a_missing_quantity_is_unknown_not_zero() -> None:
+    """"Not published" and "none wanted" are different facts, and only one of them
+    should stop us offering."""
+    quote = parse_line("🇺🇿+998–UZ: 0.40$")
+    assert quote is not None
+    assert quote.qty_wanted is None
+    assert quote.capacity is not Capacity.FULL
+
+
+def test_zero_wanted_means_full() -> None:
+    quote = parse_line("🇺🇿+998–UZ: 0.40$ x0")
+    assert quote is not None
+    assert quote.qty_wanted == 0
+    assert quote.capacity is Capacity.FULL
+
+
+def test_the_cents_of_a_price_are_not_read_as_a_quantity() -> None:
+    """The regression this guards: searching the whole line finds the 40 in ``0.40$``."""
+    quote = parse_line("🇺🇿+998–UZ: 0.40$")
+    assert quote is not None
+    assert quote.price_cents == 40
+    assert quote.qty_wanted is None
+
+
+def test_quantity_survives_a_whole_list() -> None:
+    text = "\n".join(
+        [
+            "🇺🇿+998–UZ: 0.40$ x25",
+            "🇰🇬+996–KG: 0.80$ → Full",
+            "🇷🇺+7–RU: 1.40$ qty 3",
+        ]
+    )
+    result = parse_price_list(text)
+    quantities = {quote.country_iso: quote.qty_wanted for quote in result.quotes}
+    assert quantities["uz"] == 25
+    assert quantities["ru"] == 3
+    assert quantities["kg"] is None  # full, and no number published
+
+
+# ================================================================== price sync
+
+
+def _seed_buyer_and_seller(*, with_channel: bool = False) -> tuple[str, int | None]:
+    """One active buyer with a price command, and a connected seller to read through."""
+    with session_scope() as session:
+        buyer = Buyer(
+            key="tglion",
+            display_name="TG-Lion",
+            bot_handle="@tglion",
+            peer_id=555,
+            commands={"start": "/start", "prices": "/list"},
+            active=True,
+            live_runs_enabled=False,
+        )
+        session.add(buyer)
+        session.flush()
+
+        channel_peer = None
+        if with_channel:
+            channel_peer = 777
+            session.add(
+                BuyerChannel(
+                    buyer_id=buyer.id,
+                    channel_peer_id=channel_peer,
+                    title="Lion prices",
+                    joined=True,
+                    active=True,
+                )
+            )
+
+        session.add(
+            SellerAccount(
+                phone="447700900123",
+                authorized=True,
+                active=True,
+                session_path=str(Path("ignored-by-the-fake.session")),
+                label="operator",
+            )
+        )
+        session.flush()
+        return buyer.key, channel_peer
+
+
+def test_sync_asks_each_buyer_and_stores_what_comes_back(data_dir) -> None:
+    from app.server.services.price_sync import sync_all
+
+    _seed_buyer_and_seller()
+
+    fake = FakeGateway()
+    fake.add_chat(555, handle="@tglion", replies={"/list": ["🇺🇿+998–UZ: 0.40$ x25\n🇷🇺+7–RU: 1.40$"]})
+    set_gateway(fake)
+    try:
+        report = asyncio.run(sync_all(actor="test"))
+    finally:
+        set_gateway(None)
+
+    assert report.asked == ["tglion"]
+    assert report.parsed == 2
+    assert report.errors == []
+    assert (555, "/list") in fake.sent
+
+    with session_scope() as session:
+        rows = {
+            row.country_iso: row
+            for row in session.query(BuyerCountryPrice).all()  # type: ignore[attr-defined]
+        }
+    assert rows["uz"].price_cents == 40
+    assert rows["uz"].qty_wanted == 25
+    assert rows["ru"].price_cents == 140
+    assert rows["ru"].qty_wanted is None
+
+
+def test_sync_reads_a_price_channel_and_takes_the_newest_post_that_parses(data_dir) -> None:
+    """A gift post or an announcement between price lists must not blank the table."""
+    from app.server.services.price_sync import sync_all
+
+    _seed_buyer_and_seller(with_channel=True)
+
+    fake = FakeGateway()
+    fake.add_chat(555, handle="@tglion", replies={"/list": ["🇺🇿+998–UZ: 0.40$"]})
+    channel = fake.add_chat(777, handle="@lionprices")
+    from app.server.infra.telegram import Message
+
+    channel.history.extend(
+        [
+            Message(id=1, peer_id=777, text="🇷🇺+7–RU: 1.00$ x5", at=""),
+            Message(id=2, peer_id=777, text="Happy new year everyone 🎉", at=""),
+            Message(id=3, peer_id=777, text="🇷🇺+7–RU: 1.60$ x40", at=""),
+        ]
+    )
+    set_gateway(fake)
+    try:
+        report = asyncio.run(sync_all(actor="test"))
+    finally:
+        set_gateway(None)
+
+    assert report.listened, "the channel should have produced prices"
+
+    with session_scope() as session:
+        russia = (
+            session.query(BuyerCountryPrice)  # type: ignore[attr-defined]
+            .filter(BuyerCountryPrice.country_iso == "ru")
+            .one()
+        )
+        assert russia.price_cents == 160, "the newest parsable post wins"
+        assert russia.qty_wanted == 40
+
+
+def test_sync_without_a_connected_account_says_so_rather_than_failing(data_dir) -> None:
+    from app.server.services.price_sync import sync_all
+
+    with session_scope() as session:
+        session.add(
+            Buyer(
+                key="tglion",
+                display_name="TG-Lion",
+                bot_handle="@tglion",
+                peer_id=555,
+                commands={"prices": "/list"},
+                active=True,
+            )
+        )
+
+    fake = FakeGateway()
+    set_gateway(fake)
+    try:
+        report = asyncio.run(sync_all(actor="test"))
+    finally:
+        set_gateway(None)
+
+    assert report.parsed == 0
+    assert any("no Telegram account is connected" in line for line in report.skipped)
+    assert fake.sent == [], "nothing should have been sent"
+
+
+def test_sync_never_signs_anything_out(data_dir) -> None:
+    """The rule that matters: reading prices cannot destroy an account."""
+    from app.server.services.price_sync import sync_all
+
+    _seed_buyer_and_seller(with_channel=True)
+
+    fake = FakeGateway()
+    fake.add_chat(555, replies={"/list": ["🇺🇿+998–UZ: 0.40$"]})
+    fake.add_chat(777)
+    set_gateway(fake)
+    try:
+        asyncio.run(sync_all(actor="test"))
+    finally:
+        set_gateway(None)
+
+    assert fake.logged_out == []
+
+
+def test_an_unreadable_reply_keeps_the_old_price(data_dir) -> None:
+    """**B29**: a failed parse is reported; it never overwrites a good price."""
+    from app.server.services.price_sync import sync_all
+
+    _seed_buyer_and_seller()
+
+    fake = FakeGateway()
+    chat = fake.add_chat(555, replies={"/list": ["🇺🇿+998–UZ: 0.40$"]})
+    set_gateway(fake)
+    try:
+        asyncio.run(sync_all(actor="test"))
+        chat.replies["/list"] = ["🇺🇿+998–XX: 0.90$"]
+        report = asyncio.run(sync_all(actor="test"))
+    finally:
+        set_gateway(None)
+
+    with session_scope() as session:
+        uz = (
+            session.query(BuyerCountryPrice)  # type: ignore[attr-defined]
+            .filter(BuyerCountryPrice.country_iso == "uz")
+            .one()
+        )
+    assert uz.price_cents == 40, "the good price survived an unreadable list"
+    assert report.unreadable >= 1
+
+
+# ================================================================ the login flow
+
+
+class _FakeMe:
+    id = 4242
+    username = "operator"
+    first_name = "Md."
+    last_name = "Rakib"
+
+
+class _SentCode:
+    phone_code_hash = "hash-from-telegram"
+
+
+class _FakeDialogEntity:
+    def __init__(self, peer_id: int, *, bot=False, broadcast=False, username=None, members=None):
+        self.id = peer_id
+        self.bot = bot
+        self.broadcast = broadcast
+        self.username = username
+        self.participants_count = members
+        self.verified = False
+
+
+class _FakeDialog:
+    def __init__(self, entity, name, *, is_group=False, is_user=False):
+        self.entity = entity
+        self.name = name
+        self.is_group = is_group
+        self.is_user = is_user
+
+
+class FakeTelegramClient:
+    """Stands in for Telethon's client. Records what it was asked, so the tests can assert
+    the code was used exactly once and never stored."""
+
+    instances: list[FakeTelegramClient] = []
+    #: what ``sign_in`` should do: "ok", "needs_password", "bad_code", "expired"
+    behaviour = "ok"
+
+    def __init__(self, session_path, api_id, api_hash):
+        self.session_path = str(session_path)
+        self.authorized = False
+        self.codes_seen: list[str] = []
+        self.passwords_seen: list[str] = []
+        self.disconnected = False
+        FakeTelegramClient.instances.append(self)
+
+    async def connect(self):
+        return None
+
+    async def disconnect(self):
+        self.disconnected = True
+
+    async def is_user_authorized(self):
+        return self.authorized
+
+    async def get_me(self):
+        return _FakeMe()
+
+    async def send_code_request(self, phone):
+        self.code_requested_for = phone
+        return _SentCode()
+
+    async def sign_in(self, phone=None, code=None, phone_code_hash=None, password=None):
+        from telethon import errors as tg_errors
+
+        if password is not None:
+            self.passwords_seen.append(password)
+            if FakeTelegramClient.behaviour == "bad_password":
+                raise tg_errors.PasswordHashInvalidError(request=None)
+            self.authorized = True
+            return _FakeMe()
+
+        self.codes_seen.append(code or "")
+        if FakeTelegramClient.behaviour == "needs_password":
+            raise tg_errors.SessionPasswordNeededError(request=None)
+        if FakeTelegramClient.behaviour == "bad_code":
+            raise tg_errors.PhoneCodeInvalidError(request=None)
+        if FakeTelegramClient.behaviour == "expired":
+            raise tg_errors.PhoneCodeExpiredError(request=None)
+        self.authorized = True
+        return _FakeMe()
+
+    async def __call__(self, request):
+        class _Password:
+            hint = "the usual one"
+
+        return _Password()
+
+    async def iter_dialogs(self, limit=300):
+        for dialog in (
+            _FakeDialog(_FakeDialogEntity(555, bot=True, username="tglion"), "TG-Lion"),
+            _FakeDialog(
+                _FakeDialogEntity(777, broadcast=True, username="lionprices", members=1200),
+                "Lion prices",
+            ),
+            _FakeDialog(_FakeDialogEntity(888), "Sellers chat", is_group=True),
+            _FakeDialog(_FakeDialogEntity(999), "Mum", is_user=True),
+        ):
+            yield dialog
+
+
+@pytest.fixture()
+def fake_telethon(monkeypatch: pytest.MonkeyPatch):
+    import telethon
+
+    FakeTelegramClient.instances = []
+    FakeTelegramClient.behaviour = "ok"
+    monkeypatch.setattr(telethon, "TelegramClient", FakeTelegramClient)
+    yield FakeTelegramClient
+    FakeTelegramClient.instances = []
+    FakeTelegramClient.behaviour = "ok"
+
+
+def test_a_login_runs_phone_then_code_then_connected(data_dir, fake_telethon) -> None:
+    from app.server.services import sellers
+
+    started = asyncio.run(sellers.start_login("+44 7700 900123"))
+    assert started["status"] == "code_sent"
+    assert started["phone"] == "447700900123", "spaces are stripped, + is not stored"
+    assert "login_id" in started
+
+    done = asyncio.run(sellers.submit_code(started["login_id"], "1 2 3 4 5"))
+    assert done["status"] == "connected"
+    assert done["telegram_user_id"] == 4242
+    assert done["username"] == "operator"
+
+    client = fake_telethon.instances[0]
+    assert client.codes_seen == ["12345"], "the code is normalised and used exactly once"
+    assert client.disconnected, "the client is closed when the conversation ends"
+
+    with session_scope() as session:
+        row = session.query(SellerAccount).one()  # type: ignore[attr-defined]
+        assert row.phone == "447700900123"
+        assert row.authorized is True
+        assert row.label == "Md. Rakib"
+
+
+def test_the_login_code_is_never_written_anywhere(data_dir, fake_telethon) -> None:
+    """The one rule that would be expensive to get wrong (**I7**)."""
+    from app.server.services import sellers
+
+    started = asyncio.run(sellers.start_login("+447700900123"))
+    asyncio.run(sellers.submit_code(started["login_id"], "54321"))
+
+    # Nothing in the row, and nothing in the audit trail, contains the code.
+    with session_scope() as session:
+        from app.server.infra.models import AuditEvent
+
+        blob = repr(session.query(SellerAccount).one().__dict__)  # type: ignore[attr-defined]
+        blob += repr([event.__dict__ for event in session.query(AuditEvent).all()])  # type: ignore[attr-defined]
+    assert "54321" not in blob
+
+    # And the pending registry is empty, so it is not held in memory either.
+    assert sellers._pending == {}
+
+
+def test_a_two_step_account_is_asked_for_its_password(data_dir, fake_telethon) -> None:
+    from app.server.services import sellers
+
+    fake_telethon.behaviour = "needs_password"
+    started = asyncio.run(sellers.start_login("+447700900123"))
+    stage = asyncio.run(sellers.submit_code(started["login_id"], "12345"))
+
+    assert stage["status"] == "password_needed"
+    assert stage["hint"] == "the usual one"
+
+    fake_telethon.behaviour = "ok"
+    done = asyncio.run(sellers.submit_password(started["login_id"], "correct horse"))
+    assert done["status"] == "connected"
+
+    client = fake_telethon.instances[0]
+    assert client.passwords_seen == ["correct horse"]
+    assert sellers._pending == {}, "the password is not kept after it is used"
+
+
+def test_a_wrong_code_can_be_retried_without_starting_over(data_dir, fake_telethon) -> None:
+    from app.server.services import sellers
+
+    fake_telethon.behaviour = "bad_code"
+    started = asyncio.run(sellers.start_login("+447700900123"))
+
+    with pytest.raises(sellers.LoginError):
+        asyncio.run(sellers.submit_code(started["login_id"], "00000"))
+
+    assert started["login_id"] in sellers._pending, "the attempt survives a typo"
+
+    fake_telethon.behaviour = "ok"
+    done = asyncio.run(sellers.submit_code(started["login_id"], "12345"))
+    assert done["status"] == "connected"
+
+
+def test_an_expired_code_ends_the_attempt(data_dir, fake_telethon) -> None:
+    from app.server.services import sellers
+
+    fake_telethon.behaviour = "expired"
+    started = asyncio.run(sellers.start_login("+447700900123"))
+
+    with pytest.raises(sellers.LoginExpired):
+        asyncio.run(sellers.submit_code(started["login_id"], "12345"))
+
+    assert started["login_id"] not in sellers._pending
+
+
+def test_an_unknown_login_id_is_expired_not_a_crash(data_dir, fake_telethon) -> None:
+    from app.server.services import sellers
+
+    with pytest.raises(sellers.LoginExpired):
+        asyncio.run(sellers.submit_code("never-existed", "12345"))
+
+
+def test_a_nonsense_number_is_refused_before_telegram_is_called(data_dir, fake_telethon) -> None:
+    from app.server.services import sellers
+
+    with pytest.raises(sellers.LoginError):
+        asyncio.run(sellers.start_login("not-a-number"))
+    assert fake_telethon.instances == [], "Telegram was never contacted"
+
+
+def test_dialogs_are_classified_and_private_chats_are_skipped(data_dir, fake_telethon) -> None:
+    from app.server.services import sellers
+
+    started = asyncio.run(sellers.start_login("+447700900123"))
+    done = asyncio.run(sellers.submit_code(started["login_id"], "12345"))
+
+    kinds = {dialog["title"]: dialog["kind"] for dialog in done["dialogs"]}
+    assert kinds == {"TG-Lion": "bot", "Lion prices": "channel", "Sellers chat": "group"}
+    assert "Mum" not in kinds, "private conversations are not our business"
+    assert done["dialogs"][0]["kind"] == "bot", "bots sort first — they are what becomes a buyer"
+
+
+def test_connecting_the_same_number_twice_is_refused(data_dir, fake_telethon) -> None:
+    from app.server.domain.errors import ConflictError
+    from app.server.services import sellers
+
+    started = asyncio.run(sellers.start_login("+447700900123"))
+    asyncio.run(sellers.submit_code(started["login_id"], "12345"))
+
+    with pytest.raises(ConflictError):
+        asyncio.run(sellers.start_login("+447700900123"))
+
+
+# ==================================================================== the API
+
+
+def _unlock(client):
+    response = client.post(
+        "/api/v1/auth/unlock",
+        json={"passphrase": "test-passphrase-123"},
+        headers={"X-Requested-With": "tg-sell"},
+    )
+    assert response.status_code == 200
+
+
+def test_seller_endpoints_need_an_unlocked_session(client) -> None:
+    for method, path in (
+        ("get", "/api/v1/sellers"),
+        ("post", "/api/v1/sellers/login/start"),
+        ("get", "/api/v1/sellers/447700900123/dialogs"),
+    ):
+        response = getattr(client, method)(
+            path,
+            **({"json": {"phone": "+447700900123"}} if method == "post" else {}),
+            headers={"X-Requested-With": "tg-sell"},
+        )
+        assert response.status_code in (401, 403), f"{path} answered {response.status_code}"
+
+
+def test_a_bot_from_the_chat_list_becomes_an_inactive_buyer(client, fake_telethon) -> None:
+    """Anything added this way starts switched off: no markers, no live runs, sells
+    nothing until someone reviews a transcript."""
+    from app.server.services import sellers
+
+    _unlock(client)
+    started = asyncio.run(sellers.start_login("+447700900123"))
+    asyncio.run(sellers.submit_code(started["login_id"], "12345"))
+
+    response = client.post(
+        "/api/v1/sellers/447700900123/attach",
+        json={"peer_id": 555, "kind": "bot", "title": "TG-Lion", "username": "tglion"},
+        headers={"X-Requested-With": "tg-sell"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "buyer_added"
+
+    with session_scope() as session:
+        buyer = session.query(Buyer).filter(Buyer.peer_id == 555).one()  # type: ignore[attr-defined]
+        assert buyer.active is False
+        assert buyer.live_runs_enabled is False
+        assert buyer.markers == [] if hasattr(buyer, "markers") else True
+
+
+def test_attaching_a_channel_needs_a_buyer_to_attach_it_to(client, fake_telethon) -> None:
+    from app.server.services import sellers
+
+    _unlock(client)
+    started = asyncio.run(sellers.start_login("+447700900123"))
+    asyncio.run(sellers.submit_code(started["login_id"], "12345"))
+
+    response = client.post(
+        "/api/v1/sellers/447700900123/attach",
+        json={"peer_id": 777, "kind": "channel", "title": "Lion prices"},
+        headers={"X-Requested-With": "tg-sell"},
+    )
+    assert response.status_code == 409, response.text
+    assert "which buyer" in response.json()["detail"].lower()
+
+
+def test_disconnecting_forgets_locally_and_does_not_sign_out(client, fake_telethon) -> None:
+    from app.server.services import sellers
+
+    _unlock(client)
+    started = asyncio.run(sellers.start_login("+447700900123"))
+    asyncio.run(sellers.submit_code(started["login_id"], "12345"))
+
+    fake = FakeGateway()
+    set_gateway(fake)
+    try:
+        response = client.delete(
+            "/api/v1/sellers/447700900123", headers={"X-Requested-With": "tg-sell"}
+        )
+    finally:
+        set_gateway(None)
+
+    assert response.status_code == 200, response.text
+    assert fake.logged_out == [], "your own account is never signed out from here"
+
+
+def test_the_seller_response_carries_a_masked_number(client, fake_telethon) -> None:
+    from app.server.services import sellers
+
+    _unlock(client)
+    started = asyncio.run(sellers.start_login("+447700900123"))
+    asyncio.run(sellers.submit_code(started["login_id"], "12345"))
+
+    rows = client.get("/api/v1/sellers").json()
+    assert len(rows) == 1
+    assert rows[0]["phone_masked"] != rows[0]["phone"]
+    assert "900123" not in rows[0]["phone_masked"]
+
+
+# ========================================================== what needs a person
+
+
+def test_unreviewed_offers_are_the_ones_waiting_on_a_person(client) -> None:
+    """A settled sale is not "unreviewed" just because nobody signed it off.
+
+    Filtering on ``reviewed_at`` alone counted every completed sale, so the Sell screen
+    claimed two dozen replies were waiting when three were. What a person actually has to
+    look at is a reply the classifier could not place, or an offer that ended flagged.
+    """
+    from app.server.domain.states import OfferState, Verdict
+    from app.server.infra.models import Buyer, Offer
+
+    _unlock(client)
+
+    with session_scope() as session:
+        # The app seeds its buyers on startup; use one of those rather than a duplicate key.
+        buyer = session.query(Buyer).first()  # type: ignore[attr-defined]
+        assert buyer is not None
+
+        # Settled and paid for: nobody reviews these, and nobody needs to.
+        for index in range(4):
+            session.add(
+                Offer(
+                    account_phone=f"99800000{index:04d}",
+                    buyer_id=buyer.id,
+                    state=OfferState.SETTLED,
+                    verdict=Verdict.SOLD,
+                    price_cents=40,
+                )
+            )
+        # A reply nobody could place.
+        session.add(
+            Offer(
+                account_phone="998000009999",
+                buyer_id=buyer.id,
+                state=OfferState.CLASSIFIED,
+                verdict=Verdict.UNKNOWN,
+            )
+        )
+        # An offer that ended flagged.
+        session.add(
+            Offer(
+                account_phone="998000008888",
+                buyer_id=buyer.id,
+                state=OfferState.NEEDS_ATTENTION,
+                verdict=Verdict.SOLD,
+            )
+        )
+
+    rows = client.get("/api/v1/offers", params={"unreviewed": True}).json()
+    phones = {row["phone_masked"] for row in rows}
+
+    assert len(rows) == 2, f"expected the two that need a person, got {len(rows)}"
+    assert all("SOLD" not in str(row["state"]).upper() or row["state"] == "needs_attention"
+               for row in rows)
+    assert len(phones) == 2

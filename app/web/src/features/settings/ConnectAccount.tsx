@@ -1,0 +1,700 @@
+/**
+ * Connecting one of the operator's own Telegram accounts.
+ *
+ * Four phases, one screen at a time, because a login that shows you every field at once is
+ * a login you get wrong:
+ *
+ *   phone → code → (cloud password, only if the account has one) → connected
+ *
+ * The code arrives in the operator's own Telegram app, is typed here, and is used once.
+ * It is not stored, not logged and never written to the database — the backend holds it
+ * for the moment it takes Telegram to accept it and then forgets it (**I7**). Same for the
+ * cloud password.
+ *
+ * The last phase is not a dead end: it lists every bot, channel and group the account can
+ * already reach, so a new buyer is added by picking it out of a list rather than by hunting
+ * for a peer id.
+ */
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { api, ApiError } from "../../api/client";
+import type { Dialog, SellerLogin } from "../../api/client";
+import * as Icon from "../../components/icons";
+import { useToast } from "../../components/toast";
+import {
+  Button,
+  EmptyState,
+  Field,
+  Loading,
+  Modal,
+  Pill,
+  SearchInput,
+  cx,
+  inputClass,
+  problemOf,
+  selectClass,
+} from "../../components/ui";
+
+type Phase = "phone" | "code" | "password" | "done";
+
+const CODE_LENGTH = 5; // what Telegram sends
+
+export function ConnectAccountModal({ onClose }: { onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+
+  const [phase, setPhase] = useState<Phase>("phone");
+  const [phone, setPhone] = useState("");
+  const [loginId, setLoginId] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [hint, setHint] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
+  const [connected, setConnected] = useState<SellerLogin | null>(null);
+
+  const finish = (result: SellerLogin) => {
+    setConnected(result);
+    setPhase("done");
+    setError(null);
+    queryClient.invalidateQueries({ queryKey: ["sellers"] });
+    toast.success(
+      "Account connected",
+      result.name
+        ? `${result.name}${result.username ? ` (@${result.username})` : ""} is ready to sell from.`
+        : `${result.phone ?? phone} is ready to sell from.`,
+    );
+  };
+
+  const fail = (err: unknown) => {
+    const problem = problemOf(err);
+    setError(problem?.detail ?? (err as ApiError)?.message ?? "That did not work.");
+  };
+
+  const start = useMutation({
+    mutationFn: () => api.sellerStart(phone),
+    onSuccess: (result) => {
+      setError(null);
+      if (result.status === "already_authorized") {
+        finish(result);
+        return;
+      }
+      setLoginId(result.login_id);
+      setPhone(result.phone ?? phone);
+      setExpiresAt(result.expires_in_s ? Date.now() + result.expires_in_s * 1000 : null);
+      setCode("");
+      setPhase("code");
+    },
+    onError: fail,
+  });
+
+  const submitCode = useMutation({
+    mutationFn: () => api.sellerCode(loginId!, code),
+    onSuccess: (result) => {
+      setError(null);
+      if (result.status === "password_needed") {
+        setHint(result.hint ?? null);
+        setPassword("");
+        setPhase("password");
+        return;
+      }
+      finish(result);
+    },
+    onError: (err) => {
+      setCode("");
+      fail(err);
+    },
+  });
+
+  const submitPassword = useMutation({
+    mutationFn: () => api.sellerPassword(loginId!, password),
+    onSuccess: (result) => {
+      setError(null);
+      finish(result);
+    },
+    onError: fail,
+  });
+
+  const cancel = () => {
+    if (loginId && phase !== "done") api.sellerCancel(loginId).catch(() => undefined);
+    onClose();
+  };
+
+  const titles: Record<Phase, { title: string; subtitle: string; icon: React.ReactNode }> = {
+    phone: {
+      title: "Connect a Telegram account",
+      subtitle: "The account you sell from. Telegram will send a login code to its own app.",
+      icon: <Icon.Phone size={17} />,
+    },
+    code: {
+      title: "Enter the login code",
+      subtitle: `Telegram sent a ${CODE_LENGTH}-digit code to ${phone} — check the Telegram app on that number, not SMS.`,
+      icon: <Icon.Key size={17} />,
+    },
+    password: {
+      title: "Two-step verification",
+      subtitle: "This account has a cloud password. It is used once to sign in and never stored.",
+      icon: <Icon.Shield size={17} />,
+    },
+    done: {
+      title: "Connected",
+      subtitle: "Pick out the bots and channels this account should work with.",
+      icon: <Icon.Check size={17} />,
+    },
+  };
+
+  const current = titles[phase];
+
+  return (
+    <Modal
+      title={current.title}
+      subtitle={current.subtitle}
+      icon={current.icon}
+      onClose={cancel}
+      width={phase === "done" ? "lg" : "md"}
+      footer={
+        phase === "phone" ? (
+          <>
+            <Button onClick={cancel}>Cancel</Button>
+            <Button
+              variant="primary"
+              loading={start.isPending}
+              disabled={phone.replace(/\D/g, "").length < 7}
+              onClick={() => start.mutate()}
+            >
+              <Icon.Send size={13} />
+              Send code
+            </Button>
+          </>
+        ) : phase === "code" ? (
+          <>
+            <Button onClick={() => setPhase("phone")} disabled={submitCode.isPending}>
+              Change number
+            </Button>
+            <Button
+              variant="primary"
+              loading={submitCode.isPending}
+              disabled={code.length < CODE_LENGTH}
+              onClick={() => submitCode.mutate()}
+            >
+              <Icon.Check size={13} />
+              Verify
+            </Button>
+          </>
+        ) : phase === "password" ? (
+          <>
+            <Button onClick={cancel}>Cancel</Button>
+            <Button
+              variant="primary"
+              loading={submitPassword.isPending}
+              disabled={password.length < 1}
+              onClick={() => submitPassword.mutate()}
+            >
+              <Icon.Shield size={13} />
+              Sign in
+            </Button>
+          </>
+        ) : (
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        )
+      }
+    >
+      <Steps phase={phase} />
+
+      {error && (
+        <p className="mb-4 flex items-start gap-2 rounded-[6px] bg-bad-soft px-3 py-2 text-[12.5px] text-bad">
+          <Icon.Alert size={14} className="mt-px shrink-0" />
+          <span>{error}</span>
+        </p>
+      )}
+
+      {phase === "phone" && (
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (phone.replace(/\D/g, "").length >= 7) start.mutate();
+          }}
+        >
+          <Field
+            label="Telegram number"
+            hint="With the country code. Spaces and dashes are fine — they are stripped."
+          >
+            <input
+              autoFocus
+              type="tel"
+              inputMode="tel"
+              placeholder="+44 7700 900123"
+              className={cx(inputClass, "h-[38px] font-mono text-[15px] tracking-wide")}
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+            />
+          </Field>
+
+          {/* Each item is exactly two flex children — icon, then one span. Letting the
+              sentence itself be several children would space its words apart by the gap. */}
+          <ul className="space-y-1.5 rounded-[8px] bg-sunken px-3.5 py-3 text-[12px] leading-relaxed text-muted">
+            <li className="flex gap-2">
+              <Icon.Info size={13} className="mt-0.5 shrink-0 text-faint" />
+              <span>
+                The code arrives{" "}
+                <strong className="font-semibold text-ink">inside Telegram</strong>, on a device
+                already signed in to this number — not by SMS.
+              </span>
+            </li>
+            <li className="flex gap-2">
+              <Icon.Shield size={13} className="mt-0.5 shrink-0 text-faint" />
+              <span>The code and any cloud password are used once and never stored.</span>
+            </li>
+            <li className="flex gap-2">
+              <Icon.Tag size={13} className="mt-0.5 shrink-0 text-faint" />
+              <span>This account is what the app reads live prices through, every hour.</span>
+            </li>
+          </ul>
+        </form>
+      )}
+
+      {phase === "code" && (
+        <div className="space-y-4">
+          <CodeInput
+            value={code}
+            onChange={setCode}
+            onComplete={() => !submitCode.isPending && submitCode.mutate()}
+            disabled={submitCode.isPending}
+          />
+          <Countdown
+            expiresAt={expiresAt}
+            onResend={() => start.mutate()}
+            resending={start.isPending}
+          />
+        </div>
+      )}
+
+      {phase === "password" && (
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (password) submitPassword.mutate();
+          }}
+        >
+          <Field label="Cloud password" hint={hint ? `Hint: ${hint}` : undefined}>
+            <input
+              autoFocus
+              type="password"
+              autoComplete="off"
+              className={cx(inputClass, "h-[38px]")}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </Field>
+          <p className="flex gap-2 rounded-[8px] bg-sunken px-3.5 py-3 text-[12px] leading-relaxed text-muted">
+            <Icon.Shield size={13} className="mt-0.5 shrink-0 text-faint" />
+            Telegram verifies this without the password itself leaving your machine in a
+            readable form. It is not written to the database.
+          </p>
+        </form>
+      )}
+
+      {phase === "done" && connected && <ConnectedSummary login={connected} phone={phone} />}
+    </Modal>
+  );
+}
+
+/* ======================================================================= steps */
+
+function Steps({ phase }: { phase: Phase }) {
+  const order: Phase[] = ["phone", "code", "done"];
+  const labels: Record<string, string> = { phone: "Number", code: "Code", done: "Connected" };
+  // The password phase is not a step of its own: most accounts skip it, and a step list
+  // that changes length halfway through is worse than one that stays put.
+  const index = phase === "password" ? 1 : order.indexOf(phase);
+
+  return (
+    <ol className="mb-5 flex items-center gap-2">
+      {order.map((step, position) => {
+        const done = position < index;
+        const active = position === index;
+        return (
+          <li key={step} className="flex flex-1 items-center gap-2">
+            <span
+              className={cx(
+                "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
+                done
+                  ? "bg-good text-white"
+                  : active
+                    ? "bg-accent text-white"
+                    : "bg-sunken text-faint",
+              )}
+            >
+              {done ? <Icon.Check size={12} /> : position + 1}
+            </span>
+            <span
+              className={cx(
+                "text-[12px] font-medium",
+                active ? "text-ink" : done ? "text-muted" : "text-faint",
+              )}
+            >
+              {labels[step]}
+            </span>
+            {position < order.length - 1 && (
+              <span className={cx("h-px flex-1", done ? "bg-good" : "bg-line")} />
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/* ================================================================== code input */
+
+/** One box per digit. Paste fills every box, backspace walks back, and only digits get in
+ *  — a code field that lets you type a letter is a code field that wastes an attempt. */
+function CodeInput({
+  value,
+  onChange,
+  onComplete,
+  disabled,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  onComplete: () => void;
+  disabled?: boolean;
+}) {
+  const refs = useRef<(HTMLInputElement | null)[]>([]);
+
+  useEffect(() => {
+    refs.current[Math.min(value.length, CODE_LENGTH - 1)]?.focus();
+  }, [value.length]);
+
+  const set = (next: string) => {
+    const digits = next.replace(/\D/g, "").slice(0, CODE_LENGTH);
+    onChange(digits);
+    if (digits.length === CODE_LENGTH) onComplete();
+  };
+
+  return (
+    <div className="flex justify-center gap-2.5" onPaste={(event) => {
+      event.preventDefault();
+      set(event.clipboardData.getData("text"));
+    }}>
+      {Array.from({ length: CODE_LENGTH }).map((_, index) => (
+        <input
+          key={index}
+          ref={(element) => {
+            refs.current[index] = element;
+          }}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={1}
+          disabled={disabled}
+          value={value[index] ?? ""}
+          onChange={(event) => {
+            const digit = event.target.value.replace(/\D/g, "").slice(-1);
+            if (!digit) return;
+            set(value.slice(0, index) + digit + value.slice(index + 1));
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Backspace") {
+              event.preventDefault();
+              set(value.slice(0, Math.max(0, value.length - 1)));
+            }
+          }}
+          className={cx(
+            "h-[52px] w-[46px] rounded-[8px] border text-center font-mono text-[22px] font-semibold text-ink outline-none transition-colors",
+            "bg-surface disabled:opacity-60",
+            value[index] ? "border-accent" : "border-line-strong",
+            "focus:border-accent",
+          )}
+        />
+      ))}
+    </div>
+  );
+}
+
+function Countdown({
+  expiresAt,
+  onResend,
+  resending,
+}: {
+  expiresAt: number | null;
+  onResend: () => void;
+  resending: boolean;
+}) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const left = expiresAt ? Math.max(0, Math.round((expiresAt - now) / 1000)) : null;
+  const expired = left !== null && left === 0;
+
+  return (
+    <p className="flex items-center justify-center gap-2 text-[12px] text-muted">
+      {expired ? (
+        <>
+          <Icon.Alert size={13} className="text-warn" />
+          That code has expired.
+        </>
+      ) : (
+        <>
+          <Icon.Clock size={13} className="text-faint" />
+          {left === null
+            ? "Waiting for the code"
+            : `Expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`}
+        </>
+      )}
+      <button
+        type="button"
+        onClick={onResend}
+        disabled={resending}
+        className="font-medium text-accent hover:underline disabled:opacity-50"
+      >
+        {resending ? "Sending…" : "Send a new one"}
+      </button>
+    </p>
+  );
+}
+
+/* ============================================================ connected summary */
+
+function ConnectedSummary({ login, phone }: { login: SellerLogin; phone: string }) {
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-3 rounded-[8px] bg-good-soft px-4 py-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-good text-white">
+          <Icon.Check size={18} />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-[13px] font-semibold text-good">
+            {login.name || login.phone || phone}
+            {login.username && <span className="ml-1.5 font-normal">@{login.username}</span>}
+          </p>
+          <p className="text-[12px] text-good">
+            Signed in. Prices will be read through this account from now on.
+          </p>
+        </div>
+      </div>
+
+      <DialogPicker phone={login.phone ?? phone} initial={login.dialogs} />
+    </div>
+  );
+}
+
+/* ================================================================ dialog picker */
+
+/**
+ * Everything the account can already reach. A bot becomes a buyer; a channel becomes a
+ * price feed for one. Both start switched off — nothing added here can sell anything until
+ * someone reviews a transcript and turns it on.
+ */
+export function DialogPicker({
+  phone,
+  initial,
+}: {
+  phone: string;
+  initial?: Dialog[];
+}) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<"all" | "bot" | "channel" | "group">("all");
+  const [buyerFor, setBuyerFor] = useState<Record<number, string>>({});
+
+  const dialogs = useQuery({
+    queryKey: ["seller-dialogs", phone],
+    queryFn: () => api.sellerDialogs(phone),
+    initialData: initial,
+    staleTime: 60_000,
+  });
+  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers(false) });
+
+  const attach = useMutation({
+    mutationFn: ({ dialog, buyerKey }: { dialog: Dialog; buyerKey?: string }) =>
+      api.sellerAttach(phone, {
+        peer_id: dialog.peer_id,
+        kind: dialog.kind,
+        title: dialog.title,
+        username: dialog.username,
+        buyer_key: buyerKey ?? null,
+      }),
+    onSuccess: (result, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["buyers"] });
+      const messages: Record<string, string> = {
+        buyer_added: `${variables.dialog.title} is now a buyer — inactive, with live runs off.`,
+        already_a_buyer: `${variables.dialog.title} was already a buyer.`,
+        channel_attached: `${variables.dialog.title} will be read for prices.`,
+        already_attached: `${variables.dialog.title} was already attached.`,
+      };
+      toast.success("Added", messages[result.status] ?? result.status);
+    },
+    onError: (error) =>
+      toast.error("Could not add that", problemOf(error)?.detail ?? (error as Error).message),
+  });
+
+  const filtered = useMemo(() => {
+    const rows = dialogs.data ?? [];
+    const needle = query.trim().toLowerCase();
+    return rows.filter(
+      (row) =>
+        (kind === "all" || row.kind === kind) &&
+        (!needle ||
+          row.title.toLowerCase().includes(needle) ||
+          (row.username ?? "").toLowerCase().includes(needle)),
+    );
+  }, [dialogs.data, query, kind]);
+
+  const counts = useMemo(() => {
+    const rows = dialogs.data ?? [];
+    return {
+      all: rows.length,
+      bot: rows.filter((row) => row.kind === "bot").length,
+      channel: rows.filter((row) => row.kind === "channel").length,
+      group: rows.filter((row) => row.kind === "group").length,
+    };
+  }, [dialogs.data]);
+
+  const knownPeers = useMemo(
+    () => new Set((buyers.data ?? []).map((buyer) => buyer.peer_id).filter(Boolean) as number[]),
+    [buyers.data],
+  );
+
+  if (dialogs.isLoading) return <Loading label="Reading this account's chats" />;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchInput value={query} onChange={setQuery} placeholder="Find a bot or channel" className="w-56" />
+        <div className="inline-flex rounded-[6px] border border-line-strong bg-sunken p-[2px]">
+          {(["all", "bot", "channel", "group"] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              onClick={() => setKind(option)}
+              className={cx(
+                "inline-flex h-[24px] items-center gap-1 rounded-[4px] px-2.5 text-[12px] font-medium capitalize transition-colors",
+                kind === option ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
+              )}
+            >
+              {option}
+              <span className="tabular-nums text-faint">{counts[option]}</span>
+            </button>
+          ))}
+        </div>
+        <Button
+          variant="ghost"
+          className="ml-auto"
+          onClick={() => dialogs.refetch()}
+          loading={dialogs.isFetching}
+        >
+          <Icon.Refresh size={13} />
+          Refresh
+        </Button>
+      </div>
+
+      <div className="max-h-[360px] overflow-auto rounded-[8px] border border-line">
+        {filtered.length === 0 ? (
+          <EmptyState
+            title="Nothing matches"
+            hint="Only bots, channels and groups are listed — private chats are skipped."
+            icon={<Icon.Search size={18} />}
+            compact
+          />
+        ) : (
+          <ul>
+            {filtered.map((dialog) => {
+              const already = knownPeers.has(dialog.peer_id);
+              const needsBuyer = dialog.kind !== "bot";
+              const chosen = buyerFor[dialog.peer_id] ?? "";
+              return (
+                <li
+                  key={dialog.peer_id}
+                  className="row-hover flex items-center gap-2.5 border-b border-line px-3 py-2 last:border-0"
+                >
+                  <span className="shrink-0 text-faint">
+                    {dialog.kind === "bot" ? (
+                      <Icon.Bot size={15} />
+                    ) : dialog.kind === "channel" ? (
+                      <Icon.Megaphone size={15} />
+                    ) : (
+                      <Icon.Users size={15} />
+                    )}
+                  </span>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12.5px] font-medium text-ink">
+                      {dialog.title}
+                      {dialog.verified && (
+                        <Icon.Check size={11} className="ml-1 inline text-accent" />
+                      )}
+                    </p>
+                    <p className="truncate text-[11px] text-faint">
+                      {dialog.username ? `@${dialog.username}` : `id ${dialog.peer_id}`}
+                      {dialog.participants ? ` · ${dialog.participants.toLocaleString()} members` : ""}
+                    </p>
+                  </div>
+
+                  {already && <Pill value="known" kind="plain" tone="info" />}
+
+                  {/* The select is boxed rather than given a width class: `selectClass`
+                      already carries `w-full`, and a second width utility on the same
+                      element is a coin toss over which one the stylesheet emits last. */}
+                  {needsBuyer && (
+                    <div className="w-[160px] shrink-0">
+                      <select
+                        value={chosen}
+                        onChange={(event) =>
+                          setBuyerFor((current) => ({
+                            ...current,
+                            [dialog.peer_id]: event.target.value,
+                          }))
+                        }
+                        className={selectClass}
+                      >
+                        <option value="">Prices for…</option>
+                        {(buyers.data ?? []).map((buyer) => (
+                          <option key={buyer.key} value={buyer.key}>
+                            {buyer.display_name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <Button
+                    variant={needsBuyer ? "default" : "primary"}
+                    className="shrink-0"
+                    disabled={needsBuyer && !chosen}
+                    loading={
+                      attach.isPending && attach.variables?.dialog.peer_id === dialog.peer_id
+                    }
+                    onClick={() =>
+                      attach.mutate({ dialog, buyerKey: needsBuyer ? chosen : undefined })
+                    }
+                  >
+                    <Icon.Plus size={13} />
+                    {dialog.kind === "bot" ? "Add buyer" : "Attach"}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <p className="flex gap-2 text-[11.5px] leading-relaxed text-muted">
+        <Icon.Info size={13} className="mt-px shrink-0 text-faint" />
+        A buyer added here starts inactive, with live runs off and no phrases learned, so
+        every reply classifies as unknown. Teach it on the Buyers screen, watch one dry run,
+        then turn it on.
+      </p>
+    </div>
+  );
+}

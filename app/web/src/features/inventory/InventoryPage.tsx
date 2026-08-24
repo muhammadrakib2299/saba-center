@@ -1,8 +1,12 @@
 /**
  * Inventory — the working surface.
  *
- * Filters live in the URL, so a view survives a reload and can be pasted to someone
- * else. Everything is server-paged; the client only renders.
+ * Filters live in the URL, so a view survives a reload and can be pasted to someone else.
+ * Everything is server-paged; the client only renders.
+ *
+ * The table fills the window and scrolls under a header and above a footer that do not.
+ * At fifty rows a page that scrolls as a whole loses the column headings after two flicks,
+ * and the columns here are not guessable from their contents.
  */
 
 import { useMemo, useState } from "react";
@@ -10,17 +14,23 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
 import { api, type AccountQuery, type AccountSummary } from "../../api/client";
+import * as Icon from "../../components/icons";
+import { useToast } from "../../components/toast";
 import {
   Button,
   CountryCell,
   EmptyState,
-  ErrorState,
+  Page,
+  PageHeader,
   PhoneCell,
   Pill,
   RelativeTime,
-  Skeleton,
+  SearchInput,
+  SkeletonRows,
+  Td,
+  Th,
   cx,
-  inputClass,
+  problemOf,
 } from "../../components/ui";
 import { AccountDrawer } from "./AccountDrawer";
 
@@ -32,6 +42,7 @@ export function InventoryPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [openPhone, setOpenPhone] = useState<string | null>(null);
   const queryClient = useQueryClient();
+  const toast = useToast();
 
   const query: AccountQuery = useMemo(
     () => ({
@@ -59,11 +70,16 @@ export function InventoryPage() {
   const bulk = useMutation({
     mutationFn: ({ action, reason }: { action: "hold" | "release"; reason?: string }) =>
       api.bulk(action, [...selected], reason),
-    onSuccess: () => {
+    onSuccess: (result) => {
       setSelected(new Set());
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["account-stats"] });
+      toast.success(
+        `${result.changed} account${result.changed === 1 ? "" : "s"} ${result.action === "hold" ? "held" : "released"}`,
+        result.skipped.length ? `${result.skipped.length} skipped: ${result.skipped[0].reason}` : undefined,
+      );
     },
+    onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
   });
 
   const patch = (key: string, value: string | null) => {
@@ -92,140 +108,167 @@ export function InventoryPage() {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const activeAvailability = params.getAll("availability");
   const hasFilters = [...params.keys()].some((key) => key !== "page" && key !== "sort");
-
   const allOnPageSelected = rows.length > 0 && rows.every((row) => selected.has(row.phone));
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Inventory</h1>
-          <p className="text-sm text-slate-500">
-            {stats.data ? (
-              <>
-                <strong className="text-slate-700 dark:text-slate-200">{stats.data.total}</strong> accounts
-                {stats.data.twofa_gap > 0 && <> · {stats.data.twofa_gap} with a 2FA gap</>}
-                {stats.data.stale > 0 && <> · {stats.data.stale} stale</>}
-                {stats.data.open_quarantine > 0 && <> · {stats.data.open_quarantine} quarantined</>}
-              </>
-            ) : (
-              "…"
-            )}
-          </p>
+    <Page>
+      <PageHeader
+        title="Inventory"
+        icon={<Icon.Package size={18} />}
+        subtitle={
+          stats.data ? (
+            <>
+              <strong className="font-semibold text-ink">{stats.data.total}</strong> accounts
+              {stats.data.twofa_gap > 0 && <> · {stats.data.twofa_gap} with a 2FA gap</>}
+              {stats.data.stale > 0 && <> · {stats.data.stale} not verified recently</>}
+              {stats.data.open_quarantine > 0 && <> · {stats.data.open_quarantine} quarantined</>}
+            </>
+          ) : (
+            "Counting"
+          )
+        }
+      >
+        <SearchInput
+          className="w-56"
+          value={params.get("q") ?? ""}
+          onChange={(value) => patch("q", value || null)}
+          placeholder="Number or username"
+        />
+
+        <div className="flex flex-wrap gap-1">
+          {AVAILABILITIES.map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => toggleAvailability(value)}
+              className={cx(
+                "h-[26px] rounded-[6px] border px-2 text-[12px] font-medium capitalize transition-colors",
+                activeAvailability.includes(value)
+                  ? "border-accent bg-accent text-white"
+                  : "border-line-strong bg-surface text-muted hover:text-ink",
+              )}
+            >
+              {value.replace(/_/g, " ")}
+            </button>
+          ))}
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <input
-            className={cx(inputClass, "w-56")}
-            placeholder="Search number or username"
-            defaultValue={params.get("q") ?? ""}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") patch("q", (event.target as HTMLInputElement).value);
-            }}
-          />
-          <div className="flex flex-wrap gap-1">
-            {AVAILABILITIES.map((value) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => toggleAvailability(value)}
-                className={cx(
-                  "rounded px-2 py-1 text-xs font-medium ring-1 ring-inset transition-colors",
-                  activeAvailability.includes(value)
-                    ? "bg-indigo-600 text-white ring-indigo-600"
-                    : "bg-white text-slate-600 ring-slate-300 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700",
-                )}
-              >
-                {value.replace(/_/g, " ")}
-              </button>
-            ))}
-          </div>
-          <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-            <input
-              type="checkbox"
-              checked={params.get("has_2fa") === "true"}
-              onChange={(event) => patch("has_2fa", event.target.checked ? "true" : null)}
-            />
-            has 2FA
-          </label>
-          <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-            <input
-              type="checkbox"
-              checked={params.get("ambiguous") === "true"}
-              onChange={(event) => patch("ambiguous", event.target.checked ? "true" : null)}
-            />
-            country unknown
-          </label>
-          {hasFilters && (
-            <Button variant="ghost" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
-              Clear filters
-            </Button>
-          )}
-        </div>
-      </header>
+        <Checkbox
+          checked={params.get("has_2fa") === "true"}
+          onChange={(next) => patch("has_2fa", next ? "true" : null)}
+          label="has 2FA"
+        />
+        <Checkbox
+          checked={params.get("stale") === "true"}
+          onChange={(next) => patch("stale", next ? "true" : null)}
+          label="stale"
+        />
+        <Checkbox
+          checked={params.get("ambiguous") === "true"}
+          onChange={(next) => patch("ambiguous", next ? "true" : null)}
+          label="country unknown"
+        />
+
+        {hasFilters && (
+          <Button variant="ghost" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
+            <Icon.X size={13} />
+            Clear
+          </Button>
+        )}
+      </PageHeader>
 
       {selected.size > 0 && (
-        <div className="flex items-center gap-3 border-b border-indigo-200 bg-indigo-50 px-5 py-2 text-sm dark:border-indigo-900 dark:bg-indigo-950/40">
-          <span className="font-medium text-indigo-900 dark:text-indigo-200">{selected.size} selected</span>
-          <Button onClick={() => bulk.mutate({ action: "hold", reason: "held from inventory" })} disabled={bulk.isPending}>
+        <div className="flex shrink-0 items-center gap-2 border-b border-line bg-accent-soft px-5 py-2">
+          <span className="text-[12.5px] font-semibold text-accent">
+            {selected.size} selected
+          </span>
+          <Button
+            className="ml-2"
+            loading={bulk.isPending}
+            onClick={() => bulk.mutate({ action: "hold", reason: "held from inventory" })}
+          >
             Hold
           </Button>
-          <Button onClick={() => bulk.mutate({ action: "release" })} disabled={bulk.isPending}>
+          <Button loading={bulk.isPending} onClick={() => bulk.mutate({ action: "release" })}>
             Release
           </Button>
           <Button variant="ghost" onClick={() => setSelected(new Set())}>
-            Clear
+            Clear selection
           </Button>
-          <span className="text-xs text-slate-500">Selling arrives in P2 — nothing here can reach Telegram yet.</span>
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto">
-        {accounts.isLoading && <Skeleton rows={12} />}
-        {accounts.isError && <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} />}
-        {accounts.isSuccess && rows.length === 0 && (
+      <div className="min-h-0 flex-1 overflow-auto bg-surface">
+        {accounts.isLoading ? (
+          <SkeletonRows rows={14} cols={6} />
+        ) : accounts.isError ? (
+          <div className="p-4">
+            <EmptyState
+              title="Could not load the inventory"
+              hint={problemOf(accounts.error)?.detail}
+              icon={<Icon.Alert size={20} />}
+              action={
+                <Button onClick={() => accounts.refetch()}>
+                  <Icon.Refresh size={13} />
+                  Try again
+                </Button>
+              }
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <EmptyState
             title={hasFilters ? "No accounts match these filters" : "No accounts yet"}
             hint={
               hasFilters
                 ? "Try clearing a filter."
-                : "Import a folder of .session + .json pairs from the Imports screen."
+                : "Import a folder of .session and .json pairs from the Imports screen."
+            }
+            icon={<Icon.Package size={20} />}
+            action={
+              hasFilters ? (
+                <Button onClick={() => setParams(new URLSearchParams(), { replace: true })}>
+                  Clear filters
+                </Button>
+              ) : undefined
             }
           />
-        )}
-        {accounts.isSuccess && rows.length > 0 && (
-          <table className="w-full border-collapse text-sm">
-            <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-900">
-              <tr className="border-b border-slate-200 dark:border-slate-800">
-                <th className="w-8 px-3 py-2">
+        ) : (
+          <table className="w-full border-collapse">
+            <thead className="thead">
+              <tr>
+                <Th width="34px">
                   <input
                     type="checkbox"
+                    className="accent-[var(--c-accent)]"
                     checked={allOnPageSelected}
                     onChange={(event) => {
                       const next = new Set(selected);
-                      rows.forEach((row) => (event.target.checked ? next.add(row.phone) : next.delete(row.phone)));
+                      rows.forEach((row) =>
+                        event.target.checked ? next.add(row.phone) : next.delete(row.phone),
+                      );
                       setSelected(next);
                     }}
                   />
-                </th>
-                <th className="px-3 py-2 font-medium">Number</th>
-                <th className="px-3 py-2 font-medium">Country</th>
-                <th className="px-3 py-2 font-medium">Availability</th>
-                <th className="px-3 py-2 font-medium">Liveness</th>
-                <th className="px-3 py-2 font-medium">Verified</th>
-                <th className="px-3 py-2 font-medium">2FA</th>
-                <th className="px-3 py-2 font-medium">Imported</th>
+                </Th>
+                <Th width="150px">Number</Th>
+                <Th width="100px">Country</Th>
+                <Th width="110px">Availability</Th>
+                <Th width="90px">Liveness</Th>
+                <Th width="130px">Verified</Th>
+                <Th width="80px">2FA</Th>
+                <Th>Imported</Th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody>
               {rows.map((account) => (
-                <Row
+                <AccountRow
                   key={account.phone}
                   account={account}
                   checked={selected.has(account.phone)}
                   onToggle={() => {
                     const next = new Set(selected);
-                    next.has(account.phone) ? next.delete(account.phone) : next.add(account.phone);
+                    if (next.has(account.phone)) next.delete(account.phone);
+                    else next.add(account.phone);
                     setSelected(next);
                   }}
                   onOpen={() => setOpenPhone(account.phone)}
@@ -236,27 +279,61 @@ export function InventoryPage() {
         )}
       </div>
 
-      <footer className="flex items-center justify-between border-t border-slate-200 px-5 py-2 text-xs text-slate-500 dark:border-slate-800">
+      <footer className="flex shrink-0 items-center justify-between border-t border-line bg-surface px-5 py-2 text-[11.5px] text-muted">
         <span>
           {total} account{total === 1 ? "" : "s"}
           {hasFilters ? " matching" : ""} · page {page} of {pages}
+          {accounts.isFetching && <Icon.Spinner size={11} className="ml-2 inline align-middle" />}
         </span>
-        <div className="flex gap-2">
+        <div className="flex gap-1.5">
           <Button variant="ghost" disabled={page <= 1} onClick={() => patch("page", String(page - 1))}>
-            ← Previous
+            Previous
           </Button>
-          <Button variant="ghost" disabled={page >= pages} onClick={() => patch("page", String(page + 1))}>
-            Next →
+          <Button
+            variant="ghost"
+            disabled={page >= pages}
+            onClick={() => patch("page", String(page + 1))}
+          >
+            Next
           </Button>
         </div>
       </footer>
 
       {openPhone && <AccountDrawer phone={openPhone} onClose={() => setOpenPhone(null)} />}
-    </div>
+    </Page>
   );
 }
 
-function Row({
+function Checkbox({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
+  return (
+    <label
+      className={cx(
+        "inline-flex h-[26px] cursor-pointer select-none items-center gap-1.5 rounded-[6px] border px-2 text-[12px] transition-colors",
+        checked
+          ? "border-accent bg-accent-soft text-accent"
+          : "border-line-strong bg-surface text-muted hover:text-ink",
+      )}
+    >
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="h-3 w-3 accent-[var(--c-accent)]"
+      />
+      {label}
+    </label>
+  );
+}
+
+function AccountRow({
   account,
   checked,
   onToggle,
@@ -270,50 +347,56 @@ function Row({
   return (
     <tr
       onClick={onOpen}
-      className={cx(
-        "h-9 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60",
-        checked && "bg-indigo-50/60 dark:bg-indigo-950/30",
-      )}
+      className={cx("cursor-pointer", checked ? "bg-accent-soft" : "row-hover")}
     >
-      <td className="px-3" onClick={(event) => event.stopPropagation()}>
-        <input type="checkbox" checked={checked} onChange={onToggle} />
-      </td>
-      <td className="px-3">
+      <Td>
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={onToggle}
+          onClick={(event) => event.stopPropagation()}
+          className="accent-[var(--c-accent)]"
+        />
+      </Td>
+      <Td>
         <PhoneCell phone={account.phone} masked={account.phone_masked} />
-      </td>
-      <td className="px-3">
+      </Td>
+      <Td>
         <CountryCell iso={account.country_iso} source={account.country_source} />
-      </td>
-      <td className="px-3">
+      </Td>
+      <Td>
         <Pill value={account.availability} />
-      </td>
-      <td className="px-3">
+      </Td>
+      <Td>
         <Pill value={account.liveness} kind="liveness" />
-      </td>
-      <td className="px-3 text-slate-500">
+      </Td>
+      <Td className="text-muted">
         <RelativeTime value={account.last_verified_at} />
         {account.is_stale && account.last_verified_at && (
-          <span className="ml-1 rounded bg-amber-500/10 px-1 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+          <span className="ml-1.5 rounded bg-warn-soft px-1 py-px text-[10px] font-semibold text-warn">
             stale
           </span>
         )}
-      </td>
-      <td className="px-3">
+      </Td>
+      <Td>
         {account.twofa_present ? (
           account.twofa_password_stored ? (
-            <span className="text-slate-600 dark:text-slate-300">stored</span>
+            <span className="text-muted">stored</span>
           ) : (
-            <span className="text-rose-600 dark:text-rose-400" title="2FA is set but no password is stored (R2)">
+            <span
+              className="font-medium text-bad"
+              title="2FA is set but no password is stored — this account cannot be sold to a buyer that needs it (R2)"
+            >
               gap
             </span>
           )
         ) : (
-          <span className="text-slate-400">—</span>
+          <span className="text-faint">—</span>
         )}
-      </td>
-      <td className="px-3 text-slate-500">
+      </Td>
+      <Td className="text-muted">
         <RelativeTime value={account.imported_at} />
-      </td>
+      </Td>
     </tr>
   );
 }

@@ -367,6 +367,7 @@ class PriceRowOut(BaseModel):
     country_iso: str
     price_cents: int
     capacity: str
+    qty_wanted: int | None = None
     source: str
     observed_at: datetime
     raw_line: str | None
@@ -500,3 +501,79 @@ class ProxyHealthOut(BaseModel):
     fail_count: int
     last_check_at: datetime | None
     accounts: int
+
+
+# --- connecting the operator's own Telegram accounts ------------------------
+
+
+class SellerStartRequest(BaseModel):
+    phone: str = Field(min_length=6, max_length=20)
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def _trim(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class SellerCodeRequest(BaseModel):
+    login_id: str
+    code: str = Field(min_length=3, max_length=12)
+
+
+class SellerPasswordRequest(BaseModel):
+    login_id: str
+    password: str = Field(min_length=1, max_length=256)
+
+
+class DialogOut(BaseModel):
+    peer_id: int
+    kind: str
+    title: str
+    username: str | None = None
+    participants: int | None = None
+    verified: bool = False
+
+
+class SellerLoginOut(BaseModel):
+    status: str
+    """code_sent · password_needed · connected · already_authorized"""
+    login_id: str | None = None
+    phone: str | None = None
+    username: str | None = None
+    name: str | None = None
+    telegram_user_id: int | None = None
+    hint: str | None = None
+    expires_in_s: int | None = None
+    dialogs: list[DialogOut] = Field(default_factory=list)
+
+
+class SellerOut(BaseModel):
+    phone: str
+    phone_masked: str
+    label: str
+    username: str
+    telegram_user_id: int | None
+    authorized: bool
+    active: bool
+    last_check_at: datetime | None
+    created_at: datetime
+
+
+class AddBuyerFromDialogRequest(BaseModel):
+    peer_id: int
+    kind: str = Field(pattern="^(bot|channel|group)$")
+    title: str = ""
+    username: str | None = None
+    buyer_key: str | None = None
+    """When attaching a channel to a buyer that already exists."""
+    prices_command: str | None = None
+
+
+class PriceSyncOut(BaseModel):
+    asked: list[str]
+    listened: list[str]
+    parsed: int
+    updated: int
+    unreadable: int
+    skipped: list[str]
+    errors: list[str]

@@ -1,193 +1,357 @@
 /**
  * Sales — the money, defensibly.
  *
- * The date range is always visible and always applied. Quoted and paid sit side by side,
- * because a buyer that quotes 0.65 and credits 0.40 is a fact worth seeing rather than
- * absorbing.
+ * The date range is always visible and always applied; the predecessor hid history behind a
+ * config date and nobody noticed (**C8**). Quoted and paid sit side by side, because a
+ * buyer that quotes $0.65 and credits $0.40 is a fact worth seeing rather than absorbing —
+ * the shortfall column is the whole reason this screen is not just a list.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
+import { Bars, HBars } from "../../components/charts";
+import * as Icon from "../../components/icons";
 import {
   Button,
   CountryCell,
   EmptyState,
-  ErrorState,
+  Grid,
+  Page,
+  PageBody,
+  PageHeader,
+  Panel,
+  Pill,
   RelativeTime,
-  Skeleton,
+  Segmented,
+  SkeletonChart,
+  SkeletonRows,
+  Stat,
+  Td,
+  Th,
   cx,
+  Flag,
   money,
 } from "../../components/ui";
 
 const RANGES = [
-  { label: "7 days", days: 7 },
-  { label: "30 days", days: 30 },
-  { label: "90 days", days: 90 },
-  { label: "All time", days: 3650 },
-];
+  { value: "7", label: "7d", days: 7 },
+  { value: "30", label: "30d", days: 30 },
+  { value: "90", label: "90d", days: 90 },
+  { value: "3650", label: "All", days: 3650 },
+] as const;
+
+const DAY_MS = 86_400_000;
 
 export function SalesPage() {
-  const [days, setDays] = useState(30);
-  const from = new Date(Date.now() - days * 86_400_000).toISOString();
+  const [range, setRange] = useState<string>("30");
+  const days = Number(range);
+  const from = useMemo(() => new Date(Date.now() - days * DAY_MS).toISOString(), [days]);
 
-  const sales = useQuery({ queryKey: ["sales", days], queryFn: () => api.sales({ from_: from }) });
+  const sales = useQuery({
+    queryKey: ["sales", days],
+    queryFn: () => api.sales({ from_: from, page_size: 200 }),
+  });
   const summary = useQuery({
     queryKey: ["sales-summary", days],
     queryFn: () => api.salesSummary({ from_: from }),
   });
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
 
+  const rows = sales.data?.items ?? [];
+
+  /** Daily revenue over the window, capped at 30 bars — beyond that the axis is unreadable
+   *  and the shape is what matters, not the individual day. */
+  const daily = useMemo(() => {
+    const buckets = Math.min(days, 30);
+    const points: { label: string; value: number; hint: string }[] = [];
+    const totals = new Map<string, number>();
+    for (const sale of rows) totals.set(sale.sold_at.slice(0, 10), 0);
+    for (const sale of rows) {
+      const key = sale.sold_at.slice(0, 10);
+      totals.set(key, (totals.get(key) ?? 0) + sale.price_cents);
+    }
+    for (let index = buckets - 1; index >= 0; index--) {
+      const date = new Date(Date.now() - index * DAY_MS);
+      const key = date.toISOString().slice(0, 10);
+      const value = totals.get(key) ?? 0;
+      points.push({ label: `${date.getDate()}`, value, hint: `${key}: ${money(value)}` });
+    }
+    return points;
+  }, [rows, days]);
+
+  const shortfalls = useMemo(
+    () =>
+      rows.filter(
+        (sale) =>
+          sale.quoted_price_cents !== null &&
+          sale.quoted_price_cents > 0 &&
+          sale.price_cents < sale.quoted_price_cents,
+      ),
+    [rows],
+  );
+
+  const shortfallCents = shortfalls.reduce(
+    (sum, sale) => sum + ((sale.quoted_price_cents ?? 0) - sale.price_cents),
+    0,
+  );
+
+  const pendingVerification = rows.filter((sale) => !sale.verified_at).length;
+
   return (
-    <div className="flex h-full flex-col">
-      <header className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Sales</h1>
-          <div className="flex gap-1">
-            {RANGES.map((range) => (
-              <button
-                key={range.days}
-                type="button"
-                onClick={() => setDays(range.days)}
-                className={cx(
-                  "rounded px-2 py-1 text-xs font-medium ring-1 ring-inset transition-colors",
-                  days === range.days
-                    ? "bg-indigo-600 text-white ring-indigo-600"
-                    : "bg-white text-slate-600 ring-slate-300 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700",
-                )}
-              >
-                {range.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        {summary.data && (
-          <p className="mt-2 text-sm text-slate-500">
-            <strong className="text-slate-800 dark:text-slate-100">{summary.data.count}</strong>{" "}
-            sales · gross{" "}
-            <strong className="text-slate-800 dark:text-slate-100">
-              {money(summary.data.gross_cents)}
-            </strong>
-            {summary.data.quoted_cents > 0 && (
-              <> · quoted {money(summary.data.quoted_cents)}</>
-            )}
-            {summary.data.adjustments_cents !== 0 && (
-              <> · adjustments {money(summary.data.adjustments_cents)}</>
-            )}
-            {" · net "}
-            <strong className="text-slate-800 dark:text-slate-100">{summary.data.net_display}</strong>
-          </p>
-        )}
-      </header>
+    <Page>
+      <PageHeader
+        title="Sales"
+        icon={<Icon.Receipt size={18} />}
+        subtitle={
+          summary.data
+            ? `${summary.data.count} sales since ${new Date(from).toLocaleDateString()}`
+            : "Adding it up"
+        }
+        actions={
+          <Button onClick={() => window.open(`/api/v1/sales/export.csv?from_=${from}`, "_blank")}>
+            <Icon.Upload size={13} />
+            Export CSV
+          </Button>
+        }
+      >
+        <Segmented
+          value={range}
+          onChange={setRange}
+          options={RANGES.map((entry) => ({ value: entry.value, label: entry.label }))}
+        />
+        <span className="text-[11.5px] text-faint">
+          {new Date(from).toLocaleDateString()} → today
+        </span>
+      </PageHeader>
 
-      <div className="min-h-0 flex-1 overflow-auto p-5">
-        {summary.data && summary.data.per_buyer.length > 0 && (
-          <section className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {summary.data.per_buyer.map((row) => {
-              const buyer = buyers.data?.find((b) => b.key === row.buyer);
-              return (
-                <div
-                  key={row.buyer}
-                  className="rounded border border-slate-200 p-3 dark:border-slate-800"
-                >
-                  <p className="text-xs uppercase tracking-wide text-slate-500">
-                    {buyer?.display_name ?? row.buyer}
+      <PageBody className="space-y-4">
+        <Grid cols={4}>
+          <Stat
+            label="Sales"
+            value={summary.data?.count ?? 0}
+            icon={<Icon.Receipt size={14} />}
+            loading={summary.isLoading}
+          />
+          <Stat
+            label="Net"
+            value={summary.data?.net_display ?? "—"}
+            tone="good"
+            icon={<Icon.Dollar size={14} />}
+            loading={summary.isLoading}
+            sub={
+              summary.data
+                ? `gross ${money(summary.data.gross_cents)}${summary.data.adjustments_cents !== 0 ? ` · adjustments ${money(summary.data.adjustments_cents)}` : ""}`
+                : undefined
+            }
+          />
+          <Stat
+            label="Paid under quote"
+            value={money(shortfallCents)}
+            tone={shortfallCents > 0 ? "warn" : "good"}
+            icon={<Icon.TrendingUp size={14} />}
+            loading={sales.isLoading}
+            sub={
+              shortfalls.length
+                ? `${shortfalls.length} sale${shortfalls.length === 1 ? "" : "s"} credited less than quoted`
+                : "every sale paid what was quoted"
+            }
+          />
+          <Stat
+            label="Awaiting verification"
+            value={pendingVerification}
+            tone={pendingVerification > 0 ? "warn" : "good"}
+            icon={<Icon.Clock size={14} />}
+            loading={sales.isLoading}
+            sub="money the buyer can still claw back"
+          />
+        </Grid>
+
+        <Grid cols={2}>
+          <Panel
+            title="Revenue by day"
+            icon={<Icon.BarChart size={14} />}
+            loading={sales.isLoading}
+            busy={sales.isFetching}
+            error={sales.error}
+            onRetry={() => sales.refetch()}
+            skeleton={<SkeletonChart />}
+          >
+            <Bars data={daily} height={170} format={(cents) => money(cents)} />
+          </Panel>
+
+          <Panel
+            title="By buyer, and by country"
+            icon={<Icon.Globe size={14} />}
+            loading={summary.isLoading}
+            error={summary.error}
+            onRetry={() => summary.refetch()}
+          >
+            {(summary.data?.per_buyer.length ?? 0) === 0 ? (
+              <EmptyState title="Nothing sold in this range" compact icon={<Icon.Receipt size={18} />} />
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-faint">
+                    Buyer
                   </p>
-                  <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                    {money(row.gross_cents)}
-                  </p>
-                  <p className="text-xs text-slate-500">{row.sales} sales</p>
-                  {buyer?.their_balance_cents !== null && buyer?.their_balance_cents !== undefined && (
-                    <p className="mt-1 text-xs text-slate-500">
-                      their books: {money(buyer.their_balance_cents)}
-                      {buyer.their_sold_count !== null && <> · {buyer.their_sold_count} accounts</>}
-                    </p>
-                  )}
+                  <HBars
+                    data={(summary.data?.per_buyer ?? []).map((row) => ({
+                      label: buyers.data?.find((b) => b.key === row.buyer)?.display_name ?? row.buyer,
+                      value: row.gross_cents,
+                      hint: `${row.sales} sale(s)`,
+                    }))}
+                    format={(cents) => money(cents)}
+                  />
                 </div>
-              );
-            })}
-          </section>
+                <div>
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-faint">
+                    Country
+                  </p>
+                  <HBars
+                    data={(summary.data?.per_country ?? []).slice(0, 6).map((row) => ({
+                      label: row.country.toUpperCase(),
+                      value: row.gross_cents,
+                      hint: `${row.sales} sale(s)`,
+                    }))}
+                    format={(cents) => money(cents)}
+                    leading={(point) => <Flag iso={point.label} />}
+                  />
+                </div>
+              </div>
+            )}
+          </Panel>
+        </Grid>
+
+        {/* -------------------------------------------------- buyer balances */}
+        {!!buyers.data?.some((buyer) => buyer.their_balance_cents !== null) && (
+          <Panel
+            title="What the buyers say they owe"
+            icon={<Icon.Bot size={14} />}
+            hint="their books, next to ours"
+            bodyClassName="p-0"
+          >
+            <table className="w-full border-collapse">
+              <thead className="thead">
+                <tr>
+                  <Th>Buyer</Th>
+                  <Th align="right" width="120px">
+                    Our record
+                  </Th>
+                  <Th align="right" width="120px">
+                    Their balance
+                  </Th>
+                  <Th align="right" width="110px">
+                    Their count
+                  </Th>
+                  <Th width="120px">Checked</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {(buyers.data ?? [])
+                  .filter((buyer) => buyer.their_balance_cents !== null)
+                  .map((buyer) => (
+                    <tr key={buyer.key} className="row-hover">
+                      <Td className="font-medium">{buyer.display_name}</Td>
+                      <Td align="right">{buyer.revenue_display}</Td>
+                      <Td align="right">{money(buyer.their_balance_cents)}</Td>
+                      <Td align="right" className="text-muted">
+                        {buyer.their_sold_count ?? "—"}
+                      </Td>
+                      <Td className="text-muted">
+                        <RelativeTime value={buyer.their_balance_at} />
+                      </Td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </Panel>
         )}
 
-        {sales.isLoading && <Skeleton rows={10} />}
-        {sales.isError && <ErrorState error={sales.error} onRetry={() => sales.refetch()} />}
-        {sales.data?.items.length === 0 && (
-          <EmptyState title="No sales in this range" hint="Widen the date range, or sell something." />
-        )}
-
-        {!!sales.data?.items.length && (
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
-              <tr className="border-b border-slate-200 dark:border-slate-800">
-                <th className="py-2 font-medium">When</th>
-                <th className="py-2 font-medium">Number</th>
-                <th className="py-2 font-medium">Country</th>
-                <th className="py-2 font-medium">Buyer</th>
-                <th className="py-2 font-medium text-right">Quoted</th>
-                <th className="py-2 font-medium text-right">Paid</th>
-                <th className="py-2 font-medium">Verification</th>
-                <th className="py-2 font-medium">Source</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {sales.data.items.map((sale) => {
-                const shortfall =
-                  sale.quoted_price_cents !== null &&
-                  sale.quoted_price_cents > 0 &&
-                  sale.price_cents < sale.quoted_price_cents;
-                return (
-                  <tr key={sale.id} className="h-9">
-                    <td className="text-slate-500">
-                      <RelativeTime value={sale.sold_at} />
-                    </td>
-                    <td className="font-mono text-[13px] text-slate-700 dark:text-slate-200">
-                      {sale.phone_masked}
-                    </td>
-                    <td>
-                      <CountryCell iso={sale.country_iso} />
-                    </td>
-                    <td className="text-slate-600 dark:text-slate-300">{sale.buyer}</td>
-                    <td className="text-right tabular-nums text-slate-500">
-                      {sale.quoted_price_cents !== null ? money(sale.quoted_price_cents) : "—"}
-                    </td>
-                    <td
-                      className={cx(
-                        "text-right tabular-nums font-medium",
-                        shortfall
-                          ? "text-amber-700 dark:text-amber-400"
-                          : "text-slate-800 dark:text-slate-100",
-                      )}
-                      title={shortfall ? "Paid less than quoted" : undefined}
-                    >
-                      {sale.price_display}
-                    </td>
-                    <td>
-                      {sale.verified_at ? (
-                        <span className="text-emerald-700 dark:text-emerald-400">verified</span>
-                      ) : (
-                        <span className="text-amber-700 dark:text-amber-400">pending</span>
-                      )}
-                    </td>
-                    <td className="text-xs text-slate-400">{sale.source}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-
-        <p className="mt-6 text-xs text-slate-400">
-          Prices are stored as integer cents at the moment of sale, with the buyer's own line
-          kept as evidence. Nothing here is re-derived from text.
-        </p>
-        <Button
-          className="mt-2"
-          onClick={() => window.open(`/api/v1/sales/export.csv?from_=${from}`, "_blank")}
+        {/* --------------------------------------------------------- ledger */}
+        <Panel
+          title="Every sale"
+          icon={<Icon.Receipt size={14} />}
+          hint={`${rows.length} shown${(sales.data?.total ?? 0) > rows.length ? ` of ${sales.data?.total}` : ""}`}
+          loading={sales.isLoading}
+          busy={sales.isFetching}
+          error={sales.error}
+          onRetry={() => sales.refetch()}
+          skeleton={<SkeletonRows rows={10} cols={6} />}
+          bodyClassName="p-0"
+          footer="Prices are stored as integer cents at the moment of sale, with the buyer's own line kept as evidence. Nothing here is re-derived from text."
         >
-          Export CSV
-        </Button>
-      </div>
-    </div>
+          {rows.length === 0 ? (
+            <EmptyState
+              title="No sales in this range"
+              hint="Widen the date range, or sell something."
+              icon={<Icon.Receipt size={20} />}
+            />
+          ) : (
+            <table className="w-full border-collapse">
+              <thead className="thead">
+                <tr>
+                  <Th width="100px">When</Th>
+                  <Th width="140px">Number</Th>
+                  <Th width="100px">Country</Th>
+                  <Th width="110px">Buyer</Th>
+                  <Th align="right" width="90px">
+                    Quoted
+                  </Th>
+                  <Th align="right" width="90px">
+                    Paid
+                  </Th>
+                  <Th width="110px">Verification</Th>
+                  <Th>Source</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((sale) => {
+                  const shortfall =
+                    sale.quoted_price_cents !== null &&
+                    sale.quoted_price_cents > 0 &&
+                    sale.price_cents < sale.quoted_price_cents;
+                  return (
+                    <tr key={sale.id} className="row-hover">
+                      <Td className="text-muted">
+                        <RelativeTime value={sale.sold_at} />
+                      </Td>
+                      <Td className="font-mono text-[12px]">{sale.phone_masked}</Td>
+                      <Td>
+                        <CountryCell iso={sale.country_iso} />
+                      </Td>
+                      <Td className="text-muted">{sale.buyer}</Td>
+                      <Td align="right" className="text-muted">
+                        {sale.quoted_price_cents !== null ? money(sale.quoted_price_cents) : "—"}
+                      </Td>
+                      <Td
+                        align="right"
+                        className={cx("font-medium", shortfall ? "text-warn" : "text-ink")}
+                        title={
+                          shortfall
+                            ? `Quoted ${money(sale.quoted_price_cents)}, paid ${sale.price_display}`
+                            : undefined
+                        }
+                      >
+                        {sale.price_display}
+                      </Td>
+                      <Td>
+                        {sale.verified_at ? (
+                          <Pill value="verified" kind="plain" tone="good" />
+                        ) : (
+                          <Pill value="pending" kind="plain" tone="warn" />
+                        )}
+                      </Td>
+                      <Td className="text-[11.5px] text-faint">{sale.source}</Td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </Panel>
+      </PageBody>
+    </Page>
   );
 }

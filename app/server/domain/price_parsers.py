@@ -48,6 +48,21 @@ _CHANNEL_AMOUNT = re.compile(r"^(?P<amount>[\d.,]+)\s*\$$")
 
 _FULL = re.compile(r"(?:→|->)\s*full\b", re.I)
 
+#: How many accounts a buyer still wants. A list that publishes a quantity is telling you
+#: the size of the opportunity, not just its price — 40 wanted at $0.55 deserves more
+#: attention than 2 wanted at $0.90. NewOne's exact wording is not captured yet (**Q5**),
+#: so several shapes are accepted, and a missing quantity stays **unknown** rather than
+#: becoming zero: "not published" and "none wanted" are different facts.
+_QTY = re.compile(
+    r"(?:"
+    r"\bx\s*(?P<x>\d{1,6})\b"
+    r"|\((?P<paren>\d{1,6})\s*(?:pcs|pc|qty|acc\w*)?\)"
+    r"|\b(?P<n>\d{1,6})\s*(?:pcs|pc|qty|accounts?|acc)\b"
+    r"|\b(?:qty|quantity|need|needed|want|limit|stock|left)\s*[:=]?\s*(?P<kw>\d{1,6})\b"
+    r")",
+    re.I,
+)
+
 
 @dataclass(frozen=True, slots=True)
 class PriceQuote:
@@ -55,6 +70,9 @@ class PriceQuote:
     dial_code: str
     price_cents: int
     capacity: Capacity = Capacity.UNKNOWN
+    qty_wanted: int | None = None
+    """How many the buyer still wants, when the list says. ``None`` means not published —
+    which is different from zero, and is never treated as "none wanted"."""
     raw: str = ""
 
 
@@ -68,6 +86,23 @@ class PriceListResult:
     @property
     def ok(self) -> bool:
         return bool(self.quotes)
+
+
+def _quantity(text: str, *, after: str = "") -> int | None:
+    """Read a quantity, but only from the part of the line that is not the price.
+
+    Searching the whole line would read the cents of ``0.40$`` as a quantity, so the caller
+    passes the tail after the amount.
+    """
+    match = _QTY.search(after or text)
+    if match is None:
+        return None
+    for group in ("x", "paren", "n", "kw"):
+        value = match.group(group)
+        if value is not None:
+            number = int(value)
+            return number if 0 <= number <= 100_000 else None
+    return None
 
 
 def _strip_flags(line: str) -> str:
@@ -128,8 +163,12 @@ def parse_line(line: str) -> PriceQuote | None:
         cents = to_cents(f"{m.group('amount')}$")
         if cents is None:
             return None
-        tail_full = Capacity.FULL if _FULL.search(m.group("tail")) else Capacity.OPEN
-        return PriceQuote(iso, f"+{dial}", cents, tail_full, raw)
+        tail = m.group("tail")
+        tail_full = Capacity.FULL if _FULL.search(tail) else Capacity.OPEN
+        qty = _quantity(raw, after=tail)
+        if qty == 0:
+            tail_full = Capacity.FULL
+        return PriceQuote(iso, f"+{dial}", cents, tail_full, qty, raw)
 
     if (m := _TGGET_CAP.match(text)) is not None:
         iso, dial = m.group("iso").lower(), m.group("dial")
@@ -138,7 +177,8 @@ def parse_line(line: str) -> PriceQuote | None:
         cents = to_cents(f"${m.group('amount')}")
         if cents is None:
             return None
-        return PriceQuote(iso, f"+{dial}", cents, capacity, raw)
+        qty = _quantity(raw, after=text[m.end() :])
+        return PriceQuote(iso, f"+{dial}", cents, Capacity.FULL if qty == 0 else capacity, qty, raw)
 
     if "|" in raw:
         fields = [f.strip() for f in raw.split("|")]
@@ -155,7 +195,11 @@ def parse_line(line: str) -> PriceQuote | None:
             cents = to_cents(f"{amount_match.group('amount')}$")
             if cents is None:
                 return None
-            return PriceQuote(iso, f"+{dial}", cents, capacity, raw)
+            # Middle fields carry the country name and, on some channels, the quantity.
+            qty = _quantity(raw, after=" | ".join(fields[1:-1]))
+            return PriceQuote(
+                iso, f"+{dial}", cents, Capacity.FULL if qty == 0 else capacity, qty, raw
+            )
 
     return None
 

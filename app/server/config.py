@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     """Telegram Desktop's published application id. The seller account is the operator's
     own; inventory accounts always dial with the api_id stored in their own sidecar."""
 
+    price_refresh_seconds: int = 3600
+    """How often prices are pulled. Buyers move them within a day (**N17**)."""
+
     verify_concurrency: int = 4
     verify_timeout_s: int = 45
 

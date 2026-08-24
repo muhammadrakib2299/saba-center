@@ -1,0 +1,263 @@
+"""Keeping prices current without being asked.
+
+Two intake paths, both through the operator's own connected account:
+
+* **Ask.** Send the buyer its price command (`/list`, `/cap`) and read the reply. Hourly,
+  and before any run.
+* **Listen.** Read new posts from each buyer's price channel. NewOne publishes there,
+  with the quantity it still wants — which is the size of the opportunity, not just its
+  price.
+
+Both end in the same parser and the same table, so a buyer that publishes both ways is not
+a special case.
+
+Three rules, and each one exists because getting it wrong is expensive:
+
+* **A failed parse never overwrites a good price** (**B29**). The old value stays, flagged,
+  and the raw line goes to review.
+* **Nothing here can sell anything.** It sends a price command and reads text. The dialogue
+  interpreter, the classifier and settlement are all somewhere else.
+* **A stale price is reported, not hidden.** The matrix shows the age; routing refuses a
+  price older than the window rather than quietly using it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..domain.errors import ConflictError
+from ..infra.db import session_scope, utcnow
+from ..infra.logging import get_logger
+from ..infra.models import Buyer, BuyerChannel, SellerAccount
+from ..infra.telegram import PinnedPeer, get_gateway
+from . import pricing
+
+log = get_logger("price_sync")
+
+#: How long to wait for a bot to answer a price command. They reply in seconds; a longer
+#: wait just holds the worker.
+REPLY_TIMEOUT_S = 45
+
+#: How far back to read a channel on each pass. Enough to catch a burst of posts, small
+#: enough that a restart does not re-read a year of history.
+CHANNEL_LOOKBACK = 40
+
+
+@dataclass
+class SyncReport:
+    asked: list[str] = field(default_factory=list)
+    listened: list[str] = field(default_factory=list)
+    updated: int = 0
+    parsed: int = 0
+    unreadable: int = 0
+    skipped: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+
+    def as_dict(self) -> dict:
+        return {
+            "asked": self.asked,
+            "listened": self.listened,
+            "parsed": self.parsed,
+            "updated": self.updated,
+            "unreadable": self.unreadable,
+            "skipped": self.skipped,
+            "errors": self.errors,
+        }
+
+
+def active_seller(session: Session) -> SellerAccount | None:
+    return session.scalar(
+        select(SellerAccount)
+        .where(SellerAccount.authorized.is_(True), SellerAccount.active.is_(True))
+        .order_by(SellerAccount.created_at)
+    )
+
+
+async def sync_all(*, actor: str = "scheduler") -> SyncReport:
+    """One pass over every active buyer: ask the bots, read the channels."""
+    report = SyncReport()
+
+    with session_scope() as session:
+        seller = active_seller(session)
+        if seller is None:
+            report.skipped.append(
+                "no Telegram account is connected — prices cannot be pulled without one"
+            )
+            return report
+        seller_phone, seller_path = seller.phone, seller.session_path
+
+        targets = []
+        for buyer in session.scalars(select(Buyer).where(Buyer.active.is_(True))):
+            command = (buyer.commands or {}).get("prices")
+            channels = list(
+                session.scalars(
+                    select(BuyerChannel).where(
+                        BuyerChannel.buyer_id == buyer.id, BuyerChannel.active.is_(True)
+                    )
+                )
+            )
+            targets.append(
+                {
+                    "key": buyer.key,
+                    "display": buyer.display_name,
+                    "peer_id": buyer.peer_id,
+                    "command": command,
+                    "channels": [
+                        {"peer_id": c.channel_peer_id, "title": c.title, "id": c.id}
+                        for c in channels
+                        if c.channel_peer_id
+                    ],
+                }
+            )
+
+    gateway = get_gateway()
+    from pathlib import Path
+
+    client = await gateway.seller_session(seller_phone, Path(seller_path or ""))
+
+    try:
+        for target in targets:
+            await _ask(client, target, report, actor=actor)
+            for channel in target["channels"]:
+                await _listen(client, target, channel, report, actor=actor)
+    finally:
+        await client.close()
+
+    log.info("price_sync.done", **report.as_dict())
+    return report
+
+
+async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
+    command, peer_id = target["command"], target["peer_id"]
+    if not command:
+        report.skipped.append(f"{target['key']}: no price command configured")
+        return
+    if not peer_id:
+        report.skipped.append(f"{target['key']}: no pinned peer id")
+        return
+
+    peer = PinnedPeer(peer_id=peer_id, handle="")
+    try:
+        sent = await client.send(peer, command)
+        replies = await client.await_reply(peer, sent.id, REPLY_TIMEOUT_S)
+    except Exception as exc:
+        report.errors.append(f"{target['key']}: {exc}")
+        log.warning("price_sync.ask_failed", buyer=target["key"], error=str(exc))
+        return
+
+    text = "\n".join(m.text for m in replies if m.text)
+    if not text.strip():
+        report.errors.append(f"{target['key']}: no reply to {command}")
+        return
+
+    _ingest(target["key"], text, "command", report, actor=actor)
+    report.asked.append(target["key"])
+
+
+async def _listen(client, target: dict, channel: dict, report: SyncReport, *, actor: str) -> None:
+    peer = PinnedPeer(peer_id=channel["peer_id"], handle="")
+    try:
+        messages = await client.history(peer, limit=CHANNEL_LOOKBACK)
+    except Exception as exc:
+        report.errors.append(f"{target['key']} channel {channel['title']}: {exc}")
+        return
+
+    # Newest first: the most recent post that actually contains prices wins, so an
+    # announcement or a gift post between price lists does not blank the table.
+    for message in reversed(messages):
+        if not message.text:
+            continue
+        before = report.parsed
+        _ingest(target["key"], message.text, "channel", report, actor=actor, quiet=True)
+        if report.parsed > before:
+            report.listened.append(f"{target['key']}:{channel['title'] or channel['peer_id']}")
+            with session_scope() as session:
+                row = session.get(BuyerChannel, channel["id"])
+                if row is not None:
+                    row.last_parsed_at = utcnow()
+                    row.last_post_at = utcnow()
+            return
+
+
+def _ingest(
+    buyer_key: str, text: str, source: str, report: SyncReport, *, actor: str, quiet: bool = False
+) -> None:
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == buyer_key))
+        if buyer is None:  # pragma: no cover - the buyer was deleted mid-pass
+            return
+        result = pricing.ingest_price_list(session, buyer, text, source=source, actor=actor)
+
+    report.parsed += result.parsed
+    report.updated += result.updated
+    report.unreadable += len(result.unparsed)
+    if result.unparsed and not quiet:
+        log.warning(
+            "price_sync.unreadable",
+            buyer=buyer_key,
+            count=len(result.unparsed),
+            first=result.unparsed[0][:120],
+        )
+
+
+async def sync_one(buyer_key: str, *, actor: str = "operator") -> SyncReport:
+    """Ask a single buyer now. What the Prices screen's refresh button calls."""
+    report = SyncReport()
+
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == buyer_key))
+        if buyer is None:
+            raise ConflictError(f"No buyer {buyer_key!r}.")
+        seller = active_seller(session)
+        if seller is None:
+            raise ConflictError(
+                "Connect a Telegram account first — prices are pulled through your own account."
+            )
+        target = {
+            "key": buyer.key,
+            "display": buyer.display_name,
+            "peer_id": buyer.peer_id,
+            "command": (buyer.commands or {}).get("prices"),
+            "channels": [],
+        }
+        seller_phone, seller_path = seller.phone, seller.session_path
+
+    from pathlib import Path
+
+    client = await get_gateway().seller_session(seller_phone, Path(seller_path or ""))
+    try:
+        await _ask(client, target, report, actor=actor)
+    finally:
+        await client.close()
+    return report
+
+
+def staleness(session: Session) -> dict:
+    """How old the freshest price for each buyer is — what the header shows."""
+    from ..infra.models import BuyerCountryPrice
+
+    out: dict[str, int | None] = {}
+    now = utcnow()
+    for buyer in session.scalars(select(Buyer).where(Buyer.active.is_(True))):
+        newest = session.scalar(
+            select(BuyerCountryPrice.observed_at)
+            .where(BuyerCountryPrice.buyer_id == buyer.id)
+            .order_by(BuyerCountryPrice.observed_at.desc())
+            .limit(1)
+        )
+        out[buyer.key] = int((now - newest).total_seconds()) if newest else None
+    return out
+
+
+def due_for_refresh(session: Session, *, max_age: timedelta | None = None) -> list[str]:
+    max_age = max_age or timedelta(seconds=get_settings().price_refresh_seconds)
+    return [
+        key
+        for key, age in staleness(session).items()
+        if age is None or age > max_age.total_seconds()
+    ]

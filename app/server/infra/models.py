@@ -554,6 +554,9 @@ class BuyerCountryPrice(Base):
     capacity: Mapped[str] = mapped_column(String(10), default="unknown")
     """TG-Lion publishes `→ Full` inline, so a closed country is known before an offer
     is spent (**B27**)."""
+    qty_wanted: Mapped[int | None] = mapped_column(Integer)
+    """How many the buyer still wants, when published. NULL means not published, which is
+    a different fact from zero."""
     source: Mapped[str] = mapped_column(String(16), default="command")
     raw_line: Mapped[str | None] = mapped_column(Text)
     observed_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
@@ -567,6 +570,7 @@ class BuyerPriceHistory(Base):
     country_iso: Mapped[str] = mapped_column(String(2), index=True)
     price_cents: Mapped[int] = mapped_column(Integer)
     capacity: Mapped[str] = mapped_column(String(10), default="unknown")
+    qty_wanted: Mapped[int | None] = mapped_column(Integer)
     source: Mapped[str] = mapped_column(String(16), default="command")
     seen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
 

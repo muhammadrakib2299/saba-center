@@ -44,6 +44,12 @@ JOBS: tuple[Job, ...] = (
         description="Compare our books with each buyer's own figures, both directions (D24).",
     ),
     Job(
+        kind="sync_prices_all",
+        every=timedelta(hours=1),
+        payload={},
+        description="Ask each buyer for its prices and read its channels. They move within a day (N17).",
+    ),
+    Job(
         kind="check_proxies",
         every=timedelta(hours=1),
         payload={},

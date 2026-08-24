@@ -170,6 +170,15 @@ async def _settle_offer(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@handler("sync_prices_all")
+async def _sync_prices_all(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Hourly: ask every buyer for its price list and read its channels."""
+    from .services.price_sync import sync_all
+
+    report = await sync_all()
+    return report.as_dict()
+
+
 @handler("sync_prices")
 def _sync_prices(payload: dict[str, Any]) -> dict[str, Any]:
     """Prices arrive as text the operator or the seller client supplies.

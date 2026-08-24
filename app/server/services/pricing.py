@@ -136,6 +136,7 @@ def _upsert(
                 price_cents=quote.price_cents,
                 dial_code=quote.dial_code,
                 capacity=quote.capacity.value,
+                qty_wanted=quote.qty_wanted,
                 source=source,
                 raw_line=quote.raw[:300],
                 observed_at=now,
@@ -151,6 +152,7 @@ def _upsert(
         existing.price_cents = quote.price_cents
         existing.dial_code = quote.dial_code
         existing.capacity = quote.capacity.value
+        existing.qty_wanted = quote.qty_wanted
         existing.source = source
         existing.raw_line = quote.raw[:300]
         existing.observed_at = now
@@ -161,6 +163,7 @@ def _upsert(
             country_iso=quote.country_iso,
             price_cents=quote.price_cents,
             capacity=quote.capacity.value,
+            qty_wanted=quote.qty_wanted,
             source=source,
             seen_at=now,
         )

@@ -603,3 +603,114 @@ scheduler               ticks; a backup had already fired from the worker
    the other seven screens, but I will not type the operator's passphrase into a field.
 
 **Test report:** `179 passed`, ruff clean, frontend builds.
+
+---
+
+## 12 · The desktop pass: design system, connected accounts, live prices
+
+**Asked for:** a review of every page's spacing, colour and type; a theme toggle; a sidebar
+toggle; solid colours; loading states on every section; the page fixed to the screen so it
+feels like desktop software; a richer dashboard with graphs; a full connect-your-own-account
+flow in Settings (phone → send code → OTP → verified → success top-right → then show that
+account's bots, channels and groups); hourly country prices, live; buyers who publish prices
+*with the quantity they want*; and professional icons. Reusable components throughout, simple
+workflows, and everything verified afterwards by actually using it.
+
+### What the shell became
+
+The window itself no longer scrolls. `html, body, #root { overflow: hidden }`, and each page
+is a fixed header, one scrolling region, and sometimes a fixed footer. That single change is
+most of what separates this from a web page — at fifty rows, a page that scrolls as a whole
+loses its column headings after two flicks, and these columns are not guessable from their
+contents.
+
+| Piece | File | Why it exists |
+|---|---|---|
+| Colour tokens | `styles.css` | Two layers: `@theme` binds Tailwind's names to CSS variables, the variables are redefined per theme. `bg-surface` is **one** class that follows light, dark and system with no `dark:` variant anywhere in the markup |
+| Solid colours | `styles.css` | Not one alpha value. A pill over a hovered row must be the same colour as a pill over a white one, or the eye reads two states where there is one. The old `bg-*/10 ring-*/25` pills failed that constantly |
+| Icon set | `components/icons.tsx` | 40 icons hand-drawn on a 24×24 grid, one stroke weight, `currentColor`. Inline because the whole set is smaller than the import statement for a library |
+| Theme | `components/theme.tsx` | light / dark / **system**, where "system" is the *absence* of a stored choice, so the CSS media query decides and Windows switching at sunset just works. Applied in `index.html` before React mounts, or every reload flashes white |
+| Toasts | `components/toast.tsx` | Top-right, as asked. Success 4.5 s, errors 20 s |
+| Charts | `components/charts.tsx` | Bars, horizontal bars, donut, sparkline — hand-drawn SVG that inherits the theme through `currentColor`. They measure their container, so a panel is drawn correctly at 380 px and at 900 px |
+| Layout + state | `components/ui.tsx` | `Page` / `PageHeader` / `PageBody` / `Panel` / `Grid` / `Stat` / `Th` / `Td`. **`Panel` owns loading, refreshing, error and retry in one place** — that is how every section on every page got a loading state without eight copies of the same code |
+
+`Panel` distinguishes **loading** from **busy**: first load shows a skeleton, a background
+refetch shows a small spinner in the header and *leaves the data on screen*. Blanking a table
+every fifteen seconds is how a live screen becomes unreadable.
+
+### Dashboard
+
+Answers, in order: is anything wrong, what is stock worth, what did it earn, what is stopping
+it earning more. Four tiles, a 14-day revenue chart, an inventory donut, expected revenue by
+country, a "what is in the way" list where every row navigates to the screen that fixes it,
+plus buyers, recent runs and scheduled work. Composed from endpoints that already existed
+rather than one bespoke aggregate, so each panel loads, fails and refreshes alone.
+
+### Connecting your own account
+
+`services/sellers.py` + `api/routes/sellers.py`, and the four-phase modal:
+
+```
+Number → Code → (cloud password, only when the account has one) → Connected
+```
+
+The code arrives in the operator's own Telegram, is typed once, and is used once. It is never
+stored, never logged, never written to the database (**I7**) — a test asserts that by
+searching the row *and* the audit trail for the digits that were typed. The last phase is not
+a dead end: it lists every bot, channel and group that account can reach, so a new buyer is
+added by picking it out of a list instead of hunting for a peer id. Anything added starts
+**inactive, live runs off, no markers** — it can be taught and dry-run, and it can sell
+nothing.
+
+### Live prices, and how many they want
+
+`services/price_sync.py`. Two intake paths, one parser, one table: **ask** each buyer its
+price command hourly, and **listen** to each attached channel, newest post that parses wins so
+an announcement between price lists cannot blank the table. A failed parse never overwrites a
+good price (**B29**).
+
+`PriceQuote` gained `qty_wanted`. NewOne publishes how many accounts it still wants, and 40
+wanted at $0.55 is a different opportunity from 2 at $0.90 — the price alone does not say
+which. Four shapes are read (`x25`, `(40 pcs)`, `need 12`, `qty: 30`), the quantity is only
+searched *after* the amount so the cents of `0.40$` are not read as a quantity, and a missing
+quantity stays `None` — "not published" and "none wanted" are different facts. `qty 0` means
+full. It shows as `×n` in both the Prices matrix and the Sell matrix.
+
+### What the browser found that the tests did not
+
+Verified by driving the UI against a throwaway instance (own data directory, own disposable
+passphrase, 120 seeded accounts) — the operator's real vault was never opened.
+
+| Found by using it | Fix |
+|---|---|
+| **Flag emoji do not render on Windows.** A flag plus its code displayed as "SY SY" — duplicated noise in every table | `Flag` component with a canvas capability check: a composed flag is one glyph and narrower than the two letters it is made of. Where the machine cannot draw one, nothing is drawn |
+| **The Buyers grid scrolled sideways.** A grid child's default `min-width: auto` let one long note push the column past the viewport | `min-w-0` on `Panel`, `break-words` on notes |
+| **A `<strong>` inside a flex row spread the sentence apart.** Each text node became its own flex item, spaced by the gap | Wrap the sentence in one `<span>` |
+| **The dialog picker's `<select>` ate the row.** `selectClass` already carries `w-full`, and a second width utility on the same element is a coin toss over which the stylesheet emits last — the title and the button were pushed off-screen | Box the select in a fixed-width `div` instead of fighting specificity |
+| **"Replies to read" said 24 when 3 needed reading.** `/offers?unreviewed=true` filtered on `reviewed_at IS NULL` alone, and nobody signs off a successful sale — so it counted every settled offer | Now means *waiting on a person*: verdict unknown/null, or state `needs_attention`. Test added; the number went 24 → 3, all genuinely flagged |
+| **A phone number with spaces was rejected**, while the field's own hint promised spaces were fine | `normalise_phone()` strips spaces, dashes, dots, brackets and slashes. Caught by a test written against the promise the UI makes |
+| An import report with no per-file rows showed a bare table header | Empty state |
+| Persistent error toasts camped on the top-right corner, over the drawer's close button and the page's primary action | Errors last 20 s. Safe because every error is *also* rendered in place — the toast was never the only record |
+
+### Verified, by using it
+
+```
+theme            light / dark / system — dark confirmed via prefers-color-scheme, toggle switches both ways
+sidebar          collapses to 52px icons, badge becomes a dot, Ctrl+B, choice persisted
+layout           all 8 routes: documentElement.scrollWidth == innerWidth, body never scrolls
+connect flow     number → wrong code (error shown, attempt survives) → right code
+                 → 2FA password with hint → connected → account appears in the list
+                 → chat list: 3 bots, 2 channels, 1 group, private chats skipped
+attach           bot → buyer (inactive, live runs off); channel → buyer's price feed. Rows written
+toasts           top-right, success and error variants, dismissible
+first-run        no account connected → "Refresh all" disabled + the panel explaining why
+prices           quantity badges, FULL crossed out, spread column, per-buyer freshness
+sales            quoted vs paid; $0.72 under quote across 5 sales, flagged amber
+imports          completion report modal: found / imported / already held / quarantined
+```
+
+**Test report:** `210 passed` (31 new), ruff clean, `tsc --noEmit` clean, frontend builds,
+`cli doctor` → no problems found, 62 API endpoints.
+
+**Still unproven, deliberately:** a live sell run against a real buyer, settlement, and the
+real vault's own data on screen — I did not type the operator's passphrase into a form.

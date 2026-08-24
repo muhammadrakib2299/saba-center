@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ...config import get_settings
 from ...domain.classifier import Marker, danger_report, rules_version
 from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import mask
-from ...domain.states import Availability
+from ...domain.states import Availability, OfferState, Verdict
 from ...infra.db import utcnow
 from ...infra.models import (
     Account,
@@ -31,6 +31,7 @@ from ..schemas import (
     MarkerTestResult,
     PriceIngestRequest,
     PriceRowOut,
+    PriceSyncOut,
     ReconcileInternalOut,
     RecoveryOut,
     RunOut,
@@ -69,6 +70,22 @@ def ingest_prices(
     }
 
 
+@router.post("/buyers/{key}/prices/refresh", response_model=PriceSyncOut)
+async def refresh_prices(key: str, _: str = Depends(require_operator)) -> PriceSyncOut:
+    """Ask this buyer for its price list now, through your connected account."""
+    from ...services.price_sync import sync_one
+
+    return PriceSyncOut(**(await sync_one(key)).as_dict())
+
+
+@router.post("/prices/refresh", response_model=PriceSyncOut)
+async def refresh_all_prices(_: str = Depends(require_operator)) -> PriceSyncOut:
+    """Ask every active buyer, and read every attached channel."""
+    from ...services.price_sync import sync_all
+
+    return PriceSyncOut(**(await sync_all(actor="operator")).as_dict())
+
+
 @router.get("/prices", response_model=list[PriceRowOut])
 def list_prices(
     buyer: str | None = None,
@@ -85,6 +102,7 @@ def list_prices(
             country_iso=row.country_iso,
             price_cents=row.price_cents,
             capacity=row.capacity,
+            qty_wanted=row.qty_wanted,
             source=row.source,
             observed_at=row.observed_at,
             raw_line=row.raw_line,
@@ -343,7 +361,19 @@ def list_offers(
     if verdict:
         stmt = stmt.where(Offer.verdict == verdict)
     if unreviewed:
-        stmt = stmt.where(Offer.reviewed_at.is_(None))
+        # "Unreviewed" means *waiting on a person*, not merely "never explicitly reviewed".
+        # Nobody signs off a successful sale, so filtering on `reviewed_at` alone counted
+        # every settled offer and made the number on the Sell screen meaningless. The two
+        # things a person actually has to look at are a reply the classifier could not
+        # place, and an offer that ended flagged.
+        stmt = stmt.where(
+            Offer.reviewed_at.is_(None),
+            or_(
+                Offer.verdict == Verdict.UNKNOWN,
+                Offer.verdict.is_(None),
+                Offer.state == OfferState.NEEDS_ATTENTION,
+            ),
+        )
 
     keys = {b.id: b.key for b in buyers_service.list_buyers(session)}
     return [

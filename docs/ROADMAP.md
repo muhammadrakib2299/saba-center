@@ -151,9 +151,11 @@ Recorded here because it is the honest gate on live automated selling (see SESSI
 
 1. **The connected-account session was wired wrong** — a run opened a blank `seller.session`
    instead of `vault/sellers/<phone>.session`, so it never used the connected account. **Fixed.**
-2. **Inline buttons are not driven yet.** TG-Lion sells through a *Sell Account* button and
-   prices behind a *Sell | Buy* menu; the seller gateway can only send text, so both stall.
-   The next real unit of work is inline-button support in `SellerSession`.
+2. **Inline buttons are driven on both sides.** `SellerSession.click` presses an inline button.
+   The **price** side uses it: `price_sync` clicks **Sell** after `/list` so TG-Lion's payout
+   list actually arrives. The **sell** side now does too: the dialogue's `press` verb finds the
+   bot's *Sell Account* button in history and *clicks* it instead of sending the label as text,
+   with a text-send fallback for reply keyboards with no inline button.
 3. **The submission format (Q6) is still unobserved.** The seeded dialogue sends the bare
    number as text; whether TG GET ingests an account that way is unproven. Capture one real
    submission before trusting an automated TG GET run.

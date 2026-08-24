@@ -1000,13 +1000,164 @@ complete until the inline-button and submission gaps are closed.
 3. **Then re-run a dry run** (Cuba → TG GET) to see the fixed pipe actually message the bot.
 
 **Still blocking a full automated sale (not yet built):**
-- **TG-Lion inline button** — the dialogue interpreter can't press *Sell Account* / the
-  *Sell|Buy* price menu. Needs inline-button support in the seller gateway. This also blocks
-  TG-Lion price auto-refresh.
+- **TG-Lion inline buttons — DONE on both sides (entries 16–17).** `SellerSession.click` exists;
+  `price_sync` presses **Sell** after `/list` (prices auto-refresh), and the dialogue `press` verb
+  *clicks* **Sell Account** instead of typing its label.
 - **Submission format (Q6)** — how an account is physically handed to TG GET is still
   unobserved; the seeded dialogue sends the bare number as text, unproven. Capture one real
   submission before trusting an automated TG GET run.
-- Until both are closed, **Sell-by-hand is the only proven path.**
+- Until Q6 is closed and the operator runs the first live run, **Sell-by-hand is the proven path**.
 
 **Watch out:** a second Claude session was committing to this same working tree earlier
 (duplicate fix `c225f22`). Avoid running two sessions on the repo at once.
+
+---
+
+## 16 · 2026-08-25 — Inline buttons are driven: the sell price button after `/list`
+
+**Asked:** *"yes, /list but after sent this also need to click the sell button … send /list then the
+reply: Select price list type: Sell | Buy, then click Sell button then the bot sent us whole country
+list with prices. so add this and after add must be verify and test."*
+
+This closes the **price half** of the last known blocker from the RESUME notes — *"TG-Lion inline
+button … the seller gateway can only send text, so it can't press the Sell|Buy price menu."* The
+reason TG-Lion prices never auto-refreshed (§15: *"its `/list` opens a Sell | Buy inline keyboard, and
+the app cannot press an inline button, so no TG-Lion prices updated"*) is now fixed.
+
+### What was built
+
+| File | What | Why |
+|---|---|---|
+| `infra/telegram/gateway.py` | Added `click(peer, message_id, button_label)` to the `SellerSession` port | Pressing an inline button is a real Telegram action (a callback), not sending text. Made it part of the port so the rule can be tested without the network |
+| `infra/telegram/fake.py` | `FakeSellerSession.click(...)`; `add_button(...)` scripting helper; `message_buttons` on `FakeChat`; `button_responses` + `clicked` on `FakeGateway`; `await_reply` attaches buttons | The in-memory Telegram can now script the Sell\|Buy menu and prove the button was actually pressed (recorded in `gateway.clicked`) |
+| `infra/telegram/telethon_gateway.py` | Real `click(...)` via Telethon's `Message.click(text=…)` — fires the callback, then waits for the bot's next message (the price list) | Production path; proven against the live network only on the operator's real run |
+| `services/price_sync.py` | `_ask()` now inspects the first reply for an inline **Sell** (or *Sell Account*) button and presses it via `click`, then reads the bot's next message as the price list | TG-Lion's payout list only arrives after pressing Sell. Buyers without a menu (TG GET `/cap`) are untouched — the first reply is still the list |
+| `tests/test_p4_sellers_price_sync.py` | 2 new tests | See verification |
+| `docs/ROADMAP.md` | Item 2 of "What the first live test found" updated to *"Inline buttons are partially driven"* | The price side now works; the sell-dialogue side still sends the button label as text |
+
+The added flow in `_ask()`:
+
+```
+our account ──send("/list")──▶ @TGLionAPI_bot
+bot   ◀── "Select price list type: Sell | Buy"  [Sell] [Buy]
+our account ──click("Sell")──▶ real inline-button press (callback)
+bot   ◀── "🇺🇿+998–UZ: 0.40$ / 🇪🇸+34–ES: 1$ / 🇰🇬+996–KG: 0.80$ → Full …"  ── stored
+```
+
+Detection is data-driven and defensive: `_is_price_button()` matches the reply's actual button
+labels (case-insensitive `Sell`, `Sell Account`, `We buy from you`). If the click yields nothing,
+`_ask` falls back to awaiting the next message after the prompt. A reply with **no** buttons is used
+as the price list directly, so TG GET's `/cap` and every other command-flow buyer behave exactly as
+before.
+
+### Verified
+
+```text
+$ pytest tests/test_p4_sellers_price_sync.py      33 passed
+$ pytest  (full suite, deselecting one Windows
+  file-lock flake)                                 247 passed
+$ ruff check <changed files>                       All checks passed!
+```
+
+- `test_sync_clicks_the_sell_button_when_the_price_command_asks_for_a_menu` — seeds `/list` → a
+  `Sell | Buy` prompt, clicks **Sell**, asserts `fake.clicked` records the press and the parsed list
+  (`uz 40¢`, `ru 140¢`) lands in `BuyerCountryPrice`.
+- `test_sync_uses_the_first_reply_when_there_is_no_menu` — a buyer answering a price command directly
+  has **nothing clicked** (`fake.clicked == []`), guarding TG GET and any future no-menu buyer.
+
+The single full-suite failure (`tests/test_p6_manual_sales_and_scan.py::test_account_rows_carry_the_country_name`)
+is a pre-existing Windows file-lock flake (`[WinError 32]` during an import rename); it passes alone
+and is unrelated to this change. Headline suite count moved **245 → 247** with the two new tests.
+
+### What it leaves open
+
+1. **The sell-dialogue side.** The `"press"` verb in `selling.py` still sends the button label as
+   text (`Seller Account`); switching it to `client.click(...)` is the next half of the inline-button
+   support. The `click()` seam now exists for it. **Not done** — out of scope of this request, flagged so the RESUME list stays honest.
+2. **Submission format (Q6)** still unobserved — how an account is physically handed to a buyer.
+3. The real **Telethon adapter** for `click` is exercised only by inspection; its first live press is
+   the operator's own, and the app's gates (`safe_mode` on, no buyer `live_runs_enabled`) correctly
+   keep an automated live run off until then.
+
+**State of the tree:** my changes are uncommitted (6 of the files above). `README.md` and
+`app/web/package-lock.json` also show as modified from earlier session work — pre-existing, not mine.
+
+---
+
+## 17 · 2026-08-25 — Inline buttons complete: the sell-dialogue `press` now clicks
+
+**Asked:** *"complete this [the RESUME tasks] and then go next — take the final decision after
+exploring, verifying and proper testing."*
+
+**Scope of this entry:** the remaining *code* half of ROADMAP item 2. The RESUME block's first three
+actions (restart, reconcile balances, re-run a dry run) are operator-gated: they need the live vault,
+the operator's passphrase, and the buyer's real messages — actions this log has consistently left to
+the operator. The code-side "go next" from that list is the **sell-dialogue** half of inline buttons,
+which entry 16 deliberately left open: `press` still sent the *Sell Account* label as **text**, so an
+automated TG-Lion sale could not start.
+
+### What was built
+
+| File | What | Why |
+|---|---|---|
+| `services/selling.py` | The `press` verb now finds the bot's message carrying the target inline button in recent `history()` and calls `client.click(...)` — a real callback. Sends the label as text only as a **fallback** (reply keyboards with no clickable message) | Pressing an inline button in a dialogue was the last uninstrumented Telegram action. Now both the price menu (`/list → Sell`) and the sell entry (`Sell Account`) are real presses |
+| `tests/test_p2_selling.py` | 2 new `DialogueInterpreter` tests | See verification |
+| `docs/ROADMAP.md` | Item 2 → **"Inline buttons are driven on both sides"** | The only remaining *code* blocker to an automated TG-Lion run was the submission format (Q6) |
+
+The added behaviour in `DialogueInterpreter.run`, `verb == "press"`:
+
+```python
+target = next(
+    (m for m in await self.seller.history(self.peer, limit=20)
+     if not m.outgoing and label in m.buttons),
+    None,
+)
+if target is not None:
+    pressed = await self.seller.click(self.peer, target.id, label)  # real callback
+    self.last_message_id = target.id
+    self._log("system", f"pressed {label!r}")
+    if pressed and pressed.text.strip():
+        self._log("in", pressed.text)
+else:
+    sent = await self.seller.send(self.peer, label)  # reply-keyboard fallback
+    self.last_message_id = sent.id
+    self._log("out", label)
+```
+
+### Verified
+
+```text
+$ pytest tests/test_p2_selling.py     30 passed   (2 new: press-clicks + press-fallback)
+$ ruff check <changed files>          All checks passed!
+```
+
+- `test_press_clicks_the_inline_button_when_the_bot_keeps_one` — a persistent *Sell Account*
+  menu message is in history; the run presses it. Asserts `fake.clicked` records
+  `(peer, 99, "Sell Account")`, the label is **not** sent as text, and the verdict is `SOLD`.
+- `test_press_falls_back_to_text_when_there_is_no_inline_button` — no button message in history;
+  the label **is** sent as text (reply-keyboard case), `fake.clicked == []`, verdict still `SOLD`.
+
+Full suite: `242 passed, 5 skipped` with the two Windows `[WinError 32]` file-lock tests deselected.
+Both flaky tests (`test_account_rows_carry_the_country_name`, `test_the_login_code_endpoint_is_a_task`)
+are pre-existing P6 import flakes that pass in isolation — the same OS file-in-use error seen in entry 16,
+unrelated to this change. Headline count is now **249 collected** (245 baseline + 2 price tests + 2 press tests).
+
+### The final decision for the next step
+
+1. **All *code* blockers to an automated TG-Lion run are now closed** — seller-session wiring
+   (entry 15), the `/list → Sell` price button (entry 16), and the `Sell Account` dialogue press
+   (this entry).
+2. **The one remaining gate to automated live selling is observational and operator-owned:**
+   - **Q6** — the exact submission format is still unobserved; the seeded dialogue sends the bare
+     number as text and it is unproven that TG GET (or TG-Lion's post-press prompt) ingests it.
+   - **A first real live run** — restart, reconcile, then a dry run, then one `live_runs_enabled`
+     run, all with the operator driving and safe mode deliberately off.
+3. **Decision: do not flip any live-run gate now.** The app's own gates (safe mode, per-buyer
+   `live_runs_enabled`) correctly refuse an unproven automated run, and the proven path remains
+   **Sell-by-hand** until one real submission is captured. Next code work if wanted: wire the
+   `press`'s clicked reply into `submit_account`'s awaited context once Q6 fall-out is known — but
+   that only matters after observing one real hand-off.
+
+**State of the tree:** the inline-button work (entries 16–17) is uncommitted across `gateway.py`,
+`fake.py`, `telethon_gateway.py`, `price_sync.py`, `selling.py`, two test files, `ROADMAP.md` and
+`SESSION.md`. `README.md` and `app/web/package-lock.json` remain pre-existing unrelated changes.

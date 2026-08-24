@@ -410,3 +410,48 @@ class TestDialogueInterpreter:
         assert outcome.offers[0].sign_out_required is True
         with session_scope() as session:
             assert session.scalar(select(Offer)).sign_out_required is True
+
+    async def test_press_clicks_the_inline_button_when_the_bot_keeps_one(
+        self, selling_world
+    ) -> None:
+        """`press` must *click* a real inline button, not type its label — typing does
+        not fire the callback (the sell side of ROADMAP item 2). TG-Lion keeps a
+        persistent *Sell Account* keyboard/menu; we find it in history and click it."""
+        from app.server.infra.telegram import Message
+
+        chat = selling_world.chat(TGLION_PEER)
+        chat.history.append(
+            Message(
+                id=99,
+                peer_id=TGLION_PEER,
+                text="Welcome",
+                at="",
+                buttons=("Sell Account",),
+            )
+        )
+        selling_world.button_responses[(TGLION_PEER, "Sell Account")] = [
+            "Send the account number"
+        ]
+        _script(selling_world, SOLD)
+
+        outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+
+        assert any(
+            peer == TGLION_PEER and msg == 99 and label == "Sell Account"
+            for (peer, msg, label) in selling_world.clicked
+        ), f"the Sell Account button was not pressed: {selling_world.clicked}"
+        assert (TGLION_PEER, "Sell Account") not in selling_world.sent  # not typed as text
+        assert outcome.offers[0].verdict is Verdict.SOLD
+
+    async def test_press_falls_back_to_text_when_there_is_no_inline_button(
+        self, selling_world
+    ) -> None:
+        """A reply keyboard — for which there is no `click` — is still triggered by
+        sending its label as text. Nothing is clicked when no matching button exists."""
+        _script(selling_world, SOLD)
+
+        outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+
+        assert selling_world.clicked == []
+        assert (TGLION_PEER, "Sell Account") in selling_world.sent  # sent as text
+        assert outcome.offers[0].verdict is Verdict.SOLD

@@ -140,6 +140,18 @@ class SellerSession(Protocol):
         self, peer: PinnedPeer, after_id: int, timeout_s: int
     ) -> list[Message]: ...
 
+    async def click(
+        self, peer: PinnedPeer, message_id: int, button_label: str
+    ) -> Message | None:
+        """Press an inline button on a message the bot sent.
+
+        Some buyers (TG-Lion) publish prices and accept accounts through inline
+        keyboards rather than commands. ``/list`` first asks *Select price list type:
+        Sell | Buy*; ``click`` presses that button and returns the bot's next message —
+        the real price list. Returns ``None`` when the button (or the reply) is not
+        there, so the caller can fall back without crashing.
+        """
+
     async def resolve(self, handle: str) -> PinnedPeer: ...
 
     async def close(self) -> None: ...

@@ -230,13 +230,44 @@ class DialogueInterpreter:
                 self._log("system", f"unknown dialogue step {verb!r}; stopping")
                 break
 
-            if verb in ("send", "press", "submit_account"):
+            if verb in ("send", "submit_account"):
                 text = str(step.get("text") or step.get("button") or phone).replace(
                     "{phone}", phone
                 )
                 message = await self.seller.send(self.peer, text)
                 self.last_message_id = message.id
                 self._log("out", text)
+
+            elif verb == "press":
+                # A real inline button is *pressed*, not typed: sending the label as
+                # text does not fire the callback (the gap ROADMAP §"first live test",
+                # item 2). Find the bot's message carrying a button with this label —
+                # TG-Lion keeps a persistent *Sell Account* keyboard/menu — and click
+                # it. The click returns the bot's next reply.
+                label = str(step.get("button") or step.get("text") or "").replace(
+                    "{phone}", phone
+                )
+                target = next(
+                    (
+                        m
+                        for m in await self.seller.history(self.peer, limit=20)
+                        if not m.outgoing and label in m.buttons
+                    ),
+                    None,
+                )
+                if target is not None:
+                    pressed = await self.seller.click(self.peer, target.id, label)
+                    self.last_message_id = target.id
+                    self._log("system", f"pressed {label!r}")
+                    if pressed is not None and (pressed.text or "").strip():
+                        self._log("in", pressed.text)
+                else:
+                    # No inline button in recent history — either it is a reply
+                    # keyboard, which is triggered by its label *as text*, or the
+                    # menu never appeared. Fall back to the old behaviour.
+                    sent = await self.seller.send(self.peer, label)
+                    self.last_message_id = sent.id
+                    self._log("out", label)
 
             elif verb in ("await", "await_final"):
                 timeout = int(step.get("timeout_s", 60))

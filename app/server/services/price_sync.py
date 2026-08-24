@@ -34,7 +34,7 @@ from ..domain.errors import ConflictError
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Buyer, BuyerChannel, SellerAccount
-from ..infra.telegram import PinnedPeer, get_gateway
+from ..infra.telegram import Message, PinnedPeer, get_gateway
 from . import pricing
 
 log = get_logger("price_sync")
@@ -46,6 +46,19 @@ REPLY_TIMEOUT_S = 45
 #: How far back to read a channel on each pass. Enough to catch a burst of posts, small
 #: enough that a restart does not re-read a year of history.
 CHANNEL_LOOKBACK = 40
+
+#: The payout list — "We buy from you" — is the *Sell* side of a buyer's price menu
+#: (TG-Lion: `/list` → "Select price list type: Sell | Buy"). We press it by label.
+_PRICE_BUTTON_LABEL = "Sell"
+_PRICE_BUTTON_ALIASES = ("sell", "sell account", "we buy from you")
+
+
+def _is_price_button(message: Message) -> bool:
+    """Is this message the "choose a price list" menu, so we should press Sell?"""
+    if not message.buttons:
+        return False
+    labels = [b.strip().lower() for b in message.buttons]
+    return _PRICE_BUTTON_LABEL.lower() in labels or any(alias in labels for alias in _PRICE_BUTTON_ALIASES)
 
 
 @dataclass
@@ -150,7 +163,22 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
         log.warning("price_sync.ask_failed", buyer=target["key"], error=str(exc))
         return
 
-    text = "\n".join(m.text for m in replies if m.text)
+    # Some buyers answer a price command with a menu before the list. TG-Lion's `/list`
+    # replies "Select price list type: Sell | Buy"; the payout list only comes after we
+    # press the Sell button. Detect a relevant inline button and press it, then read the
+    # bot's next message as the price list.
+    list_replies = list(replies)
+    for prompt in replies:
+        if _is_price_button(prompt):
+            clicked = await client.click(peer, prompt.id, _PRICE_BUTTON_LABEL)
+            if clicked is not None:
+                list_replies = [clicked]
+            else:
+                # The click produced nothing; read whatever follows the prompt.
+                list_replies = await client.await_reply(peer, prompt.id, REPLY_TIMEOUT_S)
+            break
+
+    text = "\n".join(m.text for m in list_replies if m.text)
     if not text.strip():
         report.errors.append(f"{target['key']}: no reply to {command}")
         return

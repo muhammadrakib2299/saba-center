@@ -42,13 +42,17 @@ class FakeAccount:
 @dataclass
 class FakeChat:
     """A scripted buyer. ``replies`` maps what we send to what comes back; ``unprompted``
-    is delivered on the next await regardless (TG-Lion confirms without being asked)."""
+    is delivered on the next await regardless (TG-Lion confirms without being asked).
 
+    ``message_buttons`` attaches inline buttons to a *specific reply's text*: the key is
+    the message text, the value is the button labels, so a prompt like *Select price list
+    type: Sell | Buy* can carry a ``Sell`` button for ``click``."""
     peer: PinnedPeer
     replies: dict[str, list[str]] = field(default_factory=dict)
     unprompted: list[str] = field(default_factory=list)
     default_reply: list[str] = field(default_factory=list)
     history: list[Message] = field(default_factory=list)
+    message_buttons: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 class FakeAccountSession:
@@ -121,11 +125,34 @@ class FakeSellerSession:
         chat.unprompted = []
         out: list[Message] = []
         for text in queued:
-            message = Message(id=self._next_id, peer_id=peer.peer_id, text=text, at="")
+            message = Message(
+                id=self._next_id,
+                peer_id=peer.peer_id,
+                text=text,
+                at="",
+                buttons=chat.message_buttons.get(text, ()),
+            )
             self._next_id += 1
             chat.history.append(message)
             out.append(message)
         return out
+
+    async def click(
+        self, peer: PinnedPeer, message_id: int, button_label: str
+    ) -> Message | None:
+        chat = self._gateway.chat(peer.peer_id)
+        target = next((m for m in chat.history if m.id == message_id), None)
+        if target is None or button_label not in target.buttons:
+            return None
+        self._gateway.clicked.append((peer.peer_id, message_id, button_label))
+        replies = self._gateway.button_responses.get((peer.peer_id, button_label), [])
+        latest: Message | None = None
+        for text in replies:
+            message = Message(id=self._next_id, peer_id=peer.peer_id, text=text, at="")
+            self._next_id += 1
+            chat.history.append(message)
+            latest = message
+        return latest
 
     async def resolve(self, handle: str) -> PinnedPeer:
         for chat in self._gateway.chats.values():
@@ -147,6 +174,10 @@ class FakeGateway:
         self.sent: list[tuple[int, str]] = []
         self.logged_out: list[str] = []
         self.calls: list[tuple[str, str]] = []
+        #: What pressing an inline button returns. ``(peer_id, button_label) -> replies``.
+        self.button_responses: dict[tuple[int, str], list[str]] = {}
+        #: Record of button clicks: ``(peer_id, message_id, button_label)``.
+        self.clicked: list[tuple[int, int, str]] = []
 
     # -- scripting ---------------------------------------------------------
     def set_account(self, phone: str, **kwargs) -> FakeAccount:
@@ -162,6 +193,24 @@ class FakeGateway:
 
     def chat(self, peer_id: int) -> FakeChat:
         return self.chats.setdefault(peer_id, FakeChat(peer=PinnedPeer(peer_id=peer_id)))
+
+    def add_button(
+        self,
+        peer_id: int,
+        prompt_text: str,
+        buttons: tuple[str, ...],
+        responses: dict[str, list[str]],
+    ) -> FakeChat:
+        """Set up an inline-keyboard step.
+
+        ``prompt_text`` is what the bot replies before showing the buttons; ``responses``
+        maps each button label to what the bot sends after it is pressed.
+        """
+        chat = self.chat(peer_id)
+        chat.message_buttons[prompt_text] = buttons
+        for label, replies in responses.items():
+            self.button_responses[(peer_id, label)] = replies
+        return chat
 
     # -- the port ----------------------------------------------------------
     async def account_session(self, credential: AccountCredential) -> FakeAccountSession:

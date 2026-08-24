@@ -218,6 +218,64 @@ class TelethonSellerSession:
             ]
         return collected
 
+    async def click(
+        self, peer: PinnedPeer, message_id: int, button_label: str
+    ) -> Message | None:
+        """Press an inline button and return the bot's next message.
+
+        TG-Lion's ``/list`` reply carries a *Sell | Buy* inline keyboard; the actual price
+        list only arrives after the button is pressed. Pressing a real inline button is a
+        callback, not a text message, so we ask Telethon to press it and then wait for the
+        next message the bot sends.
+        """
+        target = await self._client.get_messages(peer.peer_id, ids=message_id)
+        if target is None:
+            return None
+        if button_label not in _to_message(target, peer.peer_id).buttons:
+            return None
+
+        try:
+            pressed = await target.click(text=button_label)
+        except Exception as exc:  # pragma: no cover - exercised on the live network only
+            log.warning("telegram.button_click_failed", detail=str(exc)[:160])
+            return None
+
+        # The press itself may return an answer with text (a toast/answer), but the price
+        # list arrives as a new message. Prefer that; fall back to the answer text.
+        from .gateway import Message as GwMessage  # local import to avoid confusion
+
+        if isinstance(pressed, str) and pressed.strip():
+            return GwMessage(
+                id=int(getattr(target, "id", 0)),
+                peer_id=peer.peer_id,
+                text=str(pressed),
+                at="",
+            )
+
+        collected: list[Message] = []
+        from telethon import events
+
+        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+
+        async def on_message(event) -> None:
+            collected.append(_to_message(event.message, peer.peer_id))
+            if not future.done():
+                future.set_result(None)
+
+        self._client.add_event_handler(on_message, events.NewMessage(from_users=peer.peer_id))
+        try:
+            await asyncio.wait_for(future, timeout=45)
+        except TimeoutError:
+            pass
+        finally:
+            self._client.remove_event_handler(on_message)
+
+        if not collected:
+            collected = [
+                m for m in await self.history(peer, limit=20) if m.id > message_id and not m.outgoing
+            ]
+        return collected[-1] if collected else None
+
     async def resolve(self, handle: str) -> PinnedPeer:
         entity = await self._client.get_entity(handle)
         return PinnedPeer(peer_id=int(entity.id), handle=handle)

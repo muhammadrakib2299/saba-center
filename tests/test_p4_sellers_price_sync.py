@@ -163,6 +163,65 @@ def test_sync_asks_each_buyer_and_stores_what_comes_back(data_dir) -> None:
     assert rows["ru"].qty_wanted is None
 
 
+def test_sync_clicks_the_sell_button_when_the_price_command_asks_for_a_menu(data_dir) -> None:
+    """TG-Lion's `/list` replies *Select price list type: Sell | Buy*; the payout list only
+    arrives after the Sell button is pressed."""
+    from app.server.services.price_sync import sync_all
+
+    _seed_buyer_and_seller()
+
+    fake = FakeGateway()
+    fake.add_chat(555, handle="@tglion", replies={"/list": ["Select price list type: Sell | Buy"]})
+    fake.add_button(
+        555,
+        "Select price list type: Sell | Buy",
+        buttons=("Sell", "Buy"),
+        responses={"Sell": ["🇺🇿+998–UZ: 0.40$ x25\n🇷🇺+7–RU: 1.40$"]},
+    )
+    set_gateway(fake)
+    try:
+        report = asyncio.run(sync_all(actor="test"))
+    finally:
+        set_gateway(None)
+
+    # The Sell button was actually pressed on the price-type prompt.
+    assert any(
+        peer == 555 and label == "Sell" for (peer, _msg, label) in fake.clicked
+    ), f"the Sell button was not pressed: {fake.clicked}"
+    assert report.asked == ["tglion"]
+    assert report.parsed == 2
+    assert report.errors == []
+
+    with session_scope() as session:
+        rows = {
+            row.country_iso: row
+            for row in session.query(BuyerCountryPrice).all()  # type: ignore[attr-defined]
+        }
+    assert rows["uz"].price_cents == 40
+    assert rows["uz"].qty_wanted == 25
+    assert rows["ru"].price_cents == 140
+
+
+def test_sync_uses_the_first_reply_when_there_is_no_menu(data_dir) -> None:
+    """A buyer answering the price command directly (no inline menu) is unchanged: the first
+    reply is the price list."""
+    from app.server.services.price_sync import sync_all
+
+    _seed_buyer_and_seller()
+
+    fake = FakeGateway()
+    fake.add_chat(555, replies={"/list": ["🇺🇿+998–UZ: 0.40$"]})
+    set_gateway(fake)
+    try:
+        report = asyncio.run(sync_all(actor="test"))
+    finally:
+        set_gateway(None)
+
+    assert fake.clicked == [], "no menu, so nothing should be clicked"
+    assert report.parsed == 1
+    assert report.errors == []
+
+
 def test_sync_reads_a_price_channel_and_takes_the_newest_post_that_parses(data_dir) -> None:
     """A gift post or an announcement between price lists must not blank the table."""
     from app.server.services.price_sync import sync_all

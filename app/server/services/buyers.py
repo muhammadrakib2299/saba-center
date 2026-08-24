@@ -162,6 +162,12 @@ def seed_buyers(session: Session, *, actor: str = "system") -> dict[str, int]:
         )
         session.add(buyer)
         session.flush()
+
+        # Markers are what turn a reply into a verdict. A buyer seeded without them
+        # classifies everything as `unknown` — safe, but it can never sell anything.
+        from .selling import seed_markers
+
+        seed_markers(session, buyer)
         created[seed.key] = buyer.id
         audit.record(
             session,

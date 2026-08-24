@@ -8,5 +8,11 @@ if not exist ".venv\Scripts\python.exe" (
   python -m venv .venv
   .venv\Scripts\python.exe -m pip install -r requirements.txt
 )
+REM Self-heal a missing dependency rather than failing at the first Telegram call.
+.venv\Scripts\python.exe -c "import telethon" 2>nul
+if errorlevel 1 (
+  echo Installing missing dependencies...
+  .venv\Scripts\python.exe -m pip install -r requirements.txt
+)
 start "" http://127.0.0.1:8765
 .venv\Scripts\python.exe -m app.server.cli serve

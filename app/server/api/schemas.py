@@ -13,7 +13,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..domain.phones import mask
 
@@ -228,6 +228,17 @@ class TaskOut(BaseModel):
 
 class UnlockRequest(BaseModel):
     passphrase: str = Field(min_length=8, max_length=256)
+
+    @field_validator("passphrase", mode="before")
+    @classmethod
+    def _trim(cls, value: object) -> object:
+        """Surrounding whitespace is never part of a passphrase.
+
+        A passphrase copied from a chat message or a note almost always carries a trailing
+        space, and rejecting it produces "that passphrase does not unlock the vault" — which
+        sends the operator hunting for a problem that is not there.
+        """
+        return value.strip() if isinstance(value, str) else value
 
 
 class SessionOut(BaseModel):

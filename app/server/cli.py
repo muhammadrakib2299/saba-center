@@ -50,6 +50,30 @@ def _unlock_or_exit() -> None:
         auth.unlock(session, passphrase)
 
 
+#: Libraries a *feature* needs, as opposed to the ones the tests need. The suite runs
+#: against an in-memory Telegram, so a missing client here passes every test and then
+#: fails on the operator's first real command. Checking it is the point of `doctor`.
+RUNTIME_IMPORTS = (
+    ("telethon", "dialling Telegram at all — verification and selling"),
+    ("socks", "SOCKS5 proxies, which every account in this stock uses"),
+    ("phonenumbers", "resolving a country from a number"),
+    ("cryptography", "decrypting stored secrets"),
+    ("argon2", "unlocking the vault"),
+)
+
+
+def check_runtime_imports() -> list[str]:
+    import importlib
+
+    missing = []
+    for module, why in RUNTIME_IMPORTS:
+        try:
+            importlib.import_module(module)
+        except ImportError:
+            missing.append(f"{module} is not installed — needed for {why}")
+    return missing
+
+
 def cmd_doctor(_: argparse.Namespace) -> int:
     settings = get_settings()
     print(f"data dir        : {settings.data_dir}")
@@ -58,7 +82,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     print(f"safe mode       : {settings.safe_mode}")
 
     vault = Vault(settings)
-    problems: list[str] = []
+    problems: list[str] = check_runtime_imports()
 
     with session_scope() as session:
         accounts = session.scalars(select(Account).where(Account.deleted_at.is_(None))).all()

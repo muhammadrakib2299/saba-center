@@ -16,6 +16,7 @@ python-multipart==0.0.20
 
 # P1+ (present so the environment is stable across phases):
 telethon==1.43.2
+PySocks==1.7.1        # SOCKS5 exits: every sidecar in this stock carries one
 
 # Development
 pytest==9.1.1

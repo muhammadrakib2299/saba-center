@@ -121,7 +121,10 @@ def unwrap_key(wrapped: WrappedKey, passphrase: str) -> bytes:
             b"vault-key",
         )
     except Exception as exc:
-        raise LockedError("That passphrase does not unlock the vault.") from exc
+        raise LockedError(
+            "That passphrase does not unlock the vault. Check for a stray character — "
+            "surrounding spaces are ignored, but anything else counts."
+        ) from exc
 
 
 class SecretBox:

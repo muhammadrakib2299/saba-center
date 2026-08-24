@@ -38,6 +38,7 @@ def is_initialised(session: Session) -> bool:
 
 
 def setup(session: Session, passphrase: str) -> None:
+    passphrase = (passphrase or "").strip()
     if is_initialised(session):
         raise ConflictError("This vault already has a passphrase.")
     if len(passphrase) < 8:
@@ -53,6 +54,7 @@ def unlock(session: Session, passphrase: str) -> str:
     """Returns a session token. Raises :class:`LockedError` on a wrong passphrase."""
     global _failed_attempts
 
+    passphrase = (passphrase or "").strip()
     row = session.get(SettingRow, SETTINGS_KEY)
     if row is None:
         raise LockedError("This vault has no passphrase yet. Set one first.")
@@ -131,7 +133,7 @@ def autounlock_from_settings(session: Session) -> bool:
 
     Never used in normal operation, and it still goes through the same KDF.
     """
-    passphrase = get_settings().passphrase
+    passphrase = (get_settings().passphrase or "").strip()
     if not passphrase:
         return False
     if not is_initialised(session):

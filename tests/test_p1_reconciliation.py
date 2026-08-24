@@ -276,3 +276,22 @@ class TestBuyerSeed:
         with session_scope() as session:
             actions = {e.action for e in session.scalars(select(AuditEvent)).all()}
             assert "buyer.peer_changed" in actions
+
+
+def test_seeding_a_buyer_also_installs_its_markers(data_dir) -> None:
+    """A buyer with no markers classifies every reply as unknown and can never sell.
+
+    The markers existed in code for a whole phase before anything called the function that
+    installs them, which no test noticed because the tests seeded them by hand.
+    """
+    from app.server.services import selling
+
+    with session_scope() as session:
+        buyers_service.seed_buyers(session)
+
+    with session_scope() as session:
+        for key in ("tglion", "tg_get2"):
+            buyer = buyers_service.get_buyer(session, key)
+            markers = selling.live_markers(session, buyer)
+            assert markers, f"{key} was seeded with no markers"
+            assert buyer.rules_version, f"{key} has no rules version"

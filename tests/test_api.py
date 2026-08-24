@@ -265,3 +265,34 @@ class TestHealth:
         assert body["status"] == "ok"
         assert body["safe_mode"] is True
         assert body["vault_unlocked"] is False
+
+
+class TestPassphraseHandling:
+    """A copied passphrase almost always carries a trailing space."""
+
+    def test_surrounding_whitespace_is_ignored(self, client: TestClient) -> None:
+        response = client.post(
+            "/api/v1/auth/unlock",
+            json={"passphrase": f"  {TEST_PASSPHRASE}\n"},
+            headers=CSRF,
+        )
+        assert response.status_code == 200
+        assert response.json()["authenticated"] is True
+
+    def test_a_genuinely_wrong_passphrase_still_fails(self, client: TestClient) -> None:
+        response = client.post(
+            "/api/v1/auth/unlock", json={"passphrase": f"{TEST_PASSPHRASE}x"}, headers=CSRF
+        )
+        assert response.status_code == 401
+
+
+def test_runtime_dependencies_are_actually_importable() -> None:
+    """The gap that shipped a broken build.
+
+    Every other test runs against an in-memory Telegram, so a missing client passes the
+    whole suite and fails on the operator's first real command. This one imports the real
+    libraries the features need.
+    """
+    from app.server.cli import check_runtime_imports
+
+    assert check_runtime_imports() == []

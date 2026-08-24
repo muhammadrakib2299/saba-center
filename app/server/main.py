@@ -49,6 +49,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings.ensure_dirs()
     ensure_schema()
 
+    from .cli import check_runtime_imports
+
+    for problem in check_runtime_imports():
+        log.error("startup.dependency_missing", detail=problem)
+
     reclaimed = worker.recover_stale_leases()
     if reclaimed:
         log.info("startup.leases_reclaimed", count=reclaimed)

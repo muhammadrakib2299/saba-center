@@ -15,7 +15,14 @@ from sqlalchemy import select
 from app.server.domain.classifier import Marker, classify, danger_report, rules_version
 from app.server.domain.states import Availability, Liveness, OfferState, Verdict
 from app.server.infra.db import session_scope
-from app.server.infra.models import Account, Buyer, CountryCapacity, Offer, Transcript
+from app.server.infra.models import (
+    Account,
+    Buyer,
+    CountryCapacity,
+    Offer,
+    SellerAccount,
+    Transcript,
+)
 from app.server.infra.telegram import VerifyOutcome, set_gateway
 from app.server.infra.telegram.fake import FakeGateway
 from app.server.services import buyers as buyers_service
@@ -130,6 +137,10 @@ def selling_world(data_dir: Path, tmp_path: Path):
             liveness=Liveness.ALIVE,
             availability=Availability.SELLABLE,
             result="alive",
+        )
+        # A run talks to the buyer through the operator's own connected account.
+        session.add(
+            SellerAccount(phone="10000000000", authorized=True, active=True, label="seller")
         )
 
     fake.add_chat(TGLION_PEER, handle="@TGLionAPI_bot")

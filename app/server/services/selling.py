@@ -341,11 +341,24 @@ async def run_offers(
             verify_confirm_token(session, confirm_token, buyer_key=buyer_key, phones=selected)
             token_hash = account_set_hash(selected)
 
-        seller = None
+        # The run talks to the buyer *through the operator's own connected account*. Pick
+        # the one named, or the single active authorised one, and refuse cleanly if there
+        # is none — otherwise the run connects as an unauthorised client and dies on the
+        # first Telegram call with a cryptic "key is not registered".
+        seller_query = select(SellerAccount).where(
+            SellerAccount.authorized.is_(True), SellerAccount.active.is_(True)
+        )
         if seller_phone:
-            seller = session.scalar(
-                select(SellerAccount).where(SellerAccount.phone == seller_phone)
+            seller_query = seller_query.where(SellerAccount.phone == seller_phone)
+        seller = session.scalar(seller_query.order_by(SellerAccount.created_at))
+        if seller is None:
+            raise ConflictError(
+                "No connected Telegram account to sell through. Connect one in Settings first."
+                if not seller_phone
+                else f"{seller_phone} is not a connected, active account.",
+                code="run.no_seller",
             )
+        seller_phone = seller.phone
 
         markers = live_markers(session, buyer)
         version = rules_version(markers, buyer.dialogue)
@@ -375,9 +388,11 @@ async def run_offers(
     selected = phones[:limit] if limit else phones
     peer = PinnedPeer(peer_id=peer_id, handle=handle)
     gateway = get_gateway()
-    seller_client = await gateway.seller_session(
-        seller_phone or "seller", settings.data_dir / "vault" / "seller.session"
-    )
+    # The connected account's session lives under vault/sellers/<phone>.session — the same
+    # path sellers.py writes on connect. Opening anything else connects as nobody.
+    from .sellers import seller_session_path
+
+    seller_client = await gateway.seller_session(seller_phone, seller_session_path(seller_phone))
 
     try:
         for phone in selected:

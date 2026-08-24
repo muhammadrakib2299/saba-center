@@ -12,23 +12,24 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError } from "./api/client";
 import { Button, Field, cx, inputClass } from "./components/ui";
+import { BuyersPage } from "./features/buyers/BuyersPage";
 import { DashboardPage } from "./features/dashboard/DashboardPage";
 import { ImportsPage } from "./features/imports/ImportsPage";
 import { InventoryPage } from "./features/inventory/InventoryPage";
+import { PricesPage } from "./features/prices/PricesPage";
+import { SalesPage } from "./features/sales/SalesPage";
+import { SellPage } from "./features/sell/SellPage";
+import { SettingsPage } from "./features/settings/SettingsPage";
 
 const NAV = [
   { to: "/dashboard", label: "Dashboard" },
   { to: "/inventory", label: "Inventory" },
+  { to: "/sell", label: "Sell" },
+  { to: "/prices", label: "Prices" },
+  { to: "/sales", label: "Sales" },
+  { to: "/buyers", label: "Buyers" },
   { to: "/imports", label: "Imports" },
-];
-
-/** Phases that exist on paper but not yet in code. Shown, disabled, and honest about it. */
-const COMING = [
-  { label: "Sell", phase: "P2" },
-  { label: "Prices", phase: "P2" },
-  { label: "Sales", phase: "P3" },
-  { label: "Buyers", phase: "P2" },
-  { label: "Settings", phase: "P1" },
+  { to: "/settings", label: "Settings" },
 ];
 
 export function App() {
@@ -49,7 +50,12 @@ export function App() {
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/inventory" element={<InventoryPage />} />
+          <Route path="/sell" element={<SellPage />} />
+          <Route path="/prices" element={<PricesPage />} />
+          <Route path="/sales" element={<SalesPage />} />
+          <Route path="/buyers" element={<BuyersPage />} />
           <Route path="/imports" element={<ImportsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
       </main>
@@ -90,17 +96,6 @@ function Sidebar() {
             >
               {item.label}
             </NavLink>
-          </li>
-        ))}
-        <li className="pt-3 text-[10px] uppercase tracking-wide text-slate-400">Not built yet</li>
-        {COMING.map((item) => (
-          <li
-            key={item.label}
-            className="flex items-center justify-between px-3 py-1.5 text-sm text-slate-400"
-            title={`Arrives in ${item.phase}`}
-          >
-            <span>{item.label}</span>
-            <span className="text-[10px]">{item.phase}</span>
           </li>
         ))}
       </ul>

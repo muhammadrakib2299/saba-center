@@ -317,6 +317,16 @@ async def run_offers(
                 f"{buyer.display_name} is a mini-app buyer: settlement is manual in v1 (D20)."
             )
 
+        # R5: refuse rather than convert stock into `unknown` during an outage.
+        from .proxies import breaker_open
+
+        tripped, why = breaker_open(session)
+        if tripped:
+            raise ConflictError(
+                f"Proxy health check failed: {why}. Fix the exits before selling.",
+                code="proxy.breaker_open",
+            )
+
         selected = phones[:limit] if limit else phones
         token_hash = None
         if not dry_run:

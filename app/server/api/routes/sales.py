@@ -147,6 +147,76 @@ def summary(
     )
 
 
+@router.get("/sales/export.csv")
+def export_csv(
+    from_: str | None = None,
+    to: str | None = None,
+    reveal: bool = False,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+):
+    """Phones are masked unless the operator explicitly asks otherwise.
+
+    Leading =, +, - and @ are escaped: the export carries counterparty-authored text and a
+    spreadsheet would otherwise treat it as a formula.
+    """
+    import csv
+    import io
+
+    from fastapi.responses import StreamingResponse
+
+    start, end = _range(from_, to)
+    rows = session.execute(
+        select(Sale, Buyer.key)
+        .join(Buyer, Buyer.id == Sale.buyer_id)
+        .where(Sale.sold_at >= start, Sale.sold_at <= end)
+        .order_by(Sale.sold_at.desc())
+    ).all()
+
+    def safe(value: object) -> str:
+        text = "" if value is None else str(value)
+        return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(
+        [
+            "sold_at",
+            "phone",
+            "country",
+            "buyer",
+            "quoted_cents",
+            "paid_cents",
+            "price_source",
+            "verified_at",
+            "source",
+            "raw_line",
+        ]
+    )
+    for sale, buyer_key in rows:
+        writer.writerow(
+            [
+                sale.sold_at.isoformat(),
+                sale.account_phone if reveal else mask(sale.account_phone),
+                sale.account_country_iso or "",
+                buyer_key,
+                sale.quoted_price_cents if sale.quoted_price_cents is not None else "",
+                sale.price_cents,
+                sale.price_source,
+                sale.verified_at.isoformat() if sale.verified_at else "",
+                sale.source,
+                safe(sale.raw_price_line),
+            ]
+        )
+
+    buffer.seek(0)
+    return StreamingResponse(
+        iter([buffer.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="sales.csv"'},
+    )
+
+
 @router.get("/sales/{sale_id}/receipt", response_model=dict)
 def receipt(
     sale_id: int,

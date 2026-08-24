@@ -474,3 +474,18 @@ class ReconcileInternalOut(BaseModel):
     sold_but_not_signed_out: list[int]
     signed_out_without_a_sale: list[int]
     needs_attention: list[int]
+
+
+# --- P4: operations ---------------------------------------------------------
+
+
+class ProxyHealthOut(BaseModel):
+    id: int
+    kind: str
+    host: str
+    port: int
+    has_credentials: bool
+    health: str
+    fail_count: int
+    last_check_at: datetime | None
+    accounts: int

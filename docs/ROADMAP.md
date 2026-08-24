@@ -35,7 +35,7 @@ carry a secret. `cli doctor` clean.
 
 ---
 
-## P1 — Verification, hygiene, and the historical record · ≈1 week
+## P1 — Verification, hygiene, and the historical record · ✅ **shipped**
 
 *Goal: the inventory is trustworthy and the money history is correct and queryable.*
 
@@ -57,7 +57,7 @@ unpriced sales, classifier replay agreeing with history.
 
 ---
 
-## P2 — Buyers, prices, and the selling engine in dry-run · ≈2–3 weeks
+## P2 — Buyers, prices, and the selling engine in dry-run · ✅ **shipped**
 
 *Goal: real conversations with real buyers, real prices on screen, and nothing destroyable.*
 
@@ -87,7 +87,7 @@ matrix matching what the bots say when checked by hand.
 
 ---
 
-## P3 — The one-way door · ≈1 week
+## P3 — The one-way door · ✅ **shipped**
 
 *Goal: live selling, recoverable at every step.*
 
@@ -106,7 +106,7 @@ sale row.
 
 ---
 
-## P4 — Operations, and the mini-app spike · ≈1 week
+## P4 — Operations · ✅ **shipped** (the mini-app spike still needs [Q13])
 
 *Goal: it looks after itself, and the third buyer stops being manual.*
 

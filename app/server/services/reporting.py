@@ -1,0 +1,145 @@
+"""The numbers a decision hangs on.
+
+Two of these did not exist before: how fast stock rots, and where the login code never
+arrives. The predecessor could produce neither, and both change what is worth buying.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..domain.states import AccountEventKind, Availability, Liveness, OfferState, Verdict
+from ..infra.db import utcnow
+from ..infra.models import Account, AccountEvent, Offer, Sale
+
+
+def decay(session: Session, *, days: int = 30) -> dict:
+    """How fast inventory dies (**M9**, **N6**).
+
+    It needs a baseline before it means anything, so it reports what it has and says so
+    rather than presenting three data points as a trend.
+    """
+    since = utcnow() - timedelta(days=days)
+    events = session.scalars(
+        select(AccountEvent).where(
+            AccountEvent.kind == AccountEventKind.VERIFIED, AccountEvent.at >= since
+        )
+    ).all()
+
+    checks = len(events)
+    deaths = sum(1 for e in events if e.to_state == Availability.QUARANTINED.value)
+
+    by_country: dict[str, dict[str, int]] = {}
+    for event in events:
+        account = session.get(Account, event.account_id)
+        if account is None or not account.country_iso:
+            continue
+        row = by_country.setdefault(account.country_iso, {"checks": 0, "deaths": 0})
+        row["checks"] += 1
+        if event.to_state == Availability.QUARANTINED.value:
+            row["deaths"] += 1
+
+    return {
+        "window_days": days,
+        "checks": checks,
+        "deaths": deaths,
+        "death_rate": round(deaths / checks, 4) if checks else None,
+        "by_country": [
+            {
+                "country": iso,
+                "checks": row["checks"],
+                "deaths": row["deaths"],
+                "death_rate": round(row["deaths"] / row["checks"], 4) if row["checks"] else None,
+            }
+            for iso, row in sorted(by_country.items(), key=lambda kv: -kv[1]["deaths"])
+        ],
+        "note": (
+            "A baseline needs a few sweeps before this means anything."
+            if checks < 20
+            else "Any doubling is a signal to sell sooner."
+        ),
+    }
+
+
+def otp_success(session: Session) -> list[dict]:
+    """Where the login code never arrives (**R3**).
+
+    A country that keeps failing points at a broken activation route or a dead exit, not at
+    bad luck.
+    """
+    rows = session.execute(
+        select(
+            Account.country_iso,
+            func.count(Offer.id),
+            func.coalesce(func.sum(Offer.otp_received), 0),
+        )
+        .join(Account, Account.id == Offer.account_id)
+        .where(Offer.otp_attempts > 0)
+        .group_by(Account.country_iso)
+    ).all()
+    return [
+        {
+            "country": iso or "??",
+            "offers": int(total or 0),
+            "received": int(received or 0),
+            "rate": round((received or 0) / total, 4) if total else None,
+        }
+        for iso, total, received in rows
+    ]
+
+
+def dashboard(session: Session) -> dict:
+    """What the operator should see before deciding what to do next."""
+    day_ago = utcnow() - timedelta(days=1)
+    week_ago = utcnow() - timedelta(days=7)
+
+    sold_today, earned_today = session.execute(
+        select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
+            Sale.sold_at >= day_ago
+        )
+    ).one()
+    sold_week, earned_week = session.execute(
+        select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
+            Sale.sold_at >= week_ago
+        )
+    ).one()
+
+    unreviewed = (
+        session.scalar(
+            select(func.count(Offer.id)).where(
+                Offer.verdict == Verdict.UNKNOWN, Offer.reviewed_at.is_(None)
+            )
+        )
+        or 0
+    )
+    needs_attention = (
+        session.scalar(
+            select(func.count(Offer.id)).where(Offer.state == OfferState.NEEDS_ATTENTION)
+        )
+        or 0
+    )
+    outstanding = (
+        session.scalar(
+            select(func.coalesce(func.sum(Sale.price_cents), 0)).where(
+                Sale.verified_at.is_(None), Sale.rejected_at.is_(None)
+            )
+        )
+        or 0
+    )
+
+    return {
+        "sold_today": int(sold_today or 0),
+        "earned_today_cents": int(earned_today or 0),
+        "sold_week": int(sold_week or 0),
+        "earned_week_cents": int(earned_week or 0),
+        "unreviewed_unknowns": unreviewed,
+        "needs_attention": needs_attention,
+        "unverified_money_cents": int(outstanding),
+        "alive": session.scalar(
+            select(func.count(Account.id)).where(Account.liveness == Liveness.ALIVE)
+        )
+        or 0,
+    }

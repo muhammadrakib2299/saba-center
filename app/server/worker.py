@@ -144,6 +144,18 @@ async def _sell_run(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@handler("check_proxies")
+def _check_proxies(_payload: dict[str, Any]) -> dict[str, Any]:
+    from .services import proxies
+
+    with session_scope() as session:
+        results = proxies.check_all(session)
+        return {
+            "checked": len(results),
+            "failing": [f"{r.host}:{r.port}" for r in results if not r.ok],
+        }
+
+
 @handler("settle_offer")
 async def _settle_offer(payload: dict[str, Any]) -> dict[str, Any]:
     from .services.settlement import settle

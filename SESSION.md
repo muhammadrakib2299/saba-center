@@ -501,3 +501,48 @@ mentions `log_out()` is not mistaken for a call to it. If a second call site eve
 the suite fails and names the file and line.
 
 **Test report:** `175 passed`, ruff clean. 19 new tests.
+
+---
+
+## 2026-08-24 · Entry 10 — P4 shipped, and the UI completed
+
+**Built.** `services/proxies.py` (health, and a breaker that refuses a run rather than
+converting stock into `unknown`), `services/reporting.py` (decay, OTP success per country,
+dashboard), `api/routes/ops.py`, an hourly proxy job, and the CSV export.
+
+**Frontend completed.** Prices, Sell, Sales, Buyers and Settings joined Dashboard,
+Inventory and Imports — eight screens, no placeholders left in the sidebar.
+
+The two screens that carry the design:
+
+* **Sell** — the buyer × country matrix with prices and expected revenue, a dry-run toggle
+  that defaults to dry, a limit that starts at 10, and a confirmation modal that names the
+  exact accounts and requires typing the buyer's name. When the server reports a blocker,
+  the button is *replaced by the reasons* rather than greyed out with no explanation.
+* **Buyers** — the marker tester. Before a marker is saved it is replayed against every
+  stored transcript, and the panel says how many past replies it would newly turn into a
+  sale. Those are accounts that would have been signed out.
+
+**Verified end to end against real data:**
+
+```
+GET /api/v1/health     31 accounts · 2 quarantined · worker running · safe_mode ON
+GET /api/v1/buyers     tglion 12 sales $9.80 · live_runs=False on all four
+POST /sell/overview    0 sellable — correct: the 24 remaining accounts have never been
+                       verified, and B3 says nothing is sellable without a proved sign-in
+```
+
+That last line is the system refusing to sell stock it has not checked, which is exactly
+what it is for.
+
+**Test report:** `175 passed`, ruff clean, frontend builds with `tsc -b` strict, no console
+errors, 46 endpoints.
+
+### What is left, and it is not code
+
+1. **One observed submission** — how an account is physically handed to a buyer (**Q6**).
+   Every reply is captured; the send is not.
+2. **The mini-app capture** (**Q13**) — needs your go-ahead.
+3. **Cost per account** (**Q1**) — the column exists and is null.
+4. **Safe mode off, and a first live run of one account.** That is the real test, and it is
+   deliberately yours to run.

@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, worker
 from .api import errors
-from .api.routes import accounts, buyers, health, imports, sales, selling
+from .api.routes import accounts, buyers, health, imports, ops, sales, selling
 from .api.routes import auth as auth_routes
 from .config import get_settings
 from .infra.db import session_scope
@@ -108,6 +108,7 @@ def create_app() -> FastAPI:
     app.include_router(buyers.router, prefix=api_prefix)
     app.include_router(sales.router, prefix=api_prefix)
     app.include_router(selling.router, prefix=api_prefix)
+    app.include_router(ops.router, prefix=api_prefix)
 
     if WEB_DIST.is_dir():
         app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")

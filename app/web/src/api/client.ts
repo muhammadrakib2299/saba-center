@@ -101,6 +101,56 @@ export const api = {
   task: (id: number) => request<Task>(`/tasks/${id}`),
   quarantine: (includeResolved = false) =>
     request<QuarantineItem[]>(`/quarantine${qs({ include_resolved: includeResolved })}`),
+
+  // --- buyers, prices, selling ---------------------------------------------
+  buyers: (activeOnly = false) => request<BuyerSummary[]>(`/buyers${qs({ active_only: activeOnly })}`),
+  prices: (buyer?: string) => request<PriceRow[]>(`/prices${qs({ buyer })}`),
+  priceAlerts: () => request<PriceAlert[]>("/prices/alerts"),
+  ingestPrices: (buyer: string, text: string, source = "command") =>
+    request<Record<string, unknown>>(`/buyers/${buyer}/prices`, {
+      method: "POST",
+      body: JSON.stringify({ text, source }),
+    }),
+
+  sellOverview: (body: { countries?: string[]; phones?: string[] }) =>
+    request<SellOverview>("/sell/overview", { method: "POST", body: JSON.stringify(body) }),
+  previewRun: (body: {
+    buyer: string;
+    phones: string[];
+    dry_run: boolean;
+    limit?: number;
+  }) => request<RunPreview>("/sell/runs/preview", { method: "POST", body: JSON.stringify(body) }),
+  startRun: (body: {
+    buyer: string;
+    phones: string[];
+    dry_run: boolean;
+    limit?: number;
+    confirm_token?: string;
+  }) => request<Task>("/sell/runs", { method: "POST", body: JSON.stringify(body) }),
+  runs: () => request<RunRow[]>("/sell/runs"),
+  offers: (params: { run?: number; verdict?: string; unreviewed?: boolean } = {}) =>
+    request<OfferRow[]>(`/offers${qs(params)}`),
+
+  markers: (buyer: string) => request<MarkerRow[]>(`/buyers/${buyer}/markers`),
+  testMarker: (buyer: string, body: { kind: string; pattern: string; is_regex: boolean }) =>
+    request<MarkerTestResult>(`/buyers/${buyer}/markers:test`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  addMarker: (buyer: string, body: { kind: string; pattern: string; is_regex: boolean }) =>
+    request<MarkerRow>(`/buyers/${buyer}/markers`, { method: "POST", body: JSON.stringify(body) }),
+
+  // --- money and ops --------------------------------------------------------
+  sales: (params: { from_?: string; to?: string; buyer?: string }) =>
+    request<Page<SaleRow>>(`/sales${qs(params)}`),
+  salesSummary: (params: { from_?: string; to?: string }) =>
+    request<SalesSummary>(`/sales/summary${qs(params)}`),
+  proxies: () => request<ProxyRow[]>("/proxies"),
+  checkProxies: () => request<ProxyRow[]>("/proxies/check", { method: "POST" }),
+  jobs: () => request<JobRow[]>("/jobs"),
+  dashboard: () => request<DashboardOut>("/reports/dashboard"),
+  reconciliation: () => request<ReconciliationOut>("/reports/reconciliation"),
+  backup: () => request<Task>("/backup", { method: "POST" }),
 };
 
 // --- types (hand-written for P0; generated from OpenAPI when the surface grows) ---
@@ -251,4 +301,207 @@ export type QuarantineItem = {
   created_at: string;
   resolved_at: string | null;
   import_id: number | null;
+};
+
+
+// --- P2-P4 types -------------------------------------------------------------
+
+export type BuyerSummary = {
+  key: string;
+  display_name: string;
+  bot_handle: string;
+  peer_id: number | null;
+  peer_pinned_at: string | null;
+  transport: string;
+  commands: Record<string, string>;
+  active: boolean;
+  live_runs_enabled: boolean;
+  requires_sign_out: boolean;
+  requires_2fa_password: boolean;
+  supports_automated_settlement: boolean;
+  verification_seconds: number | null;
+  notes: string | null;
+  sales_count: number;
+  revenue_cents: number;
+  revenue_display: string;
+  offers_count: number;
+  their_balance_cents: number | null;
+  their_sold_count: number | null;
+  their_balance_at: string | null;
+};
+
+export type PriceRow = {
+  buyer: string;
+  country_iso: string;
+  price_cents: number;
+  capacity: string;
+  source: string;
+  observed_at: string;
+  raw_line: string | null;
+};
+
+export type PriceAlert = {
+  id: number;
+  buyer: string;
+  country: string | null;
+  code: string;
+  detail: string;
+  from_cents: number | null;
+  to_cents: number | null;
+  created_at: string;
+};
+
+export type SellOverview = {
+  countries: {
+    country: string;
+    count: number;
+    best_buyer: string | null;
+    price_cents: number | null;
+    expected_cents: number;
+    reason: string;
+    per_buyer: {
+      buyer: string;
+      price_cents: number | null;
+      capacity: string;
+      price_age_seconds: number | null;
+      active: boolean;
+    }[];
+  }[];
+  expected_total_cents: number;
+  price_age_seconds: number | null;
+  unpriced_countries: string[];
+  sellable_total: number;
+};
+
+export type RunPreview = {
+  buyer: string;
+  display_name: string;
+  dry_run: boolean;
+  candidates: string[];
+  count: number;
+  per_country: Record<string, number>;
+  expected_revenue_cents: number;
+  rules_version: string | null;
+  warnings: string[];
+  blockers: string[];
+  confirm_token: string | null;
+  confirm_expires_at: string | null;
+  confirmation_phrase: string | null;
+};
+
+export type RunRow = {
+  id: number;
+  buyer: string;
+  state: string;
+  dry_run: boolean;
+  candidate_count: number;
+  offered: number;
+  sold: number;
+  duplicate: number;
+  failed: number;
+  unknown: number;
+  earned_cents: number;
+  stop_reason: string | null;
+  started_at: string;
+  ended_at: string | null;
+};
+
+export type OfferRow = {
+  id: number;
+  run_id: number | null;
+  phone_masked: string;
+  buyer: string;
+  state: string;
+  verdict: string | null;
+  price_cents: number | null;
+  quoted_price_cents: number | null;
+  sign_out_required: boolean;
+  signed_out: boolean;
+  rules_version: string | null;
+  detail: string | null;
+  settled_at: string | null;
+};
+
+export type MarkerRow = {
+  id: number;
+  kind: string;
+  pattern: string;
+  is_regex: boolean;
+  enabled: boolean;
+  source: string;
+  created_at: string;
+  retired_at: string | null;
+};
+
+export type MarkerTestResult = {
+  total_checked: number;
+  newly_destructive: number;
+  is_dangerous: boolean;
+  changed: Record<string, unknown>[];
+};
+
+export type SaleRow = {
+  id: number;
+  phone_masked: string;
+  country_iso: string | null;
+  buyer: string;
+  price_cents: number;
+  price_display: string;
+  quoted_price_cents: number | null;
+  price_source: string;
+  sold_at: string;
+  verification_deadline_at: string | null;
+  verified_at: string | null;
+  source: string;
+};
+
+export type SalesSummary = {
+  from_: string;
+  to: string;
+  count: number;
+  gross_cents: number;
+  quoted_cents: number;
+  adjustments_cents: number;
+  net_cents: number;
+  net_display: string;
+  per_buyer: { buyer: string; sales: number; gross_cents: number }[];
+  per_country: { country: string; sales: number; gross_cents: number }[];
+};
+
+export type ProxyRow = {
+  id: number;
+  kind: string;
+  host: string;
+  port: number;
+  has_credentials: boolean;
+  health: string;
+  fail_count: number;
+  last_check_at: string | null;
+  accounts: number;
+};
+
+export type JobRow = {
+  kind: string;
+  every_seconds: number;
+  description: string;
+  last_run: string | null;
+  age_seconds: number | null;
+  due: boolean;
+};
+
+export type DashboardOut = {
+  sold_today: number;
+  earned_today_cents: number;
+  sold_week: number;
+  earned_week_cents: number;
+  unreviewed_unknowns: number;
+  needs_attention: number;
+  unverified_money_cents: number;
+  alive: number;
+};
+
+export type ReconciliationOut = {
+  sold_but_not_signed_out: number[];
+  signed_out_without_a_sale: number[];
+  needs_attention: number[];
 };

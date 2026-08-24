@@ -44,6 +44,12 @@ JOBS: tuple[Job, ...] = (
         description="Compare our books with each buyer's own figures, both directions (D24).",
     ),
     Job(
+        kind="check_proxies",
+        every=timedelta(hours=1),
+        payload={},
+        description="Dial each exit. One provider for the whole stock is a total outage (R5).",
+    ),
+    Job(
         kind="purge_sessions",
         every=timedelta(days=1),
         payload={},

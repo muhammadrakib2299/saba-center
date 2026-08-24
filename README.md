@@ -8,12 +8,10 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 `eel/bottle/gevent` on `127.0.0.1:7777`), audited 2026-08-23. That audit is preserved in
 [`docs/audit/2026-08-23/`](docs/audit/2026-08-23/).
 
-> **Status: P0 shipped — import and inventory.** Nothing in the app connects to Telegram
-> yet; `safe_mode` is on and there is no code path that could sign an account out.
-> Verification lands in P1, buyers and prices in P2, selling in P3
-> ([`docs/ROADMAP.md`](docs/ROADMAP.md)). The decisions are locked in
-> [`docs/DECISIONS.md`](docs/DECISIONS.md); what is still unknown is in
-> [`docs/ANALYSIS.md`](docs/ANALYSIS.md#5-open-questions).
+> **Status: P0–P4 built and tested; not yet run against live Telegram.** `safe_mode` is
+> on, so no code path can sign an account out until you turn it off deliberately. The
+> whole selling engine — pre-flight, dialogue, classifier, settlement, recovery — is
+> exercised by 175 tests against an in-memory Telegram. The first real run is yours.
 
 ---
 

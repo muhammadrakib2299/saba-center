@@ -268,3 +268,13 @@ export function Drawer({ title, onClose, children }: { title: string; onClose: (
     </div>
   );
 }
+
+
+/** Integer cents, formatted. The API never sends a float and neither does this. */
+export function money(cents: number | null | undefined, currency = "USD"): string {
+  if (cents === null || cents === undefined) return "—";
+  const sign = cents < 0 ? "-" : "";
+  const abs = Math.abs(cents);
+  const symbol = currency === "USD" ? "$" : `${currency} `;
+  return `${sign}${symbol}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
+}

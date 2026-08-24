@@ -1,0 +1,249 @@
+# Product
+
+What this application is, who runs it, and the rules it must obey.
+
+Sources: the frozen audit in [`audit/2026-08-23/`](audit/2026-08-23/), the operator's notes
+(`share my thoughts.txt`), the buyer screenshot (`ref image.PNG`), the live account files on
+disk, the published TG-Lion API docs, and the public @TGLion_API channel.
+
+Labels: **[E]** explicit · **[O]** stated by the operator · **[V]** verified by me on disk or
+on the web · **[R]** my recommendation · **[Q]** open question
+([`ANALYSIS.md §5`](ANALYSIS.md#5-open-questions)).
+
+---
+
+## 1. In one paragraph
+
+A single operator holds a stock of registered Telegram accounts, each a pair of files: a
+Telethon `.session` (the auth key — *the account*) and a `.json` sidecar (phone, device
+fingerprint, proxy, provenance). Three buyer platforms on Telegram purchase these numbers.
+Two are chat bots: the operator's own Telegram account sends a command, the buyer signs in
+as the account, the app reads the login code Telegram sends to that account and hands it
+over, and the buyer confirms with a price. The third is a **mini app** with its own balance,
+orders and payout screens. Every buyer publishes a **country price list**, and those prices
+differ — from **$0.40 to $1.40** per account **[V]** — while the historical average sale was
+**$0.63** **[E]**. On a confirmed sale the account is signed out, which **deletes the
+credential**, and archived. The product's job: route every account to the buyer that pays
+most, never destroy one by misreading a sentence, and keep books that survive both.
+
+## 2. The economics that set the engineering budget
+
+| Figure | Value | Source |
+|--------|-------|--------|
+| Average sale price achieved | **$0.63** | 72 sales / $45.02 across two ledgers **[E]** |
+| Published prices seen | **$0.40 – $1.40** per account | TG-Lion `/list` and channel **[V]** |
+| Live sellable inventory | **107 accounts ≈ $67** at the old average | audit 02 §1.1 **[E]** |
+| Lifetime revenue at audit | **$45.02** | Get2 $39.72 + TG-Lion $5.30 **[E]** |
+| Cost per account | **unknown — recorded nowhere** | **[Q1]** |
+
+Two conclusions, and they set every other decision in this repository:
+
+**First, the upside is in routing, not throughput.** The gap between $0.63 achieved and
+prices up to $1.40 published is the largest single number in this analysis. A price engine
+that routes each account to its best-paying buyer is worth more than any amount of
+concurrency.
+
+**Second, the downside is in losses, not latency.** An account destroyed by a
+misclassification costs its sale price *plus* its unrecorded production cost, permanently.
+An OTP timeout spends an account for that run. An unparsed price is revenue that exists only
+inside a chat message. So: **any component whose lifetime cost exceeds the money it protects
+or earns is over-engineering** — applied explicitly in
+[`TECHNOLOGY.md`](TECHNOLOGY.md) and [`ROADMAP.md`](ROADMAP.md).
+
+## 3. Glossary
+
+The inherited vocabulary is ambiguous exactly where it matters. These terms are binding on
+code, API and UI.
+
+| Term | Meaning |
+|------|---------|
+| **Account** | One sellable Telegram identity. Identified by phone in E.164 digits, no `+`. Physically a **pair**. |
+| **Pair** | `<phone>.session` + `<phone>.json`. Atomic: never separated, never half-moved. **[E]** |
+| **Sidecar** | The `.json`: metadata, device fingerprint, proxy, provenance. Not the credential. |
+| **Credential** | The 256-byte auth key inside the `.session` SQLite database (Telethon schema v8 **[V]**). Losing it loses the account. |
+| **Liveness** | Does Telegram still accept this credential? `unknown / alive / dead / banned`. **[R]** |
+| **Availability** | May we sell it? `unverified / sellable / held / locked_2fa / offered / sold / quarantined`. **[R]** |
+| **Buyer** | A platform that buys numbers: a chat bot or a mini app, each with its own commands, dialogue, prices, capacity and rules. Three connected, more expected. **[O]** — see [`BUYERS.md`](BUYERS.md). |
+| **Transport** | How we talk to a buyer: `bot_chat` or `mini_app`, plus `channel` for read-only price feeds. **[R]** |
+| **Dialogue** | The ordered steps of one sale for one buyer, expressed as data. **[R]** |
+| **Price list** | Per-buyer, per-country payout, from a channel post, an API, a chat command, or manual entry. Used to *choose*, never to *record*. **[R]** |
+| **Seller account** | One of the operator's *own* Telegram accounts (`Md. Rakib`, id `1425822773`, `@Mdrakib5561` **[V]**), used to talk to buyers. Never inventory. |
+| **Offer** | One attempt to sell one account to one buyer. The unit of work, transcript and accounting. **[R]** |
+| **Verdict** | `sold / duplicate / failed / unknown`, plus `country_full / blocked / needs_2fa / stopped`. **[E]** |
+| **Transcript** | The verbatim exchange for one offer. The evidence behind a verdict and a price. **[E]** |
+| **Sale** | A confirmed `sold` offer with a price in integer cents. Immutable. **[R]** |
+| **The one-way door** | Copy the pair, then `log_out()`, which deletes the `.session`. Irreversible. **[E]** |
+| **Run** | An operator-launched batch: one buyer, a filter, a limit, dry or live. Resumable. **[R]** |
+| **Vault** | The single directory holding all account files. Replaces `active/2fa/keep/Sold`. **[R]** |
+
+> **Why liveness and availability are separate.** The predecessor had one `status` field
+> holding `Free`, `Alive`, `2FA`, `Dead`, `Ban`, `ErrorConnection` — plus the folder name as
+> a competing second state. The audit records the collision: 7 accounts inside `sessions/2fa`
+> carry `status: "Free"` (**F7**), and one in `active` carries `status: "adopted"`, which is a
+> registration outcome, not a status. Unavoidable when one field answers two questions.
+
+## 4. Users and roles
+
+One human **[E]**. The seller account is personal. No team, no tenancy, no approval chain.
+
+| Role | When | Sees | Can do |
+|------|------|------|--------|
+| **Operator** | Day one — the only role | Everything except raw secrets (2FA passwords, `api_hash`, proxy and API credentials are redacted) | Import, verify, hold/release, edit buyers, markers, dialogues and prices, connect seller accounts, run dry and live, export |
+| **Viewer** | Only if someone else ever needs numbers **[R, deferred]** | Inventory, sales, runs | Nothing destructive |
+| **Admin** | Only if `Viewer` exists **[R, deferred]** | + settings, audit, vault paths | Retention purges, key rotation |
+
+Build the *seam* — one `require_role` dependency, a `role` column — and ship one role.
+
+## 5. The account lifecycle
+
+```
+                    ┌──────── import (any local path, or a watched inbox) ────────┐
+                    ▼                                                             │
+              [ unverified ]                                                      │
+                    │  verify: open the session, ask Telegram who it is           │
+        ┌───────────┼────────────┬─────────────┬──────────────────┐               │
+        ▼           ▼            ▼             ▼                  ▼               │
+   [ sellable ] [ locked_2fa ] [ dead ]   [ banned ]      [ quarantined ] ────────┘
+        │              │                                         ▲   (broken pair, unreadable
+        │ hold         │ password supplied                       │    sidecar, phone collision;
+        ▼              └──────────────► [ sellable ]             │    auto-resolves when the
+   [ held ] ──release──► [ sellable ]                            │    missing half arrives)
+        │
+        │ accepted into a run (routed to the best-paying buyer with capacity)
+        ▼
+   [ offered ] ──verdict──┬── sold ──────► [ sold ] ──(retention)──► sidecar kept, session purged
+                          ├── duplicate ─► [ sold ]  (price 0, reason = duplicate)
+                          ├── failed ────► [ sellable ]  (retryable, marked for that buyer)
+                          ├── unknown ───► [ sellable ]  + review-queue entry
+                          ├── needs_2fa ─► [ locked_2fa ]
+                          └── blocked ───► [ sellable ]  + "clear other sessions" task
+```
+
+- Only `sellable` enters a run. `held` replaces the old `keep/` folder — a decision, not a
+  location.
+- `unknown` never changes liveness and never signs out. **[E]** and non-negotiable.
+- `sold` is terminal for every buyer, forever.
+- `quarantined` makes broken artefacts visible instead of silently skipped (**F1**, **F2**).
+
+## 6. Business rules
+
+Numbered so code and tests can cite them.
+
+### Inventory
+
+- **B1** An account is identified by its phone. Importing a phone already held is a
+  **duplicate**: keep the existing pair, skip the incoming one, report it. Duplicates are
+  normal, not errors. **[O]**
+- **B2** A pair is atomic. An import missing one half is quarantined, never half-created —
+  and is **auto-resolved** if the missing half arrives in a later import. **[E → R]**
+- **B3** An account becomes `sellable` only after a **proved sign-in**. Assumption is not
+  proof. **[E]**
+- **B4** Country comes from the phone number via a real E.164 library; the sidecar's
+  `reg_country` is provenance only (it contains `107`, `117`, `70`, `78` and one `?`). **[E]**
+- **B5** Verification is perishable: `sellable` accounts older than *N* days (default 7) show
+  as **stale** and are re-verified before a run. **[R]**
+
+### Selling
+
+- **B6 One number, one offer.** An account is offered to a given buyer at most once unless
+  the operator explicitly re-offers. Enforced in SQL, not by scanning a JSON file. **[E → R]**
+- **B7** Only a `sold` or `duplicate` verdict may sign an account out. **[E]**
+- **B8** `duplicate` signs out (the number is spent for that buyer) but records **$0.00**,
+  never a guessed price. Per-buyer switch. **[E]**
+- **B9** A reply matching no marker is `unknown`: nothing sent, nothing changed, transcript
+  queued for review. **[E]**
+- **B10** Marker order is fixed: **duplicate → failed → sold → country_full → blocked →
+  needs_2fa → unknown**. Duplicate before failed, because duplicate lines contain failure
+  words; reversing it swallows the category and accounts are never signed out. **[E]**
+- **B11** `country_full` stops that buyer for that country, with an expiry — it is not
+  permanent, and the same numbers may go to another buyer. **[E]**
+- **B12** Money is stored as **integer cents at the moment of sale**, with the raw line and
+  how it was obtained (`bot_field` / `parsed`). Never re-derived from text at read time. **[E]**
+- **B13** A buyer is identified by its **pinned peer id**, not its `@handle`. Handles are
+  re-registerable after a bot is deleted, and this system hands login codes to whoever
+  answers. **[R]**
+- **B14** Pre-flight before any message: session authorises, 2FA policy satisfied, proxy
+  reachable, buyer has capacity and a fresh price. A failed pre-flight costs nothing; a
+  failed offer costs an OTP and a ledger row. **[R]**
+- **B15** A live run requires a **server-issued confirmation token** naming the exact
+  accounts that may be signed out. **[R]**
+
+### Buyers and prices *(see [`BUYERS.md`](BUYERS.md))*
+
+- **B24** A buyer is **configuration, not code**: transport, commands, dialogue, markers,
+  price sources, policy, credentials. Adding one is a form and a dry run. **[O → R]**
+- **B25** A dialogue may send messages and read a login code. It may **never** sign an
+  account out. **[R]**
+- **B26** Prices are pulled per buyer per country from a channel, an API, a chat command or
+  manual entry, stored with source, raw line and timestamp. They **rank** buyers; the
+  recorded sale price always comes from the buyer's own confirmation (**B12**). A gap beyond
+  tolerance is an alert, not a silent loss. **[O → R]**
+- **B27** Where a buyer reports capacity, a country with none is not offerable — no message
+  sent, no verdict spent. Otherwise `country_full` remains the mechanism. **[R]**
+- **B28** Several seller accounts may be connected; each run names the one it speaks
+  through. A seller account is never inventory and never sold. **[O]**
+- **B29** A price that fails to parse **never overwrites** a good one: the old value stays,
+  flagged stale, and the raw text goes to review. **[R]**
+- **B30** Routing recommends; the operator decides; the confirmation token records the
+  decision. **[R]**
+
+### Accounting
+
+- **B16** Every offer produces exactly one immutable record with its transcript. **[R]**
+- **B17** The database is the sales record. Folders are evidence, not accounting. **[E → R]**
+- **B18** A sale carries the buyer's verification/pending deadline and a verified flag.
+  Money in a buyer's *pending* column is not yet money. **[O]**
+- **B19** Sales are never edited; corrections are signed adjustment rows. **[R]**
+- **B31** Each buyer's own figures — balance, pending, income, verified counts — are mirrored
+  and reconciled against our sales in both directions. **[O → R]**
+
+### Credentials
+
+- **B20** Account files never move once imported. State lives in the database. **[R]**
+- **B21** Before `log_out()`: copy the pair, `fsync`, verify by hash; if logout then fails,
+  roll the copy back so two places never claim one number. **[E]**
+- **B22** A revoked `.session` is a liability with no value: purge it after the retention
+  window, keep the sidecar forever. **[R]**
+- **B23** One process, one client, one account at a time, enforced by a lease. **[E → R]**
+
+## 7. Primary use cases
+
+1. **Sell today's stock at the best price** — filter sellable, see the live buyer × country
+   price matrix, dry-run once, run live, watch it, handle a country-full switch, read the
+   result.
+2. **Take delivery** — point at any local path; import one pair at a time, skip duplicates,
+   quarantine broken artefacts, and finish with a **report modal**.
+3. **Watch prices** — channel posts and command polls keep the matrix current; alerts fire
+   when a payout drops or a country disappears.
+4. **Check the money** — sales by day and buyer, verified vs pending, receipts, CSV, and the
+   buyer's own balance beside our figure.
+5. **Teach the classifier** — read unknown transcripts, add a marker, test it against the
+   corpus, see the danger report, save.
+6. **Keep the pipeline healthy** — stale verifications, proxy failures, 2FA gaps, OTP
+   failure rate per country.
+7. **Withhold stock** — hold accounts with a reason, release later.
+
+## 8. Non-goals
+
+- Registration: numbers, SMS activation, captchas, device fingerprints. This app starts at a
+  finished pair.
+- Editing inventory profiles (name, photo, username) unless a buyer requires it — **[Q11]**.
+- Gaming buyer VIP/leaderboard programmes.
+- Serving anyone but this operator, over anything but `127.0.0.1`, until there is a reason.
+
+## 9. Invariants
+
+Named tests in the suite; a change that breaks one is wrong.
+
+| # | Invariant |
+|---|-----------|
+| **I1** | A pair is never split, never half-written, never half-moved. |
+| **I2** | Nothing reaches `sellable` without a proved sign-in. |
+| **I3** | `log_out()` runs only for `sold`/`duplicate`, only for an account in the run's confirmation token, only after a hash-verified archive, and only when the reply came from the pinned peer. |
+| **I4** | An unrecognised reply cannot cause a destructive action. |
+| **I5** | Money exists as integer cents at the moment of sale, with its raw evidence. |
+| **I6** | Exactly one client per account at a time, process-wide. |
+| **I7** | No secret (2FA password, `api_hash`, proxy password, auth key, mini-app credential) ever appears in an API response, log line, export or screen. |
+| **I8** | Every destructive or money-affecting action is in the audit log with actor, time and before/after. |
+| **I9** | A crash at any point leaves a resumable or safely abandonable state — never sold-but-unrecorded, never signed-out-but-unarchived. |
+| **I10** | A price list can never set a recorded sale price, and a failed parse can never overwrite a good price. |

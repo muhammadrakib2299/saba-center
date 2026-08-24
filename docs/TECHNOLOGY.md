@@ -1,0 +1,128 @@
+# Technology
+
+Every choice justified against this project's constraints, not against a generic web app.
+
+**The constraints:**
+
+1. **The credential format is fixed.** 1,000+ existing `.session` files are Telethon SQLite
+   schema v8 (verified). Whatever runs must read that, or convert it.
+2. **The valuable work is a long conversation**, not a request/response — tens of seconds to
+   minutes per offer, and it must survive a crash.
+3. **Prices must be near-real-time**, because routing to the best buyer is where the money is.
+4. **Three transports**: chat bot, Telegram mini app, HTTP API — plus channel feeds.
+5. **One operator, one Windows machine, `127.0.0.1`.**
+6. **The stock is cheap and perishable** (~$67 live). Infrastructure that costs more to run
+   than it protects is a bug.
+7. **One step is irreversible.** Correctness and auditability outrank throughput.
+
+Versions below are the current major lines as of August 2026; pin exact versions at scaffold
+time.
+
+---
+
+## 1. The load-bearing dependency: the MTProto client
+
+The only choice that can kill the project, so it gets the most space.
+
+**Verified, August 2026:** Telethon's GitHub repository was **archived 2026-02-21** with the
+notice *"Moved to https://codeberg.org/Lonami/Telethon. The GitHub repository may be deleted
+in the future."* On Codeberg it is alive — release **1.44.0 (2026-06-15)**, last commit
+**2026-08-23 ("Update to layer 229 again")** — with v1 described as *"for the most part in
+maintenance mode: new layers are still updated to when released, bug fixes are welcome"*.
+There is no v2. Pyrogram is unmaintained; **Kurigram** is its actively maintained fork.
+
+| Option | Verdict |
+|--------|---------|
+| **Telethon 1.44.x** ✅ **chosen** | Reads the existing sessions natively; asyncio-native, so it shares one loop with FastAPI; protocol layers still updated; supports `messages.requestWebView` for the mini app; and the predecessor's `log_out()` semantics — which this whole design is written against — are Telethon's. |
+| Kurigram | Actively developed, richer feature surface. Different session format; conversion is mechanical but touches the one thing that must never break. **The escape hatch, not the start.** |
+| TDLib | Official and robust, but a C++ dependency, a different session store and a heavier model for what is a scripted conversation. Only if pure-Python clients break. |
+| GramJS / Node | One language across the stack, but loses native session reads and the Python ecosystem for this job. No. |
+
+**Three mitigations make maintenance mode acceptable:**
+
+1. **Pin and mirror.** `telethon==1.44.0` pinned by hash, wheel vendored locally. The GitHub
+   mirror may be deleted; never depend on a URL you do not control.
+2. **One port, no leakage.** Every Telethon symbol lives in `infra/telegram/`. Domain and
+   services import an interface.
+3. **Canonical credential form.** The vault stores `{dc_id, auth_key, api_id, api_hash}`
+   beside the session file (**V2**) — the entire credential, handable to any MTProto library.
+   This is what makes mitigation 2 real rather than aspirational.
+
+## 2. Backend
+
+| Concern | Choice | Why | Alternative that would win |
+|---------|--------|-----|----------------------------|
+| Language | **Python 3.12** | Telethon is Python; one language for domain and Telegram work; `asyncio.TaskGroup`. | 3.13 once every pinned dependency ships wheels. |
+| Web framework | **FastAPI + Uvicorn** | Async-native, so Telethon, the channel listener and HTTP share one loop; Pydantic v2 is both the API contract and the redaction boundary; first-class WebSocket; OpenAPI generates the frontend client. | Litestar (comparable, smaller ecosystem). Django is the wrong shape. Flask/bottle loses async — the `gevent`+Telethon pairing is exactly the hazard being avoided (**N7**). |
+| Validation | **Pydantic v2** | One schema layer for request, response and config; `SecretStr` for anything that must never serialise (**I7**). | — |
+| ORM | **SQLAlchemy 2.0 (typed) + Alembic** | Typed models, real migrations, and a genuine path to Postgres. Migrations matter because this schema will change while holding data that cannot be recreated. | Raw SQL for 5 tables; painful at 18. |
+| Database | **SQLite (WAL)** | Single machine, single writer, tens of thousands of rows; zero ops; backup by file copy; already the de-facto format here (sessions are SQLite). | Postgres the moment a second machine or writer appears. |
+| Background work | **In-process asyncio worker + durable `tasks` table** | Long-lived Telegram I/O that must resume after a crash and must never run twice per account. Leases give durability and visibility in ~200 lines with nothing to install. | Celery/RQ + Redis only when the worker must run elsewhere. Two processes and a broker to protect $67 of stock is the definition of over-engineering. |
+| Scheduling | **APScheduler in-process** | Price sync, verify sweep, reconcile, backup, purge. | OS Task Scheduler + CLI if the app should not need to be running. |
+| Buyer HTTP | **httpx (async)** | One client with per-buyer timeouts, TLS verification and no retry on non-idempotent calls. | `requests` is sync and would block the loop. |
+| Phone numbers | **`phonenumbers`** | Fixes **F3**/**R4** properly: E.164 parsing, NANP region resolution, formatting. Highest value-per-line dependency in the project. | — |
+| Price parsing | **Hand-written pure functions + fixtures** | Three known formats, each a few lines, each with real sample lines as tests. A mis-parsed price mis-routes every account (**B29**). | A generic "smart" parser: unauditable, and wrong silently. |
+| Logging | **structlog → JSON lines + rotation** | Greppable per run and per offer; one scrubber processor enforces **I7**. | — |
+| Secrets | **`cryptography` (AES-GCM) + Windows DPAPI via `keyring`** | Encrypts 2FA passwords, `api_hash` and proxy credentials so a copied vault is not an instant dump (**R6**). | OS disk encryption alone is weaker: any local process can read the files. |
+| Testing | **pytest + pytest-asyncio + Hypothesis** | The classifier, parsers and routing are pure with a real corpus — property tests genuinely apply ("no reply is `sold` unless a `sold` marker matched"). | — |
+| Quality | **Ruff + mypy strict on `domain/` and `services/`** | Types where money and destruction live. | — |
+| Packaging | **uv with a lockfile** | Reproducible installs; a lockfile is a supply-chain control (**T7**). | Poetry (fine, slower). |
+
+**Deliberately not used:** Docker, Redis, Celery, Kafka, Kubernetes, GraphQL, an event
+sourcing framework, an ML classifier, headless-browser automation.
+
+> **On the mini app:** driving NewOne does **not** need Playwright or a browser. Telethon's
+> `messages.requestWebView` returns the signed `initData` URL; from there it is ordinary
+> `httpx` calls to the app's own backend. What it needs is one capture session to learn those
+> calls (**[Q13]**) — which is why that buyer is read-and-assist until then (**D20**).
+
+## 3. Frontend
+
+The UI must make a 500-row table feel instant, a live price matrix feel current, and one
+irreversible button feel deliberate.
+
+| Concern | Choice | Why | Alternative |
+|---------|--------|-----|-------------|
+| Framework | **React 19 + TypeScript + Vite** | The run console, the price matrix and the confirmation flows are genuinely stateful; the component ecosystem for exactly this is unmatched; Vite keeps the build boring. | Svelte 5 (less code, smaller table ecosystem). HTMX + Jinja is the serious contender and loses on the streaming run console and the live matrix. |
+| Meta-framework | **None** | No SEO, no SSR. A static SPA served by FastAPI is one artefact and one process. | Next.js would add a Node runtime to a Python desktop app. |
+| Routing | **React Router (data router)** | Eight routes with typed loaders. | TanStack Router if typed params matter later. |
+| Server state | **TanStack Query** | Caching, background refetch, and the WebSocket becomes "invalidate these keys" instead of a parallel state tree. | — |
+| UI state | **Zustand**, one small store | Run progress and table selection. Everything else is server or URL state. | Context (fine, noisier). |
+| Components | **Tailwind + shadcn/ui (Radix)** | Copy-in components you own and can audit — which matters for a destructive confirm dialog. Accessible primitives, tokens give dark mode. | Mantine/MUI: heavier, harder to make dense. |
+| Tables | **TanStack Table + Virtual** | Server pagination with client virtualisation; column visibility and multi-select without writing a grid. | AG Grid: overkill, licence-encumbered. |
+| Forms | **react-hook-form + zod** | Zod schemas generated from OpenAPI, so client and server validate the same shape. | — |
+| Charts | **Recharts, sparingly** | Three earn their place: sales per day, price history per country, OTP success per country. | None before P2. |
+| Toasts | **sonner** | Run progress is transient and must never be modal. | — |
+| URL state | **`nuqs`** | Filters live in the URL, so a view survives reload. | — |
+
+**Deliberately not used:** Redux, GraphQL clients, animation libraries, i18n, a theme builder.
+
+## 4. Delivery
+
+| Option | Verdict |
+|--------|---------|
+| **Browser at `http://127.0.0.1:8765`** ✅ MVP | Zero extra dependency, real devtools, and remote access later is auth plus a tunnel. |
+| **pywebview wrapper** | 30 lines, add whenever a window and a taskbar icon are wanted. Changes nothing architecturally. |
+| Electron / Tauri | A second runtime and update mechanism for a local tool. No. |
+
+One command starts everything (`run.cmd`: Uvicorn + open browser). The frontend builds to
+static files served by FastAPI — one process, one port, one log.
+
+## 5. Infrastructure
+
+| Need | Choice |
+|------|--------|
+| Storage | Local **vault** + `app.db`. No object storage, no CDN. |
+| Backups | Nightly `VACUUM INTO` + an **encrypted** archive of the vault; 14 daily / 8 weekly. An unencrypted backup is a second copy of every credential. |
+| Monitoring | Structured logs + an in-app health panel (worker, listener, seller, price staleness, queue depth, breaker, last backup). |
+| Error tracking | Local error table and log file. **Not Sentry** — traces here contain phone numbers, buyer text and paths. Nothing leaves the machine. |
+
+## 6. What changes at scale
+
+| Scale | Changes | Unchanged |
+|-------|---------|-----------|
+| Today (100s of accounts, 3 buyers, 1 operator) | Nothing | — |
+| 1,000s of accounts, more buyers, 2–3 people | Roles and login; worker and listener as separate entrypoints; possibly Postgres | `domain/`, the ports, the vault layout, the API shape |
+| Multi-machine / unattended | Postgres + Redis queue; vault on network storage; Prometheus; TLS | Same |
+
+Every row is an adapter swap, and none of them touches `domain/`.

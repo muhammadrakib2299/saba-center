@@ -1,0 +1,161 @@
+# Security
+
+The asset is a directory of Telegram credentials. Anyone who copies it owns every account in
+it, and the theft is undetectable from inside Telegram. That sets the priorities — not a
+generic checklist.
+
+---
+
+## 1. Threat model
+
+| # | Threat | Likelihood | Impact | Primary control |
+|---|--------|:----------:|:------:|-----------------|
+| **T1** | Malware or another local process reads the vault | Medium | **Total** | Encrypted secrets, restrictive ACLs, no plaintext secret outside the vault, encrypted backups |
+| **T2** | Accidental destruction by misclassification | **High** | Per account, permanent | Rules versioning, confirm token, danger report, review queue, safe mode (§5) |
+| **T3** | A buyer bot or price channel is impersonated after a handle change | Low | High — codes handed to an attacker; poisoned prices | Pinned peer and channel ids; a mismatch aborts the run (**D9**, **D22**) |
+| **T4** | Secrets leak into logs, exports, screenshots, error responses | **High** | Medium–High | Redaction layer, log scrubber, masked phones, no external error reporting |
+| **T5** | A web page in the operator's browser reaches `127.0.0.1` (CSRF / DNS rebinding) | Medium | High — it could start a live run | Cookie auth + `SameSite=Strict` + custom header + `Host` validation |
+| **T6** | A backup or archive leaves the machine unencrypted | Medium | **Total** | Encrypt before writing; never plaintext outside the vault |
+| **T7** | Supply chain: a malicious dependency update | Low | **Total** | Hash-pinned lockfile, vendored Telethon wheel, `pip-audit` in CI |
+| **T8** | Physical theft of the machine | Low | **Total** | BitLocker + a vault key that needs the passphrase |
+| **T9** | Coercion, or compromise at Telegram's end | Low | Business-ending | Out of scope technically; keep the exposure window short — sell stock rather than hoard it (**M9**) |
+| **T10** | A buyer credential leaks (plaintext note, log, screenshot) | **Happened** — the TG-Lion key (**N8**) | Buyer-account takeover, balance theft | The app holds no buyer API keys at all (**D25**); anything that must persist is encrypted and write-only, logs are scrubbed, `/*.txt` gitignored — **and the exposed key rotated** |
+| **T11** | A buyer's host is hostile, compromised, or DNS-hijacked | Low | Medium — leaked key, poisoned prices | TLS with verification, a pinned base URL per buyer, prices as advice only (**D18**), no credential sent to any other host |
+| **T12** | The mini app's `initData` is captured or replayed | Low | Buyer-account access | Never persisted, short-lived, used only against that buyer's origin; the capture in **[Q13]** is done deliberately and once |
+| **T13** | Counterparty risk — a buyer vanishes holding *pending* money, or attacks a rival | Medium (**V9**) | Financial | Exposure limit per buyer, pending-age alerts, reconciliation against the buyer's own figures (**D24**) |
+
+**T1, T2 and T4 dominate.** Everything below is proportionate to those.
+
+## 2. What counts as a secret
+
+| Secret | Where it lives | Rule |
+|--------|----------------|------|
+| Auth key (`.session`, `credential.enc`) | Vault only | Never leaves the machine, never in a response, log, or unencrypted backup |
+| `api_hash` | `accounts.api_hash_enc` | Encrypted; decrypted only inside the gateway |
+| 2FA cloud password | `accounts.twofa_password_enc` | Write-only in the API; sent to a buyer only when that buyer requires it and the operator configured it |
+| Proxy credentials | `proxies.password_enc` | Encrypted; only host and port are ever displayed |
+| Mini-app credentials (NewOne) | Memory, or `buyers.mini_app_secret_enc` if one must persist | Encrypted; sent only to that buyer's own origin over TLS; never in a log, an error, or a stored URL (**T10**) |
+| Mini-app `initData` | Memory only | Short-lived, never persisted, never logged |
+| Seller sessions | Outside the account vault | A separate path, so no inventory-wide operation can touch them |
+| Login codes (seller and account OTPs) | Memory only | Never persisted, redacted in transcripts |
+| The vault key | OS keyring (DPAPI), unwrapped at unlock | Process memory only; dropped on lock |
+
+Phone numbers are not secrets, but they are the identity of the asset: masked by default in
+the UI and exports, revealed deliberately.
+
+## 3. Secrets at rest
+
+```
+passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM, random per install)
+                                   ├─► accounts.api_hash_enc, twofa_password_enc
+                                   ├─► proxies.password_enc
+                                   ├─► buyers.mini_app_secret_enc (if any)
+                                   └─► vault/accounts/<phone>/credential.enc
+```
+
+- The wrapped DEK lives in the OS keyring (DPAPI, machine + user bound), so a copied `app.db`
+  on another machine is unreadable.
+- The passphrase unlocks the DEK for the process lifetime; a locked app reads nothing sensitive
+  and starts no run.
+- Each ciphertext carries its own nonce and an AAD of `(table, row id, column)`, so a
+  ciphertext cannot be moved between rows.
+- **The `.session` files stay plaintext on disk** — Telethon must open them, and decrypt-to-temp
+  leaves plaintext in more places than it removes. Compensating controls: directory ACL, disk
+  encryption, and an encrypted `credential.enc`. A stated trade-off, not an oversight.
+- Key rotation is a documented, transactional operation with a backup taken first.
+
+## 4. Access control
+
+- Bind to `127.0.0.1`. The app refuses any other binding without an explicit flag plus TLS.
+- Session cookie: `HttpOnly`, `SameSite=Strict`, `Path=/api`, rotated on unlock.
+- Mutating requests require `X-Requested-With: tg-sell` and a localhost `Host`.
+- Auto-lock after 60 minutes idle. An unattended unlocked app is an unattended vault.
+- A `require_role` seam exists from day one with a single role.
+- Vault ACL: the operator user only, inheritance disabled, checked by `cli doctor`.
+
+## 5. Protecting the irreversible step
+
+Ten layers, each independently sufficient to prevent the worst case:
+
+1. **Default unknown** — no marker match, no destruction (**B9**).
+2. **Fixed evaluation order**, tested (**B10**).
+3. **Rules versioning** — every offer records the markers and dialogue that judged it.
+4. **Danger report** before saving a marker: how many past transcripts would newly become
+   `sold`.
+5. **`live_runs_enabled` per buyer**, reset by any rules change (**C1**).
+6. **Confirmation token** binding the run to an exact account set (**B15**).
+7. **Pinned peer** — the reply must come from the configured identity (**D9**).
+8. **`supports_automated_settlement`** — off for the mini-app buyer, so that path cannot run at
+   all in v1 (**D20**).
+9. **Sale written before logout**, then a hash-verified archive, then rollback on failure.
+10. **Safe mode** (`--safe-mode`) makes `log_out()` raise unconditionally. Use it after any
+    classifier change, dependency upgrade, or buyer wording change.
+
+## 6. Input and output handling
+
+- All input validated by Pydantic at the edge; no raw dict reaches a service.
+- SQL exclusively through SQLAlchemy with bound parameters.
+- **Buyer replies and channel posts are untrusted input.** They are matched against markers,
+  parsed by pure functions and stored — never evaluated, never formatted into a shell command,
+  never rendered as HTML. In the UI they appear as plain text in a monospace block. A buyer
+  that posts `<img onerror=…>` must be inert; **XSS via counterparty is the realistic vector
+  here**, not operator input.
+- A price that fails to parse never overwrites a good one (**B29**) — a poisoned or malformed
+  post cannot silently re-price the stock.
+- Import paths are resolved and checked to be outside the vault and inside an allowed root.
+- CSV export escapes leading `=`, `+`, `-`, `@` — exports contain counterparty-authored text.
+- Response models are separate types with no secret fields, enforced by a test (**I7**).
+
+## 7. Rate limiting and abuse
+
+Limits exist to protect *us*:
+
+- One active run at a time; one client per account (**B23**).
+- FloodWait reschedules rather than retries, with a per-run counter that pauses the run — all
+  accounts share official `api_id` 6/4 (**V5**), so flood behaviour is a shared resource.
+- Circuit breaker on proxy failures and consecutive `unknown` verdicts (**R5**).
+- Per-buyer HTTP timeouts and no retry on non-idempotent calls.
+- `/auth/unlock` limited to 5 attempts then exponential backoff, so the passphrase is not
+  brute-forceable by another local process.
+
+## 8. Audit
+
+`audit_events` is append-only and written in the same transaction as the change (**I8**):
+every sign-out, marker or dialogue change, price override, hold/release, run start, settings
+change, key rotation and purge — with actor, before and after (redacted), and the run id.
+
+It answers, months later: *why was this account signed out, which reply caused it, which marker
+matched, which rules version was in force, which buyer identity replied, and who launched the
+run?* The predecessor could answer the first of those six.
+
+## 9. Backups
+
+- Nightly `VACUUM INTO` for the database plus an archive of the vault.
+- **Encrypted before writing** (age, or 7-Zip AES-256 with a key from the keyring). An
+  unencrypted backup is a second, less-guarded copy of every credential (**T6**).
+- 14 daily, 8 weekly; restore tested quarterly. A backup that has never been restored is a
+  hypothesis.
+- `Privious_AC` (451 pairs) stays **out of the working tree**, encrypted and offline (**R6**,
+  **[Q7]**). It is the largest single concentration of credentials in the operation and it
+  earns nothing where it sits.
+
+## 10. Dependencies
+
+- Hash-pinned lockfile; CI fails on drift. `pip-audit` and `npm audit` triaged, not
+  auto-merged.
+- **Telethon pinned and vendored** — the GitHub mirror is archived with a notice that it may be
+  deleted, and the project now lives on Codeberg. Depending on a URL you do not control is a
+  supply-chain risk with a trivial fix.
+- Frontend dependencies are few and copy-in (shadcn/ui), so an audit is possible.
+
+## 11. Deliberately not done
+
+| Not done | Why |
+|----------|-----|
+| Sentry or any hosted error tracking | Traces here contain phone numbers, paths and buyer replies (**T4**) |
+| Cloud sync / remote backup by default | Same reason; an operator who wants off-site gets an encrypted archive and moves it themselves |
+| App-level full-disk encryption | The OS does it better; the app encrypts the secrets it can, and says so |
+| MFA / SSO | One local operator; passphrase + DPAPI binding is proportionate |
+| A permission matrix | One role. The seam exists; the complexity does not |
+| Headless-browser automation of the mini app | More attack surface and more fragility than `requestWebView` + `httpx` (**D20**) |
+| Anti-detection or fingerprint work | Out of scope by design — this app starts at a finished account |

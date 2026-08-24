@@ -1,0 +1,144 @@
+# Operations
+
+The runbook. The predecessor had none — its one operational instruction lived as
+recommendation 5 inside a findings report, which is where good practice goes to be forgotten.
+
+---
+
+## 1. Daily rhythm
+
+| When | Do | Why |
+|------|----|-----|
+| Start of session | Unlock; read the Dashboard alerts | Prices, proxy, seller, listener, stale verifications, backup age |
+| New delivery | Import → read the report modal → verify | Bad stock is found before it is offered, not during |
+| Before selling | Check price freshness and the matrix; re-verify anything stale | Sell where the payout is highest, with proof that is not a week old |
+| First run after **any** change | **Dry run, read the transcripts** | Wording changes; the classifier is only as good as its last review |
+| Live run | Watch the console; stop on anything surprising | The only irreversible step |
+| Mini-app buyer | Work the generated list in the NewOne app; record each result | v1 does not automate that buyer (**D20**) |
+| End of session | Check Sales and the buyers' own balances; lock the app | Locking drops the vault key from memory |
+
+## 2. The dry-run ritual
+
+Mandatory before a buyer's first live run, and after **any** of: a marker change, a dialogue
+change, an observed wording change, a Telethon upgrade, a proxy provider change.
+
+1. Pick 3–5 accounts across two countries.
+2. Run with `dry_run = true` (the default) and `--safe-mode` on.
+3. Read **every** transcript, not the verdict column.
+4. Check each verdict against the reply *and* the marker that matched.
+5. Anything `unknown` → add a marker via the tester, read the danger report, save.
+6. Only then does `live_runs_enabled` come back, and only for that rules version.
+
+The system enforces the gate; the reading is the operator's job and cannot be automated.
+
+## 3. Incident playbook
+
+**A live run is behaving strangely.** Stop it — it finishes the current offer and halts, never
+mid-settlement. Read the last three transcripts. If a verdict was wrong, check whether it
+caused a sign-out (`offers.signed_out`), disable the marker that matched, then resume.
+
+**An account was signed out that should not have been.** It is gone; there is no recovery.
+What remains is forensics, and they exist: `matched_marker_id`, `rules_version`, the
+transcript, the audit event. Fix the marker, run the danger report against the corpus to see
+whether others are at risk, and note it on the buyer.
+
+**Everything is coming back `unknown`.** Almost always the proxy, not the classifier. The
+breaker should already have paused the run after 3 consecutive failures. Do not "just retry" —
+each attempt spends an OTP and a ledger row.
+
+**Prices look wrong, or a parse is failing.** The old price is kept and flagged; nothing was
+overwritten (**B29**). Fix the parser against the raw line in the review queue, or enter the
+price manually and mark it. Never run a targeted country on a stale price without deciding to.
+
+**A buyer's handle resolves to a different peer id.** The run refuses to start
+(`buyer.peer_mismatch`). **Do not re-pin without checking.** A deleted bot whose handle was
+re-registered is credential theft in progress — this system sends login codes to that peer.
+Confirm out of band, then re-pin deliberately. The same applies to a price channel.
+
+**Sold but not signed out.** Reconciliation reports it; the offer sits in `needs_attention`.
+Resume settlement from the offer detail — the sequence is idempotent and restarts at the
+archive step. The money was already recorded, which is the point of writing the sale first.
+
+**The process crashed mid-run.** Restart. Startup recovery expires leases, pauses the run,
+classifies each in-flight offer, and backfills channel posts missed while down. Read the
+"needs attention" list before resuming. **Nothing re-sends an offer automatically.**
+
+**Pending money is not clearing.** Check the buyer's own figures beside ours, and TG GET's
+verified/unverified counts. If pending exceeds the buyer's stated window, stop selling to that
+buyer until it clears (**M10**, **[Q14]**).
+
+**A buyer stops paying or vanishes.** Set `active = 0` — inventory untouched, ledger intact,
+matrix stops routing there. Then review outstanding unverified sales for that buyer. Note that
+one buyer publicly threatens rivals (**V9**); treat sudden silence as a risk event, not a bug.
+
+## 4. Scheduled jobs
+
+| Job | Cadence | Output |
+|-----|---------|--------|
+| `price_sync` | Hourly, and before every run | Prices and capacity per buyer; alerts on drops, disappearances, parse failures |
+| *(channel listener)* | Continuous | Live price posts; backfills on reconnect |
+| `verify_sweep` | Nightly | Liveness refresh, dead rate per country, the decay curve (**M9**) |
+| `reconcile` | Nightly | Internal integrity **and** the buyers' own balances and counts, both directions (**D24**) |
+| `proxy_health` | Hourly when idle, before every run | Health transitions, breaker state |
+| `purge_sessions` | Daily | Shreds revoked `.session` copies past retention; sidecars kept (**B22**) |
+| `backup` | Nightly | Encrypted DB + vault archive, retention applied |
+| `capacity_expiry` | Hourly | Reopens country capacity after its window (**B11**) |
+
+Every job writes a row the Dashboard reads, so a silently dead job shows as an ageing
+timestamp rather than an absence.
+
+## 5. Backup and restore
+
+Nightly, automatic, encrypted, 14 daily + 8 weekly.
+
+**Restore drill — quarterly, on a copy:**
+
+1. Restore `app.db` and the vault archive to a scratch directory.
+2. Start with `--vault <scratch> --safe-mode`.
+3. Run `cli doctor`: pair integrity, hash manifests, DB↔vault agreement, ACLs.
+4. Verify 5 accounts read-only and confirm the sales totals match the source.
+
+Fifteen minutes, quarterly. A backup that has never been restored is a hypothesis.
+
+## 6. Housekeeping
+
+| Task | Cadence | Note |
+|------|---------|------|
+| Review the quarantine | Weekly | Orphans and collisions accumulate; each has a reason and a resolve action |
+| Review unknown transcripts | Weekly | The classifier's backlog is money and risk |
+| Check the 2FA gap | Weekly | `twofa_present AND password IS NULL` — the recurring failure (**R2**) |
+| Sanity-check prices by hand | Weekly | Compare two countries against the bot; a silent mis-parse mis-routes everything |
+| Compare quoted vs paid | Weekly | The underpayment detector |
+| **Rotate the TG-Lion API key** | **Once, now** | It was supplied in a plaintext note (**N8**) |
+| Confirm `Privious_AC` is offline and encrypted | Monthly | 451 credentials earning nothing (**R6**) |
+| Rotate the vault key | Yearly, or after suspected exposure | Documented, transactional, backup first |
+
+## 7. What to watch, and the number that means "act"
+
+| Metric | Healthy | Act when |
+|--------|---------|----------|
+| Price freshness per buyer | < 1 h | > 6 h, or the listener is disconnected |
+| Quoted vs paid gap | < 5% | > 15% on a buyer — you are being underpaid |
+| OTP success rate per country | > 85% | < 70% over 10 offers — the activation route or proxy is broken (**R3**) |
+| `unknown` rate per buyer | < 10% | > 20% — wording changed; dry-run and re-tune |
+| Dead rate per week | Establish a baseline first | Any doubling — stock is rotting faster; sell sooner (**M9**) |
+| Proxy failures | 0 | 3 consecutive — the breaker opens; fix before resuming |
+| Verification staleness | < 7 days | > 14 days on stock you intend to sell |
+| Pending money age per buyer | Within the buyer's window | Beyond it — stop selling to that buyer |
+| Unreviewed unknown transcripts | < 10 | > 25 — the queue has become a backlog |
+| Backup age | < 24 h | > 48 h |
+
+## 8. Decommissioning the predecessor
+
+Before `D:\Saba Mobela working` is switched off — the only chance:
+
+1. **Export `settings/config.json` in full.** The `selling_*_markers` lists and TG GET's real
+   sell command are documented nowhere else (**M4**, **[Q3]**).
+2. **Copy all ledgers**, including `sell_ledger.sttar.json` if it ever appears.
+3. **Save one complete transcript per buyer**, including the OTP exchange and the confirmation
+   line — this answers **[Q6]**, which blocks live selling.
+4. **Snapshot `sessions/`** (`active`, `2fa`, `keep`, `Sold`, `Privious_AC`) to encrypted cold
+   storage before anything imports from it.
+5. Keep the old app installed but **not running** until the new one has completed a full live
+   run and a clean reconciliation. Two apps must never hold the same session file open
+   (**B23**).

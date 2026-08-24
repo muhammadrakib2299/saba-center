@@ -1,0 +1,281 @@
+# UI and UX
+
+Three jobs: make a 500-row table feel instant, make a live price matrix feel current, and make
+one irreversible button feel deliberate. Everything else is subtraction.
+
+---
+
+## 1. Principles
+
+1. **Density over decoration.** Hundreds of numbers get scanned. 36px rows, tabular figures,
+   monospace for phones and money. No card grids where a table belongs.
+2. **One accent colour.** Neutral slate surfaces, indigo for interactive; colour otherwise
+   reserved for meaning — green `sold`, amber `unknown`/pending/stale, red `failed`/
+   destructive, grey `held`. If everything is coloured, the red button stops meaning anything.
+3. **Destructive actions look different and cost more.** Red, separated from safe actions, and
+   above a threshold they require typing the buyer's name.
+4. **Every screen states what it is showing.** "107 sellable · filtered to TH · 21 shown ·
+   prices 4 min old" beats an unlabelled table. The predecessor hid history behind a config
+   date (**C8**) — never again.
+5. **Money is always two numbers when it can be:** what was promised and what was paid.
+6. **No modal unless the choice is irreversible or blocking** — except the import report,
+   which the operator asked for and which deserves to be read rather than noticed.
+7. **Empty, loading and error states are designed**, not defaulted. They are what a new
+   operator sees first.
+
+## 2. Navigation
+
+Fixed left sidebar, eight items, no nesting.
+
+```
+┌────────────────┬────────────────────────────────────────────────────────┐
+│ TG Sell        │  Inventory                       [Seller ✓] [Lock]     │
+│                │  ────────────────────────────────────────────────────  │
+│ ▸ Dashboard    │   filters ─────────────────────────────────────────    │
+│ ▸ Inventory  ● │   table                                                │
+│ ▸ Sell         │                                                        │
+│ ▸ Prices       │                                                        │
+│ ▸ Sales        │                                                        │
+│ ▸ Buyers       │                                                        │
+│ ▸ Imports      │                                                        │
+│ ▸ Settings     │                                                        │
+│ ── status ──   │                                                        │
+│ Worker  ●      │                                                        │
+│ Listener ●     │   ← the price channel subscriber                       │
+│ Seller  ●      │                                                        │
+│ Proxy   ●      │                                                        │
+│ Run: 12/18 ▮▮▯ │                                                        │
+└────────────────┴────────────────────────────────────────────────────────┘
+```
+
+The status block is always visible, and a run is always one click away. Detail opens in a
+**drawer** over the list, so filters and scroll position survive.
+
+## 3. Shared components
+
+| Component | Behaviour |
+|-----------|-----------|
+| `DataTable` | Server-paged, virtualised past ~200 rows, sticky header, column visibility, multi-select with a sticky action bar, row click opens a drawer. Selection survives paging; "select all matching filter" is explicit and counted. |
+| `StatusPill` | Colour **and** text, never colour alone. |
+| `PhoneCell` | Masked by default (`90537…445`), monospace, click to reveal for 10s, copy button. Screens get shared. |
+| `MoneyCell` | Integer cents, right-aligned, tabular numerals, `$0.00` never blank. |
+| `PriceCell` | Price + source icon (channel / API / command / manual) + age. Amber past the staleness window; strikethrough when a newer parse failed. |
+| `VerdictBadge` | With a tooltip naming the marker that matched. |
+| `EmptyState` / `ErrorState` | One sentence, one action; the error variant carries the `code` and "copy diagnostics". |
+| `ConfirmDestructive` | Red header, plain-language consequence, the count, a scrollable list of exactly what is affected, type-to-confirm above the threshold. |
+| `StaleBadge` | Verification older than N days (**B5**). |
+
+## 4. Screens
+
+### 4.1 Dashboard
+
+*Answer "is anything wrong, and what is worth doing now" in five seconds.*
+
+- Tiles: **Sellable** (with country spread) · **Sold today** (count + $, promised vs paid) ·
+  **Best opportunity** (*"21 TH accounts · TG-Lion pays $0.55 · ≈ $11.55"*) · **Needs
+  attention** (unknown transcripts, quarantine, stuck offers).
+- **Alerts**, only when they fire: price drop, stale prices, proxy degraded, OTP failure rate
+  per country (**R3**), stale verifications, backup age, seller signed out, run paused,
+  pending money past its window (**Q14**).
+- Three charts, and only these: **sales per day**, **price history for your top countries**,
+  **OTP success rate per country**. Each answers a decision.
+- First-run empty state: a four-step checklist — import accounts → connect a seller → add
+  buyers → pull prices.
+
+### 4.2 Inventory
+
+*The working surface.*
+
+Filters (in the URL): availability · liveness · country · offerable-to-buyer · has 2FA ·
+stale · import · search.
+
+Columns: select · Phone (masked) · Country (flag + ISO, marked when `ambiguous` — **R4**) ·
+Availability · Liveness · **Best price now** (buyer + $, from the matrix) · Last verified
+(relative + stale badge) · 2FA · Offers · Imported · Proxy dot.
+
+Row actions: open drawer · verify · hold/release · quarantine · copy phone.
+Bulk: verify · hold · release · **Sell selected →**.
+
+Drawer: identity, provenance (import, provider, register time), device fingerprint (secrets
+redacted), proxy (host and port only), the event timeline, and offer history with transcripts.
+
+States: first-run → *"No accounts yet. Import a folder of `.session` + `.json` pairs."* ·
+no-results → *"No accounts match these filters"* + clear · loading → skeleton rows · error →
+`ErrorState`.
+
+### 4.3 Sell
+
+Three steps on one screen.
+
+**Step 1 — Scope.** *"62 accounts selected · 5 countries · all verified within 7 days."*
+
+**Step 2 — the Buyer × Country price matrix.** The predecessor's best idea, upgraded from
+counts to money.
+
+```
+Country       TG-Lion        TG GET        NewOne         (cells are buttons)
+TH  (21)   21 · $0.55★   21 · $0.40    21 · $0.45
+BR  (12)   12 · $0.40    12 · $0.52★   12 · $0.38
+ES   (7)    7 · $0.60★    0 · full      7 · $0.55
+GB   (3)    0 · offered†  3 · $0.70★    3 · $0.65
+                          ★ best payout   † already offered   ⧗ price 3 h old
+             Selected: 43 accounts · expected ≈ $24.15 · prices 4 min old
+```
+
+Greyed cells carry their reason on hover: *already offered* (**B6**), *country full until
+14:20* (**B11**), *no capacity reported* (**B27**), *buyer inactive*, *2FA required and
+missing* (**R2**), *price too stale to trust*. Prices past the staleness window are amber with
+their age — never silently trusted.
+
+**Step 3 — Confirm.** Dry-run defaults to dry (**C1**); limit pre-filled at 10 (**C2**); the
+seller account is named. Then the preview panel — what will happen, in order, with warnings —
+and for a live run:
+
+> **18 accounts will be offered to TG-Lion.**
+> Expected revenue ≈ $9.90.
+> Each confirmed sale **signs that account out and deletes its session file permanently.**
+> This cannot be undone. Type **TG-Lion** to continue.
+
+**Run console.** One row per account, streaming: phase → verdict → **quoted vs paid**, with a
+transcript peek, elapsed time and the proxy in use. Sticky summary: offered / sold / duplicate
+/ failed / unknown / earned vs expected. Controls: pause (finishes the current offer), stop,
+export transcripts. Country-full opens an **inline panel** — never a modal that hides the log —
+offering the remainder to the next best-paying buyer.
+
+**Mini-app buyers (NewOne, v1).** The same matrix and the same routing, but the run produces a
+**work list** rather than a conversation: *"Sell these 6 accounts in the NewOne app at $0.45"*,
+with copy buttons per number and a **Record result** action per row (**D20**). No automated
+sign-out; the operator's recorded result drives settlement.
+
+### 4.4 Prices
+
+*New screen, and the reason revenue moves.*
+
+- Full buyer × country grid: price, capacity, source, age, direction.
+- Per-country history sparkline; click for the full chart.
+- Parse failures at the top: raw text, which buyer, which format, and "fix the parser or enter
+  it manually".
+- **Quote vs paid** panel: where confirmed sale prices differ from advertised ones beyond
+  tolerance — the underpayment detector.
+- Refresh per buyer, and a visible timestamp for each source. Channel-fed buyers show *live*.
+
+### 4.5 Sales
+
+- A date range that is **always visible and always applied** (**C8**), defaulting to 30 days
+  with "all time" one click away.
+- Totals: count, gross, promised, adjustments, net. Per-buyer cards with the buyer's **own**
+  balance/pending beside our figure (**B31**).
+- Table: date · phone (masked) · country · buyer · **quoted** · **paid** · price source
+  (`bot` / `parsed` — legacy rows visibly different, **F4**) · verification (Verified ✓ /
+  Pending with countdown) · receipt.
+- Receipt drawer: the verbatim confirmation, the matched marker, the offer timeline.
+- CSV export for the current range and filters.
+
+### 4.6 Buyers
+
+One card per buyer — three active, one dormant — showing transport, pinned status,
+live-runs status, offerable count, average payout, and price freshness.
+
+Per buyer: identity (handle **and pinned peer id**, with a warning banner if the handle now
+resolves elsewhere — **N1**), the command set (they differ: `/sell` vs `/accounts`, `/list` vs
+`/cap`), policy flags, timeouts, active toggle, `live_runs_enabled` with the reason it is off,
+price channels, and the legacy ledger it was migrated from.
+
+- **Dialogue** — the buying process as an ordered, readable list of steps, editable and
+  replayable against a recorded transcript before saving (**B25**).
+- **Markers** — grouped by kind in the fixed evaluation order, retired ones behind a toggle.
+- **Marker tester** — the centrepiece: paste or pick a transcript, type a pattern, see which
+  kind matches first, the resulting verdict, and the **danger report**: *"3 past transcripts
+  would change from unknown to sold; those accounts would have been signed out."* Saving
+  requires acknowledging it.
+- **Review queue** — unknown transcripts, newest first, "add marker" prefilled from the
+  selection.
+
+### 4.7 Imports
+
+**Start:** one field — a local path (typed, pasted or picked) — plus a note. Nothing in the
+source tree is modified.
+
+**During:** a progress banner with a live counter, because one-at-a-time importing should be
+visible: *"Importing 24 of 31 — 22 added, 1 duplicate skipped, 1 quarantined."*
+
+**On completion — the report modal:**
+
+```
+┌─ Import complete ──────────────────────────────────────────────┐
+│  D:\SB Pro\TG_Sell_Automations\Accounts files       took 6 s   │
+│                                                                │
+│   5 items found                                                │
+│   ✓ 0  imported                                                │
+│   ⊘ 3  duplicates skipped   → already in inventory             │
+│   ⚠ 2  quarantined          → 1 session without sidecar,       │
+│                               1 sidecar without session        │
+│                                                                │
+│   Nothing new arrived. All five phones are already held.       │
+│                                                                │
+│   [ View quarantined ]  [ Go to inventory ]         [ Done ]   │
+└────────────────────────────────────────────────────────────────┘
+```
+
+Counts always reconcile (`found = imported + duplicates + quarantined`), every non-imported
+item is one click away, and duplicates are shown as a normal outcome — never as an error
+(**B1**). When a later import completes an earlier orphan, the report says so
+(*"1 orphan resolved"*).
+
+**History and quarantine:** every past import with its counts, note and report; every skipped
+artefact with its reason and a resolve action. The predecessor's orphans were invisible
+(**F1**, **F2**); here they are a number with a button.
+
+### 4.8 Settings
+
+**Seller accounts** (connect several, label them, see which buyer each speaks to — **B28**) ·
+**Buyers** (link) · **Proxies** (list, health, check now) · **Prices** (staleness window, drop
+alert threshold) · **Retention** (revoked-session purge, backup retention) · **Safety**
+(staleness days, confirmation threshold, breaker thresholds, safe mode) · **Backup** (last
+run, run now, restore instructions) · **Danger zone** (rotate the vault key, purge
+quarantine).
+
+## 5. Forms
+
+- Labels above inputs, one column, grouped, help text under the field.
+- Validation on blur; submit disabled only while a request is in flight.
+- Errors inline and specific, from the API's `errors[]` ("Pattern is not a valid regex:
+  unbalanced parenthesis at position 12").
+- Save/Cancel bottom-right, `Esc` cancels, unsaved changes prompt on navigation.
+- Optimistic updates only where the server cannot refuse (notes).
+- **Secrets are write-only**: `••••••` with a Replace action; the stored value never returns
+  (**I7**).
+
+## 6. Tables
+
+Server-side pagination, sorting and filtering; the client only virtualises. Curated column
+sets, no column builder. Multi-select persists across pages. Row click opens the drawer;
+explicit actions live in a right-aligned menu so nothing fires on a mis-click. Below 1100px
+tables collapse to stacked cards with the primary three fields — this is a workstation tool
+and it is honest about that.
+
+## 7. State catalogue
+
+Acceptance criteria, not polish. Every screen implements all eight.
+
+| State | Rule |
+|-------|------|
+| First-run empty | Explains the screen and offers the one action that fills it |
+| No results | Distinguishes "nothing exists" from "nothing matches"; offers clear-filters |
+| Loading | Skeletons matching the final layout; no layout shift |
+| Partial | The table renders while counters still load |
+| Background work | A persistent, non-blocking banner ("Verifying 24 accounts… 12 done") |
+| Stale | Prices and verifications past their window are amber with their age — never silently trusted |
+| Error | Human message + code + retry + copy diagnostics; never a raw exception |
+| Degraded | Amber banner when the WebSocket or the channel listener drops ("Live updates reconnecting — data still refreshing") |
+
+## 8. Accessibility and the small things
+
+- Keyboard: `/` focuses search, `j`/`k` move rows, `Enter` opens the drawer, `Esc` closes,
+  `Ctrl+Enter` submits. Full tab order; focus trapped in modals and returned on close.
+- Contrast ≥ 4.5:1; state never colour-only.
+- Dark mode from tokens — the operator works at night.
+- Phones, prices and ids are selectable and copyable everywhere.
+- Relative timestamps with the absolute value in a tooltip.
+- The tab title carries live progress (`(12/18) Selling — TG Sell`), so a backgrounded window
+  still reports.

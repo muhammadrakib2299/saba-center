@@ -1,0 +1,356 @@
+# Database
+
+SQLite (WAL) via SQLAlchemy 2.0, migrated with Alembic. Every table exists because a business
+rule in [`PRODUCT.md §6`](PRODUCT.md#6-business-rules) needs it; the rule is cited.
+
+**Conventions**
+
+- `id` INTEGER PRIMARY KEY; natural keys get unique indexes.
+- Timestamps are ISO-8601 UTC `TEXT` (SQLite has no native type; ISO-8601 sorts correctly).
+- **Money is `INTEGER` cents. There is no `REAL` column in this schema** (**B12**).
+- Enums are `TEXT` with `CHECK` constraints — the only thing that would have prevented **F7**.
+- Soft delete (`deleted_at`) only on `accounts`; everything else is append-only or config.
+- Secrets are ciphertext in `*_enc` columns.
+- `PRAGMA journal_mode=WAL; synchronous=NORMAL; foreign_keys=ON; busy_timeout=5000` —
+  `foreign_keys` is off by default in SQLite and must be set per connection.
+
+---
+
+## 1. Map
+
+```
+imports ──< accounts >── proxies
+              │  │
+              │  └──< account_events            (append-only history)
+              │
+              └──< offers >── transcripts
+                    │  │
+                    │  └──< sales ──< sale_adjustments
+                    │
+             sell_runs ─┘        buyers ──< buyer_markers
+                                    │  ├──< buyer_country_prices
+                                    │  ├──< buyer_price_history
+                                    │  ├──< buyer_channels
+                                    │  ├──< buyer_balances
+                                    │  └──< country_capacity
+                            seller_accounts ──< buyer_seller_bindings
+
+tasks · audit_events · settings                 (no parents)
+```
+
+## 2. State enums
+
+```
+liveness      : unknown | alive | dead | banned
+availability  : unverified | sellable | held | locked_2fa | offered | sold | quarantined
+offer_state   : queued | precheck | dialing | offered | awaiting_reply | replied |
+                classified | settling | settled | needs_attention | aborted
+verdict       : sold | duplicate | failed | unknown | country_full | blocked |
+                needs_2fa | skipped_already_tried | stopped
+run_state     : queued | running | paused | stopping | stopped | completed | failed
+transport     : bot_chat | mini_app
+price_source  : channel | command | manual
+task_state    : pending | leased | done | failed | dead
+```
+
+`liveness` and `availability` are separate on purpose —
+[`ANALYSIS.md#c3`](ANALYSIS.md#c3--status-vocabulary-vs-actual-data).
+
+## 3. Tables
+
+### 3.1 `imports`
+
+*Provenance for every account · rules: B1, B2*
+
+`id` · `source_path` · `source_kind` (`folder`/`zip`/`inbox`) · `started_at` · `finished_at` ·
+`found_pairs` · `imported` · `duplicates_skipped` · `quarantined` · `orphans_resolved` ·
+`operator_note`.
+
+Counts must reconcile: `found = imported + duplicates_skipped + quarantined`. This table is
+what answers "where did this account come from, and what else arrived with it" — the question
+every data-quality finding in the audit ends at.
+
+### 3.2 `proxies`
+
+*Extracted from sidecars, deduplicated · rules: R5*
+
+`id` · `kind` (`socks5`/`socks4`/`http`, from the sidecar's numeric type — **C4**) · `host` ·
+`port` · `username` · `password_enc` · `rdns` · `health` (`unknown`/`ok`/`degraded`/`dead`) ·
+`last_check_at` · `fail_count` · `success_count`. Unique `(kind, host, port, username)`.
+
+### 3.3 `accounts`
+
+*Inventory · rules: B1–B5, B20*
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | INTEGER PK | |
+| `phone` | TEXT | **UNIQUE** — E.164 digits, no `+`. The identity (**B1**) |
+| `telegram_user_id` | INTEGER | |
+| `first_name` / `last_name` / `username` | TEXT | UTF-8 (**V6**) |
+| `liveness` / `availability` | TEXT | CHECK enums |
+| `country_iso` | TEXT(2) | **derived from the phone** (**B4**) |
+| `country_source` | TEXT | `e164` \| `sidecar` \| `ambiguous` — makes **R4** explicit |
+| `dial_code` | TEXT | used to join price lists |
+| `sidecar_country` | TEXT | verbatim, including junk like `117` (provenance only) |
+| `import_id` / `proxy_id` | FK | |
+| `vault_path` | TEXT | derived, immutable (**B20**) |
+| `api_id` | INTEGER | 6 or 4 in this stock (**V5**) |
+| `api_hash_enc` | BLOB | |
+| `device_fingerprint` | TEXT (JSON) | app_version, device, sdk, langs, tz_offset, perf_cat |
+| `twofa_present` | INTEGER | |
+| `twofa_password_enc` | BLOB | the **R2** gap is `twofa_present=1 AND twofa_password_enc IS NULL` |
+| `cost_cents` | INTEGER | **[Q1]** — null until answered; the column exists from day one (**M1**) |
+| `register_time` / `imported_at` / `last_verified_at` | TEXT | |
+| `verify_result` | TEXT | `alive`/`dead`/`unreachable`/`needs_2fa` |
+| `held_reason` | TEXT | the `keep/` policy, finally written down (**M7**) |
+| `sold_offer_id` | FK → offers | |
+| `notes` | TEXT | |
+| `lease_owner` / `lease_until` | TEXT | one client per account (**B23**, **I6**) |
+| `created_at` / `updated_at` / `deleted_at` | TEXT | |
+
+Indexes: `phone` unique · `(availability, country_iso)` · `(availability, last_verified_at)` ·
+`liveness` · `import_id` · `proxy_id`.
+
+`(availability, country_iso)` carries the whole product: the inventory table, the price matrix
+and the run's candidate query.
+
+### 3.4 `buyers`
+
+*Rules: B13, B24, F6, C11*
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` · `key` | INTEGER PK · TEXT UNIQUE | `tglion`, `tg_get2`, `newone`, `botstar` |
+| `display_name` · `bot_handle` | TEXT | `TG-LioN \| API` · `@TGLionAPI_bot` (display only) |
+| `peer_id` · `peer_pinned_at` | INTEGER · TEXT | **the real identity** (**B13**, **N1**) |
+| `transport` | TEXT | `bot_chat` \| `mini_app` |
+| `commands` | TEXT (JSON) | `{start, sell, prices, cancel, settings, language}` — menus differ |
+| `dialogue` · `dialogue_version` | TEXT (JSON) · TEXT | the declarative sale script (**B25**) |
+| `rules_version` | TEXT | hash of enabled markers + dialogue; stamped on every offer (**N4**) |
+| `expects_otp` · `requires_2fa_password` | INTEGER | |
+| `signout_on_duplicate` | INTEGER | (**B8**) |
+| `supports_automated_settlement` | INTEGER | **0 for NewOne in v1** (**D20**) |
+| `verification_seconds` | INTEGER | drives the pending pill |
+| `code_attempts` · `code_wait_seconds` | INTEGER | defaults 3 / 40 |
+| `active` · `live_runs_enabled` | INTEGER | BOT-STAR ships inactive; live runs earned, not defaulted (**C1**) |
+| `price_source_priority` | TEXT (JSON) | e.g. `["channel","command","manual"]` |
+| `capacity_source` | TEXT | `country_full` \| `none` (**B27**) |
+| `mini_app_url` · `mini_app_meta` | TEXT · TEXT (JSON) | for the `mini_app` transport |
+| `ledger_legacy_path` | TEXT | migration provenance |
+| `sold_rate` | REAL | *computed statistic, not money* — the routing tie-break |
+| `notes` | TEXT | the per-buyer facts table in [`BUYERS.md §9`](BUYERS.md#9-per-buyer-facts-worth-recording-as-they-are-learned) |
+
+### 3.5 `buyer_markers`
+
+*The classifier, as data · rules: B10, N4*
+
+`id` · `buyer_id` · `kind` (`duplicate`/`failed`/`sold`/`country_full`/`blocked`/`needs_2fa`/
+`price`/`asks_code`/`asks_password`) · `pattern` · `is_regex` · `priority` · `enabled` ·
+`created_at` · `retired_at` · `created_by` · `source` (`legacy_config`/`operator`/`review`).
+
+**Kind order is fixed in code**, not by `priority` (**B10**); priority only orders patterns
+within a kind. Rows are never edited — they are retired and replaced — so `rules_version` is
+stable and every offer records the rules that judged it.
+
+### 3.6 `buyer_country_prices`
+
+*What each buyer pays · rules: B26, B27, B29*
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `buyer_id` · `country_iso` | FK · TEXT(2) | PK together |
+| `price_cents` | INTEGER | integers only; `1.4$` is `140` |
+| `qty_available` | INTEGER | null unless the buyer reports capacity |
+| `source` | TEXT | `channel` \| `command` \| `manual` |
+| `direction` | TEXT | `pays_us` \| `charges_us` \| `unknown` — **[Q4]**; only `pays_us` routes |
+| `raw_line` | TEXT | `[🇺🇿]+998–UZ: 0.40$` — the evidence behind the parse |
+| `observed_at` · `stale_after` | TEXT | staleness is shown, never hidden |
+| `parse_ok` | INTEGER | 0 marks a value kept from before a failed parse (**B29**) |
+
+### 3.7 `buyer_price_history`
+
+*Rules: M13*
+
+`id` · `buyer_id` · `country_iso` · `price_cents` · `source` · `observed_at`. Append-only.
+Turns a payout cut into an alert instead of a surprise in the monthly total.
+
+### 3.8 `buyer_channels`
+
+*Price feeds · rules: B26, C10*
+
+`id` · `buyer_id` · `channel_peer_id` (**pinned, never a link**) · `title` · `invite_or_handle`
+· `format_key` (which parser) · `joined` · `last_post_at` · `last_parsed_at` · `active`.
+
+TG-Lion's `@TGLion_API` is configured here; NewOne's channel once **[Q5]** is answered.
+
+### 3.9 `buyer_balances`
+
+*The buyer's own books · rules: B31*
+
+`id` · `buyer_id` · `balance_cents` · `pending_cents` · `income_cents` · `today_cents` ·
+`week_cents` · `level` · `verified_accounts` · `unverified_accounts` · `source` · `fetched_at`.
+
+Mirrors the NewOne mini app's Payments overview and TG GET's status messages (**N12**). Never authoritative for our accounting — it is the *other* side of the
+reconciliation.
+
+### 3.10 `seller_accounts`
+
+`id` · `phone` · `telegram_user_id` · `username` · `label` · `authorized` · `session_path` ·
+`last_check_at` · `active` · `created_at`. Several may be connected (**B28**);
+`buyer_seller_bindings(buyer_id, seller_account_id)` records which seller a buyer knows. The
+login code is typed by the operator and never stored.
+
+### 3.11 `sell_runs`
+
+*Rules: B15, B30*
+
+`id` · `buyer_id` · `seller_account_id` · `state` · `dry_run` (no DB default — always
+explicit, **C1**) · `params` (JSON: filter, countries, limit, retry_tried) ·
+`confirm_token_hash` · `routing_reason` (JSON — why this buyer was chosen) ·
+`expected_revenue_cents` · `candidate_count` · `offered` · `sold` · `duplicate` · `failed` ·
+`unknown` · `earned_cents` · `stop_reason` · `rules_version` · `started_at` · `ended_at` ·
+`parent_run_id`.
+
+`expected_revenue_cents` beside `earned_cents` is how "the price list said $0.70 and we got
+$0.40" becomes visible per run.
+
+### 3.12 `offers`
+
+*The unit of work and of accounting · rules: B6, B16*
+
+`id` · `run_id` · `account_id` · `buyer_id` · `attempt_no` · `state` · `verdict` ·
+`rules_version` · `matched_marker_id` · `quoted_price_cents` (what the list promised) ·
+`price_cents` (what the buyer confirmed) · `price_source` (`bot_field`/`parsed`/`none`) ·
+`dry_run` · `proxy_id` · `seller_account_id` · `otp_attempts` · `otp_received` · `signed_out` ·
+`archive_manifest` (JSON) · `error_code` · `error_detail` · `queued_at` · `sent_at` ·
+`replied_at` · `settled_at` · `verification_deadline_at`.
+
+Indexes: `(account_id, buyer_id)` · `(buyer_id, verdict)` · `run_id` · `settled_at` ·
+`(verdict, state)` for the review queue.
+
+`(account_id, buyer_id)` makes **B6** a query rather than a JSON scan. Uniqueness is not a
+constraint, because deliberate re-offers are legitimate; the rule lives in
+`domain/sellability.py` where it is tested.
+
+### 3.13 `transcripts`
+
+*Rules: B9, B16*
+
+`id` · `offer_id` (FK, unique) · `messages` (JSON: direction, peer id, text, at) ·
+`raw_reply` · `captured_at`. Separate table so `offers` stays narrow, and so the review queue
+can page through text without dragging accounting columns along. Also the classifier's corpus.
+
+### 3.14 `sales`
+
+*Append-only money · rules: B12, B17, B19*
+
+`id` · `offer_id` (FK unique) · `buyer_id` · `account_phone` (**denormalised snapshot** —
+survives account purge) · `account_country_iso` · `price_cents` NOT NULL · `currency` ·
+`price_source` · `raw_price_line` · `quoted_price_cents` · `sold_at` ·
+`verification_deadline_at` · `verified_at` · `rejected_at` · `source` (`app`/`legacy_ledger`) ·
+`created_at`.
+
+The repository exposes no `UPDATE` except setting `verified_at` / `rejected_at`.
+
+### 3.15 `sale_adjustments`
+
+*Rules: B19*
+
+`id` · `sale_id` · `delta_cents` · `reason` · `created_by` · `created_at`. Revenue is
+`SUM(price_cents) + SUM(delta_cents)`, and history stays truthful.
+
+### 3.16 `account_events`
+
+`id` · `account_id` · `at` · `kind` (`imported`/`verified`/`held`/`released`/`offered`/`sold`/
+`signed_out`/`quarantined`/`resolved`/`purged`) · `from_state` · `to_state` · `actor` ·
+`detail` (JSON). Append-only. Answers "why is this account in this state" a month later, and
+is what makes inventory decay measurable (**M9**, **N6**).
+
+### 3.17 `country_capacity`
+
+*Rules: B11, B27*
+
+`buyer_id` · `country_iso` (PK together) · `last_full_at` · `reopen_after_at` ·
+`qty_reported` · `note`. Turns "the bot said this country is full" into a fact with an expiry,
+so the matrix stops offering into a wall and the knowledge outlives the run.
+
+### 3.18 `tasks`
+
+The durable queue — see [`ARCHITECTURE.md §4`](ARCHITECTURE.md#4-the-worker). Indexes:
+`(state, next_run_at)` · `lease_until` · `idempotency_key` unique.
+
+### 3.19 `audit_events`
+
+*Rules: I8*
+
+`id` · `at` · `actor` · `action` · `entity_type` · `entity_id` · `run_id` · `before` (JSON,
+redacted) · `after` (JSON, redacted) · `note`. Written in the same transaction as the change,
+so it cannot drift from reality.
+
+### 3.20 `settings`
+
+`key` · `value` (JSON) · `updated_at` · `updated_by`. Operator-tunable preferences only:
+retention days, staleness days, breaker thresholds, confirmation threshold, price-drop alert
+percentage. **No secrets, and no safety-critical defaults** (**C1**) — a run's dry/live nature
+and its account set come from the request and the token, never from a settings row.
+
+## 4. The three queries that matter
+
+**Buyer × country matrix with prices** — one aggregate, no N+1:
+
+```sql
+SELECT a.country_iso,
+       b.id                        AS buyer_id,
+       COUNT(*)                    AS offerable,
+       p.price_cents,
+       COUNT(*) * p.price_cents    AS expected_cents
+FROM accounts a
+CROSS JOIN buyers b ON b.active = 1
+LEFT JOIN offers o
+       ON o.account_id = a.id AND o.buyer_id = b.id AND o.verdict <> 'country_full'
+LEFT JOIN buyer_country_prices p
+       ON p.buyer_id = b.id AND p.country_iso = a.country_iso
+      AND p.direction = 'pays_us' AND p.observed_at > :fresh_since
+LEFT JOIN country_capacity cc
+       ON cc.buyer_id = b.id AND cc.country_iso = a.country_iso
+      AND (cc.reopen_after_at IS NULL OR cc.reopen_after_at > :now)
+WHERE a.availability = 'sellable'
+  AND a.deleted_at IS NULL
+  AND o.id IS NULL                    -- one number, one offer          (B6)
+  AND cc.buyer_id IS NULL             -- country not currently full     (B11)
+GROUP BY a.country_iso, b.id;
+```
+
+**Best buyer per country** is that result ranked by `price_cents DESC, b.sold_rate DESC` —
+the highest advertised price is worthless if that buyer refuses half of what it is sent.
+
+**Revenue, without touching a single string:**
+
+```sql
+SELECT b.key,
+       COUNT(*)                          AS sales,
+       SUM(s.price_cents)                AS gross_cents,
+       SUM(s.quoted_price_cents)         AS promised_cents,
+       COALESCE(SUM(adj.delta_cents), 0) AS adjustments_cents
+FROM sales s
+JOIN buyers b ON b.id = s.buyer_id
+LEFT JOIN sale_adjustments adj ON adj.sale_id = s.id
+WHERE s.sold_at BETWEEN :from AND :to
+GROUP BY b.key;
+```
+
+Compare with the predecessor, where the same answer needed a regex over `Price ( x.xx )` for
+20 of 62 sales (**F4**) — and could not compare promised against paid at all.
+
+## 5. Migrations and transactions
+
+- Alembic from the first commit; never `create_all` outside tests.
+- Any migration that changes data ships with a reversible path or an explicit refusal, and is
+  exercised against a **copy of the real database** first. This data cannot be regenerated.
+- **One use case, one transaction** — except settlement, which is deliberately split because
+  the archive copy and `log_out()` are filesystem and network effects that cannot sit inside a
+  database transaction. They are ordered and journaled instead
+  ([`WORKFLOWS.md §6`](WORKFLOWS.md#6-the-one-way-door)).
+- Backups use `VACUUM INTO` (consistent, no torn copy), nightly, encrypted, 14 daily /
+  8 weekly.

@@ -1,0 +1,205 @@
+# Decisions
+
+The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
+the reason, what it costs, what would overturn it.
+
+All **Accepted (design)** — none implemented yet.
+
+---
+
+### D1 — Scope is inventory, selling and money. Registration stays out.
+
+Registration is a different problem (number providers, SMS, captcha, fingerprints) with a
+different failure model, and it already works. This app starts at a finished `.session` +
+`.json` pair.
+**Cost:** two systems and an import boundary between them.
+**Reconsider if:** the registrator is rewritten anyway, or a sale must trigger a registration.
+
+### D2 — Python + Telethon, with the client behind a port
+
+The 1,000+ existing sessions are Telethon SQLite v8, and the `log_out()` semantics this design
+is written against are Telethon's. Telethon moved from GitHub (archived 2026-02-21) to
+Codeberg and is in maintenance mode — so it is pinned, vendored, reachable only through
+`infra/telegram/`, and the credential is also stored in a library-neutral canonical form.
+Telethon also provides `requestWebView`, which the mini-app buyer needs.
+**Cost:** an interface layer and a conversion step if the library ever changes.
+**Reconsider if:** MTProto changes break v1 — then Kurigram or TDLib behind the same port.
+
+### D3 — SQLite, not Postgres
+
+One machine, one writer, tens of thousands of rows. Backups are a file copy; operations are
+zero. SQLAlchemy keeps Postgres a migration away.
+**Reconsider if:** a second machine or a second concurrent writer appears.
+
+### D4 — A durable tasks table, not a broker
+
+The work is long-lived conversation that must resume after a crash and must never run twice
+for one account. A leased tasks table gives durability, resume and visibility with nothing to
+install.
+**Reconsider if:** the worker must run on a different machine from the API.
+
+### D5 — Files never move; state lives in the database
+
+The predecessor encoded state in folder names, which produced findings F1, F3, F7 and F8 and a
+move-with-rollback path in every transition. One immutable directory per account plus a state
+column removes the class.
+**Cost:** the filesystem no longer tells you anything on its own.
+**Reconsider if:** never.
+
+### D6 — `liveness` and `availability` are separate fields
+
+One `status` field was answering two questions, which is why 7 accounts read `Free` inside the
+`2fa` folder and one carried `adopted` as a status.
+**Reconsider if:** never.
+
+### D7 — Money is integer cents, written at the moment of sale
+
+20 of 62 historical sales have a price only inside a chat message. Revenue must not depend on a
+regex at read time.
+**Reconsider if:** multi-currency arrives — then add a currency and a rate, still integers.
+
+### D8 — Safety is enforced by the server at run time, not by config defaults
+
+The documentation claimed dry-run and batch-limit-1 were the defaults; the live config said
+otherwise and the GUI shipped `sell_all`. A safety property living in a JSON value is not a
+safety property. Live runs now need per-buyer enablement plus a confirmation token naming the
+exact accounts.
+**Reconsider if:** never.
+
+### D9 — Buyers are pinned by resolved peer id, not by handle
+
+A deleted bot's `@handle` can be re-registered by anyone, and this system hands login codes to
+whatever answers. The same applies to price channels.
+**Reconsider if:** never.
+
+### D10 — The sale is recorded before the account is signed out
+
+A crash between the two is inevitable eventually. This ordering leaves a recorded sale with a
+live account (detectable, fixable); the reverse leaves a destroyed account with no record of
+the money.
+**Cost:** a reconciliation job to catch the gap.
+**Reconsider if:** never.
+
+### D11 — The classifier is data, versioned, never edited in place
+
+Markers decide whether a credential is destroyed. Rows are retired rather than updated, and
+every offer records the `rules_version` and the exact marker that matched, so a bad edit can be
+traced to the sales it affected.
+**Reconsider if:** never.
+
+### D12 — `domain/` is pure, with no I/O
+
+The classifier, the offer machine, the price parsers and the routing rule are testable against
+103 real historical transcripts and real price lines with no network and no database. That
+corpus is the strongest asset inherited from the old system.
+**Cost:** discipline, plus a lint rule.
+**Reconsider if:** never.
+
+### D13 — Country comes from the phone number, not the sidecar
+
+Sidecars contain `107`, `117`, `70`, `78` and one `?`. `phonenumbers` resolves NANP area codes
+properly, and genuinely ambiguous numbers are labelled rather than guessed.
+**Reconsider if:** never.
+
+### D14 — React SPA over `127.0.0.1`, no desktop shell
+
+The run console and the live price matrix are genuinely stateful UI; a browser gives devtools
+and a path to remote access without a second runtime. `eel` + `gevent` is not carried forward —
+gevent monkey-patching under an asyncio Telegram client is a hazard.
+**Reconsider if:** a taskbar app is wanted — pywebview is 30 lines.
+
+### D15 — Selling runs one account at a time
+
+Buyer bots are conversational and rate-limited, replies must be attributable, and session files
+are SQLite. Verification and price syncs run 4–8 wide because they are independent.
+**Reconsider if:** a buyer supports a genuinely concurrent API.
+
+### D16 — Nothing leaves the machine except Telegram and a buyer's own endpoint
+
+No hosted error tracking, no cloud backup by default, no webhooks, no telemetry. Traces and
+logs here contain phone numbers and buyer text. The sanctioned exception is a read-only call to
+a buyer's own API, over TLS, carrying a country code and that buyer's key — never a phone
+number, never a session.
+**Reconsider if:** never, while the vault holds live credentials.
+
+### D17 — A buyer is configuration: transport, commands, dialogue, markers, prices
+
+Three connected buyers are three different machines, and more are coming. Encoding that as
+branches inside the module allowed to destroy credentials is how this ends badly. The selling
+service executes a declarative dialogue, and **the interpreter has no verb that can sign an
+account out**.
+**Cost:** an interpreter and a small schema instead of three `if` branches.
+**Reconsider if:** a buyer's process cannot be expressed in steps — then a dedicated adapter
+behind the same port, still with no sign-out verb.
+
+### D18 — Buyer price lists are pulled, stored, and used only for ranking
+
+Published prices run **$0.40–$1.40** while the achieved average is **$0.63**. Knowing the payout
+before offering changes which buyer gets the stock. But the *recorded* sale price always comes
+from the buyer's confirmation (**D7**), so a stale or mis-parsed list can only mis-rank a
+matrix — visibly — never corrupt the books. A failed parse never overwrites a good price.
+**Cost:** one parser per format, with fixture tests.
+**Reconsider if:** never.
+
+### D19 — Several seller accounts, none of them inventory
+
+The operator sells from their own Telegram accounts and may connect more. Seller sessions live
+outside the account vault so that no inventory-wide operation — verification, offering,
+purging, sign-out — can reach them.
+**Reconsider if:** never.
+
+### D20 — The mini-app buyer is read-and-assist in v1, automated only after a capture
+
+NewOne Receiver is a Telegram mini app with balances, orders and levels, and an undocumented
+HTTP backend. Automating it means replaying requests learned by observation. Driving an
+undocumented API blind, next to a `log_out()`, is precisely the combination this design exists
+to prevent. So v1 mirrors its prices, orders and balances and produces a **work list** the
+operator completes in the app, recording the result against the offer; `supports_automated_
+settlement = 0` for that buyer, and the API refuses automated settlement for it.
+**Cost:** manual steps for one of three buyers, until **[Q13]**.
+**Reconsider if:** a capture session (or a published API) makes the calls known — then it
+becomes a normal adapter.
+
+### D21 — A live channel listener, not just polling
+
+TG-Lion publishes prices to a 210K-subscriber channel; posts arrive as Telegram updates in
+seconds. Polling `/list` on a timer would make the matrix minutes-to-hours stale, and staleness
+is what routes an account to the wrong buyer.
+**Cost:** one always-on subscriber and a backfill path after downtime.
+**Reconsider if:** a buyer offers a push API instead.
+
+### D22 — Price channels are pinned by channel id, and a feed belongs to exactly one buyer
+
+The channel supplied for NewOne turned out to be TG-Lion's — a competitor's (**C10**). Feeds are
+resolved once and stored by id, with an explicit buyer and parser format, so a mistaken link
+cannot silently price the wrong buyer's stock.
+**Reconsider if:** never.
+
+### D23 — Three active buyers plus one dormant, and buyer count is not a schema concern
+
+TG-Lion, TG GET and NewOne are active; BOT-STAR (`@STTAR1_BOT`) exists as an inactive row with
+no markers and no live-run enablement. "More buyers in future" costs a form.
+**Reconsider if:** never.
+
+### D24 — Reconciliation runs against the buyers' own numbers
+
+NewOne publishes balance/pending/income and TG GET posts verified and unverified counts.
+Mirroring both gives the first independent check this operation has
+ever had on its own books, in both directions.
+**Cost:** three small adapters and a nightly job.
+**Reconsider if:** never.
+
+### D25 — No buyer HTTP APIs. Selling and prices come from Telegram only.
+
+TG-Lion publishes an HTTP API, and the operator reports it does not work properly. Its
+documented actions were supply-side anyway (buy a number, fetch a code, check a balance) with
+no sell endpoint, so it never touched the selling path. Removing it deletes a whole class of
+risk: no buyer API keys stored anywhere, no outbound HTTP to a buyer host, no second source of
+truth for prices, one less thing to break silently.
+
+Everything the system needs — prices, capacity, sales, confirmations — arrives through
+Telegram: chat replies, `/list` and `/cap` output, channel posts, and the NewOne mini app.
+**Cost:** capacity for TG-Lion falls back to the `country_full` marker, and its balance is not
+mirrored (NewOne's still is, and TG GET still posts counts).
+**Reconsider if:** a buyer ships a documented, working sell-side API — then it is a new adapter
+behind the existing port, with credentials encrypted and an explicit decision to store them.

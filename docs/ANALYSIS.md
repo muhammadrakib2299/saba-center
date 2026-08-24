@@ -1,0 +1,247 @@
+# Analysis
+
+What the inherited documentation gets right, where it contradicts itself or the evidence,
+what nobody wrote down, and what is still unknown.
+
+**Method.** All four audit reports read in full. The `.json` sidecars and `.session`
+databases in `D:\SB Pro\TG AC - Session & Json` (31 pairs) and `Accounts files` (5 stems)
+parsed directly. The audit's own arithmetic re-added. The buyer screenshot `ref image.PNG`
+read. The TG-Lion API documentation and the public @TGLion_API channel fetched. The
+predecessor codebase (`D:\Saba Mobela working`) is **not on this machine**, so every
+statement about its code is the audit's, not mine — a gap that is itself a finding (**Q3**).
+
+---
+
+## 1. Verdict on each inherited document
+
+| Document | Quality | Disposition |
+|----------|:-------:|-------------|
+| `00_README.md` | Good | **Retired as the repo readme** — it is an audit cover page. Frozen at `audit/2026-08-23/00_overview.md`; the root [`README.md`](../README.md) replaces it. |
+| `01_account_lifecycle.md` | **Best of the set** | Preserved as reference. Domain content → [`PRODUCT.md`](PRODUCT.md); file-format content → [`MIGRATION.md`](MIGRATION.md). One factual error (**C4**). |
+| `02_data_audit.md` | Accurate, perishable | **Should never have been Markdown.** Every number rots. Replaced by generated views; kept frozen as the migration baseline. |
+| `03_selling_system.md` | Good, one critical ambiguity | **The primary spec of the domain**, rebuilt as [`WORKFLOWS.md`](WORKFLOWS.md). Carries the conflated-clients problem (**C5**). |
+| `04_findings_risks.md` | Strong | **Kept and acted on** — every F and R has an owner in §7. |
+
+**What the set does well:** it documents the destructive step honestly, in the same sentence
+as its mitigation; the atomic file discipline is precise enough to reimplement; the
+classification ordering rationale (duplicate before failed, and *why*) is the single most
+valuable paragraph inherited; risks are named with evidence rather than generically.
+
+**What it does badly:** counts and money are hand-typed into prose; there is no cost side, so
+profitability is unknowable; `status` answers two questions at once and the folder layout
+holds a third copy of the same state; the documented safety defaults are not the live ones;
+and there is no runbook — the dry-run ritual survives only as recommendation 5 inside a
+findings report.
+
+**What it never mentions at all:** that buyers publish prices. Which is where the money is.
+
+---
+
+## 2. Conflicts, and the chosen resolution
+
+### C1 — Dry-run: documented default vs live value
+
+`00` and `03 §2` say selling defaults to a dry run; `02 §5` shows `selling_dry_run = false`
+while its own *Meaning* column still claims "Dry-run default". The safest-sounding claim in
+the documentation is false in the running system.
+
+**Resolution.** Safety stops being a config value. A live run requires (a) per-buyer
+enablement earned by a reviewed dry-run transcript under the current rules, and (b) a
+server-issued confirmation token naming the exact accounts. `dry_run` is an explicit per-run
+argument with no global default.
+
+### C2 — Batch limit: documented cap vs `sell_all`
+
+`00`/`03` present `selling_batch_limit = 1` as a safety mechanism; `02 §5` calls it legacy
+because the GUI ships `sell_all`, and `03 §3.5` confirms the dialog sends the whole offerable
+set. The cap is inoperative.
+
+**Resolution.** Explicit `limit` per run, small default, typed confirmation above a
+threshold. "Sell everything" stays possible; it is never the accidental option.
+
+### C3 — Status vocabulary vs actual data
+
+`01 §5` defines the vocabulary; `02 §1.1` reports `adopted` as a *status* (it is a
+`reg_outcome`) and `02 §1.2` reports 7 `Free` accounts inside `2fa/` (**F7**). Nothing
+validates the field.
+
+**Resolution.** Two constrained enums — `liveness` and `availability` — plus a one-time
+legacy mapping ([`MIGRATION.md`](MIGRATION.md#4-status-mapping)).
+
+### C4 — The `proxy` field is documented with the wrong shape
+
+`01 §6` shows an object. **Verified: all 31 sidecars carry a six-element array**
+`[2, "<host>", 1000, true, "<user>", "<pass>"]` — the PySocks/Telethon tuple
+`(type, addr, port, rdns, user, pass)`, type `2` = SOCKS5. Code written from the document
+would fail on every account.
+
+**Resolution.** A typed `Proxy` value object with a tolerant parser, tested against a real
+sidecar fixture.
+
+### C5 — Two Telegram clients described as one
+
+`03 §5.2`: *"open the client as the seller with the account's device fingerprint and proxy"*.
+Those are two identities. The seller sends the command; the account being sold owns the
+fingerprint, the proxy and the incoming login code.
+
+**Resolution.** Two explicit clients — a long-lived seller client and a short-lived leased
+account client per offer. The exact dialogue remains **[Q6]**, and it blocks live selling.
+
+### C6 — Counts mix their units
+
+`02 §1.2`: "113 pairs (113 `.session` + 128 `.json`)", followed by status counts summing to
+128 in a row whose *Pairs* cell says 113. Both numbers are right; the row is not.
+
+**Resolution.** Counts are generated and always state their unit.
+
+### C7 — 72 sales vs 29 archived pairs
+
+`02 §3.4` explains the gap with `Privious_AC`, while `02 §1.5` says that archive is not part
+of the pipeline and never claims it holds sold pairs. The explanation is plausible and
+unverified; the conclusion ("trust the ledgers") is right regardless.
+
+**Resolution.** Keep the conclusion, drop the reasoning, and make reconciliation a nightly
+job reporting both directions — now including each **buyer's own figures** (**N12**).
+
+### C8 — A config date hides the money
+
+`selling_sold_since = 2026-08-23` is a global cut-off for the Sold view.
+
+**Resolution.** An explicit, always-visible date range with "all time" one click away.
+
+### C9 — "107 sellable" is asserted, not tested
+
+`00` calls all 107 sellable; `03 §11` records failures for accounts whose `twoFA` is set
+without a stored password.
+
+**Resolution.** `sellable` = proved sign-in, not held, not sold. Whether a *given buyer* will
+take it is computed per buyer and enforced by pre-flight (**B14**).
+
+### C10 — The price channel supplied for NewOne belongs to TG-Lion
+
+The notes give `https://t.me/TGLion_API` as NewOne Receiver's price channel. **Verified:**
+that channel is *"TG-Lion — We buy from you"*, ~210K subscribers, tied to `@TGLionAPI_bot` —
+a **competitor**, whose latest post threatens to shut a rival bot down. NewOne's own channel
+is the 📢 Channel button in its bot (invite `https://t.me/+MiVkVkSFEgxiZjlk`).
+
+**Resolution.** TG-Lion's channel becomes TG-Lion's price feed. NewOne's channel is **[Q5]** —
+one click in the bot settles it. A feed is attached to a buyer by **channel id**, never by a
+link pasted from memory.
+
+### C11 — Three buyers or four?
+
+The first note said four connected bots; the second says three, "in future we will add
+more". The screenshot shows four chats: TG-Lion, TG GET, **BOT - STAR**, NewOne. The audit
+records `@STTAR1_BOT` as configured but never used (**F6**).
+
+**Resolution.** **Three active buyers plus one dormant.** BOT-STAR exists as an inactive
+buyer row with no markers and no live-run enablement, so reviving it is a form, not a
+migration.
+
+---
+
+## 3. Verified against the evidence
+
+| # | Finding |
+|---|---------|
+| **V1** | 31 complete pairs in `TG AC - Session & Json`; integrity clean; all `status: Free`; 24 `registered` + 7 `adopted`; provider `durianrcs.com` for all 31; **`twoFA` empty on all 31**. Countries es 7, cu 5, fj 5, gb 3, sy 3, cv 2 and six singles — all valid ISO, so the numeric-country problem (**F3**) is not universal. |
+| **V2** | `.session` files are SQLite, Telethon schema **version 8**, tables `version/sessions/entities/sent_files/update_state`, one row with `dc_id=4`, `149.154.167.92:443` and a **256-byte auth key**. That is the whole credential, portable to any MTProto client. |
+| **V3** | The sidecar has **exactly 37 keys, identical across all 31 files** — a stable schema matching `01 §6` field for field except **C4**. |
+| **V4** | All 31 proxies are SOCKS5 on **port 1000** with one credential shape: a single upstream provider for the entire stock. **R5** (concentration risk) is fact, not hypothesis. |
+| **V5** | `api_id` is **6** (24 accounts) or **4** (7) — the well-known official application ids, not per-account ids. Flood limits and reputation are shared globally; retry policy must assume `FloodWait` is common and not an account-level signal. |
+| **V6** | Sidecar names contain non-ASCII (`Custódio`, `Sá`). UTF-8 must be explicit end to end. |
+| **V7** | **`Accounts files/` is a deliberately messy sample:** 5 stems — 3 complete pairs (`2385912118`, `4915224256996`, `963992400915`), **1 orphan `.session`** (`34643850914`), **1 orphan `.json`** (`34696370814`) — and **all five phones already exist** in the other folder. It exercises duplicate detection, orphan quarantine and orphan **auto-resolution** in a single import. It is now the P0 acceptance fixture. |
+| **V8** | The screenshot confirms the seller identity end to end: `Md. Rakib`, id **1425822773**, matching `seller.json` in the audit; joined NewOne **23 Aug 2026**, Level 0, balances all $0.00. |
+| **V9** | @TGLion_API is real, ~**210,000 subscribers**, posts prices as `+7 \| 🇷🇺 \| Russia \| 1.4$`, runs a VIP leaderboard with cash gifts, and its most recent post threatens to shut down a competitor. Counterparties here are both a price source and a risk. |
+| **V10** | TG-Lion's published HTTP API is **supply-side** (buy numbers, fetch codes, check balance) with **no sell endpoint** — and the operator reports it does not work properly. It is **out of the plan entirely** (**D25**); selling and prices come from the chat and the channel. |
+| **V11** | Telethon's GitHub repo was archived 2026-02-21 with the notice *"Moved to codeberg.org/Lonami/Telethon"*; on Codeberg it is alive — 1.44.0 (2026-06-15), last commit 2026-08-23 ("update to layer 229"), self-described as maintenance mode. Pyrogram is unmaintained; Kurigram is its live fork. |
+
+The audit's arithmetic checks out where checkable: 62+14+13+1 = 90 Get2 offers; 42+20 = 62
+sold; $28.48+$11.24 = $39.72; 10+1+2 = 13 TG-Lion offers; 74+32+1 = 107; 49+56+1+1 = 107;
+113+15 = 128. One tell that the numbers were typed rather than generated: the country list in
+`02 §1.1` is unsorted (`gb 16` printed after several counts of 5).
+
+---
+
+## 4. What nobody wrote down
+
+| # | Missing | Why it matters |
+|---|---------|----------------|
+| **M1** | **Cost per account** (activation, captcha, proxy share) | No margin, no answer to "is this country worth registering", no way to judge a $0.40 buyer. One integer column. |
+| **M2** | **How money actually arrives** | Partly answered by the NewOne mini app: it accrues as *pending*, becomes *balance*, and is withdrawn. Withdrawal mechanics remain **[Q2]**. |
+| **M3** | **Verification / clawback semantics** | Sales carry an auto-verify deadline; TG GET publishes verified vs unverified counts. What a rejection does to the money is unstated (**[Q14]**). |
+| **M4** | **Marker strings and sell commands** in the old `config.json` | They *are* the classifier and the entry command for TG GET, and exist nowhere else (**[Q3]**). |
+| **M5** | **The old `settings/` tree** | Needed to migrate buyers, seller and ledgers. |
+| **M6** | **The buyer dialogue, verbatim** | See **C5**/**[Q6]** — one saved transcript per buyer settles it. |
+| **M7** | **Why 34 accounts sit in `keep/`** | A policy in someone's head. Encode it as a reason field. |
+| **M8** | **Proxy sourcing and rotation** | One provider, one port, for the whole stock (**V4**). |
+| **M9** | **Inventory decay rate** | Accounts get banned over time; nobody measures how fast, so "sell within N days" has no N. The verification sweep produces it almost for free. |
+| **M10** | **Counterparty exposure policy** | No limit on unverified sales outstanding with one buyer — and one buyer publicly threatens rivals (**V9**). |
+| **M11** | **Whether resetting other authorizations is allowed** (`blocked`) | Decides if `blocked` is fixable in-app (**[Q10]**). |
+| **M12** | **Late confirmations** | A bot that confirms after a run ends leaves the sale in the chat and not in the app. |
+| **M13** | **Price history** | Nothing has ever recorded what a buyer paid last week, so a payout cut is invisible until the totals look wrong. |
+
+---
+
+## 5. Open questions
+
+Blocking items marked. Everything else has a stated default, so a wrong assumption is visible
+rather than buried.
+
+| # | Question | Blocks | Default if unanswered |
+|---|----------|:------:|------------------------|
+| **Q1** | What does one account cost to produce? | P1 | `cost_cents` exists, left null; margin reporting deferred. |
+| **Q2** | Withdrawal mechanics per buyer — minimums, fees, timing, destination? | P3 | Mirror balance/pending/income only; no payout tracking. |
+| **Q3** | **The old `config.json`** — marker lists and TG GET's real sell command. Export before that machine is decommissioned. | **P2** | Rebuild markers from the transcript corpus; TG GET stays dry-run-only until its command is confirmed. |
+| **Q4** | ~~TG-Lion API price direction~~ — **closed 2026-08-24**: the operator reports the API does not work properly, so it is out of the plan entirely (**D25**). Payout comes from `/list` and the channel. | — | Closed. |
+| **Q5** | NewOne's real price channel (the supplied link is TG-Lion's — **C10**). | P2 | No channel feed for NewOne; prices read in-app or entered manually. |
+| **Q6** | **One complete sell transcript per buyer**, including the code exchange and the confirmation line. | **P2 — blocks live runs** | Assumed: seller sends the command → bot asks for the code → app reads it on the account client → seller replies → bot confirms with a price line. Not good enough to destroy accounts on. |
+| **Q7** | Import the legacy `2fa/` (113) and `Privious_AC` (451)? | P1 | Import `2fa` as `locked_2fa`; leave `Privious_AC` offline and encrypted (**R6**). |
+| **Q8** | Will the registrator keep writing to its own folders? | P0 | Yes — watch a read-only inbox and copy; never mutate that tree. |
+| **Q9** | Retention for revoked sessions and archives? | P1 | 30 days for revoked sessions; sidecars forever. |
+| **Q10** | May the app reset an account's other authorizations to clear `blocked`? | P2 | No. Reported, not fixed. |
+| **Q11** | Do any buyers require profile edits before purchase? | P4 | No. Not built. |
+| **Q12** | One seller account or several? | P0 | **Answered:** several supported; one (`@Mdrakib5561`) in use. |
+| **Q13** | **May we capture the NewOne mini app's network calls once**, to automate it properly? | P3 | Until then NewOne is read-and-assist only (**D20**) — no automated sign-out there. |
+| **Q14** | What happens when a sale is rejected, or *pending* never clears? | P3 | Recorded and surfaced; no financial consequence modelled; TG GET's counts used as early warning. |
+
+---
+
+## 6. Findings this analysis adds
+
+| # | Finding | Severity |
+|---|---------|:--------:|
+| **N1** | **Buyers are identified by `@handle`.** Handles are re-registerable after a bot is deleted, and this system hands login codes to whatever answers. Pin the resolved peer id (**B13**). | **High** |
+| **N2** | **Safety rests on config values that do not hold** (**C1**, **C2**). It must be enforced by the server at run time. | **High** |
+| **N3** | **No crash recovery.** Nothing describes what happens if the process dies between the archive copy and `log_out()`, or after a sale but before the ledger write. | **High** |
+| **N4** | **Rules are unversioned.** A verdict is only meaningful relative to the markers and dialogue in force when it was made. | Medium |
+| **N5** | **All accounts share official `api_id` 6/4** (**V5**). Flood limits are a shared resource. | Medium |
+| **N6** | **No decay measurement** (**M9**) — the one metric that would change purchasing decisions. | Medium |
+| **N7** | **`gevent` + Telethon** in the predecessor: monkey-patching under an asyncio client. Not carried forward. | Low (avoided) |
+| **N8** | **A live API key was supplied in a plaintext `.txt` in this repo.** Now gitignored and absent from every document — **rotate it**. | **High** |
+| **N9** | **Buyers were never priced.** `/list`, `/cap` and a 210K-subscriber channel publish exactly what each pays, and none of it has ever been recorded. Published prices span **$0.40–$1.40** against a **$0.63** achieved average: the largest recoverable number in this analysis. | **High** |
+| **N10** | **TG-Lion sits on both sides of the market** — the same vendor sells numbers and buys accounts. Relevant when judging its published prices and its capacity claims, even now that its API is out of the plan (**D25**). | Medium |
+| **N11** | **One buyer is a mini app, not a chat bot.** NewOne has balances, orders and levels, and its sell flow is a web app with an undocumented backend. The transport model must be plural from day one, and that buyer must not be automated blind (**D20**). | **High** |
+| **N12** | **TG GET publishes a free reconciliation feed** — `ID: 1425822773 ✅ Verified accounts: 27 ❌ Un…` — the first independent check this operation has ever had on its own numbers. | Medium |
+| **N13** | **Counterparties are hostile to each other** (**V9**) and hold your money in *pending*. Exposure per buyer should have a limit (**M10**). | Medium |
+
+---
+
+## 7. Traceability: inherited findings → design response
+
+| Inherited | Response | Where |
+|-----------|----------|-------|
+| **F1** 15 orphan sidecars | `quarantined` rows with reasons, auto-resolving when the missing half arrives | [`WORKFLOWS.md`](WORKFLOWS.md#3-workflow-a--import) |
+| **F2** 11 orphan staging sessions | Out of scope by boundary; the importer reports what it skipped | same |
+| **F3** Non-ISO `reg_country` | Country from E.164; sidecar value is provenance (**B4**) | [`DATABASE.md`](DATABASE.md#33-accounts) |
+| **F4** 20 sales with no stored price | Integer cents at sale time with source and raw line; legacy rows backfilled once | [`MIGRATION.md`](MIGRATION.md#5-ledger-import-and-price-backfill) |
+| **F5** `Sold/` 29 vs ledger 72 | Database is the record; nightly reconciliation in both directions, including buyer-side figures | [`OPERATIONS.md`](OPERATIONS.md#4-scheduled-jobs) |
+| **F6** STTAR never used | Inactive buyer row (**C11**) | [`BUYERS.md`](BUYERS.md) |
+| **F7** `Free` inside `2fa/` | Impossible: separate constrained enums, no state in folder names | [`PRODUCT.md`](PRODUCT.md#3-glossary) |
+| **F8** Empty reserved `deleted/` | No folders-as-state at all | [`ARCHITECTURE.md`](ARCHITECTURE.md#7-the-vault) |
+| **R1** `log_out()` destroys the credential | Confirmation token, pinned peer, ordered journal, hash-verified archive, rules versioning, review queue, safe mode | [`WORKFLOWS.md`](WORKFLOWS.md#6-the-one-way-door) |
+| **R2** 2FA-password gap | Pre-flight (**B14**), `locked_2fa`, dashboard alert | [`WORKFLOWS.md`](WORKFLOWS.md#5-pre-flight) |
+| **R3** OTP failures cost money | Event-driven code capture, bounded attempts, per-country OTP metrics | [`WORKFLOWS.md`](WORKFLOWS.md#43-the-otp-handover) |
+| **R4** Country targeting weak for `+1` | `phonenumbers` resolves NANP regions; ambiguous numbers labelled, not guessed | [`DATABASE.md`](DATABASE.md#33-accounts) |
+| **R5** Single proxy pool | Proxy registry, health, sticky assignment, circuit breaker | [`ARCHITECTURE.md`](ARCHITECTURE.md#8-proxies-and-the-circuit-breaker) |
+| **R6** Archive holds live credentials | Encryption at rest, ACLs, retention purge, `Privious_AC` offline | [`SECURITY.md`](SECURITY.md) |

@@ -1,0 +1,254 @@
+# API
+
+REST over `http://127.0.0.1:8765/api/v1`, plus one WebSocket. Local-first, shaped as if it
+were remote, so exposing it later is a deployment change rather than a rewrite.
+
+---
+
+## 1. Conventions
+
+| Rule | Detail |
+|------|--------|
+| Naming | Plural resource nouns, `snake_case` JSON. Verbs only for real actions (`/runs/{id}/stop`). |
+| Methods | `GET` read · `POST` create/action · `PATCH` partial update · `DELETE` only for configuration rows. **Accounts are never DELETEd** — they are quarantined or purged by policy. |
+| Lists | `{ "items": [...], "page": 1, "page_size": 50, "total": 107 }`. Single resources bare. |
+| Pagination | `?page=&page_size=` (max 200). The UI is a table with a count. |
+| Filtering | Explicit named parameters, repeatable for OR (`?country=th&country=br`). No filter DSL. |
+| Sorting | `?sort=-last_verified_at`, whitelisted fields only. |
+| Time | ISO-8601 UTC with `Z`. The UI localises. |
+| Money | Integer cents plus currency, always. **No floats anywhere in the API** (**B12**). |
+| Phones | `phone` is E.164 digits without `+`; `phone_masked` (`90537…445`) accompanies it and is what the UI shows by default. |
+| Idempotency | `Idempotency-Key` required on `POST /sell/runs` and `POST /imports`. |
+| Versioning | `/api/v1` from day one. |
+
+## 2. Authentication
+
+A passphrase set on first run, exchanged for an `HttpOnly`, `SameSite=Strict` session cookie.
+Mutating requests also require `X-Requested-With: tg-sell` and a localhost `Host` — together
+these defeat classic CSRF and DNS rebinding, the realistic browser-borne attacks on a
+localhost service. The server binds to `127.0.0.1` only.
+
+```
+POST /auth/unlock  {passphrase}   → cookie; unlocks the vault key for the process
+POST /auth/lock                    → clears the cookie; drops the key from memory
+GET  /auth/session                 → {unlocked, role, vault_ok, worker_ok, listener_ok}
+```
+
+The passphrase also unlocks the secret key ([`SECURITY.md`](SECURITY.md#3-secrets-at-rest)),
+so a locked app cannot be made to sell anything.
+
+## 3. Redaction is a layer, not a habit
+
+Response models are separate types from database models. `api/schemas/*Public` classes cannot
+carry `api_hash`, `twofa_password`, proxy passwords or auth keys, and a test
+asserts that no response schema contains a field named in the secret list (**I7**).
+
+## 4. Endpoints
+
+### Inventory
+
+```
+GET    /accounts                 ?availability=&liveness=&country=&q=&stale=&has_2fa=
+                                 &buyer_offerable=<key>&import_id=&sort=&page=
+GET    /accounts/{phone}         account + last 20 events + offer history + best buyer now
+POST   /accounts/{phone}/verify  → 202 task
+POST   /accounts/bulk            {action: verify|hold|release|quarantine, phones[]|filter, reason?}
+PATCH  /accounts/{phone}         {notes, held_reason, cost_cents, twofa_password}
+GET    /accounts/stats           counts by availability, country, staleness, 2FA gap
+```
+
+`buyer_offerable` returns exactly the accounts a given buyer would still take (**B6**).
+
+### Imports
+
+```
+POST   /imports                  {source_path, note?}   → 202 {task_id, import_id}
+GET    /imports                  history with counts
+GET    /imports/{id}             detail + quarantined items with reasons
+GET    /imports/{id}/report      the modal payload: {found, imported, duplicates_skipped,
+                                 quarantined, orphans_resolved, by_country[], warnings[],
+                                 items[], duration_ms}
+POST   /imports/{id}/requeue     re-verify everything from this import
+GET    /quarantine               ?reason=          what was skipped and why   (F1, F2)
+POST   /quarantine/{id}/resolve  {action: retry|discard, note}
+```
+
+### Buyers, dialogues and markers
+
+```
+GET    /buyers                       + offerable counts, price freshness, live_runs_enabled,
+                                       peer status, transport
+POST   /buyers                       {key, display_name, bot_handle, transport, commands, ...}
+PATCH  /buyers/{key}
+POST   /buyers/{key}/pin-peer        resolves the handle once and pins the id       (B13)
+GET    /buyers/{key}/dialogue    PUT /buyers/{key}/dialogue      resets live_runs_enabled
+POST   /buyers/{key}/dialogue/dry    replay the script against a recorded transcript
+GET    /buyers/{key}/markers         ?include_retired=
+POST   /buyers/{key}/markers         {kind, pattern, is_regex, priority}
+DELETE /buyers/{key}/markers/{id}    retires (never deletes)                        (N4)
+POST   /buyers/{key}/markers/test    {kind, pattern, is_regex}
+                                     → {matches, verdict_shift[], dangerous_count}
+```
+
+`markers/test` is the endpoint that prevents the accident this whole system guards against: it
+reports how many past transcripts would newly classify as `sold`/`duplicate` — i.e. how many
+accounts this edit would have destroyed.
+
+### Prices
+
+```
+GET    /prices/matrix                every buyer × country: price, qty, source, age, direction
+GET    /buyers/{key}/prices          one buyer's list + parse failures
+POST   /buyers/{key}/prices/refresh  → 202 task (command, API, or channel backfill)
+PATCH  /buyers/{key}/prices/{iso}    {price_cents} — manual override, flagged
+GET    /prices/history               ?buyer=&country=&from=&to=
+GET    /prices/alerts                drops, disappearances, parse failures, quote-vs-paid gaps
+GET    /buyers/{key}/channels   POST /buyers/{key}/channels  {handle_or_invite, format_key}
+                                     resolves and pins the channel id               (C10)
+```
+
+### Selling
+
+```
+POST   /sell/overview            {filter | account_ids}
+                                 → {countries:[{country, per_buyer:{key:{count, price_cents,
+                                    qty_available, expected_cents, blocked_reason?}}}],
+                                    best_buyer_per_country, expected_total_cents,
+                                    price_staleness}
+POST   /sell/runs/preview        {buyer, seller_account_id, filter|account_ids, limit, dry_run}
+                                 → {candidates[], count, per_country, expected_revenue_cents,
+                                    rules_version, warnings[], confirm_token?, expires_at}
+POST   /sell/runs                {buyer, seller_account_id, account_ids, limit, dry_run,
+                                  retry_tried, confirm_token}          → 202 run
+GET    /sell/runs                ?state=&buyer=&page=
+GET    /sell/runs/{id}           run + offers (paged) + live counters + expected vs earned
+POST   /sell/runs/{id}/pause     after the current offer settles
+POST   /sell/runs/{id}/resume
+POST   /sell/runs/{id}/stop
+POST   /sell/runs/{id}/retarget  {buyer} → child run for the remainder             (B11)
+GET    /offers                   ?verdict=&buyer=&run=&reviewed=&page=
+GET    /offers/{id}              offer + transcript + matched marker + quoted vs paid
+POST   /offers/{id}/review       {note} — clears it from the review queue
+POST   /offers/{id}/record       {verdict, price_cents, raw_line} — **manual result for a
+                                 mini-app sale completed by the operator**          (D20)
+```
+
+### Sales and money
+
+```
+GET    /sales                    ?from=&to=&buyer=&country=&verified=&page=
+GET    /sales/summary            → {total_cents, count, per_buyer[], per_country[], per_day[],
+                                    promised_vs_paid_cents}
+GET    /sales/{id}/receipt       the raw buyer confirmation, verbatim
+POST   /sales/{id}/verify        marks verification observed
+POST   /sales/{id}/adjust        {delta_cents, reason}                             (B19)
+GET    /sales/export.csv         ?from=&to=   (no secrets; phones masked by default)
+GET    /buyers/{key}/balance     mirrored balance / pending / income / level        (B31)
+POST   /buyers/{key}/balance/refresh  → 202 task
+GET    /reports/reconciliation   both directions, plus pending older than the window
+```
+
+### Operations
+
+```
+GET    /proxies                  + health, usage count
+POST   /proxies/check            {ids?} → 202
+GET    /sellers                  connected seller accounts                          (B28)
+POST   /sellers/login/start      {phone} → {login_id}
+POST   /sellers/login/code       {login_id, code}
+POST   /sellers/login/password   {login_id, password}
+PATCH  /sellers/{id}             {label, active}       DELETE /sellers/{id}
+GET    /settings                 PATCH /settings
+GET    /health                   worker, listener, seller, queue depth, breaker, price
+                                 staleness, backup age, vault
+GET    /audit                    ?entity=&action=&from=&to=                         (I8)
+GET    /reports/decay            dead-rate over time, per country                   (M9)
+```
+
+## 5. Destructive endpoints and the confirmation token
+
+Exactly one endpoint can destroy credentials: `POST /sell/runs` with `dry_run=false`.
+
+```
+preview → confirm_token = HMAC(server_key, {account_id_set_hash, buyer_id, limit, issued_at})
+          TTL 5 minutes · single use · stored hashed on the run row
+```
+
+The worker re-checks the set against the token before **every** sign-out (**B15**). Rejections
+are explicit:
+
+| Code | Meaning |
+|------|---------|
+| `run.confirm_token_invalid` | Expired, reused, or issued for a different set — the UI's list and the server's disagreed |
+| `run.buyer_not_live_enabled` | No reviewed transcript under the current rules (**C1**) |
+| `buyer.peer_mismatch` | The handle now resolves to a different Telegram id (**N1**) |
+| `buyer.settlement_not_automated` | Mini-app buyer in v1 — record the result instead (**D20**) |
+| `seller.not_authorized` | The named seller is signed out |
+| `run.already_active` | One run at a time (**B23**) |
+| `proxy.breaker_open` | Proxy health failing; the run would burn stock (**R5**) |
+| `price.stale` | No fresh price for a targeted country and the operator did not override |
+
+## 6. Errors
+
+RFC 9457 `application/problem+json`:
+
+```json
+{
+  "type": "https://tgsell.local/errors/account.locked_2fa",
+  "title": "Account is behind a cloud password",
+  "status": 409,
+  "code": "account.locked_2fa",
+  "detail": "This buyer requires the two-step password and none is stored for +90537…445.",
+  "instance": "/api/v1/sell/runs/41",
+  "errors": [],
+  "correlation_id": "01J…"
+}
+```
+
+The frontend switches on `code`; message text is for humans. Validation errors populate
+`errors[]` as `{field, code, message}`. `correlation_id` matches the log line. **Stack traces
+never appear in a response, in any environment.**
+
+Status mapping: `400` malformed · `401` locked · `403` role · `404` missing · `409` state
+conflict (the common one) · `422` semantic validation · `429` local rate limit · `503` worker
+down or breaker open.
+
+## 7. WebSocket
+
+```
+GET /api/v1/events        (cookie-authenticated, same origin only)
+```
+
+```jsonc
+{"type":"run.started",      "run_id":41,"buyer":"tglion","dry_run":false,"count":18}
+{"type":"offer.state",      "run_id":41,"offer_id":903,"phone_masked":"90537…445",
+                            "state":"awaiting_reply","stage_ms":12400}
+{"type":"offer.classified", "run_id":41,"offer_id":903,"verdict":"sold",
+                            "price_cents":64,"quoted_price_cents":70,"signed_out":true}
+{"type":"run.paused",       "run_id":41,"reason":"country_full","country":"th"}
+{"type":"run.finished",     "run_id":41,"sold":11,"duplicate":1,"failed":3,"unknown":3,
+                            "earned_cents":704,"expected_cents":770}
+{"type":"import.progress",  "import_id":7,"done":24,"total":31,"duplicates":2,"quarantined":1}
+{"type":"account.verified", "phone_masked":"90537…445","liveness":"alive"}
+{"type":"price.updated",    "buyer":"tglion","country":"ru","price_cents":140,"source":"channel"}
+{"type":"price.alert",      "buyer":"tg_get2","country":"th","code":"drop","from":55,"to":35}
+{"type":"balance.updated",  "buyer":"newone","balance_cents":0,"pending_cents":120}
+{"type":"proxy.health",     "proxy_id":2,"health":"degraded","fail_count":3}
+{"type":"alert",            "level":"warning","code":"otp_failure_rate",
+                            "message":"4 of 5 offers to TH had no login code"}
+```
+
+Client → server: `{"type":"ping"}` only. **The socket carries no commands** — every action is
+an HTTP request with an audit trail. If it drops, the UI falls back to polling and stays
+correct.
+
+## 8. What this API deliberately does not have
+
+- **GraphQL.** Eight screens with known queries.
+- **A generic filter DSL.** Every filter is named, therefore indexed and reviewable.
+- **Webhooks or outbound callbacks.** Nothing outside the machine should learn about this
+  inventory (**R6**).
+- **Bulk destructive endpoints.** There is no "sign out these 50". Sign-out exists only as a
+  settlement step inside a confirmed run.
+- **Upload of `.session` files over HTTP** in the MVP. Import reads a local path — one fewer
+  route by which credentials cross a boundary.

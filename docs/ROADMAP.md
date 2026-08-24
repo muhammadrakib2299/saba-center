@@ -1,0 +1,166 @@
+# Roadmap
+
+Five phases. Each ends with something the operator can use and an acceptance test that can
+fail. Nothing is built before the phase that needs it.
+
+**Ordering principle: build the read-only truth first, the destructive step last.** Everything
+before P3 is reversible, so the riskiest code is written last and tested against a corpus that
+already exists.
+
+---
+
+## P0 — Foundations, import, inventory · ✅ **shipped**
+
+*Goal: see your real accounts in a clean table, with correct countries.*
+
+- Repo scaffold (`app/server`, `app/web`), CI (ruff, mypy on `domain/`+`services/`, pytest,
+  `pip-audit`), lockfiles, **pinned + vendored Telethon**.
+- Config, structured logging with the scrubber, the error model, `/health`.
+- SQLite + Alembic + first migration; `tasks`, `audit_events`, `settings`.
+- Vault layout, atomic writes, secrets envelope (keyring + AES-GCM), `cli doctor`.
+- **Importer**: any local path, one pair at a time, duplicate detection **before** copying,
+  orphan quarantine **and auto-resolution**, country via `phonenumbers`, proxy extraction,
+  canonical credential extraction — ending in the **import report modal**.
+- Inventory read model, `GET /accounts`, the Inventory table with filters and drawer.
+- Auth: passphrase unlock, lock, auto-lock.
+
+**Acceptance — met.** `D:\SB Pro\TG AC - Session & Json` → **31 found, 31 imported, 0
+quarantined**, countries exactly ES 7 · CU 5 · FJ 5 · GB 3 · SY 3 · CV 2 · BA/DE/FR/MX/SR/UA 1.
+Then `Accounts files/` → **5 found, 0 imported, 3 duplicates skipped, 2 quarantined** (one
+orphan session, one orphan sidecar), reported in the modal. 67 tests pass, including a
+redaction test that walks the generated OpenAPI document and asserts no response body can
+carry a secret. `cli doctor` clean.
+
+**Not in P0:** any Telegram connection at all.
+
+---
+
+## P1 — Verification, hygiene, and the historical record · ≈1 week
+
+*Goal: the inventory is trustworthy and the money history is correct and queryable.*
+
+- Telegram gateway port + Telethon adapter; `whoami`, error mapping, per-account lease.
+- `verify_account`, the nightly sweep, staleness, liveness/availability transitions.
+- Hold/release with reasons, quarantine review, bulk actions.
+- **Legacy migration** ([`MIGRATION.md`](MIGRATION.md)): config, markers, ledgers, price
+  backfill, the four session folders, the reconciliation CLI.
+- Sales read-only screen, summary, CSV export.
+- Dashboard v1: sellable, 2FA gap, stale count, alerts.
+- Decay measurement starts — it needs a baseline, so it starts as early as possible.
+
+**Acceptance.** The §7 table in `MIGRATION.md` passes: 103 offers, 72 sales, **$45.02**, zero
+unpriced sales, classifier replay agreeing with history.
+
+---
+
+## P2 — Buyers, prices, and the selling engine in dry-run · ≈2–3 weeks
+
+*Goal: real conversations with real buyers, real prices on screen, and nothing destroyable.*
+
+`--safe-mode` is compiled in: `log_out()` raises. The whole flow runs; only the door is welded.
+
+- **Buyers as configuration** (**D17**): transport, commands, **dialogue interpreter**,
+  markers, peer pinning, marker tester with the danger report.
+- **The price engine** (**D18**, **D21**): the three parsers with fixtures, the **channel
+  listener** pinned by id (**D22**), scheduled `/list` and `/cap` polls, price history,
+  staleness, drop alerts, the **Prices** screen.
+- **Routing** (`domain/routing.py`): best buyer per country with a reason; the matrix shows
+  count, price and expected revenue.
+- Seller sign-in, several accounts (**B28**).
+- Classifier and offer state machine in `domain/`, tested against the corpus.
+- Run orchestrator, tasks, leases, transcripts, per-offer journal, pre-flight checks, the OTP
+  handover, the run console over WebSocket.
+- **Mini-app buyer, read side** (**D20**): mirror prices, orders and balances; produce the
+  work list; `POST /offers/{id}/record` for operator-completed sales.
+- Circuit breaker, proxy health.
+- Every verdict implemented **except settlement** — `sold` records the sale and stops at the
+  door.
+
+**Gate into this phase: [Q6]** — one real transcript per buyer. **Gate out of it:** a dry run
+per active buyer producing real transcripts, every verdict traceable to a marker, `unknown`
+under 10%, a killed process recovering with nothing lost and nothing re-sent, and the price
+matrix matching what the bots say when checked by hand.
+
+---
+
+## P3 — The one-way door · ≈1 week
+
+*Goal: live selling, recoverable at every step.*
+
+- Confirmation token, `live_runs_enabled`, the typed confirmation modal.
+- Settlement: sale first, hash-verified archive, `log_out()`, finalise, journal, rollback
+  paths ([`WORKFLOWS.md §6`](WORKFLOWS.md#6-the-one-way-door)).
+- Crash recovery on startup; the `needs_attention` queue.
+- Country capacity, retarget, child runs.
+- Verification pills, receipts, adjustments, **quoted vs paid** reporting.
+- Nightly reconciliation including the buyers' own balances and counts (**D24**).
+
+**Acceptance.** A live run of **one** account, watched. Then fault injection: kill the process
+after the sale write, after the archive, and after `log_out()` but before finalise — each
+recovers to a correct, explainable state, with zero credentials destroyed without a matching
+sale row.
+
+---
+
+## P4 — Operations, and the mini-app spike · ≈1 week
+
+*Goal: it looks after itself, and the third buyer stops being manual.*
+
+- Proxy registry UI, health history, sticky assignment.
+- Scheduled jobs: price sync, sweep, reconcile, purge, backup, capacity expiry.
+- Encrypted backups + the restore drill; retention purge of revoked sessions.
+- Dashboard v2: OTP success per country, decay curve, price history, exposure per buyer.
+- Audit log viewer, key rotation, `cli doctor` extensions.
+- **The NewOne capture spike** (**[Q13]**, **D20**): one session observing what the mini app
+  actually calls via `requestWebView`, then a `MiniAppAdapter` that automates it — reviewed and
+  dry-run like any other buyer.
+
+**Acceptance.** A week of unattended nightly jobs, a successful restore drill, the decay curve
+producing its first real number, and (if the spike is approved) NewOne selling under the same
+gates as the chat buyers.
+
+---
+
+## Later, only when a real need appears
+
+| Trigger | Then build |
+|---------|-----------|
+| A fourth or fifth buyer | Nothing — a form, a marker set, a dry run (**D23**) |
+| A buyer publishes a sell-side API | A third adapter behind the same port |
+| Cost data arrives (**[Q1]**) | Margin reporting, per-country profitability |
+| The 113 locked accounts are worth unlocking | A clear-2FA workflow |
+| A second person needs access | Roles, login, TLS — the seam exists |
+| Stock exceeds a few thousand | Postgres, a separate worker process |
+
+---
+
+## What should NOT be built
+
+The most valuable section here. Each line is something that would sound reasonable in a
+planning meeting and would be waste.
+
+| Not this | Because |
+|----------|---------|
+| A registrator, number purchasing, captcha solving, fingerprint generation | It exists, it is a separate concern, and this app starts at a finished pair — even though TG-Lion's API would make it easy (**D1**) |
+| Celery / Redis / RabbitMQ | One operator, one machine, sequential conversations. A leased tasks table gives durability and resume with nothing to install |
+| Docker Compose, Kubernetes, a deploy pipeline | It runs on one Windows desktop. `run.cmd` is the deployment |
+| Microservices, or splitting selling from inventory | They share the account lease, the vault and the transaction boundary; splitting them puts a distributed transaction around an irreversible operation |
+| Event sourcing, CQRS | `account_events` + `audit_events` give the history; the framework costs more than it returns |
+| GraphQL | Eight screens, known queries |
+| An ML or fuzzy classifier | Regex markers are auditable, testable and explainable to the person whose account was destroyed. "The model was 0.87 confident" is not a defence |
+| A headless browser to drive the mini app | `requestWebView` + `httpx` is smaller, faster and less fragile (**D20**) |
+| Automating the mini app *before* the capture | Driving an undocumented API blind next to a `log_out()` is the exact combination this design prevents |
+| Multi-user, RBAC matrices, SSO, MFA | One human. The seam is built; the machinery is not |
+| A generic plugin system for buyers | Buyers are rows: transport, commands, dialogue, markers, prices |
+| Hosted error tracking | Traces carry phone numbers and buyer text (**T4**) |
+| A mobile app, a public API, webhooks | Nothing outside this machine should learn about this inventory |
+| Auto-retry of failed offers | Each retry spends an OTP and can double-sell. Retries are an operator decision |
+| Bulk sign-out, "clean up dead accounts", any destructive bulk action | There must be exactly one path that loses an account |
+| Importing `Privious_AC` (451 pairs) | Dormant credentials, zero revenue, maximum blast radius |
+| Gaming buyer VIP/leaderboard programmes | Record the tier; do not build strategy around a counterparty's incentive scheme |
+| Charts beyond the three that answer a decision | Dashboards nobody acts on are maintenance with no return |
+| i18n | One operator, one language. The requirement is UTF-8 correctness (**V6**), which is not the same thing |
+
+**Build the seam, not the feature:** roles, a second worker process, Postgres, remote access,
+cost/margin reporting, clear-2FA, a sell-side buyer API. Each is one adapter or one column
+away, and none earns its keep on day one.

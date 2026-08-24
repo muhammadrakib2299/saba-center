@@ -1,0 +1,421 @@
+# Workflows
+
+Every flow end to end: **operator → UI → API → service → worker → Telegram/buyer → database
+→ event → UI**. Failure paths are part of each flow, not an appendix.
+
+Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
+
+---
+
+## 1. The flows at a glance
+
+| # | Flow | Trigger | Reversible? |
+|---|------|---------|-------------|
+| A | Import and verify | Operator gives a local path | Yes |
+| B | Sell a batch (dry or live) | Operator confirms a run | **Settlement is not** |
+| C | Country full → retarget | A buyer says a country is full | Yes |
+| D | Real-time prices | A channel post, a poll, or on demand | Yes |
+| E | Teach the classifier | An unknown transcript | Yes |
+| F | Connect a seller account | Setup, or authorisation lost | Yes |
+| G | Verification sweep | Nightly, or before a run | Yes |
+| H | Reconciliation and balances | Nightly | Yes |
+| — | Crash recovery | Process restart | n/a |
+
+## 2. Ground rules for every flow
+
+- **Nothing that talks to Telegram or a buyer runs inside an HTTP request.** It is a task, and
+  every task is resumable.
+- **Every step that touches money or credentials writes an audit row in the same
+  transaction** (**I8**).
+- **Ambiguity stops and asks.** No flow guesses its way past an unexpected state.
+- **One client per account, process-wide** (**B23**).
+
+---
+
+## 3. Workflow A — import
+
+*Goal: a folder becomes trustworthy inventory, and everything untrustworthy becomes visible.*
+
+The operator gives a path — the registrator's output, a USB drive, a delivery folder. **The
+source tree is never modified** (**[Q8]**).
+
+```
+POST /api/v1/imports {source_path}  → 202, import row created
+        ▼   worker: import_path   (ONE PAIR AT A TIME — each committed on its own)
+ 1. scan     list *.session and *.json, pair by stem
+ 2. classify complete pair            → candidate
+             session without sidecar  → quarantine(orphan_session)      [F2]
+             sidecar without session  → quarantine(orphan_sidecar)      [F1]
+             unparsable JSON          → quarantine(bad_sidecar)
+ 3. dedupe   phone already held?      → SKIP, count as duplicate         [B1]
+             (checked BEFORE any file is copied)
+ 4. copy     into vault/accounts/<phone>/  (temp + fsync + rename)       [I1]
+ 5. derive   country from E.164 · proxy tuple → registry · api_hash and
+             twoFA encrypted · canonical credential extracted            [B4, V2]
+ 6. insert   accounts row: liveness=unknown, availability=unverified
+ 7. resolve  does this pair complete an earlier quarantined orphan?
+             → release the quarantine entry, note it in the report       [B2]
+ 8. enqueue  verify_account (concurrency 4–8)
+        ▼   events: import.progress per pair
+   IMPORT REPORT MODAL, then verification lands in the background
+```
+
+**Duplicates are a normal outcome, never an error.** Re-running an import over the same folder
+after adding files is the intended way to work.
+
+**Orphans auto-resolve.** A `.session` with no sidecar is quarantined; when the sidecar
+arrives in a later import, the pair is completed and the quarantine entry closes. The
+`Accounts files/` fixture exercises exactly this (**V7**).
+
+**Verification** (`verify_account`) is the only thing that may set `sellable` (**B3**):
+
+| Result | liveness | availability |
+|--------|----------|--------------|
+| Identity returned | `alive` | `sellable` (or `held` if a hold rule applies) |
+| `AuthKeyUnregistered` | `dead` | `quarantined` |
+| `PhoneNumberBanned` | `banned` | `quarantined` |
+| `SessionPasswordNeeded` | `alive` | `locked_2fa` |
+| Connection/proxy failure | unchanged | unchanged, `verify_result=unreachable`, retried |
+
+An unreachable account is **never** demoted — otherwise a proxy outage looks like dead stock.
+
+**What the operator sees:** a live counter, then the report modal — *"31 found · 28 imported ·
+2 duplicates skipped · 1 quarantined"* — then, as verification lands, *"26 sellable · 1 locked
+(2FA) · 1 unreachable, retrying"*.
+
+---
+
+## 4. Workflow B — sell a batch
+
+### 4.1 Phase 1 — scope and the price matrix (read-only, instant)
+
+```
+Inventory → filter (sellable, country, stale?, 2FA?) → select
+        ▼   POST /api/v1/sell/overview
+  one SQL aggregate joining accounts × buyers × buyer_country_prices × capacity
+        ▼
+  Buyer × Country matrix: per cell → offerable count, price, expected revenue,
+                                     or the reason the cell is blocked
+  best buyer per row = highest payout with capacity   (B26, B30)
+  expected total for the selection, and how stale the prices are
+```
+
+No Telegram connection is made. This is the last point at which being wrong is free.
+
+### 4.2 Phase 2 — the gate
+
+```
+click a cell → RunWizard
+   dry-run toggle DEFAULTS TO DRY                                    [C1]
+   limit pre-filled small (10); typed confirmation above 25          [C2]
+        ▼  POST /sell/runs/preview
+   returns: candidates (masked), per-country counts, expected revenue,
+            rules_version, warnings, and — for a live run — a confirm_token
+            bound to that exact account set                          [B15]
+        ▼  live only: the modal states the loss in plain words
+   "18 accounts will be offered to TG-Lion. Each confirmed sale SIGNS THAT ACCOUNT
+    OUT and DELETES its session file. This cannot be undone."   type the buyer name
+        ▼  POST /sell/runs {..., confirm_token}
+   refused unless: seller authorised · peer pinned and matching (B13) ·
+                   buyer.live_runs_enabled · token valid and matching ·
+                   proxy breaker closed · price fresh · no other run active
+```
+
+### 4.3 Phase 3 — the run
+
+Sequential, one account at a time. Each offer:
+
+```
+┌ pre-flight (free — see §5) ──────────────────────────────┬─ fail ─────────────┐
+└──────────────────┬───────────────────────────────────────┘                    │
+                   ▼ pass                                          record verdict
+   run THIS BUYER'S dialogue on the seller client                   without messaging
+   (BUYERS.md §5) — normally: send the sell command to the          the buyer:
+   pinned peer, then wait                                           needs_2fa / dead /
+                   │                                                proxy_unreachable
+                   ▼
+   bot asks for the login code → THE OTP HANDOVER (below)
+                   ▼
+   await confirmation → domain.classifier(reply, markers)
+   fixed order: duplicate → failed → sold → country_full → blocked → needs_2fa → unknown
+                   ▼
+   ┌──────────┬───────────┬──────────┬─────────────┬──────────────┐
+  sold     duplicate    failed     unknown     country_full
+   │           │           │          │              │
+ price→cents  price 0   no signout  NO ACTION    stop run, record capacity,
+ [B12]        [B8]      stays       review        offer retarget (§7)
+   └── settlement (§6) ──┘ sellable  queue [B9]
+```
+
+#### 4.3 The OTP handover
+
+Where the audit is ambiguous (**C5**) and where money is lost today (**R3**). This is the
+**assumed** protocol and must be confirmed against one real transcript per buyer — **[Q6]**,
+which blocks live runs.
+
+1. The buyer begins signing in as the account; Telegram sends the login code **to that
+   account** as a service message.
+2. The **account client** — already connected from pre-flight — is waiting on an update
+   handler for that peer. Event-driven, not polling: the legacy ledgers contain *"gave up
+   after 420s"*, and 40-second polls are part of why.
+3. The code is extracted and the **seller client** sends it to the buyer.
+4. If the buyer then asks for the cloud password: send it only if one is stored; otherwise
+   verdict `needs_2fa`, nothing sent, account → `locked_2fa` (**R2**).
+5. Attempts are bounded (default 3 × 40s). Exhausted → `unknown`, account stays `sellable`,
+   retryable later.
+
+Every message in both directions is appended to the transcript as it happens, so a crash
+never loses the evidence behind a verdict.
+
+**Events:** `offer.state` on each transition; the console shows one row per account with its
+stage, verdict, price and a transcript peek. `run.finished` carries totals, earned cents,
+per-country breakdown, and every state change.
+
+---
+
+## 5. Pre-flight
+
+Cheap, local, and the direct answer to **R2** and **R3**: *an offer is expensive, a pre-flight
+is free.*
+
+| Check | Failure verdict | Why |
+|-------|-----------------|-----|
+| Account lease acquired | `skipped` | Two clients on one SQLite session corrupt it (**B23**) |
+| `whoami()` succeeds | `dead` → quarantine | Do not spend a buyer's attention on a dead credential |
+| Not stale beyond N days | re-verify first | A week-old proof is not proof (**B5**) |
+| Buyer's 2FA policy satisfied | `needs_2fa` | The exact failure recorded twice in the TG-Lion ledger |
+| Proxy dials and reaches a DC | `proxy_unreachable` → breaker | Prevents converting stock into `unknown` during an outage (**R5**) |
+| Not already offered to this buyer | `skipped_already_tried` | **B6**, enforced in SQL |
+| Buyer has capacity for the country | excluded from candidates | **B27** |
+| Price for that country is fresh | warn, or exclude | Selling blind to price is the old behaviour (**N9**) |
+
+---
+
+## 6. The one-way door
+
+The only irreversible sequence. Ordered, journaled, resumable — because `log_out()` deletes
+the `.session` and no retry recovers it (**R1**).
+
+```
+verdict ∈ {sold, duplicate}                    ← the ONLY entry condition (B7)
+  │
+  1. ASSERT  account ∈ run.confirm_token set                      (B15)
+             reply came from buyer.peer_id                        (B13)
+             not dry_run, not safe_mode, buyer supports automated settlement
+     ──► any failure: verdict recorded, NOTHING signed out, run pauses
+  │
+  2. WRITE THE SALE FIRST  (one DB transaction)                   (B12, I5)
+       sales: price_cents, source, raw line, deadline, phone+country snapshot
+       offers: verdict, rules_version, matched_marker_id, state=settling
+       audit: intent=sign_out
+     ──► crash here: sale recorded, account still signed in — detected by
+         reconciliation, re-runnable. Money is never lost to a crash.
+  │
+  3. ARCHIVE  copy session+sidecar → vault/accounts/<phone>/sold/
+              fsync · sha256 both · manifest · fsync dir · re-read and verify (B21)
+     ──► verification fails: roll back the copy, offer → needs_attention, run pauses
+  │
+  4. LOG OUT  (the single call site of AccountSession.log_out)
+     ──► failure: delete the archive copy, leave the account signed in,
+         offer → needs_attention. Two places never claim one number.
+  │
+  5. FINALISE (one DB transaction)
+       accounts: availability=sold, liveness=dead, sold_offer_id
+       offers: state=settled, signed_out=1, archive_manifest
+       account_events + audit: signed_out with hashes
+       enqueue purge_session at now + retention_days               (B22)
+  │
+  6. EMIT offer.classified + run progress
+```
+
+**Why the sale is written before the destruction.** The alternative leaves a destroyed account
+with no record of the money — unrecoverable. This ordering leaves at worst a recorded sale
+with a live account — visible, detectable, fixable. Order the steps so a crash costs the cheap
+half.
+
+**NewOne Receiver does not enter this flow in v1.** Its sales are completed by the operator in
+the mini app and recorded afterwards; no automated sign-out (**D20**).
+
+---
+
+## 7. Workflow C — country full and retarget
+
+```
+reply matches a country_full marker
+  │ run stops (stop_reason=country_full); remaining candidates untouched
+  │ country_capacity(buyer, country): last_full_at=now, reopen_after_at=now+24h
+  ▼
+UI: "TH is full for TG GET. 18 accounts were not offered."
+    → the matrix re-renders for the remainder, that cell greyed
+    → "Continue with <next best-paying buyer>" creates a child run
+      (parent_run_id, retry_tried=true)                              (B11)
+```
+
+Nothing needs a special code path — it is a normal run over the remaining set. The only new
+thing is that the capacity fact **outlives the run**, which the predecessor discarded every
+time.
+
+---
+
+## 8. Workflow D — real-time prices
+
+The operator's requirement: *sell at the highest price.* Three intake paths, one normalised
+result.
+
+```
+(a) CHANNEL LISTENER — always on, seconds of latency
+    new post in a pinned price channel  ──► parser (pure, per format)
+(b) SCHEDULED POLL — hourly and before every run
+    bot_chat: send /list or /cap to the pinned peer, read the reply
+    mini_app: read the price list the app itself shows
+(c) MANUAL — operator types a price; flagged, never expires
+                         │
+                         ▼
+         normalise → (buyer, country_iso, dial_code, price_cents, qty, source,
+                      raw_line, observed_at)
+                         │
+        ┌────────────────┴─────────────────┐
+   parse OK                            parse FAILS
+        ▼                                   ▼
+ upsert buyer_country_prices     old price KEPT, flagged stale,
+ append buyer_price_history      raw text → review queue          (B29, I10)
+        ▼
+ alerts: price dropped > 30% · country disappeared · our confirmed
+         sale price differs from the advertised one beyond tolerance
+        ▼
+ matrix + routing recompute; expected revenue shown before any run
+```
+
+Three formats are parsed today, each a pure function with fixture tests:
+
+```
+[🇺🇿]+998–UZ: 0.40$        → uz  +998  40     (TG-Lion /list)
+🇽🇰XK +383 → $1             → xk  +383  100    (TG GET /cap)
++7 | 🇷🇺 | Russia | 1.4$    → ru  +7    140    (TG-Lion channel)
+```
+
+The country must agree between dial code and ISO letters, or the line is rejected rather than
+guessed.
+
+---
+
+## 9. Workflow E — teach the classifier
+
+Turns *"edit `config.json` and hope"* into a reviewed change with a test.
+
+```
+Review queue: offers with verdict=unknown, unreviewed
+  │ the operator reads the raw reply
+  ▼
+Marker editor → POST /buyers/{key}/markers:test
+  the server replays the pattern against this transcript, every stored transcript
+  for that buyer, and the imported legacy corpus (103 historical replies)
+  ▼
+DANGER REPORT — always, before saving:
+  "3 transcripts previously 'unknown' would now be 'sold' → those accounts
+   would have been signed out."
+  ▼
+Save → new marker row (the old one retired, never edited); rules_version changes;
+       buyer.live_runs_enabled resets to 0 until a dry run is reviewed     (C1, N4)
+```
+
+A marker edit changes the thing that decides whether credentials are destroyed. It gets a diff
+and a dry run, exactly like code.
+
+---
+
+## 10. Workflow F — connect a seller account
+
+Several may be connected (**B28**); each run names the one it speaks through.
+
+```
+Settings → "Connect account" → phone + label
+  POST /sellers/login/start   → the gateway sends the code, returns a login_id
+  Telegram sends the code to the OPERATOR'S PHONE — the backend never reads it
+  POST /sellers/login/code {login_id, code}
+       └─ SessionPasswordNeeded? → POST /sellers/login/password
+  → authorized=1; the session is stored OUTSIDE the account vault
+```
+
+The login id is short-lived and in memory; codes are never logged (**I7**). A seller account is
+never inventory: no import, verification, offer or sign-out can reach it — which is why its
+session lives in a different directory.
+
+---
+
+## 11. Workflow G — verification sweep
+
+```
+jobs.verify_sweep (nightly, and on demand before a run)
+  candidates: availability ∈ {sellable, held} AND last_verified_at < now - N days
+  concurrency 4–8, per-account lease, FloodWait-aware backoff
+  transitions as in §3
+  outputs: today's dead count, dead rate per country, and the DECAY CURVE   (M9, N6)
+```
+
+The decay curve is the metric the old system could never produce: **how fast stock rots**. It
+is what turns "register more of country X" and "sell within N days" into evidence-based
+decisions.
+
+---
+
+## 12. Workflow H — reconciliation and balances
+
+```
+jobs.reconcile (nightly)
+  ① internal   sales without an archive manifest · archives without a sale ·
+               offers stuck non-terminal · quarantine age                  (F5, C7)
+  ② buyer-side balances: NewOne (mini app)
+               → mirror balance / pending / income                          (B31)
+  ③ buyer-side counts: parse TG GET's status messages
+               "ID: 1425822773 ✅ Verified accounts: 27 ❌ Un…"              (N12)
+  ▼
+report both directions:
+  • sales we recorded that the buyer does not acknowledge
+  • buyer income we cannot attribute to a sale
+  • pending money older than the buyer's stated verification window        (Q14)
+```
+
+This is the first independent check this operation has ever had on its own numbers.
+
+---
+
+## 13. Crash recovery
+
+What the process does at startup, before accepting requests (**N3**).
+
+```
+1. Expire stale leases (tasks and accounts) where lease_until < now.
+2. Runs in state 'running' → 'paused', reason='process_restart'.
+3. Non-terminal offers, classified by their last completed journal step:
+     settling + sale exists + not signed out
+        → resume settlement at step 3 (archive) — idempotent, safe
+     awaiting_reply
+        → do NOT resend. Read the buyer chat for a reply after sent_at
+          (late-confirmation catch-up, M12); classify if found, else needs_attention
+     precheck / dialing / offered
+        → abort the offer; the account returns to sellable, nothing was promised
+4. Reconnect the channel listener and backfill posts missed while down.
+5. Dashboard: "1 run paused · 2 offers need attention" with a resume action.
+```
+
+**Never re-send an offer automatically after a crash.** A duplicate command can sell an
+account that is already gone.
+
+---
+
+## 14. Backend reference
+
+| Operation | Validation | Sync or async | Failure handling |
+|-----------|------------|---------------|------------------|
+| `POST /imports` | path exists, readable, outside the vault | **async** | Per-pair commits; quarantine is a normal outcome |
+| `POST /accounts/{phone}/verify` | exists, not leased | **async** | FloodWait backoff; never demotes on a network error |
+| `POST /sell/overview` | filter parses | sync (ms) | — |
+| `POST /sell/runs/preview` | candidates exist, buyer active, prices fresh | sync | Issues the confirm token; no other side effect |
+| `POST /sell/runs` | token valid + set match, seller authorised, peer pinned, breaker closed, no active run | **async** | The only entry to destructive work; refuses rather than degrades |
+| `POST /sell/runs/{id}/stop` | run running | sync flag, async effect | Stops after the current offer settles — never mid-settlement |
+| `POST /buyers/{key}/markers` | pattern compiles, danger report acknowledged | sync | Resets `live_runs_enabled` |
+| `POST /buyers/{key}/prices/refresh` | buyer has a price source | **async** | Parse failure never overwrites (**B29**) |
+| `GET /sales` | date range | sync | Integer arithmetic only |
+| `POST /sales/{id}/adjust` | reason required | sync | Append-only (**B19**) |
+| `purge_session` | retention elapsed, sale exists | **async** | Shred + audit; sidecar retained |

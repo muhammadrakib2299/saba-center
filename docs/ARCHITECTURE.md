@@ -1,0 +1,343 @@
+# Architecture
+
+One process, four layers, two ports, one durable queue, one vault. The shape follows from
+three facts:
+
+1. The most important operation is **irreversible, slow, and conducted with an untrusted
+   counterparty** over an unreliable network.
+2. The money is in **routing to the best-paying buyer**, which means a live price feed is a
+   first-class subsystem, not a report.
+3. The three buyers are **three different machines** — chat bot, chat bot with a different
+   menu, and a mini app with balances and orders — and more are coming.
+
+---
+
+## 1. System view
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  Browser (React SPA, http://127.0.0.1:8765)                                  │
+│  Dashboard · Inventory · Sell · Prices · Sales · Buyers · Imports · Settings │
+└───────────────┬──────────────────────────────────────────┬───────────────────┘
+                │ REST (JSON)                              │ WebSocket (events)
+┌───────────────▼──────────────────────────────────────────▼───────────────────┐
+│  FastAPI process                                                             │
+│                                                                              │
+│  api/       routers · schemas · auth · redaction                             │
+│  ──────────────────────────────────────────────────────────────────────      │
+│  services/  inventory · imports · selling · buyers · pricing · sales ·       │
+│             proxies · sellers · reconciliation · reporting                   │
+│  ──────────────────────────────────────────────────────────────────────      │
+│  domain/    PURE: classifier · offer machine · price parsers · routing ·     │
+│             sellability · phones · money                                     │
+│  ──────────────────────────────────────────────────────────────────────      │
+│  infra/     telegram gateway │ buyer adapters │ vault │ db │ secrets │       │
+│             proxy dialer │ queue │ event bus │ logging                       │
+│                                                                              │
+│  worker/    one asyncio consumer of the tasks table, per-account leases      │
+│  listener/  live channel subscriber (price posts arrive as Telegram updates) │
+│  jobs/      verify sweep · price sync · reconcile · backup · purge           │
+└──────┬────────────────────────┬─────────────────────────┬────────────────────┘
+       │ SQLite (WAL)           │ filesystem              │ network
+┌──────▼─────────────┐ ┌────────▼────────────┐ ┌──────────▼────────────────────┐
+│ app.db             │ │ vault/              │ │ Telegram (MTProto/SOCKS5)     │
+│ accounts offers    │ │  accounts/<phone>/  │ │  ├─ buyer bots (pinned peers) │
+│ sales prices tasks │ │  quarantine/        │ │  ├─ price channels (updates)  │
+│ audit_events …     │ │  backups/           │ │  ├─ inventory accounts (OTP)  │
+└────────────────────┘ └─────────────────────┘ │  └─ mini app (requestWebView) │
+                                               │ Buyer HTTP APIs (TLS)         │
+                                               └───────────────────────────────┘
+```
+
+There is no second process in the MVP. There is a **seam** where the second process goes —
+the tasks table — and that is the point.
+
+## 2. Layers, and the two rules that carry the weight
+
+| Layer | May import | May not | Contains |
+|-------|-----------|---------|----------|
+| `api/` | `services/`, schemas | `infra/`, `telethon`, SQL | Routers, Pydantic models, auth, response redaction |
+| `services/` | `domain/`, `infra/` ports | `telethon`, FastAPI objects | Use-case orchestration, transactions, task enqueue, audit writes |
+| `domain/` | **stdlib only** | db, network, filesystem, clock, config | Classifier, offer machine, price parsers, routing, sellability, money |
+| `infra/` | third-party libraries | `services/`, `api/` | Adapters behind ports |
+
+**Rule 1 — `domain/` is pure.** The classifier, the offer machine, the price parsers and the
+routing rule decide whether a credential is destroyed and where an account is sent. Pure
+functions over plain data can be tested exhaustively against the 103 real historical
+transcripts and against fixture price lines, with no network and no database.
+
+**Rule 2 — only `infra/telegram/` imports `telethon`, and only `infra/buyers/` speaks to a
+buyer.** Enforced by a lint rule. Telethon is in maintenance mode and has already moved hosts
+once; buyers change their wording, their menus and their transports without warning. Both are
+quarantined behind ports so neither can leak into the rest of the system.
+
+## 3. Module boundaries
+
+```
+selling (service) ── the only module that may call sign_out
+    ├── domain.classifier      (pure)  → verdict + rules_version + matched marker
+    ├── domain.offer_machine   (pure)  → legal transitions only
+    ├── domain.routing         (pure)  → best buyer for this account, and why
+    ├── infra.telegram         (port)  → seller client, account client, OTP reader
+    ├── infra.buyers           (port)  → dialogue execution, prices, capacity, balances
+    ├── infra.vault            (port)  → archive copy, hash, purge
+    ├── inventory  (service)           → leases and state transitions
+    ├── sales      (service)           → immutable sale rows
+    └── audit                          → every destructive step
+```
+
+`inventory` owns account state; `selling` may only *request* transitions through it. `sales`
+is append-only with no update path. `pricing` writes prices and never reads accounts.
+
+## 4. The worker
+
+One asyncio consumer. **Selling concurrency = 1** by design: buyer bots are conversational
+and rate-limited, replies must be attributable to an offer, and session files are SQLite.
+Verification, price syncs and proxy checks run 4–8 wide because they are independent.
+
+```
+tasks(id, kind, payload, state, attempts, max_attempts, next_run_at,
+      lease_owner, lease_until, idempotency_key, last_error, created_at, updated_at)
+```
+
+- **Leases, not locks.** A crashed process's leases expire and the work is reclaimed — how a
+  run survives a restart (**I9**).
+- **Per-account exclusivity** (**B23**, **I6**): the worker refuses two tasks for one account,
+  with `accounts.lease_until` as the second guard.
+- **Idempotency keys** on everything that touches money or credentials.
+- **Retry policy is per step.** Steps are `retryable` or `must_not_repeat`; `send_offer` and
+  `sign_out` are the latter — on ambiguity they stop and ask, because a double-send burns an
+  account and a double-logout hides a failure.
+
+Task kinds: `import_path`, `verify_account`, `run_offer`, `settle_offer`, `sync_prices`,
+`sync_balances`, `purge_session`, `check_proxy`, `reconcile`, `backup`.
+
+## 5. The Telegram gateway
+
+Two client kinds and one hard boundary — this is where the audit's conflation of seller and
+account (**C5**) is resolved structurally.
+
+```python
+class TelegramGateway(Protocol):
+    async def seller_client(self, seller_id: int) -> SellerSession: ...
+    async def account_client(self, cred: Credential) -> AccountSession: ...
+
+class SellerSession(Protocol):
+    async def send(self, peer: PinnedPeer, text: str) -> MessageRef: ...
+    async def await_reply(self, peer: PinnedPeer, after: MessageRef, timeout_s: int) -> list[Message]: ...
+    async def open_mini_app(self, peer: PinnedPeer) -> WebAppSession: ...   # requestWebView
+    async def channel_history(self, channel: PinnedPeer, limit: int) -> list[Message]: ...
+
+class AccountSession(Protocol):
+    async def whoami(self) -> Identity | None            # the proof-of-login check (B3)
+    async def wait_for_login_code(self, timeout_s: int) -> str | None
+    async def authorizations(self) -> list[Authorization]
+    async def log_out(self) -> None                      # DESTRUCTIVE — one call site
+```
+
+- **`PinnedPeer` carries a resolved id, not a handle** (**B13**, **N1**). Resolved once when a
+  buyer or channel is configured. If the handle later resolves to a different id, the gateway
+  raises and the run stops — deleted bots' handles can be re-registered, and this system hands
+  out login codes.
+- **`wait_for_login_code` is event-driven** — an update handler awaited with a timeout, not a
+  polling loop. The legacy ledgers contain *"no login code arrived"* and *"gave up after
+  420s"* (**R3**); 40-second polling is part of why.
+- **`log_out()` has exactly one call site**, inside settlement, behind the confirmation token.
+  A test asserts it.
+- **`--safe-mode`** makes `log_out` raise unconditionally.
+
+## 6. The buyer port, and the price engine
+
+### 6.1 One port, three adapters
+
+```python
+class BuyerAdapter(Protocol):
+    async def fetch_prices(self) -> list[PriceQuote]: ...
+    async def fetch_capacity(self) -> list[CountryCapacity] | None: ...
+    async def fetch_balance(self) -> BuyerBalance | None: ...
+    async def run_dialogue(self, script: Dialogue, ctx: OfferContext) -> Transcript: ...
+```
+
+| Adapter | Buyers | Notes |
+|---------|--------|-------|
+| `BotChatAdapter` | TG-Lion, TG GET | Executes the buyer's declarative dialogue through the seller client against the pinned peer; sends `/list` or `/cap` for prices |
+| `MiniAppAdapter` | NewOne Receiver | `requestWebView` → signed `initData` → the app's own HTTP backend. **Read + assist in v1**; `run_dialogue` raises `NotAutomatedYet` until the capture in **[Q13]** (**D20**) |
+
+The **dialogue interpreter** understands `send`, `await`, `on_match`, `read_otp`,
+`send_secret`, `classify` — and **no verb that signs an account out**. A mistaken or
+malicious dialogue cannot destroy anything; settlement lives outside it.
+
+### 6.2 The channel listener
+
+The only always-on subscriber in the system. It joins each configured price channel with the
+seller client and receives posts as Telegram updates, so a price change reaches the matrix in
+seconds rather than at the next poll.
+
+```
+channel post ──► parser (pure, per format) ──► normalised quotes
+                      │ parse failure                    │
+                      ▼                                  ▼
+             raw text → review queue          upsert buyer_country_prices
+             old price kept, flagged stale    append buyer_price_history
+                                                        │
+                                              alerts: drop > threshold,
+                                              country vanished, spread anomaly
+```
+
+**B29 is enforced here:** a failed parse never overwrites a good price.
+
+### 6.3 Routing
+
+`domain/routing.py` is pure and answers one question with a reason attached:
+
+```
+best_buyer(account) = argmax price_cents over buyers where
+      active ∧ price fresh ∧ capacity ∧ not already offered (B6) ∧ policy satisfied
+      tie-break: higher historical sold-rate
+```
+
+It recommends; the operator decides; the confirmation token records the decision (**B30**).
+Every recommendation carries its reason, so the UI can say *"TG-Lion $0.70 — TG GET has no
+capacity for ES, NewOne price is 3 days stale"*.
+
+## 7. The vault
+
+**Files never move; state moves in the database** (**B20**) — the deliberate reversal of the
+predecessor's design, where `active/`, `2fa/`, `keep/` and `Sold/` *were* the state, which is
+the root cause of **F1**, **F3**, **F7** and **F8**.
+
+```
+data/
+├── app.db  app.db-wal  app.db-shm
+├── vault/accounts/<phone>/
+│     ├── account.session       # live credential (deleted by Telegram on logout)
+│     ├── sidecar.json          # the original, verbatim, never rewritten
+│     ├── credential.enc        # canonical {dc_id, auth_key, api_id, api_hash}, encrypted
+│     └── sold/                 # created only at settlement
+│           ├── account.session # hash-verified copy taken BEFORE logout (B21)
+│           └── manifest.json   # sha256 per file, offer id, taken_at
+├── quarantine/<reason>/<name>  # orphans, unparsable sidecars, collisions
+├── inbox/                      # optional watched drop folder
+├── exports/  backups/  logs/
+```
+
+- Every write is temp + `fsync` + atomic rename.
+- `sidecar.json` is never modified; corrections live in the database, so provenance survives
+  and re-import is always possible.
+- The path derives from the phone, so no operation ever needs to move a directory.
+- **Retention** (**B22**): after the window, `sold/account.session` is shredded; manifest and
+  sidecar remain. A revoked auth key is a liability with no value.
+
+## 8. Proxies and the circuit breaker
+
+Every sidecar carries its own SOCKS5 tuple, and **all 31 sampled accounts share one provider
+and one port** (**V4**) — so an outage is total, and its signature is silent: every offer
+becomes `unknown` while accounts and OTPs are spent (**R5**).
+
+- Proxies are extracted at import into a registry, deduplicated, secrets encrypted, and stuck
+  to their account so the exit does not change between verification and sale.
+- A health check dials the exit before a run starts.
+- **Breaker:** *N* consecutive connection failures or *M* consecutive `unknown` verdicts
+  (defaults 3 and 3) **pause the run** and raise an alert.
+- Each offer records the proxy used, so "everything failed after 14:20" is a query.
+
+## 9. Events, logging, monitoring
+
+- An in-process **event bus** is all the worker knows about the UI. The WebSocket subscribes
+  and forwards: `run.started · offer.state · offer.classified · run.paused · run.finished ·
+  import.progress · account.verified · price.updated · price.alert · balance.updated ·
+  proxy.health · alert`.
+- The frontend treats events as **cache invalidation plus a progress feed**, never as truth.
+  If the socket drops, polling keeps the screen correct.
+- **Logs** are JSON lines carrying `run_id`, `offer_id`, `buyer`, `step`, and a masked phone.
+  A scrubber processor drops secret keys (**I7**). One `grep` reconstructs a run.
+- **Health** is one endpoint and one panel: worker heartbeat, seller authorisation, channel
+  listener connected, queue depth, price staleness per buyer, proxy health, last backup, last
+  reconciliation, unreviewed unknowns.
+
+## 10. Error handling
+
+```python
+class AppError(Exception):
+    code: str            # "account.locked_2fa", "buyer.peer_mismatch", "price.parse_failed"
+    message: str         # operator-facing, no jargon, no stack
+    http_status: int
+    retryable: bool
+    details: dict
+```
+
+- **API** returns RFC 9457 `application/problem+json`; the frontend switches on `code`.
+- **Telegram errors are mapped at the gateway edge**, so no service handles a Telethon
+  exception: `FloodWaitError → telegram.flood_wait` (+ `retry_after`, rescheduled);
+  `AuthKeyUnregisteredError → account.dead`; `SessionPasswordNeededError → account.needs_2fa`;
+  `PhoneNumberBannedError → account.banned`; connection failures → `proxy.unreachable`.
+- **Buyer errors** map to `buyer.*`: `peer_mismatch`, `price_parse_failed`,
+  `mini_app_unavailable`, `api_rejected`. A buyer misbehaving pauses that buyer, not the app.
+- **A run that cannot be completed safely stops. It never guesses.**
+
+## 11. Folder structure
+
+### Backend — `app/server/`
+
+```
+app/server/
+├── main.py                  # FastAPI app + lifespan (db, vault, worker, listener, scheduler)
+├── config.py                # pydantic-settings
+├── api/
+│   ├── deps.py  errors.py  schemas/
+│   └── routes/  accounts imports buyers prices sell sales proxies sellers
+│                settings health events(WS)
+├── services/
+│   ├── inventory.py  importing.py  selling.py  buyers.py  pricing.py
+│   ├── sales.py  proxies.py  sellers.py  reconciliation.py  reporting.py  audit.py
+├── domain/                  # PURE
+│   ├── classifier.py        # markers → verdict, fixed kind order (B10)
+│   ├── offer_machine.py     # states and legal transitions
+│   ├── price_parsers.py     # the three observed formats → cents (B26, B29)
+│   ├── routing.py           # best buyer + reason (B30)
+│   ├── sellability.py  phones.py  money.py  verdicts.py  policies.py  errors.py
+├── infra/
+│   ├── db/                  # engine, models, repositories
+│   ├── telegram/            # gateway port + telethon adapter + peers + otp   ← only telethon
+│   ├── buyers/              # bot_chat.py  mini_app.py  channel.py  dialogue.py
+│   ├── vault/  secrets/  proxy/  queue/  events/  logging/
+├── worker/                  # consumer + one handler per task kind
+├── listener/                # channel subscriber
+├── jobs/                    # scheduled work
+├── migrations/              # alembic
+└── cli.py                   # import, verify, prices, reconcile, backup, export, doctor
+```
+
+### Frontend — `app/web/`
+
+```
+app/web/src/
+├── main.tsx  router.tsx
+├── api/                     # generated OpenAPI types + fetch client + zod schemas
+├── features/
+│   ├── inventory/  sell/  prices/  sales/  buyers/  imports/  dashboard/  settings/
+├── components/ui/           # shadcn primitives (owned, auditable)
+├── components/              # DataTable StatusPill MoneyCell PhoneCell PriceCell
+│                            # EmptyState ErrorState ConfirmDestructive Skeletons
+├── hooks/                   # useEvents (WS) useRunProgress useTableState
+├── lib/                     # format money/phone, verdict colours, cn
+└── styles/tokens.css
+```
+
+Layers are directories, so an illegal import shows up in a diff. The frontend is
+feature-sliced, so a change to selling touches one folder.
+
+## 12. MVP versus scale
+
+| Concern | MVP | Later, without redesign |
+|---------|-----|--------------------------|
+| Process model | One process: API + worker + listener + scheduler | Worker and listener become separate entrypoints against the same tables |
+| Database | SQLite WAL | Postgres via SQLAlchemy + Alembic |
+| Queue | Tasks table with leases | Same table, or swap the `queue` port |
+| Buyers | 3 active + 1 dormant | *n* — they are rows |
+| Transports | bot chat, mini app (read), HTTP API, channel | A sell-side buyer API is a fourth adapter |
+| Auth | Passphrase + local cookie | Users, roles, TLS — the `require_role` seam exists |
+| Concurrency | 1 selling conversation | Per-buyer concurrency; the account lease already prevents the dangerous case |
+
+Nothing in the right-hand column touches `domain/`. That is the test of whether the layering
+earns its keep.

@@ -1,0 +1,71 @@
+# ── Credentials and data — NEVER commit ───────────────────────────────────────
+# A single committed .session file publishes a live Telegram account.
+data/
+vault/
+inbox/
+quarantine/
+exports/
+backups/
+*.session
+*.session-journal
+*.dead_session
+*.code_hash
+credential.enc
+sell_ledger*.json
+seller.json
+
+# Sidecars: <phone>.json files carry api_hash, 2FA passwords and proxy credentials.
+# Whitelist real project JSON explicitly rather than the reverse.
+[0-9]*.json
+
+# Loose notes at the repo root: they have carried live API keys.
+/*.txt
+
+# Evidence screenshots. `ref image.PNG` shows the TG-Lion chat preview with a live API key
+# and the operator's account id — it must never reach a repository.
+/*.png
+/*.PNG
+/*.jpg
+/*.jpeg
+
+# ── Secrets and config ────────────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+htmlcov/
+.coverage
+
+# ── Node / frontend ───────────────────────────────────────────────────────────
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# ── Databases and logs ────────────────────────────────────────────────────────
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+logs/
+*.log
+*.jsonl
+
+# ── OS / editor ───────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+!.vscode/extensions.json

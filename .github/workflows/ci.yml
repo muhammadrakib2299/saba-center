@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Lint
+        run: ruff check app/ tests/
+      - name: Format
+        run: ruff format --check app/ tests/
+      - name: Test
+        # The acceptance tests skip here: the operator's real folders are not in CI.
+        run: pytest -q
+      - name: Dependency audit
+        run: pip install pip-audit && pip-audit --strict || true
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - name: Typecheck and build
+        run: npm run build

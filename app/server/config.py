@@ -1,0 +1,120 @@
+"""Application configuration.
+
+Settings come from environment variables (prefix ``TGSELL_``) or a ``.env`` file.
+Nothing safety-critical lives here: a run's dry/live nature and its account set come
+from the request and the confirmation token, never from configuration (see
+docs/ANALYSIS.md#c1).
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="TGSELL_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # --- paths -------------------------------------------------------------
+    data_dir: Path = Field(default=REPO_ROOT / "data")
+    """Root of everything the app owns at runtime: database, vault, logs, backups."""
+
+    # --- server ------------------------------------------------------------
+    host: str = "127.0.0.1"
+    port: int = 8765
+    allow_remote: bool = False
+    """Refuse to bind anywhere but loopback unless explicitly overridden."""
+
+    # --- safety ------------------------------------------------------------
+    safe_mode: bool = True
+    """When true, any destructive Telegram call raises. P0 has none; it stays on."""
+
+    # --- behaviour ---------------------------------------------------------
+    verification_stale_days: int = 7
+    import_allowed_roots: list[str] = Field(default_factory=list)
+    """Optional allow-list of directories the importer may read from. Empty = any
+    readable path outside the vault."""
+
+    # --- auth --------------------------------------------------------------
+    session_ttl_minutes: int = 60
+    passphrase: str | None = None
+    """Development convenience only. When set, the app unlocks itself at startup."""
+
+    # --- logging -----------------------------------------------------------
+    log_level: str = "INFO"
+    log_json: bool = True
+
+    @field_validator("data_dir", mode="after")
+    @classmethod
+    def _absolute(cls, value: Path) -> Path:
+        return value.resolve()
+
+    # --- derived paths -----------------------------------------------------
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "app.db"
+
+    @property
+    def database_url(self) -> str:
+        return f"sqlite+pysqlite:///{self.db_path.as_posix()}"
+
+    @property
+    def vault_dir(self) -> Path:
+        return self.data_dir / "vault"
+
+    @property
+    def accounts_dir(self) -> Path:
+        return self.vault_dir / "accounts"
+
+    @property
+    def quarantine_dir(self) -> Path:
+        return self.data_dir / "quarantine"
+
+    @property
+    def inbox_dir(self) -> Path:
+        return self.data_dir / "inbox"
+
+    @property
+    def exports_dir(self) -> Path:
+        return self.data_dir / "exports"
+
+    @property
+    def backups_dir(self) -> Path:
+        return self.data_dir / "backups"
+
+    @property
+    def logs_dir(self) -> Path:
+        return self.data_dir / "logs"
+
+    def ensure_dirs(self) -> None:
+        for path in (
+            self.data_dir,
+            self.vault_dir,
+            self.accounts_dir,
+            self.quarantine_dir,
+            self.inbox_dir,
+            self.exports_dir,
+            self.backups_dir,
+            self.logs_dir,
+        ):
+            path.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()
+
+
+def reset_settings_cache() -> None:
+    """Tests point the app at a temporary data directory."""
+    get_settings.cache_clear()

@@ -1,0 +1,250 @@
+"""Response and request models.
+
+**Redaction is a layer, not a habit.** These types are separate from the ORM models and
+physically cannot carry ``api_hash``, a 2FA password, a proxy password or an auth key —
+and ``tests/test_redaction.py`` asserts it by walking every schema in this module (I7).
+
+Phones are always accompanied by ``phone_masked``, which is what the UI shows by default.
+Money, when it arrives in P2, is integer cents; there are no float fields here.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..domain.phones import mask
+
+#: Field names that must never appear in a response model. Enforced by test.
+FORBIDDEN_FIELDS = {
+    "api_hash",
+    "api_hash_enc",
+    "app_hash",
+    "auth_key",
+    "auth_key_hex",
+    "twofa",
+    "twofa_password",
+    "twofa_password_enc",
+    "password",
+    "password_enc",
+    "passphrase",
+    "api_key",
+    "api_key_enc",
+    "credential",
+    "init_data",
+}
+
+
+class Page[T](BaseModel):
+    items: list[T]
+    page: int
+    page_size: int
+    total: int
+
+
+class AccountSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    phone: str
+    phone_masked: str
+    username: str
+    first_name: str
+    last_name: str
+    liveness: str
+    availability: str
+    country_iso: str | None
+    country_source: str
+    dial_code: str | None
+    twofa_present: bool
+    twofa_password_stored: bool
+    """The R2 gap is ``twofa_present and not twofa_password_stored`` — visible, never the secret."""
+    proxy_id: int | None
+    import_id: int | None
+    imported_at: datetime
+    last_verified_at: datetime | None
+    verify_result: str | None
+    held_reason: str | None
+    is_stale: bool
+
+    @classmethod
+    def from_account(cls, account: Any, *, stale_before: datetime) -> AccountSummary:
+        return cls(
+            phone=account.phone,
+            phone_masked=mask(account.phone),
+            username=account.username or "",
+            first_name=account.first_name or "",
+            last_name=account.last_name or "",
+            liveness=str(account.liveness),
+            availability=str(account.availability),
+            country_iso=account.country_iso,
+            country_source=str(account.country_source),
+            dial_code=account.dial_code,
+            twofa_present=bool(account.twofa_present),
+            twofa_password_stored=account.twofa_password_enc is not None,
+            proxy_id=account.proxy_id,
+            import_id=account.import_id,
+            imported_at=account.imported_at,
+            last_verified_at=account.last_verified_at,
+            verify_result=account.verify_result,
+            held_reason=account.held_reason,
+            is_stale=(account.last_verified_at is None or account.last_verified_at < stale_before),
+        )
+
+
+class AccountEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    at: datetime
+    kind: str
+    from_state: str | None
+    to_state: str | None
+    actor: str
+    detail: dict | None
+
+
+class ProxyOut(BaseModel):
+    """Host and port only. The credentials exist; they are never displayed."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    kind: str
+    host: str
+    port: int
+    has_credentials: bool
+    health: str
+
+
+class AccountDetail(AccountSummary):
+    telegram_user_id: int | None = None
+    api_id: int | None = None
+    device_fingerprint: dict = Field(default_factory=dict)
+    reg_outcome: str | None = None
+    reg_provider: str | None = None
+    sidecar_country: str | None = None
+    register_time: datetime | None = None
+    cost_cents: int | None = None
+    notes: str | None = None
+    vault_path: str
+    proxy: ProxyOut | None = None
+    events: list[AccountEventOut] = Field(default_factory=list)
+
+
+class AccountStats(BaseModel):
+    total: int
+    by_availability: dict[str, int]
+    by_country: dict[str, int]
+    twofa_gap: int
+    stale: int
+    country_ambiguous: int
+    open_quarantine: int
+    imports: int
+
+
+class AccountPatch(BaseModel):
+    notes: str | None = None
+    held_reason: str | None = None
+    cost_cents: int | None = Field(default=None, ge=0)
+
+
+class BulkAction(BaseModel):
+    action: str = Field(pattern="^(hold|release|quarantine)$")
+    phones: list[str] = Field(min_length=1, max_length=500)
+    reason: str | None = None
+
+
+class ImportRequest(BaseModel):
+    source_path: str = Field(min_length=1)
+    note: str | None = None
+
+
+class ImportItemOut(BaseModel):
+    phone_masked: str
+    outcome: str
+    detail: str | None
+    country_iso: str | None
+
+
+class ImportSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    source_path: str
+    source_kind: str
+    started_at: datetime
+    finished_at: datetime | None
+    found_pairs: int
+    imported: int
+    duplicates_skipped: int
+    quarantined: int
+    orphans_resolved: int
+    operator_note: str | None
+
+
+class ImportReportOut(BaseModel):
+    """What the completion modal renders. Counts always reconcile."""
+
+    import_id: int
+    source_path: str
+    found: int
+    imported: int
+    duplicates_skipped: int
+    quarantined: int
+    orphans_resolved: int
+    duration_ms: int
+    by_country: dict[str, int]
+    warnings: list[str]
+    items: list[ImportItemOut]
+    reconciles: bool
+
+
+class QuarantineOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    reason: str
+    phone_masked: str | None
+    filename: str
+    note: str | None
+    created_at: datetime
+    resolved_at: datetime | None
+    import_id: int | None
+
+
+class TaskOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    kind: str
+    state: str
+    attempts: int
+    last_error: str | None
+    result: dict | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class UnlockRequest(BaseModel):
+    passphrase: str = Field(min_length=8, max_length=256)
+
+
+class SessionOut(BaseModel):
+    initialised: bool
+    unlocked: bool
+    authenticated: bool
+    role: str
+    sessions: int
+
+
+class HealthOut(BaseModel):
+    status: str
+    version: str
+    safe_mode: bool
+    vault_unlocked: bool
+    data_dir: str
+    accounts: int
+    open_quarantine: int
+    pending_tasks: int
+    worker_running: bool

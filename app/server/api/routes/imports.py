@@ -1,0 +1,160 @@
+"""Import endpoints.
+
+The import itself is a task — nothing that walks a thousand files runs inside an HTTP
+request. The completion **report** is a first-class resource because the operator asked
+for it as a modal, and because counts that reconcile are how you know an import was
+faithful.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ...domain.errors import NotFoundError
+from ...domain.phones import mask
+from ...infra.models import ImportItem, ImportRun, QuarantineItem, Task
+from ...services import audit
+from ...services.importing import validate_source
+from ...worker import enqueue
+from ..deps import db_session, require_operator
+from ..schemas import (
+    ImportItemOut,
+    ImportReportOut,
+    ImportRequest,
+    ImportSummary,
+    QuarantineOut,
+    TaskOut,
+)
+
+router = APIRouter(tags=["imports"])
+
+
+@router.post("/imports", response_model=TaskOut, status_code=202)
+def start_import(
+    payload: ImportRequest,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> TaskOut:
+    source = validate_source(payload.source_path)  # fails fast, before a task exists
+    task = enqueue(
+        session,
+        "import_path",
+        {"source_path": str(source), "note": payload.note},
+    )
+    audit.record(
+        session,
+        action="import.requested",
+        entity_type="task",
+        entity_id=task.id,
+        after={"source_path": str(source), "note": payload.note},
+    )
+    return TaskOut.model_validate(task)
+
+
+@router.get("/imports", response_model=list[ImportSummary])
+def list_imports(
+    limit: int = 50,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> list[ImportSummary]:
+    rows = session.scalars(
+        select(ImportRun).order_by(ImportRun.started_at.desc()).limit(min(limit, 200))
+    ).all()
+    return [ImportSummary.model_validate(r) for r in rows]
+
+
+@router.get("/imports/{import_id}/report", response_model=ImportReportOut)
+def import_report(
+    import_id: int,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ImportReportOut:
+    run = session.get(ImportRun, import_id)
+    if run is None:
+        raise NotFoundError(f"No import with id {import_id}.")
+
+    items = session.scalars(
+        select(ImportItem).where(ImportItem.import_id == import_id).order_by(ImportItem.id)
+    ).all()
+
+    by_country: dict[str, int] = {}
+    for item in items:
+        if item.outcome.value in {"imported", "resolved"} and item.country_iso:
+            by_country[item.country_iso] = by_country.get(item.country_iso, 0) + 1
+
+    warnings: list[str] = []
+    if run.error:
+        warnings.append(run.error)
+    if run.finished_at and not run.reconciles:
+        warnings.append("Counts do not reconcile — please report this.")
+    if run.imported == 0 and run.found_pairs > 0:
+        warnings.append("Nothing new arrived: every item was already held or quarantined.")
+
+    duration_ms = (
+        int((run.finished_at - run.started_at).total_seconds() * 1000) if run.finished_at else 0
+    )
+
+    return ImportReportOut(
+        import_id=run.id,
+        source_path=run.source_path,
+        found=run.found_pairs,
+        imported=run.imported,
+        duplicates_skipped=run.duplicates_skipped,
+        quarantined=run.quarantined,
+        orphans_resolved=run.orphans_resolved,
+        duration_ms=duration_ms,
+        by_country=dict(sorted(by_country.items(), key=lambda kv: -kv[1])),
+        warnings=warnings,
+        items=[
+            ImportItemOut(
+                phone_masked=mask(i.phone),
+                outcome=i.outcome.value,
+                detail=i.detail,
+                country_iso=i.country_iso,
+            )
+            for i in items
+        ],
+        reconciles=run.reconciles,
+    )
+
+
+@router.get("/quarantine", response_model=list[QuarantineOut])
+def list_quarantine(
+    reason: str | None = None,
+    include_resolved: bool = False,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> list[QuarantineOut]:
+    stmt = select(QuarantineItem).order_by(QuarantineItem.created_at.desc())
+    if reason:
+        stmt = stmt.where(QuarantineItem.reason == reason)
+    if not include_resolved:
+        stmt = stmt.where(QuarantineItem.resolved_at.is_(None))
+
+    return [
+        QuarantineOut(
+            id=row.id,
+            reason=row.reason.value,
+            phone_masked=mask(row.phone) if row.phone else None,
+            filename=row.filename,
+            note=row.note,
+            created_at=row.created_at,
+            resolved_at=row.resolved_at,
+            import_id=row.import_id,
+        )
+        for row in session.scalars(stmt).all()
+    ]
+
+
+@router.get("/tasks/{task_id}", response_model=TaskOut)
+def get_task(
+    task_id: int,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> TaskOut:
+    task = session.get(Task, task_id)
+    if task is None:
+        raise NotFoundError(f"No task with id {task_id}.")
+    return TaskOut.model_validate(task)

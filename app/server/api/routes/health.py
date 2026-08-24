@@ -1,0 +1,45 @@
+"""Health: one endpoint the dashboard panel reads.
+
+A silently dead job or a locked vault should be visible as a value, not as an absence.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ... import __version__
+from ...config import get_settings
+from ...domain.states import TaskState
+from ...infra.models import Account, QuarantineItem, Task
+from ...infra.secrets import secret_box
+from ..deps import db_session
+from ..schemas import HealthOut
+
+router = APIRouter(tags=["ops"])
+
+
+@router.get("/health", response_model=HealthOut)
+def health(session: Session = Depends(db_session)) -> HealthOut:
+    settings = get_settings()
+    from ...main import worker_is_running  # late import: avoids a cycle at import time
+
+    return HealthOut(
+        status="ok",
+        version=__version__,
+        safe_mode=settings.safe_mode,
+        vault_unlocked=secret_box.unlocked,
+        data_dir=str(settings.data_dir),
+        accounts=session.scalar(select(func.count(Account.id)).where(Account.deleted_at.is_(None)))
+        or 0,
+        open_quarantine=session.scalar(
+            select(func.count(QuarantineItem.id)).where(QuarantineItem.resolved_at.is_(None))
+        )
+        or 0,
+        pending_tasks=session.scalar(
+            select(func.count(Task.id)).where(Task.state.in_([TaskState.PENDING, TaskState.LEASED]))
+        )
+        or 0,
+        worker_running=worker_is_running(),
+    )

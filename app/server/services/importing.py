@@ -1,0 +1,570 @@
+"""Taking delivery: a local path becomes trustworthy inventory.
+
+Rules this implements, from docs/PRODUCT.md and docs/WORKFLOWS.md:
+
+* **B1** — duplicates are detected by phone *before any file is copied*, and are a normal
+  outcome, never an error. Re-running an import over the same folder is the intended way
+  to work.
+* **B2** — a pair is atomic. A half-pair is quarantined, and **auto-resolves** when the
+  missing half arrives in a later import.
+* **B3** — nothing arrives sellable. Everything lands ``unverified``; only a proved
+  sign-in promotes it (P1).
+* **B4** — country comes from the number, not the sidecar.
+* **B20** — the source tree is never modified. The importer copies.
+
+One pair at a time, each committed on its own, so a failure at pair 24 leaves 23
+imported rather than nothing.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import Settings, get_settings
+from ..domain import phones
+from ..domain.credential import SessionError, read_credential
+from ..domain.errors import ImportPathError
+from ..domain.sidecar import Proxy as ProxyValue
+from ..domain.sidecar import Sidecar, SidecarError, parse_sidecar
+from ..domain.states import (
+    AccountEventKind,
+    Availability,
+    ImportItemOutcome,
+    Liveness,
+    QuarantineReason,
+)
+from ..infra.db import session_scope, utcnow
+from ..infra.logging import get_logger
+from ..infra.models import Account, ImportItem, ImportRun, Proxy, QuarantineItem
+from ..infra.secrets import secret_box
+from ..infra.vault import Vault
+from . import audit
+
+log = get_logger(__name__)
+
+SESSION_EXT = ".session"
+SIDECAR_EXT = ".json"
+
+#: Extensions the predecessor used to encode state in the filename. They are evidence,
+#: not state, so they are quarantined rather than interpreted (docs/MIGRATION.md §3).
+LEGACY_MARKER_EXTS = {".dead_session", ".code_hash"}
+
+
+@dataclass
+class ImportItemResult:
+    phone: str
+    outcome: ImportItemOutcome
+    detail: str | None = None
+    country_iso: str | None = None
+
+
+@dataclass
+class ImportReport:
+    import_id: int
+    source_path: str
+    found: int = 0
+    imported: int = 0
+    duplicates_skipped: int = 0
+    quarantined: int = 0
+    orphans_resolved: int = 0
+    duration_ms: int = 0
+    by_country: dict[str, int] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+    items: list[ImportItemResult] = field(default_factory=list)
+
+    @property
+    def reconciles(self) -> bool:
+        return self.found == self.imported + self.duplicates_skipped + self.quarantined
+
+
+@dataclass
+class _Candidate:
+    stem: str
+    phone: str
+    session: Path | None
+    sidecar: Path | None
+    extras: list[Path] = field(default_factory=list)
+
+
+def scan(root: Path) -> tuple[list[_Candidate], list[str]]:
+    """Group a directory's files by filename stem. Pure enough to test on its own."""
+    grouped: dict[str, _Candidate] = {}
+    warnings: list[str] = []
+
+    for entry in sorted(root.iterdir()):
+        if entry.is_dir():
+            continue
+        stem, ext = entry.stem, entry.suffix.lower()
+        phone = phones.normalise_phone(stem)
+        candidate = grouped.setdefault(
+            stem, _Candidate(stem=stem, phone=phone, session=None, sidecar=None)
+        )
+        if ext == SESSION_EXT:
+            candidate.session = entry
+        elif ext == SIDECAR_EXT:
+            candidate.sidecar = entry
+        elif ext in LEGACY_MARKER_EXTS:
+            candidate.extras.append(entry)
+        else:
+            warnings.append(f"ignored unrelated file: {entry.name}")
+
+    return list(grouped.values()), warnings
+
+
+def validate_source(path_str: str, settings: Settings | None = None) -> Path:
+    settings = settings or get_settings()
+    if not path_str or not path_str.strip():
+        raise ImportPathError("Give a folder to import from.")
+
+    path = Path(path_str.strip()).expanduser()
+    try:
+        path = path.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise ImportPathError(f"That path could not be opened: {path_str}") from exc
+
+    if not path.is_dir():
+        raise ImportPathError("The import source must be a folder.")
+
+    if Vault(settings).is_inside_vault(path):
+        raise ImportPathError("Refusing to import the vault into itself.")
+
+    allowed = [Path(p).expanduser().resolve() for p in settings.import_allowed_roots if p]
+    if allowed and not any(path == root or root in path.parents for root in allowed):
+        raise ImportPathError("That folder is outside the allowed import roots.")
+
+    return path
+
+
+class Importer:
+    def __init__(self, settings: Settings | None = None, vault: Vault | None = None) -> None:
+        self.settings = settings or get_settings()
+        self.vault = vault or Vault(self.settings)
+
+    # -- public ------------------------------------------------------------
+    def run(
+        self,
+        source: Path,
+        *,
+        note: str | None = None,
+        progress: Callable[[ImportReport], None] | None = None,
+    ) -> ImportReport:
+        started = time.perf_counter()
+        candidates, warnings = scan(source)
+
+        with session_scope() as session:
+            import_run = ImportRun(
+                source_path=str(source), source_kind="folder", operator_note=note
+            )
+            session.add(import_run)
+            session.flush()
+            import_id = import_run.id
+            audit.record(
+                session,
+                action="import.started",
+                entity_type="import",
+                entity_id=import_id,
+                after={"source_path": str(source), "candidates": len(candidates)},
+            )
+
+        report = ImportReport(import_id=import_id, source_path=str(source), warnings=list(warnings))
+        counts: Counter[str] = Counter()
+
+        for candidate in candidates:
+            # Every stem is its own transaction: a failure at 24 leaves 23 imported.
+            try:
+                with session_scope() as session:
+                    result = self._process(session, import_id, candidate)
+            except Exception as exc:  # pragma: no cover - defensive, must never abort a run
+                log.error("import.item_failed", stem=candidate.stem, error=str(exc))
+                result = ImportItemResult(
+                    phone=candidate.phone or candidate.stem,
+                    outcome=ImportItemOutcome.QUARANTINED,
+                    detail=f"unexpected failure: {exc}",
+                )
+                with session_scope() as session:
+                    self._record_item(session, import_id, result)
+
+            report.items.append(result)
+            report.found += 1
+            if result.outcome is ImportItemOutcome.IMPORTED:
+                report.imported += 1
+                if result.country_iso:
+                    counts[result.country_iso] += 1
+            elif result.outcome is ImportItemOutcome.DUPLICATE:
+                report.duplicates_skipped += 1
+            elif result.outcome is ImportItemOutcome.QUARANTINED:
+                report.quarantined += 1
+            elif result.outcome is ImportItemOutcome.RESOLVED:
+                report.imported += 1
+                report.orphans_resolved += 1
+                if result.country_iso:
+                    counts[result.country_iso] += 1
+
+            if progress:
+                progress(report)
+
+        report.by_country = dict(counts.most_common())
+        report.duration_ms = int((time.perf_counter() - started) * 1000)
+
+        with session_scope() as session:
+            import_run = session.get(ImportRun, import_id)
+            assert import_run is not None
+            import_run.found_pairs = report.found
+            import_run.imported = report.imported
+            import_run.duplicates_skipped = report.duplicates_skipped
+            import_run.quarantined = report.quarantined
+            import_run.orphans_resolved = report.orphans_resolved
+            import_run.finished_at = utcnow()
+            audit.record(
+                session,
+                action="import.finished",
+                entity_type="import",
+                entity_id=import_id,
+                after={
+                    "found": report.found,
+                    "imported": report.imported,
+                    "duplicates": report.duplicates_skipped,
+                    "quarantined": report.quarantined,
+                    "orphans_resolved": report.orphans_resolved,
+                },
+            )
+
+        if not report.reconciles:  # pragma: no cover - guarded by tests
+            report.warnings.append(
+                "Counts do not reconcile — this is a bug, not a data problem. Please report it."
+            )
+
+        log.info(
+            "import.done",
+            import_id=import_id,
+            found=report.found,
+            imported=report.imported,
+            duplicates=report.duplicates_skipped,
+            quarantined=report.quarantined,
+            resolved=report.orphans_resolved,
+            ms=report.duration_ms,
+        )
+        return report
+
+    # -- one artefact ------------------------------------------------------
+    def _process(self, session: Session, import_id: int, cand: _Candidate) -> ImportItemResult:
+        for extra in cand.extras:
+            self._quarantine(
+                session,
+                import_id,
+                QuarantineReason.LEGACY_MARKER,
+                extra,
+                cand.phone,
+                note="state encoded in a file extension is evidence, not state",
+            )
+
+        if not phones.is_plausible(cand.phone):
+            path = cand.session or cand.sidecar
+            if path is not None:
+                self._quarantine(
+                    session,
+                    import_id,
+                    QuarantineReason.BAD_SIDECAR,
+                    path,
+                    None,
+                    note=f"filename is not a phone number: {cand.stem}",
+                )
+            return self._record_item(
+                session,
+                import_id,
+                ImportItemResult(cand.stem, ImportItemOutcome.QUARANTINED, "not a phone number"),
+            )
+
+        session_file, sidecar_file = cand.session, cand.sidecar
+        resolved_quarantine: QuarantineItem | None = None
+
+        # B2 — auto-resolution: does an earlier import hold the missing half?
+        if session_file is None or sidecar_file is None:
+            wanted = (
+                QuarantineReason.ORPHAN_SESSION
+                if session_file is None
+                else QuarantineReason.ORPHAN_SIDECAR
+            )
+            held = session.scalar(
+                select(QuarantineItem).where(
+                    QuarantineItem.phone == cand.phone,
+                    QuarantineItem.reason == wanted,
+                    QuarantineItem.resolved_at.is_(None),
+                )
+            )
+            if held is not None and Path(held.stored_path).is_file():
+                resolved_quarantine = held
+                if session_file is None:
+                    session_file = Path(held.stored_path)
+                else:
+                    sidecar_file = Path(held.stored_path)
+
+        if session_file is None or sidecar_file is None:
+            present = sidecar_file or session_file
+            assert present is not None
+            reason = (
+                QuarantineReason.ORPHAN_SIDECAR
+                if session_file is None
+                else QuarantineReason.ORPHAN_SESSION
+            )
+            missing = "session" if session_file is None else "sidecar"
+            self._quarantine(
+                session,
+                import_id,
+                reason,
+                present,
+                cand.phone,
+                note=f"waiting for the missing {missing}",
+            )
+            return self._record_item(
+                session,
+                import_id,
+                ImportItemResult(cand.phone, ImportItemOutcome.QUARANTINED, f"{missing} missing"),
+            )
+
+        # B1 — duplicate check happens before a single byte is copied.
+        existing = session.scalar(
+            select(Account).where(Account.phone == cand.phone, Account.deleted_at.is_(None))
+        )
+        if existing is not None:
+            return self._record_item(
+                session,
+                import_id,
+                ImportItemResult(
+                    cand.phone,
+                    ImportItemOutcome.DUPLICATE,
+                    "already in inventory",
+                    country_iso=existing.country_iso,
+                ),
+            )
+
+        try:
+            raw = json.loads(sidecar_file.read_text(encoding="utf-8-sig"))
+            sidecar = parse_sidecar(raw, fallback_phone=cand.phone)
+        except (OSError, json.JSONDecodeError, SidecarError) as exc:
+            self._quarantine(
+                session,
+                import_id,
+                QuarantineReason.BAD_SIDECAR,
+                sidecar_file,
+                cand.phone,
+                note=str(exc),
+            )
+            self._quarantine(
+                session,
+                import_id,
+                QuarantineReason.BAD_SIDECAR,
+                session_file,
+                cand.phone,
+                note="its sidecar could not be parsed",
+            )
+            return self._record_item(
+                session,
+                import_id,
+                ImportItemResult(cand.phone, ImportItemOutcome.QUARANTINED, f"bad sidecar: {exc}"),
+            )
+
+        try:
+            credential = read_credential(session_file)
+        except SessionError as exc:
+            self._quarantine(
+                session,
+                import_id,
+                QuarantineReason.BAD_SESSION,
+                session_file,
+                cand.phone,
+                note=str(exc),
+            )
+            self._quarantine(
+                session,
+                import_id,
+                QuarantineReason.BAD_SESSION,
+                sidecar_file,
+                cand.phone,
+                note="its session could not be read",
+            )
+            return self._record_item(
+                session,
+                import_id,
+                ImportItemResult(cand.phone, ImportItemOutcome.QUARANTINED, f"bad session: {exc}"),
+            )
+
+        stored = self.vault.store_pair(
+            cand.phone, session_src=session_file, sidecar_src=sidecar_file
+        )
+        try:
+            self.vault.store_credential(
+                cand.phone,
+                secret_box.encrypt_json(
+                    credential.to_canonical(api_id=sidecar.api_id, api_hash=sidecar.api_hash),
+                    table="vault",
+                    column="credential",
+                    row=cand.phone,
+                ),
+            )
+            account = self._create_account(
+                session, import_id, cand.phone, sidecar, stored.directory
+            )
+        except Exception:
+            self.vault.remove_account_dir(cand.phone)
+            raise
+
+        outcome = ImportItemOutcome.RESOLVED if resolved_quarantine else ImportItemOutcome.IMPORTED
+        if resolved_quarantine is not None:
+            resolved_quarantine.resolved_at = utcnow()
+            resolved_quarantine.resolved_by_import_id = import_id
+
+        # A pair supersedes any other open orphan for the same phone.
+        for open_item in session.scalars(
+            select(QuarantineItem).where(
+                QuarantineItem.phone == cand.phone,
+                QuarantineItem.resolved_at.is_(None),
+                QuarantineItem.reason.in_(
+                    [QuarantineReason.ORPHAN_SESSION, QuarantineReason.ORPHAN_SIDECAR]
+                ),
+            )
+        ):
+            open_item.resolved_at = utcnow()
+            open_item.resolved_by_import_id = import_id
+
+        return self._record_item(
+            session,
+            import_id,
+            ImportItemResult(cand.phone, outcome, "imported", country_iso=account.country_iso),
+        )
+
+    # -- helpers -----------------------------------------------------------
+    def _create_account(
+        self, session: Session, import_id: int, phone: str, sidecar: Sidecar, directory: Path
+    ) -> Account:
+        country = phones.resolve_country(phone, sidecar.reg_country)
+        proxy_id = self._upsert_proxy(session, sidecar.proxy)
+
+        register_time = None
+        if sidecar.register_time:
+            try:
+                register_time = datetime.fromtimestamp(sidecar.register_time, tz=UTC)
+            except (OverflowError, OSError, ValueError):
+                register_time = None
+
+        account = Account(
+            phone=phone,
+            telegram_user_id=sidecar.telegram_user_id,
+            first_name=sidecar.first_name,
+            last_name=sidecar.last_name,
+            username=sidecar.username,
+            liveness=Liveness.UNKNOWN,
+            availability=Availability.UNVERIFIED,
+            country_iso=country.iso,
+            country_source=country.source,
+            dial_code=country.dial_code,
+            sidecar_country=(sidecar.reg_country or None),
+            import_id=import_id,
+            proxy_id=proxy_id,
+            vault_path=str(directory),
+            api_id=sidecar.api_id,
+            api_hash_enc=secret_box.encrypt(
+                sidecar.api_hash, table="accounts", column="api_hash", row=phone
+            ),
+            device_fingerprint=sidecar.device_fingerprint,
+            twofa_present=sidecar.twofa_present,
+            twofa_password_enc=secret_box.encrypt(
+                sidecar.twofa, table="accounts", column="twofa", row=phone
+            ),
+            reg_outcome=(sidecar.reg_outcome or None),
+            reg_provider=(sidecar.reg_provider or None),
+            register_time=register_time,
+        )
+        session.add(account)
+        session.flush()
+
+        audit.account_event(
+            session,
+            account_id=account.id,
+            kind=AccountEventKind.IMPORTED,
+            to_state=Availability.UNVERIFIED.value,
+            actor="importer",
+            detail={
+                "import_id": import_id,
+                "country_iso": country.iso,
+                "country_source": country.source.value,
+                "sidecar_country": sidecar.reg_country,
+                "twofa_present": sidecar.twofa_present,
+            },
+        )
+        return account
+
+    def _upsert_proxy(self, session: Session, proxy: ProxyValue | None) -> int | None:
+        if proxy is None:
+            return None
+        kind, host, port, username = proxy.identity
+        existing = session.scalar(
+            select(Proxy).where(
+                Proxy.kind == kind,
+                Proxy.host == host,
+                Proxy.port == port,
+                Proxy.username == (username or None),
+            )
+        )
+        if existing is not None:
+            return existing.id
+
+        row = Proxy(
+            kind=kind,
+            host=host,
+            port=port,
+            username=username or None,
+            password_enc=secret_box.encrypt(
+                proxy.password, table="proxies", column="password", row=f"{host}:{port}"
+            ),
+            rdns=proxy.rdns,
+        )
+        session.add(row)
+        session.flush()
+        return row.id
+
+    def _quarantine(
+        self,
+        session: Session,
+        import_id: int,
+        reason: QuarantineReason,
+        source: Path,
+        phone: str | None,
+        *,
+        note: str | None = None,
+    ) -> QuarantineItem:
+        stored = self.vault.quarantine(reason.value, source)
+        item = QuarantineItem(
+            import_id=import_id,
+            reason=reason,
+            phone=phone,
+            filename=source.name,
+            stored_path=str(stored),
+            source_path=str(source),
+            note=note,
+        )
+        session.add(item)
+        return item
+
+    def _record_item(
+        self, session: Session, import_id: int, result: ImportItemResult
+    ) -> ImportItemResult:
+        session.add(
+            ImportItem(
+                import_id=import_id,
+                phone=result.phone,
+                outcome=result.outcome,
+                detail=result.detail,
+                country_iso=result.country_iso,
+            )
+        )
+        return result

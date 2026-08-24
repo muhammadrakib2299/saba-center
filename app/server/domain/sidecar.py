@@ -1,0 +1,179 @@
+"""Parsing the ``<phone>.json`` sidecar into a typed value object.
+
+Pure. No I/O.
+
+Two things the inherited documentation got wrong and this module gets right:
+
+* ``proxy`` is a **six-element array** ``[type, host, port, rdns, user, pass]`` — the
+  PySocks/Telethon positional tuple — not the object the audit documents. Verified
+  against all 31 live sidecars (docs/ANALYSIS.md#c4). The object form is accepted too,
+  because a tolerant parser costs three lines and a wrong assumption costs an import.
+* ``status`` answers two questions at once, so it is mapped rather than stored.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from .phones import normalise_phone
+
+# PySocks numeric proxy types.
+_PROXY_KINDS = {1: "socks4", 2: "socks5", 3: "http"}
+
+#: Keys copied verbatim into ``device_fingerprint``. Everything Telegram is told about
+#: the "device" must survive, or a re-dial looks like a different machine.
+FINGERPRINT_KEYS = (
+    "app_version",
+    "device",
+    "sdk",
+    "lang_code",
+    "system_lang_code",
+    "lang_pack",
+    "tz_offset",
+    "perf_cat",
+    "ipv6",
+)
+
+
+class SidecarError(ValueError):
+    """The sidecar cannot be understood. The pair goes to quarantine, never to inventory."""
+
+
+@dataclass(frozen=True, slots=True)
+class Proxy:
+    kind: str
+    host: str
+    port: int
+    rdns: bool = True
+    username: str | None = None
+    password: str | None = None
+
+    @property
+    def identity(self) -> tuple[str, str, int, str]:
+        """Deduplication key. The password is deliberately not part of it."""
+        return (self.kind, self.host, self.port, self.username or "")
+
+
+@dataclass(frozen=True, slots=True)
+class Sidecar:
+    phone: str
+    telegram_user_id: int | None
+    first_name: str
+    last_name: str
+    username: str
+    api_id: int | None
+    api_hash: str | None
+    twofa: str | None
+    register_time: int | None
+    status: str | None
+    reg_country: str | None
+    reg_outcome: str | None
+    reg_provider: str | None
+    proxy: Proxy | None
+    device_fingerprint: dict[str, Any] = field(default_factory=dict)
+    raw: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def twofa_present(self) -> bool:
+        return bool((self.twofa or "").strip())
+
+
+def _parse_proxy(value: Any) -> Proxy | None:
+    if not value:
+        return None
+
+    if isinstance(value, (list, tuple)):
+        # (proxy_type, addr, port, rdns, username, password)
+        if len(value) < 3:
+            raise SidecarError(f"proxy array too short: {len(value)} elements")
+        kind_raw, host, port = value[0], value[1], value[2]
+        rdns = bool(value[3]) if len(value) > 3 else True
+        username = value[4] if len(value) > 4 else None
+        password = value[5] if len(value) > 5 else None
+    elif isinstance(value, dict):
+        kind_raw = value.get("proxy_type") or value.get("type") or value.get("kind")
+        host = value.get("addr") or value.get("host") or value.get("ip")
+        port = value.get("port")
+        rdns = bool(value.get("rdns", True))
+        username = value.get("username") or value.get("user")
+        password = value.get("password") or value.get("pass")
+    else:
+        raise SidecarError(f"proxy has unsupported type {type(value).__name__}")
+
+    if host is None or port is None:
+        raise SidecarError("proxy is missing a host or a port")
+
+    if isinstance(kind_raw, int):
+        kind = _PROXY_KINDS.get(kind_raw, f"unknown:{kind_raw}")
+    else:
+        kind = str(kind_raw or "socks5").lower()
+
+    try:
+        port_int = int(port)
+    except (TypeError, ValueError) as exc:  # pragma: no cover - defensive
+        raise SidecarError(f"proxy port is not a number: {port!r}") from exc
+
+    return Proxy(
+        kind=kind,
+        host=str(host),
+        port=port_int,
+        rdns=rdns,
+        username=str(username) if username else None,
+        password=str(password) if password else None,
+    )
+
+
+def parse_sidecar(data: Any, *, fallback_phone: str | None = None) -> Sidecar:
+    """Build a :class:`Sidecar` from decoded JSON.
+
+    ``fallback_phone`` is the filename stem, used when the sidecar's own ``phone`` field
+    is missing — the file name is evidence too.
+    """
+    if not isinstance(data, dict):
+        raise SidecarError(f"sidecar is {type(data).__name__}, expected an object")
+
+    phone = normalise_phone(
+        str(data.get("phone") or data.get("session_file") or fallback_phone or "")
+    )
+    if not phone:
+        raise SidecarError("sidecar carries no phone number")
+
+    user_id = data.get("user_id")
+    try:
+        user_id_int = int(user_id) if user_id not in (None, "") else None
+    except (TypeError, ValueError):
+        user_id_int = None
+
+    api_id = data.get("api_id") or data.get("app_id")
+    try:
+        api_id_int = int(api_id) if api_id not in (None, "") else None
+    except (TypeError, ValueError):
+        api_id_int = None
+
+    register_time = data.get("register_time")
+    try:
+        register_time_int = int(register_time) if register_time not in (None, "") else None
+    except (TypeError, ValueError):
+        register_time_int = None
+
+    fingerprint = {k: data[k] for k in FINGERPRINT_KEYS if k in data}
+
+    return Sidecar(
+        phone=phone,
+        telegram_user_id=user_id_int,
+        first_name=str(data.get("first_name") or ""),
+        last_name=str(data.get("last_name") or ""),
+        username=str(data.get("username") or ""),
+        api_id=api_id_int,
+        api_hash=(data.get("api_hash") or data.get("app_hash") or None),
+        twofa=data.get("twoFA") or data.get("twofa") or None,
+        register_time=register_time_int,
+        status=data.get("status"),
+        reg_country=data.get("reg_country"),
+        reg_outcome=data.get("reg_outcome"),
+        reg_provider=data.get("reg_provider"),
+        proxy=_parse_proxy(data.get("proxy")),
+        device_fingerprint=fingerprint,
+        raw=data,
+    )

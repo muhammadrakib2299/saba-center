@@ -1,0 +1,88 @@
+"""Structured logging with a scrubber.
+
+Logs here carry phone numbers, buyer text and file paths. One processor enforces I7 in
+a single place: known secret keys are dropped, phones are masked. A log line that leaks
+a credential is as bad as an API response that does.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import re
+import sys
+from typing import Any
+
+import structlog
+
+from ..config import Settings, get_settings
+
+SECRET_KEYS = {
+    "api_hash",
+    "app_hash",
+    "auth_key",
+    "auth_key_hex",
+    "twofa",
+    "twoFA",
+    "twofa_password",
+    "password",
+    "passphrase",
+    "proxy_password",
+    "api_key",
+    "init_data",
+    "code",
+    "otp",
+    "session_string",
+    "dek",
+}
+
+_PHONE_RE = re.compile(r"\b(\d{5})(\d{2,7})(\d{3})\b")
+
+
+def _mask_phones(text: str) -> str:
+    return _PHONE_RE.sub(lambda m: f"{m.group(1)}…{m.group(3)}", text)
+
+
+def scrub(_logger: Any, _name: str, event_dict: dict) -> dict:
+    for key in list(event_dict):
+        if key.lower() in {k.lower() for k in SECRET_KEYS}:
+            event_dict[key] = "«redacted»"
+        elif isinstance(event_dict[key], str):
+            event_dict[key] = _mask_phones(event_dict[key])
+    return event_dict
+
+
+def configure_logging(settings: Settings | None = None) -> None:
+    settings = settings or get_settings()
+    settings.ensure_dirs()
+
+    level = getattr(logging, settings.log_level.upper(), logging.INFO)
+    handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
+    with contextlib.suppress(OSError):  # a read-only volume must not stop the app
+        handlers.append(logging.FileHandler(settings.logs_dir / "app.jsonl", encoding="utf-8"))
+
+    logging.basicConfig(format="%(message)s", level=level, handlers=handlers, force=True)
+
+    renderer = (
+        structlog.processors.JSONRenderer()
+        if settings.log_json
+        else structlog.dev.ConsoleRenderer(colors=False)
+    )
+
+    structlog.configure(
+        processors=[
+            structlog.contextvars.merge_contextvars,
+            structlog.processors.add_log_level,
+            structlog.processors.TimeStamper(fmt="iso", utc=True),
+            scrub,
+            structlog.processors.StackInfoRenderer(),
+            renderer,
+        ],
+        wrapper_class=structlog.make_filtering_bound_logger(level),
+        logger_factory=structlog.stdlib.LoggerFactory(),
+        cache_logger_on_first_use=True,
+    )
+
+
+def get_logger(name: str = "tgsell") -> Any:
+    return structlog.get_logger(name)

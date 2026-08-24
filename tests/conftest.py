@@ -1,0 +1,151 @@
+"""Test fixtures.
+
+Every test runs against a throwaway data directory, so nothing here can touch the real
+vault. The one exception is the acceptance test, which *reads* the operator's real
+folders — it never writes to them, because the importer copies (B20).
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+#: The operator's live folders. Present on the workstation, absent in CI.
+REAL_DELIVERY = Path(r"D:\SB Pro\TG AC - Session & Json")
+REAL_FIXTURE = REPO_ROOT / "Accounts files"
+
+TEST_PASSPHRASE = "test-passphrase-123"
+
+
+@pytest.fixture()
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the whole app at a temporary directory and rebuild its schema."""
+    target = tmp_path / "data"
+    monkeypatch.setenv("TGSELL_DATA_DIR", str(target))
+    monkeypatch.setenv("TGSELL_PASSPHRASE", TEST_PASSPHRASE)
+    monkeypatch.delenv("TGSELL_IMPORT_ALLOWED_ROOTS", raising=False)
+
+    from app.server import config
+    from app.server.infra import db
+    from app.server.services import auth
+
+    config.reset_settings_cache()
+    db.reset_engine()
+    auth.reset_for_tests()
+
+    settings = config.get_settings()
+    settings.ensure_dirs()
+
+    from app.server.schema import ensure_schema
+
+    ensure_schema()
+
+    with db.session_scope() as session:
+        auth.autounlock_from_settings(session)
+
+    yield target
+
+    db.reset_engine()
+    config.reset_settings_cache()
+    auth.reset_for_tests()
+
+
+@pytest.fixture()
+def client(data_dir: Path):
+    """A TestClient with the worker loop disabled — tests drive tasks explicitly."""
+    from fastapi.testclient import TestClient
+
+    from app.server.main import create_app
+
+    app = create_app()
+    with TestClient(app, base_url="http://127.0.0.1:8765") as test_client:
+        yield test_client
+
+
+def make_session_file(path: Path, *, dc_id: int = 4, auth_key: bytes | None = None) -> Path:
+    """Build a minimal Telethon-shaped session database.
+
+    Same schema version (8) and same 256-byte auth key length as the real files, so the
+    credential reader is exercised against the real shape rather than a mock.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path)
+    try:
+        con.execute("CREATE TABLE version (version integer primary key)")
+        con.execute("INSERT INTO version VALUES (8)")
+        con.execute(
+            "CREATE TABLE sessions (dc_id integer primary key, server_address text, "
+            "port integer, auth_key blob, takeout_id integer)"
+        )
+        con.execute(
+            "INSERT INTO sessions VALUES (?,?,?,?,?)",
+            (dc_id, "149.154.167.92", 443, auth_key or os.urandom(256), None),
+        )
+        con.execute("CREATE TABLE entities (id integer primary key, hash integer)")
+        con.execute("CREATE TABLE sent_files (md5_digest blob)")
+        con.execute("CREATE TABLE update_state (id integer primary key, pts integer)")
+        con.commit()
+    finally:
+        con.close()
+    return path
+
+
+def make_sidecar(path: Path, phone: str, **overrides) -> Path:
+    """A sidecar with the real 37-key shape, including the six-element proxy array."""
+    import json
+
+    payload = {
+        "phone": phone,
+        "session_file": phone,
+        "user_id": 8788869583,
+        "first_name": "Custódio",
+        "last_name": "Sá",
+        "username": "",
+        "api_id": 6,
+        "api_hash": "0" * 32,
+        "app_id": 6,
+        "app_hash": "0" * 32,
+        "app_version": "12.9.1 (69799)",
+        "device": "Motorola Moto G51 5G",
+        "sdk": "SDK 33",
+        "lang_code": "pt-pt",
+        "system_lang_code": "pt-cv",
+        "lang_pack": "android",
+        "tz_offset": -3600,
+        "perf_cat": 3,
+        "twoFA": "",
+        "register_time": 1787111031,
+        "last_check_time": 1787111031,
+        "time": "05:43:51(19.08.26)",
+        "status": "Free",
+        "sex": "m",
+        "work": 0,
+        "avatar": "img/default.png",
+        "ipv6": False,
+        "module": "Registrator",
+        "program": "SABA MoBeLa V0.1",
+        "reg_country": "cv",
+        "reg_operator": "any",
+        "reg_service": "0257",
+        "reg_outcome": "registered",
+        "sessions_reset_due": 0,
+        "proxy": [2, "203.0.113.10", 1000, True, "proxy-user", "proxy-password-secret"],
+        "reg_provider": "durianrcs.com",
+        "reg_activation_id": f"+{phone}|0257|2",
+    }
+    payload.update(overrides)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def make_pair(folder: Path, phone: str, **sidecar_overrides) -> tuple[Path, Path]:
+    return (
+        make_session_file(folder / f"{phone}.session"),
+        make_sidecar(folder / f"{phone}.json", phone, **sidecar_overrides),
+    )

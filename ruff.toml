@@ -1,0 +1,19 @@
+# Lint and format configuration.
+# Types and strictness where the money and the destruction live; pragmatism elsewhere.
+line-length = 100
+target-version = "py312"
+exclude = ["app/server/migrations/versions", ".venv", "app/web"]
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4", "RUF"]
+ignore = [
+  "E501",    # the formatter owns line length
+  "B008",    # FastAPI's Depends() in defaults is the framework's idiom
+  "RUF012",  # ClassVar annotations on SQLAlchemy/Pydantic attrs add noise here
+]
+
+[lint.per-file-ignores]
+"tests/*" = ["S101", "SIM105"]
+
+[format]
+quote-style = "double"

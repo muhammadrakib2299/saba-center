@@ -1,0 +1,153 @@
+"""The credential vault: one immutable directory per account.
+
+**Files never move; state moves in the database.** The predecessor encoded state in
+folder names (``active/``, ``2fa/``, ``keep/``, ``Sold/``), which is the root cause of
+its orphan, country and status findings, and of a move-with-rollback path in every
+transition. Here the path derives from the phone and never changes:
+
+    data/vault/accounts/<phone>/
+        account.session      # the live credential
+        sidecar.json         # the original, verbatim, never rewritten
+        credential.enc       # canonical {dc_id, auth_key, api_id, api_hash}, encrypted
+
+Every write is temp-file + fsync + atomic rename, so a crash leaves a whole file or no
+file — never a torn one.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..config import Settings, get_settings
+from ..domain.errors import VaultError
+
+SESSION_NAME = "account.session"
+SIDECAR_NAME = "sidecar.json"
+CREDENTIAL_NAME = "credential.enc"
+
+
+@dataclass(frozen=True, slots=True)
+class StoredPair:
+    directory: Path
+    session_path: Path
+    sidecar_path: Path
+    session_sha256: str
+    sidecar_sha256: str
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def atomic_write_bytes(target: Path, data: bytes) -> None:
+    """Temp + fsync + rename, with the directory fsynced too."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(target.suffix + ".tmp")
+    with tmp.open("wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, target)
+    _fsync_dir(target.parent)
+
+
+def atomic_copy(source: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(target.suffix + ".tmp")
+    shutil.copy2(source, tmp)
+    with tmp.open("rb+") as handle:
+        os.fsync(handle.fileno())
+    os.replace(tmp, target)
+    _fsync_dir(target.parent)
+
+
+def _fsync_dir(path: Path) -> None:
+    """Directory entries need their own fsync to survive a power loss."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except (OSError, AttributeError):  # pragma: no cover - Windows often refuses
+        return
+    try:
+        os.fsync(fd)
+    except OSError:  # pragma: no cover - not supported on all filesystems
+        pass
+    finally:
+        os.close(fd)
+
+
+class Vault:
+    def __init__(self, settings: Settings | None = None) -> None:
+        self.settings = settings or get_settings()
+
+    # --- layout ------------------------------------------------------------
+    def account_dir(self, phone: str) -> Path:
+        return self.settings.accounts_dir / phone
+
+    def session_path(self, phone: str) -> Path:
+        return self.account_dir(phone) / SESSION_NAME
+
+    def sidecar_path(self, phone: str) -> Path:
+        return self.account_dir(phone) / SIDECAR_NAME
+
+    def credential_path(self, phone: str) -> Path:
+        return self.account_dir(phone) / CREDENTIAL_NAME
+
+    def exists(self, phone: str) -> bool:
+        return self.session_path(phone).is_file() and self.sidecar_path(phone).is_file()
+
+    # --- writes ------------------------------------------------------------
+    def store_pair(self, phone: str, *, session_src: Path, sidecar_src: Path) -> StoredPair:
+        """Copy a pair in. Rolls the whole directory back if either half fails (I1)."""
+        directory = self.account_dir(phone)
+        created = not directory.exists()
+        try:
+            atomic_copy(session_src, self.session_path(phone))
+            atomic_copy(sidecar_src, self.sidecar_path(phone))
+        except OSError as exc:
+            if created:
+                shutil.rmtree(directory, ignore_errors=True)
+            raise VaultError(f"Could not store the pair for {phone}: {exc}") from exc
+
+        return StoredPair(
+            directory=directory,
+            session_path=self.session_path(phone),
+            sidecar_path=self.sidecar_path(phone),
+            session_sha256=sha256_file(self.session_path(phone)),
+            sidecar_sha256=sha256_file(self.sidecar_path(phone)),
+        )
+
+    def store_credential(self, phone: str, blob: bytes) -> Path:
+        path = self.credential_path(phone)
+        atomic_write_bytes(path, blob)
+        return path
+
+    def quarantine(self, reason: str, source: Path, *, label: str | None = None) -> Path:
+        """Copy a broken artefact somewhere visible. Nothing is ever deleted here."""
+        target_dir = self.settings.quarantine_dir / reason
+        target = target_dir / (label or source.name)
+        counter = 1
+        while target.exists():
+            target = target_dir / f"{target.stem}.{counter}{target.suffix}"
+            counter += 1
+        atomic_copy(source, target)
+        return target
+
+    def remove_account_dir(self, phone: str) -> None:
+        """Used only to undo a failed import. Never part of normal operation."""
+        shutil.rmtree(self.account_dir(phone), ignore_errors=True)
+
+    # --- checks ------------------------------------------------------------
+    def is_inside_vault(self, path: Path) -> bool:
+        try:
+            path.resolve().relative_to(self.settings.data_dir)
+            return True
+        except ValueError:
+            return False

@@ -1,0 +1,252 @@
+"""Reading and moving inventory state.
+
+The database is the state authority; the filesystem holds the files (B20). Every state
+change goes through here, so there is exactly one place that knows how an account moves.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
+
+from sqlalchemy import Select, func, or_, select
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..domain.errors import ConflictError, NotFoundError
+from ..domain.states import AccountEventKind, Availability, CountrySource, Liveness
+from ..infra.db import utcnow
+from ..infra.models import Account, ImportRun, QuarantineItem
+from . import audit
+
+SORTABLE = {
+    "phone": Account.phone,
+    "imported_at": Account.imported_at,
+    "last_verified_at": Account.last_verified_at,
+    "country_iso": Account.country_iso,
+    "availability": Account.availability,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class AccountFilter:
+    availability: Sequence[str] = ()
+    liveness: Sequence[str] = ()
+    country: Sequence[str] = ()
+    q: str | None = None
+    stale: bool | None = None
+    has_2fa: bool | None = None
+    import_id: int | None = None
+    country_ambiguous: bool | None = None
+
+
+def _stale_before():
+    return utcnow() - timedelta(days=get_settings().verification_stale_days)
+
+
+def _apply(stmt: Select, flt: AccountFilter) -> Select:
+    stmt = stmt.where(Account.deleted_at.is_(None))
+    if flt.availability:
+        stmt = stmt.where(Account.availability.in_(list(flt.availability)))
+    if flt.liveness:
+        stmt = stmt.where(Account.liveness.in_(list(flt.liveness)))
+    if flt.country:
+        stmt = stmt.where(Account.country_iso.in_([c.lower() for c in flt.country]))
+    if flt.import_id is not None:
+        stmt = stmt.where(Account.import_id == flt.import_id)
+    if flt.has_2fa is not None:
+        stmt = stmt.where(Account.twofa_present.is_(flt.has_2fa))
+    if flt.country_ambiguous:
+        stmt = stmt.where(Account.country_source == CountrySource.AMBIGUOUS)
+    if flt.stale is True:
+        stmt = stmt.where(
+            or_(Account.last_verified_at.is_(None), Account.last_verified_at < _stale_before())
+        )
+    elif flt.stale is False:
+        stmt = stmt.where(Account.last_verified_at >= _stale_before())
+    if flt.q:
+        needle = f"%{flt.q.strip()}%"
+        stmt = stmt.where(or_(Account.phone.like(needle), Account.username.like(needle)))
+    return stmt
+
+
+def list_accounts(
+    session: Session,
+    flt: AccountFilter,
+    *,
+    page: int = 1,
+    page_size: int = 50,
+    sort: str = "-imported_at",
+) -> tuple[list[Account], int]:
+    total = session.scalar(_apply(select(func.count(Account.id)), flt)) or 0
+
+    descending = sort.startswith("-")
+    column = SORTABLE.get(sort.lstrip("-"), Account.imported_at)
+    order = column.desc() if descending else column.asc()
+
+    page = max(1, page)
+    page_size = max(1, min(page_size, 200))
+    stmt = (
+        _apply(select(Account), flt)
+        .order_by(order, Account.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    return list(session.scalars(stmt)), total
+
+
+def get_account(session: Session, phone: str) -> Account:
+    account = session.scalar(
+        select(Account).where(Account.phone == phone, Account.deleted_at.is_(None))
+    )
+    if account is None:
+        raise NotFoundError(f"No account with the number {phone}.")
+    return account
+
+
+def stats(session: Session) -> dict[str, Any]:
+    """Everything the dashboard and the table header need, in a handful of aggregates."""
+    by_availability = dict(
+        session.execute(
+            select(Account.availability, func.count(Account.id))
+            .where(Account.deleted_at.is_(None))
+            .group_by(Account.availability)
+        ).all()
+    )
+    by_country = dict(
+        session.execute(
+            select(Account.country_iso, func.count(Account.id))
+            .where(Account.deleted_at.is_(None))
+            .group_by(Account.country_iso)
+            .order_by(func.count(Account.id).desc())
+        ).all()
+    )
+    twofa_gap = (
+        session.scalar(
+            select(func.count(Account.id)).where(
+                Account.deleted_at.is_(None),
+                Account.twofa_present.is_(True),
+                Account.twofa_password_enc.is_(None),
+            )
+        )
+        or 0
+    )
+    stale = (
+        session.scalar(
+            select(func.count(Account.id)).where(
+                Account.deleted_at.is_(None),
+                Account.availability.in_([Availability.SELLABLE, Availability.HELD]),
+                or_(
+                    Account.last_verified_at.is_(None),
+                    Account.last_verified_at < _stale_before(),
+                ),
+            )
+        )
+        or 0
+    )
+    ambiguous = (
+        session.scalar(
+            select(func.count(Account.id)).where(
+                Account.deleted_at.is_(None),
+                Account.country_source == CountrySource.AMBIGUOUS,
+            )
+        )
+        or 0
+    )
+    open_quarantine = (
+        session.scalar(
+            select(func.count(QuarantineItem.id)).where(QuarantineItem.resolved_at.is_(None))
+        )
+        or 0
+    )
+    return {
+        "total": sum(by_availability.values()),
+        "by_availability": {str(k): v for k, v in by_availability.items()},
+        "by_country": {(k or "??"): v for k, v in by_country.items()},
+        "twofa_gap": twofa_gap,
+        "stale": stale,
+        "country_ambiguous": ambiguous,
+        "open_quarantine": open_quarantine,
+        "imports": session.scalar(select(func.count(ImportRun.id))) or 0,
+    }
+
+
+def set_availability(
+    session: Session,
+    account: Account,
+    target: Availability,
+    *,
+    reason: str | None = None,
+    actor: str = "operator",
+) -> Account:
+    """The single place an account changes availability.
+
+    ``sold`` is terminal and unreachable from here — settlement owns it (P3).
+    """
+    if account.availability is Availability.SOLD:
+        raise ConflictError("A sold account is terminal and cannot change state.")
+    if target is Availability.SOLD:
+        raise ConflictError("Only a confirmed settlement may mark an account sold.")
+
+    previous = account.availability
+    if previous is target:
+        return account
+
+    account.availability = target
+    account.held_reason = reason if target is Availability.HELD else None
+    account.updated_at = utcnow()
+
+    kind = {
+        Availability.HELD: AccountEventKind.HELD,
+        Availability.SELLABLE: AccountEventKind.RELEASED,
+        Availability.QUARANTINED: AccountEventKind.QUARANTINED,
+    }.get(target, AccountEventKind.RESOLVED)
+
+    audit.account_event(
+        session,
+        account_id=account.id,
+        kind=kind,
+        from_state=previous.value,
+        to_state=target.value,
+        actor=actor,
+        detail={"reason": reason} if reason else None,
+    )
+    audit.record(
+        session,
+        action=f"account.{target.value}",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        before={"availability": previous.value},
+        after={"availability": target.value, "reason": reason},
+    )
+    return account
+
+
+def record_verification(
+    session: Session,
+    account: Account,
+    *,
+    liveness: Liveness,
+    availability: Availability,
+    result: str,
+    actor: str = "verifier",
+) -> Account:
+    """Reserved for P1's proved sign-in (B3). Kept here so there is one state door."""
+    before = {"liveness": account.liveness.value, "availability": account.availability.value}
+    account.liveness = liveness
+    account.availability = availability
+    account.verify_result = result
+    account.last_verified_at = utcnow()
+    audit.account_event(
+        session,
+        account_id=account.id,
+        kind=AccountEventKind.VERIFIED,
+        from_state=before["availability"],
+        to_state=availability.value,
+        actor=actor,
+        detail={"result": result},
+    )
+    return account

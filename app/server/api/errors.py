@@ -1,0 +1,106 @@
+"""AppError -> RFC 9457 problem+json.
+
+The frontend switches on ``code``; message text is for humans and may change. Stack
+traces never reach a response, in any environment — they go to the log, keyed by the
+correlation id the response carries.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from ..domain.errors import AppError
+from ..infra.logging import get_logger
+
+log = get_logger("api")
+
+PROBLEM_BASE = "https://tgsell.local/errors"
+
+
+def problem(
+    *,
+    status: int,
+    code: str,
+    title: str,
+    detail: str,
+    instance: str,
+    errors: list[dict] | None = None,
+    correlation_id: str | None = None,
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status,
+        media_type="application/problem+json",
+        content={
+            "type": f"{PROBLEM_BASE}/{code}",
+            "title": title,
+            "status": status,
+            "code": code,
+            "detail": detail,
+            "instance": instance,
+            "errors": errors or [],
+            "correlation_id": correlation_id or uuid.uuid4().hex,
+        },
+    )
+
+
+def install(app: FastAPI) -> None:
+    @app.exception_handler(AppError)
+    async def _app_error(request: Request, exc: AppError) -> JSONResponse:
+        correlation_id = uuid.uuid4().hex
+        log.warning(
+            "api.app_error",
+            code=exc.code,
+            path=request.url.path,
+            correlation_id=correlation_id,
+            detail=exc.message,
+        )
+        return problem(
+            status=exc.http_status,
+            code=exc.code,
+            title=exc.title,
+            detail=exc.message,
+            instance=request.url.path,
+            errors=[exc.details] if exc.details else None,
+            correlation_id=correlation_id,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation(request: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = [
+            {
+                "field": ".".join(str(p) for p in err.get("loc", ())[1:]),
+                "code": err.get("type", "invalid"),
+                "message": err.get("msg", "Invalid value"),
+            }
+            for err in exc.errors()
+        ]
+        return problem(
+            status=422,
+            code="request.invalid",
+            title="The request could not be accepted",
+            detail="One or more fields are invalid.",
+            instance=request.url.path,
+            errors=errors,
+        )
+
+    @app.exception_handler(Exception)
+    async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
+        correlation_id = uuid.uuid4().hex
+        log.error(
+            "api.unhandled",
+            path=request.url.path,
+            correlation_id=correlation_id,
+            error=type(exc).__name__,
+        )
+        return problem(
+            status=500,
+            code="internal.error",
+            title="Something went wrong",
+            detail="The operation failed. The details are in the log under this id.",
+            instance=request.url.path,
+            correlation_id=correlation_id,
+        )

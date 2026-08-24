@@ -878,3 +878,93 @@ search and a table search (one each now).
 
 **Still deliberately unproven:** a real login-code read and a real hand-sale against a live
 buyer — the fake returns `12345`; the operator's first real one is theirs to make.
+
+---
+
+## 15 · The first real UI test — a price check, and the bug the dry run caught
+
+**Asked:** run the project, unlock it, then use the UI for a real test — check current
+prices in our app *and* in the three buyer bots on web.telegram.org, say which pays most,
+and (on confirmation) show the sell workflow actually working end to end.
+
+### Restart onto the new build
+
+The server was still on the pre-P6 backend (`/onboarding` → 404). Stopped the stale
+process and started `run.cmd`; `/health` then reported the new fields and `/onboarding`
+answered `401 vault locked`. The operator unlocked in the browser.
+
+### Prices — checked both places, read-only where it mattered
+
+Refreshed in the app (**a genuine finding**): TG GET refreshed to 189 countries via `/cap`,
+but **TG-Lion did not refresh** — its `/list` opens a *Select price list type: Sell | Buy*
+inline keyboard, and the app cannot press an inline button, so no TG-Lion prices updated.
+The exact same limitation is visible in the chat: the app's `/list` at 21:08 sat on the
+Sell | Buy menu. There were also 56 "unreadable" NewOne price lines the parser rejects.
+
+Read TG-Lion's live *We buy from you* list straight from the bot chat (read-only, no
+message sent): `+53–CU: 0.30$`, `+387–BA: 0.60$` — identical to what the app holds, so the
+"5h old" label was only a timestamp; the values are current.
+
+**Verdict, for the operator's 3 sellable accounts (2× Cuba, 1× Bosnia):**
+
+| Country | TG GET | TG-Lion | Max |
+|---------|--------|---------|-----|
+| Cuba +53 | **$0.35** | $0.30 | TG GET |
+| Bosnia +387 | $0.50 | **$0.60** | TG-Lion |
+
+Best 2-account revenue = **$0.95** (1 Bosnia → TG-Lion $0.60, 1 Cuba → TG GET $0.35).
+
+**Books are behind reality.** TG-Lion's own `/settings` shows Balance sell **$17.65** (the
+app reconciled $14.90), with ~6 `Congrats … Add` sales today the app never recorded —
+including `+34696370814 Add 1$`, one of the imported numbers. Those may already be spent;
+offering them again would fail. A reconcile is due before any sale.
+
+### The dry run, and the bug it caught
+
+Ran a dry run in the UI (Cuba → TG GET, limit 1). It did **not** message TG GET — it failed
+*inside the app first*, which is exactly what a dry run is for. The log:
+
+```
+sell_run failed: "The key is not registered in the system (caused by GetUsersRequest)"
+→ retry → offer.preflight_stop skipped_already_tried → run finished 0 sold, $0.00
+```
+
+**Root cause:** `run_offers` opened a hardcoded `vault/seller.session` — a path nothing
+writes — so Telethon built a fresh **unauthorised** client, and the first buyer call died.
+The connected account (`+8801611345818`) is authorised at `vault/sellers/<phone>.session`.
+**The automated run never used the connected account, and could not have sold anything.**
+
+**Fixed** (`services/selling.py`, `api/routes/selling.py`): the run now resolves the
+connected, active, authorised seller (named, or the single one) and opens *its* session;
+it raises `run.no_seller` instead of connecting as nobody; and the run preview lists
+"no connected account" as a blocker so it is seen before a run starts. The P2 fixture
+seeds a connected seller; two new tests assert the session path is used and that a run
+without a connected account is refused cleanly. **245 tests pass, ruff clean.**
+
+### Where the automated sell still is not ready (honest status)
+
+1. **Seller session** — fixed above (was fatal).
+2. **TG-Lion inline button** — the dialogue interpreter cannot press *Sell Account*; the
+   same gap that blocks TG-Lion price refresh blocks an automated TG-Lion sale.
+3. **Submission format (Q6, still open)** — how an account is physically handed to a buyer
+   was never observed; the seeded dialogue sends the bare number as text, which TG GET may
+   not accept as a submission. Unproven.
+
+**The proven path today is Sell-by-hand** (copy the number, fetch the login code, record).
+The automated live run is not there yet, and the app's own gates (safe mode on, no buyer
+live-enabled) correctly refuse it.
+
+### Two housekeeping notes
+
+* **A parallel Claude session was editing this repo.** It committed a near-identical fix
+  for the same bug (`c225f22`) ~6 minutes before mine (`612851e`); both are in history,
+  the tree is clean and tests pass at HEAD, but two sessions on one working tree is a
+  race worth avoiding.
+* The failed dry run left one Cuba account in `offered` with a dangling pre-check offer.
+  **Startup recovery releases it back to `sellable` on the next restart** — which is also
+  needed to load the seller-session fix. The restart locks the vault; the operator
+  re-enters the passphrase (never typed by me).
+
+**Left open:** restart to load the fix; reconcile the buyers' balances; then a fresh dry
+run can be driven — though (2) and (3) above mean an automated TG-Lion sale still will not
+complete until the inline-button and submission gaps are closed.

@@ -1,0 +1,23 @@
+# Pinned. Telethon is vendored as well (see docs/TECHNOLOGY.md §1): its GitHub mirror is
+# archived with a notice that it may be deleted, and the project now lives on Codeberg.
+fastapi==0.135.3
+uvicorn[standard]==0.42.0
+sqlalchemy==2.0.48
+alembic==1.18.4
+pydantic==2.12.5
+pydantic-settings==2.13.1
+phonenumbers==9.0.37
+structlog==26.1.0
+cryptography==46.0.7
+argon2-cffi==25.1.0
+keyring==25.7.0
+httpx==0.28.1
+python-multipart==0.0.20
+
+# P1+ (present so the environment is stable across phases):
+telethon==1.43.2
+
+# Development
+pytest==9.1.1
+pytest-asyncio==1.4.0
+ruff==0.16.4

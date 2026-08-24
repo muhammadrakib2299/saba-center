@@ -968,3 +968,45 @@ live-enabled) correctly refuse it.
 **Left open:** restart to load the fix; reconcile the buyers' balances; then a fresh dry
 run can be driven — though (2) and (3) above mean an automated TG-Lion sale still will not
 complete until the inline-button and submission gaps are closed.
+
+---
+
+## ▶ RESUME HERE (paused 2026-08-24 ~21:35, back in 2–3 h)
+
+**State of the tree:** clean, all committed. HEAD = `docs: session log …`. `master`, ahead of
+`origin` (push pending — see below). 245 tests pass, ruff + tsc + build clean, 72 endpoints.
+
+**Done this session (P6 + the live test):**
+- New shell (rail + topbar + Ctrl+K palette), rebuilt DataTable (one toolbar, Filters panel,
+  header menus, pinned identity+actions, flags, country name·dial·ISO), Inventory health/worth
+  columns + CSV export, **Sell-by-hand** drawer (copy → login code → record), Imports **preview
+  scan** + post-import health scan, **site tour** + getting-started checklist + Help, Accounts
+  Lab placeholder.
+- Backend: country names/dial codes, `/imports/preview`, `/imports/{id}/scan|rescan`,
+  `/accounts/{phone}/login-code`, `/accounts/{phone}/manual-sale(+/preview)`, `/onboarding`,
+  `/accounts/export.csv`, interactive-task priority, `TGSELL_TELEGRAM_FAKE`.
+- **Live UI test on the operator's real data** (§15): confirmed prices both places, gave the
+  max-price verdict, and a real dry run caught the **seller-session bug** (run opened a blank
+  `vault/seller.session` instead of the connected `vault/sellers/<phone>.session`) — **fixed**,
+  with a preview blocker + 2 tests.
+
+**Do first, next session:**
+1. **Restart the app** (`run.cmd`) to load the seller-session fix. It locks the vault → operator
+   re-enters the passphrase. Startup recovery releases the one Cuba account the failed dry run
+   left in `offered`.
+2. **Reconcile the balances** — TG-Lion is $17.65 vs the app's $14.90; ~6 `Congrats … Add`
+   sales today are unrecorded (one is imported number `+34696370814`). Paste today's TG-Lion /
+   TG GET messages into `reconcile`, or the Prices "paste" box, before selling.
+3. **Then re-run a dry run** (Cuba → TG GET) to see the fixed pipe actually message the bot.
+
+**Still blocking a full automated sale (not yet built):**
+- **TG-Lion inline button** — the dialogue interpreter can't press *Sell Account* / the
+  *Sell|Buy* price menu. Needs inline-button support in the seller gateway. This also blocks
+  TG-Lion price auto-refresh.
+- **Submission format (Q6)** — how an account is physically handed to TG GET is still
+  unobserved; the seeded dialogue sends the bare number as text, unproven. Capture one real
+  submission before trusting an automated TG GET run.
+- Until both are closed, **Sell-by-hand is the only proven path.**
+
+**Watch out:** a second Claude session was committing to this same working tree earlier
+(duplicate fix `c225f22`). Avoid running two sessions on the repo at once.

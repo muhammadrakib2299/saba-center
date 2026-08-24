@@ -125,6 +125,44 @@ gates as the chat buyers.
 
 ---
 
+## P5–P6 — The desktop UI, the review pass, and selling by hand · ✅ **shipped**
+
+*Goal: an operator opens the app cold and knows what to do; and the one-off sale that does not
+fit a run has a first-class path.*
+
+- The desktop shell, the design system, the connected-account flow, live prices with demand.
+- The review pass: one rebuilt `DataTable` (search, a Filters panel, header menus, pinned
+  identity + actions columns, SVG flags, country name · dial · ISO, per-table view prefs), a
+  darker rail, a Ctrl+K palette, an eleven-stop **site tour**, a getting-started checklist, and
+  a Help menu with "how a sale works".
+- **Sell-by-hand** — copy the number, read the login code the app fetches from the account's
+  own service chat, record the sale; the optional sign-out goes through settlement's one door.
+- **Import preview** (a dry scan before copying) and a **post-import health scan** (verify each
+  new account, dial the exits).
+- Country names/dial codes everywhere, CSV export, an `/onboarding` reading of progress, and a
+  `TGSELL_TELEGRAM_FAKE` switch for driving the whole UI without a real account.
+
+**Acceptance.** 245 tests, the whole UI driven in a browser in both themes, and a first real
+dry run against the operator's own data — which is what surfaced the two items below.
+
+## What the first live test found — before a real automated run works
+
+Recorded here because it is the honest gate on live automated selling (see SESSION.md §15):
+
+1. **The connected-account session was wired wrong** — a run opened a blank `seller.session`
+   instead of `vault/sellers/<phone>.session`, so it never used the connected account. **Fixed.**
+2. **Inline buttons are not driven yet.** TG-Lion sells through a *Sell Account* button and
+   prices behind a *Sell | Buy* menu; the seller gateway can only send text, so both stall.
+   The next real unit of work is inline-button support in `SellerSession`.
+3. **The submission format (Q6) is still unobserved.** The seeded dialogue sends the bare
+   number as text; whether TG GET ingests an account that way is unproven. Capture one real
+   submission before trusting an automated TG GET run.
+
+Until (2) and (3) are closed, **sell-by-hand is the proven path** and the app's own gates
+(safe mode, per-buyer live-runs) correctly refuse an automated live run.
+
+---
+
 ## Later, only when a real need appears
 
 | Trigger | Then build |

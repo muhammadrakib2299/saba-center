@@ -1,0 +1,546 @@
+"""The selling engine.
+
+P2 builds the whole conversation and stops at the door. `settle()` — the only thing that
+can sign an account out — lands in P3 and is refused here.
+
+Shape of one offer, and every step of it is journaled:
+
+    pre-flight (free)  →  dialogue (the buyer's own script)  →  classify  →  record
+                                                                            ↓
+                                                              settlement, P3 only
+
+Rules enforced in this module:
+
+* **B14** — pre-flight before any message. A failed pre-flight costs nothing; a failed
+  offer costs an OTP and a ledger row.
+* **B6** — one number, one offer, per buyer, unless the operator explicitly re-offers.
+* **B9** — an unrecognised reply changes nothing and goes to the review queue.
+* **B25** — the dialogue interpreter has no verb that signs an account out.
+* **B13** — every message goes to the buyer's *pinned peer*, never to a handle.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..domain.classifier import Classification, Marker, classify, rules_version
+from ..domain.errors import ConflictError
+from ..domain.states import (
+    DESTRUCTIVE_VERDICTS,
+    Availability,
+    OfferState,
+    RunState,
+    Verdict,
+)
+from ..infra.db import session_scope, utcnow
+from ..infra.logging import get_logger
+from ..infra.models import (
+    Account,
+    Buyer,
+    BuyerMarker,
+    CountryCapacity,
+    Offer,
+    SellerAccount,
+    SellRun,
+    Transcript,
+)
+from ..infra.telegram import PinnedPeer, get_gateway
+from . import audit, verification
+from .inventory import get_account
+
+log = get_logger("selling")
+
+#: Verdicts that leave the account exactly where it was.
+NON_DESTRUCTIVE = frozenset(
+    {Verdict.FAILED, Verdict.REJECTED, Verdict.UNKNOWN, Verdict.BLOCKED, Verdict.COUNTRY_FULL}
+)
+
+
+@dataclass
+class OfferOutcome:
+    phone: str
+    verdict: Verdict
+    price_cents: int | None = None
+    quoted_price_cents: int | None = None
+    detail: str = ""
+    offer_id: int | None = None
+    transcript: list[dict] = field(default_factory=list)
+    sign_out_required: bool = False
+
+
+@dataclass
+class RunOutcome:
+    run_id: int
+    buyer_key: str
+    dry_run: bool
+    offers: list[OfferOutcome] = field(default_factory=list)
+    stop_reason: str = "completed"
+
+    def counts(self) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for offer in self.offers:
+            out[offer.verdict.value] = out.get(offer.verdict.value, 0) + 1
+        return out
+
+    @property
+    def earned_cents(self) -> int:
+        return sum(o.price_cents or 0 for o in self.offers if o.verdict is Verdict.SOLD)
+
+
+# --------------------------------------------------------------------- markers
+
+
+def live_markers(session: Session, buyer: Buyer) -> list[Marker]:
+    rows = session.scalars(
+        select(BuyerMarker).where(
+            BuyerMarker.buyer_id == buyer.id,
+            BuyerMarker.retired_at.is_(None),
+            BuyerMarker.enabled.is_(True),
+        )
+    ).all()
+    return [
+        Marker(id=r.id, kind=r.kind, pattern=r.pattern, is_regex=r.is_regex, enabled=r.enabled)
+        for r in rows
+    ]
+
+
+def seed_markers(session: Session, buyer: Buyer) -> int:
+    """Install the markers derived from that buyer's captured wording.
+
+    A starting point the operator edits — never a hardcoded classifier.
+    """
+    from ..domain.classifier import DEFAULT_MARKERS
+
+    if live_markers(session, buyer):
+        return 0
+    added = 0
+    for spec in DEFAULT_MARKERS.get(buyer.key, []):
+        session.add(
+            BuyerMarker(
+                buyer_id=buyer.id,
+                kind=spec["kind"],
+                pattern=spec["pattern"],
+                is_regex=bool(spec.get("is_regex")),
+                source="captured",
+                created_by="system",
+            )
+        )
+        added += 1
+    session.flush()
+    if added:
+        buyer.rules_version = rules_version(live_markers(session, buyer), buyer.dialogue)
+    return added
+
+
+# ------------------------------------------------------------------ pre-flight
+
+
+@dataclass(frozen=True, slots=True)
+class PreflightResult:
+    ok: bool
+    verdict: Verdict | None = None
+    detail: str = ""
+
+
+def preflight(session: Session, account: Account, buyer: Buyer) -> PreflightResult:
+    """Everything that can be checked without spending a message (**B14**)."""
+    if account.availability is Availability.SOLD:
+        return PreflightResult(False, Verdict.SKIPPED_ALREADY_TRIED, "already sold")
+    if account.availability not in (Availability.SELLABLE, Availability.UNVERIFIED):
+        return PreflightResult(False, Verdict.SKIPPED_ALREADY_TRIED, f"is {account.availability}")
+
+    if buyer.requires_2fa_password and account.twofa_present and not account.twofa_password_enc:
+        return PreflightResult(False, Verdict.NEEDS_2FA, "2FA is set and no password is stored")
+
+    already = session.scalar(
+        select(Offer).where(
+            Offer.account_phone == account.phone,
+            Offer.buyer_id == buyer.id,
+            Offer.verdict.notin_([Verdict.COUNTRY_FULL, Verdict.STOPPED]),
+        )
+    )
+    if already is not None:
+        return PreflightResult(
+            False, Verdict.SKIPPED_ALREADY_TRIED, "already offered to this buyer"
+        )
+
+    if account.country_iso:
+        capacity = session.get(CountryCapacity, (buyer.id, account.country_iso))
+        if capacity is not None and (
+            capacity.reopen_after_at is None or capacity.reopen_after_at > utcnow()
+        ):
+            return PreflightResult(False, Verdict.COUNTRY_FULL, "country is full for this buyer")
+
+    stale_days = get_settings().verification_stale_days
+    if account.last_verified_at is None:
+        return PreflightResult(False, Verdict.FAILED, "never verified — prove it signs in first")
+    if account.last_verified_at < utcnow() - timedelta(days=stale_days):
+        return PreflightResult(False, Verdict.FAILED, f"last verified over {stale_days} days ago")
+
+    return PreflightResult(True)
+
+
+# ------------------------------------------------------------ the dialogue run
+
+
+class DialogueInterpreter:
+    """Executes a buyer's declarative script.
+
+    It can send, wait, read a login code and hand over a stored secret. **It has no verb
+    that signs an account out** (**B25**): a malicious or mistaken dialogue cannot destroy
+    anything, because settlement is not reachable from here.
+    """
+
+    VERBS = {
+        "press",
+        "send",
+        "submit_account",
+        "await",
+        "await_final",
+        "capture",
+        "read_otp",
+        "send_secret",
+        "sign_out_required",
+        "classify",
+    }
+
+    def __init__(self, seller, account_client, peer: PinnedPeer, buyer: Buyer) -> None:
+        self.seller = seller
+        self.account_client = account_client
+        self.peer = peer
+        self.buyer = buyer
+        self.transcript: list[dict] = []
+        self.sign_out_required = False
+        self.last_message_id = 0
+
+    def _log(self, direction: str, text: str) -> None:
+        self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
+
+    async def run(self, script: list[dict], phone: str) -> str:
+        """Returns the final reply text, or '' when nothing came back."""
+        final = ""
+        for step in script or []:
+            verb = str(step.get("step", ""))
+            if verb not in self.VERBS:
+                self._log("system", f"unknown dialogue step {verb!r}; stopping")
+                break
+
+            if verb in ("send", "press", "submit_account"):
+                text = str(step.get("text") or step.get("button") or phone).replace(
+                    "{phone}", phone
+                )
+                message = await self.seller.send(self.peer, text)
+                self.last_message_id = message.id
+                self._log("out", text)
+
+            elif verb in ("await", "await_final"):
+                timeout = int(step.get("timeout_s", 60))
+                replies = await self.seller.await_reply(self.peer, self.last_message_id, timeout)
+                for reply in replies:
+                    self._log("in", reply.text)
+                    final = reply.text
+                if not replies:
+                    self._log("system", f"no reply within {timeout}s")
+
+            elif verb == "read_otp":
+                attempts = int(step.get("attempts", self.buyer.code_attempts))
+                wait = int(step.get("wait_s", self.buyer.code_wait_seconds))
+                code = None
+                for _ in range(max(1, attempts)):
+                    code = await self.account_client.wait_for_login_code(wait)
+                    if code:
+                        break
+                if code:
+                    self._log("system", "login code received")
+                    await self.seller.send(self.peer, code)
+                    self._log("out", "«login code»")
+                else:
+                    self._log("system", "no login code arrived")
+
+            elif verb == "send_secret":
+                # Never improvises: no stored password means the offer stops here (R2).
+                self._log("system", "buyer asked for a stored secret; none is configured")
+                return final
+
+            elif verb == "sign_out_required":
+                self.sign_out_required = True
+                self._log("system", "this buyer will not credit until the account is signed out")
+
+            elif verb == "capture":
+                continue  # facts are read from the transcript by the classifier
+
+            elif verb == "classify":
+                break
+        return final
+
+
+# ------------------------------------------------------------------- the run
+
+
+async def run_offers(
+    *,
+    buyer_key: str,
+    phones: list[str],
+    dry_run: bool = True,
+    seller_phone: str | None = None,
+    actor: str = "operator",
+    limit: int | None = None,
+) -> RunOutcome:
+    """Offer a batch, one account at a time (**D15**).
+
+    P2 never settles. A `sold` verdict is recorded, the money is noted, and the account is
+    left exactly as it was — signing out is P3, behind the confirmation token.
+    """
+    settings = get_settings()
+
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == buyer_key))
+        if buyer is None:
+            raise ConflictError(f"No buyer with the key {buyer_key!r}.")
+        if not buyer.active:
+            raise ConflictError(f"{buyer.display_name} is not active.")
+        if buyer.peer_id is None:
+            raise ConflictError(f"{buyer.display_name} has no pinned peer id (B13).")
+        if not dry_run and not buyer.live_runs_enabled:
+            raise ConflictError(
+                f"{buyer.display_name} has no reviewed dry run under the current rules. "
+                "Run a dry run and read the transcripts first."
+            )
+        if not dry_run and not buyer.supports_automated_settlement:
+            raise ConflictError(
+                f"{buyer.display_name} is a mini-app buyer: settlement is manual in v1 (D20)."
+            )
+
+        seller = None
+        if seller_phone:
+            seller = session.scalar(
+                select(SellerAccount).where(SellerAccount.phone == seller_phone)
+            )
+
+        markers = live_markers(session, buyer)
+        version = rules_version(markers, buyer.dialogue)
+        run = SellRun(
+            buyer_id=buyer.id,
+            seller_account_id=seller.id if seller else None,
+            state=RunState.RUNNING,
+            dry_run=dry_run,
+            params={"phones": phones[:limit] if limit else phones, "limit": limit},
+            candidate_count=len(phones),
+            rules_version=version,
+        )
+        session.add(run)
+        session.flush()
+        run_id, buyer_id, peer_id, handle = run.id, buyer.id, buyer.peer_id, buyer.bot_handle
+        audit.record(
+            session,
+            action="run.started",
+            actor=actor,
+            entity_type="run",
+            entity_id=run_id,
+            after={"buyer": buyer_key, "dry_run": dry_run, "candidates": len(phones)},
+        )
+
+    outcome = RunOutcome(run_id=run_id, buyer_key=buyer_key, dry_run=dry_run)
+    peer = PinnedPeer(peer_id=peer_id, handle=handle)
+    gateway = get_gateway()
+    seller_client = await gateway.seller_session(
+        seller_phone or "seller", settings.data_dir / "vault" / "seller.session"
+    )
+
+    try:
+        for phone in phones[:limit] if limit else phones:
+            result = await _offer_one(
+                gateway,
+                seller_client,
+                peer,
+                buyer_id,
+                run_id,
+                phone,
+                dry_run,
+                markers,
+                version,
+                actor,
+            )
+            outcome.offers.append(result)
+            if result.verdict is Verdict.COUNTRY_FULL:
+                outcome.stop_reason = "country_full"
+                break
+    finally:
+        await seller_client.close()
+
+    with session_scope() as session:
+        run = session.get(SellRun, run_id)
+        assert run is not None
+        counts = outcome.counts()
+        run.state = RunState.COMPLETED if outcome.stop_reason == "completed" else RunState.STOPPED
+        run.stop_reason = outcome.stop_reason
+        run.offered = len(outcome.offers)
+        run.sold = counts.get("sold", 0)
+        run.duplicate = counts.get("duplicate", 0)
+        run.failed = counts.get("failed", 0) + counts.get("rejected", 0)
+        run.unknown = counts.get("unknown", 0)
+        run.earned_cents = outcome.earned_cents
+        run.ended_at = utcnow()
+        audit.record(
+            session,
+            action="run.finished",
+            actor=actor,
+            entity_type="run",
+            entity_id=run_id,
+            after={
+                "counts": counts,
+                "earned_cents": outcome.earned_cents,
+                "stop": outcome.stop_reason,
+            },
+        )
+
+    log.info(
+        "run.finished",
+        run_id=run_id,
+        buyer=buyer_key,
+        dry_run=dry_run,
+        counts=str(outcome.counts()),
+        earned_cents=outcome.earned_cents,
+    )
+    return outcome
+
+
+async def _offer_one(
+    gateway,
+    seller_client,
+    peer: PinnedPeer,
+    buyer_id: int,
+    run_id: int,
+    phone: str,
+    dry_run: bool,
+    markers: list[Marker],
+    version: str,
+    actor: str,
+) -> OfferOutcome:
+    with session_scope() as session:
+        buyer = session.get(Buyer, buyer_id)
+        assert buyer is not None
+        account = get_account(session, phone)
+        check = preflight(session, account, buyer)
+
+        offer = Offer(
+            run_id=run_id,
+            account_id=account.id,
+            account_phone=account.phone,
+            buyer_id=buyer_id,
+            state=OfferState.PRECHECK,
+            dry_run=dry_run,
+            rules_version=version,
+        )
+        session.add(offer)
+        session.flush()
+        offer_id = offer.id
+
+        if not check.ok:
+            offer.verdict = check.verdict
+            offer.state = OfferState.ABORTED
+            offer.error_detail = check.detail
+            offer.settled_at = utcnow()
+            log.info("offer.preflight_stop", phone=phone, verdict=str(check.verdict))
+            return OfferOutcome(
+                phone=phone,
+                verdict=check.verdict or Verdict.FAILED,
+                detail=check.detail,
+                offer_id=offer_id,
+            )
+
+        credential = verification.build_credential(session, account)
+        dialogue = list(buyer.dialogue or [])
+        account.availability = Availability.OFFERED
+
+    account_client = await gateway.account_session(credential)
+    interpreter = DialogueInterpreter(seller_client, account_client, peer, buyer)
+    try:
+        reply = await interpreter.run(dialogue, phone)
+    finally:
+        await account_client.close()
+
+    result: Classification = classify(reply, markers)
+
+    with session_scope() as session:
+        offer = session.get(Offer, offer_id)
+        assert offer is not None
+        account = get_account(session, phone)
+
+        offer.state = OfferState.CLASSIFIED
+        offer.verdict = result.verdict
+        offer.matched_marker_id = result.matched_marker_id
+        offer.price_cents = result.price_cents
+        offer.quoted_price_cents = result.quoted_price_cents
+        offer.sign_out_required = interpreter.sign_out_required
+        offer.sent_at = utcnow()
+        offer.replied_at = utcnow() if reply else None
+        offer.error_detail = result.reason
+        if result.verification_seconds:
+            offer.verification_deadline_at = utcnow() + timedelta(
+                seconds=result.verification_seconds
+            )
+
+        session.add(
+            Transcript(offer_id=offer.id, messages=interpreter.transcript, raw_reply=reply[:4000])
+        )
+
+        # P2 stops here. Nothing below the door.
+        if result.verdict in DESTRUCTIVE_VERDICTS:
+            offer.state = OfferState.NEEDS_ATTENTION
+            offer.error_code = "settlement.not_implemented" if not dry_run else None
+            account.availability = Availability.SELLABLE
+        else:
+            offer.state = OfferState.SETTLED
+            offer.settled_at = utcnow()
+            account.availability = (
+                Availability.LOCKED_2FA
+                if result.verdict is Verdict.NEEDS_2FA
+                else Availability.SELLABLE
+            )
+
+        if result.verdict is Verdict.COUNTRY_FULL and account.country_iso:
+            existing = session.get(CountryCapacity, (buyer_id, account.country_iso))
+            if existing is None:
+                session.add(
+                    CountryCapacity(
+                        buyer_id=buyer_id,
+                        country_iso=account.country_iso,
+                        last_full_at=utcnow(),
+                        reopen_after_at=utcnow() + timedelta(hours=24),
+                        note="buyer reported the country full during a run",
+                    )
+                )
+
+        audit.record(
+            session,
+            action=f"offer.{result.verdict.value}",
+            actor=actor,
+            entity_type="offer",
+            entity_id=offer_id,
+            run_id=run_id,
+            after={
+                "phone": phone,
+                "verdict": result.verdict.value,
+                "marker": result.matched_marker_id,
+                "rules_version": version,
+                "price_cents": result.price_cents,
+                "dry_run": dry_run,
+            },
+        )
+
+    return OfferOutcome(
+        phone=phone,
+        verdict=result.verdict,
+        price_cents=result.price_cents,
+        quoted_price_cents=result.quoted_price_cents,
+        detail=result.reason,
+        offer_id=offer_id,
+        transcript=interpreter.transcript,
+        sign_out_required=interpreter.sign_out_required,
+    )

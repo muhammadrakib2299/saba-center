@@ -1,0 +1,364 @@
+"""P2: the selling engine, running against a scripted Telegram.
+
+The most important assertions in this file are the negative ones. A dry run must produce a
+full transcript and a real verdict and still leave every account exactly where it was —
+and even a `sold` verdict must not reach the door, because the door is P3.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+
+from app.server.domain.classifier import Marker, classify, danger_report, rules_version
+from app.server.domain.states import Availability, Liveness, OfferState, Verdict
+from app.server.infra.db import session_scope
+from app.server.infra.models import Account, Buyer, CountryCapacity, Offer, Transcript
+from app.server.infra.telegram import VerifyOutcome, set_gateway
+from app.server.infra.telegram.fake import FakeGateway
+from app.server.services import buyers as buyers_service
+from app.server.services import inventory, selling
+from app.server.services.importing import Importer
+from tests.conftest import make_pair
+
+TGLION_PEER = 7407502440
+TGGET_PEER = 7727979280
+
+SOLD = "🎉 Congrats +34600333214 Add 1$"
+FREEZE = "❄️ Freeze +34600333214 No Add"
+RECEIVED = (
+    "📥 - Account received - Number • +34600333214 [ 🇪🇸 ] - Price ( 0.75 ) ! "
+    "Account will be automatically verified after 3600 seconds •"
+)
+CREDITED = (
+    "Congratulations, the number +34600333214 has been verified and 0.75$ "
+    "has been added to your account ✅"
+)
+BLOCKED = (
+    "❗ Cannot verify the account with number +34600333214, you have an active session "
+    "you haven't logged out from. Please wait 24 hours to verify the number ⏰•"
+)
+
+PHONE = "34600333214"
+
+
+class TestClassifier:
+    def markers(self) -> list[Marker]:
+        return [
+            Marker(1, "rejected", r"\bfreeze\b.*\bno\s*add\b", True),
+            Marker(2, "sold", r"\bcongrats\b.*\badd\b", True),
+            Marker(3, "blocked", "active session you haven't logged out"),
+            Marker(4, "duplicate", "already"),
+            Marker(5, "failed", "already failed to add"),
+        ]
+
+    def test_a_sale_is_recognised_with_its_price(self) -> None:
+        result = classify(SOLD, self.markers())
+        assert result.verdict is Verdict.SOLD
+        assert result.price_cents == 100
+        assert result.matched_marker_id == 2
+
+    def test_freeze_is_a_rejection_and_pays_nothing(self) -> None:
+        result = classify(FREEZE, self.markers())
+        assert result.verdict is Verdict.REJECTED
+        assert result.is_destructive is False
+
+    def test_duplicate_is_tested_before_failed(self) -> None:
+        """B10 — the single most valuable paragraph inherited from the audit.
+
+        A duplicate line also contains failure words. Testing failures first swallows the
+        whole duplicate category, and those accounts are never signed out.
+        """
+        text = "This number was already failed to add — already in our system."
+        assert classify(text, self.markers()).verdict is Verdict.DUPLICATE
+
+    def test_an_unmatched_reply_is_unknown_and_harmless(self) -> None:
+        result = classify("something entirely new from the bot", self.markers())
+        assert result.verdict is Verdict.UNKNOWN
+        assert result.is_destructive is False
+        assert result.matched_marker_id is None
+
+    def test_an_empty_reply_is_unknown(self) -> None:
+        assert classify("", self.markers()).verdict is Verdict.UNKNOWN
+
+    def test_no_markers_means_nothing_is_ever_destructive(self) -> None:
+        """The strongest property in the system: without a marker, nothing is a sale."""
+        for text in (SOLD, FREEZE, CREDITED, BLOCKED, RECEIVED):
+            assert classify(text, []).verdict is Verdict.UNKNOWN
+
+    def test_a_broken_regex_matches_nothing_rather_than_crashing(self) -> None:
+        broken = [Marker(9, "sold", "((((", True)]
+        assert classify(SOLD, broken).verdict is Verdict.UNKNOWN
+
+    def test_rules_version_changes_when_a_marker_does(self) -> None:
+        before = rules_version(self.markers())
+        after = rules_version([*self.markers(), Marker(6, "sold", "paid")])
+        assert before != after
+        assert rules_version(self.markers()) == before  # stable
+
+    def test_the_danger_report_counts_newly_destructive_reclassifications(self) -> None:
+        current = [Marker(1, "rejected", "freeze")]
+        proposed = [*current, Marker(2, "sold", "congrats")]
+        report = danger_report(
+            [(1, SOLD, None), (2, FREEZE, None), (3, "hello", None)], current, proposed
+        )
+        assert report.newly_destructive == 1
+        assert report.is_dangerous
+        assert report.changed[0]["after"] == "sold"
+
+
+@pytest.fixture()
+def selling_world(data_dir: Path, tmp_path: Path):
+    """One verified, sellable account and a scripted TG-Lion."""
+    fake = FakeGateway()
+    set_gateway(fake)
+
+    source = tmp_path / "delivery"
+    make_pair(source, PHONE)
+    Importer().run(source)
+
+    with session_scope() as session:
+        buyers_service.seed_buyers(session)
+        buyer = buyers_service.get_buyer(session, "tglion")
+        selling.seed_markers(session, buyer)
+        account = inventory.get_account(session, PHONE)
+        inventory.record_verification(
+            session,
+            account,
+            liveness=Liveness.ALIVE,
+            availability=Availability.SELLABLE,
+            result="alive",
+        )
+
+    fake.add_chat(TGLION_PEER, handle="@TGLionAPI_bot")
+    fake.set_account(PHONE, outcome=VerifyOutcome.ALIVE)
+    yield fake
+    set_gateway(None)
+
+
+def _script(fake: FakeGateway, reply: str) -> None:
+    fake.chat(TGLION_PEER).default_reply = [reply]
+
+
+class TestDryRun:
+    async def test_a_dry_run_produces_a_verdict_and_a_transcript(self, selling_world) -> None:
+        _script(selling_world, SOLD)
+
+        outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+
+        assert outcome.offers[0].verdict is Verdict.SOLD
+        assert outcome.offers[0].price_cents == 100
+        with session_scope() as session:
+            transcript = session.scalar(select(Transcript))
+            assert transcript is not None
+            assert any(m["direction"] == "in" for m in transcript.messages)
+
+    async def test_a_dry_run_never_signs_anything_out(self, selling_world) -> None:
+        """I3 — even a confirmed sale stops at the door in P2."""
+        _script(selling_world, SOLD)
+        await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+        assert selling_world.logged_out == []
+
+    async def test_a_sale_leaves_the_account_sellable_until_settlement_exists(
+        self, selling_world
+    ) -> None:
+        _script(selling_world, SOLD)
+        await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+
+        with session_scope() as session:
+            account = session.scalar(select(Account).where(Account.phone == PHONE))
+            assert account.availability is Availability.SELLABLE
+            offer = session.scalar(select(Offer))
+            assert offer.verdict is Verdict.SOLD
+            assert offer.state is OfferState.NEEDS_ATTENTION  # waiting for P3
+            assert offer.signed_out is False
+
+    async def test_an_unknown_reply_changes_nothing(self, selling_world) -> None:
+        _script(selling_world, "a brand new sentence nobody has taught us")
+
+        outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+
+        assert outcome.offers[0].verdict is Verdict.UNKNOWN
+        with session_scope() as session:
+            account = session.scalar(select(Account).where(Account.phone == PHONE))
+            assert account.availability is Availability.SELLABLE
+            assert account.liveness is Liveness.ALIVE
+
+    async def test_the_rules_version_is_stamped_on_every_offer(self, selling_world) -> None:
+        _script(selling_world, SOLD)
+        await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+        with session_scope() as session:
+            offer = session.scalar(select(Offer))
+            assert offer.rules_version
+            assert offer.matched_marker_id is not None
+
+    async def test_messages_go_to_the_pinned_peer(self, selling_world) -> None:
+        """B13 — never to a handle."""
+        _script(selling_world, SOLD)
+        await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+        assert all(peer_id == TGLION_PEER for peer_id, _ in selling_world.sent)
+
+
+class TestPreflight:
+    async def test_one_number_one_offer(self, selling_world) -> None:
+        """B6 — and the second attempt must cost nothing at all."""
+        _script(selling_world, "unrecognised")
+        await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+        after_first = len(selling_world.sent)
+
+        second = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+
+        assert second.offers[0].verdict is Verdict.SKIPPED_ALREADY_TRIED
+        assert len(selling_world.sent) == after_first  # not one further message
+
+    async def test_an_unverified_account_is_not_offered(self, selling_world, tmp_path) -> None:
+        source = tmp_path / "more"
+        make_pair(source, "963992400915")
+        Importer().run(source)
+
+        outcome = await selling.run_offers(
+            buyer_key="tglion", phones=["963992400915"], dry_run=True
+        )
+
+        assert outcome.offers[0].verdict is Verdict.FAILED
+        assert "never verified" in outcome.offers[0].detail
+        assert selling_world.sent == []
+
+    async def test_a_full_country_is_skipped_without_a_message(self, selling_world) -> None:
+        with session_scope() as session:
+            buyer = buyers_service.get_buyer(session, "tglion")
+            session.add(CountryCapacity(buyer_id=buyer.id, country_iso="es", note="full"))
+
+        outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+
+        assert outcome.offers[0].verdict is Verdict.COUNTRY_FULL
+        assert selling_world.sent == []
+
+    async def test_a_2fa_gap_is_caught_before_a_message_is_spent(
+        self, selling_world, tmp_path
+    ) -> None:
+        """R2 — the recurring failure the predecessor discovered mid-conversation."""
+        source = tmp_path / "locked"
+        make_pair(source, "963992400915", twoFA="")
+        Importer().run(source)
+        with session_scope() as session:
+            account = inventory.get_account(session, "963992400915")
+            account.twofa_present = True
+            account.twofa_password_enc = None
+            inventory.record_verification(
+                session,
+                account,
+                liveness=Liveness.ALIVE,
+                availability=Availability.SELLABLE,
+                result="alive",
+            )
+            buyers_service.get_buyer(session, "tglion").requires_2fa_password = True
+
+        outcome = await selling.run_offers(
+            buyer_key="tglion", phones=["963992400915"], dry_run=True
+        )
+
+        assert outcome.offers[0].verdict is Verdict.NEEDS_2FA
+        assert selling_world.sent == []
+
+
+class TestRunSafety:
+    async def test_a_live_run_needs_the_buyer_enabled(self, selling_world) -> None:
+        """C1 — safety enforced by the server, not by a config default."""
+        from app.server.domain.errors import ConflictError
+
+        with pytest.raises(ConflictError, match="reviewed dry run"):
+            await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=False)
+
+    async def test_the_mini_app_buyer_refuses_automated_settlement(self, selling_world) -> None:
+        """D20 — an undocumented API next to a log_out is the combination to avoid."""
+        from app.server.domain.errors import ConflictError
+
+        with session_scope() as session:
+            buyers_service.set_live_runs(session, "newone", True)
+
+        with pytest.raises(ConflictError, match="mini-app"):
+            await selling.run_offers(buyer_key="newone", phones=[PHONE], dry_run=False)
+
+    async def test_a_buyer_without_a_pinned_peer_cannot_run(self, selling_world) -> None:
+        from app.server.domain.errors import ConflictError
+
+        with session_scope() as session:
+            session.scalar(select(Buyer).where(Buyer.key == "tglion")).peer_id = None
+
+        with pytest.raises(ConflictError, match="pinned peer"):
+            await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+
+    async def test_country_full_stops_the_run_and_records_the_capacity(
+        self, selling_world, tmp_path
+    ) -> None:
+        source = tmp_path / "two"
+        make_pair(source, "963992400915")
+        Importer().run(source)
+        with session_scope() as session:
+            account = inventory.get_account(session, "963992400915")
+            inventory.record_verification(
+                session,
+                account,
+                liveness=Liveness.ALIVE,
+                availability=Availability.SELLABLE,
+                result="alive",
+            )
+            buyer = buyers_service.get_buyer(session, "tglion")
+            from app.server.infra.models import BuyerMarker
+
+            session.add(
+                BuyerMarker(buyer_id=buyer.id, kind="country_full", pattern="country is full")
+            )
+
+        _script(selling_world, "Error, phone number capacity for this country is full!")
+        outcome = await selling.run_offers(
+            buyer_key="tglion", phones=[PHONE, "963992400915"], dry_run=True
+        )
+
+        assert outcome.stop_reason == "country_full"
+        assert len(outcome.offers) == 1  # stopped before the second
+        with session_scope() as session:
+            assert session.scalar(select(CountryCapacity)) is not None
+
+
+class TestDialogueInterpreter:
+    async def test_the_interpreter_has_no_sign_out_verb(self) -> None:
+        """B25 — a mistaken or malicious dialogue cannot destroy anything."""
+        assert "log_out" not in selling.DialogueInterpreter.VERBS
+        assert "sign_out" not in selling.DialogueInterpreter.VERBS
+        assert not any(
+            "out" in v and v != "sign_out_required" for v in selling.DialogueInterpreter.VERBS
+        )
+
+    async def test_an_unknown_step_stops_the_dialogue_rather_than_improvising(
+        self, selling_world
+    ) -> None:
+        with session_scope() as session:
+            buyer = buyers_service.get_buyer(session, "tglion")
+            buyer.dialogue = [{"step": "teleport"}, {"step": "send", "text": "/sell"}]
+
+        outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+
+        assert outcome.offers[0].verdict is Verdict.UNKNOWN
+        assert selling_world.sent == []
+
+    async def test_a_buyer_that_needs_sign_out_flags_the_offer(self, selling_world) -> None:
+        """B7b — captured from TG GET, and it is why settlement is part of the protocol."""
+        with session_scope() as session:
+            buyer = buyers_service.get_buyer(session, "tglion")
+            buyer.dialogue = [
+                {"step": "submit_account"},
+                {"step": "sign_out_required"},
+                {"step": "await_final", "timeout_s": 5},
+                {"step": "classify"},
+            ]
+
+        _script(selling_world, SOLD)
+        outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+
+        assert outcome.offers[0].sign_out_required is True
+        with session_scope() as session:
+            assert session.scalar(select(Offer)).sign_out_required is True

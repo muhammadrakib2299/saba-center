@@ -423,3 +423,42 @@ anything out.
 
 Selling itself (P2), the one-way door (P3), operations (P4). Real-Telegram verification is
 the operator's first run: nothing in the suite dials the network.
+
+---
+
+## 2026-08-24 · Entry 8 — P2 shipped: prices, routing, and selling in dry-run
+
+**Built.** `domain/price_parsers.py` (three captured formats), `domain/classifier.py`
+(markers → verdict, fixed order, danger report), `domain/routing.py` (best payer with a
+reason), `services/pricing.py`, `services/selling.py` (pre-flight, dialogue interpreter,
+run orchestrator), six new tables, ten new endpoints.
+
+**One design fix during the work.** The channel format `+7 | 🇷🇺 | Russia | 1.4$` was
+failing because flags were being stripped before matching. But a flag emoji **is** an ISO
+code — regional-indicator letters offset into a private range — so it is now decoded
+rather than discarded. `+7` is both RU and KZ; the flag settles it without guessing.
+
+**Verified against the real captured lists and the real stock:**
+
+```
+tglion    25 prices · 4 full · 0 unreadable
+tg_get2   19 prices · 0 full · 0 unreadable
+
+  country  held   best buyer   price    expected   quotes
+  SY          3   tg_get2       $0.55      $1.65   tg_get2=$0.55 tglion=$0.20
+  ES          1   tglion        $1.00      $1.00   tg_get2=$0.75 tglion=$1.00
+  DE          1   tglion        $1.30      $1.30   tg_get2=$1.00 tglion=$1.30
+  …
+  expected total for the 24 unsold accounts: $13.25
+```
+
+A test asserts the economics on the full original stock: **$18.20 all-TG-Lion, $18.55
+all-TG-GET, $20.85 routed — +12%**.
+
+**The negative assertions matter more than the positive ones.** A dry run produces a real
+verdict, a full transcript and a price, and still: nothing is signed out, the account stays
+sellable, and a `sold` verdict parks the offer in `needs_attention` because the door is P3.
+With no markers at all, every captured message classifies as `unknown` — nothing is a sale
+by default.
+
+**Test report:** `156 passed`, ruff clean. 50 new tests.

@@ -341,3 +341,86 @@ class JobStatusOut(BaseModel):
     last_run: str | None
     age_seconds: int | None
     due: bool
+
+
+# --- P2: prices, runs, markers ---------------------------------------------
+
+
+class PriceIngestRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=200_000)
+    source: str = Field(default="command", pattern="^(command|channel|manual)$")
+
+
+class PriceRowOut(BaseModel):
+    buyer: str
+    country_iso: str
+    price_cents: int
+    capacity: str
+    source: str
+    observed_at: datetime
+    raw_line: str | None
+
+
+class SellOverviewRequest(BaseModel):
+    countries: list[str] = Field(default_factory=list)
+    phones: list[str] = Field(default_factory=list)
+
+
+class SellOverviewOut(BaseModel):
+    countries: list[dict]
+    expected_total_cents: int
+    price_age_seconds: int | None
+    unpriced_countries: list[str]
+    sellable_total: int
+
+
+class RunRequest(BaseModel):
+    buyer: str
+    phones: list[str] = Field(min_length=1, max_length=1000)
+    dry_run: bool = True
+    """No default at the database level either: a run's nature is always explicit (C1)."""
+    limit: int | None = Field(default=None, ge=1, le=1000)
+    confirm_token: str | None = None
+
+
+class RunOut(BaseModel):
+    id: int
+    buyer: str
+    state: str
+    dry_run: bool
+    candidate_count: int
+    offered: int
+    sold: int
+    duplicate: int
+    failed: int
+    unknown: int
+    earned_cents: int
+    stop_reason: str | None
+    started_at: datetime
+    ended_at: datetime | None
+
+
+class MarkerRequest(BaseModel):
+    kind: str = Field(pattern="^(duplicate|blocked|needs_2fa|country_full|failed|rejected|sold)$")
+    pattern: str = Field(min_length=1, max_length=500)
+    is_regex: bool = False
+
+
+class MarkerOut(BaseModel):
+    id: int
+    kind: str
+    pattern: str
+    is_regex: bool
+    enabled: bool
+    source: str
+    created_at: datetime
+    retired_at: datetime | None
+
+
+class MarkerTestResult(BaseModel):
+    total_checked: int
+    newly_destructive: int
+    """How many past replies this edit would newly turn into a sale — accounts that would
+    have been signed out."""
+    is_dangerous: bool
+    changed: list[dict]

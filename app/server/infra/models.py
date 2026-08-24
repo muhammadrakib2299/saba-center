@@ -511,3 +511,112 @@ class BuyerBalanceRow(Base):
     source: Mapped[str] = mapped_column(String(20), default="chat")
     raw: Mapped[str | None] = mapped_column(Text)
     fetched_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+
+
+# --------------------------------------------------------------------------
+# P2: markers, prices and capacity.
+#
+# Markers are retired, never edited, so `rules_version` is stable and every offer can
+# be traced to the rules that judged it (**N4**). Prices rank buyers and never set a
+# recorded sale price (**B26**).
+# --------------------------------------------------------------------------
+
+
+class BuyerMarker(Base):
+    __tablename__ = "buyer_markers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    buyer_id: Mapped[int] = mapped_column(ForeignKey("buyers.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    """duplicate · blocked · needs_2fa · country_full · failed · rejected · sold"""
+    pattern: Mapped[str] = mapped_column(Text)
+    is_regex: Mapped[bool] = mapped_column(Boolean, default=False)
+    priority: Mapped[int] = mapped_column(Integer, default=100)
+    """Orders patterns *within* a kind. The kind order itself is fixed in code (**B10**)."""
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    source: Mapped[str] = mapped_column(String(20), default="operator")
+    created_by: Mapped[str] = mapped_column(String(80), default="operator")
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    retired_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    __table_args__ = (Index("ix_markers_live", "buyer_id", "retired_at"),)
+
+
+class BuyerCountryPrice(Base):
+    __tablename__ = "buyer_country_prices"
+
+    buyer_id: Mapped[int] = mapped_column(
+        ForeignKey("buyers.id", ondelete="CASCADE"), primary_key=True
+    )
+    country_iso: Mapped[str] = mapped_column(String(2), primary_key=True)
+    price_cents: Mapped[int] = mapped_column(Integer)
+    dial_code: Mapped[str | None] = mapped_column(String(8))
+    capacity: Mapped[str] = mapped_column(String(10), default="unknown")
+    """TG-Lion publishes `→ Full` inline, so a closed country is known before an offer
+    is spent (**B27**)."""
+    source: Mapped[str] = mapped_column(String(16), default="command")
+    raw_line: Mapped[str | None] = mapped_column(Text)
+    observed_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+
+
+class BuyerPriceHistory(Base):
+    __tablename__ = "buyer_price_history"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    buyer_id: Mapped[int] = mapped_column(ForeignKey("buyers.id", ondelete="CASCADE"), index=True)
+    country_iso: Mapped[str] = mapped_column(String(2), index=True)
+    price_cents: Mapped[int] = mapped_column(Integer)
+    capacity: Mapped[str] = mapped_column(String(10), default="unknown")
+    source: Mapped[str] = mapped_column(String(16), default="command")
+    seen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+
+
+class BuyerChannel(Base):
+    """A price feed, pinned by channel id.
+
+    The link supplied for one buyer turned out to be a competitor's (**C10**), so a feed is
+    attached by resolved id and never by a pasted URL (**D22**).
+    """
+
+    __tablename__ = "buyer_channels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    buyer_id: Mapped[int] = mapped_column(ForeignKey("buyers.id", ondelete="CASCADE"), index=True)
+    channel_peer_id: Mapped[int | None] = mapped_column(BigInteger)
+    title: Mapped[str] = mapped_column(String(160), default="")
+    invite_or_handle: Mapped[str] = mapped_column(String(160), default="")
+    format_key: Mapped[str] = mapped_column(String(24), default="auto")
+    joined: Mapped[bool] = mapped_column(Boolean, default=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_post_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    last_parsed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class CountryCapacity(Base):
+    """ "That country is full" outlives the run that discovered it (**B11**)."""
+
+    __tablename__ = "country_capacity"
+
+    buyer_id: Mapped[int] = mapped_column(
+        ForeignKey("buyers.id", ondelete="CASCADE"), primary_key=True
+    )
+    country_iso: Mapped[str] = mapped_column(String(2), primary_key=True)
+    last_full_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    reopen_after_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+class PriceAlert(Base):
+    """A payout cut, a country vanishing, or a line we could not read."""
+
+    __tablename__ = "price_alerts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    buyer_id: Mapped[int] = mapped_column(ForeignKey("buyers.id", ondelete="CASCADE"), index=True)
+    country_iso: Mapped[str | None] = mapped_column(String(2))
+    code: Mapped[str] = mapped_column(String(24))
+    detail: Mapped[str] = mapped_column(Text)
+    from_cents: Mapped[int | None] = mapped_column(Integer)
+    to_cents: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(UtcDateTime)

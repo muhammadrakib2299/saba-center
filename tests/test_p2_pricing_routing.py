@@ -1,0 +1,281 @@
+"""P2: reading prices and choosing where stock goes.
+
+The parsers are tested against the buyers' captured lists, including the awkward parts —
+`→ Full` inline, an en dash, `$0.0`, and calling codes shared by several countries.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+
+from app.server.domain.price_parsers import parse_line, parse_price_list
+from app.server.domain.routing import BuyerQuote, best_buyer, plan
+from app.server.domain.states import Capacity
+from app.server.infra.db import session_scope
+from app.server.infra.models import BuyerCountryPrice, CountryCapacity, PriceAlert
+from app.server.services import buyers as buyers_service
+from app.server.services import pricing
+
+FIXTURES = Path(__file__).parent / "fixtures" / "prices"
+
+
+class TestParsers:
+    def test_tglion_list_line(self) -> None:
+        quote = parse_line("🇺🇿+998–UZ: 0.40$")
+        assert (quote.country_iso, quote.dial_code, quote.price_cents) == ("uz", "+998", 40)
+        assert quote.capacity is Capacity.OPEN
+
+    def test_tglion_full_marker_is_capacity_not_price(self) -> None:
+        """N17: TG-Lion publishes capacity inside the price list."""
+        quote = parse_line("🇰🇬+996–KG: 0.80$ → Full")
+        assert quote.price_cents == 80
+        assert quote.capacity is Capacity.FULL
+
+    def test_tg_get2_cap_line(self) -> None:
+        quote = parse_line("🇽🇰XK +383 → $1")
+        assert (quote.country_iso, quote.price_cents) == ("xk", 100)
+
+    def test_channel_line_reads_the_iso_out_of_the_flag(self) -> None:
+        """+7 is both RU and KZ; the flag emoji carries the letters, so it is not a guess."""
+        quote = parse_line("+7 | 🇷🇺 | Russia | 1.4$")
+        assert (quote.country_iso, quote.dial_code, quote.price_cents) == ("ru", "+7", 140)
+
+    def test_channel_line_with_an_unambiguous_code(self) -> None:
+        quote = parse_line("+968 | 🇴🇲 | Oman | 1$")
+        assert (quote.country_iso, quote.price_cents) == ("om", 100)
+
+    def test_a_dial_code_that_disagrees_with_its_iso_is_rejected(self) -> None:
+        """A misread price routes stock to the wrong buyer, so disagreement fails closed."""
+        assert parse_line("🇪🇸+998–ES: 1$") is None
+        assert parse_line("ES +998 → $1") is None
+
+    def test_zero_is_a_price_and_not_a_missing_one(self) -> None:
+        quote = parse_line("🇪🇬EG +20 → $0.0")
+        assert quote is not None and quote.price_cents == 0
+
+    def test_prose_is_ignored_silently(self) -> None:
+        assert parse_line("We buy from you → (Video)") is None
+        assert parse_line("") is None
+
+    def test_the_captured_lists_parse(self) -> None:
+        for path in sorted(FIXTURES.glob("*.txt")):
+            result = parse_price_list(path.read_text(encoding="utf-8"))
+            assert result.ok, f"{path.name} produced no prices"
+            assert not result.unparsed, f"{path.name}: {result.unparsed}"
+
+    def test_the_real_tglion_list_prices_match_what_was_observed(self) -> None:
+        result = parse_price_list((FIXTURES / "tglion_list_sell.txt").read_text(encoding="utf-8"))
+        prices = {q.country_iso: q.price_cents for q in result.quotes}
+        assert prices["es"] == 100
+        assert prices["sy"] == 20
+        assert prices["de"] == 130
+        assert prices["fk"] == 800
+        full = {q.country_iso for q in result.quotes if q.capacity is Capacity.FULL}
+        assert {"kg", "tr", "br", "bs"} <= full
+
+    def test_the_real_tg_get2_list_prices_match(self) -> None:
+        result = parse_price_list((FIXTURES / "tg_get2_cap.txt").read_text(encoding="utf-8"))
+        prices = {q.country_iso: q.price_cents for q in result.quotes}
+        assert prices["es"] == 75
+        assert prices["sy"] == 55
+        assert prices["ua"] == 160
+        assert prices["eg"] == 0
+
+    def test_an_unreadable_price_line_is_reported_not_swallowed(self) -> None:
+        result = parse_price_list("🇪🇸+34–ES: 1$\nsomething +99 that looks like 0.50$ but is not")
+        assert len(result.quotes) == 1
+        assert len(result.unparsed) == 1
+
+
+class TestRouting:
+    def test_the_highest_payer_wins(self) -> None:
+        rec = best_buyer(
+            "sy",
+            [
+                BuyerQuote("tglion", 20, Capacity.OPEN, 60),
+                BuyerQuote("tg_get2", 55, Capacity.OPEN, 60),
+            ],
+        )
+        assert rec.buyer_key == "tg_get2"
+        assert rec.price_cents == 55
+        assert "0.35 more" in rec.reason
+
+    def test_a_full_country_is_not_offered(self) -> None:
+        rec = best_buyer(
+            "es",
+            [
+                BuyerQuote("tglion", 100, Capacity.FULL, 60),
+                BuyerQuote("tg_get2", 75, Capacity.OPEN, 60),
+            ],
+        )
+        assert rec.buyer_key == "tg_get2"
+
+    def test_a_stale_price_is_refused(self) -> None:
+        rec = best_buyer(
+            "es",
+            [BuyerQuote("tglion", 100, Capacity.OPEN, price_age_seconds=48 * 3600)],
+            max_price_age_seconds=6 * 3600,
+        )
+        assert rec.buyer_key is None
+        assert rec.alternatives[0]["blocked_reason"].endswith("min old")
+
+    def test_reasons_are_attached_to_every_alternative(self) -> None:
+        rec = best_buyer(
+            "gb",
+            [
+                BuyerQuote("tglion", 35, already_offered=True),
+                BuyerQuote("tg_get2", 40, Capacity.OPEN, 60),
+                BuyerQuote("botstar", 90, active=False),
+            ],
+        )
+        assert rec.buyer_key == "tg_get2"
+        reasons = {a["buyer"]: a["blocked_reason"] for a in rec.alternatives}
+        assert reasons["tglion"] == "already offered"
+        assert reasons["botstar"] == "buyer inactive"
+
+    def test_ties_break_on_the_historical_sold_rate(self) -> None:
+        rec = best_buyer(
+            "fj",
+            [
+                BuyerQuote("tglion", 50, Capacity.OPEN, 60, sold_rate=0.4),
+                BuyerQuote("tg_get2", 50, Capacity.OPEN, 60, sold_rate=0.9),
+            ],
+        )
+        assert rec.buyer_key == "tg_get2"
+
+    def test_the_operators_real_stock_routes_to_more_money(self) -> None:
+        """The number that justifies the whole price engine.
+
+        Stock and prices are the ones captured on 2026-08-24.
+        """
+        stock = {
+            "es": 7,
+            "cu": 5,
+            "fj": 5,
+            "gb": 3,
+            "sy": 3,
+            "cv": 2,
+            "ba": 1,
+            "de": 1,
+            "fr": 1,
+            "mx": 1,
+            "sr": 1,
+            "ua": 1,
+        }
+        tglion = {
+            "es": 100,
+            "cu": 30,
+            "fj": 50,
+            "gb": 35,
+            "sy": 20,
+            "cv": 60,
+            "ba": 60,
+            "de": 130,
+            "fr": 70,
+            "mx": 45,
+            "sr": 70,
+            "ua": 60,
+        }
+        tgget = {
+            "es": 75,
+            "cu": 35,
+            "fj": 50,
+            "gb": 40,
+            "sy": 55,
+            "cv": 55,
+            "ba": 50,
+            "de": 100,
+            "fr": 90,
+            "mx": 40,
+            "sr": 70,
+            "ua": 160,
+        }
+
+        quotes = {
+            iso: [
+                BuyerQuote("tglion", tglion[iso], Capacity.OPEN, 60),
+                BuyerQuote("tg_get2", tgget[iso], Capacity.OPEN, 60),
+            ]
+            for iso in stock
+        }
+        _rows, routed = plan(stock, quotes)
+
+        all_tglion = sum(tglion[iso] * n for iso, n in stock.items())
+        all_tgget = sum(tgget[iso] * n for iso, n in stock.items())
+
+        assert all_tglion == 1820  # $18.20
+        assert all_tgget == 1855  # $18.55
+        assert routed == 2085  # $20.85
+        assert routed > max(all_tglion, all_tgget)
+        assert round((routed / max(all_tglion, all_tgget) - 1) * 100) == 12
+
+
+class TestPriceIngest:
+    @pytest.fixture()
+    def seeded(self, data_dir: Path):
+        with session_scope() as session:
+            buyers_service.seed_buyers(session)
+
+    def _ingest(self, text: str, key: str = "tglion"):
+        with session_scope() as session:
+            buyer = buyers_service.get_buyer(session, key)
+            return pricing.ingest_price_list(session, buyer, text)
+
+    def test_prices_are_stored_and_historied(self, seeded) -> None:
+        report = self._ingest("🇪🇸+34–ES: 1$\n🇸🇾+963–SY: 0.20$")
+        assert report.parsed == 2
+        assert report.updated == 2
+
+        with session_scope() as session:
+            rows = {r.country_iso: r for r in session.scalars(select(BuyerCountryPrice))}
+            assert rows["es"].price_cents == 100
+            assert rows["sy"].price_cents == 20
+
+    def test_full_creates_a_capacity_record_with_an_expiry(self, seeded) -> None:
+        self._ingest("🇰🇬+996–KG: 0.80$ → Full")
+        with session_scope() as session:
+            row = session.scalar(select(CountryCapacity))
+            assert row.country_iso == "kg"
+            assert row.reopen_after_at is not None
+
+    def test_a_country_reopening_clears_its_capacity_block(self, seeded) -> None:
+        self._ingest("🇰🇬+996–KG: 0.80$ → Full")
+        self._ingest("🇰🇬+996–KG: 0.80$")
+        with session_scope() as session:
+            assert session.scalar(select(CountryCapacity)) is None
+
+    def test_a_big_drop_raises_an_alert(self, seeded) -> None:
+        self._ingest("🇪🇸+34–ES: 1$")
+        report = self._ingest("🇪🇸+34–ES: 0.40$")
+        assert any(a["code"] == "price_drop" for a in report.alerts)
+        with session_scope() as session:
+            alert = session.scalar(select(PriceAlert).where(PriceAlert.code == "price_drop"))
+            assert (alert.from_cents, alert.to_cents) == (100, 40)
+
+    def test_an_unreadable_line_never_overwrites_a_good_price(self, seeded) -> None:
+        """B29 — the rule that makes a bad feed harmless."""
+        self._ingest("🇪🇸+34–ES: 1$")
+        report = self._ingest("ES +999 → $0.05")  # dial code disagrees; must be rejected
+
+        assert report.updated == 0
+        with session_scope() as session:
+            row = session.scalar(select(BuyerCountryPrice))
+            assert row.price_cents == 100  # unchanged
+
+    def test_the_matrix_reports_expected_revenue_and_blocked_cells(self, seeded) -> None:
+        with session_scope() as session:
+            tglion = buyers_service.get_buyer(session, "tglion")
+            pricing.ingest_price_list(session, tglion, "🇪🇸+34–ES: 1$\n🇸🇾+963–SY: 0.20$")
+            tgget = buyers_service.get_buyer(session, "tg_get2")
+            pricing.ingest_price_list(session, tgget, "🇪🇸ES +34 → $0.75\n🇸🇾SY +963 → $0.55")
+
+        with session_scope() as session:
+            grid = pricing.matrix(session, {"es": 7, "sy": 3})
+
+        by_country = {row["country"]: row for row in grid["countries"]}
+        assert by_country["es"]["best_buyer"] == "tglion"
+        assert by_country["sy"]["best_buyer"] == "tg_get2"
+        assert grid["expected_total_cents"] == 7 * 100 + 3 * 55

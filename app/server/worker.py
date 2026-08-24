@@ -123,6 +123,52 @@ def _verify_sweep(payload: dict[str, Any]) -> dict[str, Any]:
     return {"queued": len(phones)}
 
 
+@handler("sell_run")
+async def _sell_run(payload: dict[str, Any]) -> dict[str, Any]:
+    from .services.selling import run_offers
+
+    outcome = await run_offers(
+        buyer_key=str(payload["buyer"]),
+        phones=[str(p) for p in payload.get("phones", [])],
+        dry_run=bool(payload.get("dry_run", True)),
+        limit=payload.get("limit"),
+    )
+    return {
+        "run_id": outcome.run_id,
+        "buyer": outcome.buyer_key,
+        "dry_run": outcome.dry_run,
+        "counts": outcome.counts(),
+        "earned_cents": outcome.earned_cents,
+        "stop_reason": outcome.stop_reason,
+    }
+
+
+@handler("sync_prices")
+def _sync_prices(payload: dict[str, Any]) -> dict[str, Any]:
+    """Prices arrive as text the operator or the seller client supplies.
+
+    Reads nothing on its own until the seller client can pull `/list` itself — and says so
+    rather than pretending it refreshed.
+    """
+    from .services import buyers as buyers_service
+    from .services import pricing
+
+    text = str(payload.get("text", ""))
+    if not text:
+        return {"note": "no price text supplied; nothing to parse"}
+    with session_scope() as session:
+        buyer = buyers_service.get_buyer(session, str(payload["buyer"]))
+        report = pricing.ingest_price_list(
+            session, buyer, text, source=str(payload.get("source", "command"))
+        )
+        return {
+            "buyer": report.buyer_key,
+            "parsed": report.parsed,
+            "updated": report.updated,
+            "unparsed": len(report.unparsed),
+        }
+
+
 @handler("reconcile_buyer")
 def _reconcile_buyer(payload: dict[str, Any]) -> dict[str, Any]:
     from .services import buyers as buyers_service

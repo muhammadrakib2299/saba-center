@@ -139,7 +139,7 @@ and the run's candidate query.
 | `mini_app_url` · `mini_app_meta` | TEXT · TEXT (JSON) | for the `mini_app` transport |
 | `ledger_legacy_path` | TEXT | migration provenance |
 | `sold_rate` | REAL | *computed statistic, not money* — the routing tie-break |
-| `notes` | TEXT | the per-buyer facts table in [`BUYERS.md §9`](BUYERS.md#9-per-buyer-facts-worth-recording-as-they-are-learned) |
+| `notes` | TEXT | the per-buyer facts table in [`BUYERS.md §9`](BUYERS.md#9-per-buyer-facts-as-they-are-learned) |
 
 ### 3.5 `buyer_markers`
 
@@ -163,6 +163,8 @@ stable and every offer records the rules that judged it.
 | `price_cents` | INTEGER | integers only; `1.4$` is `140` |
 | `qty_available` | INTEGER | null unless the buyer reports capacity |
 | `source` | TEXT | `channel` \| `command` \| `manual` |
+| `capacity` | TEXT | `open` \| `full` \| `unknown` — TG-Lion publishes `→ Full` inline in its price list, so a closed country is known before an offer is spent (**B27**) |
+| `verification_seconds` | INTEGER | per country where the buyer states it (TG GET: 3600, but 21600 for `+44`) |
 | `direction` | TEXT | `pays_us` \| `charges_us` \| `unknown` — **[Q4]**; only `pays_us` routes |
 | `raw_line` | TEXT | `[🇺🇿]+998–UZ: 0.40$` — the evidence behind the parse |
 | `observed_at` · `stale_after` | TEXT | staleness is shown, never hidden |

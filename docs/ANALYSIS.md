@@ -192,10 +192,10 @@ rather than buried.
 |---|----------|:------:|------------------------|
 | **Q1** | What does one account cost to produce? | P1 | `cost_cents` exists, left null; margin reporting deferred. |
 | **Q2** | Withdrawal mechanics per buyer — minimums, fees, timing, destination? | P3 | Mirror balance/pending/income only; no payout tracking. |
-| **Q3** | **The old `config.json`** — marker lists and TG GET's real sell command. Export before that machine is decommissioned. | **P2** | Rebuild markers from the transcript corpus; TG GET stays dry-run-only until its command is confirmed. |
+| **Q3** | ~~The old `config.json`~~ — **largely closed 2026-08-24**: TG GET has **no sell command at all** (`/start` answers *"To start, send the default account"*) and TG-Lion sells through a **`Sell Account` inline button**, not `/sell`. The legacy marker lists remain worth exporting as a cross-check, but they are off the critical path. | — | Markers built from the captured corpus in `tests/fixtures/`. |
 | **Q4** | ~~TG-Lion API price direction~~ — **closed 2026-08-24**: the operator reports the API does not work properly, so it is out of the plan entirely (**D25**). Payout comes from `/list` and the channel. | — | Closed. |
-| **Q5** | NewOne's real price channel (the supplied link is TG-Lion's — **C10**). | P2 | No channel feed for NewOne; prices read in-app or entered manually. |
-| **Q6** | **One complete sell transcript per buyer**, including the code exchange and the confirmation line. | **P2 — blocks live runs** | Assumed: seller sends the command → bot asks for the code → app reads it on the account client → seller replies → bot confirms with a price line. Not good enough to destroy accounts on. |
+| **Q5** | ~~NewOne's real price channel~~ — **closed**: `t.me/+MiVkVkSFEgxiZjlk`, confirmed in the bot's own bio. | — | Closed. |
+| **Q6** | **Mostly closed 2026-08-24.** Captured verbatim: TG GET's `Account received … Price ( 0.65 ) … verified after 3600 seconds`, `Congratulations … has been verified and 0.65$ has been added`, `Cannot verify … active session`; TG-Lion's `Congrats … Add 1$` and `Freeze … No Add`. **What remains: how an account is physically submitted** — replies were observed, a submission was not. | **P2 — still blocks live runs** | One observed submission settles it. Dry-run only until then. |
 | **Q7** | Import the legacy `2fa/` (113) and `Privious_AC` (451)? | P1 | Import `2fa` as `locked_2fa`; leave `Privious_AC` offline and encrypted (**R6**). |
 | **Q8** | Will the registrator keep writing to its own folders? | P0 | Yes — watch a read-only inbox and copy; never mutate that tree. |
 | **Q9** | Retention for revoked sessions and archives? | P1 | 30 days for revoked sessions; sidecars forever. |
@@ -224,6 +224,11 @@ rather than buried.
 | **N11** | **One buyer is a mini app, not a chat bot.** NewOne has balances, orders and levels, and its sell flow is a web app with an undocumented backend. The transport model must be plural from day one, and that buyer must not be automated blind (**D20**). | **High** |
 | **N12** | **TG GET publishes a free reconciliation feed** — `ID: 1425822773 ✅ Verified accounts: 27 ❌ Un…` — the first independent check this operation has ever had on its own numbers. | Medium |
 | **N13** | **Counterparties are hostile to each other** (**V9**) and hold your money in *pending*. Exposure per buyer should have a limit (**M10**). | Medium |
+| **N14** | **Seven of the 31 accounts in the delivery folder had already been sold** to TG-Lion the same day ($6.60 credited), and an eighth was rejected as `Freeze … No Add`. They imported as fresh inventory because nothing reconciles a folder against the buyer's own history. **26% of what looked like sellable stock was already spent.** | **High** |
+| **N15** | **An orphan sidecar is the signature of a completed sale, not a broken file.** `log_out()` deletes the `.session` and leaves the `.json` — which is exactly what `34696370814.json` is (sold to TG-Lion for $1 at 12:23). The audit's 15 orphan sidecars (**F1**) are likely the same. Quarantine must consult the ledger before calling an artefact broken. | **High** |
+| **N16** | **Signing out is what makes a buyer pay** (**B7b**). Three observed submissions went unverified because our session was still live. | **High** |
+| **N17** | **TG-Lion publishes capacity inside the price list** (`→ Full`), and both prices and Full-status **moved within one day**. A nightly poll would have been wrong by lunchtime. | Medium |
+| **N18** | **`Freeze … No Add` is a rejection verdict absent from the inherited audit.** Without a marker it falls through to `unknown`. | Medium |
 
 ---
 

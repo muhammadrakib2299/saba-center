@@ -148,6 +148,12 @@ Numbered so code and tests can cite them.
 - **B6 One number, one offer.** An account is offered to a given buyer at most once unless
   the operator explicitly re-offers. Enforced in SQL, not by scanning a JSON file. **[E → R]**
 - **B7** Only a `sold` or `duplicate` verdict may sign an account out. **[E]**
+- **B7b** **Signing out is part of the sale protocol, not bookkeeping.** TG GET refuses to
+  verify an account while our own session is still live — *"you have an active session you
+  haven't logged out from"* — and three observed submissions failed exactly that way. The
+  buyer pays *because* we sign out. This does not loosen **B7**: the trigger is still a
+  confirmed verdict, but an offer may carry a `sign_out_required` flag captured from the
+  buyer's acknowledgement. **[V, observed 2026-08-24]**
 - **B8** `duplicate` signs out (the number is spent for that buyer) but records **$0.00**,
   never a guessed price. Per-buyer switch. **[E]**
 - **B9** A reply matching no marker is `unknown`: nothing sent, nothing changed, transcript
@@ -159,6 +165,10 @@ Numbered so code and tests can cite them.
   permanent, and the same numbers may go to another buyer. **[E]**
 - **B12** Money is stored as **integer cents at the moment of sale**, with the raw line and
   how it was obtained (`bot_field` / `parsed`). Never re-derived from text at read time. **[E]**
+- **B12b** An offer has **two prices**: the amount **quoted** when the buyer acknowledges
+  receipt, and the amount **credited** when it verifies. TG GET quotes at receipt and credits
+  minutes later; TG-Lion states both in one line. Both are stored, and a divergence beyond
+  tolerance is an alert, never a silent adjustment. **[V]**
 - **B13** A buyer is identified by its **pinned peer id**, not its `@handle`. Handles are
   re-registerable after a bot is deleted, and this system hands login codes to whoever
   answers. **[R]**

@@ -243,3 +243,119 @@ Three, scoped so the history reads as a story rather than one dump:
 1. `docs: design set derived from the audit, the operator's notes and the live artefacts`
 2. `feat(server): P0 — vault, importer, inventory, worker, API`
 3. `feat(web): P0 — unlock, dashboard, inventory, imports with the report modal`
+
+---
+
+## 2026-08-24 · Entry 6 — Telegram observed directly; four blocking questions closed
+
+**Asked:** *"if you need you acces browser and go this https://web.telegram.org/a/, My own
+telegram account already login for you, you can explore and analyze."*
+
+**Method, and its limit.** Read-only. Four bot chats were opened and their existing history
+read; **no message was sent to any bot, no inline button was pressed, no mini app was
+launched, and no passphrase or code was typed.** Sending a message is an action on the
+operator's behalf and needs its own permission; everything below came from history that was
+already there. The `Change key` button was deliberately not touched. The Telegram login-code
+chat was left alone.
+
+### What was verified
+
+**Peer ids, pinned** (**B13** — a handle is not an identity):
+
+| Buyer | Handle | Peer id | Users |
+|-------|--------|--------:|------:|
+| TG-LioN \| API | `@TGLionAPI_bot` | `7407502440` | 108,859 |
+| TG GET | `@tg_get2_bot` | `7727979280` | 4,856 |
+| NewOne Receiver | `@Virtual_Nuumberr_bot` | `6507648134` | 21,158 |
+| BOT - STAR | `@STTAR1_BOT` | `7791593059` | 2,629 |
+
+**Two assumptions were wrong, and would have broken on first contact.** Neither chat buyer
+uses `/sell`. TG-Lion sells through a **`Sell Account` inline keyboard button**; TG GET has
+**no command at all** — `/start` answers *"To start, send the default account."*
+
+**The real wordings** (now fixtures in `tests/fixtures/`):
+
+```
+TG GET    📥 - Account received - Number • +351960320803 [ 🇵🇹 ] - Price ( 0.65 ) !
+             Account will be automatically verified after 3600 seconds •
+          Congratulations, the number +351960320803 has been verified and 0.65$ …
+          ❗ Cannot verify … you have an active session you haven't logged out from.
+TG-Lion   🎉 Congrats +34600333214 Add 1$
+          ❄️ Freeze  +34643850914 No Add
+```
+
+**Balances neither ledger knows about:** TG-Lion holds **$14.90** across 24 sold, rank VIP1;
+TG GET holds **$16.93** across 27 verified.
+
+### Three findings that changed the design
+
+**N16 — signing out is what makes a buyer pay.** *"Cannot verify … active session you haven't
+logged out from"* is TG GET refusing to pay while our own session is live; three observed
+submissions failed on it. The predecessor's `log_out()` was never merely a way to mark stock
+as spent. Recorded as **B7b**: the trigger is still a confirmed verdict, but the offer now
+carries a `sign_out_required` flag read from the buyer's own acknowledgement.
+
+**N14 — 26% of the imported stock was already sold.** Cross-referencing the 31 phones in the
+delivery folder against TG-Lion's confirmations from the same day:
+
+```
++34600333214  sold $1.00      +34697817310  sold $1.00
++34609459812  sold $1.00      +34696370814  sold $1.00
++34624560019  sold $1.00      +380969539213 sold $0.60
++34627665613  sold $1.00      +34643850914  FROZEN, no payment
+                              -----------------------------
+                              7 sold ($6.60 credited) + 1 frozen, all sitting in the vault
+```
+
+They imported as fresh inventory because nothing reconciles a folder against the buyer's own
+history. **Buyer-history reconciliation moved from P3 to P1** — it is the only thing that
+stops spent stock being offered again.
+
+**N15 — an orphan sidecar is the signature of a sale, not a broken file.** `log_out()` deletes
+the `.session` and leaves the `.json`. `34696370814.json` — the "orphan sidecar" in the
+fixture folder that P0 correctly quarantined — is the residue of a $1 sale at 12:23 that same
+day. The audit's 15 orphan sidecars (**F1**) are probably the same thing. Quarantine must
+consult the ledger before calling an artefact broken.
+
+### The price engine, now with real numbers
+
+Both price lists captured. TG-Lion publishes capacity **inside** the list (`🇰🇬+996–KG: 0.80$
+→ Full`), and **prices and Full-status moved within one day** (IT 0.30→0.45, IQ 1.3→1.4, TR
+and TH came out of Full while DZ and BW went in). A nightly poll would have been wrong by
+lunchtime — which is the argument for **D21**, the live channel listener.
+
+Routing the operator's actual 31 accounts across just these two buyers:
+
+```
+all to TG-Lion   $18.20
+all to TG GET    $18.55
+best per country $20.85     ← +12% over the better single buyer
+```
+
+Per-country spreads reach **175%** (SY $0.20 vs $0.55) and **167%** (UA $0.60 vs $1.60). The
+cost is choosing wrong, not choosing slowly.
+
+### Questions closed
+
+| | Was | Now |
+|---|---|---|
+| **Q3** | The old `config.json` blocks P2 | Largely closed — neither buyer uses the command the audit described |
+| **Q5** | NewOne's price channel unknown | `t.me/+MiVkVkSFEgxiZjlk`, from its own bio |
+| **Q6** | *Blocking:* the sell dialogue | Mostly closed — every reply captured. **Still open: how an account is physically submitted.** Replies were observed; a submission was not |
+| **Q13** | Mini-app capture | Unchanged — still needs explicit permission |
+
+### Files changed and why
+
+| File | Why |
+|------|-----|
+| `docs/BUYERS.md` | Rewritten against observation: peer ids, real entry mechanisms, verbatim wordings, `→ Full` capacity, the price comparison table |
+| `docs/PRODUCT.md` | **B7b** (sign-out is protocol) and **B12b** (quoted vs credited price) |
+| `docs/DATABASE.md` | `capacity` and per-country `verification_seconds` on the price table |
+| `docs/ANALYSIS.md` | Q3/Q5/Q6 updated; findings **N14–N18** added |
+| `docs/ROADMAP.md` | Buyer-history reconciliation moved into P1 |
+| `tests/fixtures/**` | Nine captured samples — the corpus the parsers and classifier are tested against |
+
+**Verified:** 24 markdown files, 0 broken links; 67 tests still passing.
+
+**Left open:** one observed submission (**Q6**), the mini-app capture (**Q13**), cost per
+account (**Q1**), and payout mechanics (**Q2**).

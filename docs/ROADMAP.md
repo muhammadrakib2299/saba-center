@@ -44,6 +44,10 @@ carry a secret. `cli doctor` clean.
 - Hold/release with reasons, quarantine review, bulk actions.
 - **Legacy migration** ([`MIGRATION.md`](MIGRATION.md)): config, markers, ledgers, price
   backfill, the four session folders, the reconciliation CLI.
+- **Buyer-history reconciliation, moved forward from P3.** Seven of the 31 imported accounts
+  were already sold (**N14**) and one orphan sidecar turned out to be the residue of a sale
+  (**N15**). Reading each buyer's own confirmations and matching them against inventory is now
+  a P1 deliverable: it is the only thing that stops spent stock being offered again.
 - Sales read-only screen, summary, CSV export.
 - Dashboard v1: sellable, 2FA gap, stale count, alerts.
 - Decay measurement starts — it needs a baseline, so it starts as early as possible.

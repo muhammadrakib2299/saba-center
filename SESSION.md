@@ -1717,3 +1717,170 @@ rather than invented.
 2. **Verify the 31 accounts**, then **reconnect `+8801611345818`**.
 3. **Phase 2** — the admission report and the per-account sell-readiness checklist.
 4. **TG-Lion per-country wait time** — still the reason §19's own runbook step cannot be done.
+
+---
+
+## 24 · 2026-08-25 — The buyers observed directly again, and **Q6 is finally answered**
+
+**Asked:** open the browser and re-explore all three buyer bots — features, menu items, workflows,
+what they reply and when, all accounts and balances — plus a real-time price check.
+
+Driven through Telegram Web A on the operator's own session. Read-only except for one deliberate
+press of TG-Lion's pending **Sell** button, which is a price query.
+
+### ⭐ Q6 — the submission format — is no longer unobserved
+
+This has been *the* open gate since P2 (ROADMAP "What the first live test found", item 3). Both
+bots were caught mid-workflow in today's history.
+
+**TG GET**, 05:13 AM — the whole handshake:
+
+```
+→ /start                 "Welcome to the account receiving bot!
+                          - To start, send the default account"
+→ +963992400915          "The code sent to number +963992400915   /cancel"
+→ /cancel                "- The operation was successfully canceled."
+```
+
+**TG-Lion**, 07:56–07:57 AM — a completed sale:
+
+```
+→ +4915157863848         (the bare number, as text)
+→ 92541                  (the login code, as text)
+                         "Account Received completed-[ 🇩🇪 ]
+                          • Number: +4915157863848
+                          • Sell price: 1.3 USD ✓
+                          • Country wait time: 18 hrs ✓"
+```
+
+**Both buyers take the bare number as plain text.** The seeded dialogue was right all along — but
+it was a guess, and it is now observed. Two corrections fall out of it:
+
+1. **TG-Lion needs no "Sell Account" press.** The seed's `{"step": "press", "button": "Sell
+   Account"}` does not appear in the real flow at all: number → code → receipt. The press step
+   should be dropped, not merely made to work.
+2. **The account is submitted with its login code as a second message.** Nothing in the dialogue
+   models "now send the code"; `read_login_code` exists but is wired to the by-hand path only.
+
+### TG-Lion | API (`@TGLionAPI_bot`, peer 7407502440) — 108,859 monthly users
+
+| | |
+|---|---|
+| Commands seen | `/start`, `/list`, `/settings` |
+| `/list` | → *"Select price list type:"* + **Sell │ Buy** |
+| **Pressing Sell** | **sends `/start` as text** — it is not a callback. The bot then posts the list |
+| `/start` | → **the payout list directly, no menu at all** |
+| `/settings` | → account panel + buttons *Copy my ID · Advanced Settings · Change language · back* |
+| Balance | ID `1425822773` · Rank **VIP1** · Total buy [0] · **Total sell [27]** · Buy $0.00 · **Sell $17.65** |
+| Price list | **184 countries**, 14 marked `→ Full` |
+
+**`/start` is the better price command.** It returns "We buy from you" with no button in the way.
+The app currently seeds `commands["prices"] = "/list"`, which is why §16–17's inline-button work was
+needed at all. Switching to `/start` removes the whole dependency — and the operator has been doing
+exactly that by hand all day (03:09, 05:12, 07:56, 02:44).
+
+**The Sell button is not a callback.** Pressing it produced a visible outgoing `/start` in the
+chat. That matters: `SellerSession.click()` was built on the assumption of an inline callback.
+It still works — the click yields the list either way — but the model in the code is wrong.
+
+### TG GET (`@tg_get2_bot`, peer 7727979280) — 4,799 monthly users
+
+| | |
+|---|---|
+| Commands seen | `/cap`, `/start`, `/account`, `/cancel` |
+| `/cap` | → the price list **directly, no menu**. **194 countries** |
+| `/start` | → *"Welcome to the account receiving bot! - To start, send the default account"* |
+| `/cancel` | → *"- The operation was successfully canceled."* — works mid-submission |
+| Balance | ID `1425822773` · **Verified 32** · Unverified 0 · **Total balance $18.53** · Date 26/08/25 |
+
+Both bots report the same `ID: 1425822773` — that is the operator's own Telegram user id, not a
+per-buyer account number.
+
+### NewOne Receiver (`@Virtual_Nuumberr_bot`, peer 6507648134) — 21,078 monthly users
+
+Mini-app only, exactly as **D20** assumed. The entire chat is a welcome card with
+**Open App 2.0 · Channel · Contact · Website**. *"Buy and sell virtual numbers from all world the
+country"*, support `@NewoneSupport`. **No commands, no prices in chat, no sale history.** There is
+nothing here to price-sync or sell to over chat — confirmed rather than inferred.
+
+### Balances — the buyers hold more than the books say
+
+| Buyer | Count | Held |
+|---|---|---|
+| TG-Lion | 27 sold | **$17.65** |
+| TG GET | 32 verified | **$18.53** |
+| | | **$36.18 total** |
+
+BUYERS.md records TG GET at 27 verified / $16.93 and TG-Lion at 26 / $17.65. Both have moved. The
+app's own ledger is empty after the §22 reset, so there is nothing to reconcile *against* yet —
+these figures are the buyers' books, and they are now the only record of what was sold.
+
+### Real-time prices — and what actually moves
+
+Pressed TG-Lion's pending **Sell** (01:09 PM menu) at 02:44 PM and diffed against the 07:56 AM list:
+
+```
+price changes  : none
+capacity changes: TR OM DZ SG BW BT  reopened
+                  UG                 now Full
+```
+
+TG GET, `/cap` at 02:56 AM vs 01:10 PM: **no change at all**, 194 countries both times.
+
+**Prices are stable intraday; capacity is what moves.** A refresh is worth running for `→ Full`,
+not for price — which reframes what price sync is *for*.
+
+### The operator's 31 accounts, priced at both buyers
+
+```
+ES ×7   CU ×5   FJ ×5   GB ×3   SY ×3   CV ×2
+FR ×1   UA ×1   BA ×1   DE ×1   MX ×1   SR ×1
+```
+
+| Country | n | TG-Lion | TG GET | Best | Line |
+|---|---|---|---|---|---|
+| 🇪🇸 ES | 7 | **$1.00** | $0.75 | TG-Lion | $7.00 |
+| 🇨🇺 CU | 5 | **$0.30** | — not listed | TG-Lion | $1.50 |
+| 🇫🇯 FJ | 5 | **$0.50** | — not listed | TG-Lion | $2.50 |
+| 🇬🇧 GB | 3 | **$0.35** | — not listed | TG-Lion | $1.05 |
+| 🇸🇾 SY | 3 | $0.20 | **$0.55** | TG GET | $1.65 |
+| 🇨🇻 CV | 2 | **$0.60** | $0.55 | TG-Lion | $1.20 |
+| 🇺🇦 UA | 1 | $0.60 | **$1.70** | TG GET | $1.70 |
+| 🇩🇪 DE | 1 | **$1.30** | $1.00 | TG-Lion | $1.30 |
+| 🇫🇷 FR | 1 | $0.70 | **$0.90** | TG GET | $0.90 |
+| 🇧🇦 BA | 1 | **$0.60** | $0.50 | TG-Lion | $0.60 |
+| 🇲🇽 MX | 1 | **$0.45** | $0.40 | TG-Lion | $0.45 |
+| 🇸🇷 SR | 1 | $0.70 | $0.70 | either | $0.70 |
+| | **31** | | | | **$20.55** |
+
+**$20.55 is the ceiling, not a forecast** — it assumes all 31 still sign in, and most were sold in
+the database that §22 replaced. `verify` decides the real number, and it is blocked on the exit.
+
+**TG GET has dropped CU, FJ and GB entirely.** That is **13 of the 31** — they can only go to
+TG-Lion now, at $0.30/$0.50/$0.35. SESSION.md §15 recorded TG GET buying Cuba at $0.35; it no
+longer lists it. Best-buyer routing has to handle "this buyer does not want this country today",
+not just "this buyer pays less".
+
+### Wait times are not a Fiji quirk
+
+The completed DE sale carries **`Country wait time: 18 hrs`** at $1.30 — the same 18 hours as the
+Fiji hand-off in §19. So TG-Lion's `verification_seconds=None` seed is wrong for a broad set of
+countries, not an edge case, and the TODO item to seed real per-country waits is worth more than it
+looked.
+
+### Also found, not previously recorded
+
+* **`TG-Lion We buy from you`** — a **209,560-subscriber** channel that carries the payout list.
+  A read-only price source needing no message to the bot at all.
+* `TG-Lion sales | عمليات الشراء` (8,588), `TG-Lion About новости` `@TG_Lion_API` (228,950),
+  and a **second bot** `• TG-Lion | 2 •` `@TGLion_V2bot`.
+* A `TG GET` channel with 40,724 subscribers.
+* Search for "TG-Lion" also surfaces `TG-Lion.net` / `@testrejim_robot` with **5 monthly users** —
+  a lookalike, not the real bot. Worth knowing before anyone resolves a handle by name.
+
+### Not done
+
+`-1003962208686` would not open — two attempts, the client drops back to the chat list each time,
+so the account may not be a member or the id form is not what Web A takes. Left for the operator.
+The NewOne mini-app was **not** opened: it is a live money surface, and looking around inside it is
+a different kind of action from reading a chat.

@@ -159,9 +159,12 @@ Recorded here because it is the honest gate on live automated selling (see SESSI
    list actually arrives. The **sell** side now does too: the dialogue's `press` verb finds the
    bot's *Sell Account* button in history and *clicks* it instead of sending the label as text,
    with a text-send fallback for reply keyboards with no inline button.
-3. **The submission format (Q6) is still unobserved.** The seeded dialogue sends the bare
-   number as text; whether TG GET ingests an account that way is unproven. Capture one real
-   submission before trusting an automated TG GET run.
+3. **The submission format (Q6) is ANSWERED** (SESSION.md §24, observed 2026-08-25). Both bots
+   take the **bare number as plain text**, then the **login code as a second message** — TG GET
+   replies *"The code sent to number …"*, TG-Lion replies *"Account Received completed …"* with
+   the price and the country wait time. Two corrections follow: TG-Lion's flow contains **no
+   *Sell Account* button at all**, so the seed's `press` step should be dropped; and nothing yet
+   sends the login code, so an automated run would stall after the number.
 
 **Deferred credit is recognised (SESSION.md §19–20).** TG-Lion is not uniformly instant: its
 per-country receipt (`Account Received completed … Country wait time: N hrs`) is parsed as a

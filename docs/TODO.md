@@ -6,7 +6,7 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-25** (SESSION.md §23)
+Last updated: **2026-08-25** (SESSION.md §24)
 
 ---
 
@@ -30,6 +30,31 @@ Last updated: **2026-08-25** (SESSION.md §23)
 
 ## 🟠 Next code work
 
+- [ ] **Drop TG-Lion's `press` step from the seeded dialogue.** §24 observed the real sale:
+      number → code → receipt. There is **no *Sell Account* button in the flow at all**, so
+      the seed's `{"step": "press", "button": "Sell Account"}` should be removed, not made to
+      work. (The `click()` seam stays — the price menu still uses it.)
+
+- [ ] **Send the login code as part of `submit_account`.** The dialogue models "send the
+      number" but nothing sends the code that both bots then wait for. `read_login_code`
+      exists but is wired only to the by-hand path. Without this an automated run stalls
+      after the number.
+
+- [ ] **Switch TG-Lion's price command to `/start`.** `/start` returns the payout list
+      **directly, with no menu** (§24). `commands["prices"] = "/list"` is the only reason the
+      Sell-button dance is needed. Also: pressing Sell emits `/start` as **text** — it is not
+      an inline callback, so the model behind `SellerSession.click()` is wrong even though the
+      result is right.
+
+- [ ] **Routing must handle "this buyer does not want this country today."** TG GET has
+      dropped **CU, FJ and GB** — 13 of the operator's 31 accounts — since §15, when it bought
+      Cuba at $0.35. Best-buyer routing currently compares prices; it also needs to treat
+      *absent from the list* as "not buying", distinct from "pays less".
+
+- [ ] **Read prices from `TG-Lion We buy from you`** (209,560 subscribers) — the payout list is
+      posted there, so prices can be refreshed with **no message sent to the bot at all**.
+      A `BuyerChannel` row already models this.
+
 - [ ] **Phase 2 — the admission report.** Replace "31 imported ✅" with a verdict panel:
       `31 imported → 3 sellable · 24 dead · 2 banned · 1 needs 2FA · 1 unreachable`. Plus a
       per-account **sell-readiness checklist** composed from facts already stored: alive ·
@@ -41,6 +66,8 @@ Last updated: **2026-08-25** (SESSION.md §23)
       all** — nothing will ever flag it as overdue. Seed the known waits and give the
       hand-sale drawer a wait-time field. Until then SESSION.md §19's own runbook step
       ("record the TG-Lion $0.50 sale **with the 18-hr deadline**") is impossible in the UI.
+      **§24 widened this:** the completed **DE** sale also carries `Country wait time: 18 hrs`
+      at $1.30, so waits are common, not a Fiji quirk.
 
 - [ ] **No UI drives a buyer reconcile.** `POST /buyers/{key}/reconcile` and
       `…/reconcile:preview` are implemented and tested, but nothing in `app/web` calls
@@ -79,10 +106,11 @@ Last updated: **2026-08-25** (SESSION.md §23)
 
 ## 🔵 Open questions — need observation, not code
 
-- [ ] **Q6 — the submission format.** How an account is physically handed to a buyer is
-      *still unobserved*. The seeded dialogue sends the bare number as text; whether TG GET
-      ingests it that way is unproven. **This is the one real gate on an automated sale.**
-      Capture one real hand-off before trusting an automated run.
+- [x] **Q6 — the submission format. ANSWERED 2026-08-25 (§24).** Both bots take the **bare
+      number as plain text**, then the **login code as a second message**. Observed live:
+      TG GET `+963992400915` → *"The code sent to number …"*; TG-Lion `+4915157863848` →
+      `92541` → *"Account Received completed … Sell price: 1.3 USD … wait time: 18 hrs"*.
+      Two corrections fall out of it, both now code work below.
 
 - [ ] **Q13 — the NewOne mini-app.** Automated settlement stays off until its API is
       observed rather than guessed (**D20**).
@@ -90,6 +118,11 @@ Last updated: **2026-08-25** (SESSION.md §23)
 ---
 
 ## ✅ Done recently
+
+- [x] **The three buyers observed directly** (§24) — every command, menu and reply captured;
+      **Q6 answered**; balances read live (TG-Lion 27/$17.65, TG GET 32/$18.53, **$36.18 held**);
+      all 31 accounts priced at both buyers (**$20.55 ceiling** if every one still signs in).
+      Prices proved **stable intraday** — capacity is what moves.
 
 - [x] **Import admission checks, Phase 1** (§23) — sidecar completeness (`api_id`/`api_hash`
       required, undialable pairs quarantined instead of imported) and a real SOCKS5

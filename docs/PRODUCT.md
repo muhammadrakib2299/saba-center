@@ -193,7 +193,14 @@ Numbered so code and tests can cite them.
 - **B28** Several seller accounts may be connected; each run names the one it speaks
   through. A seller account is never inventory and never sold. **[O]**
 - **B29** A price that fails to parse **never overwrites** a good one: the old value stays,
-  flagged stale, and the raw text goes to review. **[R]**
+  flagged stale, and the raw text goes to review. And a price *command* answered with nothing
+  that looks like a price is an **error**, not a silence — the failure that hides is the one
+  that costs a day. **[R]**
+- **B33** Where a buyer publishes both a price command and a channel, **the command wins**: a
+  channel post is an announcement, a command answer is what they pay now (**D26**). **[R]**
+- **B32** An account is looked inside once it has proved it signs in — profile photo and chat
+  counts by kind — because how lived-in a number looks changes what it is worth. Read-only,
+  and never able to change the verification verdict (**D28**). **[R]**
 - **B30** Routing recommends; the operator decides; the confirmation token records the
   decision. **[R]**
 

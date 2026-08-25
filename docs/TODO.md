@@ -6,7 +6,7 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-25** (SESSION.md §27)
+Last updated: **2026-08-25** (SESSION.md §28)
 
 ---
 
@@ -14,29 +14,105 @@ Last updated: **2026-08-25** (SESSION.md §27)
 
 - [!] **The SOCKS5 exit rejects our credentials.** `gate.kookeey.info:1000` answers
       `auth_failed` — *"SOCKS5 authentication failed"*. **All 31 accounts share this one
-      exit**, so nothing can be verified, priced, or sold until it is fixed. Renew or
-      re-issue the kookeey subscription, then hit **Settings → Exits → Check** and look for
-      `reachable`. Found 2026-08-25 by the new probe; the old TCP-connect check reported
-      this exit as healthy because port 1000 still accepts a socket (**R5**).
+      exit**, so nothing can be verified or sold until it is fixed. Renew or re-issue the
+      kookeey subscription, then hit **Settings → Exits → Check** and look for `reachable`.
+      Found 2026-08-25 by the new probe; the old TCP-connect check reported this exit as
+      healthy because port 1000 still accepts a socket (**R5**).
+
+      *Prices are no longer affected* — they come through the connected seller account, not
+      through the accounts' own exits, and all three buyers now report.
 
 - [!] **Verify the 31 re-imported accounts.** They are all `unverified` after the vault
       reset. Several were sold in the previous database and will come back dead — that is
       information, not a failure. Blocked on the exit above.
 
-- [!] **Reconnect the seller Telegram account.** `+8801611345818` was lost with the reset.
-      Settings → Connected accounts. Nothing can be sold or priced without it.
+      This now gates more than liveness: the profile photo and the chat counts are taken
+      during verification (**D28**), so every account drawer reads *"never looked inside"*
+      until the exit works.
+
+- [x] **~~Reconnect the seller Telegram account.~~** `+8801611345818` is connected,
+      authorized and active. It pulled 438 price lines from three buyers on 2026-08-25.
+
+---
+
+## ✅ Closed this session — TG-LioN, read from the bot rather than from the transcript
+
+- [x] **TG-LioN showed no prices at all.** Three separate faults, none of which made a
+      sound. Its price command was `/start`, which returns the *account menu* — no `$`
+      anywhere, so nothing parsed **and** nothing looked enough like a price to be flagged.
+      The sync then found `Sell Account` on that menu, pressed it, and read
+      `Send phone number` as the price list. And every line of the real list is
+      `[🇺🇿]+998–UZ: 0.40$` — a bracketed flag, which after flag-stripping leaves `[]` in
+      front of a pattern anchored on the `+`. Fixed: `prices` is `/list`, `sell account` is
+      no longer a price-button alias, the flag takes its brackets with it, and a price
+      command answered with no price in the reply is now an **error** instead of a silence.
+
+- [x] **TG-LioN's buttons are deep links, not callbacks.** *Sell* is
+      `t.me/TGLionAPI_bot?start=Prices`, which is why every press shows in the chat as a
+      bare `/start`. Telethon hands a URL button back rather than following it, so the
+      adapter now reads the payload out and sends the `/start <payload>` the button stands
+      for. Confirmed live: `telegram.button_is_deep_link label=Sell resolved=/start Prices`.
+
+- [x] **NewOne showed no prices and 68 unreadable lines.** Its channel posts
+      `+964 | Iraq | 2.00$ | 🇮🇶` — flag last, where TG-Lion's channel puts the amount last.
+      The parser counted from the end instead of finding the fields, so one of the two
+      shapes always failed. NewOne has no price *command*, so that was every price it had.
+
+- [x] **A channel that posts one country per message was read one country deep.** The
+      reader stopped at the newest post that parsed. It now reads the window as a single
+      list — which also stops months of historical price moves being replayed as today's
+      news, one "fell 38%" alert per step.
+
+- [x] **TG-LioN's `verification_seconds` was null**, so every hand sale was booked with no
+      deadline it could be late against. It is 18 hours, stated on the receipt and confirmed
+      end to end: `+380969539213` received 16:58, credited 11:02 the next morning.
+
+- [x] **`/sell` exists.** The bot's own command menu lists it; the earlier note said there
+      was none because no `/sell` appeared in the chat history — the operator had always
+      used the button. The dialogue now opens with it instead of pressing anything.
+
+- [x] **Two replies that stop a sale are now read**: `This country is full` (refused at the
+      door, account untouched) and `[⚠️]-Send Password [two-step]` (the run stops rather
+      than improvising a secret — watched going wrong on `+491717460714`).
+
+- [x] **The account drawer shows what is inside an account.** Profile photo, chat counts by
+      kind, the whole device fingerprint, and the stored `api_hash` behind a deliberate,
+      audited reveal. Verification fills the first two, because that is the only moment the
+      account is legitimately open.
 
 ---
 
 ## 🟠 Next code work
 
-- [ ] **TG-Lion per-country wait time.** `buyers.py:51` seeds `verification_seconds=None`,
-      and `manual_sales.py:186` therefore books a TG-Lion hand sale with **no deadline at
-      all** — nothing will ever flag it as overdue. Seed the known waits and give the
-      hand-sale drawer a wait-time field. Until then SESSION.md §19's own runbook step
-      ("record the TG-Lion $0.50 sale **with the 18-hr deadline**") is impossible in the UI.
-      **§24 widened this:** the completed **DE** sale also carries `Country wait time: 18 hrs`
-      at $1.30, so waits are common, not a Fiji quirk.
+- [ ] **[Q2] TG-LioN's withdrawal flow past the network choice.** `/withdraw` answers
+      `Select the network to pull:` with TRC-20 | TRX and BEP-20 | USDT over the current
+      balance. What it asks for next — address, amount, confirmation, minimum — is not
+      captured, and nothing should be built against a guess. One observed payout settles it.
+
+- [ ] **[Q15] NewOne's channel status words.** Posts quote an earlier price and add `Open`,
+      `Open again` or `Risk control active for this country`. The price is read; the status
+      is not, so a country NewOne has closed still shows a price and routing can send stock
+      to a buyer that will refuse it.
+
+- [ ] **[Q16] TG-LioN's 7-day spam recovery.** Its channel says an account rejected as spam
+      can be recovered from *More → Record buy and sell* within 7 days, after which it is
+      deleted for good. Our `rejected` verdict is terminal and tracks no such window.
+
+- [ ] **TG-LioN's HTTP API is real, and D25 still says no.** The bot's `APIKEY` menu carries a
+      key, `Change key`, and `Documents API` against `www.TG-Lion.net`. The operator's report
+      that it does not work stands (**Q4**, **D25**) — but all three price bugs fixed this
+      session were chat-parsing bugs an API would have avoided. Worth one read of those
+      documents before the next parser is written.
+
+- [ ] **The account drawer shows no offer history.** `UI-UX.md` claimed “offer history
+      with transcripts” and `API.md` claimed the detail endpoint returned it; neither
+      was ever true, and both are now corrected. What an operator actually wants when
+      an account looks wrong is *which buyers have seen this number and what they
+      said* — `offers` and `transcripts` are both keyed by phone already.
+
+- [ ] **Channel prices are stamped when read, not when posted.** Defensible — a price
+      stands until the buyer posts a new one — but it means a country last posted in July
+      reads as freshly observed. Carrying the post's own date through would be truer.
 
 - [ ] **No UI drives a buyer reconcile.** `POST /buyers/{key}/reconcile` and
       `…/reconcile:preview` are implemented and tested, but nothing in `app/web` calls

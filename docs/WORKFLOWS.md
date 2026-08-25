@@ -265,10 +265,18 @@ result.
 ```
 (a) CHANNEL LISTENER — always on, seconds of latency
     new post in a pinned price channel  ──► parser (pure, per format)
+    the lookback window is parsed as ONE list: both real channels post a
+    single country per message, and replaying them separately walks each
+    country through its own price history                          (D26)
 (b) SCHEDULED POLL — hourly and before every run
-    bot_chat: send /list or /cap to the pinned peer, read the reply
+    bot_chat: send /list or /cap to the pinned peer, read the reply.
+              TG-Lion's /list answers with a Sell|Buy menu, and Sell is a
+              DEEP LINK, so pressing it means sending /start <payload>
     mini_app: read the price list the app itself shows
 (c) MANUAL — operator types a price; flagged, never expires
+
+    (a) runs BEFORE (b) for each buyer, so the buyer's own complete list
+    has the last word over an announcement from six weeks ago       (D26)
                          │
                          ▼
          normalise → (buyer, country_iso, dial_code, price_cents, qty, source,
@@ -286,16 +294,29 @@ result.
  matrix + routing recompute; expected revenue shown before any run
 ```
 
-Three formats are parsed today, each a pure function with fixture tests:
+Four formats are parsed today, each a pure function with fixture tests:
 
 ```
-[🇺🇿]+998–UZ: 0.40$        → uz  +998  40     (TG-Lion /list)
-🇽🇰XK +383 → $1             → xk  +383  100    (TG GET /cap)
-+7 | 🇷🇺 | Russia | 1.4$    → ru  +7    140    (TG-Lion channel)
+[🇺🇿]+998–UZ: 0.40$          → uz  +998  40     (TG-Lion /list → Sell)
+[🇵🇷]+1787–PR: 0.45$         → pr  +1    45     (TG-Lion — a NANP area code)
+🇽🇰XK +383 → $1               → xk  +383  100    (TG GET /cap)
++7 | 🇷🇺 | Russia | 1.4$      → ru  +7    140    (TG-Lion channel — amount last)
++964 | Iraq | 2.00$ | 🇮🇶     → iq  +964  200    (NewOne channel — flag last)
 ```
+
+The two pipe shapes are the same format with the columns swapped, so the dial code and the
+amount are **found** among the fields rather than counted to from either end.
 
 The country must agree between dial code and ISO letters, or the line is rejected rather than
-guessed.
+guessed — with one licence: a NANP territory printed with its area code attached agrees,
+because the country's own code is still the prefix. A flag takes its brackets with it, and a
+`+0` "country" (🇦🇶, 🇪🇺, 🇺🇳 — TG GET prices thirteen of them) is skipped in silence, because
+no phone number can carry one and flagging them buries the lines that are genuinely unreadable.
+
+**A price command answered with no price in it is an error, not a silence.** That single gap is
+how TG-Lion read *never* for a day while TG GET filled the column beside it: `/start` returns an
+account menu with no `$` anywhere, so nothing parsed and nothing looked enough like a price to
+complain about.
 
 ---
 
@@ -352,6 +373,12 @@ jobs.verify_sweep (nightly, and on demand before a run)
   transitions as in §3
   outputs: today's dead count, dead rate per country, and the DECAY CURVE   (M9, N6)
 ```
+
+An account that answers is also **looked inside** while the client is open (**D28**): its
+profile photo is fetched and its chats counted by kind — private, bots, groups, channels, plus
+unread and archived. Both land on the account and are drawn in the inventory drawer, so nobody
+has to sign in by hand to see whose face is on a number or whether it has ever been used. The
+step is read-only and total: a photo that will not download cannot change the verdict.
 
 The decay curve is the metric the old system could never produce: **how fast stock rots**. It
 is what turns "register more of country X" and "sell within N days" into evidence-based

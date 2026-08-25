@@ -130,6 +130,7 @@ class SellerSession(Protocol):
 
 class AccountSession(Protocol):
     async def whoami(self) -> Identity | None            # the proof-of-login check (B3)
+    async def snapshot(self) -> AccountSnapshot          # the photo and the chat counts
     async def wait_for_login_code(self, timeout_s: int) -> str | None
     async def authorizations(self) -> list[Authorization]
     async def log_out(self) -> None                      # DESTRUCTIVE — one call site
@@ -142,6 +143,18 @@ class AccountSession(Protocol):
 - **`wait_for_login_code` is event-driven** — an update handler awaited with a timeout, not a
   polling loop. The legacy ledgers contain *"no login code arrived"* and *"gave up after
   420s"* (**R3**); 40-second polling is part of why.
+- **`snapshot()` is total and never raises.** It returns the profile photo and the account's
+  chat counts, and it is taken only from an account that has already answered `whoami`. Every
+  step inside it is guarded: verification decides whether a credential is sellable, and a
+  profile photo that will not download must never be able to turn that answer into
+  *unreachable*. See §7 for where the image lands.
+- **A URL button is not a callback button, and Telethon will not press one.** Half of
+  TG-Lion's keyboard is `t.me/<bot>?start=<payload>` deep links — which is why every press
+  shows in the chat as a bare `/start` with the payload hidden, and why typing `/start`
+  yourself gets a different reply. Telethon hands the URL back rather than following it, so
+  `SellerSession.click` reads the `start` parameter out and sends the `/start <payload>` the
+  button stands for. Without that, a press silently did nothing and the caller read the menu
+  as the answer.
 - **`log_out()` has exactly one call site**, inside settlement, behind the confirmation token.
   A test asserts it.
 - **`--safe-mode`** makes `log_out` raise unconditionally.
@@ -185,6 +198,19 @@ channel post ──► parser (pure, per format) ──► normalised quotes
 ```
 
 **B29 is enforced here:** a failed parse never overwrites a good price.
+
+Two rules that only became obvious once both real channels were read:
+
+- **A channel is read as one list, not post by post.** Both observed channels publish a single
+  country per message, so a reader that stopped at the newest post that parsed recorded one
+  country and called the channel read. Joining the window and parsing it once keeps the last
+  post per country — and stops months of historical price moves being replayed as today's
+  news, one *"fell 38%"* alert per step.
+- **Listen first, ask second.** A channel is a stream of announcements going back months; a
+  price *command* is what the buyer pays now. TG-Lion posted Kazakhstan at 1$ in August and
+  pays 0.70 today, so a channel replayed after the command answered quietly restored a price
+  the buyer had changed. The buyer's own complete list has the final word, and the channel
+  fills in only what that list does not carry (**D26**).
 
 ### 6.3 Routing
 

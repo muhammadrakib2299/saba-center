@@ -203,3 +203,67 @@ Telegram: chat replies, `/list` and `/cap` output, channel posts, and the NewOne
 mirrored (NewOne's still is, and TG GET still posts counts).
 **Reconsider if:** a buyer ships a documented, working sell-side API — then it is a new adapter
 behind the existing port, with credentials encrypted and an explicit decision to store them.
+
+*2026-08-25:* driving the bot directly surfaced its `APIKEY` menu — a key, a `Change key`
+button and a `Documents API` link against `www.TG-Lion.net`. That is new evidence but not a new
+answer: the operator's report that it does not work stands, and the three price bugs fixed that
+day were all chat-parsing bugs the API would have avoided. Worth one read of those documents
+before the next parser is written; still not worth a second source of truth until someone has
+seen it work.
+
+---
+
+### D26 — A buyer's own complete list outranks its channel
+
+Both price sources normalise into the same table, so something has to decide which wins when
+they disagree. The answer is the one that costs least when it is wrong: **a channel post is a
+headline; a price command is what the buyer pays now.**
+
+TG-Lion's channel is months of single-country announcements. Reading it *after* the command
+answered restored Kazakhstan to 1$ — its August price — over the 0.70 the buyer had just
+quoted, along with six other countries. So the sync listens first and asks second, and the
+window is parsed as **one** list rather than post by post, which also stops every historical
+price move firing a *"fell 38%"* alert on its way past.
+
+**Cost:** a buyer with no price command — NewOne — has only the channel, so its prices are
+stamped when they are *read*, not when they were posted. Defensible (a price stands until the
+buyer posts a new one) and written down rather than hidden.
+**Reconsider if:** a buyer's channel becomes more current than its command. Neither is today.
+
+---
+
+### D27 — A secret is revealed on request, one at a time, and the request is audited
+
+The account detail carries whether a secret exists, never its value. Reading one is
+`POST /accounts/{phone}/reveal/{field}`, which returns exactly that field and writes
+`account.secret_revealed`.
+
+Refusing outright would have been theatre: these are the operator's own credentials, on the
+operator's own machine, and the sidecar is a text file. But the middle position is not theatre
+— a secret nobody asked for never crosses the wire, never sits in a cached response, and never
+rides along in a list payload. The audit line is the part that matters if a machine is ever
+shared or lost.
+
+**Cost:** one extra round trip to see an `api_hash`.
+**Reconsider if:** a second role ever exists. Then the reveal is the natural place to gate it.
+
+---
+
+### D28 — Verification is when we look inside an account
+
+An account is not only a number that signs in. Whose face is on it and how lived-in it looks
+change what it is worth and what it risks, and an operator should not have to sign in by hand
+to find out.
+
+The one moment the account is legitimately open is verification, so that is where the profile
+photo is fetched and the chats are counted — the client is already connected and the scan is
+nearly free. The result is stored so nothing has to reconnect to draw a drawer.
+
+Three constraints make it safe. It runs **only** on an account that already answered `whoami`;
+it is **total**, so a failed download cannot turn a sellable account into an unreachable one;
+and it is **read-only**, with no verb that could change anything on the account.
+
+**Cost:** a photo and a count are as old as the last verification, and the drawer says so.
+"Nobody has looked" is drawn differently from "there is nothing to see" — the first is a prompt
+to verify, the second is a fact about the account.
+**Reconsider if:** the dialog scan ever costs enough to matter. It is capped at 500 chats.

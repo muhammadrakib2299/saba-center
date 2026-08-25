@@ -50,8 +50,18 @@ asserts that no response schema contains a field named in the secret list (**I7*
 ```
 GET    /accounts                 ?availability=&liveness=&country=&q=&stale=&has_2fa=
                                  &buyer_offerable=<key>&import_id=&sort=&page=
-GET    /accounts/{phone}         account + last 20 events + offer history + best buyer now
-POST   /accounts/{phone}/verify  → 202 task
+GET    /accounts/{phone}         account + last 20 events. *Not* offer history — the
+                                 buyer a country is worth most to comes from
+                                 /accounts/{phone}/readiness, separately
+POST   /accounts/{phone}/verify  → 202 task; also fetches the profile photo and
+                                 counts the account's chats while it is connected
+GET    /accounts/{phone}/photo   the stored profile photo as image/jpeg, no-store.
+                                 404 is a real answer and the drawer draws it
+POST   /accounts/{phone}/reveal/{field}  one stored secret, by name — `api_hash` or
+                                 `twofa_password`. A POST because it is a
+                                 deliberate act, and it writes an audit line.
+                                 Never a field on the account detail: a secret
+                                 nobody asked for never crosses the wire
 POST   /accounts/bulk            {action: verify|hold|release|quarantine, phones[]|filter, reason?}
 PATCH  /accounts/{phone}         {notes, held_reason, cost_cents, twofa_password}
 GET    /accounts/stats           counts by availability, country, staleness, 2FA gap

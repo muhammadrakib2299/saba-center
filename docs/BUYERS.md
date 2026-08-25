@@ -3,11 +3,17 @@
 The most variable part of the system, and the part that decides both how much money arrives
 and whether an account is destroyed.
 
-> **Everything in this document was verified on 2026-08-24** by reading the operator's own
-> Telegram, read-only. No message was sent to any bot to obtain it — every wording, price and
-> peer id below came from existing chat history. The captured samples live in
-> [`tests/fixtures/`](../tests/fixtures/transcripts/README.md) and are the corpus the
-> classifier and the price parsers are tested against.
+> **Verified on 2026-08-24** by reading the operator's own Telegram, read-only — every
+> wording, price and peer id below came from existing chat history.
+>
+> **Revised on 2026-08-25 by driving TG-LioN directly**: its command menu was opened, every
+> command sent, and every menu button pressed. Three things this document previously stated
+> turned out to be wrong, and each of them was costing money or prices — see
+> [§2](#2-tg-lion--api--tglionapi_bot--peer-7407502440). Nothing was sent to TG GET or
+> NewOne; those sections remain read-only observation.
+>
+> The captured samples live in [`tests/fixtures/`](../tests/fixtures/transcripts/README.md)
+> and are the corpus the classifier and the price parsers are tested against.
 
 ---
 
@@ -19,18 +25,20 @@ and whether an account is destroyed.
 | **Peer id** | **7407502440** | **7727979280** | **6507648134** | **7791593059** |
 | Monthly users | 108,859 | 4,856 | 21,158 | 2,629 |
 | Transport | bot chat (inline keyboard) **+ mini app** | bot chat (plain) | **mini app** | bot chat |
-| Sell entry | **`Sell Account` button** — there is no `/sell` | **send the account; no command at all** | "＋ Sell account" in the app | unknown |
-| Price command | `/list` → *Sell* \| *Buy* | `/cap` | in-app + channel | via its channel |
-| Price format | `🇺🇿+998–UZ: 0.40$` | `🇽🇰XK +383 → $1` | app list | — |
+| Sell entry | **`/sell`** → "Send phone number" | **send the account; no command at all** | "＋ Sell account" in the app | unknown |
+| Price command | `/list` → *Sell* \| *Buy* — **not `/start`** | `/cap` | its channel only | via its channel |
+| Price format | `[🇺🇿]+998–UZ: 0.40$` — **flags are bracketed** | `🇽🇰XK +383 → $1` | `+964 \| Iraq \| 2.00$ \| 🇮🇶` — **flag last** | — |
 | Capacity | **`→ Full` inline in the price list** | not published | unknown | — |
 | Balance | `/settings` → `Balance sell \| 14.90 USD` | `/account` → `Total balance: 16.93$` | app: Balance / Pending / Income | — |
 | Tier | **VIP1** | — | Level 0 | — |
-| Channel | [@TGLion_API](https://t.me/TGLion_API) (210K) | — | `t.me/+MiVkVkSFEgxiZjlk` | `t.me/+WvuURnelU2kzM2Rk` |
+| Channel | [@TGLion_API](https://t.me/TGLion_API) · peer `2335370166` (210K) | — | *NewOne Receiver News* · peer `3962208686` (22.6K) | `t.me/+WvuURnelU2kzM2Rk` |
 | Status | **active** — 26 sold, $17.65 held | **active** — 27 verified, $16.93 held | connected, unused | connected, unused |
 
-**Two corrections to what the notes assumed.** Neither buyer uses a `/sell` command: TG-Lion
-sells through an inline keyboard button, and TG GET simply receives an account with no command
-at all. Anything built on `/sell +{phone}` would have failed on first contact.
+**Three corrections, and the last one was self-inflicted.** TG GET really does receive an
+account with no command at all. TG-Lion, however, *does* have `/sell` — it is the second entry
+in the bot's own command menu, which nobody had opened. The earlier note said there was none
+because no `/sell` appeared in the chat history: the operator had always used the button.
+Absence from a transcript is not absence from the bot, and the menu is one tap away.
 
 **A buyer is a row plus a script (D17).** Four platforms, four different protocols, and more
 coming. A `if buyer == …` ladder inside the module allowed to destroy credentials is how this
@@ -52,12 +60,27 @@ Buyer
 
 ## 2. TG-LioN | API — `@TGLionAPI_bot` · peer `7407502440`
 
-**Menu** (`/start` renders an inline keyboard, not a command list):
+**The command menu, read off the bot itself** (the ☰ button beside the message box). This is
+the authoritative list and it settles three arguments the chat history could not:
+
+| Command | The bot's own description | Reply |
+|---|---|---|
+| `/start` | Main menu | the account menu — **no prices** |
+| `/buy` | Buy account | — |
+| **`/sell`** | Sell account | `Send phone number ⌕ Prices` |
+| **`/list`** | List country prices | `Select price list type:` → *Sell* \| *Buy* |
+| `/payment` | Top up balance | Crypto · Telegram stars · Binance Pay · Egypt wallet · Jaib wallet |
+| **`/withdraw`** | Withdraw balance | `Select the network to pull:` → TRC-20 \| TRX · BEP-20 \| USDT |
+| `/myclay` | Win free credit | — |
+| `/settings` | My Profile | the balance mirror, below |
+| `/language` | Bot language | — |
+
+**Main menu** (`/start`):
 
 ```
 • TG-Liон - Buy and Sell Accounts •
 • Your account ID | 1425822773
-• Total balance | 14.90 USD
+• Total balance | 18.15 USD
 • Your rank | VIP1
 
 [ Sell Account ]  [ Buy Account ]  [ Buy and Sell sessions ]
@@ -66,61 +89,95 @@ Buyer
 [ Sales channel ] [ Countries we buy ]
 ```
 
-Commands seen: `/start`, `/settings`, `/list`.
+### The buttons are deep links, and that is why the price sync read the wrong thing
 
-**Selling** goes through **`Sell Account`**. **Confirmations arrive unprompted**, one line per
-account, and the price is in the line:
+Press *Sell* on the `/list` menu and the chat shows an outgoing **`/start`**. Press *APIKEY*
+and the chat shows an outgoing **`/start`**. Type `/start` yourself and you get the account
+menu. Same visible text, three different answers — because these are not callback buttons but
+`t.me/TGLionAPI_bot?start=<payload>` links, and Telegram sends the payload while displaying
+only the command.
+
+That is what a previous session mistook for "`/start` returns the payout list", and the price
+command was set to `/start` on the strength of it. Two failures followed, and neither made a
+sound:
+
+1. `/start` returns the account menu, which contains no `$` anywhere. Nothing parsed — and
+   nothing *looked* like a price either, so nothing was flagged. TG-LioN read **never** in
+   the freshness header for a day while TG GET filled the column beside it.
+2. Worse, the sync then looked for a price button in that reply and found **`Sell Account`**,
+   which is not *Sell*: it opens the sell dialogue. The bot answered `Send phone number` and
+   sat waiting for an account, and the sync parsed *that* as the price list.
+
+**What the app does now.** `prices` is `/list`; the button aliases are `sell` and
+`we buy from you` only, with `sell account` explicitly excluded and a test that says so; the
+Telethon adapter recognises a URL button, reads the `start` payload out of the link and sends
+the `/start <payload>` the button stands for; and a price command that is answered with no
+price in the reply is now reported as an error instead of counting as a successful ask.
+
+### Selling — observed end to end
+
+```
+/sell                                   →  Send phone number ⌕ Prices
++18733740378                            →  (nothing; it waits for the code)
+84316                                   →  Account Received completed-[ 🇺🇸 ]
+                                           ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+                                           • Number: +18733740378
+                                           • Sell price: 0.20 USD ✓
+                                           • Country wait time: 18 hrs ✓
+```
+
+**Confirmations arrive unprompted**, up to the wait time later, one line per account, with the
+price in the line:
 
 ```
 🎉 Congrats +34600333214 Add 1$          ← sold
 ❄️ Freeze  +34643850914 No Add           ← rejected, nothing paid
 ```
 
+`+380969539213` was received at 16:58 and credited `Congrats … Add 0.60$` at 11:02 the next
+morning — **18 hours, as the receipt said**. `verification_seconds` was `None` in the seed,
+so every TG-LioN sale had no deadline it could be late against; it is now `64800`.
+
 **`Freeze … No Add` is a verdict the inherited audit never mentions** and it is not a
-`duplicate`, a `country_full` or an OTP failure. It maps to `failed`: no payment, no sign-out.
-Without a marker for it, every frozen account would classify as `unknown` and pile up in the
-review queue.
+`duplicate`, a `country_full` or an OTP failure. It maps to `rejected`: no payment, no
+sign-out. Without a marker for it, every frozen account would classify as `unknown` and pile
+up in the review queue.
 
-**`/settings`** is the account mirror:
+### Two replies that stop a sale before it starts
 
-```
-Account ID: 1425822773   ·   Rank: VIP1
-Total buy: [0 account]   ·   Total sell: [26 account]
-Balance buy | 0.00 USD   ·   Balance sell | 17.65 USD
-```
-
-Observed climbing 5.10 → 11.35 → 14.90 → 17.65 USD in a single day, which is what makes it worth
-mirroring (**B31**). `parse_balance` reads this verbatim format (Account ID / Rank / Total sell /
-Balance buy | / Balance sell |) with no adaptation.
-
-**Per-country wait time:** not every TG-Lion country credits immediately. `verification_seconds`
-is `None` in the seed (treated as instant), but the Fiji hand-off proved otherwise — the receipt
-carries the delay and the shelf that leads to a later `Congrats…Add` credit:
+Both arrive *before* the bot has taken anything, and neither names a phone number — so
+neither can be a rejection, and neither reaches reconciliation:
 
 ```
-Account Received completed-[ 🇫🇯 ]
-⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
-• Number: +6797919011
-• Sell price: 0.50 USD ✓
-• Country wait time: 18 hrs ✓
+This country is full                     ← the number was refused at the door
+[⚠️]-Send Password [two-step]            ← the account has a cloud password
 ```
 
-`parse_event` now reads that as a `RECEIVED` event with the quoted price **and** the deadline
-(`hours × 3600`), and `reconciliation` books that deadline as `now + wait` — the buyer is still
-holding the account for those hours, so a sale recorded as due *now* would read as overdue from
-the moment it was received. The later `🎉 Congrats +<phone> Add <amount>$` message finalises the
-pending sale (verified + `SaleAdjustment` on any credit delta) via `reconciliation.ingest`, and
-the phone is listed in the report's `sales_verified` — the only count a finalisation moves, since
-it is not a *new* sale.
+The two-step case was watched going wrong: on `+491717460714` the bot asked for the password,
+a login code was sent back instead, and the sale simply never completed. `parse_event` now
+returns `SECRET_REQUIRED` and a `needs_2fa` marker stops the run there (**R2** — the run never
+improvises a secret). `This country is full` becomes `country_full`, which leaves the account
+sellable elsewhere.
 
-**`/list`** first asks `Select price list type:` → **Sell** | **Buy**. *Sell* is the payout
-list — "We buy from you" — and it carries capacity inline:
+### `/list` → *Sell* — the payout list
+
+"We buy from you", ~184 countries, capacity inline, **every flag wrapped in brackets**:
 
 ```
-🇺🇿+998–UZ: 0.40$
-🇪🇸+34–ES: 1$
-🇰🇬+996–KG: 0.80$ → Full
+[🇺🇿]+998–UZ: 0.40$
+[🇪🇸]+34–ES: 1$
+[🇰🇬]+996–KG: 0.80$ → Full
+[🇵🇷]+1787–PR: 0.45$        ← a NANP area code, not a mismatch
 ```
+
+The brackets are the second reason this buyer showed nothing: the parser strips flags first,
+which left `[]+998–UZ: 0.40$` in front of a pattern anchored on the `+`. Every line failed,
+and because the failures were not *shaped* like prices after stripping, none of them was even
+reported. Flags now take their brackets with them.
+
+`+1787–PR` and `+14–BM` are Puerto Rico and Bermuda written with their area codes attached.
+Rejecting them as dial/ISO disagreements dropped two real prices; the rule now accepts a dial
+code whose country's own code is its prefix, and stores the canonical `+1`.
 
 **`→ Full` is the capacity signal**, published before an offer is made rather than discovered
 by burning one. That closes **B27** for this buyer without any API.
@@ -130,8 +187,61 @@ IN 0.15 → 0.20, while TR, AR, TH and LB came *out* of Full and DZ, BW went *in
 list fetched this morning is already wrong this afternoon — which is the whole argument for a
 live feed (**D21**) rather than a nightly poll.
 
+### `/settings` — the account mirror
+
+```
+Account ID: 1425822773   ·   Rank: VIP1
+Total buy: [0 account]   ·   Total sell: [24 account]
+Balance buy | 0.00 USD   ·   Balance sell | 18.15 USD
+```
+
+Observed climbing 5.10 → 11.35 → 14.90 → 18.15 USD in a single day, which is what makes it
+worth mirroring (**B31**). `parse_balance` reads this verbatim format with no adaptation.
+
+### The channel — `@TGLion_API`, peer `2335370166`
+
+Opened by the menu's *Countries we buy* button. 209,560 subscribers, **one country per post**:
+
+```
++964 | 🇮🇶 | Iraq | 1.4$
++-----------+-------------+----------+----------|
+
+@TGLionAPI_bot
+```
+
+Now registered as a `BuyerChannel`, so the sync listens to it as well as asking. One country
+per post is also why the channel reader had to change: it used to stop at the newest post that
+parsed, which recorded exactly one country and called the channel read.
+
+The channel also carries policy worth knowing: **an account rejected as spam can be recovered**
+from *More → Record buy and sell* for **7 days**, after which it is deleted and unrecoverable.
+
+### Withdrawing — `/withdraw` or *Payout money*
+
+```
+📦 Select the network to pull:
+• Total balance: 18.15 USD
+[ 🔴 TRC-20 | TRX ]
+[ 🟡 BEP-20 | USDT ]
+[ • back • ]
+```
+
+Read only — no payout was made, and nothing in the app can make one. This is the entry point
+for the withdrawal feature on the roadmap; what follows the network choice is not captured yet
+(**Q9**).
+
+### Other menu items
+
+*More* opens: `Record buy and sell` (a **mini app** — the sales history and the 7-day spam
+recovery), `About account`, `Win free credit`, `Contact Support`, and four how-to pages.
+*Sales channel* opens *TG-Lion sales | عمليات الشراء*, a public feed of `✅Number purchased
+successfully✅` lines.
+
 **The API key** is issued in this chat with `Copy key` / **`Change key`** / `Documents API`
-buttons. The app never uses it (**D25**), but `Change key` is how the exposed one gets rotated.
+buttons, against `www.TG-Lion.net`. The app never uses it (**D25**) — and the key is a secret,
+so it is not reproduced here. `Change key` is how an exposed one gets rotated. A documented
+HTTP API is the obvious escape from parsing chat text at all, and is worth a look before any
+more parser work (**Q10**).
 
 ---
 
@@ -208,6 +318,25 @@ Inside the app: an identity card (`Md. Rakib · 1425822773 · Level 0 · Joined 
 **Its channel is `t.me/+MiVkVkSFEgxiZjlk`**, confirmed in the bot's own bio — *not*
 `t.me/TGLion_API`, which belongs to a competitor. **[Q5] is closed** (**C10**).
 
+**The channel is the only price source this buyer has**, and it is now read. *NewOne Receiver
+News*, peer `3962208686`, 22,640 subscribers, **one country per post**:
+
+```
++380 | Ukraine | 1.60$ | 🇺🇦
+-----------------------------
+```
+
+Some posts quote an earlier one and add a status — `Open`, `Open again`, or
+`Risk control active for this country`. Those words are not read yet (**Q11**); the price is.
+Note the column order: the amount is third and the **flag is last**, the mirror of TG-Lion's
+channel. Assuming the amount came last is what produced 68 unreadable lines and an empty
+column, and the buyer has no price *command* at all — so a channel that would not parse meant
+no prices whatsoever.
+
+Prices from a channel are stamped when they are **read**, not when they were posted. For a
+buyer that publishes a country and then leaves it alone, that is the honest reading: the price
+stands until they post a new one.
+
 **Still two stages (D20).** v1 mirrors prices, orders and balances and produces a work list the
 operator completes in the app; `supports_automated_settlement = 0`. Automation waits for one
 capture session (**[Q13]**), because an undocumented API driven blind next to a `log_out()` is
@@ -232,14 +361,26 @@ data:
   { "step": "classify" }
 ]
 
-// TG-Lion — an inline button, then unprompted per-account confirmations
+// TG-Lion — a command, the number, the code, the receipt
 [
-  { "step": "press",       "button": "Sell Account" },
+  { "step": "send",        "text": "/sell" },        // the bot's own menu lists it
+  { "step": "await",       "kind": "prompt",   "timeout_s": 60 },   // Send phone number
   { "step": "submit_account" },
+  { "step": "read_otp" },
+  { "step": "await",       "kind": "received", "timeout_s": 180 },  // Account Received …
+  { "step": "capture",     "field": "quoted_price" },
+  { "step": "capture",     "field": "verification_deadline" },
   { "step": "await_final", "timeout_s": 600 },
   { "step": "classify" }                  // Congrats … Add x$  |  Freeze … No Add
 ]
 ```
+
+**The TG-Lion script no longer presses anything.** It used to open with
+`press: "Sell Account"` — a button, and a *deep link* at that, which Telethon will not follow.
+`/sell` is the same door with a handle on it. And `await_final` deliberately does **not** wait
+out the 18-hour verification: the run waits for the receipt, which arrives in seconds, and the
+verdict is picked up later by reconciliation from the unprompted `Congrats`/`Freeze` line. A
+step that blocked for 18 hours would hold a worker for a day per account.
 
 Rules that hold for **every** buyer:
 
@@ -286,34 +427,53 @@ expensive mistake rather than choosing slowly.
 
 | Priority | Source | Latency | Notes |
 |:--:|--------|---------|-------|
-| 1 | **Channel post** | seconds — a Telegram update | `@TGLion_API`; NewOne's once joined |
-| 2 | **Chat command** | on demand, and before every run | `/list → Sell`, `/cap` |
-| 3 | **Mini app** | on refresh | NewOne's own list |
+| 1 | **Channel post** | seconds — a Telegram update | `@TGLion_API` (`2335370166`); *NewOne Receiver News* (`3962208686`) |
+| 2 | **Chat command** | on demand, and before every run | `/list → Sell`, `/cap`. NewOne has none |
+| 3 | **Mini app** | on refresh | NewOne's own list — not read yet |
 | 4 | **Manual** | never expires | Operator override, visibly flagged |
+
+Both channels post **one country per message**, so the reader replays the whole lookback window
+oldest-first rather than stopping at the newest post that parsed. Stopping there recorded a
+single country and reported the channel as read — NewOne had 25 countries on offer and one row
+in the table.
 
 All normalise to `(buyer, country_iso, dial_code, price_cents, capacity, source, raw_line,
 observed_at)`.
 
 ### Parsing
 
-Three formats, each a pure function with a captured fixture:
+Four formats, each a pure function with a captured fixture:
 
 ```
-🇺🇿+998–UZ: 0.40$          → uz  +998  40   open      (TG-Lion /list)
-🇰🇬+996–KG: 0.80$ → Full   → kg  +996  80   FULL      (TG-Lion /list)
+[🇺🇿]+998–UZ: 0.40$        → uz  +998  40   open      (TG-Lion /list → Sell)
+[🇰🇬]+996–KG: 0.80$ → Full → kg  +996  80   FULL      (TG-Lion /list → Sell)
+[🇵🇷]+1787–PR: 0.45$       → pr  +1    45   open      (TG-Lion — a NANP area code)
 🇽🇰XK +383 → $1            → xk  +383  100  unknown   (TG GET /cap)
-+7 | 🇷🇺 | Russia | 1.4$   → ru  +7    140  unknown   (TG-Lion channel)
++7 | 🇷🇺 | Russia | 1.4$   → ru  +7    140  unknown   (TG-Lion channel — amount last)
++964 | Iraq | 2.00$ | 🇮🇶   → iq  +964  200  unknown   (NewOne channel — flag last)
 ```
+
+The two pipe shapes are one format with the columns swapped, so the dial code and the amount
+are **found** among the fields rather than counted to from either end. Counting read one of
+them and silently rejected the other: NewOne had 68 unreadable lines and not one price.
 
 Non-negotiables:
 
 - The country must agree between the **dial code and the ISO letters**; disagreement rejects the
   line rather than guessing. (`+7` appears as both RU and KZ; `+1` as a dozen territories; `+599`
-  as BQ and CW.)
+  as BQ and CW.) The one licence: a NANP territory printed with its area code attached —
+  `+1787–PR`, `+14–BM` — agrees, because the country's own code is still the prefix and the
+  letters are unambiguous. The canonical `+1` is what gets stored.
+- **A flag takes its brackets with it.** TG-Lion writes `[🇺🇿]+998–UZ`, and a stripped flag
+  that leaves `[]` behind breaks every pattern anchored on the `+`.
 - Prices parse to **integer cents** — `1.2$` is 120, `$0.0` is 0, never a float.
 - **`→ Full` sets capacity, not price.** A country marked Full keeps its price and stops being
   offerable.
 - A line that does not parse **never overwrites** a good price (**B29**).
+- **`+0` is not a dial code.** TG GET's `/cap` prices thirteen flag-only territories that way —
+  🇦🇶 Antarctica, 🇪🇺 the EU, 🇺🇳 the UN, 🇧🇻 Bouvet Island. No phone number can carry one,
+  so they are skipped in silence. They are not a misread, and flagging them buried the lines
+  that were: they were 26 of the 94 "unreadable" alerts on the Prices screen.
 
 ### Routing
 

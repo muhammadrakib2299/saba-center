@@ -31,8 +31,8 @@ generic checklist.
 | Secret | Where it lives | Rule |
 |--------|----------------|------|
 | Auth key (`.session`, `credential.enc`) | Vault only | Never leaves the machine, never in a response, log, or unencrypted backup |
-| `api_hash` | `accounts.api_hash_enc` | Encrypted; decrypted only inside the gateway |
-| 2FA cloud password | `accounts.twofa_password_enc` | Write-only in the API; sent to a buyer only when that buyer requires it and the operator configured it |
+| `api_hash` | `accounts.api_hash_enc` | Encrypted. Decrypted for the gateway, or on an explicit `POST …/reveal/api_hash` that is audited — never a field on the account detail (§4) |
+| 2FA cloud password | `accounts.twofa_password_enc` | Encrypted. Sent to a buyer only when that buyer requires it and the operator configured it; readable back only through the same audited reveal (§4) |
 | Proxy credentials | `proxies.password_enc` | Encrypted; only host and port are ever displayed |
 | Mini-app credentials (NewOne) | Memory, or `buyers.mini_app_secret_enc` if one must persist | Encrypted; sent only to that buyer's own origin over TLS; never in a log, an error, or a stored URL (**T10**) |
 | Mini-app `initData` | Memory only | Short-lived, never persisted, never logged |
@@ -72,6 +72,17 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
 - Auto-lock after 60 minutes idle. An unattended unlocked app is an unattended vault.
 - A `require_role` seam exists from day one with a single role.
 - Vault ACL: the operator user only, inheritance disabled, checked by `cli doctor`.
+- **A stored secret is revealed on request, one at a time, and the request is written down.**
+  `POST /accounts/{phone}/reveal/{api_hash|twofa_password}` returns exactly one value and
+  records `account.secret_revealed` with the field name. It is a POST because it is a
+  deliberate act, not a page load.
+
+  These are the operator's own credentials on the operator's own machine, so refusing to show
+  them would be theatre — the vault exists to stop *other* people reading them, and the
+  operator can already read the sidecar with a text editor. What the rule buys is real
+  regardless: a secret nobody asked for never crosses the wire, never appears in a response
+  the browser caches, and never rides along in a list payload. The account detail carries only
+  *whether* a secret exists, which is the fact the UI actually needs (**R2**).
 
 ## 5. Protecting the irreversible step
 

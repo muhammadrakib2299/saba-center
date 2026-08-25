@@ -2148,3 +2148,169 @@ $ ruff check app/ tests/            All checks passed!
 $ ruff format --check app/ tests/   81 files already formatted
 $ pytest                            287 passed  (285 + 2)
 ```
+
+---
+
+## 28 · 2026-08-25 — TG-LioN and NewOne showed no prices at all; driving the bot found three silent faults, and a fourth I introduced fixing them
+
+**Asked:** *"TG GET showing the buyer prices perfectly but TG-LioN | API don't showing,
+NewOne Receiver don't showing."* Then: explore the TG-Lion bot directly — every command,
+every menu item, the previous chat history — verify what is found, apply it, test it from
+our own system, and update the docs. Two follow-ups during the session: fix the Prices table
+column gap, and show far more about an account in the inventory drawer.
+
+### The diagnosis, before touching anything
+
+The database said it plainly: `buyer_country_prices` held 182 rows, all `tg_get2`. TG-LioN and
+NewOne had none, and 94 `parse_failed` alerts were sitting on the Prices screen. The last
+`price_sync.done` line said `asked: ["tglion", "tg_get2"]` with `parsed: 182` — so TG-LioN
+**was** asked, answered without error, and produced nothing. No exception, no alert, nothing.
+
+### What driving the bot found that the transcript could not
+
+The bot's own **command menu** (the ☰ beside the message box) settled three arguments in one
+tap, and it had never been opened:
+
+```
+/start     Main menu            <- the account menu. NOT the price list
+/buy       Buy account
+/sell      Sell account         <- exists. The seed said it did not
+/list      List country prices  -> "Select price list type: Sell | Buy"
+/payment   Top up balance
+/withdraw  Withdraw balance
+/myclay    Win free credit
+/settings  My Profile
+/language  Bot language
+```
+
+**TG-LioN had three faults stacked on top of each other, and none of them made a sound.**
+
+1. **`/start` is the account menu.** A previous session set `commands.prices = "/start"` on the
+   belief that it returned the payout list. It returns balance and rank — **no `$` anywhere** —
+   so nothing parsed *and* nothing looked enough like a price to be flagged. A perfect silence.
+2. **The sync then pressed `Sell Account`.** Finding no prices, `_ask` looked for a price button
+   in that reply and matched `Sell Account` against the alias `"sell account"`. That button is
+   not *Sell*; it opens the sell dialogue. The bot answered `Send phone number ⌕ Prices` and sat
+   waiting for an account, and the sync parsed *that* as the price list.
+3. **Every line of the real list is `[🇺🇿]+998–UZ: 0.40$`** — the flag is **bracketed**. The
+   parser strips flags first, which left `[]+998–UZ: 0.40$` in front of a pattern anchored on
+   the `+`. All 184 lines failed, and because they no longer *looked* like prices after
+   stripping, not one was reported.
+
+**And the buttons are deep links, not callbacks.** Pressing *Sell* puts an outgoing `/start` in
+the chat; so does pressing *APIKEY*; typing `/start` yourself gets the account menu. Same
+visible text, three different replies — because these are `t.me/TGLionAPI_bot?start=<payload>`
+links and Telegram hides the payload. Telethon **returns** a URL button rather than following
+it, so the press did nothing and the caller read the menu as the answer. Confirmed live once
+the fix was in:
+
+```text
+telegram.button_is_deep_link  label=Sell  resolved=/start Prices
+```
+
+**NewOne had the mirror-image parser bug.** Its channel posts `+964 | Iraq | 2.00$ | 🇮🇶` —
+flag last, where TG-Lion's channel puts the amount last — and the pipe branch counted from the
+end (`fields[0]` is the dial, `fields[-1]` is the amount). One of the two shapes always failed.
+NewOne has **no price command at all**, so that was every price it had: 68 unreadable lines,
+zero prices.
+
+**TG GET contributed the noise.** Its `/cap` prices thirteen flag-only territories at `+0` —
+🇦🇶 Antarctica, 🇪🇺 the EU, 🇺🇳 the UN, 🇧🇻 Bouvet Island. No phone number can carry that code, so
+they can never be a misread; they were 26 of the 94 alerts, burying the ones that mattered.
+
+### The two regressions I introduced, and how they were caught
+
+Neither was caught by a test. Both were caught by reading the data after a live refresh.
+
+1. **Reading the whole channel let history overwrite the present.** Fixing "the channel reader
+   only records one country" by replaying every post meant TG-Lion's August post of Kazakhstan
+   at 1$ overwrote the 0.70 its `/list` had quoted minutes earlier — seven countries wrong.
+   Fixed by ordering: **listen first, ask second**, so the buyer's own complete list has the
+   last word (**D26**).
+2. **Replaying history fabricated price-drop alerts.** Germany appears three times in that
+   window — 1.30, 0.80, 1.00 — so walking it raised *"DE fell 38%"* for a move from weeks ago.
+   Fixed properly by parsing the window as **one list**: `parse_price_list` already keeps the
+   last quote per country, so each country is written once. The seven false alerts were
+   acknowledged, with a note that they recorded my bug and not a buyer.
+
+### Then: what an account looks like from the inside
+
+Second half of the session. The inventory drawer showed a name and four fingerprint keys. It
+now shows the **profile photo**, **chat counts** by kind (private · bots · groups · channels,
+plus unread and archived), the **whole** fingerprint, and the stored **`api_hash`** behind a
+deliberate reveal.
+
+Three deliberate calls:
+
+* **Verification is when we look** (**D28**) — the only moment the account is legitimately
+  open, and the client is already connected. The step is read-only and *total*: a photo that
+  will not download cannot turn a sellable account into an unreachable one, and a test asserts
+  exactly that by making the disk write explode.
+* **A secret is revealed on request and audited** (**D27**) — `POST …/reveal/{field}`, one
+  value, one `account.secret_revealed` line. Refusing outright would be theatre; sending it
+  with every drawer open would not be.
+* **No gendered default avatar.** Telegram publishes no gender, so "male or female" would be a
+  coin flip printed as a fact about a real person. Initials on a colour derived from the number,
+  a neutral glyph when there is no name — and *no photo* drawn differently from *nobody has
+  looked*, because the second is a prompt to verify and the first is just how that account is.
+
+### Files changed, and why
+
+| File | Why |
+|------|-----|
+| `domain/price_parsers.py` | Bracketed flags; the pipe format found rather than counted; NANP area codes (`+1787–PR`) accepted; `+0` skipped in silence |
+| `services/price_sync.py` | `sell account` removed from the button aliases; listen before ask; the window parsed as one list; **a price command answered with no price is now an error** |
+| `infra/telegram/telethon_gateway.py` | Deep-link buttons resolved to `/start <payload>`; `snapshot()` |
+| `infra/telegram/gateway.py`, `fake.py`, `__init__.py` | `AccountSnapshot` on the port and in the fake |
+| `services/buyers.py` | `prices` → `/list`; `/sell`, `/withdraw`, `/payment` recorded; `verification_seconds = 18 h`; the dialogue opens with `/sell` and no longer presses anything |
+| `domain/buyer_messages.py` | `This country is full` → `FULL`; `-Send Password [two-step]` → `SECRET_REQUIRED` |
+| `domain/classifier.py` | Markers for both, `needs_2fa` ordered above `country_full` |
+| `infra/models.py`, `infra/vault.py`, `services/verification.py` | `has_photo` · `photo_at` · `dialogs` · `dialogs_at`; the photo cached beside the session |
+| `api/routes/accounts.py`, `api/schemas.py` | `GET …/photo`, `POST …/reveal/{field}`, the new detail fields |
+| `web/src/components/table.tsx` | A filler column, so a table's slack stops landing on the label column |
+| `web/src/features/inventory/AccountDrawer.tsx` | Identity card, Conversations, the full Device block |
+| 2 migrations | `d5e2b9a17c40` (TG-LioN corrected, channel registered, answered alerts acknowledged) · `e8b41c9d3a72` (the account snapshot columns) |
+
+### Verified — against the real bots, through the real app
+
+```text
+$ ruff check app/ tests/            All checks passed!
+$ ruff format --check app/ tests/   81 files already formatted
+$ pytest                            304 passed in 137.36s
+
+price_sync.done  asked=[tglion, tg_get2]
+                 listened=[tglion:TG-Lion We buy from you, newone:NewOne Receiver News]
+                 parsed=438  updated=60  unreadable=0  errors=[]
+
+buyer_country_prices   tglion 184 · tg_get2 182 · newone 24
+price_alerts open      0        (was 94)
+audit_events           account.secret_revealed  field=api_hash  actor=operator
+```
+
+The Prices matrix went from 182 countries in one column to **232 across three**, with TG-LioN
+best on 40-odd of them and the spread column finally doing its job. The `api_hash` reveal was
+exercised in the browser: it decrypted, copied, hid again, and wrote its audit line.
+
+### What this leaves open
+
+* **The SOCKS5 exit still rejects our credentials**, so nothing can be verified — which now
+  also means every drawer reads *"never looked inside"*. Prices are unaffected; they come
+  through the connected seller account.
+* **[Q2]** TG-LioN's withdrawal past the network choice (TRC-20 | TRX · BEP-20 | USDT) is not
+  captured, and no payout was made to find out.
+* **[Q15]** NewOne's channel status words — `Open`, `Open again`, `Risk control active for this
+  country` — are not read, so a country it has closed still shows a price.
+* **[Q16]** TG-LioN's 7-day spam-recovery window has no representation; our `rejected` is
+  terminal.
+* **The drawer shows no offer history**, which `UI-UX.md` and `API.md` both claimed for several
+  revisions. Neither was ever true; both are corrected and the gap is on TODO.
+
+### The lesson worth keeping
+
+All four faults were **silent**. Two of them were assumptions written into the seed from
+reading a chat log rather than from driving the bot — and the log could not have shown either,
+because the operator had always pressed the button rather than typing the command. *Absence
+from a transcript is not absence from the bot.*
+
+The check that would have caught all three on day one is one line: **a price command answered
+with nothing that looks like a price is an error, not a silence.** It exists now.

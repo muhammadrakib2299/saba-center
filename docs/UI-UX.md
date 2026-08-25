@@ -96,8 +96,32 @@ Availability · Liveness · **Best price now** (buyer + $, from the matrix) · L
 Row actions: open drawer · verify · hold/release · quarantine · copy phone.
 Bulk: verify · hold · release · **Sell selected →**.
 
-Drawer: identity, provenance (import, provider, register time), device fingerprint (secrets
-redacted), proxy (host and port only), the event timeline, and offer history with transcripts.
+Drawer, top to bottom: the **face** — profile photo, name, username, Telegram id — then
+readiness, identity, **conversations**, provenance (import, provider, register time), the
+**whole** device fingerprint, proxy (host and port only), and the event timeline.
+
+It does **not** show offer history or transcripts, which this line claimed for three
+revisions. `GET /accounts/{phone}` has never returned them and the drawer has never
+drawn them; see TODO.
+
+Three deliberate choices in that list:
+
+* **The photo is a photo, or an honest absence.** Telegram publishes no gender, so a
+  “male or female” default avatar would be a coin flip printed as a fact about a real
+  person. Initials on a colour derived from the number are stable and tell two accounts
+  apart; a neutral glyph covers a nameless one. And *no photo* is drawn differently from
+  *nobody has looked* — the second is a prompt to verify, the first is just how that
+  account is.
+* **Conversations are a count, not a list.** Private chats, bots, groups, channels, plus
+  unread and archived. A blank number and one with a year of chats behind it are worth
+  different money and carry different risk. Verification fills them because that is the
+  only moment the account is legitimately open, and the scan is nearly free once the client
+  is connected.
+* **A secret is shown when it is asked for, and not before.** `api_hash` and the 2FA
+  password each render as *stored · show*; pressing it is a POST the server audits. The
+  account detail carries only whether a secret exists. These are the operator’s own
+  credentials on the operator’s own machine, so hiding them outright would be theatre —
+  but a secret nobody asked for should never cross the wire or sit in a cached response.
 
 States: first-run → *"No accounts yet. Import a folder of `.session` + `.json` pairs."* ·
 no-results → *"No accounts match these filters"* + clear · loading → skeleton rows · error →

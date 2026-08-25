@@ -10,6 +10,7 @@ recommendation 5 inside a findings report, which is where good practice goes to 
 | When | Do | Why |
 |------|----|-----|
 | Start of session | Unlock; read the Dashboard alerts | Prices, proxy, seller, listener, stale verifications, backup age |
+| After **any** restart | Unlock again, then **Refresh all** on Prices | The vault key lives in process memory and dies with the process — a restarted app reads nothing sensitive and pulls no prices until someone unlocks it. Prices are not re-pulled on start |
 | New delivery | Import → read the report modal → verify | Bad stock is found before it is offered, not during |
 | Before selling | Check price freshness and the matrix; re-verify anything stale | Sell where the payout is highest, with proof that is not a week old |
 | First run after **any** change | **Dry run, read the transcripts** | Wording changes; the classifier is only as good as its last review |
@@ -36,6 +37,24 @@ The system enforces the gate; the reading is the operator's job and cannot be au
 **A live run is behaving strangely.** Stop it — it finishes the current offer and halts, never
 mid-settlement. Read the last three transcripts. If a verdict was wrong, check whether it
 caused a sign-out (`offers.signed_out`), disable the marker that matched, then resume.
+
+**A buyer's column is empty, or its freshness says `never`.** Open Prices and read the
+per-buyer pill first — `never` means nothing has ever parsed for that buyer, which is a
+different problem from a stale number. Then hit its own refresh and check the log for
+`price_sync.done`:
+
+- `errors: ["<buyer>: /list was answered, but no line in the reply was a price …"]` — the
+  command is wrong for that buyer, or the button label changed. Read the reply quoted in the
+  error; it is usually a menu.
+- `parsed: 0, unreadable: 0` with no error — the buyer answered with prose. Same cause.
+- `unreadable: N` — the format moved. The lines are on the Prices screen under *Needs a look*,
+  verbatim; they belong in `tests/fixtures/prices/` before the parser is touched.
+- `skipped: ["<buyer>: no price command configured"]` — expected for NewOne, which has only a
+  channel.
+
+**A price looks wrong after a refresh.** Check `source` on the row. A `channel` value that
+disagrees with the buyer's list is an announcement from weeks ago; the command should win
+(**D26**), and its own per-buyer refresh will restore it.
 
 **An account was signed out that should not have been.** It is gone; there is no recovery.
 What remains is forensics, and they exist: `matched_marker_id`, `rules_version`, the

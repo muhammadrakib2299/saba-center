@@ -48,6 +48,14 @@ There is no v2. Pyrogram is unmaintained; **Kurigram** is its actively maintaine
    beside the session file (**V2**) — the entire credential, handable to any MTProto library.
    This is what makes mitigation 2 real rather than aspirational.
 
+**One sharp edge worth writing down.** `Message.click()` handles a callback button by sending
+the callback query, and a **URL** button by *returning the URL* — it does not follow it, and it
+does not raise. A caller that treats the return value as "pressed" gets silence. TG-Lion's
+keyboard is mostly `t.me/<bot>?start=<payload>` deep links, so this cost a day of a buyer
+showing no prices at all with nothing in the logs. The adapter now resolves such a button into
+the `/start <payload>` message the client would have sent, and logs
+`telegram.button_is_deep_link` with what it resolved to.
+
 ## 2. Backend
 
 | Concern | Choice | Why | Alternative that would win |

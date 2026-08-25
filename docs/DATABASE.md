@@ -98,6 +98,8 @@ every data-quality finding in the audit ends at.
 | `api_id` | INTEGER | 6 or 4 in this stock (**V5**) |
 | `api_hash_enc` | BLOB | |
 | `device_fingerprint` | TEXT (JSON) | app_version, device, sdk, langs, tz_offset, perf_cat |
+| `has_photo` / `photo_at` | INTEGER / TEXT | the profile photo. `has_photo=0` **with** a `photo_at` means we looked and there is none; both null means nobody has looked — the drawer draws those differently. The JPEG lives in the vault, not the row |
+| `dialogs` / `dialogs_at` | TEXT (JSON) / TEXT | chat counts by kind — `private`, `bots`, `groups`, `channels`, `archived`, `unread`, `total`. Filled by verification, the only moment the account is legitimately open |
 | `twofa_present` | INTEGER | |
 | `twofa_password_enc` | BLOB | the **R2** gap is `twofa_present=1 AND twofa_password_enc IS NULL` |
 | `cost_cents` | INTEGER | **[Q1]** — null until answered; the column exists from day one (**M1**) |
@@ -183,6 +185,14 @@ Turns a payout cut into an alert instead of a surprise in the monthly total.
 
 `id` · `buyer_id` · `channel_peer_id` (**pinned, never a link**) · `title` · `invite_or_handle`
 · `format_key` (which parser) · `joined` · `last_post_at` · `last_parsed_at` · `active`.
+
+`channel_peer_id` is Telethon’s **bare** channel id — `2335370166`, not `-1002335370166`,
+which is the marked form a `t.me` link and the web client show. Two rows exist today:
+TG-Lion’s `@TGLion_API` (`2335370166`) and NewOne’s *Receiver News* (`3962208686`).
+
+Both post **one country per message**, so the reader parses the whole lookback window as a
+single list rather than message by message, and it runs *before* the price command so the
+buyer’s own list has the last word (**D26**).
 
 TG-Lion's `@TGLion_API` is configured here; NewOne's channel once **[Q5]** is answered.
 

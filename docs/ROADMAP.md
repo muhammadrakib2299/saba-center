@@ -154,11 +154,14 @@ Recorded here because it is the honest gate on live automated selling (see SESSI
 
 1. **The connected-account session was wired wrong** — a run opened a blank `seller.session`
    instead of `vault/sellers/<phone>.session`, so it never used the connected account. **Fixed.**
-2. **Inline buttons are driven on both sides.** `SellerSession.click` presses an inline button.
-   The **price** side uses it: `price_sync` clicks **Sell** after `/list` so TG-Lion's payout
-   list actually arrives. The **sell** side now does too: the dialogue's `press` verb finds the
-   bot's *Sell Account* button in history and *clicks* it instead of sending the label as text,
-   with a text-send fallback for reply keyboards with no inline button.
+2. **Inline buttons are driven on both sides.** `SellerSession.click` presses an inline
+   button, and `price_sync` uses it: it clicks **Sell** after `/list` so TG-Lion's payout
+   list actually arrives.
+
+   *Superseded 2026-08-25 (see below).* That button is a **deep link**, not a callback, and
+   Telethon will not follow one — the press did nothing and the sync read the menu as the
+   answer. And the sell side no longer presses anything: `/sell` is the same door with a
+   handle on it.
 3. **The submission format (Q6) is ANSWERED** (SESSION.md §24, observed 2026-08-25). Both bots
    take the **bare number as plain text**, then the **login code as a second message** — TG GET
    replies *"The code sent to number …"*, TG-Lion replies *"Account Received completed …"* with
@@ -184,10 +187,45 @@ corrected to match — TG-Lion's phantom `press` step removed, `read_otp` added 
 neither had ever sent the login code both bots wait for.
 
 **No code-level gate remains on an automated run.** What remains is operational: the SOCKS5 exit
-rejects our credentials, no seller account is connected, and nothing is verified. Safe mode and
-per-buyer `live_runs_enabled` stay shut, and the first automated run should still be one account,
-watched, after a dry run — an observed dialogue is a much better starting point than a guessed
-one, but it is not the same as TG-Lion actually taking an account.
+rejects our credentials and nothing is verified. Safe mode and per-buyer `live_runs_enabled` stay
+shut, and the first automated run should still be one account, watched, after a dry run — an
+observed dialogue is a much better starting point than a guessed one, but it is not the same as
+TG-Lion actually taking an account.
+
+### What driving the bot found that reading the transcript could not — 2026-08-25
+
+The seller account was reconnected and TG-Lion was worked directly: command menu opened, every
+command sent, every menu button pressed. **TG-LioN showed no prices at all, from three faults
+stacked on top of each other, and none of them made a sound.**
+
+1. Its price command was `/start`, which returns the **account menu** — no `$` anywhere, so
+   nothing parsed *and* nothing looked enough like a price to be flagged.
+2. The sync then looked for a price button in that menu and found **`Sell Account`**, which is
+   not *Sell*: it opens the sell dialogue. The bot answered `Send phone number` and waited for
+   an account, and the sync read that as the price list.
+3. Every line of the real list is `[🇺🇿]+998–UZ: 0.40$` — a **bracketed** flag, which after
+   flag-stripping leaves `[]` in front of a pattern anchored on the `+`.
+
+**Its buttons are deep links, not callbacks.** *Sell* is `t.me/TGLionAPI_bot?start=Prices`,
+which is why every press shows in the chat as a bare `/start` and why typing `/start` gets a
+different reply. Telethon will not follow a URL button, so the adapter now reads the payload out
+and sends the command it stands for.
+
+**NewOne had the mirror-image bug.** Its channel posts `+964 | Iraq | 2.00$ | 🇮🇶` — flag last,
+where TG-Lion's channel puts the amount last — and the parser counted from the end instead of
+finding the fields. It has no price *command*, so that was every price it had. The channel reader
+also stopped at the newest post that parsed, which for a channel posting one country per message
+meant one country.
+
+Live result: **TG-LioN 184 countries, TG GET 182, NewOne 24, zero unreadable lines**, against 94
+"unreadable" alerts before. `/sell` exists and the dialogue now opens with it; the 18-hour wait is
+seeded; `This country is full` and the two-step password prompt are read.
+
+**The lesson worth keeping.** All three faults were *silent* — no error, no exception, no alert.
+Two of them were assumptions written into the seed from reading a chat log rather than from
+driving the bot, and the transcript could not have shown either, because the operator had always
+pressed the button. A price command answered with nothing that looks like a price is now an
+**error**, which is the check that would have caught all three on day one.
 
 **No UI drives a buyer reconcile.** `POST /buyers/{key}/reconcile` and `…/reconcile:preview`
 exist and are tested, but nothing in `app/web` calls either: the Prices paste box ingests *price

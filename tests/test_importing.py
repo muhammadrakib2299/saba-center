@@ -282,3 +282,123 @@ class TestValidateSource:
     def test_rejects_an_empty_path(self, data_dir: Path) -> None:
         with pytest.raises(ImportPathError):
             validate_source("   ")
+
+
+# ---------------------------------------------------------------- admission checks
+#
+# Two questions the preview could not answer before: is the sidecar complete enough to
+# build a Telegram client from, and does its SOCKS5 exit still take our credentials?
+# Both are settled without copying a byte and without dialling Telegram.
+
+
+def test_a_sidecar_without_api_credentials_is_incomplete_not_new(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    """`build_credential` refuses an account with no api_id/api_hash, so such a pair could
+    never be dialled. It used to preview as "new — ready to import"."""
+    from app.server.services.importing import preview
+
+    source = tmp_path / "src"
+    source.mkdir()
+    make_pair(source, PHONE_A)
+    make_pair(source, PHONE_B, api_id=None, app_id=None, api_hash=None, app_hash=None)
+
+    report = preview(source, check_proxies=False)
+
+    by_stem = {item.stem: item for item in report.items}
+    assert by_stem[PHONE_A].status == "new"
+    assert by_stem[PHONE_B].status == "incomplete"
+    assert set(by_stem[PHONE_B].missing_required) == {"api_id", "api_hash"}
+    assert "api_id" in by_stem[PHONE_B].detail
+    assert report.incomplete == 1
+    assert report.new == 1
+
+
+def test_an_undialable_pair_is_quarantined_rather_than_imported(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    """It is a broken pair, not inventory. Quarantine keeps it, and keeps it resolvable."""
+    source = tmp_path / "src"
+    source.mkdir()
+    make_pair(source, PHONE_A)
+    make_pair(source, PHONE_B, api_id=None, app_id=None, api_hash=None, app_hash=None)
+
+    report = Importer().run(source)
+
+    assert report.imported == 1
+    assert report.quarantined == 1
+    assert report.reconciles
+    with session_scope() as session:
+        phones = [a.phone for a in session.scalars(select(Account))]
+        assert phones == [PHONE_A], "the undialable pair must not reach inventory"
+        held = session.scalars(select(QuarantineItem).where(QuarantineItem.phone == PHONE_B)).all()
+        assert held, "both halves are held"
+        assert all(q.reason is QuarantineReason.BAD_SIDECAR for q in held)
+
+
+def test_a_missing_proxy_is_reported_but_never_blocks(data_dir: Path, tmp_path: Path) -> None:
+    """No proxy means dialling over the operator's own IP (R5) — worth seeing, not fatal."""
+    from app.server.services.importing import preview
+
+    source = tmp_path / "src"
+    source.mkdir()
+    make_pair(source, PHONE_A, proxy=None)
+
+    report = preview(source)
+    item = report.items[0]
+
+    assert item.status == "new", "still importable"
+    assert item.proxy_code == "no_proxy"
+    assert "proxy" in item.missing_recommended
+    assert report.proxy_failing == 1
+
+
+def test_a_failing_exit_is_reported_against_every_pair_that_uses_it(
+    data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One probe per distinct exit, and its verdict lands on all of that exit's pairs.
+
+    Every sidecar in this stock names the same provider, so 500 pairs must be one probe.
+    """
+    from app.server.services import proxies as proxy_service
+    from app.server.services.importing import preview
+
+    probed: list[tuple] = []
+
+    def fake_probe(proxy, *, timeout_s=0):
+        probed.append(proxy.identity)
+        return proxy_service.ProxyProbe(False, "auth_failed", "the exit rejected the credentials")
+
+    monkeypatch.setattr(proxy_service, "probe", fake_probe)
+
+    source = tmp_path / "src"
+    source.mkdir()
+    make_pair(source, PHONE_A)
+    make_pair(source, PHONE_B)
+
+    report = preview(source)
+
+    assert len(probed) == 1, f"one exit, one probe — got {probed}"
+    assert report.proxy_failing == 2, "both pairs carry the verdict"
+    for item in report.items:
+        assert item.proxy_code == "auth_failed"
+        assert item.proxy_label and ":" in item.proxy_label
+    assert any("rejected the credentials" in w for w in report.warnings)
+
+
+def test_the_preview_never_shows_a_proxy_credential(data_dir: Path, tmp_path: Path) -> None:
+    """I7: host and port are shown, the credentials never are."""
+    from app.server.services.importing import preview
+
+    source = tmp_path / "src"
+    source.mkdir()
+    make_pair(source, PHONE_A)
+
+    rendered = repr(preview(source, check_proxies=False).items)
+    assert "secret" not in rendered.lower()
+    with session_scope() as _:
+        pass
+    raw = json.loads((source / f"{PHONE_A}.json").read_text(encoding="utf-8"))
+    username, password = raw["proxy"][4], raw["proxy"][5]
+    assert password not in rendered
+    assert username not in rendered

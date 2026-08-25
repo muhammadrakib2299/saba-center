@@ -195,6 +195,10 @@ class Proxy(Base):
     password_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
     rdns: Mapped[bool] = mapped_column(Boolean, default=True)
     health: Mapped[str] = mapped_column(String(16), default="unknown")
+    last_code: Mapped[str | None] = mapped_column(String(24))
+    """The probe's verdict: reachable · auth_failed · refused · unreachable · dns_failed.
+    ``health`` says whether to trust the exit; this says *why*, and they need different fixes."""
+    last_detail: Mapped[str | None] = mapped_column(String(300))
     last_check_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     fail_count: Mapped[int] = mapped_column(Integer, default=0)
     success_count: Mapped[int] = mapped_column(Integer, default=0)

@@ -42,6 +42,16 @@ import {
 } from "../../components/ui";
 import { ConnectAccountModal, DialogPicker } from "./ConnectAccount";
 
+/** What the exit answered, in words. `health` says whether to trust it; this says why. */
+const EXIT_REASON: Record<string, string> = {
+  auth_failed: "credentials rejected",
+  refused: "refused",
+  unreachable: "not answering",
+  dns_failed: "will not resolve",
+  no_proxy: "no proxy configured",
+  unsupported: "unsupported type",
+};
+
 type Tab = "accounts" | "safety" | "exits" | "schedule" | "backup";
 const TABS: Tab[] = ["accounts", "safety", "exits", "schedule", "backup"];
 
@@ -592,11 +602,11 @@ function ExitsTab({
     {
       key: "health",
       header: "Health",
-      width: "132px",
+      width: "210px",
       filter: "select",
       value: (row) => row.health,
       render: (row) => (
-        <span className="flex items-center gap-1.5">
+        <span className="flex items-center gap-1.5" title={row.last_detail ?? undefined}>
           <Pill
             value={row.health}
             kind="plain"
@@ -611,6 +621,11 @@ function ExitsTab({
                     : "neutral"
             }
           />
+          {/* Why, not just whether. A lapsed subscription and a vanished host both read
+              "dead", and they need completely different fixes. */}
+          {row.last_code && row.last_code !== "reachable" && (
+            <span className="text-[11px] text-bad">{EXIT_REASON[row.last_code] ?? row.last_code}</span>
+          )}
           {row.fail_count > 0 && (
             <span className="text-[11px] text-muted">{row.fail_count} fails</span>
           )}

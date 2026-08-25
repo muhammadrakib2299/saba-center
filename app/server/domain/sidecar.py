@@ -78,6 +78,42 @@ class Sidecar:
     def twofa_present(self) -> bool:
         return bool((self.twofa or "").strip())
 
+    @property
+    def missing_required(self) -> tuple[str, ...]:
+        """Fields without which this pair can never be dialled.
+
+        ``build_credential`` refuses an account with no ``api_id``/``api_hash``: it cannot
+        construct a Telegram client at all. Parsing is deliberately tolerant — a sidecar
+        that is merely thin still parses — so the check is reported here rather than raised,
+        and the caller decides whether that means "warn" or "quarantine".
+        """
+        missing: list[str] = []
+        if not self.api_id:
+            missing.append("api_id")
+        if not (self.api_hash or "").strip():
+            missing.append("api_hash")
+        return tuple(missing)
+
+    @property
+    def missing_recommended(self) -> tuple[str, ...]:
+        """Fields whose absence is survivable but worth seeing before importing.
+
+        A proxy is the big one: every account in this stock dials through a SOCKS5 exit, so
+        a pair without one would go out over the operator's own IP (**R5**).
+        """
+        missing: list[str] = []
+        if self.proxy is None:
+            missing.append("proxy")
+        if not self.telegram_user_id:
+            missing.append("user_id")
+        if not self.device_fingerprint:
+            missing.append("device fingerprint")
+        return tuple(missing)
+
+    @property
+    def is_dialable(self) -> bool:
+        return not self.missing_required
+
 
 def _parse_proxy(value: Any) -> Proxy | None:
     if not value:

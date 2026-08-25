@@ -53,6 +53,8 @@ def preview_import(
         resolves_orphans=report.resolves_orphans,
         orphans=report.orphans,
         unreadable=report.unreadable,
+        incomplete=report.incomplete,
+        proxy_failing=report.proxy_failing,
         legacy=report.legacy,
         by_country=report.by_country,
         warnings=report.warnings,
@@ -65,6 +67,11 @@ def preview_import(
                 country_iso=item.country_iso,
                 country_name=item.country_name,
                 existing_availability=item.existing_availability,
+                missing_required=list(item.missing_required),
+                missing_recommended=list(item.missing_recommended),
+                proxy_label=item.proxy_label,
+                proxy_code=item.proxy_code,
+                proxy_detail=item.proxy_detail,
             )
             for item in report.items
         ],

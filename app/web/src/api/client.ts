@@ -416,14 +416,32 @@ export type ManualSaleResult = {
   sign_out_task_id: number | null;
 };
 
+/** What an exit answered when the preview dialled Telegram through it. */
+export type ProxyCode =
+  | "reachable"
+  | "auth_failed"
+  | "refused"
+  | "unreachable"
+  | "dns_failed"
+  | "no_proxy"
+  | "unsupported";
+
 export type ImportPreviewItem = {
   stem: string;
   phone_masked: string;
-  status: "new" | "duplicate" | "resolves_orphan" | "orphan" | "unreadable" | "legacy";
+  status: "new" | "duplicate" | "resolves_orphan" | "orphan" | "unreadable" | "incomplete" | "legacy";
   detail: string;
   country_iso: string | null;
   country_name: string | null;
   existing_availability: string | null;
+  /** Sidecar fields without which the pair could never be dialled. Non-empty ⇒ `incomplete`. */
+  missing_required: string[];
+  /** Survivable gaps — no proxy, no user id, no fingerprint. Shown, never blocking. */
+  missing_recommended: string[];
+  /** `host:port` only. The credentials are never sent to the browser. */
+  proxy_label: string | null;
+  proxy_code: ProxyCode | null;
+  proxy_detail: string | null;
 };
 
 export type ImportPreview = {
@@ -434,6 +452,10 @@ export type ImportPreview = {
   resolves_orphans: number;
   orphans: number;
   unreadable: number;
+  /** Readable sidecars too thin to dial — they would be quarantined, not imported. */
+  incomplete: number;
+  /** Pairs whose exit did not answer, or rejected our credentials, when probed. */
+  proxy_failing: number;
   legacy: number;
   by_country: Record<string, number>;
   warnings: string[];
@@ -730,6 +752,9 @@ export type ProxyRow = {
   port: number;
   has_credentials: boolean;
   health: string;
+  /** Why, not just whether — an expired subscription and a vanished host differ. */
+  last_code: ProxyCode | null;
+  last_detail: string | null;
   fail_count: number;
   last_check_at: string | null;
   accounts: number;

@@ -182,11 +182,20 @@ class ImportPreviewItemOut(BaseModel):
     stem: str
     phone_masked: str
     status: str
-    """new · duplicate · resolves_orphan · orphan · unreadable · legacy"""
+    """new · duplicate · resolves_orphan · orphan · unreadable · incomplete · legacy"""
     detail: str
     country_iso: str | None = None
     country_name: str | None = None
     existing_availability: str | None = None
+    missing_required: list[str] = Field(default_factory=list)
+    """Sidecar fields without which the pair can never be dialled."""
+    missing_recommended: list[str] = Field(default_factory=list)
+    """Survivable gaps, shown but never blocking."""
+    proxy_label: str | None = None
+    """``host:port`` only. The credentials exist; they are never sent to the UI (**I7**)."""
+    proxy_code: str | None = None
+    """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported"""
+    proxy_detail: str | None = None
 
 
 class ImportPreviewOut(BaseModel):
@@ -200,6 +209,8 @@ class ImportPreviewOut(BaseModel):
     resolves_orphans: int
     orphans: int
     unreadable: int
+    incomplete: int = 0
+    proxy_failing: int = 0
     legacy: int
     by_country: dict[str, int]
     warnings: list[str]
@@ -624,6 +635,9 @@ class ProxyHealthOut(BaseModel):
     port: int
     has_credentials: bool
     health: str
+    last_code: str | None = None
+    """Why, not just whether: reachable · auth_failed · refused · unreachable · dns_failed."""
+    last_detail: str | None = None
     fail_count: int
     last_check_at: datetime | None
     accounts: int

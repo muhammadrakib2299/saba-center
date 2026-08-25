@@ -126,11 +126,20 @@ class PreviewItem:
     phone: str
     phone_masked: str
     status: str
-    """new · duplicate · resolves_orphan · orphan · unreadable · legacy"""
+    """new · duplicate · resolves_orphan · orphan · unreadable · incomplete · legacy"""
     detail: str
     country_iso: str | None = None
     country_name: str | None = None
     existing_availability: str | None = None
+    missing_required: tuple[str, ...] = ()
+    """Sidecar fields without which the pair can never be dialled. Non-empty ⇒ ``incomplete``."""
+    missing_recommended: tuple[str, ...] = ()
+    """Survivable gaps — no proxy, no user id, no fingerprint — shown, never blocking."""
+    proxy_label: str | None = None
+    """``host:port`` of the exit this pair dials through. Credentials are never shown (**I7**)."""
+    proxy_code: str | None = None
+    """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported"""
+    proxy_detail: str | None = None
 
 
 @dataclass
@@ -148,16 +157,28 @@ class ImportPreview:
     resolves_orphans: int = 0
     orphans: int = 0
     unreadable: int = 0
+    incomplete: int = 0
+    """Pairs whose sidecar is readable but too thin to dial. They would be quarantined."""
+    proxy_failing: int = 0
+    """Pairs whose exit did not answer, or rejected our credentials, when probed just now."""
     legacy: int = 0
     by_country: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     items: list[PreviewItem] = field(default_factory=list)
 
 
-def preview(source: Path) -> ImportPreview:
+def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
+    """What an import would do — now including whether each pair could actually be used.
+
+    Two questions the old preview could not answer, both settled here without copying a byte
+    and without dialling Telegram: is the sidecar complete enough to build a client from,
+    and does its SOCKS5 exit still accept our credentials? The exits are probed once per
+    distinct identity, concurrently, so a folder of 500 pairs on one provider is one probe.
+    """
     candidates, warnings = scan(source)
     report = ImportPreview(source_path=str(source), warnings=list(warnings))
     counts: Counter[str] = Counter()
+    sidecars: dict[str, Sidecar] = {}
 
     with session_scope() as session:
         for cand in candidates:
@@ -175,7 +196,9 @@ def preview(source: Path) -> ImportPreview:
             if cand.session is None and cand.sidecar is None:
                 continue
 
-            item = _preview_one(session, cand)
+            item, sidecar = _preview_one(session, cand)
+            if sidecar is not None:
+                sidecars[item.stem] = sidecar
             report.items.append(item)
             report.found += 1
             if item.status == "new":
@@ -191,17 +214,66 @@ def preview(source: Path) -> ImportPreview:
                     counts[item.country_iso] += 1
             elif item.status == "orphan":
                 report.orphans += 1
+            elif item.status == "incomplete":
+                report.incomplete += 1
             else:
                 report.unreadable += 1
+
+    if check_proxies and sidecars:
+        _attach_proxy_health(report, sidecars)
 
     report.by_country = dict(counts.most_common())
     return report
 
 
-def _preview_one(session: Session, cand: _Candidate) -> PreviewItem:
+def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) -> None:
+    """Probe each distinct exit once and hang the verdict on every pair that uses it.
+
+    A failing exit is reported, never a blocker: an expired proxy subscription is a fact
+    about the exit, not about the account, and the pair is still worth taking custody of
+    (**R5** — the outage this makes loud is precisely the one that used to be silent).
+    """
+    from . import proxies as proxy_service
+
+    results = proxy_service.probe_many([sc.proxy for sc in sidecars.values()])
+    for item in report.items:
+        sidecar = sidecars.get(item.stem)
+        if sidecar is None:
+            continue
+        if sidecar.proxy is None:
+            item.proxy_code = "no_proxy"
+            item.proxy_detail = "this pair would dial over your own IP"
+            report.proxy_failing += 1
+            continue
+        item.proxy_label = f"{sidecar.proxy.host}:{sidecar.proxy.port}"
+        result = results.get(proxy_service.probe_key(sidecar.proxy))
+        if result is None:
+            continue
+        item.proxy_code = result.code
+        item.proxy_detail = result.detail
+        if not result.ok:
+            report.proxy_failing += 1
+    failing = {
+        (item.proxy_label, item.proxy_detail)
+        for item in report.items
+        if item.proxy_code and item.proxy_code != "reachable" and item.proxy_label
+    }
+    for label, detail in sorted(failing):
+        report.warnings.append(f"exit {label}: {detail}")
+
+
+def _preview_one(session: Session, cand: _Candidate) -> tuple[PreviewItem, Sidecar | None]:
+    """One candidate's verdict, plus its parsed sidecar so the caller can probe exits.
+
+    The sidecar is handed back rather than re-read: a folder of 500 pairs should be parsed
+    once, not once for the verdict and again for the proxy.
+    """
     masked = phones.mask(cand.phone) if cand.phone else cand.stem
     if not phones.is_plausible(cand.phone):
-        return PreviewItem(cand.stem, cand.phone, cand.stem, "unreadable", "not a phone number")
+        return (
+            PreviewItem(cand.stem, cand.phone, cand.stem, "unreadable", "not a phone number"),
+            None,
+        )
 
     session_file, sidecar_file = cand.session, cand.sidecar
     completes = False
@@ -229,46 +301,72 @@ def _preview_one(session: Session, cand: _Candidate) -> PreviewItem:
         select(Account).where(Account.phone == cand.phone, Account.deleted_at.is_(None))
     )
     if existing is not None:
-        return PreviewItem(
-            cand.stem,
-            cand.phone,
-            masked,
-            "duplicate",
-            f"already in inventory as {existing.availability.value}",
-            country_iso=existing.country_iso,
-            country_name=phones.country_name(existing.country_iso),
-            existing_availability=existing.availability.value,
+        return (
+            PreviewItem(
+                cand.stem,
+                cand.phone,
+                masked,
+                "duplicate",
+                f"already in inventory as {existing.availability.value}",
+                country_iso=existing.country_iso,
+                country_name=phones.country_name(existing.country_iso),
+                existing_availability=existing.availability.value,
+            ),
+            None,
         )
 
     if session_file is None or sidecar_file is None:
         missing = "session" if session_file is None else "sidecar"
-        return PreviewItem(
-            cand.stem,
-            cand.phone,
-            masked,
-            "orphan",
-            f"{missing} file is missing — would wait in quarantine for it",
+        return (
+            PreviewItem(
+                cand.stem,
+                cand.phone,
+                masked,
+                "orphan",
+                f"{missing} file is missing — would wait in quarantine for it",
+            ),
+            None,
         )
 
     try:
         raw = json.loads(sidecar_file.read_text(encoding="utf-8-sig"))
         sidecar = parse_sidecar(raw, fallback_phone=cand.phone)
     except (OSError, json.JSONDecodeError, SidecarError) as exc:
-        return PreviewItem(cand.stem, cand.phone, masked, "unreadable", f"bad sidecar: {exc}")
+        return (
+            PreviewItem(cand.stem, cand.phone, masked, "unreadable", f"bad sidecar: {exc}"),
+            None,
+        )
     try:
         read_credential(session_file)
     except SessionError as exc:
-        return PreviewItem(cand.stem, cand.phone, masked, "unreadable", f"bad session: {exc}")
+        return (
+            PreviewItem(cand.stem, cand.phone, masked, "unreadable", f"bad session: {exc}"),
+            None,
+        )
 
     country = phones.resolve_country(cand.phone, sidecar.reg_country)
-    return PreviewItem(
-        cand.stem,
-        cand.phone,
-        masked,
-        "resolves_orphan" if completes else "new",
-        "completes an orphan already in quarantine" if completes else "ready to import",
-        country_iso=country.iso,
-        country_name=phones.country_name(country.iso),
+    missing = sidecar.missing_required
+    if missing:
+        # Readable, but `build_credential` would refuse it: no api_id/api_hash means no
+        # Telegram client can ever be built for this pair, so it is not inventory.
+        status, detail = "incomplete", f"sidecar has no {', '.join(missing)} — cannot be dialled"
+    elif completes:
+        status, detail = "resolves_orphan", "completes an orphan already in quarantine"
+    else:
+        status, detail = "new", "ready to import"
+    return (
+        PreviewItem(
+            cand.stem,
+            cand.phone,
+            masked,
+            status,
+            detail,
+            country_iso=country.iso,
+            country_name=phones.country_name(country.iso),
+            missing_required=missing,
+            missing_recommended=sidecar.missing_recommended,
+        ),
+        sidecar,
     )
 
 
@@ -650,6 +748,35 @@ class Importer:
                 session,
                 import_id,
                 ImportItemResult(cand.phone, ImportItemOutcome.QUARANTINED, f"bad sidecar: {exc}"),
+            )
+
+        # A sidecar can parse and still be useless: `build_credential` refuses an account
+        # with no api_id/api_hash, so such a pair could never be dialled, never verified,
+        # and never sold. It is a broken pair, not inventory — quarantine holds it (and
+        # keeps it resolvable) rather than letting it sit `unverified` for ever.
+        missing = sidecar.missing_required
+        if missing:
+            note = f"sidecar has no {', '.join(missing)}; the account could never be dialled"
+            self._quarantine(
+                session,
+                import_id,
+                QuarantineReason.BAD_SIDECAR,
+                sidecar_file,
+                cand.phone,
+                note=note,
+            )
+            self._quarantine(
+                session,
+                import_id,
+                QuarantineReason.BAD_SIDECAR,
+                session_file,
+                cand.phone,
+                note="its sidecar is missing the API credentials",
+            )
+            return self._record_item(
+                session,
+                import_id,
+                ImportItemResult(cand.phone, ImportItemOutcome.QUARANTINED, note),
             )
 
         try:

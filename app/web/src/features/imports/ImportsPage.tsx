@@ -20,6 +20,7 @@ import {
   api,
   ApiError,
   type ImportPreview,
+  type ImportPreviewItem,
   type ImportReport,
   type ImportSummary,
   type QuarantineItem,
@@ -376,15 +377,45 @@ export function ImportsPage() {
   );
 }
 
+/** One pair's exit: `host:port` and what it answered when we dialled Telegram through it.
+
+   A bare TCP connect to the exit proves almost nothing — a dead exit still accepts TCP and
+   so does a wrong password — so the preview runs a real SOCKS5 handshake. The distinction
+   between "gone" and "rejected our credentials" is the whole point: they need different
+   fixes, and the second is invisible to every check that came before. */
+function ExitCell({ item }: { item: ImportPreviewItem }) {
+  if (!item.proxy_code) return <span className="text-[11px] text-faint">—</span>;
+
+  const LABELS: Record<string, string> = {
+    reachable: "reachable",
+    auth_failed: "credentials rejected",
+    refused: "refused",
+    unreachable: "not answering",
+    dns_failed: "will not resolve",
+    no_proxy: "no proxy — your own IP",
+    unsupported: "unsupported type",
+  };
+  const ok = item.proxy_code === "reachable";
+  return (
+    <span className="flex flex-col gap-0.5" title={item.proxy_detail ?? undefined}>
+      <Pill size="sm" kind="plain" tone={ok ? "good" : "bad"} value={LABELS[item.proxy_code] ?? item.proxy_code} />
+      {item.proxy_label && <span className="font-mono text-[10.5px] text-faint">{item.proxy_label}</span>}
+    </span>
+  );
+}
+
 /* ============================================================ preview summary */
 
 function PreviewSummary({ preview, stale }: { preview: ImportPreview; stale: boolean }) {
   const [filter, setFilter] = useState<string>("all");
-  const shown = preview.items.filter((item) => filter === "all" || item.status === filter || (filter === "new" && item.status === "resolves_orphan"));
+  const shown = preview.items.filter(
+    (item) => filter === "all" || item.status === filter || (filter === "new" && item.status === "resolves_orphan"),
+  );
   const tiles = [
     { key: "new", label: "New", value: preview.new, tone: "text-good" },
     { key: "duplicate", label: "Already held", value: preview.duplicates, tone: preview.duplicates ? "text-muted" : "text-faint" },
     { key: "orphan", label: "Half a pair", value: preview.orphans, tone: preview.orphans ? "text-warn" : "text-faint" },
+    { key: "incomplete", label: "Cannot dial", value: preview.incomplete, tone: preview.incomplete ? "text-bad" : "text-faint" },
     { key: "unreadable", label: "Unreadable", value: preview.unreadable, tone: preview.unreadable ? "text-bad" : "text-faint" },
   ];
   return (
@@ -428,6 +459,21 @@ function PreviewSummary({ preview, stale }: { preview: ImportPreview; stale: boo
           Nothing new here — every number is already held or cannot be paired. Importing is harmless and changes nothing.
         </p>
       )}
+      {preview.proxy_failing > 0 && (
+        <p className="border-b border-line px-3 py-2 text-[12px] text-bad">
+          <strong>{preview.proxy_failing}</strong> of {preview.found} would dial through an exit that is
+          not answering. Importing still works — the files are taken into the vault either way — but
+          nothing can be verified or sold until the exit does, and a dead exit spends accounts silently.
+        </p>
+      )}
+      {preview.incomplete > 0 && (
+        <p className="border-b border-line px-3 py-2 text-[12px] text-bad">
+          <strong>{preview.incomplete}</strong> sidecar{preview.incomplete === 1 ? " is" : "s are"} missing the
+          API credentials, so no Telegram client could ever be built for {preview.incomplete === 1 ? "it" : "them"}.
+          {preview.incomplete === 1 ? " It goes" : " They go"} to quarantine rather than into inventory, and can be
+          resolved later if a complete sidecar arrives.
+        </p>
+      )}
       {preview.warnings.map((warning) => (
         <p key={warning} className="border-b border-line px-3 py-1.5 text-[11.5px] text-warn">
           {warning}
@@ -441,6 +487,7 @@ function PreviewSummary({ preview, stale }: { preview: ImportPreview; stale: boo
               <th className="w-[120px] border-b border-line px-3 py-1.5 text-left">Number</th>
               <th className="w-[130px] border-b border-line px-3 py-1.5 text-left">Result</th>
               <th className="border-b border-line px-3 py-1.5 text-left">Detail</th>
+              <th className="w-[170px] border-b border-line px-3 py-1.5 text-left">Exit</th>
               <th className="w-[150px] border-b border-line px-3 py-1.5 text-left">Country</th>
             </tr>
           </thead>
@@ -465,7 +512,15 @@ function PreviewSummary({ preview, stale }: { preview: ImportPreview; stale: boo
                     }
                   />
                 </td>
-                <td className="px-3 py-1 text-[11.5px] text-muted">{item.detail}</td>
+                <td className="px-3 py-1 text-[11.5px] text-muted">
+                  {item.detail}
+                  {item.missing_recommended.length > 0 && (
+                    <span className="ml-1.5 text-[11px] text-warn">no {item.missing_recommended.join(", no ")}</span>
+                  )}
+                </td>
+                <td className="px-3 py-1">
+                  <ExitCell item={item} />
+                </td>
                 <td className="px-3 py-1 text-[11.5px] text-muted">
                   {item.country_iso ? (
                     <span className="inline-flex items-center gap-1.5">

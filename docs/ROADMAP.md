@@ -1,5 +1,8 @@
 # Roadmap
 
+> **The live work list is [TODO.md](TODO.md).** This file records the phases and the
+> reasoning behind them; TODO records what is open right now, in order.
+
 Five phases. Each ends with something the operator can use and an acceptance test that can
 fail. Nothing is built before the phase that needs it.
 

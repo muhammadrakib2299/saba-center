@@ -10,13 +10,18 @@ The breaker exists to make that loud. Consecutive connection failures, or consec
 
 from __future__ import annotations
 
+import contextlib
 import socket
+import time
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import timedelta
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from ..domain.sidecar import Proxy as ProxyValue
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Proxy
@@ -27,6 +32,146 @@ log = get_logger("proxies")
 BREAKER_FAILURES = 3
 BREAKER_UNKNOWNS = 3
 DIAL_TIMEOUT_S = 8
+
+#: Where a probe dials *through* the exit. Telegram's own host, deliberately: reaching
+#: example.com proves the exit is up, which is not the question. The question is whether
+#: this exit can reach Telegram.
+PROBE_TARGET = ("api.telegram.org", 443)
+PROBE_TIMEOUT_S = 6
+
+#: PySocks numeric proxy types, keyed by the sidecar's own spelling.
+_SOCKS_KIND = {"socks4": 1, "socks5": 2, "http": 3}
+
+
+@dataclass(frozen=True, slots=True)
+class ProxyProbe:
+    """The result of dialling Telegram *through* one exit.
+
+    ``check_one`` opens a bare TCP socket to the exit and can therefore say nothing about
+    the SOCKS handshake — a dead exit that still accepts TCP passes it, and so does a wrong
+    password. This goes all the way through: handshake, authentication, and a connection to
+    Telegram out the far side.
+    """
+
+    ok: bool
+    code: str
+    """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported"""
+    detail: str
+    ms: int = 0
+
+    @property
+    def summary(self) -> str:
+        return self.detail or self.code
+
+
+def _root(exc: BaseException) -> str:
+    """The innermost message PySocks wrapped, which is the one that says what went wrong."""
+    for arg in getattr(exc, "args", ()):
+        if isinstance(arg, BaseException):
+            return _root(arg)
+    return str(exc)
+
+
+def _is_auth_failure(exc: BaseException) -> bool:
+    """Did the exit reject our credentials, however deeply PySocks buried that?"""
+    import socks
+
+    if isinstance(exc, socks.SOCKS5AuthError | socks.SOCKS4Error):
+        return True
+    for arg in getattr(exc, "args", ()):
+        if isinstance(arg, BaseException) and _is_auth_failure(arg):
+            return True
+    text = _root(exc).lower()
+    return "authentication" in text or "username/password" in text
+
+
+def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> ProxyProbe:
+    """Dial :data:`PROBE_TARGET` through ``proxy`` and report what happened.
+
+    Pure network, no database: it takes the parsed sidecar value so it can run at *preview*
+    time, before a Proxy row exists. Every failure mode is mapped to a distinct code,
+    because "the exit is gone" and "the password is wrong" need different fixes.
+    """
+    if proxy is None:
+        return ProxyProbe(False, "no_proxy", "the sidecar carries no proxy")
+
+    kind = _SOCKS_KIND.get(proxy.kind.lower())
+    if kind is None:
+        return ProxyProbe(False, "unsupported", f"unknown proxy type {proxy.kind!r}")
+
+    try:
+        import socks
+    except ImportError:  # pragma: no cover - PySocks is a pinned dependency
+        return ProxyProbe(False, "unsupported", "PySocks is not installed")
+
+    started = time.monotonic()
+    sock = socks.socksocket()
+    sock.settimeout(timeout_s)
+    sock.set_proxy(
+        kind,
+        proxy.host,
+        proxy.port,
+        rdns=proxy.rdns,
+        username=proxy.username,
+        password=proxy.password,
+    )
+    try:
+        sock.connect(PROBE_TARGET)
+    except socks.ProxyConnectionError as exc:
+        return ProxyProbe(False, "unreachable", f"could not reach the exit: {_root(exc)}")
+    except socks.ProxyError as exc:
+        # PySocks' own ``connect`` catches ``socket.error`` first, and ``ProxyError``
+        # subclasses ``OSError`` — so a real ``SOCKS5AuthError`` arrives here re-wrapped as
+        # ``GeneralProxyError("Socket error", <the auth error>)``. Unwrap before judging,
+        # or every rejected credential reads as a refused connection.
+        if _is_auth_failure(exc):
+            return ProxyProbe(
+                False, "auth_failed", f"the exit rejected the credentials: {_root(exc)}"
+            )
+        return ProxyProbe(False, "refused", f"the exit refused the connection: {_root(exc)}")
+    except socket.gaierror as exc:
+        return ProxyProbe(False, "dns_failed", f"could not resolve the exit: {exc}")
+    except (TimeoutError, OSError) as exc:
+        return ProxyProbe(False, "unreachable", f"{type(exc).__name__}: {exc}")
+    else:
+        ms = int((time.monotonic() - started) * 1000)
+        return ProxyProbe(True, "reachable", f"reached Telegram through the exit in {ms} ms", ms)
+    finally:
+        with contextlib.suppress(OSError):
+            sock.close()
+
+
+def probe_many(
+    proxies: Sequence[ProxyValue | None], *, timeout_s: float = PROBE_TIMEOUT_S
+) -> dict[tuple, ProxyProbe]:
+    """Probe each *distinct* exit once, concurrently, keyed by :attr:`Proxy.identity`.
+
+    Every sidecar in this stock names the same provider, so a folder of 500 pairs is one
+    probe, not 500. Identity excludes the password on purpose, matching how
+    ``Importer._upsert_proxy`` stores exits: one row per kind/host/port/username, holding a
+    single password. Keying on the password here would report per-account results the
+    database cannot represent.
+    """
+    unique: dict[tuple, ProxyValue] = {}
+    for proxy in proxies:
+        if proxy is not None:
+            unique.setdefault(proxy.identity, proxy)
+    if not unique:
+        return {}
+
+    results: dict[tuple, ProxyProbe] = {}
+    with ThreadPoolExecutor(max_workers=min(8, len(unique))) as pool:
+        futures = {
+            pool.submit(probe, proxy, timeout_s=timeout_s): key for key, proxy in unique.items()
+        }
+        for future in as_completed(futures):
+            results[futures[future]] = future.result()
+    return results
+
+
+def probe_key(proxy: ProxyValue | None) -> tuple | None:
+    """The key ``probe_many`` filed a result under."""
+    return None if proxy is None else proxy.identity
 
 
 @dataclass
@@ -40,32 +185,50 @@ class ProxyHealth:
 
 
 def check_one(session: Session, proxy: Proxy) -> ProxyHealth:
-    """A TCP connect, nothing more.
+    """A full SOCKS5 handshake and a connection to Telegram *through* the exit.
 
-    It cannot prove the SOCKS credentials work — only a real dial does that — but it
-    catches the failure that actually happens: the exit is gone.
+    This used to be a bare TCP connect, which could only answer "did something accept a
+    socket on that port". It could not tell a working exit from one whose subscription had
+    lapsed — the exit still listens, so it passed — and that is exactly the failure this
+    stock hits (**R5**). The probe now authenticates and dials Telegram, and the reason is
+    kept: "the credentials were rejected" and "the host is gone" need different fixes.
     """
-    ok, detail = False, ""
-    try:
-        with socket.create_connection((proxy.host, proxy.port), timeout=DIAL_TIMEOUT_S):
-            ok, detail = True, "reachable"
-    except OSError as exc:
-        detail = f"{type(exc).__name__}: {exc}"
+    result = probe(_as_value(proxy), timeout_s=DIAL_TIMEOUT_S)
+    ok, detail = result.ok, result.detail
 
     proxy.last_check_at = utcnow()
+    proxy.last_code = result.code
+    proxy.last_detail = detail[:300]
     if ok:
         proxy.success_count += 1
         proxy.fail_count = 0
         proxy.health = "ok"
     else:
         proxy.fail_count += 1
-        proxy.health = "dead" if proxy.fail_count >= BREAKER_FAILURES else "degraded"
+        # A rejected credential is not a flaky connection: one clear answer from the exit is
+        # enough to call it dead, and waiting for three makes an outage look intermittent.
+        if result.code == "auth_failed" or proxy.fail_count >= BREAKER_FAILURES:
+            proxy.health = "dead"
+        else:
+            proxy.health = "degraded"
 
     accounts = (
         session.scalar(select(func.count(Account.id)).where(Account.proxy_id == proxy.id)) or 0
     )
     log.info("proxy.checked", host=proxy.host, port=proxy.port, ok=ok)
     return ProxyHealth(proxy.id, proxy.host, proxy.port, ok, detail, accounts)
+
+
+def _as_value(proxy: Proxy) -> ProxyValue:
+    """The stored exit as the value object :func:`probe` takes, credentials included."""
+    return ProxyValue(
+        kind=proxy.kind,
+        host=proxy.host,
+        port=proxy.port,
+        rdns=bool(proxy.rdns),
+        username=proxy.username,
+        password=decrypt_password(proxy),
+    )
 
 
 def check_all(session: Session) -> list[ProxyHealth]:
@@ -113,6 +276,8 @@ def summary(session: Session) -> list[dict]:
                 "port": proxy.port,
                 "has_credentials": bool(proxy.username or proxy.password_enc),
                 "health": proxy.health,
+                "last_code": proxy.last_code,
+                "last_detail": proxy.last_detail,
                 "fail_count": proxy.fail_count,
                 "last_check_at": proxy.last_check_at,
                 "accounts": accounts,

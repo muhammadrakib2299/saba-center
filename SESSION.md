@@ -1416,3 +1416,304 @@ rather than being bolted on. Recorded in ROADMAP.md.
   18-hr deadline, sign out, reconcile. No live gate was flipped here.
 * **Two sessions, one repo.** This session pulled rather than raced. The duplicate-fix collision
   in §15 is still the reason to keep it that way.
+
+---
+
+## 22 · 2026-08-25 — The passphrase was gone; a fresh vault, and the 28 accounts that nearly went with it
+
+**Asked:** *"check the seed data and also check them .venv"* → *"we go for fix but, before run the
+project and give Passphrase, if previous one not found then create new one, and also reset database
+make fully fresh project."*
+
+> **The passphrase is deliberately not written in this file.** SESSION.md is tracked and pushed to
+> GitHub; a vault credential committed once stays in git history forever, and recording it here
+> would defeat the entire point of the vault. It was handed to the operator in the session itself
+> and exists nowhere on this machine. If it is lost again, the only route is another reset — the
+> procedure below.
+
+### Part 1 — the old passphrase is unrecoverable, and that is the design working
+
+Searched every place it could plausibly be. It is in none of them:
+
+| Looked | Result |
+|---|---|
+| `infra/secrets.py:86` | Argon2id derives a KEK from `passphrase + machine_pepper`; only `salt`, `nonce`, `ciphertext` are persisted. The passphrase is never written |
+| OS keyring (DPAPI) | Holds the **machine pepper** only (`secrets.py:67`), not the passphrase |
+| `.env` | Does not exist. `.env.example:8` has `# TGSELL_PASSPHRASE=` commented out |
+| Shell environment | Unset |
+| Git history | `.env` was never committed; the only `TGSELL_PASSPHRASE` hit across all history is the commented template line in `2ce0a7b` |
+| `data/logs/app.jsonl` | Three `auth.unlock` failures at `2026-08-24T09:48` — the §11 trailing-space incident — all correctly redacted (`"code": "«redacted»"`) |
+| `data/backups/`, seed data, `My Promt.txt`, `share my thoughts.txt` | Nothing |
+| `tests/conftest.py:22` | `TEST_PASSPHRASE` exists but is monkeypatched into a `tmp_path` data dir for tests. Suggested as a long-shot guess; it was not it |
+
+**This is correct behaviour, not a bug.** A vault whose passphrase can be read off the disk is not
+a vault. Recorded so no future session spends time re-searching: *there is nothing to find.*
+
+### Part 2 — two checks the operator asked for first
+
+**Seed data (`services/buyers.py:42`).** Four buyers, markers installed on seed (`buyers.py:170` —
+the §11 "markers never installed" bug is genuinely fixed), `botstar` correctly inert. One real
+defect:
+
+TG-Lion is seeded `verification_seconds=None` (`buyers.py:51`), and `manual_sales.py:186` reads:
+
+```python
+verification_deadline_at=(
+    now + timedelta(seconds=buyer.verification_seconds)
+    if buyer.verification_seconds
+    else None                      # ← TG-Lion lands here
+),
+```
+
+That `None` is copied onto the Sale row too (`manual_sales.py:224`). **A TG-Lion hand sale is
+recorded pending with no deadline at all** — nothing will ever flag it as overdue if the bot never
+pays. Which makes §19's own runbook step impossible as written:
+
+> Record the **TG-Lion $0.50** sale for `+6797919011` with the **18-hr deadline** as **pending**
+
+There is no wait-time field in the drawer and the seed supplies none. BUYERS.md already conceded
+the seed is stale here (*"`verification_seconds` is `None` in the seed (treated as instant), but
+the Fiji hand-off proved otherwise"*) — §21 fixed the **parser** and the deadline arithmetic; the
+**seed** and the **record path** were never touched. Still open, and it is the next fix.
+
+**`.venv`.** Healthy — **17 of 18 pins match exactly**, `telethon 1.43.2` and `PySocks` both
+present, so the P0 failure is not back. Three divergences worth knowing:
+
+| | Local | CI |
+|---|---|---|
+| Python | **3.14.3** | **3.12** (`ci.yml`; ruff targets `py312`) |
+| `python-multipart` | **0.0.32** | 0.0.20 (`requirements.txt`) |
+
+And `cli doctor` prints these, then reports **"no problems found"**:
+
+```
+Failed to load SSL library: (no library called "ssl" found)
+cryptg module not installed and libssl not found, falling back to (slower) Python encryption
+```
+
+Telethon is doing AES in **pure Python** for all 31 accounts through SOCKS5 exits. It works, it is
+just slow — and it feeds directly into the safe-mode window resized in §21, because slower crypto
+means slower connects. `doctor` misses it because the warning goes to stderr from inside Telethon
+and doctor only import-checks. Same blind-spot shape §11 built doctor to prevent.
+
+### Part 3 — the finding that stopped the wipe
+
+The instruction was "reset database, make fully fresh project" — which §4 once described as
+"delete `data/` and run again; re-importing 31 pairs takes about a second". **That advice is now
+catastrophically wrong.** Counted before touching anything:
+
+```
+data/vault/accounts/   →  31 accounts
+Accounts files/        →   3 complete pairs  (2385912118, 4915224256996, 963992400915)
+                           + 2 orphans (34643850914 .session only, 34696370814 .json only)
+```
+
+**Deleting `data/` would have destroyed 28 Telegram accounts permanently.** They exist in no other
+copy — the source folder they were originally imported from no longer holds them. Stopped and put
+the choice to the operator rather than executing the literal instruction. They chose: fresh
+database, keep all 31.
+
+**What made that possible** is the vault layout (§"the passphrase reset" analysis):
+
+```
+data/vault/accounts/<phone>/
+  account.session    ← plaintext SQLite  (dc_id + auth_key)
+  sidecar.json       ← plaintext JSON, byte-identical 37-key shape to the original
+  credential.enc     ← the only encrypted file; {dc_id, auth_key, api_id, api_hash}
+```
+
+Every field inside `credential.enc` also exists unencrypted in the two files beside it. Losing the
+passphrase therefore loses **nothing that is not already recoverable** — verified by diffing a
+vault `sidecar.json` against its `Accounts files/` original: same 37 keys.
+
+### Part 4 — the reset, in order
+
+1. **Full backup first** → `D:\SB Pro\TG_Sell_data_backup_20260825\` (all 31 accounts + the DB).
+   The app had already stopped, so the WAL was checkpointed into `app.db` and the copy is
+   consistent.
+2. **Staged** all 31 out of the vault into a temp folder renamed `<phone>.session` /
+   `<phone>.json`, because the importer pairs on filename stem (`importing.py:54`) and the vault
+   stores them as `account.session` / `sidecar.json`. 31 complete pairs, 0 incomplete.
+3. **Deleted `data/`**, confirmed the server was down first.
+4. **Rebuilt the schema** from nothing through all four migrations to head `006946abe87d`.
+5. **Initialised the vault** with a new passphrase via `autounlock_from_settings` (`auth.py:139`).
+6. **Re-imported:** `found 32, imported 31, duplicates 0, quarantined 1` — the quarantined item was
+   the scratch file holding the passphrase, which the importer correctly rejected as unrelated.
+   Both plaintext copies were then deleted and their absence verified.
+7. **Restarted** so the app comes up locked, which is the documented behaviour.
+
+### Verified, by using it — not by reading it
+
+The §11 lesson was *"I generated a passphrase, told them to paste it, and never tested pasting."*
+So it was tested through the real HTTP path this time, twice:
+
+```text
+POST /api/v1/auth/unlock  {"passphrase": "<exact>"}
+  → {"initialised":true,"unlocked":true,"authenticated":true,"sessions":1}
+
+POST /api/v1/auth/unlock  {"passphrase": "  <exact> \n"}     ← leading+trailing space, newline
+  → {"initialised":true,"unlocked":true,"authenticated":true,"sessions":2}
+```
+
+The trimming fix from §11 holds: a sloppy paste no longer reads as a wrong passphrase.
+
+Worth recording for anyone scripting against this API: mutating calls need
+`X-Requested-With: tg-sell` (`api/deps.py:23`) or they are refused 403 `request.csrf` — and the
+error says *"missing its origin header"*, which is misleading, because the check is on
+`x-requested-with`, not `Origin`. Sending an `Origin` header does not satisfy it.
+
+### Final state
+
+```
+accounts        31   all unverified (fresh import)
+buyers           4   tglion, tg_get2, newone, botstar — auto-seeded at startup (main.py:69)
+quarantine       0
+schema           006946abe87d (head)
+safe mode       ON
+worker          running
+vault           locked
+```
+
+**Deliberately lost, as asked:** sales history, buyer balances (the `$17.65 / 26` TG-Lion mirror),
+the audit trail, every offer and run, and the connected seller session for `+8801611345818` —
+that Telegram account must be reconnected in Settings.
+
+**Kept:** all 31 accounts. All `unverified`, so `verify` is the honest next step — several were
+sold in the previous life of this database and will come back dead, which is worth learning from
+the app rather than assuming.
+
+Everything remains recoverable from `D:\SB Pro\TG_Sell_data_backup_20260825\`.
+
+### Next
+
+1. **The TG-Lion deadline gap** (Part 2) — seed the known per-country waits and give the hand-sale
+   drawer a wait-time field, so §19's runbook step becomes possible.
+2. **Align the venv with CI** — pin `python-multipart` back, and decide whether CI moves to 3.14 or
+   the local venv moves to 3.12.
+3. **`doctor` should fail on Telethon's own warnings**, not just on failed imports.
+4. **Still no UI drives a buyer reconcile** (§21) — unchanged, and now moot until there are sales
+   again.
+
+---
+
+## 23 · 2026-08-25 — Import admission checks, and the exit outage they found on the first run
+
+**Asked:** advanced checks when importing — *"1. Proxy validity, proxy health. 2. json files all
+required things have or not. 3. Verify each account deeply … Without verify account can't import"*
+— *"also deeply think about this part, give your opinions, feedback suggestions, plans."* Then:
+build Phase 1, add the exit re-check, and **keep `SESSION.md` and a TODO updated from now on**.
+
+`docs/TODO.md` is new and is now the live work list. `ROADMAP.md` keeps phases and why; TODO
+keeps what is open, in order. Both are updated with this entry.
+
+### The finding, first — it outranks the feature
+
+The very first run of the new probe against the operator's own sidecars:
+
+```
+gate.kookeey.info:1000  →  auth_failed
+   "the exit rejected the credentials: Socket error: SOCKS5 authentication failed"
+```
+
+**All 31 accounts share that one exit.** Nothing can be verified, priced or sold until the
+subscription is renewed. The old check could not have seen it: `check_one` was a bare TCP connect
+and port 1000 still accepts a socket, so it reported `health: ok`. This is exactly the silent
+total outage `proxies.py`'s own docstring warns about (**R5**) — *"its signature is silent: every
+offer becomes `unknown` while accounts and OTPs are spent."*
+
+### Where I pushed back on the ask
+
+Point 3 was *"without verify account can't import"*. I argued against a hard gate and built a
+staged one instead. The reasons are all in this codebase:
+
+1. **Verification needs the exit, and the exit is the least reliable thing in the system.** A hard
+   gate means an outage — exactly the one above — blocks the operator from taking custody of files
+   at all.
+2. **`UNREACHABLE` is not a fact about the account.** `verification.py:167` already says so:
+   *"Never demote. A network failure is not a fact about the account."* A hard gate must decide
+   what to do with it, and both answers are wrong.
+3. **FloodWait.** 500 accounts verified inline turns an import into a multi-hour operation that can
+   die halfway having taken custody of nothing.
+4. **Refusing to import does not make files safer.** The vault *is* the safe place: audit trail,
+   quarantine, atomic writes, backups.
+
+**And the gate largely already existed** — accounts land `UNVERIFIED` and only `ALIVE` promotes to
+`SELLABLE` (`verification.py:48`). The real problem was that it was invisible: the fresh import in
+§22 said "31 imported ✅" and said nothing about 31 unverified accounts on a dead exit. So: import
+stays custody, **admission** is the gate, and the gate is now loud.
+
+### What was built
+
+| File | What |
+|---|---|
+| `domain/sidecar.py` | `missing_required` (`api_id`, `api_hash` — no client can be built without them), `missing_recommended` (proxy, user id, fingerprint), `is_dialable`. Pure, no I/O |
+| `services/proxies.py` | `probe()` — a full SOCKS5 handshake, authentication, and a connection to `api.telegram.org` **through** the exit. Seven codes: `reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported`. `probe_many()` probes one exit once, concurrently |
+| `services/proxies.py` | `check_one` **rewritten** to use `probe` instead of a TCP connect, so the ops button, the post-import scan and the circuit breaker all get the deep check. `auth_failed` goes straight to `dead` — waiting for three failures makes a flat refusal look intermittent |
+| `services/importing.py` | Preview status **`incomplete`**; `_preview_one` hands back the parsed sidecar so a folder is parsed once, not twice; `_attach_proxy_health` probes distinct exits and hangs the verdict on every pair that uses one |
+| `services/importing.py` | Import-side guard: a pair with no API credentials is **quarantined as `bad_sidecar`**, not admitted as permanently-undialable inventory. Quarantine keeps it resolvable |
+| `infra/models.py` + migration `a1f4c7d2e903` | `Proxy.last_code` / `Proxy.last_detail` — *why*, not just whether |
+| `api/schemas.py`, `routes/imports.py` | `incomplete`, `proxy_failing`, `missing_required`, `missing_recommended`, `proxy_label/code/detail`, and the exit verdict on `ProxyHealthOut` |
+| `web/ImportsPage.tsx` | A **Cannot dial** tile, an **Exit** column per row, and two banners explaining what will actually happen |
+| `web/SettingsPage.tsx` | The exits table shows the reason beside the health pill — "credentials rejected" reads differently from "not answering" |
+
+**Why `api_id`/`api_hash` are the line.** `build_credential` (`verification.py:73`) refuses an
+account without them, so such a pair can never be dialled, never verified, never sold. A missing
+**proxy** is survivable — the pair would dial over the operator's own IP — so it is shown
+("no proxy — your own IP") and never blocks.
+
+**The bug in my own first version.** PySocks' `ProxyError` subclasses `OSError`, and its own
+`connect()` catches `socket.error` *before* `ProxyError` — so a genuine `SOCKS5AuthError` arrives
+re-wrapped as `GeneralProxyError("Socket error", <the auth error>)`. My first mapping therefore
+coded the operator's live outage as `refused`. It now unwraps nested exception args and falls back
+to matching the message. Without that, the single most useful signal in the whole feature reads as
+the wrong problem.
+
+**Dedup key.** `probe_many` keys on `Proxy.identity` — kind/host/port/username, password excluded.
+That is not a shortcut: `Importer._upsert_proxy` already dedupes exits the same way and stores one
+password per identity, so keying on the password would report per-account results the database
+cannot represent. First draft got this wrong and probed 31 times; it is **1 probe, 1.8 s** now.
+
+### Verified
+
+```text
+$ ruff check app/ tests/            All checks passed!
+$ ruff format --check app/ tests/   79 files already formatted
+$ pytest                            271 passed  (269 + 2 exit-verdict tests)
+$ npm run build (app/web)           clean
+$ cli doctor                        schema a1f4c7d2e903 (head) · 31 accounts
+```
+
+Each new test was run against the reverted fix to confirm it discriminates:
+
+* `test_an_undialable_pair_is_quarantined_rather_than_imported` → `assert 2 == 1`
+* `test_a_missing_proxy_is_reported_but_never_blocks` → `assert None == 'no_proxy'`
+* `test_a_failing_exit_is_reported_against_every_pair_that_uses_it` → `assert 0 == 1`
+* plus `..._incomplete_not_new`, `..._never_shows_a_proxy_credential` (I7), and two on the stored
+  exit verdict
+
+**And run for real, not just in tests.** The live API was driven end to end: unlocked over HTTP,
+`POST /imports/preview` against a throwaway folder carrying the operator's real proxy block, which
+returned `new 1 · incomplete 1 · proxy_failing 2` with the `auth_failed` verdict and the
+`api_id, api_hash` list. The demo folder was deleted afterwards and inventory re-checked: still
+exactly **31 accounts, 0 quarantine** — preview copies nothing.
+
+### What I deliberately did not build
+
+**The OTP-receive test.** Proving an account can receive a login code means *requesting a real
+one* — a rate-limited Telegram action, on an asset about to be sold, from an IP that may be new to
+it. That is a plausible way to *cause* the flag it is testing for. `read_login_code` already exists
+and runs at sell time, where it is needed anyway. If it is ever wanted at import it should be
+opt-in per account, never batch.
+
+**`FROZEN`.** Telegram's frozen-but-not-banned state has no `VerifyOutcome` and currently reads as
+`ALIVE`. It needs one real observation before an error class is guessed at — recorded in TODO
+rather than invented.
+
+### Next
+
+`docs/TODO.md` now carries the ordered list. The head of it:
+
+1. **Renew the kookeey subscription** — everything else is blocked on it.
+2. **Verify the 31 accounts**, then **reconnect `+8801611345818`**.
+3. **Phase 2** — the admission report and the per-account sell-readiness checklist.
+4. **TG-Lion per-country wait time** — still the reason §19's own runbook step cannot be done.

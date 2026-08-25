@@ -16,6 +16,7 @@ import asyncio
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 
 from app.server.domain.price_parsers import parse_line, parse_price_list
 from app.server.domain.states import Capacity
@@ -758,3 +759,73 @@ def test_unreviewed_offers_are_the_ones_waiting_on_a_person(client) -> None:
         "SOLD" not in str(row["state"]).upper() or row["state"] == "needs_attention" for row in rows
     )
     assert len(phones) == 2
+
+
+# ------------------------------------------------------ exits, checked properly
+
+
+def test_a_lapsed_subscription_is_reported_as_rejected_not_merely_dead(
+    data_dir, monkeypatch
+) -> None:
+    """A TCP connect cannot tell a working exit from one whose subscription has lapsed —
+    the exit still listens, so it passes. The stored verdict must say *which* it was."""
+    from app.server.infra.models import Proxy
+    from app.server.services import proxies as proxy_service
+
+    monkeypatch.setattr(
+        proxy_service,
+        "probe",
+        lambda _proxy, timeout_s=0: proxy_service.ProxyProbe(
+            False, "auth_failed", "the exit rejected the credentials"
+        ),
+    )
+
+    with session_scope() as session:
+        session.add(Proxy(kind="socks5", host="gate.example", port=1000, username="u"))
+
+    with session_scope() as session:
+        results = proxy_service.check_all(session)
+        assert [r.ok for r in results] == [False]
+
+    with session_scope() as session:
+        row = session.scalar(select(Proxy))
+        assert row.last_code == "auth_failed"
+        assert "rejected" in row.last_detail
+        # One clear answer from the exit is enough — waiting for three failures would make
+        # a flat refusal look intermittent.
+        assert row.health == "dead"
+        assert row.fail_count == 1
+
+
+def test_a_reachable_exit_clears_the_failure_reason(data_dir, monkeypatch) -> None:
+    from app.server.infra.models import Proxy
+    from app.server.services import proxies as proxy_service
+
+    with session_scope() as session:
+        session.add(
+            Proxy(
+                kind="socks5",
+                host="gate.example",
+                port=1000,
+                health="dead",
+                fail_count=4,
+                last_code="auth_failed",
+                last_detail="the exit rejected the credentials",
+            )
+        )
+
+    monkeypatch.setattr(
+        proxy_service,
+        "probe",
+        lambda _proxy, timeout_s=0: proxy_service.ProxyProbe(
+            True, "reachable", "reached Telegram through the exit in 120 ms", 120
+        ),
+    )
+    with session_scope() as session:
+        proxy_service.check_all(session)
+
+    with session_scope() as session:
+        row = session.scalar(select(Proxy))
+        assert row.health == "ok"
+        assert row.fail_count == 0
+        assert row.last_code == "reachable"

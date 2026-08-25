@@ -573,6 +573,7 @@ export function DataTable<T>({
                       {span.label ?? ""}
                     </th>
                   ))}
+                  <th aria-hidden className="w-full border-b border-line bg-surface" />
                   {hasRight && <th className="border-b border-line bg-surface" />}
                 </tr>
               )}
@@ -691,6 +692,16 @@ export function DataTable<T>({
                   );
                 })}
 
+                {/* Soaks up whatever width the columns do not use.
+
+                    Without it the browser hands the slack to whichever column will take
+                    it, which on a matrix of fixed numeric columns is the label column —
+                    the country name ends up marooned a long way from its numbers. Only
+                    this cell is allowed to stretch, so every `width` a column declares is
+                    the width it gets. It collapses to nothing when the columns already
+                    fill the table, and to a scrollbar when they overflow it. */}
+                <th aria-hidden className="w-full border-b border-line bg-surface" />
+
                 {hasRight && (
                   <th
                     style={{ width: actionsWidth, minWidth: actionsWidth }}
@@ -786,6 +797,8 @@ export function DataTable<T>({
                       </td>
                     ))}
 
+                    <td aria-hidden className={cx("w-full", background)} />
+
                     {hasRight && (
                       <td
                         className={cx(
@@ -832,6 +845,7 @@ export function DataTable<T>({
                       {column.total?.(visible) ?? ""}
                     </td>
                   ))}
+                  <td aria-hidden className="w-full border-t border-line-strong bg-sunken" />
                   {hasRight && <td className="sticky right-0 z-[5] border-t border-line-strong bg-sunken" />}
                 </tr>
               </tfoot>

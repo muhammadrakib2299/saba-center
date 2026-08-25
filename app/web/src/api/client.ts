@@ -88,6 +88,15 @@ export const api = {
 
   accounts: (params: AccountQuery) => request<Page<AccountSummary>>(`/accounts${qs(params)}`),
   account: (phone: string) => request<AccountDetail>(`/accounts/${phone}`),
+  /** A URL, because the browser fetches the image itself. 404 when there is none. */
+  accountPhotoUrl: (phone: string, at: string | null) =>
+    `${BASE}/accounts/${phone}/photo${at ? `?v=${encodeURIComponent(at)}` : ""}`,
+  /** Asked for by name, one at a time, and audited server-side. Never part of the detail. */
+  revealSecret: (phone: string, field: "api_hash" | "twofa_password") =>
+    request<{ phone: string; field: string; value: string }>(
+      `/accounts/${phone}/reveal/${field}`,
+      { method: "POST" },
+    ),
   accountStats: () => request<AccountStats>("/accounts/stats"),
   /** The current filter as a spreadsheet. A URL, because the browser downloads it. */
   accountsExportUrl: (params: AccountQuery & { reveal?: boolean }) =>
@@ -349,10 +358,26 @@ export type AccountEvent = {
   detail: Record<string, unknown> | null;
 };
 
+export type DialogCounts = {
+  private?: number;
+  bots?: number;
+  groups?: number;
+  channels?: number;
+  archived?: number;
+  unread?: number;
+  total?: number;
+};
+
 export type AccountDetail = AccountSummary & {
   telegram_user_id: number | null;
   api_id: number | null;
+  api_hash_present: boolean;
   device_fingerprint: Record<string, unknown>;
+  has_photo: boolean;
+  /** Null means nobody has looked yet, which is not the same as having no photo. */
+  photo_at: string | null;
+  dialogs: DialogCounts;
+  dialogs_at: string | null;
   reg_outcome: string | null;
   reg_provider: string | null;
   sidecar_country: string | null;

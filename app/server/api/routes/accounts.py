@@ -11,13 +11,17 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ...domain.errors import NotFoundError
 from ...domain.phones import country_name, mask
 from ...domain.states import Availability
 from ...infra.models import Proxy
-from ...services import inventory, manual_sales, readiness
+from ...infra.secrets import secret_box
+from ...infra.vault import Vault
+from ...services import audit, inventory, manual_sales, readiness
 from ...services.inventory import AccountFilter
 from ...worker import enqueue
 from ..deps import db_session, require_operator, stale_before
@@ -38,6 +42,7 @@ from ..schemas import (
     ReadinessCheckOut,
     ReadinessOut,
     ReadinessSummaryOut,
+    SecretOut,
     TaskOut,
 )
 
@@ -247,7 +252,12 @@ def get_account(
         **base.model_dump(),
         telegram_user_id=account.telegram_user_id,
         api_id=account.api_id,
+        api_hash_present=account.api_hash_enc is not None,
         device_fingerprint=account.device_fingerprint or {},
+        has_photo=bool(account.has_photo),
+        photo_at=account.photo_at,
+        dialogs=account.dialogs or {},
+        dialogs_at=account.dialogs_at,
         reg_outcome=account.reg_outcome,
         reg_provider=account.reg_provider,
         sidecar_country=account.sidecar_country,
@@ -257,6 +267,60 @@ def get_account(
         proxy=proxy,
         events=[AccountEventOut.model_validate(e) for e in account.events[:20]],
     )
+
+
+@router.get("/{phone}/photo")
+def account_photo(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> FileResponse:
+    """The account's own profile photo, as Telegram had it at the last verification.
+
+    404 is a real answer here and the drawer draws it: plenty of these accounts have no
+    photo, and an operator needs to see the difference between "no picture" and "we have
+    never looked".
+    """
+    account = inventory.get_account(session, phone)
+    path = Vault().photo_path(account.phone)
+    if not account.has_photo or not path.is_file():
+        raise NotFoundError(f"{mask(phone)} has no stored profile photo.")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.post("/{phone}/reveal/{field}", response_model=SecretOut)
+def reveal_secret(
+    phone: str,
+    field: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> SecretOut:
+    """Hand back one stored secret, by name, and write down that it happened.
+
+    The operator owns these credentials and the app runs on their own machine, so refusing
+    to show them would be theatre. Making it a deliberate POST with an audit line is not:
+    a secret that is never *asked* for is never sent, never logged by anything in between,
+    and never sitting in a response the browser caches.
+    """
+    account = inventory.get_account(session, phone)
+    stored = {"api_hash": account.api_hash_enc, "twofa_password": account.twofa_password_enc}
+    if field not in stored:
+        raise NotFoundError(f"There is no secret called {field!r} on an account.")
+    blob = stored[field]
+    if blob is None:
+        raise NotFoundError(f"{mask(phone)} has no {field} stored.")
+    value = secret_box.decrypt(blob, table="accounts", column=field, row=account.phone)
+    if not value:
+        raise NotFoundError(f"{mask(phone)} has no {field} stored.")
+    audit.record(
+        session,
+        action="account.secret_revealed",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        after={"field": field},
+    )
+    return SecretOut(phone=account.phone, field=field, value=value.decode())
 
 
 @router.patch("/{phone}", response_model=AccountDetail)

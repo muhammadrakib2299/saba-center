@@ -131,7 +131,14 @@ class ProxyOut(BaseModel):
 class AccountDetail(AccountSummary):
     telegram_user_id: int | None = None
     api_id: int | None = None
+    api_hash_present: bool = False
+    """Whether a key is stored. The key itself is fetched separately and on purpose."""
     device_fingerprint: dict = Field(default_factory=dict)
+    has_photo: bool = False
+    photo_at: datetime | None = None
+    """Null means nobody has looked yet — different from an account with no photo."""
+    dialogs: dict = Field(default_factory=dict)
+    dialogs_at: datetime | None = None
     reg_outcome: str | None = None
     reg_provider: str | None = None
     sidecar_country: str | None = None
@@ -140,6 +147,19 @@ class AccountDetail(AccountSummary):
     vault_path: str
     proxy: ProxyOut | None = None
     events: list[AccountEventOut] = Field(default_factory=list)
+
+
+class SecretOut(BaseModel):
+    """One secret, handed over because someone asked for it by name and it was audited.
+
+    Never part of `AccountDetail`: a field on the detail model would be sent on every drawer
+    open, logged by every proxy in between, and cached by the browser. This is a separate
+    request with its own audit line.
+    """
+
+    phone: str
+    field: str
+    value: str
 
 
 class AccountStats(BaseModel):

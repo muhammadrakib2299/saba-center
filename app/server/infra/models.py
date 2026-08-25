@@ -244,6 +244,19 @@ class Account(Base):
     api_hash_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
     device_fingerprint: Mapped[dict] = mapped_column(JSON, default=dict)
 
+    photo_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When the profile photo was last fetched. The file itself lives in the vault beside
+    the session, never in the database — it is an image, and the row is read constantly."""
+    has_photo: Mapped[bool] = mapped_column(Boolean, default=False)
+    """Whether that fetch found one. ``False`` with a ``photo_at`` means we looked and the
+    account has no photo, which is a different fact from never having looked."""
+
+    dialogs: Mapped[dict] = mapped_column(JSON, default=dict)
+    """How many chats the account holds, by kind — ``private``, ``bots``, ``groups``,
+    ``channels``, ``archived``, ``unread``, ``total``. An account that looks lived-in sells
+    differently from a blank one, and the count is free while we are already connected."""
+    dialogs_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
     twofa_present: Mapped[bool] = mapped_column(Boolean, default=False)
     twofa_password_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
     """``twofa_present AND twofa_password_enc IS NULL`` is the recurring failure (R2)."""

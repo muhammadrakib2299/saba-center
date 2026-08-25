@@ -31,12 +31,13 @@ from ..infra.models import Account, Proxy
 from ..infra.secrets import secret_box
 from ..infra.telegram import (
     AccountCredential,
+    AccountSnapshot,
     ProxySpec,
     VerifyOutcome,
     VerifyResult,
     get_gateway,
 )
-from ..infra.vault import Vault
+from ..infra.vault import Vault, atomic_write_bytes
 from . import audit, inventory
 
 log = get_logger("verify")
@@ -116,6 +117,31 @@ def build_credential(session: Session, account: Account) -> AccountCredential:
     )
 
 
+def _store_snapshot(account: Account, snapshot: AccountSnapshot) -> None:
+    """Keep what the account looks like from the inside. Never raises.
+
+    A snapshot is a courtesy, not a verdict: it is taken *after* the outcome is decided, and
+    a disk error writing a JPEG must not be able to change whether an account is sellable.
+    """
+    now = utcnow()
+    if snapshot.scanned:
+        account.dialogs = dict(snapshot.dialogs)
+        account.dialogs_at = now
+
+    photo_path = Vault().photo_path(account.phone)
+    try:
+        if snapshot.photo:
+            photo_path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_bytes(photo_path, snapshot.photo)
+            account.has_photo = True
+        else:
+            photo_path.unlink(missing_ok=True)
+            account.has_photo = False
+        account.photo_at = now
+    except OSError as exc:
+        log.info("verify.photo_not_stored", phone=account.phone, detail=str(exc)[:120])
+
+
 def _acquire_lease(
     session: Session, account: Account, owner: str, *, seconds: int = LEASE_SECONDS
 ) -> bool:
@@ -148,10 +174,17 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
 
     gateway = get_gateway()
     result: VerifyResult
+    snapshot: AccountSnapshot | None = None
     client = None
     try:
         client = await gateway.account_session(credential)
         result = await client.whoami()
+        # Only for an account that actually answered. Taking the picture is the cheap part
+        # of a connection that has already been paid for, and it is the only moment the
+        # account is open: an operator otherwise has to sign in by hand to see whose face
+        # is on the number they are about to sell.
+        if result.outcome in (VerifyOutcome.ALIVE, VerifyOutcome.NEEDS_2FA):
+            snapshot = await client.snapshot()
     except Exception as exc:
         result = VerifyResult(VerifyOutcome.UNREACHABLE, detail=str(exc))
     finally:
@@ -196,6 +229,13 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             account.telegram_user_id = result.identity.user_id or account.telegram_user_id
             if result.identity.username:
                 account.username = result.identity.username
+            if result.identity.first_name:
+                account.first_name = result.identity.first_name
+            if result.identity.last_name:
+                account.last_name = result.identity.last_name
+
+        if snapshot is not None:
+            _store_snapshot(account, snapshot)
 
         inventory.record_verification(
             session,

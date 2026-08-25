@@ -10,6 +10,7 @@ from __future__ import annotations
 from .gateway import (
     AccountCredential,
     AccountSession,
+    AccountSnapshot,
     Identity,
     Message,
     PinnedPeer,
@@ -58,6 +59,7 @@ def set_gateway(gateway: TelegramGateway | None) -> None:
 __all__ = [
     "AccountCredential",
     "AccountSession",
+    "AccountSnapshot",
     "Identity",
     "Message",
     "PinnedPeer",

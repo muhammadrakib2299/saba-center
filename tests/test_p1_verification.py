@@ -45,6 +45,90 @@ def imported(gateway, tmp_path: Path):
     return gateway
 
 
+async def test_verification_also_records_the_face_and_the_chat_counts(imported) -> None:
+    """The only moment the account is legitimately open is worth more than one answer.
+
+    An operator deciding what to sell should not have to sign in by hand to find out whose
+    face is on a number or whether it has ever been used.
+    """
+    from app.server.infra.vault import Vault
+
+    imported.set_account(
+        PHONE,
+        outcome=VerifyOutcome.ALIVE,
+        photo=bytes([0xFF, 0xD8, 0xFF]) + b"-not-really-a-jpeg",
+        dialogs={
+            "private": 4,
+            "bots": 2,
+            "groups": 1,
+            "channels": 3,
+            "archived": 0,
+            "unread": 5,
+            "total": 10,
+        },
+    )
+
+    await verify_account(PHONE)
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.has_photo is True
+        assert account.photo_at is not None
+        assert account.dialogs["total"] == 10
+        assert account.dialogs["bots"] == 2
+        assert account.dialogs_at is not None
+    assert Vault().photo_path(PHONE).read_bytes().startswith(bytes([0xFF, 0xD8, 0xFF]))
+
+
+async def test_an_account_with_no_photo_is_recorded_as_having_none(imported) -> None:
+    """ "No picture" and "nobody has looked" are different facts, and the drawer draws them
+    differently. A null `photo_at` is the second one."""
+    imported.set_account(PHONE, outcome=VerifyOutcome.ALIVE, photo=None, dialogs={"total": 0})
+
+    await verify_account(PHONE)
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.has_photo is False
+        assert account.photo_at is not None, "we looked; there was nothing to find"
+
+
+async def test_a_dead_account_is_never_photographed(imported) -> None:
+    """The snapshot is taken only from an account that answered. Asking a dead session for
+    its dialog list is a second failure to handle for no information."""
+    imported.set_account(PHONE, outcome=VerifyOutcome.DEAD)
+
+    await verify_account(PHONE)
+
+    assert ("snapshot", PHONE) not in imported.calls
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.photo_at is None
+        assert account.dialogs == {}
+
+
+async def test_a_snapshot_that_fails_never_changes_the_verdict(imported, monkeypatch) -> None:
+    """A profile photo that will not download must not be able to turn a sellable account
+    into an unreachable one."""
+    from app.server.services import verification
+
+    imported.set_account(PHONE, outcome=VerifyOutcome.ALIVE, photo=b"jpeg", dialogs={"total": 1})
+
+    def explode(*_args, **_kwargs):
+        raise OSError("the disk said no")
+
+    monkeypatch.setattr(verification, "atomic_write_bytes", explode)
+
+    report = await verify_account(PHONE)
+
+    assert report.outcome == "alive"
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.SELLABLE
+        assert account.has_photo is False
+        assert account.dialogs["total"] == 1, "the counts still landed; only the file failed"
+
+
 async def test_a_proved_sign_in_makes_an_account_sellable(imported) -> None:
     imported.set_account(PHONE, outcome=VerifyOutcome.ALIVE, user_id=555, username="seller")
 

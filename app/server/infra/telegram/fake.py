@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .gateway import (
     AccountCredential,
+    AccountSnapshot,
     Identity,
     Message,
     PinnedPeer,
@@ -37,6 +38,12 @@ class FakeAccount:
     other_authorizations: list[str] = field(default_factory=list)
     detail: str = ""
     retry_after_s: int | None = None
+    photo: bytes | None = None
+    """What ``snapshot`` hands back as the profile photo. ``None`` is an account with none,
+    which is a real case the UI has to draw."""
+    dialogs: dict[str, int] | None = None
+    """Chat counts. ``None`` means the scan did not run — different from an account whose
+    every count is zero, and the drawer says so."""
 
 
 @dataclass
@@ -75,6 +82,15 @@ class FakeAccountSession:
                 ),
             )
         return VerifyResult(state.outcome, detail=state.detail, retry_after_s=state.retry_after_s)
+
+    async def snapshot(self) -> AccountSnapshot:
+        self._gateway.calls.append(("snapshot", self._credential.phone))
+        state = self._state
+        return AccountSnapshot(
+            photo=state.photo,
+            dialogs=dict(state.dialogs or {}),
+            scanned=state.dialogs is not None,
+        )
 
     async def wait_for_login_code(self, timeout_s: int) -> str | None:
         self._gateway.calls.append(("wait_for_login_code", self._credential.phone))

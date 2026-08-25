@@ -1,15 +1,17 @@
 /**
- * One account, in detail: identity, provenance, fingerprint, exit, history.
+ * One account, in detail: face, identity, chats, provenance, fingerprint, exit, history.
  *
- * Secrets are never here — the API physically cannot send them. What *is* here is the fact
- * that a secret exists, which is what the operator needs to see: an account with 2FA set
- * and no stored password cannot be sold to a buyer that checks (**R2**).
+ * A secret is never *sent* with the account. What the detail carries is the fact that one
+ * exists, which is what the operator needs to see — an account with 2FA set and no stored
+ * password cannot be sold to a buyer that checks (**R2**). Revealing the value is a
+ * separate, deliberate request the server audits, so a secret nobody asked for never
+ * crosses the wire and never sits in a response the browser cached.
  */
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type AccountSummary } from "../../api/client";
+import { api, type AccountDetail, type AccountSummary } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -102,6 +104,8 @@ export function AccountDrawer({
             </Callout>
           )}
 
+          <IdentityCard account={data} phone={phone} />
+
           <ReadinessSection phone={phone} />
 
           <Section title="Identity" icon={<Icon.Users size={13} {...ICON} />}>
@@ -152,13 +156,33 @@ export function AccountDrawer({
             <Row label="Cost">{data.cost_cents !== null ? money(data.cost_cents) : "unknown"}</Row>
           </Section>
 
+          <ConversationsSection account={data} />
+
           <Section title="Device" icon={<Icon.Fingerprint size={13} {...ICON} />}>
             <Row label="api_id">{data.api_id ?? "—"}</Row>
-            <Row label="Device">{String(data.device_fingerprint.device ?? "—")}</Row>
-            <Row label="App">{String(data.device_fingerprint.app_version ?? "—")}</Row>
-            <Row label="Language">
-              {String(data.device_fingerprint.lang_code ?? "—")} / {String(data.device_fingerprint.system_lang_code ?? "—")}
-            </Row>
+            <SecretRow label="api_hash" phone={phone} field="api_hash" present={data.api_hash_present} />
+            {data.twofa_present && (
+              <SecretRow
+                label="2FA password"
+                phone={phone}
+                field="twofa_password"
+                present={data.twofa_password_stored}
+              />
+            )}
+            {/* Every key, not a chosen four. This is what Telegram is told the machine is,
+                and a re-dial that differs anywhere looks like a new device — so when a
+                sign-in starts failing, the whole fingerprint is what you need to compare. */}
+            {[
+              ...FINGERPRINT_ORDER.filter((key) => key in data.device_fingerprint),
+              ...Object.keys(data.device_fingerprint).filter((key) => !FINGERPRINT_ORDER.includes(key)),
+            ].map((key) => (
+              <Row key={key} label={key}>
+                <span className="font-mono text-[11.5px]">{formatFingerprint(data.device_fingerprint[key])}</span>
+              </Row>
+            ))}
+            {Object.keys(data.device_fingerprint).length === 0 && (
+              <p className="py-2 text-[12.5px] text-faint">No fingerprint was recorded with this account.</p>
+            )}
           </Section>
 
           <Section title="History" icon={<Icon.Clock size={13} {...ICON} />}>
@@ -190,6 +214,211 @@ export function AccountDrawer({
         </div>
       )}
     </Drawer>
+  );
+}
+
+/** The order the fingerprint reads best in; anything unrecognised is listed after it. */
+const FINGERPRINT_ORDER = [
+  "device",
+  "sdk",
+  "app_version",
+  "lang_code",
+  "system_lang_code",
+  "lang_pack",
+  "tz_offset",
+  "perf_cat",
+  "ipv6",
+];
+
+function formatFingerprint(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  return String(value);
+}
+
+/**
+ * The face, when there is one.
+ *
+ * Telegram publishes no gender, so a "male or female" default would be a coin flip printed
+ * as a fact about a real person. Initials on a colour derived from the number are honest,
+ * stable, and still tell two accounts apart at a glance.
+ */
+function Avatar({ account, phone }: { account: AccountDetail; phone: string }) {
+  const [broken, setBroken] = useState(false);
+  const name = [account.first_name, account.last_name].filter(Boolean).join(" ").trim();
+  const initials = name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
+
+  if (account.has_photo && !broken) {
+    return (
+      <img
+        src={api.accountPhotoUrl(phone, account.photo_at)}
+        alt={name ? `Profile photo of ${name}` : "Profile photo"}
+        onError={() => setBroken(true)}
+        className="h-14 w-14 shrink-0 rounded-full border border-line object-cover"
+      />
+    );
+  }
+
+  // Deterministic from the number, so one account is the same colour every time.
+  const hue = [...phone].reduce((total, char) => total + char.charCodeAt(0), 0) % 360;
+  return (
+    <div
+      className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-line text-[15px] font-semibold"
+      style={{ backgroundColor: `hsl(${hue} 45% 88%)`, color: `hsl(${hue} 55% 28%)` }}
+      title={account.photo_at ? "This account has no profile photo" : "Not looked at yet"}
+    >
+      {initials || <Icon.Users size={20} {...ICON} />}
+    </div>
+  );
+}
+
+function IdentityCard({ account, phone }: { account: AccountDetail; phone: string }) {
+  const name = [account.first_name, account.last_name].filter(Boolean).join(" ").trim();
+  return (
+    <div className="flex items-center gap-3">
+      <Avatar account={account} phone={phone} />
+      <div className="min-w-0">
+        <p className="truncate text-[14px] font-semibold text-ink">{name || "No name set"}</p>
+        <p className="truncate text-[12px] text-muted">
+          {account.username ? `@${account.username}` : "no username"}
+          {account.telegram_user_id ? ` · ${account.telegram_user_id}` : ""}
+        </p>
+        <p className="text-[11px] text-faint">
+          {!account.photo_at ? (
+            "never looked inside — verify to fetch the photo and the chat counts"
+          ) : account.has_photo ? (
+            <>
+              photo taken <RelativeTime value={account.photo_at} />
+            </>
+          ) : (
+            "no profile photo"
+          )}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * How lived-in the account is.
+ *
+ * A blank number and one with a year of chats behind it are worth different money and carry
+ * different risk, and the count is nearly free while verification already has the client
+ * open. No timestamp means nobody has looked, which is why it says so rather than drawing a
+ * row of zeroes that would read as "this account is empty".
+ */
+function ConversationsSection({ account }: { account: AccountDetail }) {
+  const counts = account.dialogs ?? {};
+  const kinds: { label: string; value: number | undefined; icon: ReactNode }[] = [
+    { label: "Private", value: counts.private, icon: <Icon.Users size={12} {...ICON} /> },
+    { label: "Bots", value: counts.bots, icon: <Icon.Buyers size={12} {...ICON} /> },
+    { label: "Groups", value: counts.groups, icon: <Icon.MessageSquare size={12} {...ICON} /> },
+    { label: "Channels", value: counts.channels, icon: <Icon.Megaphone size={12} {...ICON} /> },
+  ];
+
+  return (
+    <Section title="Conversations" icon={<Icon.MessageSquare size={13} {...ICON} />}>
+      {!account.dialogs_at ? (
+        <p className="py-2 text-[12.5px] text-faint">
+          Not counted yet. Verifying the account looks inside and counts what is there.
+        </p>
+      ) : (
+        <>
+          <div className="grid grid-cols-4 gap-2 py-1.5">
+            {kinds.map((kind) => (
+              <div key={kind.label} className="rounded-md border border-line px-2 py-1.5">
+                <p className="flex items-center gap-1 text-[10.5px] uppercase tracking-[0.04em] text-faint">
+                  {kind.icon}
+                  {kind.label}
+                </p>
+                <p className="text-[16px] font-semibold tabular-nums text-ink">{kind.value ?? 0}</p>
+              </div>
+            ))}
+          </div>
+          <Row label="Total chats">
+            <span className="tabular-nums">{counts.total ?? 0}</span>
+            {(counts.unread ?? 0) > 0 && (
+              <span className="ml-2 text-warn">{counts.unread} unread</span>
+            )}
+            {(counts.archived ?? 0) > 0 && (
+              <span className="ml-2 text-faint">{counts.archived} archived</span>
+            )}
+          </Row>
+          <Row label="Counted">
+            <RelativeTime value={account.dialogs_at} />
+          </Row>
+        </>
+      )}
+    </Section>
+  );
+}
+
+/**
+ * A stored secret: says whether one exists, and hands it over only when asked.
+ *
+ * These are the operator's own credentials on the operator's own machine, so refusing to
+ * show them would be theatre. Sending them unasked with every drawer open would not be.
+ */
+function SecretRow({
+  label,
+  phone,
+  field,
+  present,
+}: {
+  label: string;
+  phone: string;
+  field: "api_hash" | "twofa_password";
+  present: boolean;
+}) {
+  const [value, setValue] = useState<string | null>(null);
+  const toast = useToast();
+  const reveal = useMutation({
+    mutationFn: () => api.revealSecret(phone, field),
+    onSuccess: (result) => setValue(result.value),
+    onError: (error) => toast.error("Could not read that", problemOf(error)?.detail),
+  });
+
+  if (!present) {
+    return (
+      <Row label={label}>
+        <span className="text-faint">not stored</span>
+      </Row>
+    );
+  }
+
+  return (
+    <Row label={label}>
+      {value === null ? (
+        <button
+          type="button"
+          onClick={() => reveal.mutate()}
+          disabled={reveal.isPending}
+          className="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:underline disabled:opacity-60"
+        >
+          <Icon.Eye size={12} {...ICON} />
+          {reveal.isPending ? "reading…" : "stored · show"}
+        </button>
+      ) : (
+        <span className="inline-flex items-center gap-1.5">
+          <span className="break-all font-mono text-[11.5px]">{value}</span>
+          <CopyButton value={value} label={`Copy the ${label}`} size="sm" />
+          <button
+            type="button"
+            onClick={() => setValue(null)}
+            className="text-faint hover:text-ink"
+            title="Hide it again"
+          >
+            <Icon.EyeOff size={12} {...ICON} />
+          </button>
+        </span>
+      )}
+    </Row>
   );
 }
 

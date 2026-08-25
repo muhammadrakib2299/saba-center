@@ -29,6 +29,7 @@ from ..domain.errors import VaultError
 SESSION_NAME = "account.session"
 SIDECAR_NAME = "sidecar.json"
 CREDENTIAL_NAME = "credential.enc"
+PHOTO_NAME = "photo.jpg"
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +127,14 @@ class Vault:
 
     def credential_path(self, phone: str) -> Path:
         return self.account_dir(phone) / CREDENTIAL_NAME
+
+    def photo_path(self, phone: str) -> Path:
+        """The account's own profile photo, cached beside its session.
+
+        A picture belongs in a file, not in a column that every list query reads. It is
+        also derived data: deleting it costs a re-verification, nothing more.
+        """
+        return self.account_dir(phone) / PHOTO_NAME
 
     def exists(self, phone: str) -> bool:
         return self.session_path(phone).is_file() and self.sidecar_path(phone).is_file()

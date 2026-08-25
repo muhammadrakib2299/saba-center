@@ -106,10 +106,34 @@ class Message:
     buttons: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class AccountSnapshot:
+    """What the account looks like from the inside, taken while it is already connected.
+
+    An account is not just a phone number that signs in: a buyer's price depends on how
+    *used* it looks, and an operator deciding what to sell wants to see the face and the
+    chat counts without opening Telegram. Every field is optional — a snapshot is a
+    courtesy, and a failure to take one must never change a verification's verdict.
+    """
+
+    photo: bytes | None = None
+    """The profile photo as JPEG bytes. ``None`` means the account has none."""
+    dialogs: dict[str, int] = field(default_factory=dict)
+    """``private`` · ``bots`` · ``groups`` · ``channels`` · ``archived`` · ``unread`` ·
+    ``total``. Empty means the scan did not run, which is different from an account with
+    no chats at all — that one reports zeroes."""
+    scanned: bool = False
+    """Whether the dialog scan completed. Separates "no chats" from "did not look"."""
+
+
 @runtime_checkable
 class AccountSession(Protocol):
     async def whoami(self) -> VerifyResult:
         """The proof-of-login check. Opening the file is not proof (**B3**)."""
+
+    async def snapshot(self) -> AccountSnapshot:
+        """The photo and the chat counts. Read-only, and never raises."""
+        ...
 
     async def wait_for_login_code(self, timeout_s: int) -> str | None: ...
 

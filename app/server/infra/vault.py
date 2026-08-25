@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,6 +48,32 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+#: How long to keep retrying a rename that Windows refuses because something else has the
+#: file open for a moment. See :func:`_replace`.
+REPLACE_RETRIES = 5
+REPLACE_BACKOFF_S = 0.05
+
+
+def _replace(tmp: Path, target: Path) -> None:
+    """``os.replace`` with a short retry, because Windows is not POSIX here.
+
+    On POSIX a rename over an open file always succeeds. On Windows it raises
+    ``PermissionError`` (``WinError 32``) if *anything* holds a handle to the target — an
+    antivirus scanner, the search indexer, or a handle the OS has not finished releasing.
+    The operation is still atomic; it just occasionally has to be asked twice. Retrying a
+    handful of times over a quarter of a second turns a spurious failure into a pause, and
+    a genuine one still raises with the original error.
+    """
+    for attempt in range(REPLACE_RETRIES):
+        try:
+            os.replace(tmp, target)
+            return
+        except PermissionError:
+            if attempt == REPLACE_RETRIES - 1:
+                raise
+            time.sleep(REPLACE_BACKOFF_S * (attempt + 1))
+
+
 def atomic_write_bytes(target: Path, data: bytes) -> None:
     """Temp + fsync + rename, with the directory fsynced too."""
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -55,7 +82,7 @@ def atomic_write_bytes(target: Path, data: bytes) -> None:
         handle.write(data)
         handle.flush()
         os.fsync(handle.fileno())
-    os.replace(tmp, target)
+    _replace(tmp, target)
     _fsync_dir(target.parent)
 
 
@@ -65,7 +92,7 @@ def atomic_copy(source: Path, target: Path) -> None:
     shutil.copy2(source, tmp)
     with tmp.open("rb+") as handle:
         os.fsync(handle.fileno())
-    os.replace(tmp, target)
+    _replace(tmp, target)
     _fsync_dir(target.parent)
 
 

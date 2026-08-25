@@ -402,3 +402,46 @@ def test_the_preview_never_shows_a_proxy_credential(data_dir: Path, tmp_path: Pa
     username, password = raw["proxy"][4], raw["proxy"][5]
     assert password not in rendered
     assert username not in rendered
+
+
+def test_a_rename_that_windows_briefly_refuses_is_retried(
+    data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On Windows `os.replace` raises WinError 32 if anything holds the target open — an
+    antivirus scanner, the indexer, a handle the OS has not finished releasing. The rename
+    is still atomic; it just occasionally has to be asked twice."""
+    from app.server.infra import vault as vault_module
+
+    calls = {"n": 0}
+    real = vault_module.os.replace
+
+    def flaky_replace(src, dst):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise PermissionError(32, "The process cannot access the file")
+        return real(src, dst)
+
+    monkeypatch.setattr(vault_module.os, "replace", flaky_replace)
+    monkeypatch.setattr(vault_module, "REPLACE_BACKOFF_S", 0)
+
+    target = tmp_path / "out" / "thing.bin"
+    vault_module.atomic_write_bytes(target, b"payload")
+
+    assert calls["n"] == 2, "it should have been retried exactly once"
+    assert target.read_bytes() == b"payload"
+
+
+def test_a_rename_that_keeps_failing_still_raises(
+    data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A genuine lock must not be swallowed — retrying forever would hide a real fault."""
+    from app.server.infra import vault as vault_module
+
+    def always_locked(src, dst):
+        raise PermissionError(32, "The process cannot access the file")
+
+    monkeypatch.setattr(vault_module.os, "replace", always_locked)
+    monkeypatch.setattr(vault_module, "REPLACE_BACKOFF_S", 0)
+
+    with pytest.raises(PermissionError):
+        vault_module.atomic_write_bytes(tmp_path / "out" / "thing.bin", b"payload")

@@ -2106,3 +2106,45 @@ non-deterministic, and unrelated to this change. Recorded rather than waved away
 Nothing here unblocks selling. `ready: 0 / 31` is the honest state, and the blocker it names —
 **the exit** — is the same one at the top of TODO. What changed is that the app now says so in one
 line instead of leaving it to be pieced together.
+
+---
+
+## 27 · 2026-08-25 — The Windows rename hazard, hardened — and what I could not prove
+
+**Asked:** fix the two P6 flakes that have now cost time twice.
+
+### What I could establish
+
+* `pytest-randomly` is **not** installed, so test order is deterministic — the flake is a real
+  race, not an ordering artefact.
+* The file alone passes **5/5**. It needs full-suite context.
+* `read_credential` opens the session in SQLite `immutable=1` mode and closes in a `finally`;
+  `reset_engine` disposes the engine; `client` and `gateway` both depend on `data_dir`, so the
+  database really is rebuilt per test. None of the obvious leaks are there.
+* **Three consecutive full-suite runs passed** (285 · 285 · 287). It did not reproduce.
+
+### What I changed, and what that claim is worth
+
+`os.replace` is atomic on POSIX even over an open file. On Windows it raises `PermissionError`
+(**WinError 32**) whenever *anything* holds a handle to the target — an antivirus scanner, the
+search indexer, or a handle the OS has not finished releasing. That is precisely the operation
+§16 named, and a bounded retry is the standard remedy on this platform.
+
+`vault._replace` now retries five times over ~0.25 s and **re-raises the original error** if the
+lock is genuine. Both `atomic_write_bytes` and `atomic_copy` use it. Two tests: one asserts a
+single transient refusal is retried exactly once and the write still lands; the other asserts a
+persistent lock still raises, because retrying forever would hide a real fault.
+
+**Being straight about it: this is hardening, not a confirmed fix.** I could not reproduce the
+flake, so I cannot claim to have found its cause — only that a known Windows hazard has been
+removed from the path the failure was reported in. If it recurs, the retry will have ruled that
+cause out, which is worth something on its own. It stays on TODO until a clean run of it is seen
+*after* a failure, not instead of one.
+
+### Verified
+
+```text
+$ ruff check app/ tests/            All checks passed!
+$ ruff format --check app/ tests/   81 files already formatted
+$ pytest                            287 passed  (285 + 2)
+```

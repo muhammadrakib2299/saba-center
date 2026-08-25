@@ -6,7 +6,7 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-25** (SESSION.md §26)
+Last updated: **2026-08-25** (SESSION.md §27)
 
 ---
 
@@ -68,11 +68,11 @@ Last updated: **2026-08-25** (SESSION.md §26)
       `py312`); `python-multipart` **0.0.32** installed vs **0.0.20** pinned. Decide which
       way each moves.
 
-- [ ] **The two Windows P6 flakes.** `test_account_rows_carry_the_country_name` and
-      `test_the_login_code_endpoint_is_a_task` fail non-deterministically with `[WinError 32]`
-      (a file still in use during an import rename) and pass in isolation. Known since §16; they
-      make a clean full-suite run a coin flip on this machine. Worth an explicit close/retry
-      around the import rename rather than continuing to explain them away.
+- [~] **The two Windows P6 flakes.** §27 added a bounded retry to `vault._replace`, since
+      `os.replace` raises `WinError 32` on Windows whenever anything holds the target open —
+      the operation §16 named. **Not confirmed fixed:** three consecutive full-suite runs
+      passed without reproducing it, so the cause is still unproven and this only rules one
+      cause out. Leave open until a clean run is seen *after* a failure, not instead of one.
 
 - [ ] **Probe duplicates too.** Preview skips the exit probe for pairs already in inventory,
       so a folder of known numbers reports nothing about their exit. Arguably it should.

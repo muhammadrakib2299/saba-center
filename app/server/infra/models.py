@@ -442,6 +442,14 @@ class Offer(Base):
     otp_attempts: Mapped[int] = mapped_column(Integer, default=0)
     otp_received: Mapped[bool] = mapped_column(Boolean, default=False)
     sign_out_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    handover_ack_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When the buyer acknowledged **this** number back to us — its own
+    ``Account received … Price ( … )`` message, naming the phone.
+
+    This is the fact that lets a sign-out happen before the money is confirmed, and it is
+    deliberately a fact rather than a verdict: no marker sets it, and no classification can.
+    A buyer that will not credit while our session is live is owed the sign-out from this
+    moment, and the receipt is the only proof we have that it is holding the account."""
     signed_out: Mapped[bool] = mapped_column(Boolean, default=False)
     archive_manifest: Mapped[dict | None] = mapped_column(JSON)
 

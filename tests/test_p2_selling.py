@@ -153,6 +153,74 @@ def _script(fake: FakeGateway, reply: str) -> None:
     fake.chat(TGLION_PEER).default_reply = [reply]
 
 
+class TestHandoverAcknowledgement:
+    """What decides that a sign-out is owed.
+
+    An automated run had never signed out of anything: `settle()` only accepts a `sold` or
+    `duplicate` verdict, and neither buyer's receipt matches a marker. TG GET then answers
+    "you have an active session you haven't logged out from" and never pays. The receipt —
+    the buyer naming our number back to us — is the fact that opens the door.
+    """
+
+    RECEIPT = (
+        "Account Received completed-[ x ]"
+        + chr(10)
+        + "- Number: +{phone}"
+        + chr(10)
+        + "- Sell price: 0.20 USD"
+        + chr(10)
+        + "- Country wait time: 18 hrs"
+    )
+
+    def _transcript(self, text: str) -> list[dict]:
+        return [
+            {"direction": "out", "text": "/sell", "at": ""},
+            {"direction": "in", "text": "Send phone number", "at": ""},
+            {"direction": "out", "text": PHONE, "at": ""},
+            {"direction": "in", "text": text, "at": ""},
+        ]
+
+    def test_the_buyers_own_receipt_is_the_acknowledgement(self) -> None:
+        found = selling._handover_acknowledged(
+            self._transcript(self.RECEIPT.format(phone=PHONE)), PHONE
+        )
+        assert found is not None
+        assert found.price_cents == 20
+        assert found.verification_seconds == 18 * 3600
+
+    def test_a_receipt_for_a_different_number_is_not_an_acknowledgement(self) -> None:
+        """Both bots confirm unprompted, so an unrelated account's message can land in the
+        middle of ours. Reading it as our receipt would sign out the wrong credential."""
+        assert (
+            selling._handover_acknowledged(
+                self._transcript(self.RECEIPT.format(phone="99988877766")), PHONE
+            )
+            is None
+        )
+
+    def test_our_own_outgoing_number_is_not_an_acknowledgement(self) -> None:
+        """Only what the *buyer* said counts. We send the number; that is not receipt."""
+        transcript = [{"direction": "out", "text": self.RECEIPT.format(phone=PHONE), "at": ""}]
+        assert selling._handover_acknowledged(transcript, PHONE) is None
+
+    def test_a_reply_with_no_receipt_acknowledges_nothing(self) -> None:
+        assert (
+            selling._handover_acknowledged(self._transcript("This country is full"), PHONE) is None
+        )
+        assert selling._handover_acknowledged([], PHONE) is None
+
+    async def test_a_dry_run_records_the_receipt_but_never_settles(self, selling_world) -> None:
+        _script(selling_world, self.RECEIPT.format(phone=PHONE))
+
+        outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+
+        assert outcome.offers[0].handover_ack is False, "a dry run destroys nothing"
+        assert selling_world.logged_out == []
+        with session_scope() as session:
+            account = inventory.get_account(session, PHONE)
+            assert account.availability is Availability.SELLABLE
+
+
 class TestSellerWiring:
     """The bug a real dry run caught: the run opened a hardcoded, unauthorised session
     instead of the connected account, and died on the first Telegram call. A run must use

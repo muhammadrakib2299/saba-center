@@ -267,3 +267,44 @@ and it is **read-only**, with no verb that could change anything on the account.
 "Nobody has looked" is drawn differently from "there is nothing to see" — the first is a prompt
 to verify, the second is a fact about the account.
 **Reconsider if:** the dialog scan ever costs enough to matter. It is capped at 500 chats.
+
+---
+
+### D29 — The sign-out happens when the buyer takes the account, not when it pays
+
+Both chat buyers refuse to credit an account they cannot take over, and our live session is
+what stops them. TG GET says it outright — *"you have an active session you haven't logged
+out from"*. So waiting for a `sold` verdict before signing out is a deadlock: the verdict is
+gated on the sign-out, and the sign-out was gated on the verdict.
+
+It was not a theoretical deadlock. **An automated run had never signed out of anything.**
+`settle()` accepts only `sold` or `duplicate`, and neither buyer's receipt classifies as
+either — both read `unknown`, so the door was never even knocked on. Every completed sale in
+this system's history went through the *manual* path, which signs out.
+
+So there is a second door, and it opens on **evidence plus a standing instruction**:
+
+* **Evidence** — `offers.handover_ack_at`, set from the buyer's own message naming *this*
+  number back to us (`Account received … Price ( 0.65 )`). Parsed as a fact by
+  `buyer_messages`, never by a marker, and the phone must match: both bots confirm other
+  accounts unprompted, and reading one of those as our receipt would destroy the wrong
+  credential.
+* **Standing instruction** — the buyer's `requires_sign_out`. The operator's switch, visible
+  on the Buyers screen. Off, and a receipt destroys nothing.
+
+Everything else about the door is unchanged: dry runs never settle, safe mode still blocks,
+the run's confirmation token must name the account, and the sale is still written before the
+credential is destroyed.
+
+**Cost, stated plainly because it is real.** Signing out on the receipt means signing out
+*before* the money is confirmed. When TG-Lion later answers `Freeze … No Add` — one in eight
+on 2026-08-24 — that account is gone, unpaid, and unrecoverable. The alternative is that
+neither buyer ever pays for anything sold automatically. The manual path has always accepted
+exactly this risk; this makes the automated path honest about accepting it too.
+
+**Also from this:** the account is marked **held**, not sellable, from the moment the buyer
+acknowledges it. If the door then refuses, nobody else can be offered a number the buyer is
+already holding.
+
+**Reconsider if:** a buyer starts crediting without a sign-out. Then `requires_sign_out` goes
+off for that buyer and the first door is enough.

@@ -115,6 +115,38 @@ class TestParsing:
         assert event.price_cents == 50
         assert event.verification_seconds == 18 * 3600
 
+    def test_cannot_verify_without_a_reason_is_a_refusal_not_a_block(self) -> None:
+        """Two shapes, two meanings.
+
+        "Cannot verify the account with number +…, you have an active session" is *ours* to
+        fix and the account survives it. A bare "Cannot verify the number +…" is the buyer
+        saying it took the number and could not verify it — the same shape as TG-Lion's
+        Freeze. The short form matched nothing at all before, so it classified as unknown
+        and the operator learned of it only by noticing a Congratulations that never came.
+        """
+        event = parse_event("\u2757\ufe0f Cannot verify the number +5581985014584")
+        assert event is not None
+        assert event.kind is EventKind.REJECTED
+        assert event.phone == "5581985014584"
+        assert event.price_cents == 0
+
+        blocked = parse_event(
+            "Cannot verify the account with number +447507346261, you have an active "
+            "session you haven't logged out from"
+        )
+        assert blocked.kind is EventKind.BLOCKED
+
+    def test_the_verification_window_is_read_from_the_receipt_not_assumed(self) -> None:
+        """TG GET quotes a different window per account — 3600s, 3200s, 21600s for +44.
+        The seed's number is only a fallback; the receipt is the truth."""
+        event = parse_event(
+            "- Account received - Number - +351960398221 [ x ] - Price ( 0.65 ) ! "
+            "Account will be automatically verified after 3200 seconds -"
+        )
+        assert event.kind is EventKind.RECEIVED
+        assert event.verification_seconds == 3200
+        assert event.price_cents == 65
+
     def test_a_full_country_is_refused_at_the_door_not_after_the_handover(self) -> None:
         """TG-Lion answers a number for a country it has stopped buying with this, before
         asking for a login code. Nothing was handed over, so it is not a rejection: the

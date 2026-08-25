@@ -200,6 +200,10 @@ DEFAULT_MARKERS: dict[str, list[dict]] = {
         {"kind": "blocked", "pattern": "active session you haven't logged out", "is_regex": False},
         {"kind": "blocked", "pattern": "cannot verify the account", "is_regex": False},
         {"kind": "failed", "pattern": "capacity for this country is full", "is_regex": False},
+        # "Cannot verify the number +…" with no reason given. Ordered *after* the blocked
+        # markers by KIND_ORDER, so the active-session case keeps its own verdict — that one
+        # is ours to fix and the account survives it; this one is a refusal.
+        {"kind": "rejected", "pattern": "cannot verify the number", "is_regex": False},
         {"kind": "sold", "pattern": r"has been verified and .* has been added", "is_regex": True},
     ],
     "newone": [],

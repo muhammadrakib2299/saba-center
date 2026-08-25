@@ -176,9 +176,25 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
         offer = session.get(Offer, offer_id)
         if offer is None:
             raise SettlementRefused(f"No offer {offer_id}.")
-        if offer.verdict not in DESTRUCTIVE_VERDICTS:
+        # Two doors, and only two.
+        #
+        # A **sold** or **duplicate** verdict is the money-confirmed one, unchanged.
+        #
+        # A **handover acknowledgement** is the other, and it exists because the first one
+        # is unreachable for a buyer that will not credit while our session is live. TG GET
+        # says so in as many words — "you have an active session you haven't logged out
+        # from" — and TG-Lion's credit is eighteen hours out. Waiting for money that is
+        # gated on the sign-out is a deadlock, so the sign-out goes first.
+        #
+        # What makes that safe to do without a verdict is *what sets the flag*: the buyer's
+        # own message naming this number back to us, parsed as a fact, never a marker. And
+        # the buyer must be one the operator has marked `requires_sign_out` — the door does
+        # not open on evidence alone, it opens on evidence plus a standing instruction.
+        on_handover = offer.handover_ack_at is not None
+        if offer.verdict not in DESTRUCTIVE_VERDICTS and not on_handover:
             raise SettlementRefused(
-                f"Only a sold or duplicate verdict may settle; this is {offer.verdict}.",
+                f"Only a sold or duplicate verdict, or an acknowledged handover, may "
+                f"settle; this is {offer.verdict} with no acknowledgement.",
                 code="settlement.wrong_verdict",
             )
         if offer.dry_run:
@@ -228,8 +244,29 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
         if account is None:
             raise SettlementRefused("The account is no longer in inventory.")
 
+        if (
+            on_handover
+            and offer.verdict not in DESTRUCTIVE_VERDICTS
+            and not buyer.requires_sign_out
+        ):
+            # The evidence is there but the standing instruction is not. Nothing is
+            # destroyed on a receipt alone for a buyer that has never asked for one.
+            raise SettlementRefused(
+                f"{buyer.display_name} acknowledged this number, but is not marked as "
+                "requiring a sign-out. Nothing may be destroyed on a receipt alone.",
+                code="settlement.sign_out_not_required",
+            )
+
         phone = offer.account_phone
-        price_cents = offer.price_cents if offer.verdict is Verdict.SOLD else 0
+        if offer.verdict is Verdict.SOLD:
+            price_cents = offer.price_cents
+        elif on_handover and offer.verdict not in DESTRUCTIVE_VERDICTS:
+            # The price the buyer itself quoted when it took the number. Not money yet —
+            # the sale stays pending until the credit lands and reconciliation finalises it
+            # — but booking zero would make every handed-over account read as given away.
+            price_cents = offer.quoted_price_cents or 0
+        else:
+            price_cents = 0
         country = account.country_iso
         credential = verification.build_credential(session, account)
         offer.state = OfferState.SETTLING

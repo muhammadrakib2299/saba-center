@@ -139,8 +139,10 @@ morning — **18 hours, as the receipt said**. `verification_seconds` was `None`
 so every TG-LioN sale had no deadline it could be late against; it is now `64800`.
 
 **`Freeze … No Add` is a verdict the inherited audit never mentions** and it is not a
-`duplicate`, a `country_full` or an OTP failure. It maps to `rejected`: no payment, no
-sign-out. Without a marker for it, every frozen account would classify as `unknown` and pile
+`duplicate`, a `country_full` or an OTP failure. It maps to `rejected`: no payment. Since
+2026-08-25 it also means a **lost account** — the sign-out now happens on the receipt, hours
+before this line arrives, because the buyer will not credit an account it cannot take over
+(**D29**). One in eight on 2026-08-24. That is the cost of being paid for the other seven. Without a marker for it, every frozen account would classify as `unknown` and pile
 up in the review queue.
 
 ### Two replies that stop a sale before it starts
@@ -268,12 +270,25 @@ Then, usually within a minute:
 Congratulations, the number +351960320803 has been verified and 0.65$ has been added to your account ✅
 ```
 
-or:
+or, when it could not verify at all — **no reason given, and no money**:
+
+```
+❗ Cannot verify the number +5581985014584
+```
+
+or, when the reason is *us*:
 
 ```
 ❗ Cannot verify the account with number +447507346261, you have an active session
    you haven't logged out from. Please wait 24 hours to verify the number ⏰•
 ```
+
+**Those last two look alike and mean opposite things.** With the active-session reason the
+account is untouched and still sellable once signed out; without it the buyer took the number,
+failed to verify it, and owes nothing — the same shape as TG-Lion's `Freeze … No Add`. The
+short form matched no pattern at all until 2026-08-25, so it read as `unknown`, and the only
+way an operator learned of it was noticing a `Congratulations` that never came. It is now
+parsed as a **rejection** and has its own marker.
 
 Three things follow, and they matter more than anything else in this document.
 
@@ -282,13 +297,19 @@ appears at *received*, minutes before the money lands. So an offer has two price
 **quoted at receipt** and **credited at verification** — and they can diverge. The schema
 already separates `quoted_price_cents` from `price_cents` (**B12**, **B26**); this is why.
 
-**(b) The verification window is per country, not global.** 3600 s for most, **21600 s for
-`+44`**. It comes from the reply itself and is stored per sale (**B18**).
+**(b) The verification window is per account, not global.** 3600 s for most, 3200 s and other
+values seen, **21600 s for `+44`**. The seed's number is only a fallback — the figure that is
+stored comes from the reply itself, per sale (**B18**).
 
 **(c) Signing out is part of the sale protocol, not bookkeeping.** *"you have an active session
 you haven't logged out from"* is the buyer refusing to verify because our own session is still
 live. Three of the observed submissions failed this way. The predecessor's `log_out()` was
 never merely a way to mark stock as spent — **it is what makes the buyer pay**. See **B7b**.
+
+This is why the sign-out now happens on the **receipt** rather than on a confirmed sale
+(**D29**). Waiting for the `Congratulations` first is a deadlock: it will not come while our
+session is live. Until 2026-08-25 an automated run signed out of nothing at all, because the
+receipt classifies as `unknown` and the only door accepted a `sold` verdict.
 
 **`/account`** is the mirror and the free reconciliation feed (**N12**):
 

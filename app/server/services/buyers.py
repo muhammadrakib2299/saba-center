@@ -58,6 +58,10 @@ SEEDS: tuple[BuyerSeed, ...] = (
             "payment": "/payment",
         },
         active=True,
+        # The buyer will not credit an account it cannot take over, and it takes it over the
+        # moment it acknowledges the number. Observed on every completed sale: the operator
+        # signed out by hand, and the money followed.
+        requires_sign_out=True,
         # "Country wait time: 18 hrs" on the receipt, and the Congrats line lands about that
         # much later — +380969539213 was received 16:58 and credited 11:02 the next day.
         verification_seconds=18 * 3600,
@@ -85,7 +89,11 @@ SEEDS: tuple[BuyerSeed, ...] = (
             {"step": "await", "kind": "received", "timeout_s": 180},
             {"step": "capture", "field": "quoted_price"},
             {"step": "capture", "field": "verification_deadline"},
-            {"step": "await_final", "timeout_s": 600},
+            # Short on purpose. The receipt is the end of the run's part; the verdict is 18
+            # hours away and reconciliation reads it. Waiting it out here would hold a
+            # handed-over account signed in — the one state the buyer will not pay under —
+            # and stall every account behind it in the batch.
+            {"step": "await_final", "timeout_s": 45},
             {"step": "classify"},
         ],
     ),
@@ -117,7 +125,10 @@ SEEDS: tuple[BuyerSeed, ...] = (
             {"step": "capture", "field": "quoted_price"},
             {"step": "capture", "field": "verification_deadline"},
             {"step": "sign_out_required"},
-            {"step": "await_final", "timeout_s": 3600},
+            # Was an hour, waiting for a credit this buyer will not send until we have
+            # signed out. The sign-out now happens on the receipt, so there is nothing to
+            # wait for here.
+            {"step": "await_final", "timeout_s": 60},
             {"step": "classify"},
         ],
     ),

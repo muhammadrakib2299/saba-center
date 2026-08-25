@@ -82,6 +82,22 @@ Last updated: **2026-08-25** (SESSION.md §28)
 
 ---
 
+- [x] **An automated run had never signed out of anything.** `settle()` accepts only a
+      `sold` or `duplicate` verdict, and neither buyer's receipt classifies as either — both
+      read `unknown`. So the account stayed live, TG GET answered *"you have an active
+      session you haven't logged out from"*, and nothing was ever paid; every completed sale
+      in this system went through the manual path. There is now a second door, opened by the
+      buyer's own acknowledgement of the number plus its `requires_sign_out` flag (**D29**).
+      TG-LioN is now marked as requiring one, and both dialogues stopped waiting out a
+      verdict that is hours away.
+
+- [x] **`Cannot verify the number +…` matched nothing.** The short form of TG GET's failure —
+      no reason given, no money — read as `unknown`, so the only way to notice it was a
+      `Congratulations` that never arrived. Parsed as a rejection now, with its own marker,
+      and kept distinct from the active-session form, which is ours to fix.
+
+---
+
 ## 🟠 Next code work
 
 - [ ] **[Q2] TG-LioN's withdrawal flow past the network choice.** `/withdraw` answers

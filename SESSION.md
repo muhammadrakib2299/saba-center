@@ -2314,3 +2314,134 @@ from a transcript is not absence from the bot.*
 
 The check that would have caught all three on day one is one line: **a price command answered
 with nothing that looks like a price is an error, not a silence.** It exists now.
+
+---
+
+## 29 · 2026-08-25 — An automated run had never signed out of anything, and could not have
+
+**Asked:** *"when sell accounts to buyer sent number + sent OTP, and they receive accounts and
+give reply with text and time, then must be signout of that account, others they don't
+payment … if user sell manually or automatically must be signout after selling."* Review it.
+
+### What the review found
+
+Worse than the question assumed. Not "the sign-out sometimes does not happen" — **it has never
+happened in an automated run, and the code could not have made it happen.**
+
+`settle()` is the only `log_out()` call site in the codebase, and its first precondition is:
+
+```python
+if offer.verdict not in DESTRUCTIVE_VERDICTS:   # {SOLD, DUPLICATE}
+    raise SettlementRefused(...)
+```
+
+Run both buyers' receipts through the live classifier and neither is either:
+
+```text
+tglion    receipt -> verdict=unknown   destructive=False   reason=no marker matched
+tg_get2   receipt -> verdict=unknown   destructive=False   reason=no marker matched
+```
+
+So the run ends, the account stays signed in, and TG GET answers *"you have an active session
+you haven't logged out from"* — a message already in the corpus — and never pays. TG-Lion's
+credit is eighteen hours out and arrives through **reconciliation**, which has no sign-out
+either: it marked the account `SOLD` while the session was still live.
+
+A deadlock, exactly: the verdict was gated on the sign-out, and the sign-out was gated on the
+verdict. Every completed sale in this system's history went through the **manual** path, which
+always signs out. That is the only reason money has ever arrived.
+
+Two more things were wrong on the way there:
+
+* `requires_sign_out` was **`False` for TG-Lion** — and nothing in the automated path read the
+  flag anyway; the door was driven purely off the verdict.
+* Both dialogues then sat waiting for a verdict that could not come: TG GET's `await_final` was
+  **3600 s**, TG-Lion's 600 s. An hour per account, holding a handed-over account signed in.
+
+### The decision, and it was the operator's to make
+
+Signing out on the receipt means signing out *before* the money is confirmed. TG-Lion froze one
+account of eight on 2026-08-24 (`Freeze +34643850914 No Add` against seven `Congrats`), and
+under this rule that account is destroyed unpaid. Put to the operator with that number
+attached; answered **sign out on the receipt**. The alternative was a system in which neither
+buyer ever pays for anything sold automatically, and the manual path has always accepted this
+exact risk.
+
+### The second door (**D29**)
+
+It opens on **evidence plus a standing instruction**, never on either alone:
+
+* **Evidence** — `offers.handover_ack_at`, set from the buyer's own message naming *this*
+  number back to us. Parsed by `buyer_messages` as a fact, never by a marker. The phone must
+  match: both bots confirm other accounts unprompted, and reading one of those as our receipt
+  would sign out the wrong credential — there is a test for exactly that.
+* **Instruction** — the buyer's `requires_sign_out`, the operator's switch on the Buyers
+  screen. Turn it off and a receipt destroys nothing; there is a test for that too.
+
+Searched across the **whole** transcript rather than the final reply, because TG GET
+acknowledges mid-script and whatever `await_final` picks up afterwards would hide it.
+
+Everything else about the door is untouched: dry runs settle nothing, safe mode still blocks,
+the run's confirmation token must still name the account, and the sale is still written before
+the credential is destroyed. The sale is booked at **the buyer's own quoted price, pending** —
+zero would have read as given away — and reconciliation finalises it when the credit lands.
+
+And the account is **held** from the acknowledgement, not left sellable. If the door refuses,
+nobody else can be offered a number the buyer is already holding.
+
+### While reviewing, one more silent failure
+
+The operator supplied TG GET's other reply: *"if not receive congratulations message that's
+mean can't — ❗️ Cannot verify the number"*. That short form matched **nothing**:
+
+```text
+'Cannot verify the number +5581985014584'                  -> None
+'Cannot verify the account with number +…, active session' -> blocked
+```
+
+Two shapes that look alike and mean opposite things. With the active-session reason it is ours
+to fix and the account survives. Without it the buyer took the number, could not verify it, and
+owes nothing — the same shape as TG-Lion's `Freeze`. It read as `unknown`, so the only way to
+notice was a `Congratulations` that never came. Now a **rejection**, with its own marker,
+ordered after the blocked markers so the active-session case keeps its own verdict.
+
+Also confirmed from the operator: the verification window is **per account**, not per country —
+3600 s, 3200 s, 21600 s for `+44`. Already read from the reply rather than the seed; the doc
+said "per country" and now says per account.
+
+### Files changed
+
+| File | Why |
+|------|-----|
+| `infra/models.py` | `offers.handover_ack_at` |
+| `services/selling.py` | `_handover_acknowledged()`; the offer records it; the run settles on it; the account is held from the acknowledgement |
+| `services/settlement.py` | The second door, and the quoted price instead of zero |
+| `services/buyers.py` | TG-Lion `requires_sign_out=True`; `await_final` 600→45 s and 3600→60 s |
+| `domain/buyer_messages.py` | Both `cannot verify` shapes, with opposite verdicts |
+| `domain/classifier.py` | A `rejected` marker for the short form |
+| migration `f1c9a4e7b382` | The column, the flag, the marker |
+
+### Verified
+
+```text
+$ ruff check app/ tests/            All checks passed!
+$ ruff format --check app/ tests/   81 files already formatted
+$ pytest                            315 passed  (304 + 11)
+
+alembic upgrade head                e8b41c9d3a72 -> f1c9a4e7b382
+buyers.requires_sign_out            tglion True · tg_get2 True · newone False
+```
+
+Eleven new tests, and the ones that matter are the refusals: a receipt for a *different*
+number acknowledges nothing; our own outgoing number is not a receipt; a buyer without
+`requires_sign_out` refuses to settle on a receipt; an offer with neither verdict nor
+acknowledgement still settles nothing; a dry run never settles on a receipt.
+
+### What this leaves open
+
+* **Nothing has been run against a live buyer.** The SOCKS5 exit still rejects our credentials
+  and no account is verified, so this is code and tests, not an observed sale. The first live
+  run should be **one** account, watched, after a dry run.
+* Safe mode and per-buyer `live_runs_enabled` are still shut, and both must be opened
+  deliberately before any of this can fire.
+* NewOne is unaffected: `supports_automated_settlement = 0`, so it settles by hand (**D20**).

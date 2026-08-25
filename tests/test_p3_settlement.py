@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import select
 
 from app.server.domain.states import Availability, Liveness, OfferState, Verdict
-from app.server.infra.db import session_scope
+from app.server.infra.db import session_scope, utcnow
 from app.server.infra.models import Account, Offer, Sale, SellRun
 from app.server.infra.telegram import VerifyOutcome, set_gateway
 from app.server.infra.telegram.fake import FakeGateway
@@ -88,6 +88,90 @@ def live_world(data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     set_gateway(None)
     db.reset_engine()
     config.reset_settings_cache()
+
+
+@pytest.fixture()
+def handover_world(live_world):
+    """The same world, but the offer carries a receipt instead of a sold verdict.
+
+    This is what an automated run actually produces: TG-Lion's "Account Received completed
+    … 18 hrs" matches no marker, so the verdict is `unknown` and the money is a day away.
+    """
+    fake, offer_id, token = live_world
+    with session_scope() as session:
+        offer = session.get(Offer, offer_id)
+        offer.verdict = Verdict.UNKNOWN
+        offer.price_cents = None
+        offer.quoted_price_cents = 20
+        offer.handover_ack_at = utcnow()
+    return fake, offer_id, token
+
+
+class TestTheHandoverDoor:
+    """A buyer that will not credit while our session is live is owed the sign-out from the
+    moment it acknowledges the number. Waiting for a `sold` verdict that is gated on that
+    sign-out is a deadlock, and it is why an automated run had never signed out of
+    anything."""
+
+    async def test_an_acknowledged_handover_settles_without_a_sold_verdict(
+        self, handover_world
+    ) -> None:
+        fake, offer_id, _token = handover_world
+
+        result = await settlement.settle(offer_id, actor="test")
+
+        assert result.signed_out is True
+        assert PHONE in fake.logged_out
+        with session_scope() as session:
+            offer = session.get(Offer, offer_id)
+            account = session.scalar(select(Account).where(Account.phone == PHONE))
+            sale = session.scalar(select(Sale).where(Sale.offer_id == offer_id))
+            assert offer.signed_out is True
+            assert offer.verdict is Verdict.UNKNOWN, "the verdict is still the buyer's to give"
+            assert account.availability is Availability.SOLD
+            # The buyer's own quote, booked pending. Zero would read as given away.
+            assert sale.price_cents == 20
+            assert sale.verified_at is None, "not money until the credit arrives"
+
+    async def test_a_receipt_alone_settles_nothing_for_a_buyer_that_never_asked(
+        self, handover_world
+    ) -> None:
+        """The door needs evidence *and* a standing instruction. `requires_sign_out` is the
+        operator's switch, and turning it off must actually stop the destruction."""
+        fake, offer_id, _token = handover_world
+        with session_scope() as session:
+            buyer = buyers_service.get_buyer(session, "tglion")
+            buyer.requires_sign_out = False
+
+        with pytest.raises(SettlementRefused, match="not marked as requiring a sign-out"):
+            await settlement.settle(offer_id, actor="test")
+
+        assert fake.logged_out == []
+        with session_scope() as session:
+            account = session.scalar(select(Account).where(Account.phone == PHONE))
+            assert account.availability is not Availability.SOLD
+
+    async def test_no_receipt_and_no_verdict_still_settles_nothing(self, live_world) -> None:
+        fake, offer_id, _token = live_world
+        with session_scope() as session:
+            offer = session.get(Offer, offer_id)
+            offer.verdict = Verdict.UNKNOWN
+            offer.handover_ack_at = None
+
+        with pytest.raises(SettlementRefused, match="no acknowledgement"):
+            await settlement.settle(offer_id, actor="test")
+
+        assert fake.logged_out == []
+
+    async def test_a_dry_run_never_settles_on_a_receipt(self, handover_world) -> None:
+        fake, offer_id, _token = handover_world
+        with session_scope() as session:
+            session.get(Offer, offer_id).dry_run = True
+
+        with pytest.raises(SettlementRefused, match="dry run"):
+            await settlement.settle(offer_id, actor="test")
+
+        assert fake.logged_out == []
 
 
 class TestConfirmToken:

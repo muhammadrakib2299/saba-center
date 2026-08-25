@@ -28,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from ..domain.buyer_messages import BuyerEvent, EventKind, parse_event
 from ..domain.classifier import Classification, Marker, classify, rules_version
 from ..domain.errors import ConflictError
 from ..domain.states import (
@@ -71,6 +72,9 @@ class OfferOutcome:
     offer_id: int | None = None
     transcript: list[dict] = field(default_factory=list)
     sign_out_required: bool = False
+    handover_ack: bool = False
+    """The buyer acknowledged this number back to us, so the sign-out is owed whatever the
+    verdict says. What makes a run settle without a `sold` classification."""
 
 
 @dataclass
@@ -435,10 +439,14 @@ async def run_offers(
                 version,
                 actor,
             )
+            # One account through the door before the next one is offered. A batch that
+            # handed over five numbers and then signed out five times would leave every one
+            # of them live during the others' dialogues, which is the exact state both
+            # buyers refuse to pay under.
             if (
                 not dry_run
-                and result.verdict in DESTRUCTIVE_VERDICTS
                 and result.offer_id is not None
+                and (result.verdict in DESTRUCTIVE_VERDICTS or result.handover_ack)
             ):
                 from .settlement import SettlementRefused, settle
 
@@ -446,8 +454,9 @@ async def run_offers(
                     settled = await settle(result.offer_id, actor=actor)
                     result.detail = f"settled: sale #{settled.sale_id}"
                 except SettlementRefused as exc:
-                    # The door refused. The verdict stands, the account is untouched, and
-                    # the offer waits in needs_attention for a human.
+                    # The door refused. The verdict stands and the account is untouched —
+                    # but if the buyer has acknowledged it, it is *held*, not sellable, and
+                    # `_offer_one` has already said so. The offer waits for a human.
                     result.detail = f"settlement refused: {exc.message}"
                     log.error("run.settlement_refused", phone=result.phone, error=exc.code)
 
@@ -495,6 +504,25 @@ async def run_offers(
     return outcome
 
 
+def _handover_acknowledged(transcript: list[dict], phone: str) -> BuyerEvent | None:
+    """The buyer's own acknowledgement that it is holding **this** number.
+
+    Searched across the whole exchange rather than the final line: TG GET acknowledges
+    mid-script and whatever `await_final` picks up afterwards would otherwise hide it.
+
+    The phone must match. An unprompted `Congrats` about a different account can land in the
+    same window — both bots confirm without being asked — and reading that as a receipt for
+    the account in hand would sign out the wrong credential.
+    """
+    for entry in transcript or []:
+        if entry.get("direction") != "in":
+            continue
+        event = parse_event(entry.get("text") or "")
+        if event is not None and event.kind is EventKind.RECEIVED and event.phone == phone:
+            return event
+    return None
+
+
 async def _offer_one(
     gateway,
     seller_client,
@@ -510,6 +538,11 @@ async def _offer_one(
     with session_scope() as session:
         buyer = session.get(Buyer, buyer_id)
         assert buyer is not None
+        # Read off the row while the session is open: `buyer` is detached below, and the
+        # sign-out decision must not depend on a lazy load that may or may not still work.
+        buyer_key = buyer.key
+        buyer_display = buyer.display_name
+        requires_sign_out = bool(buyer.requires_sign_out)
         account = get_account(session, phone)
         check = preflight(session, account, buyer)
 
@@ -557,29 +590,53 @@ async def _offer_one(
         assert offer is not None
         account = get_account(session, phone)
 
+        # The buyer's own receipt, found anywhere in the exchange rather than only in the
+        # last line — TG GET's arrives mid-script and `await_final` may well overwrite it.
+        handover = _handover_acknowledged(interpreter.transcript, phone)
+
         offer.state = OfferState.CLASSIFIED
         offer.verdict = result.verdict
         offer.matched_marker_id = result.matched_marker_id
         offer.price_cents = result.price_cents
-        offer.quoted_price_cents = result.quoted_price_cents
-        offer.sign_out_required = interpreter.sign_out_required
+        offer.quoted_price_cents = result.quoted_price_cents or (
+            handover.price_cents if handover else None
+        )
+        offer.sign_out_required = interpreter.sign_out_required or requires_sign_out
         offer.sent_at = utcnow()
         offer.replied_at = utcnow() if reply else None
         offer.error_detail = result.reason
-        if result.verification_seconds:
-            offer.verification_deadline_at = utcnow() + timedelta(
-                seconds=result.verification_seconds
-            )
+        window = result.verification_seconds or (
+            handover.verification_seconds if handover else None
+        )
+        if window:
+            offer.verification_deadline_at = utcnow() + timedelta(seconds=window)
 
         session.add(
             Transcript(offer_id=offer.id, messages=interpreter.transcript, raw_reply=reply[:4000])
         )
 
+        # A buyer that will not credit while our session is live is owed the sign-out from
+        # the moment it acknowledges the number, not from the moment it pays — for TG GET
+        # those are the same event only if we sign out first, and for TG-Lion the credit is
+        # eighteen hours away. Recording the acknowledgement is what lets settlement happen
+        # without a `sold` verdict; it is the buyer's own message, not a marker's opinion.
+        owed_sign_out = handover is not None and requires_sign_out
+        if owed_sign_out:
+            offer.handover_ack_at = utcnow()
+
         # P2 stops here. Nothing below the door.
-        if result.verdict in DESTRUCTIVE_VERDICTS:
+        if result.verdict in DESTRUCTIVE_VERDICTS or owed_sign_out:
             offer.state = OfferState.NEEDS_ATTENTION
             offer.error_code = "settlement.not_implemented" if not dry_run else None
-            account.availability = Availability.SELLABLE
+            if owed_sign_out and not dry_run:
+                # The buyer is holding it. Nobody else may be offered it, and if the door
+                # refuses below, it must stay that way rather than falling back to sellable.
+                account.availability = Availability.HELD
+                account.held_reason = (
+                    f"{buyer_display} acknowledged this number and is holding it; awaiting sign-out"
+                )
+            else:
+                account.availability = Availability.SELLABLE
         else:
             offer.state = OfferState.SETTLED
             offer.settled_at = utcnow()
@@ -615,17 +672,29 @@ async def _offer_one(
                 "marker": result.matched_marker_id,
                 "rules_version": version,
                 "price_cents": result.price_cents,
+                "handover_ack": owed_sign_out,
                 "dry_run": dry_run,
             },
+        )
+
+    if owed_sign_out:
+        log.info(
+            "offer.handover_acknowledged",
+            phone=phone,
+            buyer=buyer_key,
+            quoted_price_cents=handover.price_cents if handover else None,
+            verdict=result.verdict.value,
         )
 
     return OfferOutcome(
         phone=phone,
         verdict=result.verdict,
         price_cents=result.price_cents,
-        quoted_price_cents=result.quoted_price_cents,
+        quoted_price_cents=result.quoted_price_cents
+        or (handover.price_cents if handover else None),
         detail=result.reason,
         offer_id=offer_id,
         transcript=interpreter.transcript,
-        sign_out_required=interpreter.sign_out_required,
+        sign_out_required=interpreter.sign_out_required or bool(requires_sign_out),
+        handover_ack=owed_sign_out and not dry_run,
     )

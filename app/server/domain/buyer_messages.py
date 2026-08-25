@@ -102,8 +102,14 @@ _TGGET_VERIFIED = re.compile(
 )
 
 #: ❗ Cannot verify the account with number +447507346261, you have an active session…
-_TGGET_BLOCKED = re.compile(
-    r"cannot\s+verify\s+the\s+account\s+with\s+number\s*\+?(?P<phone>\d{6,15})(?P<rest>.*)",
+#: ❗ Cannot verify the number +5581985014584              ← the short form, no reason given
+#:
+#: Two shapes, two meanings. With the active-session reason it is *our* fault and the
+#: account survives; without it the buyer simply could not verify the number, which is a
+#: refusal — the absence of the `Congratulations` line is how it is normally noticed, and
+#: waiting for a message that will never come is not a way to find out.
+_TGGET_CANNOT_VERIFY = re.compile(
+    r"cannot\s+verify\s+the\s+(?:account\s+with\s+)?number\s*\+?(?P<phone>\d{6,15})(?P<rest>.*)",
     re.I | re.S,
 )
 
@@ -121,14 +127,21 @@ def parse_event(text: str) -> BuyerEvent | None:
         return None
     raw = text.strip()
 
-    if (m := _TGGET_BLOCKED.search(raw)) is not None:
-        detail = (
-            "active session not signed out"
-            if _ACTIVE_SESSION.search(m.group("rest"))
-            else "cannot verify"
-        )
+    if (m := _TGGET_CANNOT_VERIFY.search(raw)) is not None:
+        phone = normalise_phone(m.group("phone"))
+        if _ACTIVE_SESSION.search(m.group("rest")):
+            # Ours to fix: the account is still alive and still sellable once signed out.
+            return BuyerEvent(
+                EventKind.BLOCKED, phone, detail="active session not signed out", raw=raw
+            )
+        # No reason given: the buyer took the number and could not verify it. Nothing is
+        # owed and nothing is coming — the same shape as TG-Lion's `Freeze … No Add`.
         return BuyerEvent(
-            EventKind.BLOCKED, normalise_phone(m.group("phone")), detail=detail, raw=raw
+            EventKind.REJECTED,
+            phone,
+            price_cents=0,
+            detail="the buyer could not verify the number",
+            raw=raw,
         )
 
     if (m := _TGLION_FREEZE.search(raw)) is not None:

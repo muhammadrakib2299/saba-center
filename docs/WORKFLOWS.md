@@ -193,6 +193,32 @@ is free.*
 
 ## 6. The one-way door
 
+**Two things open it, and only two.**
+
+```
+(a) a SOLD or DUPLICATE verdict          the money is confirmed
+(b) an ACKNOWLEDGED HANDOVER             the buyer named this number back to us,
+                                         AND the buyer is marked requires_sign_out   (D29)
+```
+
+(b) exists because (a) is unreachable for a buyer that will not credit while our session is
+live — and both chat buyers are that buyer. Their receipts classify as `unknown`, so before
+this an automated run signed out of nothing and neither buyer ever paid.
+
+The evidence for (b) is the buyer's own message, parsed as a fact and matched on the phone —
+never a marker, and never the last line alone, since TG GET acknowledges mid-script. Then:
+
+```
+receipt  ->  record the sale (the buyer's quoted price, PENDING)
+         ->  archive the pair, hash-verified
+         ->  LOG OUT
+         ->  next account            one at a time, never a batch left signed in
+         ->  ...the credit arrives later and reconciliation finalises the sale,
+            or a rejection arrives and the account is already gone. That is the
+            price of being paid at all (D29).
+```
+
+
 The only irreversible sequence. Ordered, journaled, resumable — because `log_out()` deletes
 the `.session` and no retry recovers it (**R1**).
 

@@ -201,6 +201,11 @@ Numbered so code and tests can cite them.
 - **B32** An account is looked inside once it has proved it signs in — profile photo and chat
   counts by kind — because how lived-in a number looks changes what it is worth. Read-only,
   and never able to change the verification verdict (**D28**). **[R]**
+- **B34** Where a buyer will not credit an account while our session is live, the sign-out
+  happens when that buyer **acknowledges the number**, not when it pays — and one account
+  goes through the door before the next is offered. The sale is still written first, and the
+  account is **held** from the acknowledgement so nobody else can be offered it. The cost is
+  accepted knowingly: a later rejection means the account is gone unpaid (**D29**). **[R]**
 - **B30** Routing recommends; the operator decides; the confirmation token records the
   decision. **[R]**
 

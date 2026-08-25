@@ -179,6 +179,11 @@ stable and every offer records the rules that judged it.
 `id` · `buyer_id` · `country_iso` · `price_cents` · `source` · `observed_at`. Append-only.
 Turns a payout cut into an alert instead of a surprise in the monthly total.
 
+`offers.handover_ack_at` is when the buyer acknowledged **this** number back to us. It is
+what lets a sign-out happen without a `sold` verdict (**D29**), and it is deliberately a fact
+rather than a classification: no marker sets it, and the phone in the buyer’s message must
+match the offer’s.
+
 ### 3.8 `buyer_channels`
 
 *Price feeds · rules: B26, C10*

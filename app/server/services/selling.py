@@ -244,9 +244,7 @@ class DialogueInterpreter:
                 # item 2). Find the bot's message carrying a button with this label —
                 # TG-Lion keeps a persistent *Sell Account* keyboard/menu — and click
                 # it. The click returns the bot's next reply.
-                label = str(step.get("button") or step.get("text") or "").replace(
-                    "{phone}", phone
-                )
+                label = str(step.get("button") or step.get("text") or "").replace("{phone}", phone)
                 target = next(
                     (
                         m

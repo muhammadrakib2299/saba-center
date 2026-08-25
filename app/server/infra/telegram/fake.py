@@ -47,6 +47,7 @@ class FakeChat:
     ``message_buttons`` attaches inline buttons to a *specific reply's text*: the key is
     the message text, the value is the button labels, so a prompt like *Select price list
     type: Sell | Buy* can carry a ``Sell`` button for ``click``."""
+
     peer: PinnedPeer
     replies: dict[str, list[str]] = field(default_factory=dict)
     unprompted: list[str] = field(default_factory=list)
@@ -137,9 +138,7 @@ class FakeSellerSession:
             out.append(message)
         return out
 
-    async def click(
-        self, peer: PinnedPeer, message_id: int, button_label: str
-    ) -> Message | None:
+    async def click(self, peer: PinnedPeer, message_id: int, button_label: str) -> Message | None:
         chat = self._gateway.chat(peer.peer_id)
         target = next((m for m in chat.history if m.id == message_id), None)
         if target is None or button_label not in target.buttons:

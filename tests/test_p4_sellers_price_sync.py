@@ -185,9 +185,9 @@ def test_sync_clicks_the_sell_button_when_the_price_command_asks_for_a_menu(data
         set_gateway(None)
 
     # The Sell button was actually pressed on the price-type prompt.
-    assert any(
-        peer == 555 and label == "Sell" for (peer, _msg, label) in fake.clicked
-    ), f"the Sell button was not pressed: {fake.clicked}"
+    assert any(peer == 555 and label == "Sell" for (peer, _msg, label) in fake.clicked), (
+        f"the Sell button was not pressed: {fake.clicked}"
+    )
     assert report.asked == ["tglion"]
     assert report.parsed == 2
     assert report.errors == []

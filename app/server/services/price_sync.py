@@ -58,7 +58,9 @@ def _is_price_button(message: Message) -> bool:
     if not message.buttons:
         return False
     labels = [b.strip().lower() for b in message.buttons]
-    return _PRICE_BUTTON_LABEL.lower() in labels or any(alias in labels for alias in _PRICE_BUTTON_ALIASES)
+    return _PRICE_BUTTON_LABEL.lower() in labels or any(
+        alias in labels for alias in _PRICE_BUTTON_ALIASES
+    )
 
 
 @dataclass

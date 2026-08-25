@@ -140,9 +140,7 @@ class SellerSession(Protocol):
         self, peer: PinnedPeer, after_id: int, timeout_s: int
     ) -> list[Message]: ...
 
-    async def click(
-        self, peer: PinnedPeer, message_id: int, button_label: str
-    ) -> Message | None:
+    async def click(self, peer: PinnedPeer, message_id: int, button_label: str) -> Message | None:
         """Press an inline button on a message the bot sent.
 
         Some buyers (TG-Lion) publish prices and accept accounts through inline

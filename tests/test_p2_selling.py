@@ -429,9 +429,7 @@ class TestDialogueInterpreter:
                 buttons=("Sell Account",),
             )
         )
-        selling_world.button_responses[(TGLION_PEER, "Sell Account")] = [
-            "Send the account number"
-        ]
+        selling_world.button_responses[(TGLION_PEER, "Sell Account")] = ["Send the account number"]
         _script(selling_world, SOLD)
 
         outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)

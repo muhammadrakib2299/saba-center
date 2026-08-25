@@ -220,9 +220,7 @@ class TelethonSellerSession:
             ]
         return collected
 
-    async def click(
-        self, peer: PinnedPeer, message_id: int, button_label: str
-    ) -> Message | None:
+    async def click(self, peer: PinnedPeer, message_id: int, button_label: str) -> Message | None:
         """Press an inline button and return the bot's next message.
 
         TG-Lion's ``/list`` reply carries a *Sell | Buy* inline keyboard; the actual price
@@ -274,7 +272,9 @@ class TelethonSellerSession:
 
         if not collected:
             collected = [
-                m for m in await self.history(peer, limit=20) if m.id > message_id and not m.outgoing
+                m
+                for m in await self.history(peer, limit=20)
+                if m.id > message_id and not m.outgoing
             ]
         return collected[-1] if collected else None
 

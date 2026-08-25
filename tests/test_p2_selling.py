@@ -479,13 +479,16 @@ class TestDialogueInterpreter:
 
 
 def test_the_seeded_dialogues_match_the_observed_workflows(data_dir) -> None:
-    """SESSION.md §24 watched both bots take a real account.
+    """Both bots were driven by hand on 2026-08-25, TG-Lion through its own command menu.
 
     TG GET:  +963992400915 -> "The code sent to number +963992400915"
-    TG-Lion: +4915157863848 -> 92541 -> "Account Received completed-[DE] ... 18 hrs"
+    TG-Lion: /sell -> "Send phone number" -> +18733740378 -> 84316
+             -> "Account Received completed-[US] ... Sell price: 0.20 USD ... 18 hrs"
 
-    Both take the bare number as text and then wait for the login code. Neither shows a
-    *Sell Account* button anywhere — that step was inferred in P2 and is not real.
+    Both take the bare number as text and then wait for the login code. TG-Lion opens with
+    `/sell`, which its menu lists and an earlier note claimed did not exist. Neither shows a
+    *Sell Account* button in the flow — pressing that one is how a price refresh ended up in
+    the sell dialogue instead.
     """
     from app.server.services import buyers as buyers_service
 
@@ -498,15 +501,33 @@ def test_the_seeded_dialogues_match_the_observed_workflows(data_dir) -> None:
         tglion = [s["step"] for s in by_key["tglion"].dialogue]
         assert "press" not in tglion, "TG-Lion's real flow has no button in it"
         assert tglion.index("submit_account") < tglion.index("read_otp"), "number, then code"
-        assert tglion == ["submit_account", "read_otp", "await_final", "classify"]
+        assert by_key["tglion"].dialogue[0] == {"step": "send", "text": "/sell"}
+        assert tglion == [
+            "send",
+            "await",
+            "submit_account",
+            "read_otp",
+            "await",
+            "capture",
+            "capture",
+            "await_final",
+            "classify",
+        ]
 
         tgget = [s["step"] for s in by_key["tg_get2"].dialogue]
         assert "read_otp" in tgget, "TG GET asks for the code before it quotes anything"
         assert tgget.index("submit_account") < tgget.index("read_otp") < tgget.index("capture")
 
-        # `/start` returns the payout list directly; `/list` only opens a Sell|Buy menu.
-        assert by_key["tglion"].commands["prices"] == "/start"
+        # `/start` is TG-Lion's *account menu*. The payout list is `/list`, then Sell.
+        assert by_key["tglion"].commands["prices"] == "/list"
+        assert by_key["tglion"].commands["sell"] == "/sell"
         assert by_key["tg_get2"].commands["prices"] == "/cap"
+
+    with session_scope() as session:
+        tglion = {b.key: b for b in session.scalars(select(Buyer))}["tglion"]
+        # "Country wait time: 18 hrs", and the Congrats line lands about that much later.
+        # Null here meant every TG-Lion sale had no deadline it could be late against.
+        assert tglion.verification_seconds == 18 * 3600
 
 
 def test_every_seeded_dialogue_step_is_a_verb_the_interpreter_knows(data_dir) -> None:

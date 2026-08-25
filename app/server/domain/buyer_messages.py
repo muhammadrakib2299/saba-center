@@ -27,6 +27,16 @@ class EventKind(StrEnum):
     """Refused outright with no payment. TG-Lion: ``Freeze … No Add``."""
     BLOCKED = "blocked"
     """Cannot verify while our own session is live. The reason sign-out is protocol (B7b)."""
+    FULL = "full"
+    """The country is not being bought right now. TG-Lion answers a number for a full
+    country with ``This country is full`` before asking for anything, so the account was
+    never handed over and nothing has been spent. Different from *rejected*, which happens
+    after the buyer has the account."""
+    SECRET_REQUIRED = "secret_required"
+    """The account has a cloud password and the buyer wants it: TG-Lion replies
+    ``-Send Password [two-step]``. The run stops here rather than improvising (**R2**) —
+    observed 2026-08-25 on +491717460714, where a login code was sent in reply to this and
+    the sale simply never completed."""
     BALANCE = "balance"
     """A status/mirror message rather than an event about one account."""
 
@@ -69,6 +79,13 @@ _TGLION_WAIT_HOURS = re.compile(r"wait\s+time\s*[:•]?\s*(?P<hours>\d+)\s*(?:hr
 
 #: ❄️ Freeze +34643850914 No Add
 _TGLION_FREEZE = re.compile(r"freeze\s*\+?(?P<phone>\d{6,15})\s*no\s*add", re.I)
+
+#: This country is full  — the answer to a number for a country TG-Lion has stopped buying.
+#: It carries no phone, because it arrives before the bot has acknowledged one.
+_TGLION_COUNTRY_FULL = re.compile(r"\bthis\s+country\s+is\s+full\b", re.I)
+
+#: [⚠️]-Send Password [two-step]  — the account has a cloud password and the buyer wants it.
+_TGLION_TWO_STEP = re.compile(r"send\s+password\s*\[?\s*two[\s-]*step", re.I)
 
 #: 📥 - Account received - Number • +351960320803 [ 🇵🇹 ] - Price ( 0.65 ) !
 #:      Account will be automatically verified after 3600 seconds •
@@ -120,6 +137,24 @@ def parse_event(text: str) -> BuyerEvent | None:
             normalise_phone(m.group("phone")),
             price_cents=0,
             detail="frozen, no payment",
+            raw=raw,
+        )
+
+    # Both of these arrive before the buyer holds anything, so neither names a phone and
+    # neither is a rejection: nothing was handed over. They are read here rather than in the
+    # classifier because they are facts about what the bot said, not verdicts about an
+    # account — the classifier decides what to do with an offer that ends this way.
+    if _TGLION_TWO_STEP.search(raw) is not None:
+        return BuyerEvent(
+            EventKind.SECRET_REQUIRED,
+            detail="the buyer is asking for the account's cloud password",
+            raw=raw,
+        )
+
+    if _TGLION_COUNTRY_FULL.search(raw) is not None:
+        return BuyerEvent(
+            EventKind.FULL,
+            detail="the buyer has stopped taking this country for now",
             raw=raw,
         )
 

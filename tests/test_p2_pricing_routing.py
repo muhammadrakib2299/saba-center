@@ -24,15 +24,26 @@ FIXTURES = Path(__file__).parent / "fixtures" / "prices"
 
 class TestParsers:
     def test_tglion_list_line(self) -> None:
-        quote = parse_line("🇺🇿+998–UZ: 0.40$")
+        """TG-Lion brackets its flags. Stripping the flag leaves ``[]`` in front of the
+        ``+``, and an anchored pattern then matches nothing — which is exactly how the
+        whole list read as zero prices *and* zero complaints for a day."""
+        quote = parse_line("[🇺🇿]+998–UZ: 0.40$")
         assert (quote.country_iso, quote.dial_code, quote.price_cents) == ("uz", "+998", 40)
         assert quote.capacity is Capacity.OPEN
 
     def test_tglion_full_marker_is_capacity_not_price(self) -> None:
         """N17: TG-Lion publishes capacity inside the price list."""
-        quote = parse_line("🇰🇬+996–KG: 0.80$ → Full")
+        quote = parse_line("[🇰🇬]+996–KG: 0.80$ → Full")
         assert quote.price_cents == 80
         assert quote.capacity is Capacity.FULL
+
+    def test_a_nanp_area_code_is_agreement_not_disagreement(self) -> None:
+        """TG-Lion prints Puerto Rico as ``+1787`` and Bermuda as ``+14``. The letters are
+        unambiguous and ``+1`` is still the prefix, so rejecting these would drop two real
+        prices to guard against a misread that cannot happen."""
+        assert parse_line("[🇵🇷]+1787–PR: 0.45$").country_iso == "pr"
+        assert parse_line("[🇵🇷]+1787–PR: 0.45$").dial_code == "+1"
+        assert parse_line("[🇧🇲]+14–BM: 0.40$").country_iso == "bm"
 
     def test_tg_get2_cap_line(self) -> None:
         quote = parse_line("🇽🇰XK +383 → $1")
@@ -47,10 +58,18 @@ class TestParsers:
         quote = parse_line("+968 | 🇴🇲 | Oman | 1$")
         assert (quote.country_iso, quote.price_cents) == ("om", 100)
 
+    def test_the_same_columns_in_a_different_order_are_the_same_line(self) -> None:
+        """NewOne puts the flag last where TG-Lion puts the amount last. Counting from
+        either end reads one of them and silently rejects the other, which is why NewOne
+        had 68 unreadable lines and not a single price."""
+        quote = parse_line("+964 | Iraq | 2.00$ | 🇮🇶")
+        assert (quote.country_iso, quote.dial_code, quote.price_cents) == ("iq", "+964", 200)
+
     def test_a_dial_code_that_disagrees_with_its_iso_is_rejected(self) -> None:
         """A misread price routes stock to the wrong buyer, so disagreement fails closed."""
-        assert parse_line("🇪🇸+998–ES: 1$") is None
+        assert parse_line("[🇪🇸]+998–ES: 1$") is None
         assert parse_line("ES +998 → $1") is None
+        assert parse_line("+998 | Spain | 1$ | 🇪🇸") is None
 
     def test_zero_is_a_price_and_not_a_missing_one(self) -> None:
         quote = parse_line("🇪🇬EG +20 → $0.0")
@@ -59,6 +78,14 @@ class TestParsers:
     def test_prose_is_ignored_silently(self) -> None:
         assert parse_line("We buy from you → (Video)") is None
         assert parse_line("") is None
+
+    def test_a_country_with_no_dial_code_is_skipped_without_complaint(self) -> None:
+        """TG GET prices thirteen flag-only territories at ``+0`` — Antarctica, the EU, the
+        UN. No phone number can carry one, so they are not a misread and flagging them just
+        buries the lines that are."""
+        result = parse_price_list("🇦🇶AQ +0 → $1\n🇺🇳UN +0 → $0.70\n🇽🇰XK +383 → $1")
+        assert [q.country_iso for q in result.quotes] == ["xk"]
+        assert result.unparsed == []
 
     def test_the_captured_lists_parse(self) -> None:
         for path in sorted(FIXTURES.glob("*.txt")):
@@ -69,12 +96,22 @@ class TestParsers:
     def test_the_real_tglion_list_prices_match_what_was_observed(self) -> None:
         result = parse_price_list((FIXTURES / "tglion_list_sell.txt").read_text(encoding="utf-8"))
         prices = {q.country_iso: q.price_cents for q in result.quotes}
+        assert len(result.quotes) == 184
         assert prices["es"] == 100
         assert prices["sy"] == 20
         assert prices["de"] == 130
         assert prices["fk"] == 800
+        assert prices["pr"] == 45  # published as +1787
         full = {q.country_iso for q in result.quotes if q.capacity is Capacity.FULL}
-        assert {"kg", "tr", "br", "bs"} <= full
+        assert {"kg", "br", "bs", "om"} <= full
+        assert "tr" not in full  # 0.80$ and open on 2026-08-25
+
+    def test_the_real_newone_channel_prices_match(self) -> None:
+        result = parse_price_list((FIXTURES / "newone_channel.txt").read_text(encoding="utf-8"))
+        prices = {q.country_iso: q.price_cents for q in result.quotes}
+        assert prices["iq"] == 200  # last post wins; the country moved 2.85 → 2.00 in a day
+        assert prices["ua"] == 160
+        assert prices["la"] == 75
 
     def test_the_real_tg_get2_list_prices_match(self) -> None:
         result = parse_price_list((FIXTURES / "tg_get2_cap.txt").read_text(encoding="utf-8"))
@@ -85,7 +122,7 @@ class TestParsers:
         assert prices["eg"] == 0
 
     def test_an_unreadable_price_line_is_reported_not_swallowed(self) -> None:
-        result = parse_price_list("🇪🇸+34–ES: 1$\nsomething +99 that looks like 0.50$ but is not")
+        result = parse_price_list("[🇪🇸]+34–ES: 1$\nsomething +99 that looks like 0.50$ but is not")
         assert len(result.quotes) == 1
         assert len(result.unparsed) == 1
 

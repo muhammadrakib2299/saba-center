@@ -232,6 +232,83 @@ def test_sync_presses_the_menu_button_the_bot_actually_labels(data_dir) -> None:
     assert report.parsed == 1
 
 
+def test_a_deep_link_button_is_pressed_by_sending_the_command_it_encodes() -> None:
+    """Half of TG-Lion's keyboard is links, not callbacks.
+
+    *Sell* is `t.me/TGLionAPI_bot?start=<payload>`, which is why every press shows in the
+    chat as a bare `/start` with the payload hidden — and why a typed `/start` returns the
+    account menu instead. Telethon hands a URL button back rather than following it, so the
+    press has to become the message the link stands for.
+    """
+    from app.server.infra.telegram.telethon_gateway import _deep_link_command
+
+    assert _deep_link_command("https://t.me/TGLionAPI_bot?start=sell_list") == "/start sell_list"
+    assert _deep_link_command("t.me/TGLionAPI_bot?start=") == "/start"
+    assert _deep_link_command("https://t.me/TGLionAPI_bot?startapp=prices") == "/start prices"
+
+    # Anything that is not this bot answering with a command is left alone.
+    assert _deep_link_command("https://binance.com/pay") is None
+    assert _deep_link_command("https://t.me/TGLion_API") is None
+    assert _deep_link_command("") is None
+
+
+def test_the_sell_account_button_is_not_treated_as_a_price_menu(data_dir) -> None:
+    """*Sell Account* is not *Sell*, and pressing it starts a sale.
+
+    On TG-Lion's main menu that button opens the sell dialogue — the bot answers "Send
+    phone number" and waits for an account. A price refresh pressed it on 2026-08-25 and
+    read the prompt as the price list: no prices, and no complaint either.
+    """
+    from app.server.services import price_sync
+
+    assert "sell account" not in price_sync._PRICE_BUTTON_ALIASES
+
+    _seed_buyer_and_seller()
+
+    fake = FakeGateway()
+    fake.add_chat(555, handle="@tglion", replies={"/list": ["TG-Lion - Buy and Sell Accounts"]})
+    fake.add_button(
+        555,
+        "TG-Lion - Buy and Sell Accounts",
+        buttons=("Sell Account", "Buy Account", "Payout money"),
+        responses={"Sell Account": ["Send phone number"]},
+    )
+    set_gateway(fake)
+    try:
+        report = asyncio.run(price_sync.sync_all(actor="test"))
+    finally:
+        set_gateway(None)
+
+    assert fake.clicked == [], f"a price refresh must not open the sell dialogue: {fake.clicked}"
+    assert report.parsed == 0
+
+
+def test_a_reply_with_no_price_in_it_is_an_error_not_a_silence(data_dir) -> None:
+    """The failure that hid for a day: TG-Lion's `/start` returns the account menu, which
+    has no `$` anywhere. Nothing parsed, so nothing was stored; nothing *looked* like a
+    price, so nothing was flagged. The buyer just read "never" beside a full column."""
+    from app.server.services.price_sync import sync_all
+
+    _seed_buyer_and_seller()
+
+    fake = FakeGateway()
+    fake.add_chat(
+        555,
+        handle="@tglion",
+        replies={"/list": ["- TG-Lion - Buy and Sell Accounts -\n- Your rank | VIP1"]},
+    )
+    set_gateway(fake)
+    try:
+        report = asyncio.run(sync_all(actor="test"))
+    finally:
+        set_gateway(None)
+
+    assert report.parsed == 0
+    assert report.asked == [], "a buyer that answered with no prices was not really asked"
+    assert len(report.errors) == 1
+    assert "no line in the reply was a price" in report.errors[0]
+
+
 def test_sync_uses_the_first_reply_when_there_is_no_menu(data_dir) -> None:
     """A buyer answering the price command directly (no inline menu) is unchanged: the first
     reply is the price list."""
@@ -286,6 +363,131 @@ def test_sync_reads_a_price_channel_and_takes_the_newest_post_that_parses(data_d
         )
         assert russia.price_cents == 160, "the newest parsable post wins"
         assert russia.qty_wanted == 40
+
+
+def test_a_channel_that_posts_one_country_at_a_time_is_read_whole(data_dir) -> None:
+    """Both real price channels post a single country per message.
+
+    Stopping at the newest post that parsed therefore recorded exactly one country and
+    called the channel read — NewOne had 25 countries on offer and one row in the table.
+    """
+    from app.server.services.price_sync import sync_all
+
+    _seed_buyer_and_seller(with_channel=True)
+
+    fake = FakeGateway()
+    fake.add_chat(555, handle="@tglion", replies={"/list": ["🇺🇿+998–UZ: 0.40$"]})
+    channel = fake.add_chat(777, handle="@lionprices")
+    from app.server.infra.telegram import Message
+
+    channel.history.extend(
+        [
+            Message(id=1, peer_id=777, text="+964 | Iraq | 2.85$ | 🇮🇶", at=""),
+            Message(id=2, peer_id=777, text="Withdrawal requests accepted.", at=""),
+            Message(id=3, peer_id=777, text="+380 | Ukraine | 1.60$ | 🇺🇦", at=""),
+            Message(id=4, peer_id=777, text="+964 | Iraq | 2.00$ | 🇮🇶", at=""),
+        ]
+    )
+    set_gateway(fake)
+    try:
+        asyncio.run(sync_all(actor="test"))
+    finally:
+        set_gateway(None)
+
+    with session_scope() as session:
+        rows = {
+            row.country_iso: row.price_cents
+            for row in session.query(BuyerCountryPrice)  # type: ignore[attr-defined]
+            .filter(BuyerCountryPrice.source == "channel")
+            .all()
+        }
+    assert rows == {"iq": 200, "ua": 160}, "every post in the window, newest price per country"
+
+
+def test_replaying_a_channel_does_not_invent_price_drops(data_dir) -> None:
+    """A channel is months of price *changes*.
+
+    Ingesting each post as its own list walks every country through its own history and
+    raises a "fell 38%" alert at each step, for moves that happened weeks ago. The window is
+    read as one list, so a country is written once and only a real change since the last
+    pass is worth reporting.
+    """
+    from app.server.infra.models import PriceAlert
+    from app.server.services.price_sync import sync_all
+
+    _seed_buyer_and_seller(with_channel=True)
+
+    fake = FakeGateway()
+    fake.add_chat(555, handle="@tglion", replies={"/list": ["🇺🇿+998–UZ: 0.40$"]})
+    channel = fake.add_chat(777, handle="@lionprices")
+    from app.server.infra.telegram import Message
+
+    # Germany, three times over a month: 1.30 -> 0.80 -> 1.00. Only the last is the price.
+    channel.history.extend(
+        [
+            Message(id=1, peer_id=777, text="+49 | 🇩🇪 | Germany | 1.30$", at=""),
+            Message(id=2, peer_id=777, text="+49 | 🇩🇪 | Germany | 0.80$", at=""),
+            Message(id=3, peer_id=777, text="+49 | 🇩🇪 | Germany | 1$", at=""),
+        ]
+    )
+    set_gateway(fake)
+    try:
+        report = asyncio.run(sync_all(actor="test"))
+    finally:
+        set_gateway(None)
+
+    assert report.errors == []
+    with session_scope() as session:
+        germany = (
+            session.query(BuyerCountryPrice)  # type: ignore[attr-defined]
+            .filter(BuyerCountryPrice.country_iso == "de")
+            .one()
+        )
+        drops = (
+            session.query(PriceAlert)  # type: ignore[attr-defined]
+            .filter(PriceAlert.code == "price_drop")
+            .count()
+        )
+    assert germany.price_cents == 100, "the newest post is the price"
+    assert drops == 0, "the 1.30 -> 0.80 step is history, not news"
+
+
+def test_a_stale_channel_post_never_beats_todays_answer(data_dir) -> None:
+    """A channel is months of announcements; the command is what the buyer pays today.
+
+    Replaying the whole window is right for a buyer whose channel is its only price source,
+    and wrong the moment a complete list exists: TG-Lion posted Kazakhstan at 1$ in August
+    and now pays 0.70, so reading the channel last restored a price the buyer had changed.
+    """
+    from app.server.services.price_sync import sync_all
+
+    _seed_buyer_and_seller(with_channel=True)
+
+    fake = FakeGateway()
+    fake.add_chat(
+        555,
+        handle="@tglion",
+        replies={"/list": ["🇰🇿+7–KZ: 0.70$\n🇺🇿+998–UZ: 0.40$"]},
+    )
+    channel = fake.add_chat(777, handle="@lionprices")
+    from app.server.infra.telegram import Message
+
+    channel.history.append(Message(id=1, peer_id=777, text="+7 | 🇰🇿 | Kazakhstan | 1$", at=""))
+    set_gateway(fake)
+    try:
+        report = asyncio.run(sync_all(actor="test"))
+    finally:
+        set_gateway(None)
+
+    assert report.errors == []
+    with session_scope() as session:
+        row = (
+            session.query(BuyerCountryPrice)  # type: ignore[attr-defined]
+            .filter(BuyerCountryPrice.country_iso == "kz")
+            .one()
+        )
+    assert row.price_cents == 70, "the command answered today; the channel post is history"
+    assert row.source == "command"
 
 
 def test_sync_without_a_connected_account_says_so_rather_than_failing(data_dir) -> None:

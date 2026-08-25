@@ -12,13 +12,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import io
+import re
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from ...config import get_settings
 from ...infra.logging import get_logger
 from ...services import safety
 from .gateway import (
     AccountCredential,
+    AccountSnapshot,
     Identity,
     Message,
     PinnedPeer,
@@ -31,6 +35,11 @@ from .gateway import (
 
 log = get_logger("telegram")
 
+#: How many chats to count. An account with more than this is "a lot" for every purpose the
+#: number serves, and walking a five-figure dialog list on every verification is a cost the
+#: answer does not justify.
+DIALOG_SCAN_LIMIT = 500
+
 #: PySocks numeric proxy types, the form Telethon expects.
 _PROXY_TYPE = {"socks4": 1, "socks5": 2, "http": 3}
 
@@ -39,6 +48,27 @@ SERVICE_NOTIFICATIONS_ID = 777000
 
 #: How long to wait for the message a button press produces (TG-Lion's price list).
 CLICK_REPLY_TIMEOUT_S = 45
+
+#: A bot's own deep link: ``https://t.me/TGLionAPI_bot?start=<payload>``. Half of TG-Lion's
+#: keyboard is built from these rather than from callbacks, which is why every press shows
+#: up in the chat as a plain ``/start`` — Telegram sends the command and hides the payload.
+#: Telethon will not follow a URL button, so we read the payload out and send the command
+#: ourselves; that is the same message the button would have sent, and it is what finally
+#: gets the price list out of TG-Lion.
+_DEEP_LINK = re.compile(r"^(?:https?://)?(?:t|telegram)\.me/[\w\d_]+/?\?(?P<query>.+)$", re.I)
+
+
+def _deep_link_command(url: str) -> str | None:
+    """``t.me/bot?start=sell`` → ``/start sell``. ``None`` when it is not a bot deep link."""
+    match = _DEEP_LINK.match((url or "").strip())
+    if match is None:
+        return None
+    params = parse_qs(match.group("query"), keep_blank_values=True)
+    for key in ("start", "startapp", "startgroup"):
+        if key in params:
+            payload = (params[key][0] or "").strip()
+            return f"/start {payload}".strip()
+    return None
 
 
 def _proxy_tuple(proxy: ProxySpec | None):
@@ -160,6 +190,47 @@ class TelethonAccountSession:
                 return match.group(1)
         return None
 
+    async def snapshot(self) -> AccountSnapshot:
+        """The face and the chat counts, read while the client is already connected.
+
+        Deliberately total: every step is guarded, and a failure returns whatever was
+        gathered so far. This runs inside verification, and verification decides whether a
+        credential is sellable — a profile photo that will not download must never be able
+        to turn that answer into "unreachable".
+        """
+        photo: bytes | None = None
+        try:
+            buffer = io.BytesIO()
+            if await self._client.download_profile_photo("me", file=buffer) is not None:
+                photo = buffer.getvalue() or None
+        except Exception as exc:  # pragma: no cover - live network only
+            log.info("telegram.photo_unavailable", detail=str(exc)[:120])
+
+        counts = dict.fromkeys(
+            ("private", "bots", "groups", "channels", "archived", "unread", "total"), 0
+        )
+        scanned = False
+        try:
+            async for dialog in self._client.iter_dialogs(limit=DIALOG_SCAN_LIMIT):
+                counts["total"] += 1
+                if getattr(dialog, "archived", False):
+                    counts["archived"] += 1
+                if getattr(dialog, "unread_count", 0):
+                    counts["unread"] += 1
+                # Order matters: a megagroup answers yes to both `is_group` and
+                # `is_channel`, and it is a group.
+                if dialog.is_user:
+                    counts["bots" if getattr(dialog.entity, "bot", False) else "private"] += 1
+                elif dialog.is_group:
+                    counts["groups"] += 1
+                elif dialog.is_channel:
+                    counts["channels"] += 1
+            scanned = True
+        except Exception as exc:  # pragma: no cover - live network only
+            log.info("telegram.dialogs_unavailable", detail=str(exc)[:120])
+
+        return AccountSnapshot(photo=photo, dialogs=counts, scanned=scanned)
+
     async def authorizations(self) -> list[str]:
         """Other live sessions. TG GET refuses to pay while one exists (**B7b**)."""
         from telethon.tl import functions
@@ -227,9 +298,14 @@ class TelethonSellerSession:
         """Press an inline button and return the bot's next message.
 
         TG-Lion's ``/list`` reply carries a *Sell | Buy* inline keyboard; the actual price
-        list only arrives after the button is pressed. Pressing a real inline button is a
-        callback, not a text message, so we ask Telethon to press it and then wait for the
-        next message the bot sends.
+        list only arrives after the button is pressed.
+
+        Two kinds of button reach here and they behave nothing alike. A **callback** button
+        is pressed over the wire and the bot replies with a new message. A **deep-link**
+        button is a URL — ``t.me/TGLionAPI_bot?start=…`` — that Telethon will not follow: it
+        just hands the URL back. TG-Lion's *Sell* is the second kind, so we turn the link
+        into the ``/start <payload>`` the button would have sent and send that instead.
+        Without this the press silently did nothing and the sync read the menu as the list.
         """
         from telethon import events
 
@@ -258,6 +334,18 @@ class TelethonSellerSession:
             except Exception as exc:  # pragma: no cover - live network only
                 log.warning("telegram.button_click_failed", detail=str(exc)[:160])
                 return None
+            # Telethon returns a plain string for a URL button: the link, unfollowed. Send
+            # the command it encodes, and from here on it is an ordinary reply to wait for.
+            if isinstance(pressed, str):
+                command = _deep_link_command(pressed)
+                log.info(
+                    "telegram.button_is_deep_link",
+                    label=button_label,
+                    resolved=command or "not a bot deep link",
+                )
+                if command is None:
+                    return None
+                pressed = await self._client.send_message(peer.peer_id, command)
             # A callback press answers with a toast (``BotCallbackAnswer.message``). That is
             # a status line — "Loading…" — not the price list, so it is only a last resort.
             answer_text = (

@@ -1,19 +1,27 @@
 """Reading what a buyer pays.
 
-Pure. No I/O. Three formats, all captured verbatim from the operator's own Telegram and
+Pure. No I/O. Four formats, all captured verbatim from the operator's own Telegram and
 kept as fixtures in ``tests/fixtures/prices/``:
 
-    🇺🇿+998–UZ: 0.40$          TG-Lion  /list → Sell
-    🇰🇬+996–KG: 0.80$ → Full   TG-Lion  — capacity is published *inside* the price list
-    🇽🇰XK +383 → $1            TG GET   /cap
-    +7 | 🇷🇺 | Russia | 1.4$   TG-Lion  channel post
+    [🇺🇿]+998–UZ: 0.40$          TG-Lion  /list → Sell
+    [🇰🇬]+996–KG: 0.80$ → Full   TG-Lion  — capacity is published *inside* the price list
+    🇽🇰XK +383 → $1              TG GET   /cap
+    +7 | 🇷🇺 | Russia | 1.4$     TG-Lion  channel post — the amount is last
+    +964 | Iraq | 2.00$ | 🇮🇶     NewOne   channel post — the *flag* is last
+
+The two channel shapes are the same idea with the columns swapped, so the pipe format is
+read by *finding* the dial code and the amount among the fields rather than by counting
+from either end. Assuming a position is what left NewOne with 68 unreadable lines and no
+prices at all.
 
 Two rules that are not negotiable, because a mis-parsed price silently mis-routes every
 account:
 
 * **The dial code and the ISO letters must agree.** `+7` is both RU and KZ, `+1` is a dozen
   territories, `+599` is BQ and CW. When a line's two halves disagree, the line is rejected
-  rather than guessed.
+  rather than guessed. The one licence: a NANP territory printed with its area code
+  attached — TG-Lion writes Puerto Rico `+1787` and Bermuda `+14` — still agrees, because
+  the country's real code is the prefix and the letters are unambiguous.
 * **Prices are integer cents.** `1.2$` is 120. Never a float, never 12.
 """
 
@@ -30,6 +38,11 @@ from .states import Capacity
 #: Regional-indicator pairs render country flags; they carry no information the ISO code
 #: does not, and they break naive regexes, so they are stripped first.
 _FLAG = re.compile("[\U0001f1e6-\U0001f1ff]{1,2}")
+
+#: What a removed flag leaves behind. TG-Lion brackets every flag — ``[🇺🇿]+998–UZ: 0.40$``
+#: — so stripping it leaves ``[]`` in front of a pattern anchored on the ``+``. That empty
+#: pair is why the whole TG-Lion list read as zero prices and zero complaints.
+_EMPTY_BRACKETS = re.compile(r"[\[(]\s*[\])]")
 
 #: ``🇺🇿+998–UZ: 0.40$`` — en dash between the code and the letters, optional ``→ Full``.
 _TGLION_LIST = re.compile(
@@ -106,7 +119,7 @@ def _quantity(text: str, *, after: str = "") -> int | None:
 
 
 def _strip_flags(line: str) -> str:
-    return _FLAG.sub("", line).strip()
+    return _EMPTY_BRACKETS.sub("", _FLAG.sub("", line)).strip()
 
 
 def iso_from_flag(text: str) -> str | None:
@@ -123,19 +136,27 @@ def iso_from_flag(text: str) -> str | None:
     return letters.lower() if letters.isalpha() else None
 
 
-def _dial_matches_iso(dial: str, iso: str) -> bool:
-    """Does this ISO code actually use this calling code?
+def _agreed_dial(dial: str, iso: str) -> str | None:
+    """The country's calling code, when the line's two halves agree — otherwise ``None``.
 
-    ``phonenumbers`` knows; guessing does not. A line whose halves disagree is a line we
-    have misread, and a misread price routes stock to the wrong buyer.
+    ``phonenumbers`` knows which code a region uses; guessing does not. A line whose halves
+    disagree is a line we have misread, and a misread price routes stock to the wrong buyer.
+
+    One shape counts as agreement rather than disagreement: a NANP territory printed with
+    its area code attached. TG-Lion writes Puerto Rico as ``+1787`` and Bermuda as ``+14``;
+    the letters are unambiguous and ``+1`` is still the prefix, so rejecting those would
+    drop two real prices to protect against a misread that cannot happen. The canonical code
+    is what comes back, so the matrix shows every ``+1`` territory the same way; the line as
+    published is kept in ``raw``.
     """
     try:
         expected = phonenumbers.country_code_for_region(iso.upper())
     except Exception:  # pragma: no cover - defensive
-        return False
+        return None
     if not expected:
-        return False
-    return str(expected) == dial.lstrip("+")
+        return None
+    printed, code = dial.lstrip("+"), str(expected)
+    return f"+{code}" if printed.startswith(code) else None
 
 
 def _iso_from_dial(dial: str) -> str | None:
@@ -158,7 +179,7 @@ def parse_line(line: str) -> PriceQuote | None:
 
     if (m := _TGLION_LIST.match(text)) is not None:
         iso, dial = m.group("iso").lower(), m.group("dial")
-        if not _dial_matches_iso(dial, iso):
+        if (code := _agreed_dial(dial, iso)) is None:
             return None
         cents = to_cents(f"{m.group('amount')}$")
         if cents is None:
@@ -168,45 +189,70 @@ def parse_line(line: str) -> PriceQuote | None:
         qty = _quantity(raw, after=tail)
         if qty == 0:
             tail_full = Capacity.FULL
-        return PriceQuote(iso, f"+{dial}", cents, tail_full, qty, raw)
+        return PriceQuote(iso, code, cents, tail_full, qty, raw)
 
     if (m := _TGGET_CAP.match(text)) is not None:
         iso, dial = m.group("iso").lower(), m.group("dial")
-        if not _dial_matches_iso(dial, iso):
+        if (code := _agreed_dial(dial, iso)) is None:
             return None
         cents = to_cents(f"${m.group('amount')}")
         if cents is None:
             return None
         qty = _quantity(raw, after=text[m.end() :])
-        return PriceQuote(iso, f"+{dial}", cents, Capacity.FULL if qty == 0 else capacity, qty, raw)
+        return PriceQuote(iso, code, cents, Capacity.FULL if qty == 0 else capacity, qty, raw)
 
     if "|" in raw:
-        fields = [f.strip() for f in raw.split("|")]
-        dial_match = _CHANNEL_DIAL.match(_strip_flags(fields[0]))
-        amount_match = _CHANNEL_AMOUNT.match(_strip_flags(fields[-1]))
-        if dial_match and amount_match:
-            dial = dial_match.group("dial")
-            # The flag carries the ISO code; the calling code alone may not.
-            iso = iso_from_flag(raw) or _iso_from_dial(dial)
-            if iso is None:
-                return None
-            if not _dial_matches_iso(dial, iso):
-                return None
-            cents = to_cents(f"{amount_match.group('amount')}$")
-            if cents is None:
-                return None
-            # Middle fields carry the country name and, on some channels, the quantity.
-            qty = _quantity(raw, after=" | ".join(fields[1:-1]))
-            return PriceQuote(
-                iso, f"+{dial}", cents, Capacity.FULL if qty == 0 else capacity, qty, raw
-            )
+        return _parse_pipe_line(raw, capacity)
 
     return None
+
+
+def _parse_pipe_line(raw: str, capacity: Capacity) -> PriceQuote | None:
+    """``+7 | 🇷🇺 | Russia | 1.4$`` and ``+964 | Iraq | 2.00$ | 🇮🇶`` are one format.
+
+    Two buyers publish the same four columns in different orders, and one of them pads the
+    post with a rule of dashes. So the dial code and the amount are *found* rather than
+    counted to: the field that is only a calling code, and the field that is only an amount.
+    Everything else is prose the quantity may be hiding in.
+    """
+    dial: str | None = None
+    amount: str | None = None
+    rest: list[str] = []
+
+    for column in raw.split("|"):
+        cleaned = _strip_flags(column)
+        if dial is None and (m := _CHANNEL_DIAL.match(cleaned)) is not None:
+            dial = m.group("dial")
+        elif amount is None and (m := _CHANNEL_AMOUNT.match(cleaned)) is not None:
+            amount = m.group("amount")
+        else:
+            rest.append(cleaned)
+
+    if dial is None or amount is None:
+        return None
+
+    # The flag carries the ISO code exactly; the calling code alone may not.
+    iso = iso_from_flag(raw) or _iso_from_dial(dial)
+    if iso is None:
+        return None
+    if (code := _agreed_dial(dial, iso)) is None:
+        return None
+    cents = to_cents(f"{amount}$")
+    if cents is None:
+        return None
+    qty = _quantity(raw, after=" | ".join(rest))
+    return PriceQuote(iso, code, cents, Capacity.FULL if qty == 0 else capacity, qty, raw)
 
 
 #: A line worth complaining about: it has a currency mark and a dial code, so it *meant*
 #: to be a price. Anything else is prose and is ignored silently.
 _LOOKS_LIKE_PRICE = re.compile(r"\+\d{1,4}.*[\d.,]+\s*\$|\$\s*[\d.,]+")
+
+#: ``+0`` is not a calling code. TG GET's ``/cap`` prices thirteen flag-only territories
+#: that way — 🇦🇶 Antarctica, 🇪🇺 the EU, 🇺🇳 the UN, 🇧🇻 Bouvet Island — and no phone number
+#: can ever carry one. They are skipped in silence rather than flagged: an unreadable line
+#: is a line we got wrong and should look at, and these are neither.
+_NO_DIAL = re.compile(r"\+0(?!\d)")
 
 
 def parse_price_list(text: str) -> PriceListResult:
@@ -217,7 +263,11 @@ def parse_price_list(text: str) -> PriceListResult:
         quote = parse_line(line)
         if quote is not None:
             quotes[quote.country_iso] = quote
-        elif _LOOKS_LIKE_PRICE.search(_strip_flags(line)):
+            continue
+        stripped = _strip_flags(line)
+        if _NO_DIAL.search(stripped):
+            continue
+        if _LOOKS_LIKE_PRICE.search(stripped):
             unparsed.append(line.strip()[:200])
 
     return PriceListResult(quotes=list(quotes.values()), unparsed=unparsed)

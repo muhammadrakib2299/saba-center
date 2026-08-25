@@ -49,7 +49,12 @@ CHANNEL_LOOKBACK = 40
 
 #: The payout list — "We buy from you" — is the *Sell* side of a buyer's price menu
 #: (TG-Lion: `/list` → "Select price list type: Sell | Buy"). We press it by label.
-_PRICE_BUTTON_ALIASES = ("sell", "sell account", "we buy from you")
+#:
+#: *Sell Account* is deliberately not here. It looks like the same word and it is a
+#: different thing: on TG-Lion's main menu it opens the sell dialogue and the bot answers
+#: "Send phone number", so a price refresh that pressed it left the bot waiting for an
+#: account. Observed 2026-08-25 — it is how the old `/start` price command failed.
+_PRICE_BUTTON_ALIASES = ("sell", "we buy from you")
 
 
 def _price_button(message: Message) -> str | None:
@@ -141,9 +146,15 @@ async def sync_all(*, actor: str = "scheduler") -> SyncReport:
 
     try:
         for target in targets:
-            await _ask(client, target, report, actor=actor)
+            # Listen first, ask second, because the answer to a direct question outranks a
+            # headline. A channel is a stream of announcements going back months — TG-Lion
+            # posted Kazakhstan at 1$ in August and now pays 0.70 — so replaying the window
+            # after the command answered would quietly restore prices the buyer has since
+            # changed. Asking last means the buyer's own complete list has the final word,
+            # and the channel only fills in what the list does not carry.
             for channel in target["channels"]:
                 await _listen(client, target, channel, report, actor=actor)
+            await _ask(client, target, report, actor=actor)
     finally:
         await client.close()
 
@@ -194,7 +205,19 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
     # A price *command* returns the buyer's whole list, so a country's absence from it
     # means they have stopped buying — worth recording. A channel post or a paste is not
     # that evidence and never sweeps.
+    before = report.parsed
     _ingest(target["key"], text, "command", report, actor=actor, full_list=True)
+    if report.parsed == before:
+        # The bot answered and none of it was a price. That is how TG-Lion sat at "never"
+        # for a day: `/start` returned the main menu, which contains no `$` at all, so
+        # there was nothing to parse *and* nothing to complain about. Silence about an
+        # answer we did not understand is worse than a wrong price — say so.
+        report.errors.append(
+            f"{target['key']}: {command} was answered, but no line in the reply was a "
+            f"price — check the command and the button label. First line: "
+            f"{text.strip().splitlines()[0][:80]!r}"
+        )
+        return
     report.asked.append(target["key"])
 
 
@@ -206,21 +229,36 @@ async def _listen(client, target: dict, channel: dict, report: SyncReport, *, ac
         report.errors.append(f"{target['key']} channel {channel['title']}: {exc}")
         return
 
-    # Newest first: the most recent post that actually contains prices wins, so an
-    # announcement or a gift post between price lists does not blank the table.
-    for message in reversed(messages):
-        if not message.text:
-            continue
-        before = report.parsed
-        _ingest(target["key"], message.text, "channel", report, actor=actor, quiet=True)
-        if report.parsed > before:
-            report.listened.append(f"{target['key']}:{channel['title'] or channel['peer_id']}")
-            with session_scope() as session:
-                row = session.get(BuyerChannel, channel["id"])
-                if row is not None:
-                    row.last_parsed_at = utcnow()
-                    row.last_post_at = utcnow()
-            return
+    # The whole window, oldest first, read as **one** list.
+    #
+    # Both observed channels post a single country per message — `+964 | 🇮🇶 | Iraq | 1.4$` —
+    # so stopping at the newest post that parsed recorded one country and called the channel
+    # read: NewOne had 25 countries on offer and one row in the table.
+    #
+    # Joining the posts rather than ingesting them one by one matters for a second reason.
+    # A channel is months of price *changes*, and replaying them as separate lists walks each
+    # country through its own history — one write and one "price fell 38%" alert per step,
+    # for moves that happened weeks ago. Parsing the window as a single list keeps the last
+    # post per country and nothing else, so each country is written once and only a genuine
+    # change since the previous pass is worth reporting.
+    #
+    # An announcement or a gift post between price posts costs nothing: it yields no prices,
+    # and a channel never sweeps for delisting, so it cannot blank the table either.
+    text = "\n".join(message.text for message in messages if message.text)
+    if not text.strip():
+        return
+
+    before = report.parsed
+    _ingest(target["key"], text, "channel", report, actor=actor, quiet=True)
+    if report.parsed == before:
+        return
+
+    report.listened.append(f"{target['key']}:{channel['title'] or channel['peer_id']}")
+    with session_scope() as session:
+        row = session.get(BuyerChannel, channel["id"])
+        if row is not None:
+            row.last_parsed_at = utcnow()
+            row.last_post_at = utcnow()
 
 
 def _ingest(

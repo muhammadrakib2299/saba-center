@@ -46,27 +46,45 @@ SEEDS: tuple[BuyerSeed, ...] = (
         bot_handle="@TGLionAPI_bot",
         peer_id=7407502440,
         transport=Transport.BOT_CHAT,
-        # `/start` returns the payout list directly. `/list` only opens a "Select price list
-        # type: Sell | Buy" menu whose Sell button then sends `/start` anyway (SESSION.md
-        # §24, observed) — so asking for `/start` skips a round trip and a button press.
-        commands={"start": "/start", "settings": "/settings", "prices": "/start"},
+        # Read off the bot's own command menu on 2026-08-25. `/start` is the *main menu* and
+        # nothing else — the earlier note claiming it returns the payout list was wrong, and
+        # it is why this buyer showed no prices at all. The list is `/list` → press *Sell*.
+        commands={
+            "start": "/start",
+            "sell": "/sell",
+            "settings": "/settings",
+            "prices": "/list",
+            "withdraw": "/withdraw",
+            "payment": "/payment",
+        },
         active=True,
-        verification_seconds=None,
-        entry="send the number, then the login code — there is no /sell and no button",
-        price_source="/start (or /list → Sell), and the @TGLion_API channel",
+        # "Country wait time: 18 hrs" on the receipt, and the Congrats line lands about that
+        # much later — +380969539213 was received 16:58 and credited 11:02 the next day.
+        verification_seconds=18 * 3600,
+        entry="/sell → 'Send phone number', then the number, then the login code",
+        price_source="/list → Sell, and the @TGLion_API channel",
         channel="@TGLion_API",
         notes=(
             "Confirms unprompted, one line per account: 'Congrats +<phone> Add 1$'. "
             "Rejects with 'Freeze +<phone> No Add' — a verdict the inherited audit never "
-            "mentions. Publishes capacity inline in the price list as '→ Full'. "
-            "Balance and rank via /settings."
+            "mentions. Refuses a full country at the door with 'This country is full', and "
+            "asks for the cloud password with '-Send Password [two-step]' when the account "
+            "has one. Publishes capacity inline in the price list as '→ Full'. Balance and "
+            "rank via /settings. Half its keyboard is deep links, not callbacks: every "
+            "press shows in the chat as a bare /start with the payload hidden."
         ),
-        # Observed end to end on 2026-08-25 (SESSION.md §24): the bare number, then the
-        # login code, then the receipt. There is no *Sell Account* button anywhere in the
-        # real flow, so no `press` step — the earlier one was inferred, not seen.
+        # Observed end to end on 2026-08-25: `/sell`, the prompt, the bare number, the login
+        # code, the receipt. The *verdict* is not part of the run and must not be waited for
+        # — it arrives up to 18 hours later, unprompted, and reconciliation reads it. What
+        # the run waits for is the receipt, which comes in seconds.
         dialogue=[
+            {"step": "send", "text": "/sell"},
+            {"step": "await", "kind": "prompt", "timeout_s": 60},
             {"step": "submit_account"},
             {"step": "read_otp"},
+            {"step": "await", "kind": "received", "timeout_s": 180},
+            {"step": "capture", "field": "quoted_price"},
+            {"step": "capture", "field": "verification_deadline"},
             {"step": "await_final", "timeout_s": 600},
             {"step": "classify"},
         ],

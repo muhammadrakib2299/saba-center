@@ -115,6 +115,29 @@ class TestParsing:
         assert event.price_cents == 50
         assert event.verification_seconds == 18 * 3600
 
+    def test_a_full_country_is_refused_at_the_door_not_after_the_handover(self) -> None:
+        """TG-Lion answers a number for a country it has stopped buying with this, before
+        asking for a login code. Nothing was handed over, so it is not a rejection: the
+        account is still ours and still sellable somewhere else."""
+        event = parse_event("This country is full")
+        assert event is not None
+        assert event.kind is EventKind.FULL
+        assert event.phone == ""
+        assert event.price_cents is None
+
+    def test_a_two_step_account_is_a_stop_not_a_prompt_to_improvise(self) -> None:
+        """Observed on +491717460714: the bot asked for the cloud password, a login code was
+        sent back instead, and the sale simply never completed. R2 — the run stops."""
+        event = parse_event("[⚠️]-Send Password [two-step]")
+        assert event is not None
+        assert event.kind is EventKind.SECRET_REQUIRED
+
+    def test_neither_new_stop_reaches_reconciliation(self) -> None:
+        """Both arrive without a phone number, and reconciliation only acts on events that
+        name an account — so they can never mark the wrong offer."""
+        for text in ("This country is full", "-Send Password [two-step]"):
+            assert parse_event(text).phone == ""
+
     def test_tgget_credit(self) -> None:
         event = parse_event(TGGET_SOLD)
         assert event.kind is EventKind.SOLD

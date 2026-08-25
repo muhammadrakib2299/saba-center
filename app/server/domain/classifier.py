@@ -184,6 +184,17 @@ DEFAULT_MARKERS: dict[str, list[dict]] = {
         {"kind": "rejected", "pattern": r"\bfreeze\b.*\bno\s*add\b", "is_regex": True},
         {"kind": "sold", "pattern": r"\bcongrats\b.*\badd\b", "is_regex": True},
         {"kind": "country_full", "pattern": "→ full", "is_regex": False},
+        # Observed 2026-08-25. The bot answers a number for a country it has stopped buying
+        # with this, before asking for anything — so the account was never handed over.
+        {"kind": "country_full", "pattern": "this country is full", "is_regex": False},
+        # "[⚠️]-Send Password [two-step]" — the account has a cloud password. Ordered above
+        # country_full by KIND_ORDER, which is what we want: it stops the run rather than
+        # letting a login code be sent into a password prompt, as happened on +491717460714.
+        {
+            "kind": "needs_2fa",
+            "pattern": r"send\s+password\s*\[?\s*two[\s-]*step",
+            "is_regex": True,
+        },
     ],
     "tg_get2": [
         {"kind": "blocked", "pattern": "active session you haven't logged out", "is_regex": False},

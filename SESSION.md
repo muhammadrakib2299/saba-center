@@ -1989,3 +1989,120 @@ And the gates are deliberately still shut: safe mode is on, no buyer has `live_r
 first automated run should still be one account, watched, with a dry run before it — the dialogues
 are now *observed* rather than guessed, which is a much better place to start from than yesterday,
 but a dry run against the fake is not the same as TG-Lion actually taking an account.
+
+---
+
+## 26 · 2026-08-25 — Phase 2: the admission report, and "can I sell this?" answered in one place
+
+**Asked:** build Phase 2 — replace "31 imported ✅" with a real verdict, and give each account a
+sell-readiness checklist.
+
+### The idea
+
+Six things must be true before an account can be sold, and they were recorded in six different
+places: the verify result, the sidecar's API credentials, the exit's health, the R2 2FA gap, the
+country resolution, and whether any buyer is paying for that country today. An operator asking
+*"can I sell this?"* had to check all six by eye, and the honest answer to *"why not?"* was usually
+somewhere they had not looked.
+
+`services/readiness.py` gathers them. Nothing dials anything — every check reads a fact an earlier
+step already wrote, which is what makes it cheap enough for a whole inventory and safe inside an
+HTTP request.
+
+### Order is the design
+
+The checks run **by dependency**, and only the **first** failure is reported:
+
+```
+credentials → exit → alive → 2FA → country → a buyer wants it
+```
+
+The first draft had `alive` above `exit`, and against the real inventory it said
+**"31 accounts need verifying."** True, and useless: verification runs *through* the exit, and the
+exit is down. Reordered, it says **"31 blocked on the exit"** — one subscription, thirty-one
+accounts. Naming a symptom instead of the fix is exactly the failure this feature exists to stop,
+and the test that pins it fails with `assert 'alive' == 'exit'` if the order slips back.
+
+`summarise()` counts each account **once**, against its first blocker. Counting every failure
+would report the same 31 accounts under four headings and hide that one fix clears them all.
+
+### A regression of my own, found by using it
+
+The first run against real data reported *"Exit: gate.kookeey.info:1000 reachable"* — which §23
+had already proved false. The stored `health` was a stale `ok` from the old TCP check.
+
+Trying to refresh it surfaced the actual bug:
+
+```
+LockedError: The vault is locked. Unlock it before touching secrets.
+```
+
+§23's `check_one` rewrite decrypts the proxy password to test credentials — and `check_proxies`
+is a **scheduled job** (`jobs.py:53`), which runs unattended, and a restart locks the vault. So
+**§23 silently broke unattended exit monitoring**, and would have kept reporting a stale verdict
+indefinitely.
+
+Fixed honestly rather than by unlocking something: when the vault is locked the probe falls back
+to bare reachability under its own code, `tcp_only`, and **does not touch `health` at all**. It
+never claims an exit is healthy on a test that cannot see authentication — which is how the silent
+outage happened in the first place. Both paths verified:
+
+```
+locked   → tcp_only  · health left at its last real verdict
+unlocked → auth_failed · health → dead
+```
+
+### What was built
+
+| File | What |
+|---|---|
+| `services/readiness.py` (new) | `Check`, `Readiness`, `for_account`, `ReadinessSummary`, `summarise` |
+| `services/proxies.py` | `_tcp_only` fallback; `check_one` degrades safely when the vault is locked |
+| `services/importing.py` | `scan_status` gains `quarantined`, `availability` (where accounts actually landed) and the readiness summary |
+| `api/schemas.py`, `routes/accounts.py` | `GET /accounts/{phone}/readiness`, `GET /accounts/readiness:summary` |
+| `web/ImportsPage.tsx` | `AdmissionVerdict` — "N of 31 can be sold now", worth `$X`, then the blockers ranked with *fix this first* on the top one |
+| `web/AccountDrawer.tsx` | `ReadinessSection` — the six checks with ✓/✗, the failing detail, and which to fix first |
+
+One thing worth recording: `GET /accounts/readiness:summary` had to be declared **above**
+`GET /accounts/{phone}`, or FastAPI matches it as a phone number — the first live call came back
+*"No account with the number readiness:summary."*
+
+### Verified
+
+```text
+$ ruff check app/ tests/            All checks passed!
+$ ruff format --check app/ tests/   81 files already formatted
+$ pytest                            285 passed  (277 + 8 new)
+$ npm run build (app/web)           clean
+```
+
+Driven against the live API, not just the fake:
+
+```
+GET /accounts/readiness:summary
+  {"total":31,"ready":0,"in_flight":0,"blockers":{"exit":31},"revenue_cents":0}
+
+GET /accounts/2385912118/readiness
+  OK  API credentials  present
+  XX  Exit             gate.kookeey.info:1000 — the exit rejected the credentials
+  XX  Signs in         never verified — run a check
+  OK  2FA              none set
+  OK  Country          CV
+  XX  A buyer wants it no active buyer is listing this country
+```
+
+That last line is correct and worth reading twice: the price tables are empty because no sync has
+run since the §22 reset, and a sync needs a connected seller account. The feature is reporting a
+real gap, not a bug.
+
+**A note on the suite.** One full run failed
+`test_p6_manual_sales_and_scan.py::test_the_login_code_endpoint_is_a_task` with `404 == 202`; the
+next run of that file failed a *different* test, and the run after passed everything. These are the
+two pre-existing Windows `[WinError 32]` import/file-lock flakes §16 and §17 already documented —
+non-deterministic, and unrelated to this change. Recorded rather than waved away.
+
+### Still true
+
+Nothing here unblocks selling. `ready: 0 / 31` is the honest state, and the blocker it names —
+**the exit** — is the same one at the top of TODO. What changed is that the app now says so in one
+line instead of leaving it to be pieced together.

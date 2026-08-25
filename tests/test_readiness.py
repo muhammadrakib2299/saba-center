@@ -1,0 +1,156 @@
+"""Can this account actually be sold — and if not, what is the first thing to fix?
+
+Six facts that already existed in six different places. The point of gathering them is that
+reading them one at a time is exactly how a blocker goes unnoticed, so these tests care as
+much about *which* blocker is reported as about the yes/no.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+
+from app.server.domain.states import Availability, Liveness
+from app.server.infra.db import session_scope
+from app.server.infra.models import Account, Buyer, Proxy
+from app.server.services import pricing, readiness
+from app.server.services.importing import Importer
+from tests.conftest import make_pair
+
+PHONE = "34643850914"  # +34 Spain
+
+
+@pytest.fixture()
+def one_account(data_dir: Path, tmp_path: Path):
+    """A real imported account, so the checks read the same rows production writes."""
+    source = tmp_path / "src"
+    source.mkdir()
+    make_pair(source, PHONE)
+    Importer().run(source)
+
+    with session_scope() as session:
+        proxy = session.scalar(select(Proxy))
+        proxy.health = "ok"
+        account = session.scalar(select(Account))
+        account.liveness = Liveness.ALIVE
+        account.availability = Availability.SELLABLE
+        buyer = Buyer(key="tglion", display_name="TG-Lion", bot_handle="@x", peer_id=1, active=True)
+        session.add(buyer)
+        session.flush()
+        pricing.ingest_price_list(session, buyer, "ES +34 → $1.00", full_list=True)
+    return PHONE
+
+
+def _report(phone: str):
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == phone))
+        return readiness.for_account(session, account)
+
+
+def test_an_account_with_everything_in_place_is_ready(one_account) -> None:
+    report = _report(one_account)
+    assert report.ready, {c.key: c.detail for c in report.checks if not c.ok}
+    assert report.blocker is None
+    assert report.best_buyer == "tglion"
+    assert report.best_price_cents == 100
+
+
+def test_a_dead_exit_outranks_an_unverified_account(one_account) -> None:
+    """Liveness is *learned through* the exit, so reporting "needs verifying" when the exit
+    is down names a symptom and hides the one fix that would clear it."""
+    with session_scope() as session:
+        session.scalar(select(Proxy)).health = "dead"
+        session.scalar(select(Account)).liveness = Liveness.UNKNOWN
+
+    report = _report(one_account)
+
+    assert report.blocker is not None
+    assert report.blocker.key == "exit", "the exit must be reported above liveness"
+    assert not report.ready
+
+
+def test_missing_api_credentials_outrank_everything(one_account) -> None:
+    """Nothing can be dialled without them, so no other fix helps."""
+    with session_scope() as session:
+        account = session.scalar(select(Account))
+        account.api_id = None
+        session.scalar(select(Proxy)).health = "dead"
+
+    assert _report(one_account).blocker.key == "credentials"
+
+
+def test_the_r2_two_fa_gap_blocks_a_sale(one_account) -> None:
+    """A cloud password we do not hold means the buyer cannot finish (R2)."""
+    with session_scope() as session:
+        account = session.scalar(select(Account))
+        account.twofa_present = True
+        account.twofa_password_enc = None
+
+    report = _report(one_account)
+    assert report.blocker.key == "twofa"
+    assert "do not hold" in report.blocker.detail
+
+
+def test_a_delisted_country_means_no_buyer_wants_it(one_account) -> None:
+    """§24: TG GET dropped CU, FJ and GB. A stale row must not read as a live offer."""
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer))
+        pricing.ingest_price_list(session, buyer, "FR +33 → $0.90", full_list=True)
+
+    report = _report(one_account)
+    assert report.blocker.key == "buyer"
+    assert report.best_price_cents is None
+
+
+def test_the_summary_counts_each_account_once_against_its_first_blocker(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    """Counting every failure would report the same accounts under four headings and hide
+    that a single fix clears them all."""
+    source = tmp_path / "src"
+    source.mkdir()
+    make_pair(source, PHONE)
+    make_pair(source, "2385912118")
+    Importer().run(source)
+
+    with session_scope() as session:
+        # One exit, both accounts, and it is down — plus neither is verified.
+        session.scalar(select(Proxy)).health = "dead"
+
+    with session_scope() as session:
+        summary = readiness.summarise(session)
+
+    assert summary.total == 2
+    assert summary.ready == 0
+    assert summary.blockers == {"exit": 2}, "one blocker, both accounts — not four entries"
+
+
+def test_offered_and_sold_accounts_are_in_flight_not_blocked(one_account) -> None:
+    """Saying "not ready" about an account already with a buyer would be noise."""
+    with session_scope() as session:
+        session.scalar(select(Account)).availability = Availability.SOLD
+
+    with session_scope() as session:
+        summary = readiness.summarise(session)
+
+    assert summary.in_flight == 1
+    assert summary.blockers == {}
+    assert summary.ready == 0
+
+
+def test_readiness_never_reveals_a_secret(one_account) -> None:
+    """I7 — the exit's credentials exist; they are never in a detail string.
+
+    The password is read back out of the vault rather than out of a fixture file, so this
+    also proves the stored one is what would leak if a detail string ever carried it.
+    """
+    from app.server.services.proxies import decrypt_password
+
+    with session_scope() as session:
+        password = decrypt_password(session.scalar(select(Proxy)))
+    assert password, "the fixture's exit does carry a password, or this proves nothing"
+
+    rendered = " ".join(c.detail for c in _report(one_account).checks)
+    assert password not in rendered

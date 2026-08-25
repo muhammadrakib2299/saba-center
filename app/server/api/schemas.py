@@ -217,8 +217,37 @@ class ImportPreviewOut(BaseModel):
     items: list[ImportPreviewItemOut]
 
 
+class ReadinessCheckOut(BaseModel):
+    key: str
+    label: str
+    ok: bool
+    detail: str
+
+
+class ReadinessOut(BaseModel):
+    """Whether one account could actually be sold right now, and if not, what to fix."""
+
+    phone_masked: str
+    ready: bool
+    blocker: str | None = None
+    """The key of the *first* failed check — the one worth acting on."""
+    best_buyer: str | None = None
+    best_price_cents: int | None = None
+    checks: list[ReadinessCheckOut] = Field(default_factory=list)
+
+
+class ReadinessSummaryOut(BaseModel):
+    """The same checks across a set of accounts, counting only each one's first failure."""
+
+    total: int
+    ready: int
+    in_flight: int
+    blockers: dict[str, int]
+    revenue_cents: int
+
+
 class ImportScanOut(BaseModel):
-    """Progress of the health scan that follows an import."""
+    """Progress of the health scan that follows an import — and its verdict."""
 
     import_id: int
     total: int
@@ -228,6 +257,11 @@ class ImportScanOut(BaseModel):
     outcomes: dict[str, int]
     proxies: list[dict]
     duplicates: int
+    quarantined: int = 0
+    """Pairs this import refused: a broken session, or a sidecar too thin to dial."""
+    availability: dict[str, int] = Field(default_factory=dict)
+    """Where the imported accounts ended up — the admission verdict, not the raw outcomes."""
+    readiness: ReadinessSummaryOut | None = None
     done: bool
 
 

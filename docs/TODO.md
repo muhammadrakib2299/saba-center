@@ -6,7 +6,7 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-25** (SESSION.md §25)
+Last updated: **2026-08-25** (SESSION.md §26)
 
 ---
 
@@ -29,12 +29,6 @@ Last updated: **2026-08-25** (SESSION.md §25)
 ---
 
 ## 🟠 Next code work
-
-- [ ] **Phase 2 — the admission report.** Replace "31 imported ✅" with a verdict panel:
-      `31 imported → 3 sellable · 24 dead · 2 banned · 1 needs 2FA · 1 unreachable`. Plus a
-      per-account **sell-readiness checklist** composed from facts already stored: alive ·
-      credentials present · exit healthy · 2FA gap closed · country resolves · a buyer wants
-      it at a price. This is the "is it ready to sell?" answer in one place.
 
 - [ ] **TG-Lion per-country wait time.** `buyers.py:51` seeds `verification_seconds=None`,
       and `manual_sales.py:186` therefore books a TG-Lion hand sale with **no deadline at
@@ -74,6 +68,12 @@ Last updated: **2026-08-25** (SESSION.md §25)
       `py312`); `python-multipart` **0.0.32** installed vs **0.0.20** pinned. Decide which
       way each moves.
 
+- [ ] **The two Windows P6 flakes.** `test_account_rows_carry_the_country_name` and
+      `test_the_login_code_endpoint_is_a_task` fail non-deterministically with `[WinError 32]`
+      (a file still in use during an import rename) and pass in isolation. Known since §16; they
+      make a clean full-suite run a coin flip on this machine. Worth an explicit close/retry
+      around the import rename rather than continuing to explain them away.
+
 - [ ] **Probe duplicates too.** Preview skips the exit probe for pairs already in inventory,
       so a folder of known numbers reports nothing about their exit. Arguably it should.
 
@@ -93,6 +93,13 @@ Last updated: **2026-08-25** (SESSION.md §25)
 ---
 
 ## ✅ Done recently
+
+- [x] **Phase 2 — the admission report** (§26) — `services/readiness.py` gathers the six facts
+      that decide whether an account can be sold, ordered by dependency so the **first** failure
+      is the one worth acting on; a verdict panel on the import screen and a per-account
+      checklist in the drawer. Found and fixed a regression from §23: `check_proxies` is a
+      *scheduled* job and now decrypted the proxy password, so it threw `LockedError` whenever
+      the vault was locked — unattended exit monitoring had been silently broken.
 
 - [x] **Everything §24 turned up, built** (§25) — TG-Lion's phantom `press` step removed and
       `read_otp` added to both dialogues (the capability already existed; no seed used it, so

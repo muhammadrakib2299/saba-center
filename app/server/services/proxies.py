@@ -55,7 +55,8 @@ class ProxyProbe:
 
     ok: bool
     code: str
-    """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported"""
+    """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported ·
+    tcp_only (the vault was locked, so only reachability could be tested)"""
     detail: str
     ms: int = 0
 
@@ -184,6 +185,25 @@ class ProxyHealth:
     accounts: int
 
 
+def _tcp_only(proxy: Proxy) -> ProxyProbe:
+    """Reachability without credentials, for when the vault is locked.
+
+    It proves the exit is still listening and nothing more — which is exactly what the old
+    check did, and exactly why it was not enough. Reported under its own code so a caller is
+    never told an exit is healthy on evidence that cannot show it.
+    """
+    try:
+        with socket.create_connection((proxy.host, proxy.port), timeout=DIAL_TIMEOUT_S):
+            return ProxyProbe(
+                False,
+                "tcp_only",
+                "the exit is listening, but the vault is locked so its credentials were "
+                "not tested — unlock and check again for a real answer",
+            )
+    except OSError as exc:
+        return ProxyProbe(False, "unreachable", f"{type(exc).__name__}: {exc}")
+
+
 def check_one(session: Session, proxy: Proxy) -> ProxyHealth:
     """A full SOCKS5 handshake and a connection to Telegram *through* the exit.
 
@@ -192,13 +212,33 @@ def check_one(session: Session, proxy: Proxy) -> ProxyHealth:
     lapsed — the exit still listens, so it passed — and that is exactly the failure this
     stock hits (**R5**). The probe now authenticates and dials Telegram, and the reason is
     kept: "the credentials were rejected" and "the host is gone" need different fixes.
+
+    Testing credentials means decrypting them, which needs an unlocked vault — and this runs
+    as a *scheduled* job, so most of the time it is not. Rather than fail, it falls back to
+    bare reachability and says so, and in that case it never touches ``health``: claiming an
+    exit is healthy on a test that cannot see authentication is how the silent outage
+    happened in the first place.
     """
-    result = probe(_as_value(proxy), timeout_s=DIAL_TIMEOUT_S)
+    authenticated = secret_box.unlocked or proxy.password_enc is None
+    result = (
+        probe(_as_value(proxy), timeout_s=DIAL_TIMEOUT_S) if authenticated else _tcp_only(proxy)
+    )
     ok, detail = result.ok, result.detail
 
     proxy.last_check_at = utcnow()
     proxy.last_code = result.code
     proxy.last_detail = detail[:300]
+    if result.code == "tcp_only":
+        # Nothing was proved either way. Leave the last real verdict standing.
+        log.info("proxy.checked_unauthenticated", host=proxy.host, port=proxy.port)
+        return ProxyHealth(
+            proxy.id,
+            proxy.host,
+            proxy.port,
+            ok,
+            detail,
+            session.scalar(select(func.count(Account.id)).where(Account.proxy_id == proxy.id)) or 0,
+        )
     if ok:
         proxy.success_count += 1
         proxy.fail_count = 0

@@ -23,6 +23,7 @@ import {
   Pill,
   RelativeTime,
   SkeletonText,
+  cx,
   money,
   problemOf,
 } from "../../components/ui";
@@ -100,6 +101,8 @@ export function AccountDrawer({
               asks for it will refuse, and the sale will fail halfway.
             </Callout>
           )}
+
+          <ReadinessSection phone={phone} />
 
           <Section title="Identity" icon={<Icon.Users size={13} {...ICON} />}>
             <Row label="Name">{[data.first_name, data.last_name].filter(Boolean).join(" ") || "—"}</Row>
@@ -208,5 +211,54 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
       <dt className="w-[110px] shrink-0 text-muted">{label}</dt>
       <dd className="min-w-0 flex-1 break-words text-ink">{children}</dd>
     </div>
+  );
+}
+
+/** "Can I sell this one?" — the six facts, gathered.
+ *
+ *  They already existed, in six different places: the verify result, the sidecar's API
+ *  credentials, the exit's health, the R2 2FA gap, the country, and whether any buyer is
+ *  paying for that country today. Reading them one at a time is how a blocker goes unnoticed.
+ *  Nothing is dialled here; every line is a fact an earlier step recorded. */
+function ReadinessSection({ phone }: { phone: string }) {
+  const readiness = useQuery({
+    queryKey: ["account-readiness", phone],
+    queryFn: () => api.accountReadiness(phone),
+  });
+  const data = readiness.data;
+  if (!data) return null;
+
+  return (
+    <Section title="Ready to sell?" icon={<Icon.Check size={13} {...ICON} />}>
+      <div className="mb-1.5 flex flex-wrap items-baseline gap-2 text-[12.5px]">
+        <Pill
+          size="sm"
+          kind="plain"
+          dot
+          tone={data.ready ? "good" : "warn"}
+          value={data.ready ? "ready" : "not yet"}
+        />
+        {data.ready && data.best_buyer && (
+          <span className="text-muted">
+            best price {money(data.best_price_cents)} at {data.best_buyer}
+          </span>
+        )}
+      </div>
+      {data.checks.map((check) => (
+        <div key={check.key} className="flex items-baseline gap-2 py-[3px] text-[12px]">
+          <span className={cx("shrink-0 font-semibold", check.ok ? "text-good" : "text-bad")}>
+            {check.ok ? "✓" : "✗"}
+          </span>
+          <span className="w-[104px] shrink-0 text-muted">{check.label}</span>
+          <span className={cx("min-w-0 flex-1", check.ok ? "text-faint" : "text-ink")}>
+            {check.detail}
+          </span>
+          {/* The first failure is the one to act on — the rest are often downstream of it. */}
+          {check.key === data.blocker && (
+            <span className="shrink-0 text-[11px] font-semibold text-warn">fix this first</span>
+          )}
+        </div>
+      ))}
+    </Section>
   );
 }

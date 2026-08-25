@@ -483,6 +483,24 @@ def scan_status(session: Session, import_id: int) -> dict:
         or 0
     )
     sellable = sum(1 for a in accounts if a.availability is Availability.SELLABLE)
+    quarantined = (
+        session.scalar(
+            select(func.count(ImportItem.id)).where(
+                ImportItem.import_id == import_id,
+                ImportItem.outcome == ImportItemOutcome.QUARANTINED,
+            )
+        )
+        or 0
+    )
+
+    # The verdict, not the raw verify outcomes: where the accounts this import created have
+    # actually ended up. "31 imported" says nothing an operator can act on; "3 sellable, 24
+    # dead, 2 banned" is the answer they came for.
+    availability: Counter[str] = Counter(a.availability.value for a in accounts)
+
+    from . import readiness as readiness_service
+
+    summary = readiness_service.summarise(session, accounts)
 
     return {
         "import_id": import_id,
@@ -493,6 +511,15 @@ def scan_status(session: Session, import_id: int) -> dict:
         "outcomes": dict(outcomes),
         "proxies": proxy_rows,
         "duplicates": duplicates,
+        "quarantined": quarantined,
+        "availability": dict(availability),
+        "readiness": {
+            "total": summary.total,
+            "ready": summary.ready,
+            "in_flight": summary.in_flight,
+            "blockers": summary.blockers,
+            "revenue_cents": summary.revenue_cents,
+        },
         "done": len(accounts) == 0 or (pending == 0 and checked == len(accounts)),
     }
 

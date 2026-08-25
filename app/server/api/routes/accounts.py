@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from ...domain.phones import country_name, mask
 from ...domain.states import Availability
 from ...infra.models import Proxy
-from ...services import inventory, manual_sales
+from ...services import inventory, manual_sales, readiness
 from ...services.inventory import AccountFilter
 from ...worker import enqueue
 from ..deps import db_session, require_operator, stale_before
@@ -35,6 +35,9 @@ from ..schemas import (
     ManualSaleRequest,
     Page,
     ProxyOut,
+    ReadinessCheckOut,
+    ReadinessOut,
+    ReadinessSummaryOut,
     TaskOut,
 )
 
@@ -199,6 +202,22 @@ def account_stats(
     return AccountStats(**inventory.stats(session))
 
 
+@router.get("/readiness:summary", response_model=ReadinessSummaryOut)
+def readiness_summary(
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ReadinessSummaryOut:
+    """The whole inventory in one line, with each account counted against its first blocker."""
+    summary = readiness.summarise(session)
+    return ReadinessSummaryOut(
+        total=summary.total,
+        ready=summary.ready,
+        in_flight=summary.in_flight,
+        blockers=summary.blockers,
+        revenue_cents=summary.revenue_cents,
+    )
+
+
 @router.get("/{phone}", response_model=AccountDetail)
 def get_account(
     phone: str,
@@ -256,6 +275,33 @@ def patch_account(
         account.cost_cents = payload.cost_cents
     session.flush()
     return get_account(phone, session=session, _="operator")
+
+
+@router.get("/{phone}/readiness", response_model=ReadinessOut)
+def account_readiness(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ReadinessOut:
+    """Could this account be sold right now — and if not, what is the first thing to fix?
+
+    Six facts that already exist, gathered into one answer. Nothing is dialled: every check
+    reads something an earlier step recorded.
+    """
+    account = inventory.get_account(session, phone)
+    report = readiness.for_account(session, account)
+    blocker = report.blocker
+    return ReadinessOut(
+        phone_masked=mask(account.phone),
+        ready=report.ready,
+        blocker=blocker.key if blocker else None,
+        best_buyer=report.best_buyer,
+        best_price_cents=report.best_price_cents,
+        checks=[
+            ReadinessCheckOut(key=c.key, label=c.label, ok=c.ok, detail=c.detail)
+            for c in report.checks
+        ],
+    )
 
 
 @router.post("/{phone}/verify", response_model=TaskOut, status_code=202)

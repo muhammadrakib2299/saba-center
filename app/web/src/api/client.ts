@@ -146,6 +146,8 @@ export const api = {
   imports: () => request<ImportSummary[]>("/imports"),
   importReport: (id: number) => request<ImportReport>(`/imports/${id}/report`),
   importScan: (id: number) => request<ImportScan>(`/imports/${id}/scan`),
+  accountReadiness: (phone: string) => request<Readiness>(`/accounts/${phone}/readiness`),
+  readinessSummary: () => request<ReadinessSummary>("/accounts/readiness:summary"),
   importRescan: (id: number) =>
     request<{ verify_queued: number; proxy_check: number }>(`/imports/${id}/rescan`, {
       method: "POST",
@@ -462,6 +464,29 @@ export type ImportPreview = {
   items: ImportPreviewItem[];
 };
 
+/** Whether an account could be sold right now, and if not, the first thing to fix. */
+export type ReadinessCheck = { key: string; label: string; ok: boolean; detail: string };
+
+export type Readiness = {
+  phone_masked: string;
+  ready: boolean;
+  /** Key of the *first* failed check — later ones are often consequences of it. */
+  blocker: string | null;
+  best_buyer: string | null;
+  best_price_cents: number | null;
+  checks: ReadinessCheck[];
+};
+
+export type ReadinessSummary = {
+  total: number;
+  ready: number;
+  /** Offered or sold — not ready, and not a problem either. */
+  in_flight: number;
+  /** Accounts per *first* blocker. Counting every failure would hide that one fix clears many. */
+  blockers: Record<string, number>;
+  revenue_cents: number;
+};
+
 export type ImportScan = {
   import_id: number;
   total: number;
@@ -471,6 +496,10 @@ export type ImportScan = {
   outcomes: Record<string, number>;
   proxies: { id: number; host: string; port: number; kind: string; health: string; last_check_at: string | null; accounts: number }[];
   duplicates: number;
+  quarantined: number;
+  /** Where the imported accounts ended up — the verdict, not the raw verify outcomes. */
+  availability: Record<string, number>;
+  readiness: ReadinessSummary | null;
   done: boolean;
 };
 

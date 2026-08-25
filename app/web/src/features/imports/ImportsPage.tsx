@@ -22,6 +22,7 @@ import {
   type ImportPreview,
   type ImportPreviewItem,
   type ImportReport,
+  type ImportScan,
   type ImportSummary,
   type QuarantineItem,
 } from "../../api/client";
@@ -49,6 +50,7 @@ import {
   Tabs,
   cx,
   inputClass,
+  money,
   useTicker,
 } from "../../components/ui";
 
@@ -404,6 +406,65 @@ function ExitCell({ item }: { item: ImportPreviewItem }) {
   );
 }
 
+/** What the import actually produced — the answer to "so can I sell any of these?".
+ *
+ *  "31 imported ✅" is not that answer. Six things have to be true at once before an account
+ *  can be sold, and each is recorded somewhere different; this counts every account against
+ *  the *first* one it fails, because counting them all would report the same 31 accounts
+ *  under four headings and hide that one fix clears them. */
+function AdmissionVerdict({ scan }: { scan: ImportScan }) {
+  const r = scan.readiness;
+  if (!r) return null;
+
+  const BLOCKER_LABEL: Record<string, string> = {
+    credentials: "no API credentials",
+    exit: "exit not working",
+    alive: "not verified yet",
+    twofa: "cloud password we do not hold",
+    country: "country unresolved",
+    buyer: "no buyer wants it",
+  };
+  const blockers = Object.entries(r.blockers).sort((a, b) => b[1] - a[1]);
+
+  return (
+    <div className="mt-3 rounded-[9px] border border-line bg-sunken px-3 py-2.5">
+      <div className="flex flex-wrap items-baseline gap-x-2 text-[12.5px]">
+        <span className="font-semibold text-ink">
+          {r.ready > 0 ? (
+            <>
+              <span className="text-good tabular-nums">{r.ready}</span> of {r.total} can be sold now
+            </>
+          ) : (
+            <>None of the {r.total} can be sold yet</>
+          )}
+        </span>
+        {r.ready > 0 && r.revenue_cents > 0 && (
+          <span className="text-muted">
+            worth {money(r.revenue_cents)} at today&rsquo;s best prices
+          </span>
+        )}
+        {r.in_flight > 0 && <span className="text-faint">· {r.in_flight} already offered or sold</span>}
+      </div>
+
+      {blockers.length > 0 && (
+        <div className="mt-2 flex flex-col gap-1">
+          {blockers.map(([key, count]) => (
+            <div key={key} className="flex items-baseline gap-2 text-[11.5px]">
+              <span className="w-[34px] shrink-0 text-right font-semibold tabular-nums text-warn">{count}</span>
+              <span className="text-muted">{BLOCKER_LABEL[key] ?? key}</span>
+              {/* Each account is counted once, against the first thing standing in its way —
+                  so the top row is the single fix that unblocks the most stock. */}
+              {key === blockers[0][0] && blockers.length > 1 && (
+                <span className="text-faint">— fix this first</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ============================================================ preview summary */
 
 function PreviewSummary({ preview, stale }: { preview: ImportPreview; stale: boolean }) {
@@ -714,6 +775,7 @@ function ImportReportModal({ report, onClose }: { report: ImportReport; onClose:
                 Unreachable is a network answer, not a verdict: those accounts were left exactly as they were. Check the exit, then scan again.
               </Callout>
             )}
+            {scanData?.readiness && <AdmissionVerdict scan={scanData} />}
           </div>
         </section>
       )}

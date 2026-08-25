@@ -415,9 +415,21 @@ class TestDialogueInterpreter:
         self, selling_world
     ) -> None:
         """`press` must *click* a real inline button, not type its label — typing does
-        not fire the callback (the sell side of ROADMAP item 2). TG-Lion keeps a
-        persistent *Sell Account* keyboard/menu; we find it in history and click it."""
+        not fire the callback.
+
+        The dialogue is set here rather than taken from the seed: §24 observed TG-Lion's
+        real flow and there is no *Sell Account* button in it, so the seed no longer carries
+        a `press` step. The verb remains supported for a buyer that does use one.
+        """
         from app.server.infra.telegram import Message
+
+        with session_scope() as session:
+            buyers_service.get_buyer(session, "tglion").dialogue = [
+                {"step": "press", "button": "Sell Account"},
+                {"step": "submit_account"},
+                {"step": "await_final", "timeout_s": 5},
+                {"step": "classify"},
+            ]
 
         chat = selling_world.chat(TGLION_PEER)
         chat.history.append(
@@ -446,6 +458,14 @@ class TestDialogueInterpreter:
     ) -> None:
         """A reply keyboard — for which there is no `click` — is still triggered by
         sending its label as text. Nothing is clicked when no matching button exists."""
+        with session_scope() as session:
+            buyers_service.get_buyer(session, "tglion").dialogue = [
+                {"step": "press", "button": "Sell Account"},
+                {"step": "submit_account"},
+                {"step": "await_final", "timeout_s": 5},
+                {"step": "classify"},
+            ]
+
         _script(selling_world, SOLD)
 
         outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
@@ -453,3 +473,52 @@ class TestDialogueInterpreter:
         assert selling_world.clicked == []
         assert (TGLION_PEER, "Sell Account") in selling_world.sent  # sent as text
         assert outcome.offers[0].verdict is Verdict.SOLD
+
+
+# ------------------------------------------- the seeded dialogues, against what was observed
+
+
+def test_the_seeded_dialogues_match_the_observed_workflows(data_dir) -> None:
+    """SESSION.md §24 watched both bots take a real account.
+
+    TG GET:  +963992400915 -> "The code sent to number +963992400915"
+    TG-Lion: +4915157863848 -> 92541 -> "Account Received completed-[DE] ... 18 hrs"
+
+    Both take the bare number as text and then wait for the login code. Neither shows a
+    *Sell Account* button anywhere — that step was inferred in P2 and is not real.
+    """
+    from app.server.services import buyers as buyers_service
+
+    with session_scope() as session:
+        buyers_service.seed_buyers(session)
+
+    with session_scope() as session:
+        by_key = {b.key: b for b in session.scalars(select(Buyer))}
+
+        tglion = [s["step"] for s in by_key["tglion"].dialogue]
+        assert "press" not in tglion, "TG-Lion's real flow has no button in it"
+        assert tglion.index("submit_account") < tglion.index("read_otp"), "number, then code"
+        assert tglion == ["submit_account", "read_otp", "await_final", "classify"]
+
+        tgget = [s["step"] for s in by_key["tg_get2"].dialogue]
+        assert "read_otp" in tgget, "TG GET asks for the code before it quotes anything"
+        assert tgget.index("submit_account") < tgget.index("read_otp") < tgget.index("capture")
+
+        # `/start` returns the payout list directly; `/list` only opens a Sell|Buy menu.
+        assert by_key["tglion"].commands["prices"] == "/start"
+        assert by_key["tg_get2"].commands["prices"] == "/cap"
+
+
+def test_every_seeded_dialogue_step_is_a_verb_the_interpreter_knows(data_dir) -> None:
+    """A typo in a seed would otherwise stop a run silently at 'unknown dialogue step'."""
+    from app.server.services import buyers as buyers_service
+
+    with session_scope() as session:
+        buyers_service.seed_buyers(session)
+
+    with session_scope() as session:
+        for buyer in session.scalars(select(Buyer)):
+            for step in buyer.dialogue or []:
+                assert step["step"] in selling.DialogueInterpreter.VERBS, (
+                    f"{buyer.key} uses unknown step {step['step']!r}"
+                )

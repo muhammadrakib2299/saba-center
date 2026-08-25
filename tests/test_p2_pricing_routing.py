@@ -15,7 +15,7 @@ from app.server.domain.price_parsers import parse_line, parse_price_list
 from app.server.domain.routing import BuyerQuote, best_buyer, plan
 from app.server.domain.states import Capacity
 from app.server.infra.db import session_scope
-from app.server.infra.models import BuyerCountryPrice, CountryCapacity, PriceAlert
+from app.server.infra.models import Buyer, BuyerCountryPrice, CountryCapacity, PriceAlert
 from app.server.services import buyers as buyers_service
 from app.server.services import pricing
 
@@ -279,3 +279,112 @@ class TestPriceIngest:
         assert by_country["es"]["best_buyer"] == "tglion"
         assert by_country["sy"]["best_buyer"] == "tg_get2"
         assert grid["expected_total_cents"] == 7 * 100 + 3 * 55
+
+
+# ------------------------------------------------- when a buyer stops buying a country
+#
+# Observed 2026-08-25 (SESSION.md §24): TG GET dropped CU, FJ and GB — 13 of the operator's
+# 31 accounts — having bought Cuba at $0.35 in §15. Not buying is a different fact from
+# paying less, and the stale row would keep routing stock to a buyer that has said no.
+
+
+def _buyer(session, key="tg_get2", **kw):
+    from app.server.infra.models import Buyer
+
+    row = Buyer(key=key, display_name=key, bot_handle=f"@{key}", peer_id=1, active=True, **kw)
+    session.add(row)
+    session.flush()
+    return row
+
+
+def test_a_country_missing_from_a_full_list_is_delisted(data_dir) -> None:
+    from app.server.infra.models import BuyerCountryPrice
+    from app.server.services import pricing
+
+    with session_scope() as session:
+        buyer = _buyer(session)
+        pricing.ingest_price_list(session, buyer, "CU +53 → $0.35\nES +34 → $0.75", full_list=True)
+
+    with session_scope() as session:
+        rows = {r.country_iso: r for r in session.scalars(select(BuyerCountryPrice))}
+        assert rows["cu"].delisted_at is None
+
+    # The next complete list simply does not mention Cuba any more.
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == "tg_get2"))
+        report = pricing.ingest_price_list(session, buyer, "ES +34 → $0.75", full_list=True)
+        assert report.delisted == ["cu"]
+
+    with session_scope() as session:
+        rows = {r.country_iso: r for r in session.scalars(select(BuyerCountryPrice))}
+        assert rows["cu"].delisted_at is not None, "Cuba is no longer bought"
+        assert rows["cu"].price_cents == 35, "but what they used to pay is still on record"
+        assert rows["es"].delisted_at is None
+
+
+def test_a_partial_paste_never_delists_anything(data_dir) -> None:
+    """A pasted fragment or a channel post is not evidence that everything missing is gone."""
+    from app.server.infra.models import BuyerCountryPrice
+    from app.server.services import pricing
+
+    with session_scope() as session:
+        buyer = _buyer(session)
+        pricing.ingest_price_list(session, buyer, "CU +53 → $0.35\nES +34 → $0.75", full_list=True)
+
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == "tg_get2"))
+        report = pricing.ingest_price_list(session, buyer, "ES +34 → $0.80")  # default: partial
+        assert report.delisted == []
+
+    with session_scope() as session:
+        rows = {r.country_iso: r for r in session.scalars(select(BuyerCountryPrice))}
+        assert rows["cu"].delisted_at is None
+
+
+def test_routing_will_not_quote_a_delisted_country(data_dir) -> None:
+    """The whole point: a buyer that stopped listing a country must not win it on a stale price."""
+    from app.server.services import pricing
+
+    with session_scope() as session:
+        dropped = _buyer(session, key="tg_get2")
+        keeps = _buyer(session, key="tglion")
+        pricing.ingest_price_list(session, dropped, "CU +53 → $0.35", full_list=True)
+        pricing.ingest_price_list(session, keeps, "CU +53 → $0.30", full_list=True)
+
+    with session_scope() as session:
+        quotes = pricing.quotes_for(session, ["cu"])
+        best = {q.buyer_key: q.price_cents for q in quotes["cu"]}
+        assert best == {"tg_get2": 35, "tglion": 30}, "before: the higher bid wins"
+
+    # tg_get2 publishes a complete list without Cuba.
+    with session_scope() as session:
+        dropped = session.scalar(select(Buyer).where(Buyer.key == "tg_get2"))
+        pricing.ingest_price_list(session, dropped, "ES +34 → $0.75", full_list=True)
+
+    with session_scope() as session:
+        quotes = pricing.quotes_for(session, ["cu"])
+        best = {q.buyer_key: q.price_cents for q in quotes["cu"]}
+        assert best == {"tg_get2": None, "tglion": 30}, "after: only the buyer still listing it"
+
+
+def test_a_country_that_comes_back_is_relisted(data_dir) -> None:
+    from app.server.infra.models import BuyerCountryPrice
+    from app.server.services import pricing
+
+    with session_scope() as session:
+        buyer = _buyer(session)
+        pricing.ingest_price_list(session, buyer, "CU +53 → $0.35", full_list=True)
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == "tg_get2"))
+        pricing.ingest_price_list(session, buyer, "ES +34 → $0.75", full_list=True)
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == "tg_get2"))
+        report = pricing.ingest_price_list(
+            session, buyer, "CU +53 → $0.40\nES +34 → $0.75", full_list=True
+        )
+        assert report.relisted == ["cu"]
+
+    with session_scope() as session:
+        rows = {r.country_iso: r for r in session.scalars(select(BuyerCountryPrice))}
+        assert rows["cu"].delisted_at is None
+        assert rows["cu"].price_cents == 40

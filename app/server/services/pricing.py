@@ -49,12 +49,17 @@ class PriceSyncReport:
     unparsed: list[str] = field(default_factory=list)
     alerts: list[dict] = field(default_factory=list)
     full_countries: list[str] = field(default_factory=list)
+    delisted: list[str] = field(default_factory=list)
+    """Countries this buyer used to list and no longer does. Only ever set from a *complete*
+    list, never from a paste that might be a fragment."""
+    relisted: list[str] = field(default_factory=list)
 
     @property
     def summary(self) -> str:
+        tail = f" · {len(self.delisted)} delisted" if self.delisted else ""
         return (
             f"{self.parsed} prices · {self.updated} changed · "
-            f"{len(self.full_countries)} full · {len(self.unparsed)} unreadable"
+            f"{len(self.full_countries)} full · {len(self.unparsed)} unreadable" + tail
         )
 
 
@@ -65,7 +70,15 @@ def ingest_price_list(
     *,
     source: str = "command",
     actor: str = "operator",
+    full_list: bool = False,
 ) -> PriceSyncReport:
+    """Read a published price list into ``BuyerCountryPrice``.
+
+    ``full_list`` says the text is the buyer's *whole* answer — what ``/cap`` or ``/start``
+    returns — in which case a country's absence is meaningful and it is marked delisted. It
+    defaults to False because a pasted fragment or a channel post is not evidence that
+    everything missing has been dropped.
+    """
     result = parse_price_list(text)
     report = PriceSyncReport(
         buyer_key=buyer.key, parsed=len(result.quotes), unparsed=result.unparsed
@@ -73,6 +86,9 @@ def ingest_price_list(
 
     for quote in result.quotes:
         _upsert(session, buyer, quote, source, report)
+
+    if full_list and result.quotes:
+        _sweep_delisted(session, buyer, {q.country_iso for q in result.quotes}, report)
 
     for line in result.unparsed:
         session.add(
@@ -94,10 +110,45 @@ def ingest_price_list(
             "parsed": report.parsed,
             "updated": report.updated,
             "unparsed": len(report.unparsed),
+            "delisted": report.delisted,
+            "relisted": report.relisted,
         },
     )
     log.info("prices.ingested", buyer=buyer.key, summary=report.summary)
     return report
+
+
+def _sweep_delisted(
+    session: Session, buyer: Buyer, listed: set[str], report: PriceSyncReport
+) -> None:
+    """Mark what this buyer has stopped listing, and un-mark what has come back.
+
+    A buyer that no longer publishes a country is not buying it — a different fact from
+    paying less, and from a price simply being old. The row is kept, never deleted, so the
+    history stays truthful (**B19**) and the Prices screen can still say what they used to
+    pay.
+    """
+    now = utcnow()
+    for row in session.scalars(
+        select(BuyerCountryPrice).where(BuyerCountryPrice.buyer_id == buyer.id)
+    ):
+        if row.country_iso in listed:
+            if row.delisted_at is not None:
+                row.delisted_at = None
+                report.relisted.append(row.country_iso)
+        elif row.delisted_at is None:
+            row.delisted_at = now
+            report.delisted.append(row.country_iso)
+            session.add(
+                PriceAlert(
+                    buyer_id=buyer.id,
+                    code="delisted",
+                    detail=(
+                        f"{row.country_iso.upper()} is no longer in {buyer.display_name}'s "
+                        f"list; it last paid {row.price_cents}c"
+                    ),
+                )
+            )
 
 
 def _upsert(
@@ -228,6 +279,10 @@ def quotes_for(
         row_quotes: list[BuyerQuote] = []
         for buyer in buyers:
             price = prices.get((buyer.id, iso))
+            # A delisted country is not on offer at any price: the buyer stopped publishing
+            # it. Keeping the stale number would route stock to a buyer that has said no.
+            if price is not None and price.delisted_at is not None:
+                price = None
             capacity = Capacity.FULL if (buyer.id, iso) in full else Capacity.OPEN
             age = int((now - price.observed_at).total_seconds()) if price else None
             row_quotes.append(

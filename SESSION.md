@@ -1884,3 +1884,108 @@ looked.
 so the account may not be a member or the id form is not what Web A takes. Left for the operator.
 The NewOne mini-app was **not** opened: it is a live money surface, and looking around inside it is
 a different kind of action from reading a chat.
+
+---
+
+## 25 · 2026-08-25 — Acting on what was observed: the dialogues corrected, and delisting
+
+**Asked:** *"yes and also update all things if need to build then do it."* — build everything
+§24's observations implied.
+
+Four changes, every one of them a correction to something that had been **inferred in P2 and
+never checked** against the buyer's real behaviour.
+
+### 1. TG-Lion's `press` step was never real
+
+The seed carried `{"step": "press", "button": "Sell Account"}`. §24 watched a complete TG-Lion
+sale — `+4915157863848` → `92541` → *"Account Received completed"* — and **there is no button
+anywhere in that flow**. Entries 16–17 built inline-button support in the *sell* path for a step
+that does not exist.
+
+Removed from the seed. The `press` **verb** stays in `DialogueInterpreter`: it is still the right
+implementation for a buyer that does use a button, and the price menu still needs `click`. The two
+tests from §17 were repointed — they were exercising the *seed*, not the verb, so they now set
+their own dialogue and keep covering the verb honestly.
+
+### 2. Neither dialogue sent the login code
+
+Both bots wait for it: TG GET answers a number with *"The code sent to number +…"*, TG-Lion
+requests it silently. Neither seeded script sent one, so **an automated run would have stalled
+immediately after the number** and timed out — the offer spent, nothing sold.
+
+`read_otp` already existed and does exactly the right thing: it reads the code from the account's
+own session via `wait_for_login_code`, sends it to the buyer, and logs `«login code»` rather than
+the code. **The capability was built in P2 and no seed ever used it.** Added to both:
+
+```python
+tglion : submit_account → read_otp → await_final → classify
+tg_get2: submit_account → await(code_requested) → read_otp → await(received)
+         → capture ×2 → sign_out_required → await_final → classify
+```
+
+A second test now asserts every seeded step is a verb the interpreter knows — a typo in a seed
+would otherwise stop a run silently at *"unknown dialogue step"*.
+
+### 3. `/start` beats `/list` for TG-Lion prices
+
+`/start` returns the payout list directly. `/list` opens *"Select price list type: Sell | Buy"*,
+whose Sell button then sends `/start` anyway. `commands["prices"]` is now `/start`, which removes
+the button round-trip entirely — and it is what the operator has been typing by hand all day.
+
+### 4. Not buying is not the same as paying less
+
+**The one that would have cost money.** `ingest_price_list` only ever *upserted*: a country that
+vanished from a buyer's list kept its old row, and `quotes_for` kept quoting it. §24 found TG GET
+had dropped **CU, FJ and GB** — **13 of the operator's 31 accounts** — having bought Cuba at
+$0.35 in §15. Routing would have sent all thirteen to a buyer that has stopped taking them.
+
+- `BuyerCountryPrice.delisted_at` (migration `b7e3d90c14aa`). The row is **kept**, never deleted,
+  so the history stays truthful (**B19**) and the screen can still say what they used to pay.
+- `_sweep_delisted` marks what is absent and un-marks what returns, raising a `delisted` alert.
+- It runs **only for a complete list** — `ingest_price_list(..., full_list=True)`, which the price
+  *command* path passes and a paste or channel post never does. A fragment is not evidence that
+  everything missing has been dropped.
+- `quotes_for` treats a delisted row as no price at all.
+
+### The seeded rows in a live database
+
+`seed_buyers` never overwrites an existing buyer — operator edits win — which also means a seed
+correction never reaches a database seeded earlier. Migration `c3a81f24d7b0` updates the TG-Lion
+and TG GET rows **only where the stored value still equals the old seeded default**, so anything
+edited by hand is left alone. Verified against the live database: both now carry the observed
+workflow, and `tglion.commands["prices"] == "/start"`.
+
+### Verified
+
+```text
+$ ruff check app/ tests/            All checks passed!
+$ ruff format --check app/ tests/   79 files already formatted
+$ pytest                            277 passed  (271 + 6 new)
+$ npm run build (app/web)           clean
+$ cli doctor                        schema c3a81f24d7b0 (head) · 31 accounts
+```
+
+Each new test was run against the reverted fix. The routing one is worth quoting, because it is
+the actual bug in one line:
+
+```
+assert best == {"tg_get2": None, "tglion": 30}
+E  AssertionError: after: only the buyer still listing it
+E  assert {'tg_get2': 35, 'tglion': 30} == {'tg_get2': None, 'tglion': 30}
+```
+
+`tg_get2` wins Cuba at 35¢ having stopped buying it.
+
+### What this does and does not unblock
+
+Q6 is answered and the dialogues now match it, so **there is no longer a code-level reason an
+automated run cannot complete**. It still cannot run today, for reasons that are not code:
+
+1. **The exit rejects our credentials** — nothing dials Telegram at all until kookeey is renewed.
+2. **No seller account is connected** — lost with the §22 reset.
+3. **Nothing is verified** — all 31 accounts are `unverified`, blocked on (1).
+
+And the gates are deliberately still shut: safe mode is on, no buyer has `live_runs_enabled`. The
+first automated run should still be one account, watched, with a dry run before it — the dialogues
+are now *observed* rather than guessed, which is a much better place to start from than yesterday,
+but a dry run against the fake is not the same as TG-Lion actually taking an account.

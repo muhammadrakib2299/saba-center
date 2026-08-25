@@ -46,11 +46,14 @@ SEEDS: tuple[BuyerSeed, ...] = (
         bot_handle="@TGLionAPI_bot",
         peer_id=7407502440,
         transport=Transport.BOT_CHAT,
-        commands={"start": "/start", "settings": "/settings", "prices": "/list"},
+        # `/start` returns the payout list directly. `/list` only opens a "Select price list
+        # type: Sell | Buy" menu whose Sell button then sends `/start` anyway (SESSION.md
+        # §24, observed) — so asking for `/start` skips a round trip and a button press.
+        commands={"start": "/start", "settings": "/settings", "prices": "/start"},
         active=True,
         verification_seconds=None,
-        entry="Sell Account (inline button) — there is no /sell",
-        price_source="/list → Sell, and the @TGLion_API channel",
+        entry="send the number, then the login code — there is no /sell and no button",
+        price_source="/start (or /list → Sell), and the @TGLion_API channel",
         channel="@TGLion_API",
         notes=(
             "Confirms unprompted, one line per account: 'Congrats +<phone> Add 1$'. "
@@ -58,9 +61,12 @@ SEEDS: tuple[BuyerSeed, ...] = (
             "mentions. Publishes capacity inline in the price list as '→ Full'. "
             "Balance and rank via /settings."
         ),
+        # Observed end to end on 2026-08-25 (SESSION.md §24): the bare number, then the
+        # login code, then the receipt. There is no *Sell Account* button anywhere in the
+        # real flow, so no `press` step — the earlier one was inferred, not seen.
         dialogue=[
-            {"step": "press", "button": "Sell Account"},
             {"step": "submit_account"},
+            {"step": "read_otp"},
             {"step": "await_final", "timeout_s": 600},
             {"step": "classify"},
         ],
@@ -83,9 +89,13 @@ SEEDS: tuple[BuyerSeed, ...] = (
             "session you haven't logged out from'. Verification window is per country — "
             "3600s typically, 21600s for +44. /account mirrors verified and unverified counts."
         ),
+        # Observed 2026-08-25 (SESSION.md §24): the number is answered with "The code sent
+        # to number +…", so the login code goes back before anything is quoted.
         dialogue=[
             {"step": "submit_account"},
-            {"step": "await", "kind": "received", "timeout_s": 60},
+            {"step": "await", "kind": "code_requested", "timeout_s": 60},
+            {"step": "read_otp"},
+            {"step": "await", "kind": "received", "timeout_s": 120},
             {"step": "capture", "field": "quoted_price"},
             {"step": "capture", "field": "verification_deadline"},
             {"step": "sign_out_required"},

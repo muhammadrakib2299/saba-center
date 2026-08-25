@@ -564,6 +564,15 @@ class BuyerCountryPrice(Base):
     source: Mapped[str] = mapped_column(String(16), default="command")
     raw_line: Mapped[str | None] = mapped_column(Text)
     observed_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+    delisted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When the buyer last published a full list that no longer carried this country.
+
+    Not buying is a different fact from paying less, and it is not the same as a stale
+    price either. TG GET dropped CU, FJ and GB between SESSION.md §15 and §24 — 13 of the
+    operator's accounts — and the old rows would otherwise keep routing to it at prices it
+    has stopped honouring. The row is kept rather than deleted so the history stays
+    truthful (**B19**); ``NULL`` means currently listed.
+    """
 
 
 class BuyerPriceHistory(Base):

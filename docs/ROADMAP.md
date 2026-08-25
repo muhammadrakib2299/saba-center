@@ -178,8 +178,16 @@ for the sign-out and re-locks the moment it finishes, so safe mode can stay on b
 per-sale env surgery. Automated run previews still refuse whenever the global safe-mode baseline
 is on, so a manual window can't let an automated live run slip through.
 
-Until (3) is closed — (2) now is — **sell-by-hand is the proven path** and the app's own gates
-(safe mode, per-buyer live-runs) correctly refuse an automated live run.
+**All three are now closed** (SESSION.md §24–25): the seller session (1), inline buttons (2), and
+the submission format (3), which was observed rather than inferred and the seeded dialogues
+corrected to match — TG-Lion's phantom `press` step removed, `read_otp` added to both, since
+neither had ever sent the login code both bots wait for.
+
+**No code-level gate remains on an automated run.** What remains is operational: the SOCKS5 exit
+rejects our credentials, no seller account is connected, and nothing is verified. Safe mode and
+per-buyer `live_runs_enabled` stay shut, and the first automated run should still be one account,
+watched, after a dry run — an observed dialogue is a much better starting point than a guessed
+one, but it is not the same as TG-Lion actually taking an account.
 
 **No UI drives a buyer reconcile.** `POST /buyers/{key}/reconcile` and `…/reconcile:preview`
 exist and are tested, but nothing in `app/web` calls either: the Prices paste box ingests *price

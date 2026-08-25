@@ -6,7 +6,7 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-25** (SESSION.md §24)
+Last updated: **2026-08-25** (SESSION.md §25)
 
 ---
 
@@ -29,31 +29,6 @@ Last updated: **2026-08-25** (SESSION.md §24)
 ---
 
 ## 🟠 Next code work
-
-- [ ] **Drop TG-Lion's `press` step from the seeded dialogue.** §24 observed the real sale:
-      number → code → receipt. There is **no *Sell Account* button in the flow at all**, so
-      the seed's `{"step": "press", "button": "Sell Account"}` should be removed, not made to
-      work. (The `click()` seam stays — the price menu still uses it.)
-
-- [ ] **Send the login code as part of `submit_account`.** The dialogue models "send the
-      number" but nothing sends the code that both bots then wait for. `read_login_code`
-      exists but is wired only to the by-hand path. Without this an automated run stalls
-      after the number.
-
-- [ ] **Switch TG-Lion's price command to `/start`.** `/start` returns the payout list
-      **directly, with no menu** (§24). `commands["prices"] = "/list"` is the only reason the
-      Sell-button dance is needed. Also: pressing Sell emits `/start` as **text** — it is not
-      an inline callback, so the model behind `SellerSession.click()` is wrong even though the
-      result is right.
-
-- [ ] **Routing must handle "this buyer does not want this country today."** TG GET has
-      dropped **CU, FJ and GB** — 13 of the operator's 31 accounts — since §15, when it bought
-      Cuba at $0.35. Best-buyer routing currently compares prices; it also needs to treat
-      *absent from the list* as "not buying", distinct from "pays less".
-
-- [ ] **Read prices from `TG-Lion We buy from you`** (209,560 subscribers) — the payout list is
-      posted there, so prices can be refreshed with **no message sent to the bot at all**.
-      A `BuyerChannel` row already models this.
 
 - [ ] **Phase 2 — the admission report.** Replace "31 imported ✅" with a verdict panel:
       `31 imported → 3 sellable · 24 dead · 2 banned · 1 needs 2FA · 1 unreachable`. Plus a
@@ -118,6 +93,14 @@ Last updated: **2026-08-25** (SESSION.md §24)
 ---
 
 ## ✅ Done recently
+
+- [x] **Everything §24 turned up, built** (§25) — TG-Lion's phantom `press` step removed and
+      `read_otp` added to both dialogues (the capability already existed; no seed used it, so
+      an automated run would have stalled right after the number); TG-Lion's price command
+      switched to `/start`; **price delisting** added (`delisted_at` + a sweep on complete
+      lists only) so a buyer that stops listing a country stops winning it; and a data
+      migration that updates the already-seeded buyers **only where the operator has not
+      edited them**.
 
 - [x] **The three buyers observed directly** (§24) — every command, menu and reply captured;
       **Q6 answered**; balances read live (TG-Lion 27/$17.65, TG GET 32/$18.53, **$36.18 held**);

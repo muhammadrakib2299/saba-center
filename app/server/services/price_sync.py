@@ -72,6 +72,8 @@ class SyncReport:
     updated: int = 0
     parsed: int = 0
     unreadable: int = 0
+    delisted: int = 0
+    """Countries a buyer's own complete list no longer carries — they stopped buying."""
     skipped: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
@@ -189,7 +191,10 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
         report.errors.append(f"{target['key']}: no reply to {command}")
         return
 
-    _ingest(target["key"], text, "command", report, actor=actor)
+    # A price *command* returns the buyer's whole list, so a country's absence from it
+    # means they have stopped buying — worth recording. A channel post or a paste is not
+    # that evidence and never sweeps.
+    _ingest(target["key"], text, "command", report, actor=actor, full_list=True)
     report.asked.append(target["key"])
 
 
@@ -219,17 +224,33 @@ async def _listen(client, target: dict, channel: dict, report: SyncReport, *, ac
 
 
 def _ingest(
-    buyer_key: str, text: str, source: str, report: SyncReport, *, actor: str, quiet: bool = False
+    buyer_key: str,
+    text: str,
+    source: str,
+    report: SyncReport,
+    *,
+    actor: str,
+    quiet: bool = False,
+    full_list: bool = False,
 ) -> None:
     with session_scope() as session:
         buyer = session.scalar(select(Buyer).where(Buyer.key == buyer_key))
         if buyer is None:  # pragma: no cover - the buyer was deleted mid-pass
             return
-        result = pricing.ingest_price_list(session, buyer, text, source=source, actor=actor)
+        result = pricing.ingest_price_list(
+            session, buyer, text, source=source, actor=actor, full_list=full_list
+        )
 
     report.parsed += result.parsed
     report.updated += result.updated
     report.unreadable += len(result.unparsed)
+    report.delisted += len(result.delisted)
+    if result.delisted and not quiet:
+        log.warning(
+            "price_sync.delisted",
+            buyer=buyer_key,
+            countries=",".join(sorted(result.delisted)),
+        )
     if result.unparsed and not quiet:
         log.warning(
             "price_sync.unreadable",

@@ -2315,6 +2315,37 @@ from a transcript is not absence from the bot.*
 The check that would have caught all three on day one is one line: **a price command answered
 with nothing that looks like a price is an error, not a silence.** It exists now.
 
+### The documentation pass, and two claims that were never true
+
+*Asked separately, after the code: "update all files in `docs` because we did lots of things
+those are not in those files."*
+
+Fifteen files. The substantial ones: `BUYERS.md` §2 rewritten from the bot's own command menu
+rather than the chat history; three new decisions — **D26** a buyer's complete list outranks
+its channel, **D27** a secret is revealed on request and audited, **D28** verification is when
+we look inside an account; `ARCHITECTURE.md` for the snapshot and why a URL button is not a
+callback; `TECHNOLOGY.md` for Telethon's `click()` returning a URL rather than following it;
+`OPERATIONS.md` for an incident entry that says which log line means which cause when a buyer's
+column is empty.
+
+**Two claims in the docs had never been true.** `UI-UX.md` said the account drawer shows offer
+history with transcripts, and `API.md` said `GET /accounts/{phone}` returns it. There is no
+offer code in the drawer at all and the endpoint has never returned offers. Both corrected and
+the gap put on TODO, because *which buyers have seen this number and what they said* is exactly
+what you want when an account looks wrong, and `offers` and `transcripts` are already keyed by
+phone.
+
+**And two numbering collisions of my own.** The new open questions I had written as Q9/Q10/Q11
+all already exist in `ANALYSIS.md` meaning something else, and a new business rule numbered B31
+collided with the buyer-balance mirror. Renumbered to Q15/Q16 and B33, and the withdrawal
+question folded into the existing **Q2** where it belonged. Worth recording because it is the
+same class of error as the ones the session started with: writing something down without
+checking what was already there.
+
+`ANALYSIS.md`'s open questions were also reconciled against what had actually been observed —
+**Q3** corrected (`/sell` does exist), **Q6** closed (the submission format, observed end to
+end), **Q2** partly answered for TG-Lion's withdrawal.
+
 ---
 
 ## 29 · 2026-08-25 — An automated run had never signed out of anything, and could not have

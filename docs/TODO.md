@@ -6,7 +6,7 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-25** (SESSION.md §28)
+Last updated: **2026-08-25** (SESSION.md §29)
 
 ---
 

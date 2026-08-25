@@ -106,8 +106,12 @@ Account Received completed-[ 🇫🇯 ]
 ```
 
 `parse_event` now reads that as a `RECEIVED` event with the quoted price **and** the deadline
-(`hours × 3600`). The later `🎉 Congrats +<phone> Add <amount>$` message finalises the pending sale
-(verified + `SaleAdjustment` on any credit delta) via `reconciliation.ingest`.
+(`hours × 3600`), and `reconciliation` books that deadline as `now + wait` — the buyer is still
+holding the account for those hours, so a sale recorded as due *now* would read as overdue from
+the moment it was received. The later `🎉 Congrats +<phone> Add <amount>$` message finalises the
+pending sale (verified + `SaleAdjustment` on any credit delta) via `reconciliation.ingest`, and
+the phone is listed in the report's `sales_verified` — the only count a finalisation moves, since
+it is not a *new* sale.
 
 **`/list`** first asks `Select price list type:` → **Sell** | **Buy**. *Sell* is the payout
 list — "We buy from you" — and it carries capacity inline:

@@ -17,6 +17,7 @@ P2 the seller client reads the same history directly. The parsing is identical e
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -47,6 +48,9 @@ class ReconcileReport:
     events_parsed: int = 0
     sales_recorded: int = 0
     sales_already_known: int = 0
+    sales_verified: list[str] = field(default_factory=list)
+    """Pending sales the buyer's confirming message just credited. The operator is waiting
+    on exactly these — a TG-Lion country with a wait time is only money once it appears."""
     accounts_marked_sold: list[str] = field(default_factory=list)
     accounts_rejected: list[str] = field(default_factory=list)
     accounts_blocked: list[str] = field(default_factory=list)
@@ -59,8 +63,9 @@ class ReconcileReport:
     def summary(self) -> str:
         return (
             f"{self.events_parsed} events · {self.sales_recorded} new sales "
-            f"(${self.revenue_cents / 100:.2f}) · {len(self.accounts_marked_sold)} accounts "
-            f"marked sold · {len(self.unknown_to_us)} unrecognised"
+            f"(${self.revenue_cents / 100:.2f}) · {len(self.sales_verified)} confirmed "
+            f"· {len(self.accounts_marked_sold)} accounts marked sold "
+            f"· {len(self.unknown_to_us)} unrecognised"
         )
 
 
@@ -143,10 +148,11 @@ def ingest(
 def _finalize_sale(
     session: Session,
     sale: Sale,
+    offer: Offer,
     event: BuyerEvent,
     *,
     source: str,
-) -> None:
+) -> bool:
     """Finalise a recorded sale from the buyer's confirming message.
 
     TG-Lion's ``Congrats +phone Add $X`` is the money-credited event for a country that
@@ -156,6 +162,7 @@ def _finalize_sale(
     stays truthful).
     """
     now = utcnow()
+    was_pending = sale.verified_at is None
     sale.verified_at = sale.verified_at or now
     if not sale.raw_price_line:
         sale.raw_price_line = event.raw[:500]
@@ -172,6 +179,10 @@ def _finalize_sale(
             )
         )
         sale.price_cents = credited
+        # The offer quoted this sale; leave it agreeing with the sale it produced, or the
+        # Sell screen and the ledger show two different numbers for one hand-off.
+        offer.price_cents = credited
+    return was_pending
 
 
 def _apply(
@@ -209,7 +220,13 @@ def _apply(
     if event.kind is EventKind.RECEIVED:
         offer.quoted_price_cents = event.price_cents
         if event.verification_seconds:
-            offer.verification_deadline_at = utcnow()
+            # The receipt states how long the buyer holds the account before crediting
+            # (TG GET's verification window; TG-Lion's per-country "wait time: 18 hrs").
+            # The deadline is that far *ahead* — booking it as `now` would make every
+            # waiting sale look overdue the instant it was received.
+            offer.verification_deadline_at = utcnow() + timedelta(
+                seconds=event.verification_seconds
+            )
         offer.state = OfferState.AWAITING_REPLY
         return
 
@@ -234,7 +251,8 @@ def _apply(
         # moment the buyer's confirming message arrives: mark it verified and, if the
         # credited amount differs from what we recorded, keep the difference as a
         # truthful SaleAdjustment (B19) rather than silently rewriting history.
-        _finalize_sale(session, existing, event, source=source)
+        if _finalize_sale(session, existing, offer, event, source=source):
+            report.sales_verified.append(event.phone)
     else:
         price = event.price_cents or 0
         session.add(

@@ -156,6 +156,7 @@ def reconcile_result_out(report: reconciliation.ReconcileReport) -> ReconcileRes
         sales_recorded=report.sales_recorded,
         revenue_cents=report.revenue_cents,
         accounts_marked_sold=report.accounts_marked_sold,
+        sales_verified=report.sales_verified,
         unknown_to_us=report.unknown_to_us,
         unreadable=[],
     )

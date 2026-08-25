@@ -16,7 +16,7 @@ from sqlalchemy import select
 from app.server.domain.buyer_messages import EventKind, parse_balance, parse_event
 from app.server.domain.money import bare_to_cents, format_cents, to_cents
 from app.server.domain.states import Availability, Liveness, Verdict
-from app.server.infra.db import session_scope
+from app.server.infra.db import session_scope, utcnow
 from app.server.infra.models import Account, BuyerBalanceRow, Offer, Sale, SaleAdjustment
 from app.server.services import buyers as buyers_service
 from app.server.services import manual_sales, reconciliation
@@ -237,6 +237,52 @@ class TestReconcile:
             row = session.scalar(select(BuyerBalanceRow))
             assert row.balance_cents == 1693
             assert row.sold_count == 27
+
+    def test_a_receipt_books_the_wait_time_as_a_future_deadline(self, seeded) -> None:
+        """The 18-hr Fiji wait is time the buyer is *still holding* the account.
+
+        Booking it as `now` marks the sale overdue the instant it is received, which is the
+        opposite of what the wait time says.
+        """
+        before = utcnow()
+        report = self._ingest([TGLION_RECEIVED_FIJI])
+        assert report.events_parsed == 1
+
+        with session_scope() as session:
+            offer = session.scalar(select(Offer).where(Offer.account_phone == "6797919011"))
+            assert offer.quoted_price_cents == 50
+            assert offer.verification_deadline_at is not None
+            waited = (offer.verification_deadline_at - before).total_seconds()
+            assert 17.5 * 3600 <= waited <= 18.5 * 3600, waited
+
+    def test_confirming_a_pending_sale_is_reported_to_the_operator(self, seeded) -> None:
+        """`sales_verified` is the only place a finalisation shows: it is not a *new* sale,
+        so every other count on the report stays zero and the operator would see nothing."""
+        phone = "34600333214"
+        with session_scope() as session:
+            manual_sales.record(session, phone, buyer_key="tglion", price_cents=50)
+
+        report = self._ingest([f"🎉 Congrats +{phone} Add 0.50$"])
+        assert report.sales_verified == [phone]
+        assert report.sales_recorded == 0
+
+        # Confirming twice does not report it twice — it is already verified.
+        again = self._ingest([f"🎉 Congrats +{phone} Add 0.50$"])
+        assert again.sales_verified == []
+
+    def test_a_credited_correction_moves_the_offer_too(self, seeded) -> None:
+        """The offer and the sale it produced must not show two different prices."""
+        phone = "34643850914"
+        with session_scope() as session:
+            manual_sales.record(session, phone, buyer_key="tglion", price_cents=50)
+
+        self._ingest([f"🎉 Congrats +{phone} Add 0.55$"])
+
+        with session_scope() as session:
+            sale = session.scalar(select(Sale).where(Sale.account_phone == phone))
+            offer = session.get(Offer, sale.offer_id)
+            assert sale.price_cents == 55
+            assert offer.price_cents == 55
 
     def test_a_pending_manual_sale_is_finalised_by_the_confirmation(self, seeded) -> None:
         """A TG-Lion country with a wait time is pending until the 'Congrats...Add' arrives."""

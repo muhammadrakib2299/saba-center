@@ -1299,3 +1299,120 @@ in BUYERS.md (§2). The same reconcile path (`POST /buyers/tglion/reconcile` or
 mistaken `NewOne $0.00` row for `+6797919011`; record the TG-Lion `$0.50` pending sale with the
 18-hr deadline; sign the account out; and run the reconcile once the bot posts
 `Congrats +6797919011 Add 0.50$` so the new listener finalises (verified + credit).
+
+---
+
+## 21 · 2026-08-25 — Pulled the other device's work, fixed red CI, and four defects the green tests were not looking at
+
+**Asked:** *"explore session.md and check the yester work status … I worked again from my
+another device and push code in github … CI / server (push) Failing after 22s … explore and
+fix and also pull the new code and then must be explore the new code, what changed why
+changed is everything ok or no what's your feedback."*
+
+Pulled `de7e844..14eda81` (4 commits, fast-forward onto a clean tree): inline-button support on
+the price and sell paths, the self-relocking safe-mode window, the TG-Lion wait-time receipt and
+the `Congrats…Add` finalisation listener. Entries 16–20 above are that work's own log.
+
+### Why CI was red — and it was not a test
+
+`ruff format --check app/ tests/` failed on **7 files**, all from the four new commits. Local
+ruff is `0.16.4`, the exact pin in `requirements.txt`, so it reproduced first try. The other
+session's own log shows why: it ran `ruff check <changed files>` after every entry and never ran
+`ruff format --check`. Lint and format are two separate CI steps; passing one says nothing about
+the other. Reformatted — **cosmetic only**: `git diff --ignore-all-space` reports the same 7
+files and no additional content. The `web` job was green throughout and is untouched.
+
+### Four defects the passing tests were not aimed at
+
+The new code is good work — the seams are in the right place, the fallbacks are deliberate, the
+tests are real. These are four places where a test asserted the happy path and the behaviour
+around it went unexamined. Each fix ships with a test **proven to fail against the old code**.
+
+| # | Defect | Why it mattered |
+|---|---|---|
+| 1 | `price_sync._is_price_button` recognised `Sell` / `Sell Account` / **`We buy from you`**, then always pressed the literal string `"Sell"` | A press is matched on the literal label — Telethon's `Message.click(text=…)` and the fake both compare strings. A menu labelled *We buy from you*, the exact wording BUYERS.md records for the payout list, matched the detector, pressed nothing, and fell through to a timeout. `_price_button()` now returns the bot's **own** wording and that is what is pressed. |
+| 2 | `TelethonSellerSession.click` registered its `NewMessage` handler **after** `target.click()` | The bot's reply routinely lands while the callback is still in flight, so the handler missed it and the sync sat out the full 45 s before the history fallback found it — a cost every TG-Lion price refresh would pay. The handler is now registered *before* the press. Separately, the old code **preferred** the callback answer's toast over the real message: a toast is `"Loading…"`, not a price list, and would have poisoned the parse. Demoted to a last resort, and read only when the returned object is a `BotCallbackAnswer` (no `out` flag) rather than a message we sent ourselves. |
+| 3 | `reconciliation._apply` set `offer.verification_deadline_at = utcnow()`, discarding `event.verification_seconds` | This is the line entry 19 was built to feed. TG-Lion's *Country wait time: 18 hrs* parsed correctly and was then thrown away, booking the deadline as **now** — so every waiting sale reads overdue the instant it is received. Now `utcnow() + timedelta(seconds=…)`. Pre-existing (from the P1 commit) but only consequential once the wait time was parsed. |
+| 4 | The safe-mode release window was **20 s**, opened when the operator clicks *record* | The `log_out` guard is not re-checked until the worker has waited on the queue, written the sale, made a hash-verified archive copy, and **connected Telethon through a SOCKS5 exit**. A proxied connect alone can outlast 20 s. It would have failed *after* the sale was booked, rolling the archive back with a message reading "Safe mode is on" — which reads as the feature being broken. Split into `DEFUSE_SECONDS = 90` (the queue budget) and `OPERATION_SECONDS = 120`, **renewed by `settle()` the moment it commits to the attempt**. Both exits still relock immediately; expiry is only a backstop for a process that dies mid-operation. |
+
+Fix 4 cannot widen the gate: `settle()` renews only *after* its own `safety.active(phone)` check
+has passed, so it can never open a window the operator did not.
+
+### One more thing the reconcile path was not saying
+
+A finalisation moved **no count on the report**. `sales_recorded` stays 0 — it is not a new sale —
+and `sales_already_known` is not in the API response at all. So the operator pastes TG-Lion's
+`Congrats…Add`, the sale silently flips to verified, and the screen says nothing happened. Added
+`sales_verified: list[str]` through the report, its `summary`, `ReconcileResultOut` (additive,
+defaulted) and the CLI printer. `_finalize_sale` also now writes a corrected credit to
+`offer.price_cents`, not only `sale.price_cents` — the offer and the sale it produced were free to
+disagree about the price of one hand-off.
+
+### Verified — the exact CI server job, locally
+
+```text
+$ ruff check app/ tests/            All checks passed!
+$ ruff format --check app/ tests/   79 files already formatted
+$ pytest -q                         264 passed, 0 failed (259 pulled + 5 new)
+```
+
+No `[WinError 32]` flakes appeared in any full run this session; the suite was green end to end.
+
+Each new test was run against the reverted fix to confirm it discriminates:
+
+* `test_sync_presses_the_menu_button_the_bot_actually_labels` → `assert [] == ['We buy from you']`
+* `test_a_receipt_books_the_wait_time_as_a_future_deadline` → `assert 63000 <= 0.005641`
+* `test_the_sign_out_window_is_renewed_for_the_operation_itself` → *"safe mode re-locked before
+  the sign-out reached the guard"*
+* plus `test_confirming_a_pending_sale_is_reported_to_the_operator` (and that confirming twice
+  does not report it twice) and `test_a_credited_correction_moves_the_offer_too`
+
+### Feedback on the four commits, honestly
+
+**What is right.** `click()` was added to the *port* first, so the rule is testable without the
+network — the same discipline the rest of this codebase keeps. The `press` verb's text-send
+fallback for reply keyboards is a real distinction, not defensive noise. `safety.py` is the right
+shape: account-scoped, with `active()` deliberately reporting the global baseline when no phone is
+given, so a manual window can never let an automated run through. `_finalize_sale` writing a
+`SaleAdjustment` rather than rewriting the price is B19 applied correctly.
+
+**The pattern behind all four defects:** every one is a *second* code path — the non-`Sell` label,
+the fast reply, the wait that is not zero, the connect that is not instant. The tests assert the
+first path and stop. `test_sync_clicks_the_sell_button…` proves a button gets pressed; it cannot
+prove the *right* button gets pressed, because its fixture labels the button `"Sell"`.
+
+**One design decision worth a second look (not changed).** `ManualSell.tsx` now sends
+`sign_out: true` unconditionally — the checkbox, the confirmation phrase and `requires_sign_out`
+are gone. For a *sold* account that is almost always right, and the operator asked for one click.
+But there is now no way to record a hand sale **without** destroying the credential, including
+when the account was already signed out elsewhere. The backend still accepts `sign_out=false`;
+only the UI stopped offering it. Worth a deliberate "record only" escape hatch before it bites.
+
+### The gap that blocks the current runbook
+
+**No UI drives a buyer reconcile.** `POST /buyers/{key}/reconcile` and `…/reconcile:preview` are
+implemented and tested, but **nothing in `app/web` calls either** — searching the whole frontend
+for `reconcile` finds only the unrelated *imports* counter of the same name. The Prices paste box
+ingests **price lists**, not the buyers' sale messages.
+
+Every live step entries 19–20 hand the operator goes through that endpoint: finalising
+`+6797919011` when `Congrats … Add 0.50$` arrives, and mirroring `/settings` `$17.65 / 26` into
+`buyer_balances`. Today the only route is the CLI:
+
+```
+python -m app.server.cli reconcile --buyer tglion --file <messages.txt>
+```
+
+The smallest thing that closes it is a paste box on the Sales screen mirroring the Prices one:
+`reconcile:preview` to show what was understood, then `reconcile` to commit. **Not built** — it is
+a new screen, and UI in this project has had two deliberate design passes; it deserves a third
+rather than being bolted on. Recorded in ROADMAP.md.
+
+### Still open, unchanged by this session
+
+* **Q6, the submission format** — still the one real gate on an automated sale. Unobserved.
+* The **live runbook** from entries 19–20 is operator-owned: restart onto this build, correct the
+  mistaken `NewOne $0.00` row for `+6797919011`, record the TG-Lion `$0.50` pending sale with its
+  18-hr deadline, sign out, reconcile. No live gate was flipped here.
+* **Two sessions, one repo.** This session pulled rather than raced. The duplicate-fix collision
+  in §15 is still the reason to keep it that way.

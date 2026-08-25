@@ -266,6 +266,10 @@ def cmd_reconcile(args: argparse.Namespace) -> int:
     print("")
     print(f"  new sales recorded    {report.sales_recorded}  (${report.revenue_cents / 100:.2f})")
     print(f"  already known         {report.sales_already_known}")
+    if report.sales_verified:
+        print(f"  confirmed (credited)  {len(report.sales_verified)}")
+        for phone in report.sales_verified:
+            print(f"      +{phone}")
     print(f"  accounts marked sold  {len(report.accounts_marked_sold)}")
     for phone in report.accounts_marked_sold:
         print(f"      +{phone}")

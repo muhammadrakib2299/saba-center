@@ -172,8 +172,15 @@ for the sign-out and re-locks the moment it finishes, so safe mode can stay on b
 per-sale env surgery. Automated run previews still refuse whenever the global safe-mode baseline
 is on, so a manual window can't let an automated live run slip through.
 
-Until (2) and (3) are closed, **sell-by-hand is the proven path** and the app's own gates
+Until (3) is closed — (2) now is — **sell-by-hand is the proven path** and the app's own gates
 (safe mode, per-buyer live-runs) correctly refuse an automated live run.
+
+**No UI drives a buyer reconcile.** `POST /buyers/{key}/reconcile` and `…/reconcile:preview`
+exist and are tested, but nothing in `app/web` calls either: the Prices paste box ingests *price
+lists*, not the buyers' sale messages. Every runbook step that says "run a reconcile" (finalising
+a wait-time sale, mirroring `/settings` to `buyer_balances`) is therefore CLI-only today —
+`python -m app.server.cli reconcile --buyer tglion --file <messages.txt>`. A paste box on the
+Sales screen, mirroring the Prices one, is the smallest thing that closes it.
 
 ---
 

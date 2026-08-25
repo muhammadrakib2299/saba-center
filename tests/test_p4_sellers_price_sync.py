@@ -202,6 +202,35 @@ def test_sync_clicks_the_sell_button_when_the_price_command_asks_for_a_menu(data
     assert rows["ru"].price_cents == 140
 
 
+def test_sync_presses_the_menu_button_the_bot_actually_labels(data_dir) -> None:
+    """The press is matched on the literal label, so we must send the bot's own wording.
+
+    A menu offering *We buy from you* has to be pressed with that string; pressing a
+    hard-coded "Sell" hits nothing and the payout list never arrives.
+    """
+    from app.server.services.price_sync import sync_all
+
+    _seed_buyer_and_seller()
+
+    fake = FakeGateway()
+    fake.add_chat(555, handle="@tglion", replies={"/list": ["Which list?"]})
+    fake.add_button(
+        555,
+        "Which list?",
+        buttons=("We buy from you", "We sell to you"),
+        responses={"We buy from you": ["🇺🇿+998–UZ: 0.40$"]},
+    )
+    set_gateway(fake)
+    try:
+        report = asyncio.run(sync_all(actor="test"))
+    finally:
+        set_gateway(None)
+
+    assert [label for (_peer, _msg, label) in fake.clicked] == ["We buy from you"]
+    assert report.errors == []
+    assert report.parsed == 1
+
+
 def test_sync_uses_the_first_reply_when_there_is_no_menu(data_dir) -> None:
     """A buyer answering the price command directly (no inline menu) is unchanged: the first
     reply is the price list."""

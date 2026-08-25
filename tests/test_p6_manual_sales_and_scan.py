@@ -420,6 +420,58 @@ def test_a_hand_sale_sign_out_uses_the_auto_safe_mode_release(stock: FakeGateway
     assert safety.active() is True
 
 
+def test_the_sign_out_window_is_renewed_for_the_operation_itself(
+    stock: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The window opened when the sale is recorded is a *queue* budget, not the whole story.
+
+    Between the worker picking the task up and the `log_out` guard sit the sale write, a
+    hash-verified archive copy and a Telegram connect through a SOCKS5 exit. If the window
+    lapsed there, the sign-out would be refused *after* the sale was already booked — so
+    settlement renews it the moment it commits to the attempt.
+    """
+    import time as _time
+
+    from app.server.infra.telegram.fake import FakeAccountSession
+    from app.server.services import safety
+
+    unlocked_at_the_door: list[bool] = []
+    original = FakeAccountSession.log_out
+
+    async def slow_log_out(self) -> None:
+        _time.sleep(0.3)  # stands in for the archive plus a proxied connect
+        unlocked_at_the_door.append(not safety.active(self._credential.phone))
+        await original(self)
+
+    monkeypatch.setattr(FakeAccountSession, "log_out", slow_log_out)
+
+    with session_scope() as session:
+        token = manual_sales.preview(session, PHONE_B, "tg_get2", sign_out=True)["confirm_token"]
+    with session_scope() as session:
+        manual_sales.record(
+            session,
+            PHONE_B,
+            buyer_key="tg_get2",
+            price_cents=65,
+            sign_out=True,
+            confirm_token=token,
+        )
+
+    # A busy worker: almost the whole queue budget is gone by the time the task is picked up.
+    safety.relock(PHONE_B)
+    safety.defuse(PHONE_B, seconds=0.1)
+
+    assert run_once() is True
+    assert unlocked_at_the_door == [True], (
+        "safe mode re-locked before the sign-out reached the guard: the window covered the "
+        "queue wait but not the operation"
+    )
+    assert stock.logged_out == [PHONE_B]
+    # And it is locked again the instant the door closed.
+    assert safety.active(PHONE_B) is True
+    assert safety.active() is True
+
+
 def test_a_manual_sale_may_sign_out_even_for_the_mini_app_buyer(
     stock: FakeGateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:

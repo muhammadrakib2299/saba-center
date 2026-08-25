@@ -37,6 +37,9 @@ _PROXY_TYPE = {"socks4": 1, "socks5": 2, "http": 3}
 #: Telegram's service account. Login codes arrive from here and nowhere else.
 SERVICE_NOTIFICATIONS_ID = 777000
 
+#: How long to wait for the message a button press produces (TG-Lion's price list).
+CLICK_REPLY_TIMEOUT_S = 45
+
 
 def _proxy_tuple(proxy: ProxySpec | None):
     if proxy is None:
@@ -228,33 +231,18 @@ class TelethonSellerSession:
         callback, not a text message, so we ask Telethon to press it and then wait for the
         next message the bot sends.
         """
+        from telethon import events
+
         target = await self._client.get_messages(peer.peer_id, ids=message_id)
         if target is None:
             return None
         if button_label not in _to_message(target, peer.peer_id).buttons:
             return None
 
-        try:
-            pressed = await target.click(text=button_label)
-        except Exception as exc:  # pragma: no cover - exercised on the live network only
-            log.warning("telegram.button_click_failed", detail=str(exc)[:160])
-            return None
-
-        # The press itself may return an answer with text (a toast/answer), but the price
-        # list arrives as a new message. Prefer that; fall back to the answer text.
-        from .gateway import Message as GwMessage  # local import to avoid confusion
-
-        if isinstance(pressed, str) and pressed.strip():
-            return GwMessage(
-                id=int(getattr(target, "id", 0)),
-                peer_id=peer.peer_id,
-                text=str(pressed),
-                at="",
-            )
-
+        # Listen *before* pressing. The bot's reply routinely lands while the callback is
+        # still in flight, and a handler added afterwards would miss it entirely — the sync
+        # would then sit out the whole timeout before the history fallback found it.
         collected: list[Message] = []
-        from telethon import events
-
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
 
         async def on_message(event) -> None:
@@ -263,10 +251,22 @@ class TelethonSellerSession:
                 future.set_result(None)
 
         self._client.add_event_handler(on_message, events.NewMessage(from_users=peer.peer_id))
+        answer_text = ""
         try:
-            await asyncio.wait_for(future, timeout=45)
-        except TimeoutError:
-            pass
+            try:
+                pressed = await target.click(text=button_label)
+            except Exception as exc:  # pragma: no cover - live network only
+                log.warning("telegram.button_click_failed", detail=str(exc)[:160])
+                return None
+            # A callback press answers with a toast (``BotCallbackAnswer.message``). That is
+            # a status line — "Loading…" — not the price list, so it is only a last resort.
+            answer_text = (
+                str(getattr(pressed, "message", "") or "")
+                if pressed is not None and not hasattr(pressed, "out")
+                else ""
+            )
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(future, timeout=CLICK_REPLY_TIMEOUT_S)
         finally:
             self._client.remove_event_handler(on_message)
 
@@ -276,7 +276,11 @@ class TelethonSellerSession:
                 for m in await self.history(peer, limit=20)
                 if m.id > message_id and not m.outgoing
             ]
-        return collected[-1] if collected else None
+        if collected:
+            return collected[-1]
+        if answer_text.strip():
+            return Message(id=int(message_id), peer_id=peer.peer_id, text=answer_text, at="")
+        return None
 
     async def resolve(self, handle: str) -> PinnedPeer:
         entity = await self._client.get_entity(handle)

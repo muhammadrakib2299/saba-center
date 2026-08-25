@@ -234,6 +234,11 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
         credential = verification.build_credential(session, account)
         offer.state = OfferState.SETTLING
         _journal(offer, "asserted")
+        # Every check has passed and the sign-out is now certain to be attempted. The queue
+        # wait has already eaten part of the window opened when the sale was recorded, so
+        # renew it for the operation itself — the archive and a proxied Telegram connect sit
+        # between here and the `log_out` guard. Both exits below relock immediately.
+        safety.defuse(phone, seconds=safety.OPERATION_SECONDS)
 
     # --- 2. write the sale first ----------------------------------------
     with session_scope() as session:

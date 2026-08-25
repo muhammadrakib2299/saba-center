@@ -5,9 +5,9 @@ toggle, deliberately. The operator should never have to reach into ``.env`` and 
 sell by hand, and should never be able to forget to turn the guard back on.
 
 This module opens a short, account-scoped **defuse window** right before a manual sign-out is
-queued and closes it again the moment the sign-out finishes (success or failure). A stalled
-window simply expires after :data:`DEFUSE_SECONDS`, so safe mode can never be accidentally
-left off.
+queued, renews it once settlement actually begins, and closes it again the moment the
+sign-out finishes (success or failure). Expiry is only a backstop for a process that dies
+mid-operation, so safe mode can never be accidentally left off.
 
 Guards are asked with the phone they are about to destroy (``active(phone)``). Guards that are
 not tied to one account — an automated run preview — ask ``active()`` with no phone, so an
@@ -21,8 +21,15 @@ import time
 
 from ..config import get_settings
 
-#: How long a manual sign-out keeps the door briefly unlocked (seconds).
-DEFUSE_SECONDS = 20.0
+#: How long a queued sign-out has to reach the worker before the window lapses. The task
+#: goes on the same queue as imports and price syncs, so this covers a worker that is busy,
+#: not a worker that is idle.
+DEFUSE_SECONDS = 90.0
+
+#: Renewed budget for the sign-out itself, granted when settlement actually begins. The
+#: archive copy plus a Telegram connect through a SOCKS5 exit routinely outlast the queue
+#: budget, and failing *there* would abort a sale after the money side is already written.
+OPERATION_SECONDS = 120.0
 
 _lock = threading.Lock()
 #: {phone: monotonic deadline}. Empty = everything locked.

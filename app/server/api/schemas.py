@@ -433,6 +433,9 @@ class ReconcileResultOut(BaseModel):
     sales_recorded: int
     revenue_cents: int
     accounts_marked_sold: list[str]
+    #: Pending sales this paste just confirmed — the wait-time hand-offs the operator
+    #: is watching for. Not "new", so they never showed up in any other count.
+    sales_verified: list[str] = Field(default_factory=list)
     unknown_to_us: list[str]
     unreadable: list[str] = Field(default_factory=list)
 

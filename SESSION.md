@@ -3730,5 +3730,67 @@ stub dialogs — like the rest of the adapter it awaits a real Telegram run
 **Next:** Phase 7 — conversation scan API + worker (durable task, retries, idempotency,
 progress, error persistence; routes adapted to project conventions). Waiting for approval.
 
+## 43 · 2026-08-27 — Conversation scan, Phase 7: API + worker
+
+**Asked:** make the scan real: durable `conversation_scan` worker task, account-scoped API
+routes, idempotency so accidental duplicate execution cannot create duplicate conversation
+records, failure persistence per account, resource/lease safety. An import must never fail
+because a conversation scan fails.
+
+**Current implementation / root cause:** Phases 5–6 left the tables, enums, schemas and
+classification ready but with no task kind, no service execution path, and no routes — the
+scan existed on paper only.
+
+**Planned changes (and what was actually done):**
+
+1. `services/conversations.py` — the scan workflow:
+   - `create_scan` refuses while a PENDING/RUNNING scan exists for the account (the
+     task-level idempotency: a double click is a 409, not a second task).
+   - `run_scan(scan_id)` reuses the same `ConversationScan` row on every attempt: opens the
+     account under the verification lease (`_acquire_lease`, 120s), builds the credential
+     through `build_credential` (secrets decrypted in the service layer), dials through
+     `get_gateway().account_session(...).dialogs(500)`, classifies, and stores counts. With
+     `store_details`, the scan's `AccountConversation` rows are **deleted and reinserted
+     wholesale** — a retried task can never duplicate them.
+   - All failures — including credential/lease failures discovered *before* the client
+     exists — are caught, persisted as `status=failed` + sanitized `error` + `finished_at`,
+     and re-raised for the worker's retry/dead accounting. The client is always closed and
+     the lease always released in `finally`.
+   - `latest_scan` / `list_conversations` for the reads.
+2. `worker.py` — `@handler("conversation_scan")` → `run_scan`; one account per task, so one
+   account's loss never becomes another account's problem.
+3. `api/routes/accounts.py` — four endpoints:
+   - `POST /accounts/{phone}/conversation-scan` → 202 task, audit event
+     (`conversation_scan.requested`).
+   - `GET /accounts/{phone}/conversation-scan` → latest scan (404 before the first).
+   - `GET /accounts/{phone}/conversations?scan_id=&limit=` → per-conversation rows.
+   - `POST /accounts/{phone}/conversation-scan/rescan` → deliberate fresh scan, same 409
+     guard.
+   Phones are masked in audit payloads, as everywhere else.
+
+**Tests added — `tests/test_conversation_scan_workflow.py` (5 tests):** full API→worker→DB
+round trip with all six categories; double-click is a 409 with exactly one task and a fresh
+scan after completion; a retried `run_scan` on the same `scan_id` replaces its detail rows
+(6, not 12); a sabotaged account's scan is FAILED with an error while the other account's
+scan completes; the API contract before any scan (404 + empty list).
+
+**Verified:**
+
+- `python -m pytest tests/test_conversation_scan_workflow.py` → **5 passed**.
+- `ruff check` + `ruff format --check` clean.
+- Full suite → **394 passed, 5 skipped, 0 failed**.
+
+**Risks remaining:** `run_scan` drains the full dialog list into memory (bounded at 500)
+before storing; fine at this scale, and a streaming store can come later if a live account
+ever exceeds the bound. The scan has RUNNING/COMPLETED states but no live per-item progress
+in the task row — the scan is one quick call, and Phase 8's UI can show the scan row's
+status; if that proves too coarse, the Phase 3 throttled-progress pattern can be reused.
+
+**Files changed:** `app/server/services/conversations.py`, `app/server/worker.py`,
+`app/server/api/routes/accounts.py`, `tests/test_conversation_scan_workflow.py` (new).
+
+**Next:** Phase 8 — frontend conversation UI (account-scoped view for latest scan, counts,
+per-conversation rows and the scan/rescan actions). Waiting for approval.
+
 **Next:** Phase 6 — Telegram conversation classification through the gateway abstraction
 (dialogs iteration + classification rules + fake-gateway tests). Waiting for approval.

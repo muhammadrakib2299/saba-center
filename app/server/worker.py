@@ -211,6 +211,24 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@handler("conversation_scan")
+async def _conversation_scan(payload: dict[str, Any]) -> dict[str, Any]:
+    """Classify one account's conversations. One account per task, so one failure is one
+    scan — never another account's problem."""
+    from .services.conversations import run_scan
+
+    report = await run_scan(
+        int(payload["scan_id"]),
+        store_details=bool(payload.get("store_details", False)),
+        owner=worker_id(),
+    )
+    return {
+        "scan_id": report["scan_id"],
+        "total": report["total"],
+        "counts": report["counts"],
+    }
+
+
 @handler("verify_sweep")
 def _verify_sweep(payload: dict[str, Any]) -> dict[str, Any]:
     """Queue a verification per stale account. One task each, so one failure is one loss."""

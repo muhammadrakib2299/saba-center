@@ -21,17 +21,20 @@ from ...domain.states import Availability
 from ...infra.models import Proxy
 from ...infra.secrets import secret_box
 from ...infra.vault import Vault
-from ...services import audit, inventory, manual_sales, readiness
+from ...services import audit, conversations, inventory, manual_sales, readiness
 from ...services.inventory import AccountFilter
 from ...worker import enqueue
 from ..deps import db_session, require_operator, stale_before
 from ..schemas import (
+    AccountConversationOut,
     AccountDetail,
     AccountEventOut,
     AccountPatch,
     AccountStats,
     AccountSummary,
     BulkAction,
+    ConversationScanOut,
+    ConversationScanRequest,
     LoginCodeRequest,
     ManualSaleOut,
     ManualSalePreviewOut,
@@ -448,6 +451,88 @@ def manual_sale(
         confirm_token=payload.confirm_token,
     )
     return ManualSaleOut(**result)
+
+
+@router.post("/{phone}/conversation-scan", response_model=TaskOut, status_code=202)
+def start_conversation_scan(
+    phone: str,
+    payload: ConversationScanRequest,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> TaskOut:
+    """Queue a conversation-classification scan for one account.
+
+    A scan runs in the worker — never inside this request. A second request while a scan is
+    pending/running gets a 409 rather than a second task.
+    """
+    account = inventory.get_account(session, phone)
+    scan = conversations.create_scan(session, account.id)
+    task = enqueue(
+        session,
+        "conversation_scan",
+        {"scan_id": scan.id, "store_details": payload.store_details},
+        account_id=account.id,
+    )
+    audit.record(
+        session,
+        action="conversation_scan.requested",
+        entity_type="conversation_scan",
+        entity_id=scan.id,
+        after={"phone_masked": mask(account.phone), "store_details": payload.store_details},
+    )
+    return TaskOut.model_validate(task)
+
+
+@router.get("/{phone}/conversation-scan", response_model=ConversationScanOut)
+def latest_conversation_scan(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ConversationScanOut:
+    account = inventory.get_account(session, phone)
+    scan = conversations.latest_scan(session, account.id)
+    if scan is None:
+        raise NotFoundError(f"No conversation scan for {mask(account.phone)} yet.")
+    return ConversationScanOut.model_validate(scan)
+
+
+@router.get("/{phone}/conversations", response_model=list[AccountConversationOut])
+def account_conversations(
+    phone: str,
+    scan_id: int | None = None,
+    limit: int = Query(200, ge=1, le=500),
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> list[AccountConversationOut]:
+    account = inventory.get_account(session, phone)
+    rows = conversations.list_conversations(session, account.id, scan_id=scan_id, limit=limit)
+    return [AccountConversationOut.model_validate(row) for row in rows]
+
+
+@router.post("/{phone}/conversation-scan/rescan", response_model=TaskOut, status_code=202)
+def rescan_conversations(
+    phone: str,
+    payload: ConversationScanRequest,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> TaskOut:
+    """A fresh, deliberate scan — the same 409 applies if one is already running."""
+    account = inventory.get_account(session, phone)
+    scan = conversations.create_scan(session, account.id)
+    task = enqueue(
+        session,
+        "conversation_scan",
+        {"scan_id": scan.id, "store_details": payload.store_details},
+        account_id=account.id,
+    )
+    audit.record(
+        session,
+        action="conversation_scan.rescan",
+        entity_type="conversation_scan",
+        entity_id=scan.id,
+        after={"phone_masked": mask(account.phone), "store_details": payload.store_details},
+    )
+    return TaskOut.model_validate(task)
 
 
 @router.post("/bulk", response_model=dict)

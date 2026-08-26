@@ -368,6 +368,23 @@ retention days, staleness days, breaker thresholds, confirmation threshold, pric
 percentage. **No secrets, and no safety-critical defaults** (**C1**) — a run's dry/live nature
 and its account set come from the request and the token, never from a settings row.
 
+### 3.21 `conversation_scans`
+
+One conversation-classification pass over one account — a workflow deliberately separate
+from import, so an import never fails because a scan fails. `id` · `account_id` (FK,
+CASCADE) · `status` (`pending · running · completed · failed · cancelled`, CHECK) ·
+`total_conversations` · `person_count` · `bot_count` · `group_count` · `supergroup_count` ·
+`channel_count` · `unknown_count` · `started_at` · `finished_at` · `error` · `created_at` ·
+`updated_at`. Index: `(account_id, started_at)`.
+
+### 3.22 `account_conversations`
+
+Optional per-conversation metadata kept when a scan is asked to store details. **No message
+bodies or content — ever.** `id` · `account_id` (FK, CASCADE) · `scan_id` (FK, CASCADE) ·
+`external_conversation_id` (nullable 64-bit peer id) · `conversation_type`
+(`person · bot · group · supergroup · channel · unknown`, CHECK) · `title` · `username` ·
+`is_archived` · `is_pinned` · `last_activity_at` · `created_at` · `updated_at`.
+
 ## 4. The three queries that matter
 
 **Buyer × country matrix with prices** — one aggregate, no N+1:

@@ -166,3 +166,27 @@ class Capacity(StrEnum):
     OPEN = "open"
     FULL = "full"
     UNKNOWN = "unknown"
+
+
+class ConversationScanStatus(StrEnum):
+    """The lifecycle of one conversation-classification scan over one account."""
+
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class ConversationType(StrEnum):
+    """What a Telegram conversation is, classified from its entity metadata.
+
+    Classification rules live in the gateway/service layer; this is only the vocabulary.
+    """
+
+    PERSON = "person"
+    BOT = "bot"
+    GROUP = "group"
+    SUPERGROUP = "supergroup"
+    CHANNEL = "channel"
+    UNKNOWN = "unknown"

@@ -3620,6 +3620,60 @@ action.
 **Next:** Phase 5 — Conversation Scan foundation (models, status enum, migration, API
 design + tests; no Telegram scanning yet). Waiting for approval.
 
-**Next:** Phase 4 — active import recovery after a browser refresh (detect unfinished
-`ImportRun`s on page load, reconnect to their tasks, resume polling, restore progress).
-Waiting for approval.
+## 41 · 2026-08-27 — Conversation scan, Phase 5: foundation
+
+**Asked:** create the Conversation Classification Scan as a separate background workflow
+from core import processing — models, status/type enums, migration, API contract and tests.
+No Telegram scanning yet. A successful import must never fail because conversation
+scanning fails.
+
+**Current implementation / root cause:** nothing existed. `Account` already carries
+`dialogs` counts taken during verification, but there was no scan entity, no lifecycle, no
+classification vocabulary, and no place for per-conversation metadata.
+
+**Planned changes (and what was actually done):**
+
+1. `domain/states.py` — two new `StrEnum`s:
+   - `ConversationScanStatus`: `pending · running · completed · failed · cancelled`.
+   - `ConversationType`: `person · bot · group · supergroup · channel · unknown`.
+2. `infra/models.py` — two new tables following the project's VARCHAR+CHECK enum
+   convention:
+   - `conversation_scans`: id, account_id FK (CASCADE), status (enum, indexed),
+     `total_conversations`, `person_count`, `bot_count`, `group_count`, `supergroup_count`,
+     `channel_count`, `unknown_count`, `started_at`, `finished_at`, `error`, timestamps,
+     plus a composite index `(account_id, started_at)` and a `conversations` relationship.
+   - `account_conversations`: id, account_id FK, scan_id FK, `external_conversation_id`
+     (BigInteger, nullable), `conversation_type` (enum, indexed), `title`, `username`,
+     `is_archived`, `is_pinned`, `last_activity_at`, timestamps. **No message
+     bodies/content — by design, and pinned by a test.**
+3. New migration `3c7e9f1a5b82_conversation_scan_tables.py` (head was `2b6f9e8d4a71`),
+   using `op.batch_alter_table` for indexes exactly like the existing migrations.
+4. `api/schemas.py` — the contract for the later phases:
+   - `ConversationScanRequest { store_details: bool = False }` (counts always stored).
+   - `ConversationScanOut` (counts + lifecycle, `from_attributes`).
+   - `AccountConversationOut` (metadata only).
+
+**Tests added — `tests/test_conversation_scan_foundation.py` (5 tests):** scan + three
+conversation rows round-trip with enum values; the enum vocabularies are exactly the six
+statuses and six types; both API schemas validate from ORM rows; neither table has any
+message/content/body/text/transcript column; deleting an account cascades away its scans
+and conversations.
+
+**Verified:**
+
+- `python -m pytest tests/test_conversation_scan_foundation.py` → **5 passed**.
+- `ruff check` + `ruff format --check` clean.
+- Full suite → **379 passed, 5 skipped, 0 failed**. (The first run flagged
+  `test_docs_match_the_build` because the two new tables were not yet in `docs/DATABASE.md`;
+  they are now documented as §3.21/§3.22 and the test passes.)
+
+**Risks remaining:** none to existing behaviour — purely additive. The per-conversation
+idempotency story (no duplicate rows on retried scans) is designed but arrives with the
+worker in Phase 7, where the scan transaction can delete-and-reinsert its own rows.
+
+**Files changed:** `app/server/domain/states.py`, `app/server/infra/models.py`,
+`app/server/migrations/versions/3c7e9f1a5b82_conversation_scan_tables.py` (new),
+`app/server/api/schemas.py`, `tests/test_conversation_scan_foundation.py` (new).
+
+**Next:** Phase 6 — Telegram conversation classification through the gateway abstraction
+(dialogs iteration + classification rules + fake-gateway tests). Waiting for approval.

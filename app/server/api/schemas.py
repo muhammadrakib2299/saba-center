@@ -366,6 +366,55 @@ class QuarantineOut(BaseModel):
     import_id: int | None
 
 
+class ConversationScanRequest(BaseModel):
+    """Start a conversation-classification scan over one account.
+
+    ``store_details`` keeps per-conversation metadata rows; the scan's counts are always
+    stored either way. No message content is ever collected.
+    """
+
+    store_details: bool = False
+
+
+class ConversationScanOut(BaseModel):
+    """The counts a scan produced — the deliverable of the classification workflow."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    account_id: int
+    status: str
+    total_conversations: int
+    person_count: int
+    bot_count: int
+    group_count: int
+    supergroup_count: int
+    channel_count: int
+    unknown_count: int
+    started_at: datetime
+    finished_at: datetime | None
+    error: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AccountConversationOut(BaseModel):
+    """One conversation's classified metadata. Never message content."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    account_id: int
+    scan_id: int
+    external_conversation_id: int | None
+    conversation_type: str
+    title: str
+    username: str
+    is_archived: bool
+    is_pinned: bool
+    last_activity_at: datetime | None
+
+
 class TaskOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

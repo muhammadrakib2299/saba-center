@@ -30,6 +30,8 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from ..domain.states import (
     AccountEventKind,
     Availability,
+    ConversationScanStatus,
+    ConversationType,
     CountrySource,
     ImportItemOutcome,
     Liveness,
@@ -686,3 +688,83 @@ class PriceAlert(Base):
     to_cents: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
     acknowledged_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+# --------------------------------------------------------------------------
+# Conversation classification scan.
+#
+# A *separate* background workflow from import: an import must never fail because a
+# conversation scan fails. No message bodies or message content are stored here — only
+# counts and per-conversation metadata (type, title, username, pins/archive, activity).
+# --------------------------------------------------------------------------
+
+
+class ConversationScan(Base):
+    """One classification pass over one account's dialogs.
+
+    Counts are the deliverable; the per-conversation rows below are optional detail that a
+    scan may or may not be asked to keep. The status enum is a CHECK constraint like every
+    other enum in this database.
+    """
+
+    __tablename__ = "conversation_scans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
+    status: Mapped[ConversationScanStatus] = mapped_column(
+        _enum(ConversationScanStatus, "conversation_scan_status"),
+        default=ConversationScanStatus.PENDING,
+        index=True,
+    )
+    total_conversations: Mapped[int] = mapped_column(Integer, default=0)
+    person_count: Mapped[int] = mapped_column(Integer, default=0)
+    bot_count: Mapped[int] = mapped_column(Integer, default=0)
+    group_count: Mapped[int] = mapped_column(Integer, default=0)
+    supergroup_count: Mapped[int] = mapped_column(Integer, default=0)
+    channel_count: Mapped[int] = mapped_column(Integer, default=0)
+    unknown_count: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+
+    conversations: Mapped[list[AccountConversation]] = relationship(
+        back_populates="scan", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (Index("ix_conversation_scans_account_started", "account_id", "started_at"),)
+
+
+class AccountConversation(Base):
+    """One conversation's metadata, classified.
+
+    Deliberately *not* message content: no bodies, no transcripts, no media. The columns
+    are what a classifier and an operator need to see what an account's dialogs are made
+    of, nothing more.
+    """
+
+    __tablename__ = "account_conversations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
+    scan_id: Mapped[int] = mapped_column(
+        ForeignKey("conversation_scans.id", ondelete="CASCADE"), index=True
+    )
+    external_conversation_id: Mapped[int | None] = mapped_column(BigInteger)
+    conversation_type: Mapped[ConversationType] = mapped_column(
+        _enum(ConversationType, "conversation_type"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(255), default="")
+    username: Mapped[str] = mapped_column(String(255), default="")
+    is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_activity_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+
+    scan: Mapped[ConversationScan] = relationship(back_populates="conversations")

@@ -1,6 +1,7 @@
 # API
 
-REST over `http://127.0.0.1:8765/api/v1`, plus one WebSocket. Local-first, shaped as if it
+REST over `http://127.0.0.1:8765/api/v1`. (§7 specifies a WebSocket; it is not built, and
+the screens poll.) Local-first, shaped as if it
 were remote, so exposing it later is a deployment change rather than a rewrite.
 
 ---

@@ -76,7 +76,8 @@ unpriced sales, classifier replay agreeing with history.
 - Seller sign-in, several accounts (**B28**).
 - Classifier and offer state machine in `domain/`, tested against the corpus.
 - Run orchestrator, tasks, leases, transcripts, per-offer journal, pre-flight checks, the OTP
-  handover, the run console over WebSocket.
+  handover, the run console — which polls, because the WebSocket in §7 of API.md was
+  never built (see ARCHITECTURE §9).
 - **Mini-app buyer, read side** (**D20**): mirror prices, orders and balances; produce the
   work list; `POST /offers/{id}/record` for operator-completed sales.
 - Circuit breaker, proxy health.
@@ -145,7 +146,7 @@ fit a run has a first-class path.*
 - Country names/dial codes everywhere, CSV export, an `/onboarding` reading of progress, and a
   `TGSELL_TELEGRAM_FAKE` switch for driving the whole UI without a real account.
 
-**Acceptance.** 245 tests, the whole UI driven in a browser in both themes, and a first real
+**Acceptance.** 245 tests at the time (337 now), the whole UI driven in a browser in both themes, and a first real
 dry run against the operator's own data — which is what surfaced the two items below.
 
 ## What the first live test found — before a real automated run works
@@ -191,6 +192,22 @@ rejects our credentials and nothing is verified. Safe mode and per-buyer `live_r
 shut, and the first automated run should still be one account, watched, after a dry run — an
 observed dialogue is a much better starting point than a guessed one, but it is not the same as
 TG-Lion actually taking an account.
+
+> *Corrected 2026-08-26.* That sentence was wrong in both directions, and the audit in
+> SESSION.md §30 found out how.
+>
+> There **was** a code-level gate, and it was absolute: `live_runs_enabled` had no setter.
+> `buyers.set_live_runs()` existed, no route called it, and every other write set it false —
+> so it could only ever go False to False and an automated live run was unreachable through
+> the product entirely. It is `PATCH /buyers/{key}` now, behind a typed confirmation on the
+> Buyers page.
+>
+> And three code-level defects stood between a run and a completed sale: a reply about
+> *someone else's* number classified as ours and opened the door (**D31**); safe mode
+> refused only the sign-out, so a run handed over the number and the login code and then
+> could not sign out — the exact deadlock **D29** exists to break; and a dry run was not dry
+> (**D30**), which meant the mandatory rehearsal was itself a hand-over. All three are
+> fixed and pinned by tests.
 
 ### What driving the bot found that reading the transcript could not — 2026-08-25
 

@@ -181,6 +181,16 @@ Full write-up in SESSION.md §30. The four that could lose money or an account:
 
 ## 🟠 Next code work
 
+- [ ] **Nothing compares a document to the thing it describes** (**N26**). Every doc gap in
+      this audit — 27 endpoints, 15 columns, a WebSocket, eight frontend libraries, a column
+      two services wrote to that was never migrated — was found by reading prose against code
+      by hand, twice, because the first pass fixed six files and left five saying the same
+      untrue thing. Three of these are cheap to automate and would fail CI honestly:
+      diff `docs/API.md`'s endpoint blocks against the OpenAPI document, diff
+      `docs/DATABASE.md`'s column lists against `Base.metadata`, and diff
+      `docs/TECHNOLOGY.md`'s dependency names against `package.json` and `requirements.txt`.
+
+
 - [ ] **[Q2] TG-LioN's withdrawal flow past the network choice.** `/withdraw` answers
       `Select the network to pull:` with TRC-20 | TRX and BEP-20 | USDT over the current
       balance. What it asks for next — address, amount, confirmation, minimum — is not

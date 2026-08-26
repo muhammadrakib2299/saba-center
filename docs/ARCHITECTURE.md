@@ -19,7 +19,7 @@ three facts:
 │  Browser (React SPA, http://127.0.0.1:8765)                                  │
 │  Dashboard · Inventory · Sell · Prices · Sales · Buyers · Imports · Settings │
 └───────────────┬──────────────────────────────────────────┬───────────────────┘
-                │ REST (JSON)                              │ WebSocket (events)
+                │ REST (JSON)                              │ (polling — see §9)
 ┌───────────────▼──────────────────────────────────────────▼───────────────────┐
 │  FastAPI process                                                             │
 │                                                                              │
@@ -32,7 +32,7 @@ three facts:
 │             sellability · phones · money                                     │
 │  ──────────────────────────────────────────────────────────────────────      │
 │  infra/     telegram gateway │ buyer adapters │ vault │ db │ secrets │       │
-│             proxy dialer │ queue │ event bus │ logging                       │
+│             proxy dialer │ queue │ logging                                   │
 │                                                                              │
 │  worker/    one asyncio consumer of the tasks table, per-account leases      │
 │  listener/  live channel subscriber (price posts arrive as Telegram updates) │
@@ -176,9 +176,16 @@ class BuyerAdapter(Protocol):
 | `BotChatAdapter` | TG-Lion, TG GET | Executes the buyer's declarative dialogue through the seller client against the pinned peer; sends `/list` or `/cap` for prices |
 | `MiniAppAdapter` | NewOne Receiver | `requestWebView` → signed `initData` → the app's own HTTP backend. **Read + assist in v1**; `run_dialogue` raises `NotAutomatedYet` until the capture in **[Q13]** (**D20**) |
 
-The **dialogue interpreter** understands `send`, `await`, `on_match`, `read_otp`,
-`send_secret`, `classify` — and **no verb that signs an account out**. A mistaken or
-malicious dialogue cannot destroy anything; settlement lives outside it.
+The **dialogue interpreter** understands `send`, `submit_account`, `press`, `await`,
+`await_final`, `capture`, `read_otp`, `send_secret`, `sign_out_required`, `classify` — and
+**no verb that signs an account out**. A mistaken or malicious dialogue cannot destroy
+anything; settlement lives outside it.
+
+**A dry run stops before the hand-over.** The interpreter is told whether the run is dry,
+and `submit_account` and `read_otp` then record what they *would* have sent rather than
+sending it. It did not always: the interpreter had no idea, only settlement did, so a dry
+run sent the number and the login code and the rehearsal every document prescribes was
+itself a way to lose an account.
 
 ### 6.2 The channel listener
 
@@ -269,12 +276,21 @@ becomes `unknown` while accounts and OTPs are spent (**R5**).
 
 ## 9. Events, logging, monitoring
 
-- An in-process **event bus** is all the worker knows about the UI. The WebSocket subscribes
-  and forwards: `run.started · offer.state · offer.classified · run.paused · run.finished ·
+- **There is no event bus and no WebSocket.** Neither was ever built: `websocket` appears
+  zero times in the Python and zero times in the TypeScript. The design below is kept as the
+  shape to build against — and marked, because describing it as running is the failure this
+  paragraph now exists to stop.
+
+  *Designed:* the worker publishes to an in-process bus and a socket forwards
+  `run.started · offer.state · offer.classified · run.paused · run.finished ·
   import.progress · account.verified · price.updated · price.alert · balance.updated ·
-  proxy.health · alert`.
-- The frontend treats events as **cache invalidation plus a progress feed**, never as truth.
-  If the socket drops, polling keeps the screen correct.
+  proxy.health · alert`. The frontend treats them as **cache invalidation plus a progress
+  feed**, never as truth.
+
+  *Built:* the frontend polls. Every query that needs to be live carries a
+  `refetchInterval` — runs every 5s, notifications every 60s, a task while it is pending —
+  and every screen is correct without a socket, which is why the gap went unnoticed for so
+  long. What is missing is latency, not correctness.
 - **Logs** are JSON lines carrying `run_id`, `offer_id`, `buyer`, `step`, and a masked phone.
   A scrubber processor drops secret keys (**I7**). One `grep` reconstructs a run.
 - **Health** is one endpoint and one panel: worker heartbeat, seller authorisation, channel
@@ -342,7 +358,7 @@ app/web/src/
 ├── api/                     # generated OpenAPI types + fetch client + zod schemas
 ├── features/
 │   ├── inventory/  sell/  prices/  sales/  buyers/  imports/  dashboard/  settings/
-├── components/ui/           # shadcn primitives (owned, auditable)
+├── components/ui.tsx        # hand-rolled primitives (owned, auditable)
 ├── components/              # DataTable StatusPill MoneyCell PhoneCell PriceCell
 │                            # EmptyState ErrorState ConfirmDestructive Skeletons
 ├── hooks/                   # useEvents (WS) useRunProgress useTableState

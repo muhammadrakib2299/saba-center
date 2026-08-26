@@ -2752,6 +2752,64 @@ file rather than the original. `SalesPage.tsx` went to zero bytes that way. Git 
 the three fixes on top of it were re-applied and re-verified — but the safe habit is to
 encode first and write bytes, or to keep the content out of the shell entirely.
 
+### The documentation sweep, finished — and the part of it I had left undone
+
+The audit's third shape was *documents describing the design rather than the build*. I fixed
+that in API.md, DATABASE.md, SECURITY.md, PRODUCT.md, WORKFLOWS.md and OPERATIONS.md, pushed
+it, and reported the work as complete — with the identical claim still standing untouched in
+ARCHITECTURE.md, UI-UX.md, TECHNOLOGY.md, ROADMAP.md and ANALYSIS.md. Asked whether the docs
+matched the project's current state, they did not. Five files did not, and one of them held a
+finding I had missed entirely.
+
+**ARCHITECTURE.md** described the event bus and the WebSocket in its system diagram, its
+layer box and §9 as though they were running. They are not, and §9 now says so in the
+sentence before it describes them: the design is kept as the shape to build against,
+labelled, with what is actually built beside it — the frontend polls, every live query
+carries a `refetchInterval`, and every screen is correct without a socket. What is missing is
+latency, not correctness, which is why nobody noticed. §5 also gained the dialogue
+interpreter's real verb list and the fact that a dry run stops before the hand-over.
+
+**UI-UX.md** carried a "Degraded — live updates reconnecting" state for that same socket.
+Replaced with what the app actually does now: a backend that is not answering gets a screen
+with a retry rather than a banner over a working-looking app, and the status row says
+*checking…* until `/health` answers instead of asserting "Worker stopped · Safe mode OFF" on
+every cold start. §9's claim that the hand-sale sign-out sits "behind a typed confirmation"
+is finally true, and the note records that it was not when it was written.
+
+**TECHNOLOGY.md is the one I had missed.** Its frontend table named **Zustand, shadcn/ui,
+TanStack Table, react-hook-form, zod, Recharts, sonner and `nuqs`** as the chosen stack.
+**None of the eight is installed.** `app/web/package.json` has seven runtime packages, and
+§12–13 of this very log describes hand-rolling the table, the charts, the toasts and the
+icon set — deliberately, and for reasons that were good. The decision changed during the
+design pass and the file that exists to record decisions was never updated, so a document
+whose entire purpose is "every choice justified" was justifying eight choices nobody made.
+It now describes what is there, with the alternative each hand-rolled piece would be
+replaced by and the condition that would justify it. Same correction in ARCHITECTURE.md's
+folder tree and SECURITY.md's dependency note.
+
+**ROADMAP.md** claimed *"no code-level gate remains on an automated run"*. That was wrong in
+both directions: there was an absolute one — `live_runs_enabled` with no setter — and three
+further code defects stood between a run and a sale. Corrected in place rather than
+rewritten, because the sentence's history is the useful part.
+
+**DECISIONS.md** gained **D30** (a dry run does not hand the account over) and **D31** (a
+reply is judged against the account it is about). Both were decisions, not repairs: D30
+trades away testing the submission format — which **Q6** already answered by observation —
+for a rehearsal that costs nothing, and it is what lets a dry run stop counting against
+**B6**. D31 is the rule `_handover_acknowledged` already followed, and D29's own text says
+why, in a sentence nobody had applied to markers.
+
+**ANALYSIS.md** gained **N19–N26**. The one worth keeping is the last: *nothing compares a
+document to the thing it describes*, so this class of drift is the one most likely to come
+back. Everything else here was found by reading code against prose by hand.
+
+**The lesson, and it is the same one as §28's.** Finishing the sweep was one more `grep` —
+"which documents mention this thing I just found untrue?" — and I did six files and stopped
+because the six I had chosen were done. The check that would have caught it is the one the
+audit itself used: diff the document against the artefact. 23 markdown files, 0 broken links,
+and now no mention of the WebSocket or an uninstalled library that is not explicitly marked
+as unbuilt.
+
 ### What this does not change
 
 **Nothing here has been run against a live buyer.** The exit still rejects our credentials,

@@ -81,7 +81,7 @@ Two transports, three price formats, three rulebooks — so buyers are **data, n
 | 6 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Layers, ports, the worker, the vault, the folder structure. |
 | 7 | [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md) | Every flow end to end: UI → API → worker → Telegram → database → UI. |
 | 8 | [`docs/DATABASE.md`](docs/DATABASE.md) | Entities, fields, indexes, state machines, migrations. |
-| 9 | [`docs/API.md`](docs/API.md) | Endpoints, conventions, errors, WebSocket events. |
+| 9 | [`docs/API.md`](docs/API.md) | Endpoints, conventions, errors — and what is specified but not built. |
 | 10 | [`docs/UI-UX.md`](docs/UI-UX.md) | Navigation, screens, tables, forms, and every state. |
 | 11 | [`docs/SECURITY.md`](docs/SECURITY.md) | Threat model, the vault, secrets, audit trail. |
 | 12 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | The runbook: rituals, incidents, jobs, backups. |

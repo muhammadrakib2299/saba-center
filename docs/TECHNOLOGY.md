@@ -61,7 +61,7 @@ the `/start <payload>` message the client would have sent, and logs
 | Concern | Choice | Why | Alternative that would win |
 |---------|--------|-----|----------------------------|
 | Language | **Python 3.12** | Telethon is Python; one language for domain and Telegram work; `asyncio.TaskGroup`. | 3.13 once every pinned dependency ships wheels. |
-| Web framework | **FastAPI + Uvicorn** | Async-native, so Telethon, the channel listener and HTTP share one loop; Pydantic v2 is both the API contract and the redaction boundary; first-class WebSocket; OpenAPI generates the frontend client. | Litestar (comparable, smaller ecosystem). Django is the wrong shape. Flask/bottle loses async — the `gevent`+Telethon pairing is exactly the hazard being avoided (**N7**). |
+| Web framework | **FastAPI + Uvicorn** | Async-native, so Telethon, the channel listener and HTTP share one loop; Pydantic v2 is both the API contract and the redaction boundary; first-class WebSocket *if one is ever built* — none is, and the screens poll; OpenAPI generates the frontend client. | Litestar (comparable, smaller ecosystem). Django is the wrong shape. Flask/bottle loses async — the `gevent`+Telethon pairing is exactly the hazard being avoided (**N7**). |
 | Validation | **Pydantic v2** | One schema layer for request, response and config; `SecretStr` for anything that must never serialise (**I7**). | — |
 | ORM | **SQLAlchemy 2.0 (typed) + Alembic** | Typed models, real migrations, and a genuine path to Postgres. Migrations matter because this schema will change while holding data that cannot be recreated. | Raw SQL for 5 tables; painful at 18. |
 | Database | **SQLite (WAL)** | Single machine, single writer, tens of thousands of rows; zero ops; backup by file copy; already the de-facto format here (sessions are SQLite). | Postgres the moment a second machine or writer appears. |
@@ -94,16 +94,28 @@ irreversible button feel deliberate.
 | Framework | **React 19 + TypeScript + Vite** | The run console, the price matrix and the confirmation flows are genuinely stateful; the component ecosystem for exactly this is unmatched; Vite keeps the build boring. | Svelte 5 (less code, smaller table ecosystem). HTMX + Jinja is the serious contender and loses on the streaming run console and the live matrix. |
 | Meta-framework | **None** | No SEO, no SSR. A static SPA served by FastAPI is one artefact and one process. | Next.js would add a Node runtime to a Python desktop app. |
 | Routing | **React Router (data router)** | Eight routes with typed loaders. | TanStack Router if typed params matter later. |
-| Server state | **TanStack Query** | Caching, background refetch, and the WebSocket becomes "invalidate these keys" instead of a parallel state tree. | — |
-| UI state | **Zustand**, one small store | Run progress and table selection. Everything else is server or URL state. | Context (fine, noisier). |
-| Components | **Tailwind + shadcn/ui (Radix)** | Copy-in components you own and can audit — which matters for a destructive confirm dialog. Accessible primitives, tokens give dark mode. | Mantine/MUI: heavier, harder to make dense. |
-| Tables | **TanStack Table + Virtual** | Server pagination with client virtualisation; column visibility and multi-select without writing a grid. | AG Grid: overkill, licence-encumbered. |
-| Forms | **react-hook-form + zod** | Zod schemas generated from OpenAPI, so client and server validate the same shape. | — |
-| Charts | **Recharts, sparingly** | Three earn their place: sales per day, price history per country, OTP success per country. | None before P2. |
-| Toasts | **sonner** | Run progress is transient and must never be modal. | — |
-| URL state | **`nuqs`** | Filters live in the URL, so a view survives reload. | — |
+| Server state | **TanStack Query** ✅ | Caching, background refetch, and one place to invalidate from. It is also what stands in for the unbuilt WebSocket: every live screen carries a `refetchInterval`. | — |
+| UI state | React state, lifted | Run progress and table selection are local; everything else is server state or the URL. | A store, if two distant screens ever need the same live value. |
+| Components | **Tailwind, hand-rolled primitives** | `components/ui.tsx` owns `Modal`, `Drawer`, `ConfirmDialog`, `Field`, `Panel`, `Pill`. Copy-in you can audit — which matters for a dialog whose job is to make destroying a credential feel deliberate. | Radix, if keyboard and focus behaviour outgrows what is written here. |
+| Tables | **`components/table.tsx`**, hand-rolled | One table, ~1,300 lines: server paging, a filter row inside the header, pinned identity and actions columns, per-table view preferences. | TanStack Table, if the column model gets harder than the grid is worth. |
+| Forms | Plain controlled inputs | Eight screens, no form has more than five fields, and the server validates with Pydantic anyway. | react-hook-form + zod, at the point a form has branches. |
+| Charts | **`components/charts.tsx`**, hand-drawn SVG | Bars, donut, area, sparkline — they inherit the theme through `currentColor` and measure their own container, which is what makes one panel correct at 380px and 900px. | Recharts, if a chart ever needs interaction beyond a crosshair. |
+| Icons | **Lucide**, re-exported under semantic names | The picture can be reconsidered without touching eight screens. | — |
+| Toasts | **`components/toast.tsx`**, hand-rolled | Top-right, success 4.5s, errors 20s. Run progress is transient and must never be modal. | sonner. |
+| URL state | `useSearchParams` | Filters live in the URL, so a view survives a reload and a link. | `nuqs`, for typed parsing. |
 
-**Deliberately not used:** Redux, GraphQL clients, animation libraries, i18n, a theme builder.
+> **This table used to name Zustand, shadcn/ui, TanStack Table, react-hook-form, zod,
+> Recharts, sonner and `nuqs` as the choice. None of them is installed** — check
+> `app/web/package.json`. The design pass in SESSION.md §12–13 hand-rolled the table, the
+> charts, the toasts and the icon set deliberately and for good reasons, and this file was
+> never updated to say so. It says so now: the dependency list is React, React Router,
+> TanStack Query, Tailwind, Lucide, `country-flag-icons` and two bundled fonts.
+
+**Deliberately not used:** Redux, GraphQL clients, animation libraries, i18n, a theme
+builder — and, as it turns out, most component libraries. The rule that emerged from
+building it: a dependency earns its place when the thing it replaces is *hard*, not when it
+is merely tedious. A table with pinned columns was hard and got 1,300 lines of care; a
+toast was tedious and got 120.
 
 ## 4. Delivery
 

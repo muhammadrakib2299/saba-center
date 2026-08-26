@@ -166,7 +166,9 @@ run?* The predecessor could answer the first of those six.
 - **Telethon pinned and vendored** — the GitHub mirror is archived with a notice that it may be
   deleted, and the project now lives on Codeberg. Depending on a URL you do not control is a
   supply-chain risk with a trivial fix.
-- Frontend dependencies are few and copy-in (shadcn/ui), so an audit is possible.
+- Frontend dependencies are few and mostly hand-rolled — seven runtime packages, and the
+  table, charts, toasts and dialogs are this project's own code — so an audit is possible.
+  See TECHNOLOGY.md §3, which named eight libraries that were never installed.
 
 ## 11. Deliberately not done
 

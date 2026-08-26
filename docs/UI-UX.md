@@ -102,7 +102,12 @@ readiness, identity, **conversations**, provenance (import, provider, register t
 
 It does **not** show offer history or transcripts, which this line claimed for three
 revisions. `GET /accounts/{phone}` has never returned them and the drawer has never
-drawn them; see TODO.
+drawn them; see TODO. Transcripts *are* readable now — under **Sell → Needs reading →
+Read it** — which is what the dry-run ritual asks for; they are simply not on the account.
+
+It does show **your notes**: a note, a held reason and **[Q1]**'s cost to produce.
+`PATCH /accounts/{phone}` has taken all three since P0 and no screen called it, so none of
+them could be entered and the note was not displayed anywhere either.
 
 Three deliberate choices in that list:
 
@@ -291,7 +296,7 @@ Acceptance criteria, not polish. Every screen implements all eight.
 | Background work | A persistent, non-blocking banner ("Verifying 24 accounts… 12 done") |
 | Stale | Prices and verifications past their window are amber with their age — never silently trusted |
 | Error | Human message + code + retry + copy diagnostics; never a raw exception |
-| Degraded | Amber banner when the WebSocket or the channel listener drops ("Live updates reconnecting — data still refreshing") |
+| Degraded | The backend not answering is a screen of its own, not a banner behind a working-looking app: `/auth/session` failing shows a retry, and until `/health` answers the status row says *checking…* rather than asserting "Worker stopped · Safe mode OFF", which it used to do on every cold start. **There is no WebSocket** (ARCHITECTURE §9), so there is nothing to reconnect — the screens poll |
 
 ## 8. Accessibility and the small things
 
@@ -344,3 +349,8 @@ spelled out), **get the login code** — a task that dials the account through i
 reads the account's service chat first and listens second, then shows the code once, big,
 with a copy button — and record the sale, with the listed price prefilled and a sign-out
 option that goes through settlement with a typed confirmation.
+
+That last clause was not true until 2026-08-26. The drawer sent `sign_out: true`
+unconditionally and fired it from an always-armed footer button with no confirmation at
+all — while the *automated* path made you type the buyer's name. The sign-out is a choice
+now, defaulted from the buyer's own `requires_sign_out`, and destroying a credential asks.

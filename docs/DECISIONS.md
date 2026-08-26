@@ -308,3 +308,61 @@ already holding.
 
 **Reconsider if:** a buyer starts crediting without a sign-out. Then `requires_sign_out` goes
 off for that buyer and the first door is enough.
+
+---
+
+### D30 — A dry run does not hand the account over
+
+A dry run existed to answer *"would this work?"* without risking anything, and it did not:
+the interpreter had no idea a run was dry — only settlement did — so `submit_account` sent
+the number and `read_otp` sent the login code, and the buyer could sign in and keep the
+account. Every document prescribes a dry run as the mandatory rehearsal before a live one
+(OPERATIONS §2: *"pick 3–5 accounts, run with dry_run = true, read every transcript"*), so
+**following the instructions was itself a way to lose stock**.
+
+A dry run now sends the buyer's entry command — `/sell`, or nothing at all for TG GET, which
+takes an account with no command — and then records what it *would* have sent. The
+conversation is opened, the pipe is proved, the transcript is real, and nothing changes
+hands.
+
+Two things follow, and both are why this is a decision rather than a bug fix:
+
+* **A dry run stops counting against B6.** "One number, one offer" is about offers, and a
+  dry run is no longer one — nothing was sent that the buyer will remember. That is what
+  makes the documented ritual possible at all: dry-run *these* accounts, read the
+  transcripts, then run *these same accounts* live. It could not be done before.
+* **A dry run tests less than it used to.** It cannot tell you whether the buyer accepts
+  your submission format, because it does not submit. That was **Q6**, and Q6 was closed by
+  observation on 2026-08-25 — watching a real hand-off end to end — which is the right way
+  to answer it. Spending an account to re-answer a closed question is not.
+
+**Cost:** the last unproven step of an automated sale is now only proven by a live run, on
+one account, watched. Which is what ROADMAP has always said the first live run should be.
+**Reconsider if:** a buyer offers a sandbox number. None does.
+
+---
+
+### D31 — A reply is judged against the account it is about
+
+The classifier matched words. It never compared the phone number *in* the buyer's reply to
+the phone number of the offer in hand — and both chat buyers confirm accounts unprompted,
+one line each, at whatever moment the money clears. So an unrelated
+`Congrats +<someone else> Add 1$` landing in our await window read as *our* sale, opened the
+door, and destroyed the wrong credential. Proven end to end before it was fixed.
+
+The rule is the one `_handover_acknowledged` already applied to receipts, and the reason it
+applied it there is written in **D29**: *"both bots confirm other accounts unprompted, and
+reading one of those as our receipt would destroy the wrong credential"*. The same sentence
+was true of markers and nobody had said it.
+
+So: a reply that names a **different** account classifies as `unknown` — it tells us nothing
+about this one, and unknown changes nothing. A reply that names **no** account is still
+judged on its words, because "This country is full" is about the offer in hand. And
+settlement re-reads the stored reply before it opens the door, so a verdict on the row is
+never the only thing standing between a marker and a deleted session file.
+
+**Cost:** a buyer that acknowledges without echoing the number would classify as unknown
+forever. Neither observed buyer does; if one appears, the check is per-buyer and this is
+where that switch would go.
+**Reconsider if:** never. The alternative is a system that can be made to destroy any
+account by a message about a different one.

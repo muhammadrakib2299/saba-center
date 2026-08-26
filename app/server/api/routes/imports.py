@@ -8,7 +8,7 @@ faithful.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -44,7 +44,7 @@ def preview_import(
     """Scan a folder without copying anything: what is new, what is already held, what
     is half a pair, what cannot be read. The answer to "what will this import do?"."""
     source = validate_source(payload.source_path)
-    report = preview(source)
+    report = preview(source, check_proxies=payload.check_proxies)
     return ImportPreviewOut(
         source_path=report.source_path,
         found=report.found,
@@ -137,12 +137,12 @@ def import_rescan(
 
 @router.get("/imports", response_model=list[ImportSummary])
 def list_imports(
-    limit: int = 50,
+    limit: int = Query(50, ge=1, le=200),
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> list[ImportSummary]:
     rows = session.scalars(
-        select(ImportRun).order_by(ImportRun.started_at.desc()).limit(min(limit, 200))
+        select(ImportRun).order_by(ImportRun.started_at.desc()).limit(limit)
     ).all()
     return [ImportSummary.model_validate(r) for r in rows]
 

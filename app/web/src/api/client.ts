@@ -138,10 +138,10 @@ export const api = {
     }),
 
   // --- imports ---------------------------------------------------------------
-  importPreview: (source_path: string) =>
+  importPreview: (source_path: string, check_proxies = true) =>
     request<ImportPreview>("/imports/preview", {
       method: "POST",
-      body: JSON.stringify({ source_path }),
+      body: JSON.stringify({ source_path, check_proxies }),
     }),
   startImport: (
     source_path: string,

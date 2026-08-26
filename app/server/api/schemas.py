@@ -188,7 +188,9 @@ class BulkAction(BaseModel):
 
 class ImportRequest(BaseModel):
     source_path: str = Field(min_length=1)
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=500)
+    """A short operator note shown beside the path in history. Bounded so a paste gone
+    wrong cannot wedge a book-length string into the report."""
     verify_after: bool = True
     """Queue a proof-of-sign-in for every new account once the copy is done."""
     check_proxies: bool = True
@@ -197,6 +199,9 @@ class ImportRequest(BaseModel):
 
 class ImportPreviewRequest(BaseModel):
     source_path: str = Field(min_length=1)
+    check_proxies: bool = True
+    """Probe each distinct exit now, synchronously. False makes the preview purely local
+    (scan + classify + duplicate/orphan lookups) with no network round-trip."""
 
 
 class ImportPreviewItemOut(BaseModel):

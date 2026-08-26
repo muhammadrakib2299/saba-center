@@ -3442,3 +3442,65 @@ polling with the account left "waiting" — visible and rescan-able, which is th
 
 **Next:** Phase 2 — scoped post-import proxy check, controllable preview proxy probing,
 and the two validation gaps. Waiting for approval.
+
+## 38 · 2026-08-27 — Import repair, Phase 2: proxy & request workflow
+
+**Asked:** make the post-import proxy check follow the import context, let the operator
+switch the preview's proxy probing off, and bound `ImportRequest.note` and
+`list_imports.limit` — then test and stop.
+
+**Current implementation / root cause:**
+
+- `schedule_scan` enqueued `check_proxies` with `{"import_id": N}` and the worker handler
+  (`_check_proxies`) discarded its payload entirely, calling `proxies.check_all()` — every
+  exit in the database, whether or not the import used it.
+- `POST /imports/preview` called `preview(source)` with the default `check_proxies=True`;
+  the request model had no field for it, so the operator could not disable the synchronous
+  probe, even though the "Check the proxy exits" checkbox sat right above it.
+- `ImportRequest.note` was an unbounded string; `list_imports.limit` accepted any int
+  (negative limits pass straight through to SQLite's `LIMIT`).
+
+**Planned changes (and what was actually done):**
+
+1. `services/importing.py` — `schedule_scan` fetches the import's accounts once and, when
+   `proxies` is on, enqueues `{"proxy_ids": [...]}` holding exactly the distinct exits those
+   accounts use. The audit line now records `proxy_ids` too.
+2. `services/proxies.py` — new `check_ids(session, proxy_ids)`; `check_all` stays untouched
+   as the explicitly named "every configured exit" operation used by the hourly job.
+3. `worker.py` — `_check_proxies` reads its payload: `proxy_ids` present → `check_ids`,
+   absent → `check_all` (backward compatible with the scheduled job).
+4. `api/schemas.py` — `ImportPreviewRequest.check_proxies: bool = True`;
+   `ImportRequest.note` now `max_length=500`.
+5. `api/routes/imports.py` — preview route passes `payload.check_proxies` through;
+   `list_imports.limit` is `Query(50, ge=1, le=200)`.
+6. Frontend — `client.ts` `importPreview(source_path, check_proxies = true)` sends the
+   field; `ImportsPage.tsx` passes the existing "Check the proxy exits" checkbox into the
+   preview mutation and the hint now says the truth: preview probes now, import re-checks
+   its own exits in the worker.
+
+**Tests added — `tests/test_import_proxy_and_validation.py` (7 tests):** the post-import
+task payload names only the import's two distinct proxies; the handler checks exactly the
+requested ids; without ids it still checks all (hourly job); `preview(check_proxies=False)`
+never calls `probe_many`; the preview endpoint honours the flag both ways; `note` > 500
+chars → 422 and 500 chars → 202; `limit=0` / `limit=1000` → 422, `limit=50` → 200.
+
+**Verified:**
+
+- `python -m pytest tests/test_import_proxy_and_validation.py` → **7 passed**.
+- Related suites (importing, Phase 1 state, p6 scan, whole flow, UI-reaches-backend, api,
+  docs-match) → **96 passed**.
+- `ruff check` + `ruff format --check` clean; `tsc -b` clean; `npm run build` clean.
+
+**Risks remaining:** the `check_proxies` payload shape changed from `{import_id}` to
+`{proxy_ids}`; any queued task created before this change (in a live database) would still
+fall through to `check_all` because it has no `proxy_ids` — acceptable and safe. Preview
+defaults to `check_proxies=true`, so existing API callers see no behaviour change.
+
+**Files changed:** `app/server/services/importing.py`, `app/server/services/proxies.py`,
+`app/server/worker.py`, `app/server/api/schemas.py`, `app/server/api/routes/imports.py`,
+`app/web/src/api/client.ts`, `app/web/src/features/imports/ImportsPage.tsx`,
+`tests/test_import_proxy_and_validation.py` (new).
+
+**Next:** Phase 3 — live import progress (use the existing `Importer.run` progress
+mechanism, surface it through the task, and render it in the running callout). Waiting for
+approval.

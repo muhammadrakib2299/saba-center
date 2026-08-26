@@ -100,7 +100,7 @@ export function ImportsPage() {
   const quarantine = useQuery({ queryKey: ["quarantine"], queryFn: () => api.quarantine(false) });
 
   const scan = useMutation({
-    mutationFn: () => api.importPreview(path),
+    mutationFn: () => api.importPreview(path, checkProxies),
     onSuccess: (result) => {
       setProblem(null);
       setPreview(result);
@@ -344,7 +344,7 @@ export function ImportsPage() {
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <Checkbox checked={verifyAfter} onChange={setVerifyAfter} label="Verify each new account after import" />
               <Checkbox checked={checkProxies} onChange={setCheckProxies} label="Check the proxy exits" />
-              <span className="text-[11px] text-faint">Both run in the worker; the report fills in as results land.</span>
+              <span className="text-[11px] text-faint">Preview probes the exits now; the import re-checks the exits it uses in the worker.</span>
             </div>
 
             {running && (

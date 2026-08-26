@@ -389,15 +389,18 @@ def schedule_scan(
     """
     from ..worker import enqueue
 
-    queued = 0
-    if verify:
-        for account in session.scalars(
+    accounts = list(
+        session.scalars(
             select(Account).where(
                 Account.import_id == import_id,
                 Account.deleted_at.is_(None),
                 Account.availability != Availability.SOLD,
             )
-        ):
+        )
+    )
+    queued = 0
+    if verify:
+        for account in accounts:
             # The first scan is idempotent per account, so a retried import task cannot
             # queue the same proof twice. A deliberate re-scan gets fresh tasks.
             enqueue(
@@ -409,15 +412,19 @@ def schedule_scan(
             )
             queued += 1
     exits = 0
+    proxy_ids: list[int] = []
     if proxies:
-        enqueue(session, "check_proxies", {"import_id": import_id})
+        # The exit check follows the import context: only the exits these accounts use.
+        # "Check every configured exit" stays the hourly job's job (proxies.check_all).
+        proxy_ids = sorted({account.proxy_id for account in accounts if account.proxy_id})
+        enqueue(session, "check_proxies", {"proxy_ids": proxy_ids})
         exits = 1
     audit.record(
         session,
         action="import.scan_scheduled",
         entity_type="import",
         entity_id=import_id,
-        after={"verify_queued": queued, "proxy_check": bool(exits)},
+        after={"verify_queued": queued, "proxy_check": bool(exits), "proxy_ids": proxy_ids},
     )
     return {"verify_queued": queued, "proxy_check": exits}
 

@@ -275,6 +275,19 @@ def check_all(session: Session) -> list[ProxyHealth]:
     return [check_one(session, proxy) for proxy in session.scalars(select(Proxy))]
 
 
+def check_ids(session: Session, proxy_ids: list[int]) -> list[ProxyHealth]:
+    """Check exactly the named exits — the post-import variant.
+
+    The import task carries the ids of the exits its accounts use, so an import never
+    surprises unrelated proxies with a check they were not part of. ``check_all`` remains
+    the explicitly named "every configured exit" operation (the hourly job).
+    """
+    if not proxy_ids:
+        return []
+    rows = session.scalars(select(Proxy).where(Proxy.id.in_(proxy_ids))).all()
+    return [check_one(session, proxy) for proxy in rows]
+
+
 def breaker_open(session: Session) -> tuple[bool, str]:
     """Should a run refuse to start?"""
     total = session.scalar(select(func.count(Proxy.id))) or 0

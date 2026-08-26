@@ -197,11 +197,16 @@ async def _sell_run(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 @handler("check_proxies")
-def _check_proxies(_payload: dict[str, Any]) -> dict[str, Any]:
+def _check_proxies(payload: dict[str, Any]) -> dict[str, Any]:
     from .services import proxies
 
     with session_scope() as session:
-        results = proxies.check_all(session)
+        if payload.get("proxy_ids"):
+            # Post-import: only the exits the import's accounts actually use.
+            results = proxies.check_ids(session, [int(i) for i in payload["proxy_ids"]])
+        else:
+            # The scheduled hourly job, and any other "check every exit" caller.
+            results = proxies.check_all(session)
         return {
             "checked": len(results),
             "failing": [f"{r.host}:{r.port}" for r in results if not r.ok],

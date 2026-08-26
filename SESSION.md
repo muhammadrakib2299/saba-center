@@ -2810,6 +2810,59 @@ audit itself used: diff the document against the artefact. 23 markdown files, 0 
 and now no mention of the WebSocket or an uninstalled library that is not explicitly marked
 as unbuilt.
 
+### A third pass, and the check that makes it the last one
+
+Asked again whether anything in the docs was wrong. Two passes had already been done by
+reading prose against code by hand, and both had missed things — so this time I wrote N26's
+check instead of grepping for what I remembered, and it found eleven more in one run.
+
+**Two of them are security controls that were never implemented**, which is the same shape
+as the unencrypted backups:
+
+* **T7's stated control was "hash-pinned lockfile, vendored Telethon wheel".** There is no
+  lockfile, no hashes and no vendored wheel — `requirements.txt` pins exact versions against
+  PyPI, which is most of what reproducibility needs on one machine and is *not* what the row
+  claimed. TECHNOLOGY.md §1 said the same thing more specifically: *"`telethon==1.44.0`
+  pinned by hash, wheel vendored locally"*, against a `requirements.txt` that pins 1.43.2 by
+  version. Both now say what is true, and name the gap as the gap.
+* **`docs/TECHNOLOGY.md` named APScheduler, Hypothesis and mypy as choices**, on top of the
+  eight frontend libraries found in the second pass. None is installed: `jobs.py` is a
+  hand-rolled scheduler whose last-run timestamps live in `settings` (deliberately — a dead
+  job ages visibly, which APScheduler in memory would not have given), there are no property
+  tests, and nothing checks the annotations that every module carries.
+
+**One is a documentation bug an operator could act on and be silently ignored.**
+DATABASE.md §3.5 listed `price`, `asks_code` and `asks_password` as marker kinds and omitted
+`rejected`. `classifier.KIND_ORDER` has exactly seven and none of the first three is among
+them — a marker saved with one would sit in the table and never fire, and never say why —
+while `rejected` is the kind TG-Lion's `Freeze … No Add` maps to, so leaving it out omitted
+the verdict that costs an account.
+
+**Three tables had never been documented at all**, which the check caught on its first run:
+`import_items` (the report's per-artefact lines, and the answer to F1/F2's invisible
+orphans), `quarantine_items` (the waiting room, with the note that an orphan sidecar is the
+signature of a completed sale rather than a broken file — **N15**), and `price_alerts`
+(whose `acknowledged_at` was filtered on and never written).
+
+The rest: three endpoints still listed as real in API.md's code blocks *and* in its
+not-built table; `buyers`, `buyer_balances` and `country_capacity` documented with eleven
+columns between them that do not exist; and `B6` bolded together with its title, making it
+the one business rule a grep for `**B6**` cannot find.
+
+**`tests/test_docs_match_the_build.py` is the point of this entry.** Five checks, all exact,
+because a heuristic that cries wolf gets muted and a muted check is worse than none: every
+endpoint API.md lists as real exists, every table in the schema is documented and every
+documented table exists, no TECHNOLOGY.md table row names a library that is not installed,
+every cited source path is there, and every markdown link resolves. It deliberately does not
+try to parse column lists out of prose — enum values, cross-references and types all appear
+in backticks, so that check can only be approximate, and approximate is what I just argued
+against.
+
+It found three real gaps on its first execution. That is the argument for it: the two hand
+passes were careful and still left a file naming eight libraries nobody installed, because
+"which documents mention the thing I just found untrue?" is a question a person answers by
+remembering and a script answers by looking.
+
 ### What this does not change
 
 **Nothing here has been run against a live buyer.** The exit still rejects our credentials,

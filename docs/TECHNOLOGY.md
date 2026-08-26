@@ -40,8 +40,11 @@ There is no v2. Pyrogram is unmaintained; **Kurigram** is its actively maintaine
 
 **Three mitigations make maintenance mode acceptable:**
 
-1. **Pin and mirror.** `telethon==1.44.0` pinned by hash, wheel vendored locally. The GitHub
-   mirror may be deleted; never depend on a URL you do not control.
+1. **Pin and mirror.** `telethon==1.43.2` is pinned by version in `requirements.txt`. It is
+   **not** pinned by hash and **not** vendored, though this line said both for months — so
+   the mitigation is currently half of what it claims. The GitHub mirror may be deleted;
+   never depend on a URL you do not control, and a version pin against PyPI is not the same
+   as holding the wheel.
 2. **One port, no leakage.** Every Telethon symbol lives in `infra/telegram/`. Domain and
    services import an interface.
 3. **Canonical credential form.** The vault stores `{dc_id, auth_key, api_id, api_hash}`
@@ -66,15 +69,15 @@ the `/start <payload>` message the client would have sent, and logs
 | ORM | **SQLAlchemy 2.0 (typed) + Alembic** | Typed models, real migrations, and a genuine path to Postgres. Migrations matter because this schema will change while holding data that cannot be recreated. | Raw SQL for 5 tables; painful at 18. |
 | Database | **SQLite (WAL)** | Single machine, single writer, tens of thousands of rows; zero ops; backup by file copy; already the de-facto format here (sessions are SQLite). | Postgres the moment a second machine or writer appears. |
 | Background work | **In-process asyncio worker + durable `tasks` table** | Long-lived Telegram I/O that must resume after a crash and must never run twice per account. Leases give durability and visibility in ~200 lines with nothing to install. | Celery/RQ + Redis only when the worker must run elsewhere. Two processes and a broker to protect $67 of stock is the definition of over-engineering. |
-| Scheduling | **APScheduler in-process** | Price sync, verify sweep, reconcile, backup, purge. | OS Task Scheduler + CLI if the app should not need to be running. |
+| Scheduling | **`jobs.py`**, hand-rolled | Price sync, verify sweep, reconcile, backup, purge. Each job's last run is a row in `settings`, so the schedule survives a restart and a silently dead job shows as an ageing timestamp rather than an absence — which APScheduler in memory would not have given us. | APScheduler, if cron expressions are ever needed; OS Task Scheduler + CLI if the app should not need to be running. |
 | Buyer HTTP | **httpx (async)** | One client with per-buyer timeouts, TLS verification and no retry on non-idempotent calls. | `requests` is sync and would block the loop. |
 | Phone numbers | **`phonenumbers`** | Fixes **F3**/**R4** properly: E.164 parsing, NANP region resolution, formatting. Highest value-per-line dependency in the project. | — |
 | Price parsing | **Hand-written pure functions + fixtures** | Three known formats, each a few lines, each with real sample lines as tests. A mis-parsed price mis-routes every account (**B29**). | A generic "smart" parser: unauditable, and wrong silently. |
 | Logging | **structlog → JSON lines + rotation** | Greppable per run and per offer; one scrubber processor enforces **I7**. | — |
 | Secrets | **`cryptography` (AES-GCM) + Windows DPAPI via `keyring`** | Encrypts 2FA passwords, `api_hash` and proxy credentials so a copied vault is not an instant dump (**R6**). | OS disk encryption alone is weaker: any local process can read the files. |
-| Testing | **pytest + pytest-asyncio + Hypothesis** | The classifier, parsers and routing are pure with a real corpus — property tests genuinely apply ("no reply is `sold` unless a `sold` marker matched"). | — |
-| Quality | **Ruff + mypy strict on `domain/` and `services/`** | Types where money and destruction live. | — |
-| Packaging | **uv with a lockfile** | Reproducible installs; a lockfile is a supply-chain control (**T7**). | Poetry (fine, slower). |
+| Testing | **pytest + pytest-asyncio** | 337 tests against an in-memory Telegram. The classifier, parsers and routing are pure with a real corpus of captured replies, which is where the value is. | **Hypothesis is named here and not installed** — the property that would earn it ("no reply is `sold` unless a `sold` marker matched") is currently an example-based test. |
+| Quality | **Ruff** (lint + format), both gated in CI | Every module is annotated and `from __future__ import annotations` is universal, but **mypy is named here and not installed**, so nothing checks the annotations. Turning it on for `domain/` and `services/` — where the money and the destruction live — is the version of this row that would be true. | — |
+| Packaging | **pip + `requirements.txt`, pinned by version** | Every dependency is pinned to an exact version, which is most of what reproducibility needs on one machine. **There is no lockfile and no hashes**, so **T7**'s stated control is weaker than SECURITY.md claimed: a version pin trusts PyPI to keep serving the same artefact. | uv or Poetry with a hash-pinned lock, which is the fix if this ever matters. |
 
 **Deliberately not used:** Docker, Redis, Celery, Kafka, Kubernetes, GraphQL, an event
 sourcing framework, an ML classifier, headless-browser automation.

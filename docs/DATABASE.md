@@ -70,6 +70,35 @@ Counts must reconcile: `found = imported + duplicates_skipped + quarantined`. Th
 what answers "where did this account come from, and what else arrived with it" — the question
 every data-quality finding in the audit ends at.
 
+### 3.1b `import_items`
+
+*One line of the import report · rules: B1, B2*
+
+`id` · `import_id` · `phone` · `outcome` · `detail` · `country_iso` · `created_at`.
+
+`outcome` is `imported` · `duplicate` · `quarantined` · `resolved`, and the four are what
+make the report modal's counts reconcile — `found = imported + duplicates + quarantined`,
+with `resolved` counting inside `imported` because a completed orphan *is* an import (**B2**).
+Every non-imported artefact is one row and one click away, which is the whole answer to the
+audit's invisible-orphans finding (**F1**, **F2**).
+
+### 3.1c `quarantine_items`
+
+*Broken artefacts, visible rather than skipped · rules: B2, F1, F2*
+
+`id` · `import_id` · `reason` · `phone` · `filename` · `stored_path` · `source_path` ·
+`note` · `created_at` · `resolved_at` · `resolved_by_import_id`.
+
+`reason` is `orphan_session` · `orphan_sidecar` · `bad_sidecar` · `bad_session` ·
+`legacy_marker` · `collision`. Index `(reason, resolved_at)` is what makes "what is still
+open" a query.
+
+**Quarantine is a waiting room, not a bin.** An orphan half-pair is resolved — never deleted
+— when a later import supplies its missing half, and the row records which import did it. An
+orphan sidecar is also the *signature of a completed sale* rather than a broken file, since
+`log_out()` deletes the `.session` and leaves the `.json` (**N15**), which is why this table
+carries a phone: it can be matched against the ledger before anything is called broken.
+
 ### 3.2 `proxies`
 
 *Extracted from sidecars, deduplicated · rules: R5*
@@ -128,7 +157,7 @@ and the run's candidate query.
 | `peer_id` · `peer_pinned_at` | INTEGER · TEXT | **the real identity** (**B13**, **N1**) |
 | `transport` | TEXT | `bot_chat` \| `mini_app` |
 | `commands` | TEXT (JSON) | `{start, sell, prices, cancel, settings, language}` — menus differ |
-| `dialogue` · `dialogue_version` | TEXT (JSON) · TEXT | the declarative sale script (**B25**) |
+| `dialogue` | TEXT (JSON) | the declarative sale script (**B25**). There is no `dialogue_version`: `rules_version` below already hashes the dialogue with the markers |
 | `rules_version` | TEXT | hash of enabled markers + dialogue; stamped on every offer (**N4**) |
 | `expects_otp` · `requires_2fa_password` | INTEGER | |
 | `signout_on_duplicate` | INTEGER | (**B8**) |
@@ -136,10 +165,6 @@ and the run's candidate query.
 | `verification_seconds` | INTEGER | drives the pending pill |
 | `code_attempts` · `code_wait_seconds` | INTEGER | defaults 3 / 40 |
 | `active` · `live_runs_enabled` | INTEGER | BOT-STAR ships inactive; live runs earned, not defaulted (**C1**) |
-| `price_source_priority` | TEXT (JSON) | e.g. `["channel","command","manual"]` |
-| `capacity_source` | TEXT | `country_full` \| `none` (**B27**) |
-| `mini_app_url` · `mini_app_meta` | TEXT · TEXT (JSON) | for the `mini_app` transport |
-| `ledger_legacy_path` | TEXT | migration provenance |
 | `sold_rate` | REAL | *computed statistic, not money* — the routing tie-break |
 | `notes` | TEXT | the per-buyer facts table in [`BUYERS.md §9`](BUYERS.md#9-per-buyer-facts-as-they-are-learned) |
 
@@ -147,9 +172,16 @@ and the run's candidate query.
 
 *The classifier, as data · rules: B10, N4*
 
-`id` · `buyer_id` · `kind` (`duplicate`/`failed`/`sold`/`country_full`/`blocked`/`needs_2fa`/
-`price`/`asks_code`/`asks_password`) · `pattern` · `is_regex` · `priority` · `enabled` ·
+`id` · `buyer_id` · `kind` · `pattern` · `is_regex` · `priority` · `enabled` ·
 `created_at` · `retired_at` · `created_by` · `source` (`legacy_config`/`operator`/`review`).
+
+**`kind` is one of exactly seven, and the list is `classifier.KIND_ORDER`:**
+`duplicate` · `blocked` · `needs_2fa` · `country_full` · `failed` · `rejected` · `sold`.
+
+This line used to name `price`, `asks_code` and `asks_password` as kinds and to omit
+`rejected`. None of the first three is evaluated by anything — a marker saved with one would
+sit in the table and never fire, and never say why — and `rejected` is the one TG-Lion's
+`Freeze … No Add` maps to, so leaving it out omitted a verdict that costs an account.
 
 **Kind order is fixed in code**, not by `priority` (**B10**); priority only orders patterns
 within a kind. Rows are never edited — they are retired and replaced — so `rules_version` is
@@ -184,6 +216,21 @@ stable and every offer records the rules that judged it.
 `id` · `buyer_id` · `country_iso` · `price_cents` · `source` · `observed_at`. Append-only.
 Turns a payout cut into an alert instead of a surprise in the monthly total.
 
+### 3.7b `price_alerts`
+
+*What a price did that is worth a person's attention · rules: B29, M13*
+
+`id` · `buyer_id` · `country_iso` · `code` · `detail` · `from_cents` · `to_cents` ·
+`created_at` · `acknowledged_at`.
+
+`code` is `price_drop` (a payout cut past the threshold), `parse_failed` (a line that looked
+like a price and was not understood — kept verbatim, because the old price was **not**
+overwritten, **B29**) or `delisted` (a buyer's complete list stopped carrying a country,
+which is a different fact from paying less).
+
+`acknowledged_at` was filtered on and never written until 2026-08-26, so the "Needs a look"
+panel could only grow. `POST /prices/alerts/{id}/ack` writes it.
+
 ### 3.8 `buyer_channels`
 
 *Price feeds · rules: B26, C10*
@@ -205,8 +252,8 @@ TG-Lion's `@TGLion_API` is configured here; NewOne's channel once **[Q5]** is an
 
 *The buyer's own books · rules: B31*
 
-`id` · `buyer_id` · `balance_cents` · `pending_cents` · `income_cents` · `today_cents` ·
-`week_cents` · `level` · `verified_accounts` · `unverified_accounts` · `source` · `fetched_at`.
+`id` · `buyer_id` · `balance_cents` · `pending_cents` · `income_cents` · `sold_count` ·
+`unverified_count` · `rank` · `source` · `raw` · `fetched_at`.
 
 Mirrors the NewOne mini app's Payments overview and TG GET's status messages (**N12**). Never authoritative for our accounting — it is the *other* side of the
 reconciliation.
@@ -298,8 +345,7 @@ is what makes inventory decay measurable (**M9**, **N6**).
 
 *Rules: B11, B27*
 
-`buyer_id` · `country_iso` (PK together) · `last_full_at` · `reopen_after_at` ·
-`qty_reported` · `note`. Turns "the bot said this country is full" into a fact with an expiry,
+`buyer_id` · `country_iso` (PK together) · `last_full_at` · `reopen_after_at` · `note`. Turns "the bot said this country is full" into a fact with an expiry,
 so the matrix stops offering into a wall and the knowledge outlives the run.
 
 ### 3.18 `tasks`

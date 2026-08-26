@@ -16,7 +16,7 @@ generic checklist.
 | **T4** | Secrets leak into logs, exports, screenshots, error responses | **High** | Medium–High | Redaction layer, log scrubber, masked phones, no external error reporting |
 | **T5** | A web page in the operator's browser reaches `127.0.0.1` (CSRF / DNS rebinding) | Medium | High — it could start a live run | Cookie auth + `SameSite=Strict` + custom header + `Host` validation |
 | **T6** | A backup or archive leaves the machine unencrypted | Medium | **Total** | Encrypt before writing; never plaintext outside the vault |
-| **T7** | Supply chain: a malicious dependency update | Low | **Total** | Hash-pinned lockfile, vendored Telethon wheel, `pip-audit` in CI |
+| **T7** | Supply chain: a malicious dependency update | Low | **Total** | **Partly implemented.** Every dependency is pinned to an exact version and `pip-audit` runs in CI — but there is no lockfile, no hashes and no vendored wheel, all three of which this row claimed. A version pin trusts PyPI to keep serving the same artefact |
 | **T8** | Physical theft of the machine | Low | **Total** | BitLocker + a vault key that needs the passphrase |
 | **T9** | Coercion, or compromise at Telegram's end | Low | Business-ending | Out of scope technically; keep the exposure window short — sell stock rather than hoard it (**M9**) |
 | **T10** | A buyer credential leaks (plaintext note, log, screenshot) | **Happened** — the TG-Lion key (**N8**) | Buyer-account takeover, balance theft | The app holds no buyer API keys at all (**D25**); anything that must persist is encrypted and write-only, logs are scrubbed, `/*.txt` gitignored — **and the exposed key rotated** |
@@ -161,11 +161,13 @@ run?* The predecessor could answer the first of those six.
 
 ## 10. Dependencies
 
-- Hash-pinned lockfile; CI fails on drift. `pip-audit` and `npm audit` triaged, not
-  auto-merged.
-- **Telethon pinned and vendored** — the GitHub mirror is archived with a notice that it may be
-  deleted, and the project now lives on Codeberg. Depending on a URL you do not control is a
-  supply-chain risk with a trivial fix.
+- Exact version pins in `requirements.txt` and `package-lock.json`. **No hash-pinned
+  lockfile on the Python side** — that is the gap in **T7**, stated rather than implied.
+  `pip-audit` runs in CI (non-blocking); `npm audit` is triaged by hand, not auto-merged.
+- **Telethon is pinned; it is not vendored.** The GitHub mirror is archived with a notice
+  that it may be deleted and the project now lives on Codeberg, so depending on a URL you do
+  not control is a real risk with a trivial fix — and the fix has not been applied. This bullet
+  claimed it had been.
 - Frontend dependencies are few and mostly hand-rolled — seven runtime packages, and the
   table, charts, toasts and dialogs are this project's own code — so an audit is possible.
   See TECHNOLOGY.md §3, which named eight libraries that were never installed.

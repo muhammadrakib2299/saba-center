@@ -181,14 +181,17 @@ Full write-up in SESSION.md §30. The four that could lose money or an account:
 
 ## 🟠 Next code work
 
-- [ ] **Nothing compares a document to the thing it describes** (**N26**). Every doc gap in
-      this audit — 27 endpoints, 15 columns, a WebSocket, eight frontend libraries, a column
-      two services wrote to that was never migrated — was found by reading prose against code
-      by hand, twice, because the first pass fixed six files and left five saying the same
-      untrue thing. Three of these are cheap to automate and would fail CI honestly:
-      diff `docs/API.md`'s endpoint blocks against the OpenAPI document, diff
-      `docs/DATABASE.md`'s column lists against `Base.metadata`, and diff
-      `docs/TECHNOLOGY.md`'s dependency names against `package.json` and `requirements.txt`.
+- [x] **~~Nothing compares a document to the thing it describes~~** (**N26**). Done
+      2026-08-26: `tests/test_docs_match_the_build.py`, five exact checks in CI — endpoints
+      against the OpenAPI document, tables against `Base.metadata` in both directions,
+      TECHNOLOGY.md's table rows against the dependency manifests, cited source paths, and
+      markdown links. It found three undocumented tables on its first run.
+
+      **Not covered, deliberately:** column lists. They are prose — enum values,
+      cross-references and types all appear in backticks — so that check could only be
+      approximate, and an approximate check that cries wolf gets muted. Eleven phantom
+      columns were fixed by hand this session; the next ones will have to be found the same
+      way.
 
 
 - [ ] **[Q2] TG-LioN's withdrawal flow past the network choice.** `/withdraw` answers

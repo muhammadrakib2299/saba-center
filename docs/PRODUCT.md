@@ -145,7 +145,7 @@ Numbered so code and tests can cite them.
 
 ### Selling
 
-- **B6 One number, one offer.** An account is offered to a given buyer at most once unless
+- **B6** **One number, one offer.** An account is offered to a given buyer at most once unless
   the operator explicitly re-offers (`retry_tried`). Enforced in SQL, not by scanning a JSON
   file. **A dry run is not an offer** and does not count: it opens the conversation and
   stops before the number, so nothing was handed over and nothing was spent — which is what

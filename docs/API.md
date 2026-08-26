@@ -116,7 +116,6 @@ GET    /onboarding               the six steps from an empty app to a live sale,
 ```
 GET    /buyers                       + offerable counts, price freshness, live_runs_enabled,
                                        peer status, transport
-POST   /buyers                       {key, display_name, bot_handle, transport, commands, ...}
 PATCH  /buyers/{key}
 PATCH  /buyers/{key}                 {active, live_runs_enabled, requires_sign_out, notes}
 POST   /buyers/{key}/pin-peer        resolves the handle once and pins the id       (B13)
@@ -166,7 +165,6 @@ POST   /sell/runs/preview        {buyer, seller_account_id, filter|account_ids, 
 POST   /sell/runs                {buyer, seller_account_id, account_ids, limit, dry_run,
                                   retry_tried, confirm_token}          → 202 run
 GET    /sell/runs                ?state=&buyer=&page=
-GET    /sell/runs/{id}           run + offers (paged) + live counters + expected vs earned
 POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement
 GET    /sell/recovery            what the last restart found; nothing is ever re-sent
 GET    /offers                   ?verdict=&run=&unreviewed=&limit=
@@ -207,7 +205,7 @@ GET    /sellers                  connected seller accounts                      
 POST   /sellers/login/start      {phone} → {login_id}
 POST   /sellers/login/code       {login_id, code}
 POST   /sellers/login/password   {login_id, password}
-PATCH  /sellers/{id}             {label, active}       DELETE /sellers/{id}
+DELETE /sellers/{phone}          forget it locally; the Telegram session is not revoked
 GET    /health                   version, safe mode, vault, worker, queue depth, accounts
 GET    /jobs                     every scheduled job with its age and whether it is due
 GET    /tasks/{id}               one task's state and result — what the UI polls

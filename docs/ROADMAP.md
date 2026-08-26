@@ -30,7 +30,8 @@ already exists.
 **Acceptance — met.** `D:\SB Pro\TG AC - Session & Json` → **31 found, 31 imported, 0
 quarantined**, countries exactly ES 7 · CU 5 · FJ 5 · GB 3 · SY 3 · CV 2 · BA/DE/FR/MX/SR/UA 1.
 Then `Accounts files/` → **5 found, 0 imported, 3 duplicates skipped, 2 quarantined** (one
-orphan session, one orphan sidecar), reported in the modal. 67 tests pass, including a
+orphan session, one orphan sidecar), reported in the modal. 67 tests passed at P0 (337
+now), including a
 redaction test that walks the generated OpenAPI document and asserts no response body can
 carry a secret. `cli doctor` clean.
 

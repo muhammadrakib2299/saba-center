@@ -23,7 +23,7 @@ export const MAIN_TOUR: TourStep[] = [
         <p className="mt-2">
           One rule underneath everything: an account is signed out — which deletes it —{" "}
           <strong className="text-ink">only after a buyer has confirmed a sale</strong>, and
-          never because a program misread a sentence. Two minutes of tour, seven stops.
+          never because a program misread a sentence. Two minutes of tour, eleven stops.
         </p>
       </>
     ),

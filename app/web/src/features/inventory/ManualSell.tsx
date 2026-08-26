@@ -26,6 +26,7 @@ import {
   Callout,
   CopyButton,
   CountryCell,
+  ConfirmDialog,
   Drawer,
   Field,
   Pill,
@@ -61,15 +62,23 @@ export function ManualSellDrawer({
     setBuyer((preferred ?? sellable[0]).key);
   }, [buyer, sellable, defaultBuyer]);
 
-  // Sign-out is always requested for a hand-sale here: buyers like TG GET do not pay until
-  // the sold account is actually signed out. The backend opens a short, account-scoped
-  // release of safe mode around the sign-out and re-locks it right after.
+  // Whether to sign out is the buyer's own policy, not a constant.
+  //
+  // This used to be a hard-coded `true` in both calls, so a buyer that does *not* require a
+  // sign-out destroyed the account anyway, and there was no way to record a sale for an
+  // account already signed out elsewhere — even though the API takes `sign_out: false` and
+  // the preview returns `requires_sign_out` per buyer. Now the buyer's policy sets the
+  // default and the operator can override it.
+  const [signOut, setSignOut] = useState<boolean | null>(null);
   const preview = useQuery({
     queryKey: ["manual-sale-preview", account.phone, buyer],
     queryFn: () => api.manualSalePreview(account.phone, buyer, true),
     enabled: !!buyer,
   });
   const shown = preview.data;
+  // Follow the buyer until the operator says otherwise; reset when the buyer changes.
+  useEffect(() => setSignOut(null), [buyer]);
+  const willSignOut = signOut ?? !!shown?.requires_sign_out;
 
   /* ---- the login code -------------------------------------------------- */
   const [phase, setPhase] = useState<Phase>("idle");
@@ -154,8 +163,8 @@ export function ManualSellDrawer({
         buyer,
         price_cents: priceCents,
         note: note || null,
-        sign_out: true,
-        confirm_token: shown?.confirm_token ?? null,
+        sign_out: willSignOut,
+        confirm_token: willSignOut ? (shown?.confirm_token ?? null) : null,
       }),
     onSuccess: (result) => {
       ["accounts", "account-stats", "sales", "sales-summary", "dashboard", "notifications", "onboarding", "runs"].forEach(
@@ -171,6 +180,11 @@ export function ManualSellDrawer({
     },
     onError: (error) => toast.error("Could not record that", problemOf(error)?.detail),
   });
+
+  // The confirmation the backend has always supplied and this drawer never asked for.
+  // UI-UX §1: "destructive actions look different and cost more" — and this is the path
+  // that actually destroys things, while the automated one already made you type the name.
+  const [confirming, setConfirming] = useState(false);
 
   const blocked = !!shown?.blockers.length;
   const waitedSeconds = startedAt ? Math.round((now - startedAt) / 1000) : 0;
@@ -192,13 +206,18 @@ export function ManualSellDrawer({
         <>
           <Button onClick={onClose}>Close</Button>
           <Button
-            variant="danger"
+            variant={willSignOut ? "danger" : "primary"}
             loading={record.isPending}
-            disabled={blocked || !buyer || priceCents < 0 || !shown?.confirm_token}
-            onClick={() => record.mutate()}
+            disabled={
+              blocked ||
+              !buyer ||
+              priceCents <= 0 ||
+              (willSignOut && !shown?.confirm_token)
+            }
+            onClick={() => (willSignOut ? setConfirming(true) : record.mutate())}
           >
             <Icon.Check size={12} {...ICON} />
-            Record sale and sign out
+            {willSignOut ? "Record sale and sign out" : "Record sale"}
           </Button>
         </>
       }
@@ -350,14 +369,64 @@ export function ManualSellDrawer({
             />
           </Field>
 
-          <div className="mt-3 rounded-[9px] border border-line bg-sunken px-3 py-2.5 text-[12px] leading-relaxed text-muted">
-            Sign out is included: the sold account is archived and signed out through the same
-            one-way door as an automated run, so the buyer gets a dead session and pays. Safe mode
-            stays on — it is released only for these few seconds during the sign-out and re-locked
-            the moment it finishes.
-          </div>
+          <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-[9px] border border-line bg-sunken px-3 py-2.5">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--color-bad)]"
+              checked={willSignOut}
+              onChange={(event) => setSignOut(event.target.checked)}
+            />
+            <span className="text-[12px] leading-relaxed text-muted">
+              <span className="font-medium text-ink">Sign this account out</span>
+              {shown?.requires_sign_out ? (
+                <>
+                  {" "}
+                  — <span className="text-bad">{shown.display_name} requires it.</span> It will not
+                  pay for an account it cannot take over.
+                </>
+              ) : (
+                <>
+                  {" "}
+                  — {shown?.display_name ?? "this buyer"} does not require it. Leave it off to
+                  record the sale without destroying the session.
+                </>
+              )}
+              <br />
+              The sign-out goes through the same one-way door as an automated run: archived first,
+              then a single `log_out`. Safe mode is released for those few seconds and re-locked the
+              moment it finishes.
+            </span>
+          </label>
         </StepCard>
       </div>
+
+      {confirming && (
+        <ConfirmDialog
+          tone="danger"
+          icon={<Icon.Alert size={16} {...ICON} />}
+          title="Sign this account out?"
+          confirmLabel="Record and sign out"
+          phrase={shown?.confirmation_phrase ?? null}
+          loading={record.isPending}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            record.mutate();
+          }}
+          body={
+            <div className="space-y-2 text-[12.5px] leading-relaxed">
+              <p>
+                <span className="font-mono text-ink">+{account.phone}</span> will be archived and
+                then signed out. <span className="text-bad">That deletes its session file
+                permanently and cannot be undone.</span>
+              </p>
+              <p className="text-muted">
+                Recording {money(priceCents)} to {shown?.display_name ?? buyer}.
+              </p>
+            </div>
+          }
+        />
+      )}
     </Drawer>
   );
 }

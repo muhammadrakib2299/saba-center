@@ -10,10 +10,11 @@
  * promised becomes visible.
  */
 
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type SaleRow } from "../../api/client";
+import { useToast } from "../../components/toast";
 import { AreaLine, HBars } from "../../components/charts";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
@@ -22,8 +23,10 @@ import {
   Button,
   CountryCell,
   EmptyState,
+  Field,
   Flag,
   Grid,
+  Modal,
   Page,
   PageFill,
   PageHeader,
@@ -35,6 +38,9 @@ import {
   Stat,
   cx,
   money,
+  problemOf,
+  selectClass,
+  textareaClass,
   useTicker,
 } from "../../components/ui";
 
@@ -51,12 +57,29 @@ export function SalesPage() {
   useTicker(60_000);
 
   const [range, setRange] = useState<string>("30");
+  const [reconciling, setReconciling] = useState(false);
   const days = Number(range);
   const from = useMemo(() => new Date(Date.now() - days * DAY_MS).toISOString(), [days]);
 
+  // Every page, not the first one.
+  //
+  // This used to fetch a single page at the server's 200-row cap and ignore `total`, with
+  // no pagination — so past 200 sales in the window the "Paid under quote" tile, the delta
+  // totals, the pending count and the revenue chart were all computed from a slice, with
+  // nothing on screen to say so. That is the wrong failure for the page whose stated job is
+  // "the only place a buyer quietly paying less than it promised becomes visible".
   const sales = useQuery({
     queryKey: ["sales", days],
-    queryFn: () => api.sales({ from_: from, page_size: 200 }),
+    queryFn: async () => {
+      const first = await api.sales({ from_: from, page_size: 200 });
+      const items = [...first.items];
+      for (let page = 2; items.length < first.total; page += 1) {
+        const next = await api.sales({ from_: from, page_size: 200, page });
+        if (!next.items.length) break;
+        items.push(...next.items);
+      }
+      return { ...first, items };
+    },
   });
   const summary = useQuery({
     queryKey: ["sales-summary", days],
@@ -68,6 +91,8 @@ export function SalesPage() {
   const rows = all;
 
   const daily = useMemo(() => {
+    // One bucket per day, capped so the axis stays readable — stated rather than silently
+    // drawing a month of a ninety-day range.
     const buckets = Math.min(days, 30);
     const totals = new Map<string, number>();
     for (const sale of all) {
@@ -92,7 +117,15 @@ export function SalesPage() {
     (sum, sale) => sum + ((sale.quoted_price_cents ?? 0) - sale.price_cents),
     0,
   );
-  const pending = all.filter((sale) => !sale.verified_at).length;
+  // Inside the window is not the same as overdue, and both were counted as "pending".
+  // A sale past its deadline is the one that needs a person; a sale still inside it is
+  // just money that has not landed yet.
+  const nowMs = Date.now();
+  const unverified = all.filter((sale) => !sale.verified_at);
+  const pending = unverified.filter(
+    (sale) => !sale.verification_deadline_at || Date.parse(sale.verification_deadline_at) > nowMs,
+  ).length;
+  const overdue = unverified.length - pending;
 
   const columns: Column<SaleRow>[] = [
     {
@@ -228,6 +261,7 @@ export function SalesPage() {
 
   return (
     <Page>
+      {reconciling && <ReconcileModal onClose={() => setReconciling(false)} />}
       <PageHeader
         title="Sales"
         icon={<Icon.Sales size={17} {...ICON} />}
@@ -237,10 +271,16 @@ export function SalesPage() {
             : "Adding it up"
         }
         actions={
-          <Button onClick={() => window.open(`/api/v1/sales/export.csv?from_=${from}`, "_blank")}>
-            <Icon.Download size={12} {...ICON} />
-            Export CSV
-          </Button>
+          <>
+            <Button onClick={() => setReconciling(true)}>
+              <Icon.Refresh size={12} {...ICON} />
+              Reconcile
+            </Button>
+            <Button onClick={() => window.open(`/api/v1/sales/export.csv?from_=${from}`, "_blank")}>
+              <Icon.Download size={12} {...ICON} />
+              Export CSV
+            </Button>
+          </>
         }
         tools={
           <>
@@ -265,7 +305,11 @@ export function SalesPage() {
               value={summary.data?.count ?? 0}
               icon={<Icon.Sales size={13} {...ICON} />}
               loading={summary.isLoading}
-              sub={`${pending} still inside the verification window`}
+              sub={
+                overdue > 0
+                  ? `${pending} inside the window · ${overdue} overdue`
+                  : `${pending} still inside the verification window`
+              }
             />
             <Stat
               label="Net"
@@ -402,5 +446,164 @@ function delta(sale: SaleRow): boolean {
     sale.quoted_price_cents !== null &&
     sale.quoted_price_cents > 0 &&
     sale.price_cents < sale.quoted_price_cents
+  );
+}
+
+
+/**
+ * Paste a buyer's own messages in and make the books agree with them.
+ *
+ * `POST /buyers/{key}/reconcile` and `…:preview` have existed since P1 and **nothing in the
+ * UI called either** — so every runbook step that says "run a reconcile" was CLI-only:
+ * finalising a wait-time sale when `Congrats +<phone> Add $X` finally lands, mirroring
+ * `/settings` into `buyer_balances`, catching accounts a buyer paid for that we have no
+ * record of holding.
+ *
+ * Preview first, always. It runs the real ingest inside a savepoint and rolls it back, so
+ * what it shows is exactly what committing will do — not a second implementation that can
+ * drift out of step with the first.
+ */
+function ReconcileModal({ onClose }: { onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers(true) });
+  const [buyer, setBuyer] = useState("");
+  const [text, setText] = useState("");
+
+  useEffect(() => {
+    if (!buyer && buyers.data?.length) setBuyer(buyers.data[0].key);
+  }, [buyer, buyers.data]);
+
+  /** One message per block, separated by a blank line — the shape the CLI already takes. */
+  const messages = useMemo(
+    () =>
+      text
+        .split(/\n\s*\n/)
+        .map((block) => block.trim())
+        .filter(Boolean),
+    [text],
+  );
+
+  const preview = useMutation({
+    mutationFn: () => api.reconcilePreview(buyer, messages),
+    onError: (error) => toast.error("Could not read those", problemOf(error)?.detail),
+  });
+
+  const commit = useMutation({
+    mutationFn: () => api.reconcile(buyer, messages),
+    onSuccess: () => {
+      ["sales", "sales-summary", "buyers", "accounts", "notifications", "dashboard"].forEach(
+        (key) => queryClient.invalidateQueries({ queryKey: [key] }),
+      );
+      toast.success("Reconcile queued", "The books will agree with the buyer in a moment.");
+      onClose();
+    },
+    onError: (error) => toast.error("Could not reconcile", problemOf(error)?.detail),
+  });
+
+  const found = preview.data;
+  const nothingToApply =
+    !found || (found.sales_recorded === 0 && found.sales_verified.length === 0);
+
+  return (
+    <Modal
+      width="lg"
+      title="Reconcile against a buyer"
+      subtitle="Paste what the bot said — one message per block, a blank line between. Nothing is sent to Telegram."
+      icon={<Icon.Refresh size={16} {...ICON} />}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            loading={commit.isPending}
+            disabled={nothingToApply}
+            onClick={() => commit.mutate()}
+          >
+            Apply to the books
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <Field label="Buyer">
+          <div className="w-[220px]">
+            <select
+              className={selectClass}
+              value={buyer}
+              onChange={(event) => {
+                setBuyer(event.target.value);
+                preview.reset();
+              }}
+            >
+              {(buyers.data ?? []).map((entry) => (
+                <option key={entry.key} value={entry.key}>
+                  {entry.display_name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </Field>
+
+        <Field
+          label="Their messages"
+          hint="Congrats … Add 1$ · Account Received … · Freeze … No Add · the /settings balance panel"
+        >
+          <textarea
+            className={cx(textareaClass, "min-h-[150px] font-mono text-[11.5px]")}
+            value={text}
+            placeholder={"Congrats +34600333214 Add 1$\n\nFreeze +34643850914 No Add"}
+            onChange={(event) => {
+              setText(event.target.value);
+              preview.reset();
+            }}
+          />
+        </Field>
+
+        <div className="flex items-center gap-2">
+          <Button
+            loading={preview.isPending}
+            disabled={!buyer || messages.length === 0}
+            onClick={() => preview.mutate()}
+          >
+            Read {messages.length || ""} message{messages.length === 1 ? "" : "s"}
+          </Button>
+          <span className="text-[11.5px] text-muted">Nothing is written until you apply it.</span>
+        </div>
+
+        {found && (
+          <div className="rounded-[9px] border border-line bg-sunken p-3 text-[12px] leading-relaxed">
+            <p className="text-ink">
+              <strong>{found.events_parsed}</strong> of {found.messages_read} understood ·{" "}
+              <strong>{found.sales_recorded}</strong> new sale
+              {found.sales_recorded === 1 ? "" : "s"} ({money(found.revenue_cents)}) ·{" "}
+              <strong>{found.sales_verified.length}</strong> confirmed
+            </p>
+            {found.accounts_marked_sold.length > 0 && (
+              <p className="mt-1 text-muted">
+                Would mark sold: {found.accounts_marked_sold.join(", ")}
+              </p>
+            )}
+            {found.unknown_to_us.length > 0 && (
+              <p className="mt-1 text-warn">
+                They paid for numbers we have no record of holding: {found.unknown_to_us.join(", ")}
+              </p>
+            )}
+            {found.unreadable.length > 0 && (
+              <p className="mt-1 text-faint">
+                {found.unreadable.length} block(s) said nothing about an account.
+              </p>
+            )}
+            {nothingToApply && (
+              <p className="mt-1 text-faint">
+                Nothing here changes the books — the sales are already recorded, or no message
+                named an account.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    </Modal>
   );
 }

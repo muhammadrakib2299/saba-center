@@ -22,12 +22,15 @@ import {
   CountryCell,
   Drawer,
   ErrorState,
+  Field,
   Pill,
   RelativeTime,
   SkeletonText,
   cx,
+  inputClass,
   money,
   problemOf,
+  textareaClass,
 } from "../../components/ui";
 
 export function AccountDrawer({
@@ -155,6 +158,8 @@ export function AccountDrawer({
             </Row>
             <Row label="Cost">{data.cost_cents !== null ? money(data.cost_cents) : "unknown"}</Row>
           </Section>
+
+          <OperatorNotes account={data} />
 
           <ConversationsSection account={data} />
 
@@ -488,6 +493,84 @@ function ReadinessSection({ phone }: { phone: string }) {
           )}
         </div>
       ))}
+    </Section>
+  );
+}
+
+
+/**
+ * The three fields the operator owns about an account.
+ *
+ * `PATCH /accounts/{phone}` has taken `notes`, `held_reason` and `cost_cents` since P0 and
+ * no screen ever called it — so none of them could be entered, and `notes` was not even
+ * displayed anywhere. `cost_cents` is **[Q1]**: the column exists precisely so the answer
+ * has somewhere to go the day it is known, and without a way to type it, it never could be.
+ */
+function OperatorNotes({ account }: { account: AccountDetail }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [notes, setNotes] = useState(account.notes ?? "");
+  const [cost, setCost] = useState(
+    account.cost_cents !== null && account.cost_cents !== undefined
+      ? (account.cost_cents / 100).toFixed(2)
+      : "",
+  );
+
+  const dirty =
+    notes !== (account.notes ?? "") ||
+    cost !==
+      (account.cost_cents !== null && account.cost_cents !== undefined
+        ? (account.cost_cents / 100).toFixed(2)
+        : "");
+
+  const save = useMutation({
+    mutationFn: () =>
+      api.patchAccount(account.phone, {
+        notes,
+        ...(cost.trim() ? { cost_cents: Math.round(parseFloat(cost) * 100) } : {}),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["account", account.phone] });
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      toast.success("Saved", "Your note is on the account.");
+    },
+    onError: (error) => toast.error("Could not save that", problemOf(error)?.detail),
+  });
+
+  return (
+    <Section title="Your notes" icon={<Icon.Guide size={13} {...ICON} />}>
+      <div className="space-y-2 px-0.5 py-1">
+        <textarea
+          className={cx(textareaClass, "min-h-[52px]")}
+          value={notes}
+          placeholder="Anything worth remembering about this account."
+          onChange={(event) => setNotes(event.target.value)}
+        />
+        <div className="flex items-end gap-2">
+          <Field
+            label="Cost to produce (USD)"
+            hint="Q1 — nothing has ever recorded this, so margin is unknowable."
+          >
+            <input
+              type="number"
+              step="0.01"
+              min={0}
+              className={cx(inputClass, "font-mono")}
+              value={cost}
+              placeholder="—"
+              onChange={(event) => setCost(event.target.value)}
+            />
+          </Field>
+          <Button
+            size="sm"
+            disabled={!dirty}
+            loading={save.isPending}
+            onClick={() => save.mutate()}
+          >
+            Save
+          </Button>
+        </div>
+      </div>
     </Section>
   );
 }

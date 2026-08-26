@@ -238,6 +238,84 @@ export const api = {
   addMarker: (buyer: string, body: { kind: string; pattern: string; is_regex: boolean }) =>
     request<MarkerRow>(`/buyers/${buyer}/markers`, { method: "POST", body: JSON.stringify(body) }),
 
+  /** Edit what an operator owns about an account: its note, why it is held, what it cost.
+   *  `PATCH /accounts/{phone}` has existed since P0 and no screen called it, so none of
+   *  the three could be entered and `notes` was not even displayed. */
+  patchAccount: (
+    phone: string,
+    body: Partial<{ notes: string; held_reason: string; cost_cents: number }>,
+  ) => request<AccountDetail>(`/accounts/${phone}`, { method: "PATCH", body: JSON.stringify(body) }),
+
+  /** Retire a marker. Never deleted — `rules_version` has to stay traceable (**N4**). */
+  retireMarker: (buyer: string, id: number) =>
+    request<{ retired: number }>(`/buyers/${buyer}/markers/${id}`, { method: "DELETE" }),
+
+  /** Change what the operator may change about a buyer — including `live_runs_enabled`,
+   *  which had no setter at all, so an automated live run was unreachable. */
+  patchBuyer: (
+    buyer: string,
+    body: Partial<{
+      active: boolean;
+      live_runs_enabled: boolean;
+      requires_sign_out: boolean;
+      notes: string;
+    }>,
+  ) => request<BuyerSummary>(`/buyers/${buyer}`, { method: "PATCH", body: JSON.stringify(body) }),
+
+  /** Re-pin a buyer's peer id. OPERATIONS §3 has a playbook entry for a handle that
+   *  resolves somewhere new — "do not re-pin without checking", because a re-registered
+   *  handle is credential theft in progress — and no way to do it. */
+  pinPeer: (buyer: string, peerId: number) =>
+    request<BuyerSummary>(`/buyers/${buyer}/pin-peer`, {
+      method: "POST",
+      body: JSON.stringify({ peer_id: peerId }),
+    }),
+
+  /** Stop a run after the account it is on. OPERATIONS §3's first instruction. */
+  stopRun: (id: number) => request<RunRow>(`/sell/runs/${id}/stop`, { method: "POST" }),
+
+  /** Mark a reply as read, so the queue can go down as well as up. */
+  reviewOffer: (id: number, note?: string) =>
+    request<{ offer_id: number; reviewed_at: string }>(`/offers/${id}/review`, {
+      method: "POST",
+      body: JSON.stringify({ note: note ?? null }),
+    }),
+
+  /** The verbatim exchange behind a verdict. The dry-run ritual says to read these. */
+  transcript: (id: number) =>
+    request<{ offer_id: number; messages: TranscriptLine[]; raw_reply: string | null }>(
+      `/offers/${id}/transcript`,
+    ),
+
+  /** Acknowledge a price alert, so "Needs a look" can be cleared. */
+  ackAlert: (id: number) =>
+    request<{ alert_id: number }>(`/prices/alerts/${id}/ack`, { method: "POST" }),
+
+  /** Read a buyer's own messages and make our books agree with them.
+   *  Both of these have existed since P1 and nothing in the UI called either, so every
+   *  runbook step that says "run a reconcile" was CLI-only. */
+  reconcilePreview: (buyer: string, messages: string[]) =>
+    request<ReconcileResult>(`/buyers/${buyer}/reconcile:preview`, {
+      method: "POST",
+      body: JSON.stringify({ messages, source: "paste" }),
+    }),
+  reconcile: (buyer: string, messages: string[]) =>
+    request<Task>(`/buyers/${buyer}/reconcile`, {
+      method: "POST",
+      body: JSON.stringify({ messages, source: "paste" }),
+    }),
+
+  /** Correct a sale with a signed adjustment row (**B19**) — never an edit. */
+  adjustSale: (id: number, body: { delta_cents: number; reason: string }) =>
+    request<{ sale_id: number; net_cents: number }>(`/sales/${id}/adjust`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  /** Mark that the buyer's credit was seen (**B18**). */
+  verifySale: (id: number) =>
+    request<{ sale_id: number; verified_at: string }>(`/sales/${id}/verify`, { method: "POST" }),
+
   // --- money and ops --------------------------------------------------------
   sales: (params: {
     from_?: string;
@@ -752,6 +830,12 @@ export type OfferRow = {
   settled_at: string | null;
 };
 
+export type TranscriptLine = {
+  direction: "in" | "out" | "system";
+  text: string;
+  at: string;
+};
+
 export type MarkerRow = {
   id: number;
   kind: string;
@@ -786,12 +870,26 @@ export type SaleRow = {
   source: string;
 };
 
+export type ReconcileResult = {
+  buyer_key: string;
+  messages_read: number;
+  events_parsed: number;
+  sales_recorded: number;
+  revenue_cents: number;
+  accounts_marked_sold: string[];
+  sales_verified: string[];
+  unknown_to_us: string[];
+  unreadable: string[];
+};
+
 export type SalesSummary = {
   from_: string;
   to: string;
   count: number;
   gross_cents: number;
   quoted_cents: number;
+  quoted_count: number;
+  quoted_paid_cents: number;
   adjustments_cents: number;
   net_cents: number;
   net_display: string;

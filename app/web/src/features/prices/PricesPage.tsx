@@ -92,6 +92,9 @@ export function PricesPage() {
       setText("");
       invalidate();
     },
+    // Without this the spinner stopped and nothing at all happened — no toast, no message
+    // in the modal. A paste that failed looked identical to one that did nothing.
+    onError: (error) => toast.error("Could not read that list", problemOf(error)?.detail),
   });
 
   const refresh = useMutation({

@@ -12,7 +12,7 @@
  * offers becoming five — comes back unread, which is the behaviour you want.
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
@@ -45,6 +45,20 @@ function writeSet(values: Set<string>) {
 /** `key:count` — a notice that grew is a new notice. */
 const stamp = (notice: Notice) => `${notice.key}:${notice.count}`;
 
+/** Every `useNotifications()` in the tree shares one read-set.
+ *
+ * It used to be per-hook `useState`, and the bell and the status bar each hold their own
+ * instance — so "Mark all read" in the bell updated the bell and the footer kept its count
+ * until a reload. A subscriber list is the smallest thing that keeps them honest without
+ * dragging in a store.
+ */
+const readListeners = new Set<(next: Set<string>) => void>();
+
+function publishRead(next: Set<string>): void {
+  writeSet(next);
+  readListeners.forEach((listen) => listen(next));
+}
+
 export function useNotifications() {
   const query = useQuery({
     queryKey: ["notifications"],
@@ -53,21 +67,27 @@ export function useNotifications() {
   });
   const [read, setRead] = useState<Set<string>>(readSet);
 
+  useEffect(() => {
+    const listener = (next: Set<string>) => setRead(new Set(next));
+    readListeners.add(listener);
+    return () => {
+      readListeners.delete(listener);
+    };
+  }, []);
+
   const notices = query.data ?? [];
   const unread = notices.filter((notice) => !read.has(stamp(notice)));
 
   const markAllRead = useCallback(() => {
     const next = new Set(readSet());
     notices.forEach((notice) => next.add(stamp(notice)));
-    writeSet(next);
-    setRead(next);
+    publishRead(next);
   }, [notices]);
 
   const markRead = useCallback((notice: Notice) => {
     const next = new Set(readSet());
     next.add(stamp(notice));
-    writeSet(next);
-    setRead(next);
+    publishRead(next);
   }, []);
 
   return {

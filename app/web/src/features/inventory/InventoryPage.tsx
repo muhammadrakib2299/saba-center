@@ -15,7 +15,7 @@
  * click away in the same place.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
@@ -84,6 +84,17 @@ export function InventoryPage() {
   const page = Number(params.get("page") ?? 1);
   const pageSize = Number(params.get("size") ?? DEFAULT_PAGE_SIZE);
   const sortParam = params.get("sort") ?? "-imported_at";
+
+  // Selection is per view, not cumulative.
+  //
+  // `selected` was never cleared when the server-side filter or page changed, so the
+  // floating bar acted on rows the operator could no longer see — chosen under a filter
+  // that had since been changed, or on a page they had left. Hold and Release confirm with
+  // a count, which softened it; bulk Verify fires immediately on the whole hidden set.
+  const viewKey = params.toString();
+  useEffect(() => {
+    setSelected(new Set());
+  }, [viewKey]);
 
   const query: AccountQuery = useMemo(
     () => ({
@@ -241,7 +252,17 @@ export function InventoryPage() {
     [stats.data],
   );
 
-  const worthOnPage = rows.reduce((sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0), 0);
+  // Only what could actually be sold. This counted sold, held and quarantined rows at
+  // full best-price, so the header's total was an inventory valuation of things that are
+  // not for sale.
+  const worthOnPage = rows.reduce(
+    (sum, row) =>
+      sum +
+      (row.availability === "sellable" && row.country_iso
+        ? (best.get(row.country_iso)?.cents ?? 0)
+        : 0),
+    0,
+  );
 
   /* ---- columns --------------------------------------------------------------- */
   const columns: Column<AccountSummary>[] = [
@@ -509,7 +530,7 @@ export function InventoryPage() {
             slStart={(page - 1) * pageSize}
             totals
             keyboard
-            title={`${total.toLocaleString()} account${total === 1 ? "" : "s"} · ${money(worthOnPage)} on this page`}
+            title={`${total.toLocaleString()} account${total === 1 ? "" : "s"} · ${money(worthOnPage)} sellable on this page`}
             search={params.get("q") ?? ""}
             onSearchChange={(value) => patch("q", value || null)}
             searchPlaceholder="Number or username"

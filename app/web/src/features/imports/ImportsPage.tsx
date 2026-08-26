@@ -18,7 +18,6 @@ import { useNavigate } from "react-router-dom";
 
 import {
   api,
-  ApiError,
   type ImportPreview,
   type ImportPreviewItem,
   type ImportReport,
@@ -38,6 +37,7 @@ import {
   Checkbox,
   EmptyState,
   Field,
+  problemOf,
   Modal,
   Page,
   PageFill,
@@ -54,6 +54,32 @@ import {
   useTicker,
 } from "../../components/ui";
 
+/** A message for anything that can be thrown.
+ *
+ * `request()` only wraps *HTTP* failures in an `ApiError`; a connection reset rejects with
+ * a plain `TypeError`, which has no `.problem`. Reading `problem.problem.detail` on one of
+ * those threw during render and, with no boundary, blanked the whole app — on the page an
+ * operator uses while the backend is busy copying files. */
+function problemDetail(error: unknown): string {
+  return (
+    problemOf(error)?.detail ??
+    (error instanceof Error ? error.message : "") ??
+    "That did not work."
+  );
+}
+
+/** Open an import's report, and say so when it cannot be opened. */
+function useOpenReport(setReport: (report: ImportReport) => void) {
+  const toast = useToast();
+  return (importId: number) =>
+    void api
+      .importReport(importId)
+      .then(setReport)
+      .catch((error: unknown) =>
+        toast.error("Could not open that report", problemDetail(error)),
+      );
+}
+
 export function ImportsPage() {
   useTicker(60_000);
   const queryClient = useQueryClient();
@@ -66,8 +92,9 @@ export function ImportsPage() {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [taskId, setTaskId] = useState<number | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
-  const [problem, setProblem] = useState<ApiError | null>(null);
+  const [problem, setProblem] = useState<unknown>(null);
   const [tab, setTab] = useState<"history" | "quarantine">("history");
+  const openReport = useOpenReport(setReport);
 
   const imports = useQuery({ queryKey: ["imports"], queryFn: api.imports });
   const quarantine = useQuery({ queryKey: ["quarantine"], queryFn: () => api.quarantine(false) });
@@ -80,7 +107,7 @@ export function ImportsPage() {
     },
     onError: (error) => {
       setPreview(null);
-      setProblem(error as ApiError);
+      setProblem(error);
     },
   });
 
@@ -91,7 +118,7 @@ export function ImportsPage() {
       setPreview(null);
       setTaskId(task.id);
     },
-    onError: (error) => setProblem(error as ApiError),
+    onError: (error) => setProblem(error),
   });
 
   // The import runs as a task; poll it until the report exists.
@@ -106,17 +133,29 @@ export function ImportsPage() {
   useEffect(() => {
     const finished = task.data;
     if (!finished || finished.state !== "done" || !finished.result?.import_id) return;
-    api.importReport(Number(finished.result.import_id)).then((loaded) => {
-      setReport(loaded);
-      setTaskId(null);
-      ["imports", "quarantine", "accounts", "account-stats", "notifications", "onboarding"].forEach((key) =>
-        queryClient.invalidateQueries({ queryKey: [key] }),
-      );
-      toast.success(
-        "Import finished",
-        `${loaded.imported} imported · ${loaded.duplicates_skipped} already held${loaded.quarantined ? ` · ${loaded.quarantined} quarantined` : ""}`,
-      );
-    });
+    void api
+      .importReport(Number(finished.result.import_id))
+      .catch((error: unknown) => {
+        toast.error("The import finished, but its report could not be read", problemDetail(error));
+        return null;
+      })
+      .then((loaded) => {
+        if (!loaded) return;
+        setReport(loaded);
+        setTaskId(null);
+        [
+          "imports",
+          "quarantine",
+          "accounts",
+          "account-stats",
+          "notifications",
+          "onboarding",
+        ].forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
+        toast.success(
+          "Import finished",
+          `${loaded.imported} imported · ${loaded.duplicates_skipped} already held${loaded.quarantined ? ` · ${loaded.quarantined} quarantined` : ""}`,
+        );
+      });
   }, [task.data, queryClient, toast]);
 
   const running = taskId !== null && task.data?.state !== "done";
@@ -296,9 +335,12 @@ export function ImportsPage() {
               </Callout>
             )}
 
-            {problem && (
+            {problem !== null && (
               <Callout tone="bad" compact className="mt-3">
-                {problem.problem.detail} <span className="font-mono text-[11px]">({problem.code})</span>
+                {problemDetail(problem)}{" "}
+                {problemOf(problem)?.code && (
+                  <span className="font-mono text-[11px]">({problemOf(problem)!.code})</span>
+                )}
               </Callout>
             )}
             {task.data?.state === "dead" && (
@@ -330,12 +372,12 @@ export function ImportsPage() {
                   loading={imports.isLoading}
                   error={imports.error}
                   onRetry={() => imports.refetch()}
-                  onRowClick={(row) => api.importReport(row.id).then(setReport)}
+                  onRowClick={(row) => openReport(row.id)}
                   rowTone={(row) => (row.quarantined ? "warn" : undefined)}
                   dense
                   searchPlaceholder="Folder or note"
                   actions={(row) => (
-                    <Button size="sm" variant="ghost" onClick={() => api.importReport(row.id).then(setReport)}>
+                    <Button size="sm" variant="ghost" onClick={() => openReport(row.id)}>
                       Report
                       <Icon.ChevronRight size={12} {...ICON} />
                     </Button>
@@ -374,7 +416,13 @@ export function ImportsPage() {
         </div>
       </PageFill>
 
-      {report && <ImportReportModal report={report} onClose={() => setReport(null)} />}
+      {report && (
+        <ImportReportModal
+          report={report}
+          onClose={() => setReport(null)}
+          onViewQuarantine={() => setTab("quarantine")}
+        />
+      )}
     </Page>
   );
 }
@@ -596,7 +644,7 @@ function PreviewSummary({ preview, stale }: { preview: ImportPreview; stale: boo
             ))}
             {shown.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-3 py-4 text-center text-[11.5px] text-faint">
+                <td colSpan={6} className="px-3 py-4 text-center text-[11.5px] text-faint">
                   Nothing in this group.
                 </td>
               </tr>
@@ -610,7 +658,16 @@ function PreviewSummary({ preview, stale }: { preview: ImportPreview; stale: boo
 
 /* ================================================================ report modal */
 
-function ImportReportModal({ report, onClose }: { report: ImportReport; onClose: () => void }) {
+function ImportReportModal({
+  report,
+  onClose,
+  onViewQuarantine,
+}: {
+  report: ImportReport;
+  onClose: () => void;
+  /** Actually go to the quarantine list. The button used to only close the modal. */
+  onViewQuarantine: () => void;
+}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -629,6 +686,7 @@ function ImportReportModal({ report, onClose }: { report: ImportReport; onClose:
       queryClient.invalidateQueries({ queryKey: ["import-scan", report.import_id] });
       toast.success("Scan queued", `${result.verify_queued} account(s) will be dialled again.`);
     },
+    onError: (error) => toast.error("Could not queue that scan", problemDetail(error)),
   });
 
   const items = useMemo(
@@ -664,6 +722,7 @@ function ImportReportModal({ report, onClose }: { report: ImportReport; onClose:
               variant="ghost"
               onClick={() => {
                 onClose();
+                onViewQuarantine();
               }}
             >
               View quarantine

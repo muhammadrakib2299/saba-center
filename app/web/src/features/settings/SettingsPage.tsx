@@ -506,6 +506,7 @@ function SafetyTab({
               label="Sold but not signed out"
               ids={reconciliation.sold_but_not_signed_out}
               hint="The money is recorded; the door can still be walked back through."
+              action="Finish the sign-out"
             />
             <Discrepancy
               label="Signed out without a sale"
@@ -532,13 +533,31 @@ function Discrepancy({
   ids,
   hint,
   alarming,
+  action,
 }: {
   label: string;
   ids: number[];
   hint?: string;
   alarming?: boolean;
+  /** When set, each offer gets a button that resumes its settlement. */
+  action?: string;
 }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
   const tone = ids.length === 0 ? "good" : alarming ? "bad" : "warn";
+
+  const settle = useMutation({
+    mutationFn: (offerId: number) => api.settleOffer(offerId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["reconciliation"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      toast.success(
+        "Sign-out queued",
+        "Settlement resumes at the archive step. It is idempotent — it never signs out twice or writes a second sale.",
+      );
+    },
+    onError: (error) => toast.error("Could not resume that", problemOf(error)?.detail),
+  });
   return (
     <div className="flex items-start gap-2.5">
       <span
@@ -561,6 +580,26 @@ function Discrepancy({
         </p>
         {hint && ids.length > 0 && (
           <p className="mt-0.5 text-[11px] leading-snug text-muted">{hint}</p>
+        )}
+        {action && ids.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {ids.slice(0, 12).map((offerId) => (
+              <Button
+                key={offerId}
+                size="sm"
+                variant="ghost"
+                loading={settle.isPending && settle.variables === offerId}
+                onClick={() => settle.mutate(offerId)}
+              >
+                {action} #{offerId}
+              </Button>
+            ))}
+            {ids.length > 12 && (
+              <span className="self-center text-[11px] text-faint">
+                and {ids.length - 12} more
+              </span>
+            )}
+          </div>
         )}
       </div>
     </div>

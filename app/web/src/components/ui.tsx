@@ -1567,18 +1567,37 @@ export function Checkbox({
 /* ==================================================================== dropdown */
 
 /** Close on outside click or Escape. Shared by every floating thing. */
+/**
+ * Overlays are a stack, and Escape closes the top one.
+ *
+ * Every drawer, modal and dialog used to attach its own unstacked `window` listener, so one
+ * Escape fired all of them: dismissing the command palette also closed the drawer behind it,
+ * discarding whatever was in it — a fetched login code, a half-typed note. A layer only
+ * closes when it is the one on top.
+ */
+const overlayStack: Array<() => void> = [];
+
 function useDismissable(open: boolean, close: () => void, box: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!open) return;
     const onDown = (event: MouseEvent) => {
       if (box.current && !box.current.contains(event.target as Node)) close();
     };
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && close();
+    const layer = () => close();
+    overlayStack.push(layer);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (overlayStack[overlayStack.length - 1] !== layer) return;
+      event.stopPropagation();
+      close();
+    };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
+      const at = overlayStack.lastIndexOf(layer);
+      if (at !== -1) overlayStack.splice(at, 1);
     };
   }, [open, close, box]);
 }
@@ -1720,9 +1739,21 @@ export function MenuDivider() {
 
 function useDismiss(onClose: () => void) {
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    const layer = () => onClose();
+    overlayStack.push(layer);
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (overlayStack[overlayStack.length - 1] !== layer) return; // not the top layer
+      event.stopPropagation();
+      onClose();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      const at = overlayStack.lastIndexOf(layer);
+      if (at !== -1) overlayStack.splice(at, 1);
+    };
   }, [onClose]);
 }
 

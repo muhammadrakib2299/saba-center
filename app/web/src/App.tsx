@@ -17,6 +17,7 @@ import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError } from "./api/client";
+import { ErrorBoundary } from "./components/boundary";
 import { CommandPalette, useCommandHotkey, type Command } from "./components/command";
 import * as Icon from "./components/icons";
 import { ICON } from "./components/icons";
@@ -35,6 +36,7 @@ import {
   Kbd,
   cx,
   inputClass,
+  problemOf,
   useHotkey,
 } from "./components/ui";
 import { ActivityPage } from "./features/activity/ActivityPage";
@@ -102,9 +104,11 @@ export function App() {
   return (
     <ThemeProvider>
       <ToastProvider>
-        <TourProvider>
-          <Gate />
-        </TourProvider>
+        <ErrorBoundary where="The app">
+          <TourProvider>
+            <Gate />
+          </TourProvider>
+        </ErrorBoundary>
       </ToastProvider>
     </ThemeProvider>
   );
@@ -121,7 +125,29 @@ function Gate() {
       </div>
     );
   }
-  if (session.data && !session.data.authenticated) {
+  // An *error* is not the same as "not authenticated". Falling through to the Shell here
+  // rendered the whole application with every panel failing, which reads as the app being
+  // broken rather than the backend being down.
+  if (session.isError || !session.data) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 bg-app px-6 text-center">
+        <Icon.Alert size={20} {...ICON} className="text-bad" />
+        <p className="text-[13px] font-medium text-ink">The app is not answering</p>
+        <p className="max-w-xs text-[12px] leading-relaxed text-muted">
+          {problemOf(session.error)?.detail ??
+            "The server did not respond. It may still be starting, or it may have stopped."}
+        </p>
+        <button
+          type="button"
+          onClick={() => void session.refetch()}
+          className="rounded-[7px] bg-accent px-3 py-1.5 text-[12.5px] font-medium text-accent-ink"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+  if (!session.data.authenticated) {
     return <LockScreen initialised={session.data.initialised} />;
   }
   return <Shell />;
@@ -530,13 +556,25 @@ function NavRow({
 function RailStatus({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
   const data = health.data;
+  // Until `/health` answers we do not know any of this. Saying "Worker stopped" and
+  // "Safe mode OFF" as a *loading* state is alarming and untrue, and it appeared on every
+  // cold start.
+  const unknown = !data;
   const rows = [
-    { label: "Worker", ok: !!data?.worker_running, text: data?.worker_running ? "running" : "stopped" },
-    { label: "Vault", ok: !!data?.vault_unlocked, text: data?.vault_unlocked ? "unlocked" : "locked" },
+    {
+      label: "Worker",
+      ok: !!data?.worker_running,
+      text: unknown ? "checking…" : data?.worker_running ? "running" : "stopped",
+    },
+    {
+      label: "Vault",
+      ok: !!data?.vault_unlocked,
+      text: unknown ? "checking…" : data?.vault_unlocked ? "unlocked" : "locked",
+    },
     {
       label: "Safe mode",
       ok: !!data?.safe_mode,
-      text: data?.safe_mode ? "on" : "OFF",
+      text: unknown ? "checking…" : data?.safe_mode ? "on" : "OFF",
       bad: data ? !data.safe_mode : false,
     },
   ];
@@ -634,13 +672,15 @@ function StatusBar() {
         <>
           <Dot
             ok={!!data?.worker_running}
-            label={data?.worker_running ? "Worker running" : "Worker stopped"}
+            label={!data ? "Checking…" : data.worker_running ? "Worker running" : "Worker stopped"}
           />
-          <Dot
-            ok={!!data?.safe_mode}
-            label={data?.safe_mode ? "Safe mode on" : "Safe mode OFF — sales are irreversible"}
-            tone={data?.safe_mode ? "good" : "bad"}
-          />
+          {data && (
+            <Dot
+              ok={data.safe_mode}
+              label={data.safe_mode ? "Safe mode on" : "Safe mode OFF — sales are irreversible"}
+              tone={data.safe_mode ? "good" : "bad"}
+            />
+          )}
           {!!data?.pending_tasks && (
             <span className="flex items-center gap-1.5 tabular-nums">
               <Icon.Spinner size={11} {...ICON} className="animate-spin text-faint" />

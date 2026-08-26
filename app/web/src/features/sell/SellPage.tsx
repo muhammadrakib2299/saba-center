@@ -11,10 +11,10 @@
  * two at $0.90, and the price alone does not say which.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, ApiError, type RunPreview } from "../../api/client";
+import { api, ApiError, type RunPreview, type RunRow } from "../../api/client";
 import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
@@ -23,6 +23,7 @@ import { useToast } from "../../components/toast";
 import {
   Age,
   Button,
+  ConfirmDialog,
   CountryCell,
   EmptyState,
   Field,
@@ -38,6 +39,7 @@ import {
   Tabs,
   cx,
   inputClass,
+  problemOf,
   money,
   selectClass,
   useTicker,
@@ -60,6 +62,11 @@ export function SellPage() {
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"runs" | "reading">("runs");
+  /** Which offer's transcript is open. There was nowhere in the app to read one, while the
+   *  dry-run ritual, the tour and the run-preview blocker all say to read them first. */
+  const [reading, setReading] = useState<number | null>(null);
+  /** Which run the operator has asked to stop. */
+  const [stopping, setStopping] = useState<RunRow | null>(null);
 
   const overview = useQuery({ queryKey: ["sell-overview"], queryFn: () => api.sellOverview({}) });
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
@@ -98,9 +105,25 @@ export function SellPage() {
     return accounts.items.map((account) => account.phone);
   };
 
+  /**
+   * The exact accounts the preview was issued for.
+   *
+   * The run used to call `phonesFor()` a *second* time at click, so it was submitted
+   * against whatever a fresh query returned rather than the list the operator had just
+   * read and typed the buyer's name to confirm. Anything landing in between — a verify
+   * finishing, a sale completing, a new import arriving under the default sort — shifted
+   * the set. A live run is caught by the confirmation token (**B15**), but only in the
+   * worker, after the UI has already said "Live run started"; a dry run has no token and
+   * so was never caught at all.
+   */
+  const previewedPhones = useRef<string[] | null>(null);
+
   const previewMutation = useMutation({
-    mutationFn: async () =>
-      api.previewRun({ buyer: buyer as string, phones: await phonesFor(), dry_run: dryRun, limit }),
+    mutationFn: async () => {
+      const phones = await phonesFor();
+      previewedPhones.current = phones;
+      return api.previewRun({ buyer: buyer as string, phones, dry_run: dryRun, limit });
+    },
     onSuccess: (data) => {
       setPreview(data);
       setError(null);
@@ -108,21 +131,49 @@ export function SellPage() {
     onError: (err) => setError((err as ApiError).problem?.detail ?? "Preview failed."),
   });
 
+  const markRead = useMutation({
+    mutationFn: (offerId: number) => api.reviewOffer(offerId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["offers", "unreviewed"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (err) => setError(problemOf(err)?.detail ?? "Could not mark that read."),
+  });
+
+  const stopRun = useMutation({
+    mutationFn: (runId: number) => api.stopRun(runId),
+    onSuccess: (run) => {
+      queryClient.invalidateQueries({ queryKey: ["runs"] });
+      toast.success(
+        "Stopping",
+        `Run #${run.id} will halt after the account it is on — never mid-settlement.`,
+      );
+    },
+    onError: (err) => setError(problemOf(err)?.detail ?? "Could not stop that run."),
+  });
+
   const startRun = useMutation({
-    mutationFn: async () =>
-      api.startRun({
+    mutationFn: async () => {
+      const phones = previewedPhones.current;
+      if (!phones?.length) {
+        throw new Error("Preview the run again — the list it was confirmed against is gone.");
+      }
+      return api.startRun({
         buyer: buyer as string,
-        phones: await phonesFor(),
+        phones,
         dry_run: dryRun,
         limit,
         confirm_token: preview?.confirm_token ?? undefined,
-      }),
+      });
+    },
     onSuccess: () => {
       const wasDry = preview?.dry_run ?? true;
       const count = preview?.count ?? 0;
       const name = preview?.display_name ?? buyer;
       setPreview(null);
       setTyped("");
+      previewedPhones.current = null;
       queryClient.invalidateQueries({ queryKey: ["runs"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["sell-overview"] });
@@ -479,6 +530,16 @@ export function SellPage() {
                             <span className="w-[54px] shrink-0 text-right text-[11px] text-faint">
                               <RelativeTime value={run.started_at} />
                             </span>
+                            {["running", "queued"].includes(run.state) && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                loading={stopRun.isPending && stopRun.variables === run.id}
+                                onClick={() => setStopping(run)}
+                              >
+                                Stop
+                              </Button>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -507,6 +568,21 @@ export function SellPage() {
                           <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted">
                             {offer.detail ?? "No detail recorded."}
                           </p>
+                          <div className="mt-1 flex gap-1.5">
+                            <Button size="sm" variant="ghost" onClick={() => setReading(offer.id)}>
+                              <Icon.Search size={11} {...ICON} />
+                              Read it
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              loading={markRead.isPending && markRead.variables === offer.id}
+                              onClick={() => markRead.mutate(offer.id)}
+                            >
+                              <Icon.Check size={11} {...ICON} />
+                              Mark read
+                            </Button>
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -517,6 +593,28 @@ export function SellPage() {
           </div>
         </div>
       </PageFill>
+
+      {reading !== null && <TranscriptModal offerId={reading} onClose={() => setReading(null)} />}
+
+      {stopping && (
+        <ConfirmDialog
+          title={`Stop run #${stopping.id}?`}
+          confirmLabel="Stop after this account"
+          loading={stopRun.isPending}
+          onCancel={() => setStopping(null)}
+          onConfirm={() => {
+            stopRun.mutate(stopping.id);
+            setStopping(null);
+          }}
+          body={
+            <p className="text-[12.5px] leading-relaxed text-muted">
+              The account it is working on right now finishes, including its settlement —
+              a run is never abandoned half-way through the one-way door. Nothing after that
+              is offered.
+            </p>
+          }
+        />
+      )}
 
       {preview && (
         <Modal
@@ -630,5 +728,65 @@ export function SellPage() {
         </Modal>
       )}
     </Page>
+  );
+}
+
+
+/**
+ * The verbatim exchange behind one verdict.
+ *
+ * `GET /offers/{id}/transcript` has existed since P2 and no screen called it, so there was
+ * nowhere in the product to do the thing the dry-run ritual, the tour and the run-preview
+ * blocker all insist on: *read the transcripts before enabling live runs*.
+ *
+ * Buyer text is untrusted input (SECURITY §6). It renders as a React text node in a
+ * monospace block — never as markup, never through `dangerouslySetInnerHTML`.
+ */
+function TranscriptModal({ offerId, onClose }: { offerId: number; onClose: () => void }) {
+  const transcript = useQuery({
+    queryKey: ["transcript", offerId],
+    queryFn: () => api.transcript(offerId),
+  });
+
+  return (
+    <Modal
+      width="lg"
+      title={`Transcript — offer #${offerId}`}
+      subtitle="Exactly what was said, in order. This is the evidence behind the verdict."
+      icon={<Icon.Activity size={16} {...ICON} />}
+      onClose={onClose}
+    >
+      {transcript.isLoading && <p className="text-[12.5px] text-muted">Reading…</p>}
+      {transcript.isError && (
+        <p className="text-[12.5px] text-bad">
+          {problemOf(transcript.error)?.detail ?? "That transcript could not be read."}
+        </p>
+      )}
+      {transcript.data && (
+        <ul className="scroll-area max-h-[60vh] space-y-1.5">
+          {transcript.data.messages.map((line, index) => (
+            <li
+              key={index}
+              className={cx(
+                "rounded-[7px] px-2.5 py-1.5 font-mono text-[11.5px] leading-relaxed",
+                line.direction === "out"
+                  ? "bg-accent-soft text-ink"
+                  : line.direction === "in"
+                    ? "bg-sunken text-ink"
+                    : "text-faint",
+              )}
+            >
+              <span className="mr-2 select-none text-[10px] uppercase tracking-[0.06em] text-faint">
+                {line.direction === "out" ? "us" : line.direction === "in" ? "them" : "·"}
+              </span>
+              {line.text}
+            </li>
+          ))}
+          {!transcript.data.messages.length && (
+            <li className="text-[12.5px] text-muted">Nothing was recorded for this offer.</li>
+          )}
+        </ul>
+      )}
+    </Modal>
   );
 }

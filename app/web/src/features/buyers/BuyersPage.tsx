@@ -25,6 +25,7 @@ import {
   EmptyState,
   Field,
   Grid,
+  ConfirmDialog,
   Modal,
   Page,
   PageFill,
@@ -172,23 +173,10 @@ function BuyerCard({
             dot
             tone={buyer.active ? "good" : "neutral"}
           />
-          <Pill
-            value={buyer.live_runs_enabled ? "live" : "dry only"}
-            kind="plain"
-            tone={buyer.live_runs_enabled ? "warn" : "neutral"}
-            title={
-              buyer.live_runs_enabled
-                ? "This buyer can sign accounts out."
-                : "Runs against this buyer destroy nothing."
-            }
-          />
+          <LiveRunsSwitch buyer={buyer} />
         </>
       }
-      footer={
-        buyer.peer_id
-          ? `Pinned to peer ${buyer.peer_id}${buyer.peer_pinned_at ? "" : " (never confirmed)"}`
-          : "Not pinned to a peer id — it cannot be talked to safely until it is."
-      }
+      footer={<PinnedPeer buyer={buyer} />}
     >
       <div className="grid grid-cols-2 gap-x-4">
         <Row label="Transport">{buyer.transport.replace(/_/g, " ")}</Row>
@@ -269,6 +257,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
   const [pattern, setPattern] = useState("");
   const [isRegex, setIsRegex] = useState(false);
   const [danger, setDanger] = useState<MarkerTestResult | null>(null);
+  const [retiring, setRetiring] = useState<MarkerRow | null>(null);
 
   const markers = useQuery({
     queryKey: ["markers", buyerKey],
@@ -276,9 +265,33 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
   });
 
   const test = useMutation({
-    mutationFn: () => api.testMarker(buyerKey, { kind, pattern, is_regex: isRegex }),
-    onSuccess: setDanger,
+    // The result is tagged with the pattern it was for. Editing the pattern clears the
+    // danger report — but an in-flight test for the *previous* pattern would then land and
+    // set it again, re-enabling Save for something that had never been tested. This is the
+    // mechanism guarding sign-out classification, so a stale pass is the wrong kind of bug.
+    mutationFn: async () => {
+      const asked = { kind, pattern, is_regex: isRegex };
+      return { asked, result: await api.testMarker(buyerKey, asked) };
+    },
+    onSuccess: ({ asked, result }) => {
+      if (asked.pattern === pattern && asked.kind === kind && asked.is_regex === isRegex) {
+        setDanger(result);
+      }
+    },
     onError: (error) => toast.error("Could not test that", problemOf(error)?.detail),
+  });
+
+  const retire = useMutation({
+    mutationFn: (id: number) => api.retireMarker(buyerKey, id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["markers", buyerKey] });
+      queryClient.invalidateQueries({ queryKey: ["buyers"] });
+      toast.success(
+        "Marker retired",
+        "It is kept, not deleted, so past verdicts stay traceable. Live runs are off until a dry run is reviewed.",
+      );
+    },
+    onError: (error) => toast.error("Could not retire that", problemOf(error)?.detail),
   });
 
   const save = useMutation({
@@ -337,6 +350,25 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
       filter: "select",
       value: (row) => row.source,
       render: (row) => <span className="text-[11px] text-faint">{row.source}</span>,
+    },
+    {
+      key: "retire",
+      header: "",
+      width: "78px",
+      pin: "right",
+      render: (row) =>
+        row.retired_at ? (
+          <span className="text-[11px] text-faint">retired</span>
+        ) : (
+          <Button
+            size="sm"
+            variant="ghost"
+            loading={retire.isPending && retire.variables === row.id}
+            onClick={() => setRetiring(row)}
+          >
+            Retire
+          </Button>
+        ),
     },
   ];
 
@@ -468,6 +500,198 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
           </div>
         )}
       </section>
+
+      {retiring && (
+        <ConfirmDialog
+          tone="danger"
+          title={`Retire this ${retiring.kind} marker?`}
+          confirmLabel="Retire it"
+          loading={retire.isPending}
+          onCancel={() => setRetiring(null)}
+          onConfirm={() => {
+            retire.mutate(retiring.id);
+            setRetiring(null);
+          }}
+          body={
+            <div className="space-y-2 text-[12.5px] leading-relaxed">
+              <p className="font-mono text-[11.5px] text-ink">{retiring.pattern}</p>
+              <p className="text-muted">
+                It is retired, not deleted, so every past verdict can still be traced to the
+                rules that produced it (**N4**). Replies it used to match will classify as{" "}
+                <span className="font-medium text-ink">unknown</span> from now on — which
+                changes nothing and asks a person.
+              </p>
+              <p className="text-muted">
+                Live runs for {buyerKey} turn off until a dry run is reviewed again.
+              </p>
+            </div>
+          }
+        />
+      )}
     </Modal>
+  );
+}
+
+
+/**
+ * The switch that decides whether a run may sign accounts out.
+ *
+ * `live_runs_enabled` had no setter anywhere: the service function existed, no route called
+ * it, and every other write set it to `False` (the seed, a marker edit, attaching a buyer).
+ * It could only go False → False, so the whole automated selling path was unreachable —
+ * three separate places refused a live run without it, and the Getting-Started step "Turn
+ * live runs on" pointed at this page, which could only display it.
+ *
+ * Turning it **on** is the direction that costs something, so that is the direction that
+ * asks. Turning it off is always safe and takes effect immediately.
+ */
+function LiveRunsSwitch({ buyer }: { buyer: BuyerSummary }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [confirming, setConfirming] = useState(false);
+
+  const set = useMutation({
+    mutationFn: (enabled: boolean) => api.patchBuyer(buyer.key, { live_runs_enabled: enabled }),
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ["buyers"] });
+      queryClient.invalidateQueries({ queryKey: ["onboarding"] });
+      toast.success(
+        updated.live_runs_enabled ? "Live runs are on" : "Live runs are off",
+        updated.live_runs_enabled
+          ? `${buyer.display_name} runs can now sign accounts out. Safe mode still has to be off as well.`
+          : `Runs against ${buyer.display_name} destroy nothing.`,
+      );
+    },
+    onError: (error) => toast.error("Could not change that", problemOf(error)?.detail),
+  });
+
+  return (
+    <>
+      <button
+        type="button"
+        disabled={set.isPending || !buyer.active}
+        onClick={() => (buyer.live_runs_enabled ? set.mutate(false) : setConfirming(true))}
+        title={
+          buyer.active
+            ? buyer.live_runs_enabled
+              ? "This buyer can sign accounts out. Click to turn it off."
+              : "Runs against this buyer destroy nothing. Click to allow live runs."
+            : "An inactive buyer cannot have live runs."
+        }
+        className={cx(
+          "rounded-full px-2 py-0.5 text-[10.5px] font-medium ring-1 transition-colors",
+          buyer.live_runs_enabled
+            ? "bg-warn-soft text-warn ring-warn-line"
+            : "bg-sunken text-muted ring-line",
+          !buyer.active && "cursor-not-allowed opacity-60",
+        )}
+      >
+        {buyer.live_runs_enabled ? "live" : "dry only"}
+      </button>
+
+      {confirming && (
+        <ConfirmDialog
+          tone="danger"
+          title={`Allow live runs to ${buyer.display_name}?`}
+          confirmLabel="Allow live runs"
+          phrase={buyer.display_name}
+          loading={set.isPending}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            set.mutate(true);
+          }}
+          body={
+            <div className="space-y-2 text-[12.5px] leading-relaxed">
+              <p>
+                A live run to {buyer.display_name} hands each account over and then{" "}
+                <span className="text-bad">signs it out, deleting its session file
+                permanently.</span>
+              </p>
+              <p className="text-muted">
+                Do this only after a dry run whose transcripts you have read. Safe mode must
+                also be off before a live run will start, and any marker or dialogue change
+                turns this back off (**C1**).
+              </p>
+            </div>
+          }
+        />
+      )}
+    </>
+  );
+}
+
+
+/**
+ * The pinned peer id, and the deliberate act of changing it.
+ *
+ * A buyer is identified by its resolved id, never its handle (**B13**, **N1**): a deleted
+ * bot's `@handle` can be re-registered by anyone, and this system hands login codes to
+ * whatever answers. OPERATIONS §3 has a playbook entry for a handle that starts resolving
+ * somewhere new — *"do not re-pin without checking. Confirm out of band, then re-pin
+ * deliberately"* — and there was no way to re-pin at all.
+ */
+function PinnedPeer({ buyer }: { buyer: BuyerSummary }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(String(buyer.peer_id ?? ""));
+
+  const pin = useMutation({
+    mutationFn: () => api.pinPeer(buyer.key, Number(value)),
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ["buyers"] });
+      setEditing(false);
+      toast.success("Peer pinned", `${updated.display_name} is now peer ${updated.peer_id}.`);
+    },
+    onError: (error) => toast.error("Could not pin that", problemOf(error)?.detail),
+  });
+
+  if (editing) {
+    return (
+      <span className="flex items-center gap-1.5">
+        <input
+          className={cx(inputClass, "h-[24px] w-[150px] font-mono text-[11px]")}
+          value={value}
+          autoFocus
+          inputMode="numeric"
+          onChange={(event) => setValue(event.target.value.replace(/[^0-9]/g, ""))}
+        />
+        <Button
+          size="sm"
+          loading={pin.isPending}
+          disabled={!value || value === String(buyer.peer_id)}
+          onClick={() => pin.mutate()}
+        >
+          Pin
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+          Cancel
+        </Button>
+      </span>
+    );
+  }
+
+  return (
+    <span className="flex items-center gap-1.5">
+      {buyer.peer_id ? (
+        <>
+          Pinned to peer <span className="font-mono">{buyer.peer_id}</span>
+          {!buyer.peer_pinned_at && <span className="text-warn">(never confirmed)</span>}
+        </>
+      ) : (
+        <span className="text-warn">
+          Not pinned to a peer id — it cannot be talked to safely until it is.
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={() => setEditing(true)}
+        title="Only after confirming out of band. A handle that resolves somewhere new may be a theft in progress."
+        className="text-[11px] text-accent underline-offset-2 hover:underline"
+      >
+        change
+      </button>
+    </span>
   );
 }

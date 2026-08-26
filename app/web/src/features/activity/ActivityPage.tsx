@@ -232,7 +232,20 @@ export function ActivityPage() {
                 className={selectClass}
               >
                 <option value="">Every entity</option>
-                {["account", "buyer", "seller", "vault", "import", "run", "sale", "proxy"].map(
+                {/* Every entity_type the backend actually writes. `task` and `offer` were missing,
+                    so those rows could not be filtered to at all. */}
+                {[
+                  "account",
+                  "buyer",
+                  "seller",
+                  "vault",
+                  "import",
+                  "task",
+                  "run",
+                  "offer",
+                  "sale",
+                  "proxy",
+                ].map(
                   (entity) => (
                     <option key={entity} value={entity}>
                       {entity}

@@ -25,6 +25,11 @@ from sqlalchemy.orm import Session
 from ..domain.states import Availability, Capacity, Liveness
 from ..infra.models import Account, Buyer, BuyerCountryPrice, CountryCapacity, Proxy
 
+#: The same window `domain.routing` refuses a price beyond. The two used to disagree, so a
+#: drawer could say "ready — TG-Lion pays 100c" about a price a run would then reject as
+#: too old, and the operator got two answers to one question.
+from .pricing import DEFAULT_MAX_AGE
+
 #: An availability that is not `sellable` but is not a *fault* either — the account is
 #: mid-flight or deliberately held, and saying "not ready" about it would be noise.
 IN_FLIGHT = {Availability.OFFERED, Availability.SOLD}
@@ -159,10 +164,14 @@ def for_account(
     )
 
     # 6. Is anyone actually buying it today?
+    fresh_since = now - DEFAULT_MAX_AGE
+    listed = prices.get(iso, [])
     offers = [
         (buyer, row)
-        for buyer, row in prices.get(iso, [])
-        if (buyer.id, iso) not in full and row.capacity != Capacity.FULL
+        for buyer, row in listed
+        if (buyer.id, iso) not in full
+        and row.capacity != Capacity.FULL
+        and row.observed_at >= fresh_since
     ]
     if offers:
         buyer, row = max(offers, key=lambda pair: pair[1].price_cents)
@@ -171,7 +180,9 @@ def for_account(
         detail = f"{buyer.display_name} pays {row.price_cents}c"
     elif not iso:
         detail = "no country, so no price"
-    elif prices.get(iso):
+    elif any(row.observed_at < fresh_since for _buyer, row in listed):
+        detail = "every price for this country is too old to route on — refresh them"
+    elif listed:
         detail = "every buyer listing it is full"
     else:
         detail = "no active buyer is listing this country"

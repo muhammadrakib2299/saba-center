@@ -110,7 +110,10 @@ def dashboard(session: Session) -> dict:
     unreviewed = (
         session.scalar(
             select(func.count(Offer.id)).where(
-                Offer.verdict == Verdict.UNKNOWN, Offer.reviewed_at.is_(None)
+                Offer.verdict == Verdict.UNKNOWN,
+                Offer.reviewed_at.is_(None),
+                # A receipt reads `unknown` by design (D29); it is not an unread reply.
+                Offer.handover_ack_at.is_(None),
             )
         )
         or 0

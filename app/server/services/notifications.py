@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -75,11 +75,23 @@ def collect(session: Session) -> list[dict]:
     out: list[Notice] = []
 
     # -- money that can still be lost ---------------------------------------
+    #
+    # Both checks below are stated in terms of **D29**, which changed what "normal" is. The
+    # sign-out now happens on the buyer's *receipt*, hours before the credit, so a healthy
+    # completed sale reads `verdict = unknown, signed_out = true` with a pending sale row.
+    # Written against the old rule these two alerts inverted: the designed happy path fired
+    # a critical, and the state that really is dangerous fired nothing.
+
+    # Dangerous: the buyer is holding the account (it acknowledged the number) and we have
+    # not signed out. Neither buyer credits an account it cannot take over, so this is money
+    # sitting still — and it is *not* keyed on a `sold` verdict, because that verdict is
+    # eighteen hours away.
     signed_in = session.scalar(
         select(func.count(Offer.id)).where(
-            Offer.verdict == Verdict.SOLD,
-            Offer.sign_out_required.is_(True),
             Offer.signed_out.is_(False),
+            Offer.dry_run.is_(False),
+            Offer.sign_out_required.is_(True),
+            or_(Offer.handover_ack_at.is_not(None), Offer.verdict == Verdict.SOLD),
         )
     )
     if signed_in:
@@ -87,19 +99,23 @@ def collect(session: Session) -> list[dict]:
             Notice(
                 key="sold_not_signed_out",
                 severity="critical",
-                title="Sold, but still signed in",
+                title="Handed over, but still signed in",
                 detail=(
-                    f"{signed_in} account(s) were paid for and can still be walked back "
-                    "into. The buyer may reverse the credit."
+                    f"{signed_in} account(s) are being held by a buyer that will not pay "
+                    "until our session is gone. Settle them, or the sale never lands."
                 ),
                 to="/sell",
                 count=signed_in,
             )
         )
 
+    # Dangerous: a credential was destroyed and there is no sale row to show for it. The
+    # test is the *sale*, not the verdict — that is what `reconcile_internal` has always
+    # checked, and the two used to disagree.
     orphan_signouts = session.scalar(
         select(func.count(Offer.id)).where(
-            Offer.signed_out.is_(True), Offer.verdict != Verdict.SOLD
+            Offer.signed_out.is_(True),
+            ~select(Sale.id).where(Sale.offer_id == Offer.id).exists(),
         )
     )
     if orphan_signouts:
@@ -109,8 +125,8 @@ def collect(session: Session) -> list[dict]:
                 severity="critical",
                 title="Signed out without a sale",
                 detail=(
-                    f"{orphan_signouts} account(s) were destroyed and nothing was paid. "
-                    "This should always be zero."
+                    f"{orphan_signouts} account(s) were destroyed and no sale was recorded "
+                    "against them. This should always be zero."
                 ),
                 to="/sell",
                 count=orphan_signouts,
@@ -157,9 +173,14 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
+    # An `unknown` verdict on an offer the buyer *acknowledged* is not an unread reply —
+    # under D29 that is what a completed hand-over looks like, and the receipt was read
+    # perfectly well. Counting those trained the operator to ignore this number.
     unknown_replies = session.scalar(
         select(func.count(Offer.id)).where(
-            Offer.verdict == Verdict.UNKNOWN, Offer.reviewed_at.is_(None)
+            Offer.verdict == Verdict.UNKNOWN,
+            Offer.reviewed_at.is_(None),
+            Offer.handover_ack_at.is_(None),
         )
     )
     if unknown_replies:

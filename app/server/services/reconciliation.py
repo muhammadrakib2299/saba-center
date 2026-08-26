@@ -227,7 +227,10 @@ def _apply(
             offer.verification_deadline_at = utcnow() + timedelta(
                 seconds=event.verification_seconds
             )
-        offer.state = OfferState.AWAITING_REPLY
+        # Not `AWAITING_REPLY`: nothing of ours is in flight. Startup recovery turns every
+        # awaiting-reply offer into `needs_attention` ("run.interrupted_awaiting_reply"), so
+        # every reconcile used to manufacture a fresh crop of false alarms at the next boot.
+        offer.state = OfferState.CLASSIFIED
         return
 
     offer.verdict = EVENT_VERDICT[event.kind]

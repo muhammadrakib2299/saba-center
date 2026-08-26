@@ -2863,6 +2863,23 @@ passes were careful and still left a file naming eight libraries nobody installe
 "which documents mention the thing I just found untrue?" is a question a person answers by
 remembering and a script answers by looking.
 
+### The confirmation, corrected by the first person to use it
+
+The hand-sale sign-out had no confirmation at all — an always-armed footer button — so I
+gave it the same gate the automated run uses: type the buyer's name. The operator met it and
+typed `RG GET` for `TG GET`.
+
+That is the whole argument against it. A phrase gate does not produce more care on a
+single-account action; it produces a retry. The two paths are not the same risk and should
+not have the same friction: a **run** destroys a batch chosen by a filter, and the
+confirmation is the only moment anyone reads the list — typing the name is proportionate
+there and stays. A **hand-sale** is one account the operator picked, is looking at, and whose
+number is printed in the dialog above the words "cannot be undone". Yes/cancel is the right
+weight, and it is still infinitely more than the nothing it had this morning.
+
+Changed on request; the automated path is untouched. Worth recording as its own note because
+the fix and the over-correction were both mine, one session apart.
+
 ### What this does not change
 
 **Nothing here has been run against a live buyer.** The exit still rejects our credentials,

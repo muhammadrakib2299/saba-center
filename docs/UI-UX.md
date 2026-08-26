@@ -354,3 +354,10 @@ That last clause was not true until 2026-08-26. The drawer sent `sign_out: true`
 unconditionally and fired it from an always-armed footer button with no confirmation at
 all — while the *automated* path made you type the buyer's name. The sign-out is a choice
 now, defaulted from the buyer's own `requires_sign_out`, and destroying a credential asks.
+
+**It asks with yes/cancel, not a typed phrase**, and the difference from a run is
+deliberate. A run destroys a batch chosen by a filter, so typing the buyer's name is
+proportionate: it is the only moment anyone reads the list. A hand-sale is one account the
+operator picked, is looking at, and whose number is printed in the dialog — the phrase there
+bought no safety and cost real friction. The first operator to meet it typed `RG GET` for
+`TG GET`, which is the failure mode a phrase gate produces: not more care, just a retry.

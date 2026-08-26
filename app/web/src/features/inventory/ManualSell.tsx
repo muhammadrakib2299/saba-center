@@ -181,9 +181,12 @@ export function ManualSellDrawer({
     onError: (error) => toast.error("Could not record that", problemOf(error)?.detail),
   });
 
-  // The confirmation the backend has always supplied and this drawer never asked for.
-  // UI-UX §1: "destructive actions look different and cost more" — and this is the path
-  // that actually destroys things, while the automated one already made you type the name.
+  // A confirmation, because this drawer had none: the sign-out fired straight from an
+  // always-armed footer button. It is a plain yes/cancel and not a typed phrase, which is
+  // the deliberate difference from a *run*: a run destroys a batch chosen by a filter, so
+  // typing the buyer's name is proportionate there. A hand-sale is one account the operator
+  // picked, is looking at, and whose number is in the dialog — the phrase there was friction
+  // without a matching risk, and mistyping it was the common case rather than the safe one.
   const [confirming, setConfirming] = useState(false);
 
   const blocked = !!shown?.blockers.length;
@@ -405,8 +408,8 @@ export function ManualSellDrawer({
           tone="danger"
           icon={<Icon.Alert size={16} {...ICON} />}
           title="Sign this account out?"
-          confirmLabel="Record and sign out"
-          phrase={shown?.confirmation_phrase ?? null}
+          confirmLabel="Yes, sign it out"
+          cancelLabel="Cancel"
           loading={record.isPending}
           onCancel={() => setConfirming(false)}
           onConfirm={() => {

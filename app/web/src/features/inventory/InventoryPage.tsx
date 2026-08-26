@@ -15,7 +15,7 @@
  * click away in the same place.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
@@ -49,12 +49,12 @@ import {
   cx,
   money,
   problemOf,
-  useCopy,
   useTicker,
   type FilterChip,
 } from "../../components/ui";
 import { AccountDrawer } from "./AccountDrawer";
 import { ManualSellDrawer } from "./ManualSell";
+import { SellSelectionModal } from "./SellSelection";
 
 const AVAILABILITIES = ["sellable", "unverified", "held", "locked_2fa", "offered", "sold", "quarantined"];
 const LIVENESS = ["alive", "unknown", "dead", "banned"];
@@ -77,9 +77,26 @@ export function InventoryPage() {
   const [openPhone, setOpenPhone] = useState<string | null>(null);
   const [selling, setSelling] = useState<AccountSummary | null>(null);
   const [confirm, setConfirm] = useState<"hold" | "release" | "quarantine" | null>(null);
+  /** The numbers the operator ticked, once they have asked to sell them. */
+  const [sellingBatch, setSellingBatch] = useState<string[] | null>(null);
   const queryClient = useQueryClient();
   const toast = useToast();
-  const { copy } = useCopy();
+
+  // Arriving here means "what can I sell?", so the page opens on Sellable rather than on
+  // All — where the first rows are whatever was imported last, most of it unverified and
+  // none of it sellable. Applied once per mount: clicking All afterwards clears it and it
+  // stays cleared, and coming back to the page starts from Sellable again.
+  const defaulted = useRef(false);
+  useEffect(() => {
+    if (defaulted.current) return;
+    defaulted.current = true;
+    if (params.getAll("availability").length === 0) {
+      const next = new URLSearchParams(params);
+      next.append("availability", "sellable");
+      setParams(next, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const page = Number(params.get("page") ?? 1);
   const pageSize = Number(params.get("size") ?? DEFAULT_PAGE_SIZE);
@@ -568,27 +585,21 @@ export function InventoryPage() {
             }
             extraChips={extraChips}
             onClearAll={() => setParams(new URLSearchParams(), { replace: true })}
+            /* Two actions, because this bar is now where a sale starts. Hold, Release and
+               Copy stay in each row's `…` menu, where they already were. */
             selectionActions={(chosen) => (
               <>
-                <Button size="sm" onClick={() => bulk.mutate({ action: "verify", phones: [...chosen] })} loading={bulk.isPending}>
+                <Button
+                  size="sm"
+                  onClick={() => bulk.mutate({ action: "verify", phones: [...chosen] })}
+                  loading={bulk.isPending}
+                >
                   <Icon.Verify size={12} {...ICON} />
                   Verify
                 </Button>
-                <Button size="sm" onClick={() => setConfirm("hold")}>
-                  Hold
-                </Button>
-                <Button size="sm" onClick={() => setConfirm("release")}>
-                  Release
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    copy([...chosen].map((phone) => `+${phone}`).join("\n"));
-                    toast.success(`${chosen.size} number${chosen.size === 1 ? "" : "s"} copied`);
-                  }}
-                >
-                  <Icon.Copy size={12} {...ICON} />
-                  Copy numbers
+                <Button size="sm" variant="primary" onClick={() => setSellingBatch([...chosen])}>
+                  <Icon.Sell size={12} {...ICON} />
+                  Sell
                 </Button>
               </>
             )}
@@ -740,6 +751,17 @@ export function InventoryPage() {
           account={selling}
           defaultBuyer={selling.country_iso ? best.get(selling.country_iso)?.buyer : undefined}
           onClose={() => setSelling(null)}
+        />
+      )}
+
+      {sellingBatch && sellingBatch.length > 0 && (
+        <SellSelectionModal
+          phones={sellingBatch}
+          onClose={() => setSellingBatch(null)}
+          onStarted={() => {
+            setSelected(new Set());
+            setSellingBatch(null);
+          }}
         />
       )}
 

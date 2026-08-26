@@ -189,11 +189,39 @@ def preview_run(
     buyer = buyers_service.get_buyer(session, payload.buyer)
     phones = payload.phones[: payload.limit] if payload.limit else payload.phones
 
-    accounts = list(
+    # Only accounts `preflight` would actually take.
+    #
+    # This used to select on the phone number alone, so a held, sold, quarantined or
+    # already-offered account counted as a candidate, was priced into the expected revenue,
+    # and went into the confirm token's set — and was then skipped at offer time with no
+    # word to anyone. On the Sell page, whose list comes from a filter, that mostly hid
+    # itself. On a hand-picked selection it means the dialog says "4 numbers, $2.20" and
+    # sells three. The preview is the operator's last look before an irreversible run; it
+    # has to count what will happen.
+    known = list(
         session.scalars(
             select(Account).where(Account.phone.in_(phones), Account.deleted_at.is_(None))
         )
     )
+    sellable_states = (Availability.SELLABLE, Availability.UNVERIFIED)
+    # **B6** — one number, one offer. A live offer already made to this buyer blocks another.
+    already_offered = set(
+        session.scalars(
+            select(Offer.account_phone).where(
+                Offer.account_phone.in_([a.phone for a in known]),
+                Offer.buyer_id == buyer.id,
+                Offer.dry_run.is_(False),
+                Offer.verdict.notin_([Verdict.COUNTRY_FULL, Verdict.STOPPED]),
+            )
+        )
+    )
+    accounts = [
+        account
+        for account in known
+        if account.availability in sellable_states and account.phone not in already_offered
+    ]
+    skipped_state = [a for a in known if a.availability not in sellable_states]
+    skipped_offered = [a for a in known if a.phone in already_offered]
     per_country: dict[str, int] = {}
     for account in accounts:
         iso = account.country_iso or "??"
@@ -209,9 +237,14 @@ def preview_run(
 
     warnings: list[str] = []
     blockers: list[str] = []
-    missing = sorted(set(phones) - {a.phone for a in accounts})
+    missing = sorted(set(phones) - {a.phone for a in known})
     if missing:
         warnings.append(f"{len(missing)} number(s) are not in inventory and will be skipped")
+    if skipped_state:
+        states = sorted({str(a.availability) for a in skipped_state})
+        warnings.append(f"{len(skipped_state)} will be skipped — {', '.join(states)}")
+    if skipped_offered:
+        warnings.append(f"{len(skipped_offered)} already offered to {buyer.display_name} (B6)")
     unpriced = [iso for iso in per_country if iso not in prices]
     if unpriced:
         warnings.append(f"no price for {', '.join(sorted(unpriced))}")

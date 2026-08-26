@@ -3180,3 +3180,72 @@ read `8`.
 `npm run build` — then every fix re-checked at 390 / 768 / 1100 px in real viewports: the
 rail collapsed, the footer truncated, the axis reading `28`, and the price alerts labelled
 `delisted` and `drop` rather than both "unreadable".
+
+## 34 · 2026-08-26 — Inventory becomes where a sale starts
+
+Asked for the sale to begin where the operator already is: open Inventory on **Sellable**,
+tick the accounts, press one button, confirm, and let the run take them one at a time.
+
+### What changed on the screen
+
+* **The page opens on Sellable.** It opened on All, where the first rows are whatever was
+  imported last — mostly unverified, none of it sellable. Applied once per mount, so
+  clicking All afterwards clears it and it stays cleared until the operator comes back.
+* **The selection bar is two actions: Verify and Sell.** Hold, Release and Copy were removed
+  from it; all three already exist in each row's `…` menu.
+* **`Sell` opens a confirmation** naming the buyer, the count, the per-country breakdown, the
+  expected revenue, every blocker in words, and the four things that will happen in order —
+  offered, signed out, recorded pending, verified on the buyer's credit. Two buttons.
+
+**The word was "Release".** The operator meant *release to the buyer*; in this app Release
+already means *undo Hold — put it back in the pool*, and the row menu right below still
+means that. Asked, rather than shipping an irreversible button whose label means the
+opposite thing one row away.
+
+### The confirmation could not have told the truth
+
+`POST /sell/runs/preview` selected candidates **by phone number alone** — no availability
+filter at all. A held, sold, quarantined or already-offered account counted as a candidate,
+was priced into the expected revenue, and went into the confirm token's set; `preflight`
+then skipped it at offer time with no word to anyone.
+
+On the Sell page, whose list comes from a filter that already excludes those states, this
+mostly hid itself. On a hand-picked selection it is the whole problem: the dialog says
+*4 numbers, $2.20* and sells three. The modal's "1 of the 4 you ticked will be skipped" line
+existed and **could never fire**, because the preview never dropped anything.
+
+The preview now applies preflight's own rule — `SELLABLE` or `UNVERIFIED`, and not already
+offered to this buyer under **B6** — and says which were dropped and why. Confirmed by
+removing the filter and watching the test go red.
+
+### Three things the tests said were bugs and were not
+
+Worth writing down, because each looked like a finding for a minute:
+
+* **`POST /sell/runs` answers 202 with a token for the wrong account set.** It should. The
+  endpoint queues; `run_offers` verifies the token. The refusal lands in the worker, and the
+  right assertion is that no offer exists and nothing was signed out — which holds.
+* **Two accounts, and only the second sold.** The fixture set one `default_reply` for both,
+  so the bot answered about `…002` when `…001` was offered — and **D31 correctly refused it**
+  as a reply about someone else. The fake takes per-message replies; keyed on the number, all
+  four sell.
+* **`settlement.nothing_to_archive`.** Hand-inserted account rows have no files behind them,
+  and settlement archives the pair before it signs anything out. Hand-sealing `api_hash` was
+  wrong too. Importing through the real importer gets both right — the same lesson as
+  entry 30's: build the world the way the product builds it.
+
+### Verified
+
+`tests/test_selling_a_selection.py` — six tests over the new entry point: only the ticked
+accounts are offered and the untouched ones stay `sellable`; a token minted for two does not
+authorise four; a sale is pending until the buyer's credit message is reconciled, and only
+then does it read verified; the preview subtracts what will be skipped; safe mode blocks this
+path too; and a manual-settlement buyer (**D20**) cannot be started from here.
+
+`ruff check`, `ruff format --check`, `pytest` (**353 passing, 0 failed**), `tsc -b`,
+`npm run build` — then driven in the browser: Sellable on arrival, two-action bar, the modal
+opening on TG GET rather than on the buyer that settles manually, and both blockers stated.
+
+**Nothing was sold.** Safe mode is on and no buyer has live runs enabled, so the button stays
+disabled with its reasons printed — which is exactly what it should do until the operator
+turns those off deliberately.

@@ -3326,3 +3326,38 @@ the top, history below it, and no need to read backwards to learn what is true.
 `npm run build` — unchanged from entry 34; this entry adds documentation only. Every figure
 above came from a read-only connection (`file:data/app.db?mode=ro`) and nothing was written
 to the operator's database.
+
+## 36 · 2026-08-27 — Import repair + conversation scan, Phase 0 baseline
+
+**Asked:** a ten-phase program. First fix the import-module gaps found in the audit
+(`Reports/import_module.md`), then add a new Conversation Classification Scan feature
+behind the existing route → service → domain → infra → worker → Telegram-gateway
+architecture. Phase 0: verify every audit finding against source, run the suite,
+report, and stop for approval before any code changes.
+
+**Done — every finding re-verified against the current tree, not assumed:**
+
+| # | Finding | Verdict | Evidence |
+|---|---|---|---|
+| A | `verify_after=false` leaves the health scan in an infinite spinner | **CONFIRMED** | `services/importing.py:523` — `done = len(accounts)==0 or (pending==0 and checked==len(accounts))`. With verification off, no `verify_account` tasks exist, `checked` stays 0, `done` is False forever. |
+| B | `ImportRun.error` exists but fatal import failures never write it | **CONFIRMED** | `grep "\.error\s*=" app/server` finds no writer; `routes/imports.py:170` reads `run.error`; worker stores the exception only on `Task.last_error`. |
+| C | `check_proxies` receives `import_id` but ignores it | **CONFIRMED** | `worker.py:197-207` — `_check_proxies(_payload)` calls `proxies.check_all(session)`; `importing.py:413` sends `{"import_id": import_id}` into the void. |
+| D | `Importer.run` has a `progress` parameter, never wired | **CONFIRMED** | `worker.py:96` — `Importer().run(Path(source), note=payload.get("note"))`, no `progress` callback; task row has no progress field. |
+| E | Browser refresh loses task state | **CONFIRMED** | `ImportsPage.tsx:93` — `useState<number | null>(null)` only; no URL/localStorage persistence; `/imports` history query has no `refetchInterval`. |
+| F | Preview always probes proxies synchronously, not user-controllable | **CONFIRMED** | `routes/imports.py:47` — `preview(source)` with default `check_proxies=True`; `ImportPreviewRequest` has only `source_path`. |
+| G | Validation gaps: `ImportRequest.note` unbounded; `list_imports.limit` unvalidated | **CONFIRMED** | `schemas.py:191` — `note: str | None = None`; `routes/imports.py:140` — `limit: int = 50`, `min(limit, 200)` only (negative limits pass). |
+
+**Baseline test suite:** `python -m pytest` → **348 passed, 5 skipped, 1 warning, 0 failed**
+in 155.51s. The 5 skips are the acceptance tests that read the operator's real delivery
+folders (`tests/conftest.py` `REAL_DELIVERY` / `REAL_FIXTURE`), absent outside the
+workstation. Equivalent to the 353 reported in entry 35.
+
+**Working tree note:** `README.md` and `app/web/package-lock.json` carry pre-existing
+modifications (fresh-clone setup notes + lockfile churn) that were already present before
+this phase; they are intentionally left out of the import-repair commits.
+
+**Files changed this phase:** `SESSION.md` (this entry) only, plus the audit report
+`Reports/import_module.md` committed alongside it. No application code touched.
+
+**Next:** Phase 1 — import state & failure handling (fix A and B, add regression tests).
+Waiting for approval before changing code.

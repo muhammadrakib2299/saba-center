@@ -274,6 +274,15 @@ class Account(Base):
     held_reason: Mapped[str | None] = mapped_column(Text)
     notes: Mapped[str | None] = mapped_column(Text)
 
+    sold_offer_id: Mapped[int | None] = mapped_column(Integer)
+    """Which offer sold this account.
+
+    Settlement and reconciliation have both been assigning this since P3. It was never a
+    column, and SQLAlchemy's ``DeclarativeBase`` accepts an unknown attribute without
+    complaint — so it was set on the instance and dropped at every flush, and "which
+    offer sold this?" was silently unanswerable from the account row. No foreign key: a
+    legacy ledger row can name an offer that predates this database."""
+
     lease_owner: Mapped[str | None] = mapped_column(String(64))
     lease_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
 

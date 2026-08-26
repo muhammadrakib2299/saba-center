@@ -20,6 +20,7 @@ from ...infra.models import (
     SellRun,
     Transcript,
 )
+from ...services import audit as audit_service
 from ...services import buyers as buyers_service
 from ...services import pricing, safety, selling
 from ...worker import enqueue
@@ -33,6 +34,7 @@ from ..schemas import (
     PriceSyncOut,
     ReconcileInternalOut,
     RecoveryOut,
+    ReviewRequest,
     RunOut,
     RunPreviewOut,
     RunPreviewRequest,
@@ -316,6 +318,15 @@ def start_run(
             f"{buyer.display_name} has no reviewed dry run under the current rules.",
             code="run.buyer_not_live_enabled",
         )
+    # The preview reports safe mode as a blocker, but a blocker on a preview is advice. The
+    # run refuses on it, here and again inside `run_offers`, because a run that cannot sign
+    # out still hands the account over.
+    if not payload.dry_run and safety.active():
+        raise ConflictError(
+            "Safe mode is on. A live run would hand the account and its login code to the "
+            "buyer and then be unable to sign out — turn safe mode off deliberately first.",
+            code="telegram.safe_mode",
+        )
     task = enqueue(
         session,
         "sell_run",
@@ -325,9 +336,29 @@ def start_run(
             "dry_run": payload.dry_run,
             "limit": payload.limit,
             "confirm_token": payload.confirm_token,
+            "retry_tried": payload.retry_tried,
         },
     )
     return TaskOut.model_validate(task)
+
+
+def _run_out(run: SellRun, keys: dict[int, str]) -> RunOut:
+    return RunOut(
+        id=run.id,
+        buyer=keys.get(run.buyer_id, "?"),
+        state=str(run.state),
+        dry_run=run.dry_run,
+        candidate_count=run.candidate_count,
+        offered=run.offered,
+        sold=run.sold,
+        duplicate=run.duplicate,
+        failed=run.failed,
+        unknown=run.unknown,
+        earned_cents=run.earned_cents,
+        stop_reason=run.stop_reason,
+        started_at=run.started_at,
+        ended_at=run.ended_at,
+    )
 
 
 @router.get("/sell/runs", response_model=list[RunOut])
@@ -338,26 +369,74 @@ def list_runs(
 ) -> list[RunOut]:
     keys = {b.id: b.key for b in buyers_service.list_buyers(session)}
     return [
-        RunOut(
-            id=run.id,
-            buyer=keys.get(run.buyer_id, "?"),
-            state=str(run.state),
-            dry_run=run.dry_run,
-            candidate_count=run.candidate_count,
-            offered=run.offered,
-            sold=run.sold,
-            duplicate=run.duplicate,
-            failed=run.failed,
-            unknown=run.unknown,
-            earned_cents=run.earned_cents,
-            stop_reason=run.stop_reason,
-            started_at=run.started_at,
-            ended_at=run.ended_at,
-        )
+        _run_out(run, keys)
         for run in session.scalars(
             select(SellRun).order_by(SellRun.started_at.desc()).limit(min(limit, 200))
         )
     ]
+
+
+@router.post("/sell/runs/{run_id}/stop", response_model=RunOut)
+def stop_run(
+    run_id: int,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> RunOut:
+    """Stop a run after the account it is on.
+
+    OPERATIONS §3's incident playbook opens with *"A live run is behaving strangely. Stop
+    it."* This is the thing that does it. The current offer finishes — including its
+    settlement — so a run is never abandoned half-way through the one-way door.
+    """
+    run = selling.request_stop(session, run_id)
+    session.flush()
+    keys = {b.id: b.key for b in buyers_service.list_buyers(session)}
+    return _run_out(run, keys)
+
+
+@router.post("/offers/{offer_id}/review", response_model=dict)
+def review_offer(
+    offer_id: int,
+    payload: ReviewRequest | None = None,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> dict:
+    """Mark a reply as read, and clear it from the queue.
+
+    Nothing set ``reviewed_at`` except a manual sale, so the "replies nobody has read"
+    counter only ever grew — a number that cannot go down stops being read.
+    """
+    offer = session.get(Offer, offer_id)
+    if offer is None:
+        raise NotFoundError(f"No offer {offer_id}.")
+    offer.reviewed_at = utcnow()
+    audit_service.record(
+        session,
+        action="offer.reviewed",
+        entity_type="offer",
+        entity_id=offer_id,
+        after={"verdict": str(offer.verdict) if offer.verdict else None},
+        note=payload.note if payload else None,
+    )
+    return {"offer_id": offer_id, "reviewed_at": offer.reviewed_at}
+
+
+@router.post("/prices/alerts/{alert_id}/ack", response_model=dict)
+def acknowledge_alert(
+    alert_id: int,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> dict:
+    """Acknowledge a price alert.
+
+    ``acknowledged_at`` was filtered on and never written, so the "Needs a look" panel was
+    permanent and grew without bound.
+    """
+    alert = session.get(PriceAlert, alert_id)
+    if alert is None:
+        raise NotFoundError(f"No price alert {alert_id}.")
+    alert.acknowledged_at = utcnow()
+    return {"alert_id": alert_id, "acknowledged_at": alert.acknowledged_at}
 
 
 @router.get("/offers", response_model=list[dict])
@@ -382,6 +461,9 @@ def list_offers(
         # place, and an offer that ended flagged.
         stmt = stmt.where(
             Offer.reviewed_at.is_(None),
+            # An acknowledged hand-over reads `unknown` by design (D29) — it is not
+            # waiting on anybody.
+            Offer.handover_ack_at.is_(None),
             or_(
                 Offer.verdict == Verdict.UNKNOWN,
                 Offer.verdict.is_(None),

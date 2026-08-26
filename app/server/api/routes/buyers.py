@@ -14,6 +14,7 @@ from ...worker import enqueue
 from ..deps import db_session, require_operator
 from ..schemas import (
     BuyerOut,
+    BuyerPatch,
     PinPeerRequest,
     ReconcileRequest,
     ReconcileResultOut,
@@ -21,6 +22,20 @@ from ..schemas import (
 )
 
 router = APIRouter(prefix="/buyers", tags=["buyers"])
+
+
+def reconcile_result_out(report: reconciliation.ReconcileReport) -> ReconcileResultOut:
+    return ReconcileResultOut(
+        buyer_key=report.buyer_key,
+        messages_read=report.messages_read,
+        events_parsed=report.events_parsed,
+        sales_recorded=report.sales_recorded,
+        revenue_cents=report.revenue_cents,
+        accounts_marked_sold=report.accounts_marked_sold,
+        sales_verified=report.sales_verified,
+        unknown_to_us=report.unknown_to_us,
+        unreadable=[],
+    )
 
 
 def _to_out(session: Session, buyer) -> BuyerOut:
@@ -80,6 +95,36 @@ def get_buyer(
     return _to_out(session, buyers_service.get_buyer(session, key))
 
 
+@router.patch("/{key}", response_model=BuyerOut)
+def patch_buyer(
+    key: str,
+    payload: BuyerPatch,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> BuyerOut:
+    """Change what the operator is allowed to change about a buyer.
+
+    ``live_runs_enabled`` is the one that mattered: :func:`buyers.set_live_runs` existed and
+    no route called it, while every other write set the flag to ``False`` (the seed, a
+    marker edit, attaching a buyer from a dialog). It could only ever go False → False, so
+    an automated live run was unreachable through the product — the gate had no handle, and
+    the Getting-Started step "Turn live runs on" sent the operator to a page that could not
+    do it. Turning it on stays deliberate: it goes through the audited service, and any
+    later marker or dialogue change resets it (**C1**).
+    """
+    buyer = buyers_service.get_buyer(session, key)
+    if payload.active is not None:
+        buyer.active = payload.active
+    if payload.requires_sign_out is not None:
+        buyer.requires_sign_out = payload.requires_sign_out
+    if payload.notes is not None:
+        buyer.notes = payload.notes
+    if payload.live_runs_enabled is not None:
+        buyers_service.set_live_runs(session, key, payload.live_runs_enabled)
+    session.flush()
+    return _to_out(session, buyer)
+
+
 @router.post("/{key}/pin-peer", response_model=BuyerOut)
 def pin_peer(
     key: str,
@@ -120,21 +165,30 @@ def reconcile_preview(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> ReconcileResultOut:
-    """Parse without writing — what *would* change, and what we could not read."""
+    """What *would* change, computed by actually doing it and rolling back.
+
+    The previous version hardcoded ``sales_recorded=0`` and ``accounts_marked_sold=[]``
+    while promising to say what would change, which made the preview decorative — the one
+    thing an operator wants before feeding a buyer's own messages into their books is a
+    truthful list of what it will touch.
+
+    Running the real ingest inside a savepoint and rolling it back is the only way to be
+    exact: re-implementing the rules here would mean two answers that drift apart.
+    """
     from ...domain.buyer_messages import parse_events
 
-    buyers_service.get_buyer(session, key)
-    events = parse_events(payload.messages)
-    return ReconcileResultOut(
-        buyer_key=key,
-        messages_read=len(payload.messages),
-        events_parsed=len(events),
-        sales_recorded=0,
-        revenue_cents=sum(e.price_cents or 0 for e in events if e.kind == "sold"),
-        accounts_marked_sold=[],
-        unknown_to_us=[],
-        unreadable=[m[:120] for m in payload.messages if not parse_events([m])][:20],
-    )
+    buyer = buyers_service.get_buyer(session, key)
+    savepoint = session.begin_nested()
+    try:
+        report = reconciliation.ingest(
+            session, buyer, payload.messages, source=payload.source, actor="preview"
+        )
+        result = reconcile_result_out(report)
+    finally:
+        savepoint.rollback()
+
+    result.unreadable = [m[:120] for m in payload.messages if not parse_events([m])][:20]
+    return result
 
 
 @router.post("/seed", response_model=list[BuyerOut])
@@ -146,17 +200,3 @@ def seed(
     buyers_service.seed_buyers(session)
     session.flush()
     return [_to_out(session, b) for b in buyers_service.list_buyers(session)]
-
-
-def reconcile_result_out(report: reconciliation.ReconcileReport) -> ReconcileResultOut:
-    return ReconcileResultOut(
-        buyer_key=report.buyer_key,
-        messages_read=report.messages_read,
-        events_parsed=report.events_parsed,
-        sales_recorded=report.sales_recorded,
-        revenue_cents=report.revenue_cents,
-        accounts_marked_sold=report.accounts_marked_sold,
-        sales_verified=report.sales_verified,
-        unknown_to_us=report.unknown_to_us,
-        unreadable=[],
-    )

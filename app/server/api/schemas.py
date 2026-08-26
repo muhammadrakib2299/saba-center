@@ -2,7 +2,8 @@
 
 **Redaction is a layer, not a habit.** These types are separate from the ORM models and
 physically cannot carry ``api_hash``, a 2FA password, a proxy password or an auth key —
-and ``tests/test_redaction.py`` asserts it by walking every schema in this module (I7).
+and ``tests/test_api.py::TestRedaction`` asserts it by walking the generated OpenAPI
+document — so it covers what the server actually sends, not what this module declares (I7).
 
 Phones are always accompanied by ``phone_masked``, which is what the UI shows by default.
 Money, when it arrives in P2, is integer cents; there are no float fields here.
@@ -527,6 +528,13 @@ class SalesSummaryOut(BaseModel):
     count: int
     gross_cents: int
     quoted_cents: int
+    quoted_count: int = 0
+    """How many sales in the window actually carry a quote. Without it, comparing
+    ``quoted_cents`` to ``gross_cents`` compares different populations and reads as a
+    shortfall the size of every unquoted sale."""
+    quoted_paid_cents: int = 0
+    """What those same quoted sales were paid. This is the honest other half of
+    "promised vs paid"."""
     adjustments_cents: int
     net_cents: int
     net_display: str
@@ -584,6 +592,30 @@ class RunRequest(BaseModel):
     """No default at the database level either: a run's nature is always explicit (C1)."""
     limit: int | None = Field(default=None, ge=1, le=1000)
     confirm_token: str | None = None
+    retry_tried: bool = False
+    """Offer numbers this buyer has already seen (**B6**'s deliberate re-offer). Off by
+    default: a repeat costs an OTP and can hand over an account that is already gone."""
+
+
+class SaleAdjustRequest(BaseModel):
+    delta_cents: int = Field(ge=-1_000_000, le=1_000_000)
+    """Signed. A correction is a new row, never an edit (**B19**)."""
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class ReviewRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class BuyerPatch(BaseModel):
+    """What the operator may change about a buyer without editing SQLite by hand."""
+
+    active: bool | None = None
+    live_runs_enabled: bool | None = None
+    """Earned by a reviewed dry run (**C1**). There was no way to set it at all, so the
+    whole automated path was gated behind a switch with no handle."""
+    requires_sign_out: bool | None = None
+    notes: str | None = Field(default=None, max_length=8000)
 
 
 class RunOut(BaseModel):

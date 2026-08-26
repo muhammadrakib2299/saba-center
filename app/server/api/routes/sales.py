@@ -9,15 +9,17 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
+from ...domain.errors import NotFoundError
 from ...domain.money import format_cents
 from ...domain.phones import country_name, mask
 from ...infra.db import utcnow
 from ...infra.models import Buyer, Offer, Sale, SaleAdjustment, Transcript
+from ...services import audit
 from ..deps import db_session, require_operator
-from ..schemas import Page, SaleOut, SalesSummaryOut
+from ..schemas import Page, SaleAdjustRequest, SaleOut, SalesSummaryOut
 
 router = APIRouter(tags=["sales"])
 
@@ -92,11 +94,20 @@ def summary(
     start, end = _range(from_, to)
     window = (Sale.sold_at >= start, Sale.sold_at <= end)
 
-    total_count, gross, quoted = session.execute(
+    total_count, gross, quoted, quoted_count, quoted_paid = session.execute(
         select(
             func.count(Sale.id),
             func.coalesce(func.sum(Sale.price_cents), 0),
             func.coalesce(func.sum(Sale.quoted_price_cents), 0),
+            # How many rows the quote actually covers, and what *those* rows were paid. A
+            # bare `SUM(quoted)` against a full `SUM(paid)` compares different populations:
+            # only some sales carry a quote, so "promised vs paid" read as a shortfall the
+            # size of every unquoted sale.
+            func.count(Sale.quoted_price_cents),
+            func.coalesce(
+                func.sum(case((Sale.quoted_price_cents.is_not(None), Sale.price_cents), else_=0)),
+                0,
+            ),
         ).where(*window)
     ).one()
 
@@ -140,6 +151,8 @@ def summary(
         count=int(total_count or 0),
         gross_cents=int(gross or 0),
         quoted_cents=int(quoted or 0),
+        quoted_count=int(quoted_count or 0),
+        quoted_paid_cents=int(quoted_paid or 0),
         adjustments_cents=int(adjustments),
         net_cents=int(gross or 0) + int(adjustments),
         net_display=format_cents(int(gross or 0) + int(adjustments)),
@@ -216,6 +229,72 @@ def export_csv(
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="sales.csv"'},
     )
+
+
+@router.post("/sales/{sale_id}/adjust", response_model=dict)
+def adjust_sale(
+    sale_id: int,
+    payload: SaleAdjustRequest,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> dict:
+    """Correct a sale by adding a signed row (**B19**) — never by editing it.
+
+    ``sale_adjustments`` has existed since P1 and only reconciliation could write to it, so
+    an operator who spotted a wrong figure had no way to say so. Revenue is
+    ``SUM(price_cents) + SUM(delta_cents)``, and history stays truthful.
+    """
+    sale = session.get(Sale, sale_id)
+    if sale is None:
+        raise NotFoundError(f"No sale with id {sale_id}.")
+    session.add(
+        SaleAdjustment(sale_id=sale_id, delta_cents=payload.delta_cents, reason=payload.reason)
+    )
+    audit.record(
+        session,
+        action="sale.adjusted",
+        entity_type="sale",
+        entity_id=sale_id,
+        after={"delta_cents": payload.delta_cents},
+        note=payload.reason,
+    )
+    total = session.scalar(
+        select(func.coalesce(func.sum(SaleAdjustment.delta_cents), 0)).where(
+            SaleAdjustment.sale_id == sale_id
+        )
+    )
+    return {
+        "sale_id": sale_id,
+        "delta_cents": payload.delta_cents,
+        "adjustments_cents": int(total or 0),
+        "net_cents": sale.price_cents + int(total or 0),
+    }
+
+
+@router.post("/sales/{sale_id}/verify", response_model=dict)
+def verify_sale(
+    sale_id: int,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> dict:
+    """Mark that the buyer's credit was observed (**B18**).
+
+    Reconciliation sets this from the buyer's own confirming message. This is the manual
+    counterpart, for money confirmed by looking at the buyer's balance rather than by
+    pasting a message.
+    """
+    sale = session.get(Sale, sale_id)
+    if sale is None:
+        raise NotFoundError(f"No sale with id {sale_id}.")
+    sale.verified_at = sale.verified_at or utcnow()
+    audit.record(
+        session,
+        action="sale.verified",
+        entity_type="sale",
+        entity_id=sale_id,
+        after={"verified_at": sale.verified_at.isoformat()},
+    )
+    return {"sale_id": sale_id, "verified_at": sale.verified_at}
 
 
 @router.get("/sales/{sale_id}/receipt", response_model=dict)

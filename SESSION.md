@@ -3001,3 +3001,105 @@ before **D30**, false after it — a dry run now opens the conversation and read
 but sends neither the number nor the code. It says that. The typed-buyer-name gate on the
 automated run is untouched, for the reason in entry 30: a run destroys a batch chosen by a
 filter, and that confirmation is the only moment anyone reads the list.
+
+## 32 · 2026-08-26 — Driving all eleven screens, in both themes, and squeezing them
+
+Asked to check light and dark, every table's columns, spacing and overlap, responsiveness,
+and whether the tables scroll on both axes. This is the first session that actually *looked*
+at the screens rather than proving their data — the previous entry ends by admitting the
+three new controls had never been seen.
+
+**Getting a browser session without typing a passphrase.** `TGSELL_PASSPHRASE` unlocks the
+vault but deliberately mints no session, so the Gate still shows. `scratchpad/serve_demo.py`
+wraps `create_app()` in one middleware that hands the browser a token from
+`auth.issue_token_for_tests()` — the same in-process store `/auth/unlock` writes to. Nothing
+in the product changed, and no passphrase went into a field. Worth keeping: it is the only
+way this app's screens can be reviewed at all.
+
+### The shared table was crushing its columns instead of scrolling
+
+`DataTable` has a `minWidth` prop documented as *"force a horizontal scroll rather than
+squeezing columns below this width"*. **No page passed it and there was no default**, so
+every table did exactly what the prop exists to prevent: inventory's ten columns compressed
+into 570px of a 640px window before a scrollbar ever appeared, turning readable rows into
+hyphenated stubs.
+
+The width is now derived from the columns themselves — checkbox, row number, the declared
+`width` of each visible column, and the actions column — so the scrollbar arrives at the
+moment the columns stop fitting, on every table, without each page having to remember. An
+explicit `minWidth` still wins. Measured on Inventory: at a 1024px container the table now
+holds 1130px and offers **368px of horizontal scroll** where it previously offered 0; the
+number stays pinned left and the actions pinned right while the middle scrolls; and the page
+body never scrolls sideways at any width. The scrollbar styling was already right —
+`.scroll-area` is `overflow: auto` on both axes with a stable gutter and 10px thumbs — it
+simply had nothing to scroll.
+
+### A spacer column was eating the space a text column needed
+
+The activity log truncated `33 accounts from the...` at 200px **with 693px of empty spacer
+sitting beside it**. The spacer is deliberate and solves a real problem — without it the
+browser hands the slack to whichever column will take it, which on a matrix of fixed numeric
+columns is the label column, and the country name ends up marooned from its numbers.
+
+But it has no opt-out, and a column holding free text wants the opposite. `Column.grow` now
+says "give me the slack instead", and the spacer collapses when any column asks. Applied to
+the activity log's **Detail** and the import history's **Source**, which had been showing
+`D:\S...` for a full Windows path — a value that named nothing.
+
+### `pin: "right"` was declared on `Column` and did nothing
+
+Only left offsets are computed; `"right"` fell through to "not pinned". So the Sales actions
+column I added last session sat between *Verified* and *Source* under a blank heading, and
+the markers table's Retire column was never sticky. **I wrote `pin: "right"` last session
+believing it worked, because the type said so.**
+
+Removed from the type rather than implemented, because the table's `actions` prop already
+*is* the right-hand column — it pins, sizes and gives it a heading. Sales now uses it.
+
+### Δ disagreed with Paid on the same row, the moment a correction existed
+
+Last session's `net_cents` fix made **Paid** show the net. **Δ** — paid minus quoted — was
+still computed on the gross, so a corrected sale showed `$0.65` paid against a `+$0.20` delta
+off a `$0.55` quote. The row tone that flags a shortfall and the "paid under quote" summary
+had the same split. All four now read the net. *Half a fix is its own defect: it makes two
+columns that were merely stale into two columns that contradict each other.*
+
+### A delisted country was reported as unreadable
+
+`price_sync` writes three alert codes — `price_drop`, `delisted`, `parse_failed`. The Prices
+screen mapped `price_drop` and labelled **everything else "unreadable"**. So a country the
+buyer had removed from its list — read perfectly, and a reason to stop routing stock there —
+reached the operator as a parse failure. All three are labelled now, and `delisted` says what
+happened in words.
+
+### And my own strip took the whole page
+
+The Sell page's grid declares two row sizes, `auto` then `1fr`. Inserting the blocker strip
+as a third child gave *it* the `1fr` and left the matrix — the actual subject of the page —
+squeezed underneath. Three row sizes now, with the slack going back to the matrix.
+
+Also: three headers read **"1 countries"**. There is a `plural()` helper now.
+
+### What was checked and found sound
+
+All eleven pages in both themes. The rail stays dark in light mode by design and reads as
+the frame. Modals are correctly themed — measured rather than eyeballed, because dark-on-dark
+under a dimming overlay reads as light in a screenshot, and I nearly filed that as a bug.
+`PageHeader` already truncates its subtitle, so Settings' long data-directory path shrinks
+instead of colliding with the button. The sticky totals row overlapping a mid-scroll row is
+what a sticky row does. No element clips content it cannot scroll to, at any width tested.
+
+### Verified
+
+`ruff check`, `ruff format --check`, `pytest` (**346 passing, 0 failed**), `tsc -b`,
+`npm run build` — and every fix above re-driven in the browser afterwards, against a
+throwaway instance with 36 synthetic accounts, five proxies, two sellers, an import with
+quarantine, balances, markers, a transcript, four runs and an audit trail.
+
+**Still not exercised:** a real narrow viewport. The Chrome window would not leave its
+maximised size, so widths from 1440 down to 420 were simulated by constraining the app root,
+which reflows and scrolls exactly as a viewport does but does **not** fire the `md:`/`xl:`
+media queries. Columns marked `hideBelow` therefore stayed visible in every measurement —
+meaning a real phone drops detail the tests above never dropped, and drops it *before*
+scrolling. What is proved is the harder case: the full desktop layout squeezed, which
+scrolls correctly and never breaks the page body.

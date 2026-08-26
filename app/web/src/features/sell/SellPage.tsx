@@ -47,6 +47,7 @@ import {
   inputClass,
   problemOf,
   money,
+  plural,
   selectClass,
   useTicker,
 } from "../../components/ui";
@@ -307,7 +308,7 @@ export function SellPage() {
         icon={<Icon.Sell size={17} {...ICON} />}
         subtitle={
           data
-            ? `${data.sellable_total} sellable · ${data.countries.length} countries with stock`
+            ? `${data.sellable_total} sellable · ${plural(data.countries.length, "country", "countries")} with stock`
             : "Working out what is sellable"
         }
         actions={
@@ -319,7 +320,10 @@ export function SellPage() {
       />
 
       <PageFill>
-        <div className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
+        {/* Three rows now: stats, the blocker strip, then the matrix — which is the one
+            that takes the slack. With two row sizes the strip inherited `1fr` and grew
+            to fill the page while the matrix was squeezed underneath it. */}
+        <div className="grid h-full min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-3">
           <Grid cols={4}>
             <Stat
               label="Sellable"
@@ -327,7 +331,7 @@ export function SellPage() {
               icon={<Icon.Inventory size={13} {...ICON} />}
               loading={overview.isLoading}
               tone="good"
-              sub={`across ${data?.countries.length ?? 0} countries`}
+              sub={`across ${plural(data?.countries.length ?? 0, "country", "countries")}`}
             />
             <Stat
               label="Expected at best prices"

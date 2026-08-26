@@ -132,7 +132,7 @@ export function SalesPage() {
 
   const shortfalls = useMemo(() => all.filter(delta), [all]);
   const shortfallCents = shortfalls.reduce(
-    (sum, sale) => sum + ((sale.quoted_price_cents ?? 0) - sale.price_cents),
+    (sum, sale) => sum + ((sale.quoted_price_cents ?? 0) - sale.net_cents),
     0,
   );
   // Inside the window is not the same as overdue, and both were counted as "pending".
@@ -232,12 +232,15 @@ export function SalesPage() {
       width: "74px",
       align: "right",
       sortable: true,
-      title: "Paid minus quoted. Negative means the buyer credited less than it promised.",
-      value: (row) => (row.quoted_price_cents ? row.price_cents - row.quoted_price_cents : 0),
+      title:
+        "Paid minus quoted, after any correction. Negative means the buyer credited less " +
+        "than it promised.",
+      // Net, not gross — Paid shows the net, and a Δ measured against the gross made the
+      // two columns disagree on the same row the moment an adjustment was recorded.
+      value: (row) => (row.quoted_price_cents ? row.net_cents - row.quoted_price_cents : 0),
       total: (shown) => {
         const sum = shown.reduce(
-          (acc, row) =>
-            acc + (row.quoted_price_cents ? row.price_cents - row.quoted_price_cents : 0),
+          (acc, row) => acc + (row.quoted_price_cents ? row.net_cents - row.quoted_price_cents : 0),
           0,
         );
         return (
@@ -248,7 +251,7 @@ export function SalesPage() {
       },
       render: (row) => {
         if (!row.quoted_price_cents) return <span className="text-faint">—</span>;
-        const difference = row.price_cents - row.quoted_price_cents;
+        const difference = row.net_cents - row.quoted_price_cents;
         if (difference === 0) return <span className="text-faint">0</span>;
         return (
           <span
@@ -275,35 +278,6 @@ export function SalesPage() {
         ) : (
           <Pill value="pending" kind="plain" tone="warn" />
         ),
-    },
-    {
-      key: "actions",
-      header: "",
-      width: "150px",
-      pin: "right",
-      render: (row) => (
-        <span className="flex justify-end gap-1">
-          {!row.verified_at && (
-            <Button
-              size="sm"
-              variant="ghost"
-              title="You have seen the buyer credit this. Reconciliation sets it too, from the buyer's own message."
-              loading={verify.isPending && verify.variables === row.id}
-              onClick={() => verify.mutate(row.id)}
-            >
-              Verified
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            title="Correct the figure with a signed adjustment row. The sale itself is never edited (B19)."
-            onClick={() => setAdjusting(row)}
-          >
-            Adjust
-          </Button>
-        </span>
-      ),
     },
     {
       key: "source",
@@ -484,6 +458,33 @@ export function SalesPage() {
               error={sales.error}
               onRetry={() => sales.refetch()}
               rowTone={(row) => (delta(row) ? "warn" : undefined)}
+              // The table pins these right and gives them a header. As a column with
+              // `pin: "right"` they landed between Verified and Source with a blank
+              // heading — that option is declared on Column and does nothing.
+              actionsWidth="148px"
+              actions={(row) => (
+                <>
+                  {!row.verified_at && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      title="You have seen the buyer credit this. Reconciliation sets it too, from the buyer's own message."
+                      loading={verify.isPending && verify.variables === row.id}
+                      onClick={() => verify.mutate(row.id)}
+                    >
+                      Verified
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    title="Correct the figure with a signed adjustment row. The sale itself is never edited (B19)."
+                    onClick={() => setAdjusting(row)}
+                  >
+                    Adjust
+                  </Button>
+                </>
+              )}
               dense
               empty={
                 <EmptyState
@@ -501,11 +502,12 @@ export function SalesPage() {
 }
 
 /** True when the buyer credited less than it quoted. */
+/** Did this sale actually land under what the buyer quoted? Judged on the net (B19). */
 function delta(sale: SaleRow): boolean {
   return (
     sale.quoted_price_cents !== null &&
     sale.quoted_price_cents > 0 &&
-    sale.price_cents < sale.quoted_price_cents
+    sale.net_cents < sale.quoted_price_cents
   );
 }
 

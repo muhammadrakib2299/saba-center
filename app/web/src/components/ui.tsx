@@ -1012,6 +1012,11 @@ export function Age({
 }
 
 /** Integer cents, formatted. The API never sends a float and neither does this. */
+/** `1 country`, `3 countries`. Three headers read "1 countries" before this existed. */
+export function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 export function money(cents: number | null | undefined, currency = "USD"): string {
   if (cents === null || cents === undefined) return "—";
   const sign = cents < 0 ? "-" : "";

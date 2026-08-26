@@ -179,6 +179,9 @@ export function ImportsPage() {
       header: "Source",
       filter: "text",
       ellipsis: true,
+      // A full Windows path. Truncated to `D:\S...` before this, which named nothing.
+      grow: true,
+      width: "260px",
       value: (row) => row.source_path,
       render: (row) => (
         <span className="truncate" title={row.source_path}>

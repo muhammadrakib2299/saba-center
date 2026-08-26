@@ -62,6 +62,13 @@ export type Column<T> = {
   title?: string;
   /** Fixed width. Give one to every column holding a number, a pill or a date. */
   width?: string;
+  /** Let this column take the table's slack instead of the spacer.
+   *
+   *  Default is off, because the spacer exists to stop a matrix's label column drifting
+   *  away from its numbers. But a column holding free text — a path, a note, a reason —
+   *  wants the opposite: the activity log truncated `33 accounts from the...` at 200px
+   *  with 693px of spacer sitting empty beside it. `width` still applies as the minimum. */
+  grow?: boolean;
   align?: Align;
   /** The comparable, filterable, searchable value. Without it a column cannot sort or filter. */
   value?: (row: T) => string | number | null | undefined;
@@ -76,8 +83,14 @@ export type Column<T> = {
   filterLabel?: string;
   /** Hide below this breakpoint, so a narrow window drops detail instead of scrolling. */
   hideBelow?: "sm" | "md" | "lg" | "xl";
-  /** Keep visible while the table scrolls sideways. `true` means left. */
-  pin?: boolean | "left" | "right";
+  /** Keep visible while the table scrolls sideways. Left only — for a right-hand column
+   *  use the table's `actions` prop, which pins and gives it a heading.
+   *
+   *  `"right"` used to be accepted here and silently did nothing: only left offsets are
+   *  computed, so the column stayed wherever it sat in the array, with whatever header it
+   *  declared. Removed rather than implemented, because the `actions` prop already is the
+   *  right-hand column. */
+  pin?: boolean | "left";
   /** A footer cell — usually a sum. Given every row currently displayed. */
   total?: (rows: T[]) => ReactNode;
   /** A heading spanning this and its neighbours, drawn above the header row. */
@@ -396,6 +409,23 @@ export function DataTable<T>({
   }
   const lastLeftPinned = leftPinned[leftPinned.length - 1]?.key;
   const hasRight = !!actions;
+  /** When a column takes the slack, the spacer must give it up rather than compete. */
+  const hasGrow = visibleColumns.some((column) => column.grow);
+  const spacer = hasGrow ? "w-0" : "w-full";
+
+  /* ---- the width below which the table scrolls instead of squeezing ------
+     `minWidth` was a documented prop with no users and no default, so every table crushed
+     its columns instead: inventory's ten columns compressed into 570px of a 640px window
+     before a horizontal scrollbar ever appeared, which turns a readable row into a column
+     of hyphenated stubs. Summing what the columns asked for makes the scrollbar arrive at
+     the moment they stop fitting, on every table, without each page having to remember.
+     An explicit `minWidth` still wins. */
+  const columnsNeed =
+    (selectable ? CHECK_W : 0) +
+    (numbers ? NUMBER_W : 0) +
+    (hasRight ? px(actionsWidth, 112) : 0) +
+    visibleColumns.reduce((total, column) => total + px(column.width, 140), 0);
+  const tableMinWidth = minWidth ?? `${columnsNeed}px`;
 
   const pinClass = (column: Column<T>, isHeader: boolean, background: string) => {
     const left = leftOffsets.get(column.key);
@@ -555,7 +585,7 @@ export function DataTable<T>({
         ) : error ? (
           <ErrorState error={error} onRetry={onRetry} />
         ) : (
-          <table className="w-full border-collapse" style={{ minWidth }}>
+          <table className="w-full border-collapse" style={{ minWidth: tableMinWidth }}>
             <thead className="thead sticky top-0 z-20">
               {hasGroups && (
                 <tr>
@@ -573,7 +603,7 @@ export function DataTable<T>({
                       {span.label ?? ""}
                     </th>
                   ))}
-                  <th aria-hidden className="w-full border-b border-line bg-surface" />
+                  <th aria-hidden className={cx(spacer, "border-b border-line bg-surface")} />
                   {hasRight && <th className="border-b border-line bg-surface" />}
                 </tr>
               )}
@@ -616,7 +646,7 @@ export function DataTable<T>({
                     <th
                       key={column.key}
                       style={{
-                        width: column.width,
+                        width: column.grow ? "auto" : column.width,
                         minWidth: column.width,
                         left: leftOffsets.get(column.key),
                       }}
@@ -700,7 +730,7 @@ export function DataTable<T>({
                     this cell is allowed to stretch, so every `width` a column declares is
                     the width it gets. It collapses to nothing when the columns already
                     fill the table, and to a scrollbar when they overflow it. */}
-                <th aria-hidden className="w-full border-b border-line bg-surface" />
+                <th aria-hidden className={cx(spacer, "border-b border-line bg-surface")} />
 
                 {hasRight && (
                   <th
@@ -781,7 +811,11 @@ export function DataTable<T>({
                     {visibleColumns.map((column) => (
                       <td
                         key={column.key}
-                        style={{ left: leftOffsets.get(column.key), width: column.width, minWidth: column.width }}
+                        style={{
+                          left: leftOffsets.get(column.key),
+                          width: column.grow ? "auto" : column.width,
+                          minWidth: column.width,
+                        }}
                         className={cx(
                           pad,
                           "align-middle text-[12.5px]",
@@ -797,7 +831,7 @@ export function DataTable<T>({
                       </td>
                     ))}
 
-                    <td aria-hidden className={cx("w-full", background)} />
+                    <td aria-hidden className={cx(spacer, background)} />
 
                     {hasRight && (
                       <td
@@ -845,7 +879,7 @@ export function DataTable<T>({
                       {column.total?.(visible) ?? ""}
                     </td>
                   ))}
-                  <td aria-hidden className="w-full border-t border-line-strong bg-sunken" />
+                  <td aria-hidden className={cx(spacer, "border-t border-line-strong bg-sunken")} />
                   {hasRight && <td className="sticky right-0 z-[5] border-t border-line-strong bg-sunken" />}
                 </tr>
               </tfoot>

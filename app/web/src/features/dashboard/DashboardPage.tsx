@@ -39,6 +39,7 @@ import {
   Stat,
   cx,
   money,
+  plural,
   useTicker,
 } from "../../components/ui";
 import {
@@ -149,7 +150,7 @@ export function DashboardPage() {
         icon={<Icon.Dashboard size={17} {...ICON} />}
         subtitle={
           overview.data
-            ? `${overview.data.sellable_total} sellable across ${overview.data.countries.length} countries`
+            ? `${overview.data.sellable_total} sellable across ${plural(overview.data.countries.length, "country", "countries")}`
             : "Working out what is sellable"
         }
         actions={

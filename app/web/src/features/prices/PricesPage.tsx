@@ -53,6 +53,17 @@ type MatrixRow = {
   wanted: number | null;
 };
 
+/** The three codes `price_sync` actually writes.
+ *
+ *  Everything except `price_drop` was labelled "unreadable" before, so a country the buyer
+ *  had *delisted* — read perfectly well, and a reason to stop routing stock there — was
+ *  reported to the operator as a parse failure. */
+const ALERT_LABEL: Record<string, { label: string; tone: "warn" | "bad" | "neutral" }> = {
+  price_drop: { label: "drop", tone: "warn" },
+  delisted: { label: "delisted", tone: "bad" },
+  parse_failed: { label: "unreadable", tone: "neutral" },
+};
+
 export function PricesPage() {
   useTicker(60_000);
   const queryClient = useQueryClient();
@@ -390,15 +401,20 @@ export function PricesPage() {
                     className="flex items-center gap-2 border-b border-line px-3 py-1 text-[12px] last:border-0"
                   >
                     <Pill
-                      value={alert.code === "price_drop" ? "drop" : "unreadable"}
+                      value={ALERT_LABEL[alert.code]?.label ?? alert.code}
                       kind="plain"
-                      tone={alert.code === "price_drop" ? "warn" : "neutral"}
+                      tone={ALERT_LABEL[alert.code]?.tone ?? "neutral"}
                     />
                     <span className="font-medium text-ink">{alert.buyer}</span>
                     {alert.code === "price_drop" ? (
                       <span className="text-muted">
                         {alert.country?.toUpperCase()} fell from {money(alert.from_cents)} to{" "}
                         {money(alert.to_cents)}
+                      </span>
+                    ) : alert.code === "delisted" ? (
+                      <span className="text-muted">
+                        {alert.country?.toUpperCase()} is no longer on {alert.buyer}'s list — it
+                        was {money(alert.from_cents)}
                       </span>
                     ) : (
                       <span className="min-w-0 truncate font-mono text-[11px] text-muted">

@@ -178,6 +178,9 @@ export function ActivityPage() {
     {
       key: "detail",
       header: "Detail",
+      // Free text — give it the slack rather than truncating at 200px beside an empty spacer.
+      grow: true,
+      width: "220px",
       value: (row) => row.note ?? summarise(row),
       render: (row) => (
         <span className="line-clamp-1 text-muted">{row.note ?? summarise(row)}</span>

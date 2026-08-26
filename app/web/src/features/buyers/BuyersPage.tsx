@@ -355,7 +355,6 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
       key: "retire",
       header: "",
       width: "78px",
-      pin: "right",
       render: (row) =>
         row.retired_at ? (
           <span className="text-[11px] text-faint">retired</span>

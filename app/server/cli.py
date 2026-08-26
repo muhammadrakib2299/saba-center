@@ -63,15 +63,46 @@ RUNTIME_IMPORTS = (
 
 
 def check_runtime_imports() -> list[str]:
+    """What a *feature* needs and cannot find. Empty is the healthy answer."""
     import importlib
 
-    missing = []
+    problems: list[str] = []
     for module, why in RUNTIME_IMPORTS:
         try:
             importlib.import_module(module)
         except ImportError:
-            missing.append(f"{module} is not installed — needed for {why}")
-    return missing
+            problems.append(f"{module} is not installed — needed for {why}")
+
+    return problems
+
+
+def check_degraded() -> list[str]:
+    """Things that import fine and then run badly.
+
+    Telethon does not raise when it cannot find a crypto library — it prints to stderr and
+    carries on in pure Python. Capturing that message is not reliable (it fires at first
+    import, which has already happened by the time this runs), so the *conditions* are
+    checked directly.
+    """
+    import importlib
+
+    out: list[str] = []
+    try:
+        importlib.import_module("cryptg")
+    except ImportError:
+        out.append(
+            "cryptg is not installed — Telethon is doing AES in pure Python for every "
+            "account. It works; it is slow, and slower still through a SOCKS5 exit. "
+            "Fix: pip install cryptg"
+        )
+    try:
+        importlib.import_module("ssl")
+    except ImportError:
+        out.append(
+            "Python has no ssl module — Telethon logs 'Failed to load SSL library' and "
+            "falls back. Usually a broken or partial Python install."
+        )
+    return out
 
 
 def cmd_doctor(_: argparse.Namespace) -> int:
@@ -82,7 +113,10 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     print(f"safe mode       : {settings.safe_mode}")
 
     vault = Vault(settings)
-    problems: list[str] = check_runtime_imports()
+    # Missing *and* degraded. `doctor` used to print Telethon's own "falling back to
+    # (slower) Python encryption" warning and then report "no problems found" directly
+    # underneath it — the exact blind spot §11 built this command to close.
+    problems: list[str] = check_runtime_imports() + check_degraded()
 
     with session_scope() as session:
         accounts = session.scalars(select(Account).where(Account.deleted_at.is_(None))).all()
@@ -323,6 +357,42 @@ def cmd_sales(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_backup(args: argparse.Namespace) -> int:
+    """Write an encrypted backup, or decrypt one back out.
+
+    A backup that has never been restored is a hypothesis (OPERATIONS §5), so the restore
+    path is a command rather than a paragraph.
+    """
+    from .services.backup import restore_file, run_backup
+
+    _unlock_or_exit()
+
+    if args.restore:
+        source = Path(args.restore)
+        if not source.is_file():
+            print(f"no such backup: {source}", file=sys.stderr)
+            return 2
+        target = Path(args.to) if args.to else source.with_suffix("")
+        if target.exists() and not args.force:
+            print(f"{target} already exists; pass --force to overwrite", file=sys.stderr)
+            return 2
+        restore_file(source, target)
+        print(f"restored {source.name} -> {target}")
+        return 0
+
+    report = run_backup()
+    if report.get("skipped"):
+        print(f"skipped: {report['reason']}")
+        return 1
+    print(f"database : {report['database']}  ({report['database_bytes']} bytes, encrypted)")
+    print(f"vault    : {report['vault_archive']}  ({report['vault_bytes']} bytes, encrypted)")
+    if report["pruned"]:
+        print(f"pruned   : {report['pruned']} old file(s)")
+    print("")
+    print(report["note"])
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -372,6 +442,12 @@ def main(argv: list[str] | None = None) -> int:
     p_sales = sub.add_parser("sales", help="what has been sold")
     p_sales.add_argument("--detail", type=int, default=0, help="show the last N sales")
     p_sales.set_defaults(func=cmd_sales)
+
+    p_backup = sub.add_parser("backup", help="write an encrypted backup, or restore one")
+    p_backup.add_argument("--restore", default=None, metavar="FILE", help="decrypt a backup")
+    p_backup.add_argument("--to", default=None, help="where to write the restored file")
+    p_backup.add_argument("--force", action="store_true", help="overwrite the restore target")
+    p_backup.set_defaults(func=cmd_backup)
 
     p_serve = sub.add_parser("serve", help="run the app")
     p_serve.add_argument("--host", default="127.0.0.1")

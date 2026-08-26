@@ -16,10 +16,21 @@ from ..infra.models import AccountEvent, AuditEvent
 _REDACT = {"api_hash", "twofa", "twofa_password", "password", "auth_key", "passphrase"}
 
 
-def _clean(payload: dict[str, Any] | None) -> dict[str, Any] | None:
-    if payload is None:
-        return None
-    return {k: ("«redacted»" if k.lower() in _REDACT else v) for k, v in payload.items()}
+def _clean(payload: Any) -> Any:
+    """Redact at every depth, not just the top.
+
+    The old version walked one level, so a secret nested inside a dict — a sidecar echoed
+    into a detail payload, a proxy block, a device fingerprint — was written verbatim into
+    an append-only table that is never rewritten (**I7**).
+    """
+    if isinstance(payload, dict):
+        return {
+            key: ("«redacted»" if str(key).lower() in _REDACT else _clean(value))
+            for key, value in payload.items()
+        }
+    if isinstance(payload, list):
+        return [_clean(item) for item in payload]
+    return payload
 
 
 def record(

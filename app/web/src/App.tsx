@@ -153,6 +153,29 @@ function Gate() {
   return <Shell />;
 }
 
+/**
+ * Is the window too narrow to spend 216px on navigation?
+ *
+ * The rail's collapsed state is a stored preference, so below `lg` it stayed expanded and
+ * ate more than half of a 390px window — the page got ~200px and the table was reduced to
+ * its Actions column. The preference is left untouched; it is simply overridden while there
+ * is no room, and honoured again as soon as there is.
+ */
+function useCramped(): boolean {
+  const query = "(max-width: 1023px)";
+  const [cramped, setCramped] = useState(
+    () => typeof matchMedia === "function" && matchMedia(query).matches,
+  );
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const media = matchMedia(query);
+    const onChange = () => setCramped(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+  return cramped;
+}
+
 function Shell() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -165,6 +188,8 @@ function Shell() {
       return false;
     }
   });
+  const cramped = useCramped();
+  const railCollapsed = collapsed || cramped;
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [confirmLock, setConfirmLock] = useState(false);
@@ -313,7 +338,7 @@ function Shell() {
   return (
     <HeaderToolsContext.Provider value={tools}>
       <div className="flex h-full overflow-hidden bg-app text-ink">
-        <Sidebar collapsed={collapsed} onToggle={toggle} />
+        <Sidebar collapsed={railCollapsed} onToggle={toggle} canToggle={!cramped} />
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <SystemBanner />
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -408,7 +433,16 @@ function SystemBanner() {
 
 /* ===================================================================== sidebar */
 
-function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+function Sidebar({
+  collapsed,
+  onToggle,
+  canToggle = true,
+}: {
+  collapsed: boolean;
+  onToggle: () => void;
+  /** False while the window is too narrow to expand into — the control would do nothing. */
+  canToggle?: boolean;
+}) {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
   const dashboard = useQuery({
     queryKey: ["dashboard"],
@@ -440,7 +474,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
           <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[9px] bg-accent text-accent-ink shadow-sm">
             <Icon.Sell size={15} {...ICON} />
           </span>
-          {!collapsed && (
+          {!collapsed && canToggle && (
             <div className="min-w-0">
               <p className="truncate text-[13px] font-semibold leading-tight text-rail-ink">TG Sell</p>
               <p className="truncate text-[10.5px] leading-tight text-rail-muted">Automations</p>
@@ -484,7 +518,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         ))}
       </div>
 
-      <RailStatus collapsed={collapsed} onToggle={onToggle} />
+      <RailStatus collapsed={collapsed} onToggle={canToggle ? onToggle : undefined} />
     </nav>
   );
 }
@@ -553,7 +587,14 @@ function NavRow({
 /** The bottom of the rail: worker · vault · safe mode, and the collapse control when the
  *  rail is narrow. Always visible, because a stopped worker should never be something you
  *  find out by navigating somewhere. */
-function RailStatus({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+function RailStatus({
+  collapsed,
+  onToggle,
+}: {
+  collapsed: boolean;
+  /** Absent while the window is too narrow to expand into: no control rather than a dead one. */
+  onToggle?: () => void;
+}) {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
   const data = health.data;
   // Until `/health` answers we do not know any of this. Saying "Worker stopped" and
@@ -590,15 +631,17 @@ function RailStatus({ collapsed, onToggle }: { collapsed: boolean; onToggle: () 
             />
           ))}
         </div>
-        <button
-          type="button"
-          onClick={onToggle}
-          title="Expand sidebar (Ctrl+B)"
-          aria-label="Expand sidebar"
-          className="press flex h-7 w-7 items-center justify-center rounded-[7px] text-rail-muted hover:bg-rail-raised hover:text-rail-ink"
-        >
-          <Icon.ExpandSidebar size={15} {...ICON} />
-        </button>
+        {onToggle && (
+          <button
+            type="button"
+            onClick={onToggle}
+            title="Expand sidebar (Ctrl+B)"
+            aria-label="Expand sidebar"
+            className="press flex h-7 w-7 items-center justify-center rounded-[7px] text-rail-muted hover:bg-rail-raised hover:text-rail-ink"
+          >
+            <Icon.ExpandSidebar size={15} {...ICON} />
+          </button>
+        )}
       </div>
     );
   }
@@ -710,9 +753,9 @@ function StatusBar() {
 function Dot({ ok, label, tone }: { ok: boolean; label: string; tone?: "good" | "bad" }) {
   const good = tone ? tone === "good" : ok;
   return (
-    <span className="flex items-center gap-1.5" title={label}>
-      <span className={cx("h-[6px] w-[6px] rounded-full", good ? "bg-good" : "bg-bad")} />
-      {label}
+    <span className="flex min-w-0 items-center gap-1.5" title={label}>
+      <span className={cx("h-[6px] w-[6px] shrink-0 rounded-full", good ? "bg-good" : "bg-bad")} />
+      <span className="truncate">{label}</span>
     </span>
   );
 }

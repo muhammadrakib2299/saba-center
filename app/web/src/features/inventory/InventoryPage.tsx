@@ -327,6 +327,8 @@ export function InventoryPage() {
     },
     {
       key: "health",
+      // Narrow drops detail before it scrolls — the health story needs three lines of room to be worth showing.
+      hideBelow: "lg",
       header: "Health",
       title: "Does the credential still sign in, when was that last proved, and is its exit up?",
       width: "170px",
@@ -337,6 +339,8 @@ export function InventoryPage() {
     },
     {
       key: "worth",
+      // Narrow drops detail before it scrolls — price and buyer, both secondary to knowing which account this is.
+      hideBelow: "md",
       header: "Worth",
       title: "The best live price for this account's country, at an active buyer",
       width: "118px",
@@ -359,6 +363,8 @@ export function InventoryPage() {
     },
     {
       key: "twofa",
+      // Narrow drops detail before it scrolls — a one-glyph column, first to go when there is no room.
+      hideBelow: "lg",
       header: "2FA",
       title: "Two-step verification. A gap — set, with no stored password — will stall a buyer that asks.",
       width: "78px",

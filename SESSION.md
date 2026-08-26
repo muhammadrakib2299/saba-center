@@ -3103,3 +3103,80 @@ media queries. Columns marked `hideBelow` therefore stayed visible in every meas
 meaning a real phone drops detail the tests above never dropped, and drops it *before*
 scrolling. What is proved is the harder case: the full desktop layout squeezed, which
 scrolls correctly and never breaks the page body.
+
+## 33 · 2026-08-26 — A real narrow viewport, and the money that still disagreed
+
+Entry 32 closed by admitting the narrow-viewport work was simulated: constraining the app
+root reflows and scrolls like a viewport but never fires a media query, so every
+`hideBelow` column stayed on screen. This entry closes that gap and fixes what it exposed.
+
+### How to get a real viewport when the window will not shrink
+
+`resize_window` reports success and `innerWidth` does not move — the window is maximised, and
+un-maximising it through Win32 changed the OS window without changing the tab's viewport.
+
+**An iframe is its own browsing context.** Media queries inside it evaluate against *its*
+box, not the window's. Mounting `/inventory` in same-origin iframes at 390, 768 and 1100 px
+gives three genuine viewports side by side, readable and screenshot-able at once, with
+`matchMedia` inside each returning what a real device would return. Confirmed: at 386px
+`md` is false and Inventory's Verified column is genuinely absent from the DOM.
+
+### The bug the simulation could not have found
+
+Entry 32 derived each table's minimum width from the sum of its columns. That sum counted
+**every** column — including the ones a media query had hidden. So at a narrow viewport the
+table demanded width for cells it was not drawing and scrolled sideways to reveal nothing,
+which is the exact opposite of what `hideBelow` is for.
+
+`useShownTiers()` now watches the four Tailwind breakpoints and drops hidden columns from the
+sum. Measured on Inventory: `min-width` falls from **1130px to 1012px** the moment `md` stops
+matching. Narrow drops detail *first* and scrolls only once what remains stops fitting.
+
+### The rail ate the phone
+
+The sidebar's collapsed state is a stored preference with no responsive override, so at 390px
+it kept its full 216px — more than half the window — and the page got ~200px, with the table
+reduced to its Actions column. It now collapses to the 60px icon strip below `lg` **without
+touching the stored preference**, and the expand control is removed rather than left dead,
+because there is nothing to expand into. The preference is honoured again the moment there
+is room.
+
+Inventory also gained `hideBelow` on Health, Worth and 2FA. Number, country and state are
+what identify a row; the rest is detail, and detail is what a narrow window should lose.
+
+### The status bar wrote over itself
+
+`Footer` is a fixed 26px strip. Its left group had `min-w-0` but nothing stopping the text
+wrapping, so at 390px "Worker running · Safe mode on" wrapped to a second line *inside* a
+26px box and printed over "3 notifications". It truncates now, and the status dot itself is
+`shrink-0` so it never becomes an ellipsis.
+
+### Money that still disagreed, in the two places I had not looked
+
+`net_cents` has now been chased through three passes — the sale rows, then the Δ column, and
+now here. **The dashboard summed `Sale.price_cents` with no adjustments at all**, so it
+reported *$1.85 earned today* while the Sales screen beside it reported *Net $1.75*. Same for
+the week, and for `unverified_money_cents` — money still owed. And the Dashboard's own 14-day
+revenue chart bucketed on the gross.
+
+All four net now. `test_every_screen_reports_the_same_money_after_a_correction` asserts the
+rows, the summary and the dashboard return the *same* number after a correction, and it was
+confirmed to fail (`assert 55 == 45`) before being kept.
+
+*Three passes over one idea is the finding.* Each pass fixed the screen in front of me and
+left the next one quoting the buyer's opening figure. Two numbers that disagree are worse
+than two that are merely stale: the operator cannot tell which to believe.
+
+### The first tick on every chart was cut in half
+
+The area chart drew its first label at `x=0` with `textAnchor="middle"`, so half of it fell
+outside the SVG: `13` rendered as `3`, `28` as `8`. Every chart drawn this way, on the
+dashboard and on Sales. Anchored to the edge at both ends now — the axis reads `28` where it
+read `8`.
+
+### Verified
+
+`ruff check`, `ruff format --check`, `pytest` (**347 passing, 0 failed**), `tsc -b`,
+`npm run build` — then every fix re-checked at 390 / 768 / 1100 px in real viewports: the
+rail collapsed, the footer truncated, the axis reading `28`, and the price alerts labelled
+`delisted` and `drop` rather than both "unreadable".

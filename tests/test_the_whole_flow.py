@@ -286,3 +286,56 @@ def test_an_adjustment_shows_up_in_the_sales_list(world, client, tmp_path):
     summary = client.get("/api/v1/sales/summary").json()
     rows = client.get("/api/v1/sales").json()["items"]
     assert summary["net_cents"] == sum(r["net_cents"] for r in rows)
+
+
+def test_every_screen_reports_the_same_money_after_a_correction(world, client, tmp_path):
+    """The dashboard, the summary and the rows must not disagree about what was earned.
+
+    `net_cents` landed on the sale rows first, then on the Δ column, then here — three
+    passes over one idea, each leaving a screen still quoting the buyer's opening figure
+    while the one beside it showed the corrected one. Two numbers that disagree are worse
+    than two that are merely stale: the operator cannot tell which to believe.
+    """
+    from app.server.infra.models import Buyer, Offer, Sale, SellRun
+
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == "tg_get2"))
+        assert buyer is not None
+        run = SellRun(buyer_id=buyer.id, dry_run=False, state="completed")
+        session.add(run)
+        session.flush()
+        offer = Offer(
+            run_id=run.id, account_phone=PHONE, buyer_id=buyer.id, attempt_no=1, dry_run=False
+        )
+        session.add(offer)
+        session.flush()
+        session.add(
+            Sale(
+                offer_id=offer.id,
+                buyer_id=buyer.id,
+                account_phone=PHONE,
+                account_country_iso="sy",
+                price_cents=55,
+                price_source="reply",
+                sold_at=utcnow(),
+                source="run",
+            )
+        )
+
+    sale_id = client.get("/api/v1/sales").json()["items"][0]["id"]
+    client.post(
+        f"/api/v1/sales/{sale_id}/adjust",
+        json={"delta_cents": -10, "reason": "the buyer's balance shows 0.45"},
+        headers=HEADERS,
+    )
+
+    rows = client.get("/api/v1/sales").json()["items"]
+    summary = client.get("/api/v1/sales/summary").json()
+    dashboard = client.get("/api/v1/reports/dashboard").json()
+
+    net = sum(row["net_cents"] for row in rows)
+    assert net == 45
+    assert summary["net_cents"] == net, "the summary and the rows must agree"
+    assert dashboard["earned_today_cents"] == net, "and so must the dashboard"
+    assert dashboard["earned_week_cents"] == net
+    assert dashboard["unverified_money_cents"] == net, "money still owed is net too"

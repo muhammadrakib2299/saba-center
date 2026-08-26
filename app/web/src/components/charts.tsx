@@ -286,7 +286,10 @@ export function AreaLine({
                   key={`l${index}`}
                   x={index * step}
                   y={height - 4}
-                  textAnchor="middle"
+                  // The first point sits at x=0 and the last at x=width, so a centred label
+                  // spills half of itself outside the svg and is clipped — `13` read as `3`
+                  // and `28` as `8` on every chart drawn this way. Anchor to the edge there.
+                  textAnchor={index === 0 ? "start" : index === data.length - 1 ? "end" : "middle"}
                   fontSize={9.5}
                   fill="var(--c-faint)"
                 >

@@ -124,8 +124,12 @@ export function PageFill({ children, className }: { children: ReactNode; classNa
 export function Footer({ left, right }: { left?: ReactNode; right?: ReactNode }) {
   return (
     <footer className="flex h-[26px] shrink-0 items-center justify-between gap-4 border-t border-line bg-surface px-4 text-[11px] text-muted">
-      <div className="flex min-w-0 items-center gap-3">{left}</div>
-      <div className="flex shrink-0 items-center gap-3">{right}</div>
+      {/* The bar is a fixed 26px. Without `nowrap` the left group wrapped to a second line
+          inside it and spilled over the right group — two overlapping strings at 390px. */}
+      <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden whitespace-nowrap">
+        {left}
+      </div>
+      <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">{right}</div>
     </footer>
   );
 }

@@ -496,7 +496,9 @@ function byDay(sales: SaleRow[]) {
   for (const sale of sales) {
     const key = sale.sold_at.slice(0, 10);
     if (!buckets.has(key)) continue;
-    buckets.set(key, buckets.get(key)! + sale.price_cents);
+    // Net, like /sales/summary and the Sales table. A corrected sale is worth what it
+    // earned, not what the buyer first said.
+    buckets.set(key, buckets.get(key)! + sale.net_cents);
     count += 1;
   }
 

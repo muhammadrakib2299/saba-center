@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..domain.states import AccountEventKind, Availability, Liveness, OfferState, Verdict
 from ..infra.db import utcnow
-from ..infra.models import Account, AccountEvent, Offer, Sale
+from ..infra.models import Account, AccountEvent, Offer, Sale, SaleAdjustment
 
 
 def decay(session: Session, *, days: int = 30) -> dict:
@@ -91,6 +91,23 @@ def otp_success(session: Session) -> list[dict]:
     ]
 
 
+def _adjustments_since(session: Session, since) -> int:
+    """Signed total of the corrections against sales in a window (**B19**).
+
+    Everything the dashboard reports as money has to agree with `/sales/summary`, which has
+    always netted these off. It did not, so a correction the operator recorded on the Sales
+    screen left the dashboard still quoting the buyer's original figure.
+    """
+    return int(
+        session.scalar(
+            select(func.coalesce(func.sum(SaleAdjustment.delta_cents), 0))
+            .join(Sale, Sale.id == SaleAdjustment.sale_id)
+            .where(Sale.sold_at >= since)
+        )
+        or 0
+    )
+
+
 def dashboard(session: Session) -> dict:
     """What the operator should see before deciding what to do next."""
     day_ago = utcnow() - timedelta(days=1)
@@ -101,11 +118,13 @@ def dashboard(session: Session) -> dict:
             Sale.sold_at >= day_ago
         )
     ).one()
+    earned_today = int(earned_today or 0) + _adjustments_since(session, day_ago)
     sold_week, earned_week = session.execute(
         select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
             Sale.sold_at >= week_ago
         )
     ).one()
+    earned_week = int(earned_week or 0) + _adjustments_since(session, week_ago)
 
     unreviewed = (
         session.scalar(
@@ -126,9 +145,17 @@ def dashboard(session: Session) -> dict:
     )
     outstanding = (
         session.scalar(
-            select(func.coalesce(func.sum(Sale.price_cents), 0)).where(
-                Sale.verified_at.is_(None), Sale.rejected_at.is_(None)
-            )
+            select(
+                func.coalesce(
+                    func.sum(
+                        Sale.price_cents
+                        + select(func.coalesce(func.sum(SaleAdjustment.delta_cents), 0))
+                        .where(SaleAdjustment.sale_id == Sale.id)
+                        .scalar_subquery()
+                    ),
+                    0,
+                )
+            ).where(Sale.verified_at.is_(None), Sale.rejected_at.is_(None))
         )
         or 0
     )

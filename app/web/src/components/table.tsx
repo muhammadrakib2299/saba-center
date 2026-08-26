@@ -118,6 +118,38 @@ const HIDE = {
   xl: "hidden xl:table-cell",
 } as const;
 
+/** Tailwind's defaults, in the one place this file needs them as numbers. */
+const BREAKPOINT = { sm: 640, md: 768, lg: 1024, xl: 1280 } as const;
+
+/**
+ * Which `hideBelow` tiers are currently on screen.
+ *
+ * `hideBelow` hides a column through a CSS media query, so at a narrow viewport the column
+ * is gone from the page while still being a `Column` in the array. Without this the table
+ * would demand width for cells it is not drawing and scroll sideways to reveal nothing —
+ * which is the opposite of what `hideBelow` is for. Narrow should drop detail *first* and
+ * scroll only once the columns that remain stop fitting.
+ */
+function useShownTiers(): Set<keyof typeof BREAKPOINT> {
+  const read = () =>
+    new Set(
+      (Object.keys(BREAKPOINT) as (keyof typeof BREAKPOINT)[]).filter((tier) =>
+        typeof matchMedia === "function" ? matchMedia(`(min-width: ${BREAKPOINT[tier]}px)`).matches : true,
+      ),
+    );
+  const [tiers, setTiers] = useState(read);
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const queries = (Object.keys(BREAKPOINT) as (keyof typeof BREAKPOINT)[]).map((tier) =>
+      matchMedia(`(min-width: ${BREAKPOINT[tier]}px)`),
+    );
+    const onChange = () => setTiers(read);
+    queries.forEach((query) => query.addEventListener("change", onChange));
+    return () => queries.forEach((query) => query.removeEventListener("change", onChange));
+  }, []);
+  return tiers;
+}
+
 const ALIGN: Record<Align, string> = {
   left: "text-left",
   right: "text-right",
@@ -409,6 +441,7 @@ export function DataTable<T>({
   }
   const lastLeftPinned = leftPinned[leftPinned.length - 1]?.key;
   const hasRight = !!actions;
+  const shownTiers = useShownTiers();
   /** When a column takes the slack, the spacer must give it up rather than compete. */
   const hasGrow = visibleColumns.some((column) => column.grow);
   const spacer = hasGrow ? "w-0" : "w-full";
@@ -424,7 +457,9 @@ export function DataTable<T>({
     (selectable ? CHECK_W : 0) +
     (numbers ? NUMBER_W : 0) +
     (hasRight ? px(actionsWidth, 112) : 0) +
-    visibleColumns.reduce((total, column) => total + px(column.width, 140), 0);
+    visibleColumns
+      .filter((column) => !column.hideBelow || shownTiers.has(column.hideBelow))
+      .reduce((total, column) => total + px(column.width, 140), 0);
   const tableMinWidth = minWidth ?? `${columnsNeed}px`;
 
   const pinClass = (column: Column<T>, isHeader: boolean, background: string) => {

@@ -38,6 +38,7 @@ import {
   Stat,
   cx,
   money,
+  inputClass,
   problemOf,
   selectClass,
   textareaClass,
@@ -58,6 +59,23 @@ export function SalesPage() {
 
   const [range, setRange] = useState<string>("30");
   const [reconciling, setReconciling] = useState(false);
+  const [adjusting, setAdjusting] = useState<SaleRow | null>(null);
+  const queryClient = useQueryClient();
+  const toast = useToast();
+
+  const refresh = () =>
+    ["sales", "sales-summary", "dashboard", "notifications"].forEach((key) =>
+      queryClient.invalidateQueries({ queryKey: [key] }),
+    );
+
+  const verify = useMutation({
+    mutationFn: (saleId: number) => api.verifySale(saleId),
+    onSuccess: () => {
+      refresh();
+      toast.success("Marked verified", "The money is confirmed against this sale.");
+    },
+    onError: (error) => toast.error("Could not mark that", problemOf(error)?.detail),
+  });
   const days = Number(range);
   const from = useMemo(() => new Date(Date.now() - days * DAY_MS).toISOString(), [days]);
 
@@ -97,7 +115,7 @@ export function SalesPage() {
     const totals = new Map<string, number>();
     for (const sale of all) {
       const key = sale.sold_at.slice(0, 10);
-      totals.set(key, (totals.get(key) ?? 0) + sale.price_cents);
+      totals.set(key, (totals.get(key) ?? 0) + sale.net_cents);
     }
     const points = [];
     for (let index = buckets - 1; index >= 0; index--) {
@@ -190,13 +208,23 @@ export function SalesPage() {
       width: "82px",
       align: "right",
       sortable: true,
-      value: (row) => row.price_cents,
+      // Sorted, summed and shown on the *net* — an adjustment is what the sale earned, and
+      // a corrected row that keeps displaying the buyer's first figure makes this column
+      // stop adding up to the total the summary shows above it.
+      value: (row) => row.net_cents,
       render: (row) => (
         <span className={cx("font-medium tabular-nums", delta(row) ? "text-warn" : "text-ink")}>
-          {row.price_display}
+          {row.adjustment_cents ? (
+            <span title={`recorded at ${money(row.price_cents)}, corrected by ${money(row.adjustment_cents)}`}>
+              {money(row.net_cents)}
+              <span className="ml-1 text-[10px] font-normal text-muted">adj</span>
+            </span>
+          ) : (
+            row.price_display
+          )}
         </span>
       ),
-      total: (shown) => money(shown.reduce((sum, row) => sum + row.price_cents, 0)),
+      total: (shown) => money(shown.reduce((sum, row) => sum + row.net_cents, 0)),
     },
     {
       key: "delta",
@@ -249,6 +277,35 @@ export function SalesPage() {
         ),
     },
     {
+      key: "actions",
+      header: "",
+      width: "150px",
+      pin: "right",
+      render: (row) => (
+        <span className="flex justify-end gap-1">
+          {!row.verified_at && (
+            <Button
+              size="sm"
+              variant="ghost"
+              title="You have seen the buyer credit this. Reconciliation sets it too, from the buyer's own message."
+              loading={verify.isPending && verify.variables === row.id}
+              onClick={() => verify.mutate(row.id)}
+            >
+              Verified
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            title="Correct the figure with a signed adjustment row. The sale itself is never edited (B19)."
+            onClick={() => setAdjusting(row)}
+          >
+            Adjust
+          </Button>
+        </span>
+      ),
+    },
+    {
       key: "source",
       header: "Source",
       width: "80px",
@@ -262,6 +319,9 @@ export function SalesPage() {
   return (
     <Page>
       {reconciling && <ReconcileModal onClose={() => setReconciling(false)} />}
+      {adjusting && (
+        <AdjustModal sale={adjusting} onClose={() => setAdjusting(null)} onSaved={refresh} />
+      )}
       <PageHeader
         title="Sales"
         icon={<Icon.Sales size={17} {...ICON} />}
@@ -602,6 +662,114 @@ function ReconcileModal({ onClose }: { onClose: () => void }) {
               </p>
             )}
           </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+
+/**
+ * Correct a sale without editing it.
+ *
+ * **B19**: revenue is `SUM(price_cents) + SUM(delta_cents)`, and a correction is a new
+ * signed row so the history stays truthful — the sale as first recorded is what the buyer
+ * said at the time, and that is worth keeping even when it was wrong.
+ *
+ * `sale_adjustments` has existed since P1 and only reconciliation could write to it, so an
+ * operator who spotted a wrong figure had nowhere to say so.
+ */
+function AdjustModal({
+  sale,
+  onClose,
+  onSaved,
+}: {
+  sale: SaleRow;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const toast = useToast();
+  const [target, setTarget] = useState((sale.price_cents / 100).toFixed(2));
+  const [reason, setReason] = useState("");
+
+  const targetCents = Math.round((parseFloat(target || "0") || 0) * 100);
+  const delta = targetCents - sale.price_cents;
+
+  const save = useMutation({
+    mutationFn: () => api.adjustSale(sale.id, { delta_cents: delta, reason }),
+    onSuccess: (result) => {
+      onSaved();
+      toast.success(
+        "Adjustment recorded",
+        `This sale now nets ${money(result.net_cents)}. The original figure is still on record.`,
+      );
+      onClose();
+    },
+    onError: (error) => toast.error("Could not record that", problemOf(error)?.detail),
+  });
+
+  return (
+    <Modal
+      width="sm"
+      title="Correct this sale"
+      subtitle="The sale is never edited. A correction is a signed row beside it, so the history stays truthful."
+      icon={<Icon.Money size={16} {...ICON} />}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            loading={save.isPending}
+            disabled={delta === 0 || !reason.trim()}
+            onClick={() => save.mutate()}
+          >
+            Record the correction
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <p className="text-[12.5px] leading-relaxed text-muted">
+          <span className="font-mono text-ink">{sale.phone_masked}</span> to{" "}
+          <span className="text-ink">{sale.buyer}</span>, recorded at{" "}
+          <span className="font-medium text-ink">{money(sale.price_cents)}</span>
+          {sale.quoted_price_cents !== null && (
+            <> against a quote of {money(sale.quoted_price_cents)}</>
+          )}
+          .
+        </p>
+
+        <Field label="What it should be (USD)">
+          <input
+            type="number"
+            step="0.01"
+            min={0}
+            autoFocus
+            className={cx(inputClass, "font-mono")}
+            value={target}
+            onChange={(event) => setTarget(event.target.value)}
+          />
+        </Field>
+
+        <Field label="Why" hint="Recorded verbatim on the adjustment. Say where the real figure came from.">
+          <textarea
+            className={cx(textareaClass, "min-h-[52px]")}
+            value={reason}
+            placeholder="e.g. the buyer's balance shows 0.45, not 0.55"
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </Field>
+
+        {delta !== 0 && (
+          <p className="rounded-[8px] bg-sunken px-3 py-2 text-[12px] text-muted">
+            Writes an adjustment of{" "}
+            <span className={cx("font-medium", delta < 0 ? "text-bad" : "text-good")}>
+              {delta > 0 ? "+" : ""}
+              {money(delta)}
+            </span>
+            . The sale stays on record at {money(sale.price_cents)}.
+          </p>
         )}
       </div>
     </Modal>

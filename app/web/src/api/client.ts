@@ -868,6 +868,10 @@ export type SaleRow = {
   verification_deadline_at: string | null;
   verified_at: string | null;
   source: string;
+  /** Signed total of this sale's corrections. The sale itself is never edited (B19). */
+  adjustment_cents: number;
+  /** `price_cents + adjustment_cents` — what the sale actually earned. */
+  net_cents: number;
 };
 
 export type ReconcileResult = {

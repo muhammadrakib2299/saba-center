@@ -2888,3 +2888,116 @@ seller account `+8801611345818` reads `authorized=0, active=0`, so it is not con
 whatever `docs/TODO.md` said this morning. Safe mode and every per-buyer `live_runs_enabled`
 are still off. The first automated run should still be one account, watched, after a dry run
 — and that dry run is now genuinely a rehearsal rather than a sale, which it was not before.
+
+## 31 · 2026-08-26 — Is the UI actually wired to the backend? Mostly. Three of the gaps were mine.
+
+Asked to check the Sell page's confirmation, then to walk import → sell → payment confirm
+"each and every function's logic", and then the question the rest of this entry is about:
+*from UI all section, button, table, columns — is everything properly connected with
+backend?*
+
+It is a fair question to ask of this codebase specifically, because **"the capability was
+built and the control was not" was shape two of the audit six hours earlier** — and the
+honest answer is that I had reproduced it, in the commit immediately after naming it.
+
+### The three controls I built a door for and never hung
+
+`ackAlert`, `adjustSale` and `verifySale`. I added the endpoint, added the client method,
+wrote *"now reachable"* in the commit message, and put a control on no screen. The client
+method existed, so nothing failed; the endpoint existed, so nothing 404'd; the tests passed,
+because they call the API directly. Only an operator looking for the button would have found
+out, and there was no button to look for.
+
+They are wired now: **Dismiss** on each price alert, and **Verified** and **Adjust** on each
+sale row.
+
+### And then the same defect one layer deeper, in the thing I had just built
+
+`POST /sales/{id}/adjust` returns the new net. `GET /sales/summary` nets adjustments off the
+total. `GET /sales` **did not carry them at all** — `SaleOut` had no `net_cents`.
+
+So the Adjust modal I had just written would have recorded a correction, raised a toast
+saying *"this sale now nets $0.45"*, refreshed the table, and shown $0.55 with no sign
+anything had happened. Worse than either failure alone: the **Paid** column would have
+stopped adding up to the total printed directly above it.
+
+Found by running it — seeding a throwaway instance and asking what each screen would actually
+be handed — not by reading it. `SaleOut` now carries `adjustment_cents` and `net_cents`, and
+the column, its total and the daily revenue chart are all computed on the net. One grouped
+query per page, not one per row.
+
+### The check that makes this the last time — and the bug in its first version
+
+`tests/test_the_ui_reaches_the_backend.py`. Two exact checks, in the spirit of the docs
+check: every path in `client.ts` resolves to a real route **with the right verb**, and every
+`api.x(...)` a screen calls is defined. Paths are resolved by handing a scope to Starlette's
+own matcher, so `/accounts/{phone}` versus `/accounts/{id}`, trailing slashes and query
+strings cannot produce a wrong answer in either direction — the scratch version that compared
+strings reported ten phantom endpoints, and **all ten were its own parsing artefacts**. A
+checker that cries wolf is worse than no checker; that draft would have been muted by lunch.
+
+Then the first real version **passed, and could not have failed.** Breaking a path on purpose
+kept it green: the SPA fallback `GET /{full_path:path}` matches every path, so every client
+call "existed". Only the wrong-*verb* half was doing any work. Fixed by considering only
+`/api/v1` routes, and both halves were then confirmed to fail on a deliberate break before
+being trusted. *A test's first duty is to be able to fail, and the only way to know is to
+break the thing it watches.*
+
+The fallback route was hiding a real defect too: an unknown `/api/` path answered
+`{"detail": "Not found"}` — not a problem document, so no `code`, while `client.ts`'s own
+docstring promises the UI switches on `code` and never on text. It now returns
+`request.not_found` as `application/problem+json` like everything else.
+
+### What the wiring audit found once it could be trusted
+
+No screen calls a method that does not exist, and no client method points anywhere real code
+does not serve. Of the routes nothing fetches, all but one are reached another way —
+`export.csv` through `window.open`, the account photo through an `<img src>` — or are
+genuinely not surfaced yet and listed as such in API.md.
+
+The exception was **`GET /accounts/readiness:summary`**, which had a client method, no caller,
+and answers the question this operator has actually been stuck on: *31 imported, 0 sellable —
+why?* It counts every account against its **first** blocker, so one fix clearing many is
+visible instead of being reported six times. It is now the **"Holding the rest back"** strip
+on the Sell page, under the stats: a count and a next step per blocker. `sellOverview` says
+what can be sold; nothing said why not the rest.
+
+### The flow, walked end to end rather than read
+
+`tests/test_the_whole_flow.py` — one test, over HTTP, worker draining between steps: import
+a pair → it verifies and promotes itself to sellable (**B3**) → prices land and the matrix
+routes SY to TG GET → **a dry run rehearses and hands over nothing** (**D30**: the number and
+the code are never sent, `logged_out == []`) → a live run is **refused under safe mode**, with
+nothing handed over on the way to being refused → live and deliberate: submitted, code sent,
+**signed out on the buyer's receipt** (**D29**), `sold_offer_id` set → the sale books pending
+at the quoted price → the buyer's credit message reconciles it → an adjustment writes a
+signed row and never edits the sale (**B19**) → the reconciliation report is empty and no
+critical fires.
+
+It passed first run. That is worth stating plainly: every fix from entry 30 holds together in
+sequence, not just in isolation. The value is the seams — three of that audit's four criticals
+lived between two pieces that each worked.
+
+### Verified
+
+* `ruff check`, `ruff format --check`, `pytest` (**346 passing, 0 skipped**), `tsc -b`, `npm run build` —
+  the whole CI gate, over CI's own paths.
+* The three new controls driven against a seeded throwaway instance
+  (`TGSELL_DATA_DIR` under the scratchpad, `TGSELL_TELEGRAM_FAKE=1`): Dismiss removed the
+  alert, Verified stamped `verified_at`, Adjust wrote −$0.10 and the row's net followed while
+  `price_cents` stayed at the buyer's original figure.
+* The wiring test proved to fail on a broken path **and** on a wrong verb before being kept.
+
+**Not verified:** the three new controls have not been *looked at* in a browser. The vault
+gate needs a session and `TGSELL_PASSPHRASE` deliberately unlocks the vault without minting
+one, and typing a passphrase into a field is not something I will do. To see them:
+`TGSELL_DATA_DIR=<scratch>/demo-data TGSELL_TELEGRAM_FAKE=1 run.cmd`, unlock, and look at
+Sell, Prices and Sales. Their data and their effects are verified; their pixels are not.
+
+### The Sell page's own confirmation, while here
+
+The live-run modal's subtitle still said the buyer *would be talked to* on a dry run. True
+before **D30**, false after it — a dry run now opens the conversation and reads the transcript
+but sends neither the number nor the code. It says that. The typed-buyer-name gate on the
+automated run is untouched, for the reason in entry 30: a run destroys a batch chosen by a
+filter, and that confirmation is the only moment anyone reads the list.

@@ -520,6 +520,13 @@ class SaleOut(BaseModel):
     verification_deadline_at: datetime | None
     verified_at: datetime | None
     source: str
+    adjustment_cents: int = 0
+    """Signed total of this sale's corrections (**B19**). The sale itself is never edited,
+    so without this the row shows the first figure the buyer gave for ever."""
+    net_cents: int = 0
+    """``price_cents + adjustment_cents`` — what this sale actually earned. The *summary*
+    has always netted adjustments off the total; the rows did not, so a corrected sale made
+    the column stop adding up to the total shown above it."""
 
 
 class SalesSummaryOut(BaseModel):

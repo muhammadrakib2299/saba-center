@@ -14,7 +14,13 @@
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, ApiError, type RunPreview, type RunRow } from "../../api/client";
+import {
+  api,
+  ApiError,
+  type ReadinessSummary,
+  type RunPreview,
+  type RunRow,
+} from "../../api/client";
 import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
@@ -76,6 +82,13 @@ export function SellPage() {
     queryKey: ["offers", "unreviewed"],
     queryFn: () => api.offers({ unreviewed: true }),
     refetchInterval: 30_000,
+  });
+  /** Why the rest of the inventory is not on this page. `sellOverview` counts what *is*
+   *  sellable; nothing counted what is not, and "31 imported, 0 sellable" with no reason
+   *  given is the state this operator sat in for three sessions. */
+  const readiness = useQuery({
+    queryKey: ["readiness-summary"],
+    queryFn: () => api.readinessSummary(),
   });
 
   /** buyer|country → how many that buyer still says they want. */
@@ -352,6 +365,8 @@ export function SellPage() {
             />
           </Grid>
 
+          <HoldingTheRestBack summary={readiness.data} loading={readiness.isLoading} />
+
           <div className="grid min-h-0 grid-cols-1 gap-3 xl:grid-cols-[1.5fr_1fr]">
             <Panel
               title="Buyer × country"
@@ -622,7 +637,7 @@ export function SellPage() {
           title={preview.dry_run ? "Dry run" : "This cannot be undone"}
           subtitle={
             preview.dry_run
-              ? "The buyer will be talked to. Nothing will be signed out and nothing will be deleted."
+              ? "The conversation is opened and the transcript is real. The number and the login code are never sent, so no account is handed over."
               : "Each confirmed sale signs that account out and deletes its session file permanently."
           }
           icon={
@@ -788,5 +803,70 @@ function TranscriptModal({ offerId, onClose }: { offerId: number; onClose: () =>
         </ul>
       )}
     </Modal>
+  );
+}
+
+/** What each readiness check means when it is the reason an account is not sellable.
+ *
+ *  The key is the check that failed *first*. Counting every failure would report "28 need
+ *  verifying, 28 need an exit" about the same 28 accounts and hide that one fix clears both,
+ *  so each account appears exactly once, under the thing to fix next. */
+const BLOCKER_COPY: Record<string, { label: string; fix: string }> = {
+  alive: { label: "Not verified yet", fix: "Verify them on Inventory" },
+  exit: { label: "No working exit", fix: "Check proxies on Ops" },
+  credentials: { label: "Missing API credentials", fix: "Re-import with the sidecar" },
+  twofa: { label: "2FA set, password not held", fix: "Add the password on the account" },
+  country: { label: "Country unknown", fix: "Set it on the account" },
+  buyer: { label: "No buyer wants that country", fix: "Pull prices, or enable a buyer" },
+};
+
+/**
+ * The other half of the page: everything that is *not* sellable, and why.
+ *
+ * `sellOverview` answers "what can I sell?" and the four stats above it are all drawn from
+ * that. Nothing answered "and why not the rest?" — so an inventory reading *31 imported, 0
+ * sellable* gave the operator a number and no next step. This is the work list.
+ */
+function HoldingTheRestBack({
+  summary,
+  loading,
+}: {
+  summary: ReadinessSummary | undefined;
+  loading: boolean;
+}) {
+  const rows = Object.entries(summary?.blockers ?? {}).sort((a, b) => b[1] - a[1]);
+  if (loading || !summary || rows.length === 0) return null;
+
+  const stuck = rows.reduce((sum, [, count]) => sum + count, 0);
+
+  return (
+    <Panel
+      title="Holding the rest back"
+      icon={<Icon.Alert size={13} {...ICON} />}
+      hint={`${stuck} of ${summary.total} not sellable · ${summary.in_flight} in flight`}
+      rise={1}
+    >
+      <div className="flex flex-wrap gap-2">
+        {rows.map(([key, count]) => {
+          const copy = BLOCKER_COPY[key] ?? { label: key, fix: "" };
+          return (
+            <div
+              key={key}
+              className="flex min-w-[168px] flex-1 items-baseline gap-2 rounded-[8px] bg-sunken px-3 py-2"
+            >
+              <span className="font-mono text-[15px] font-medium tabular-nums text-ink">
+                {count}
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-[12px] text-ink">{copy.label}</span>
+                {copy.fix && (
+                  <span className="block truncate text-[11px] text-muted">{copy.fix}</span>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
   );
 }

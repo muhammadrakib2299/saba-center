@@ -121,8 +121,17 @@ def create_app() -> FastAPI:
 
         @app.get("/{full_path:path}", include_in_schema=False)
         async def spa(full_path: str):
+            # This route is last, so it is what an unknown /api/ path falls through to. It
+            # must answer as the API does — a bare {"detail": ...} has no `code`, and the
+            # client switches on `code`, so the UI would show "undefined" and no reason.
             if full_path.startswith("api/"):
-                return JSONResponse({"detail": "Not found"}, status_code=404)
+                return errors.problem(
+                    status=404,
+                    code="request.not_found",
+                    title="No such endpoint",
+                    detail=f"There is no endpoint at /{full_path}.",
+                    instance=f"/{full_path}",
+                )
             candidate = WEB_DIST / full_path
             if full_path and candidate.is_file():
                 return FileResponse(candidate)

@@ -85,6 +85,15 @@ export function PricesPage() {
     queryClient.invalidateQueries({ queryKey: ["notifications"] });
   };
 
+  // `acknowledged_at` is filtered on by the endpoint that lists these and was written by
+  // nothing, so this panel could only ever grow. A counter that cannot go down stops being
+  // read, which is the failure mode an alert panel has to avoid above all others.
+  const ack = useMutation({
+    mutationFn: (alertId: number) => api.ackAlert(alertId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["price-alerts"] }),
+    onError: (error) => toast.error("Could not dismiss that", problemOf(error)?.detail),
+  });
+
   const ingest = useMutation({
     mutationFn: () => api.ingestPrices(pasting as string, text),
     onSuccess: (data) => {
@@ -396,6 +405,15 @@ export function PricesPage() {
                         {alert.detail}
                       </span>
                     )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="ml-auto shrink-0"
+                      loading={ack.isPending && ack.variables === alert.id}
+                      onClick={() => ack.mutate(alert.id)}
+                    >
+                      Dismiss
+                    </Button>
                   </li>
                 ))}
               </ul>

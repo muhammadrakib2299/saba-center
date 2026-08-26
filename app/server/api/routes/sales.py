@@ -59,6 +59,15 @@ def list_sales(
         stmt.order_by(Sale.sold_at.desc()).offset((page - 1) * page_size).limit(page_size)
     ).all()
 
+    # One grouped query for the whole page rather than one per row.
+    adjustments: dict[int, int] = dict(
+        session.execute(
+            select(SaleAdjustment.sale_id, func.sum(SaleAdjustment.delta_cents))
+            .where(SaleAdjustment.sale_id.in_([sale.id for sale, _ in rows] or [0]))
+            .group_by(SaleAdjustment.sale_id)
+        ).all()  # type: ignore[arg-type]
+    )
+
     return Page[SaleOut](
         items=[
             SaleOut(
@@ -75,6 +84,8 @@ def list_sales(
                 verification_deadline_at=sale.verification_deadline_at,
                 verified_at=sale.verified_at,
                 source=sale.source,
+                adjustment_cents=int(adjustments.get(sale.id, 0)),
+                net_cents=sale.price_cents + int(adjustments.get(sale.id, 0)),
             )
             for sale, buyer_key in rows
         ],

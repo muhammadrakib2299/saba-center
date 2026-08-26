@@ -153,6 +153,8 @@ export const api = {
       body: JSON.stringify({ source_path, note, ...options }),
     }),
   imports: () => request<ImportSummary[]>("/imports"),
+  /** Unfinished import runs + their live task, for reconnecting after a refresh. */
+  activeImports: () => request<ActiveImport[]>("/imports/active"),
   importReport: (id: number) => request<ImportReport>(`/imports/${id}/report`),
   importScan: (id: number) => request<ImportScan>(`/imports/${id}/scan`),
   accountReadiness: (phone: string) => request<Readiness>(`/accounts/${phone}/readiness`),
@@ -619,6 +621,15 @@ export type ImportScan = {
   /** True when the operator imported with verify_after=false — nothing was queued. */
   verification_skipped: boolean;
   done: boolean;
+};
+
+export type ActiveImport = {
+  import_id: number;
+  source_path: string;
+  started_at: string;
+  status: string;
+  task_id: number | null;
+  task_state: string | null;
 };
 
 export type ImportSummary = {

@@ -97,8 +97,21 @@ export function ImportsPage() {
   const [tab, setTab] = useState<"history" | "quarantine">("history");
   const openReport = useOpenReport(setReport);
 
-  const imports = useQuery({ queryKey: ["imports"], queryFn: api.imports });
+  const imports = useQuery({
+    queryKey: ["imports"],
+    queryFn: api.imports,
+    // While any import row is still running, keep the history fresh so a run finished
+    // behind the operator's back appears without a manual refresh.
+    refetchInterval: (query) => (query.state.data?.some((row) => row.status === "running") ? 3000 : false),
+  });
   const quarantine = useQuery({ queryKey: ["quarantine"], queryFn: () => api.quarantine(false) });
+  // Refresh-recovery: unfinished runs and their live tasks, polled so a page loaded while
+  // the worker was mid-import reconnects on its own.
+  const activeImports = useQuery({
+    queryKey: ["active-imports"],
+    queryFn: api.activeImports,
+    refetchInterval: 3000,
+  });
 
   const scan = useMutation({
     mutationFn: () => api.importPreview(path, checkProxies),
@@ -118,6 +131,7 @@ export function ImportsPage() {
       setProblem(null);
       setPreview(null);
       setTaskId(task.id);
+      queryClient.invalidateQueries({ queryKey: ["active-imports"] });
     },
     onError: (error) => setProblem(error),
   });
@@ -130,6 +144,14 @@ export function ImportsPage() {
     refetchInterval: (query) =>
       query.state.data && ["done", "failed", "dead"].includes(query.state.data.state) ? false : 700,
   });
+
+  // Refresh-recovery: if the page loaded while an import was already running, the task id
+  // was lost with the React state — find the live task and resume polling it.
+  useEffect(() => {
+    if (taskId !== null || report !== null) return;
+    const live = activeImports.data?.find((item) => item.task_id !== null);
+    if (live) setTaskId(live.task_id);
+  }, [activeImports.data, taskId, report]);
 
   useEffect(() => {
     const finished = task.data;
@@ -147,6 +169,7 @@ export function ImportsPage() {
         [
           "imports",
           "quarantine",
+          "active-imports",
           "accounts",
           "account-stats",
           "notifications",

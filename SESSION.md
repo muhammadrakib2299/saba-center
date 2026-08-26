@@ -3565,6 +3565,61 @@ import still loses the task id; that is exactly Phase 4's job.
 `app/web/src/api/client.ts`, `app/web/src/features/imports/ImportsPage.tsx`,
 `tests/test_import_progress.py` (new).
 
+## 40 · 2026-08-27 — Import repair, Phase 4: active import recovery
+
+**Asked:** when `ImportsPage` loads, find unfinished import runs and their tasks, resume
+polling automatically, restore the progress UI, and refresh history/report when done —
+without depending on transient React state for task identity.
+
+**Current implementation / root cause:** `ImportsPage` held the running import's `taskId`
+in a `useState` that a refresh wipes; the history query had no `refetchInterval`; and there
+was no way to discover "an import is running right now" from the server. The worker kept
+going, but the page could not reconnect.
+
+**Planned changes (and what was actually done):**
+
+1. `api/schemas.py` — new `ActiveImportOut`: `import_id, source_path, started_at, status,
+   task_id, task_state`.
+2. `api/routes/imports.py` — new `GET /api/v1/imports/active`: unfinished `ImportRun`s
+   (newest first, ≤5) matched by source_path to their live `import_path` task among
+   PENDING/LEASED tasks; `task_id=None` for rows a crashed process abandoned. Matching on
+   the task payload is deliberate — the task writes `result.import_id` only at the end, so
+   `result` cannot link a running task to its run.
+3. `client.ts` — `ActiveImport` type + `api.activeImports`.
+4. `ImportsPage.tsx` —
+   - `activeImports` query, refetched every 3s while the page is open (cheap local read).
+   - A reconnect effect: when there is no current `taskId` and no open report, adopt the
+     first live `task_id` from active imports — the existing 700ms task poll then resumes
+     and `ImportRunning` renders the same live progress as a fresh start.
+   - `imports` history now refetches every 3s while any row is `status === "running"`, so a
+     run that finishes behind the operator's back appears on its own.
+   - `active-imports` is invalidated on import start and on task completion.
+
+**Tests added — `tests/test_import_active.py` (5 tests):** unfinished runs come back with
+their live task; orphaned runs come back with `task_id=None`; finished runs are absent;
+matching is by payload source_path (a different folder's task does not match); through the
+API, a freshly started import is not active until the worker creates the run row, and it
+disappears from active once the run finishes.
+
+**Verified:**
+
+- `python -m pytest tests/test_import_active.py` → **5 passed**.
+- `ruff check` + `ruff format --check` clean; `tsc -b` clean; `npm run build` clean
+  (build run *before* the test suite this time, per the Phase 3 note).
+- Full suite → **374 passed, 5 skipped, 0 failed**.
+
+**Risks remaining:** the 3s active/history polls are tiny local reads; acceptable. A run
+row left `running` by a hard process crash has no task to reconnect to — the history shows
+it as running with no progress until a future phase adds a "mark abandoned" or recovery
+action.
+
+**Files changed:** `app/server/api/schemas.py`, `app/server/api/routes/imports.py`,
+`app/web/src/api/client.ts`, `app/web/src/features/imports/ImportsPage.tsx`,
+`tests/test_import_active.py` (new).
+
+**Next:** Phase 5 — Conversation Scan foundation (models, status enum, migration, API
+design + tests; no Telegram scanning yet). Waiting for approval.
+
 **Next:** Phase 4 — active import recovery after a browser refresh (detect unfinished
 `ImportRun`s on page load, reconnect to their tasks, resume polling, restore progress).
 Waiting for approval.

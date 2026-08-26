@@ -319,6 +319,19 @@ class ImportSummary(BaseModel):
     """running · completed · failed — the import's own lifecycle, from the run row."""
 
 
+class ActiveImportOut(BaseModel):
+    """An import whose run row has no ``finished_at`` yet — what the Imports page uses to
+    reconnect after a browser refresh. ``task_id`` is the live ``import_path`` task when one
+    exists; it is null when the row was abandoned by a crashed process and is now orphaned."""
+
+    import_id: int
+    source_path: str
+    started_at: datetime
+    status: str
+    task_id: int | None = None
+    task_state: str | None = None
+
+
 class ImportReportOut(BaseModel):
     """What the completion modal renders. Counts always reconcile."""
 

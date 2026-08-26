@@ -14,12 +14,14 @@ from sqlalchemy.orm import Session
 
 from ...domain.errors import NotFoundError
 from ...domain.phones import mask
+from ...domain.states import TaskState
 from ...infra.models import ImportItem, ImportRun, QuarantineItem, Task
 from ...services import audit
 from ...services.importing import preview, scan_status, schedule_scan, validate_source
 from ...worker import enqueue
 from ..deps import db_session, require_operator
 from ..schemas import (
+    ActiveImportOut,
     ImportItemOut,
     ImportPreviewItemOut,
     ImportPreviewOut,
@@ -133,6 +135,49 @@ def import_rescan(
     if session.get(ImportRun, import_id) is None:
         raise NotFoundError(f"No import with id {import_id}.")
     return schedule_scan(session, import_id, verify=True, proxies=True, rerun=True)
+
+
+@router.get("/imports/active", response_model=list[ActiveImportOut])
+def active_imports(
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> list[ActiveImportOut]:
+    """Unfinished import runs, newest first, with their live worker task when one exists.
+
+    This is the refresh-recovery hook: the Imports page reads it on mount and resumes
+    polling the task it names instead of depending on transient React state.
+    """
+    rows = session.scalars(
+        select(ImportRun)
+        .where(ImportRun.finished_at.is_(None))
+        .order_by(ImportRun.started_at.desc())
+        .limit(5)
+    ).all()
+    tasks = session.scalars(
+        select(Task)
+        .where(
+            Task.kind == "import_path",
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+        .order_by(Task.id.desc())
+    ).all()
+    out: list[ActiveImportOut] = []
+    for run in rows:
+        task = next(
+            (t for t in tasks if (t.payload or {}).get("source_path") == run.source_path),
+            None,
+        )
+        out.append(
+            ActiveImportOut(
+                import_id=run.id,
+                source_path=run.source_path,
+                started_at=run.started_at,
+                status=run.status,
+                task_id=task.id if task is not None else None,
+                task_state=task.state.value if task is not None else None,
+            )
+        )
+    return out
 
 
 @router.get("/imports", response_model=list[ImportSummary])

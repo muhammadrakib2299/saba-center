@@ -22,10 +22,11 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .domain.errors import LockedError
 from .domain.states import TaskState
 from .infra.db import session_scope, utcnow
 from .infra.logging import get_logger
-from .infra.models import Task
+from .infra.models import Account, Task
 from .services.importing import Importer, validate_source
 
 log = get_logger("worker")
@@ -33,6 +34,14 @@ log = get_logger("worker")
 LEASE_SECONDS = 300
 POLL_SECONDS = 0.5
 SCHEDULER_EVERY_TICKS = 120
+
+#: How long to wait before re-trying work that needs an unlocked vault. Long enough that a
+#: person has a chance to type a passphrase — the old exponential backoff gave them seven
+#: seconds and then gave up permanently.
+LOCKED_RETRY_AFTER = timedelta(seconds=60)
+
+#: When to stop waiting. A vault locked for a day means nobody is coming.
+LOCKED_GIVE_UP_AFTER = timedelta(days=1)
 
 Handler = Callable[[dict[str, Any]], Any]
 _handlers: dict[str, Handler] = {}
@@ -150,8 +159,16 @@ def _verify_sweep(payload: dict[str, Any]) -> dict[str, Any]:
     limit = int(payload.get("limit", 500))
     with session_scope() as session:
         phones = stale_candidates(session, limit=limit)
+        # Name the account. `claim_one` enforces per-account exclusivity (**B23**, **I6**)
+        # by looking at `Task.account_id`, so a sweep that leaves it null is invisible to
+        # the guard and can be claimed alongside a UI-queued verification for the same
+        # account. The account lease catches it, but as an error rather than as an ordering.
+        rows = {
+            row.phone: row.id
+            for row in session.scalars(select(Account).where(Account.phone.in_(phones)))
+        }
         for phone in phones:
-            enqueue(session, "verify_account", {"phone": phone}, account_id=None)
+            enqueue(session, "verify_account", {"phone": phone}, account_id=rows.get(phone))
     return {"queued": len(phones)}
 
 
@@ -165,6 +182,7 @@ async def _sell_run(payload: dict[str, Any]) -> dict[str, Any]:
         dry_run=bool(payload.get("dry_run", True)),
         limit=payload.get("limit"),
         confirm_token=payload.get("confirm_token"),
+        retry_tried=bool(payload.get("retry_tried", False)),
     )
     return {
         "run_id": outcome.run_id,
@@ -361,6 +379,36 @@ def run_once(owner: str | None = None) -> bool:
 
     try:
         result = _call(func, payload)
+    except LockedError:
+        # A locked vault is a fact about the operator, not about the task.
+        #
+        # This cost thirty-one accounts once already: a fresh import queued 31 verifications,
+        # the scheduler fired them against a locked vault, and the ordinary backoff
+        # (2s, 4s, 8s) burned all three attempts in seven seconds — ninety seconds before
+        # the operator typed the passphrase. Every one was marked DEAD and the inventory read
+        # "unverified" for three sessions afterwards.
+        #
+        # So it is a *deferral*: the attempt is given back, the retry is pushed out past
+        # human reaction time, and only a vault that stays locked for a whole day gives up.
+        with session_scope() as session:
+            deferred = session.get(Task, task_id)
+            assert deferred is not None
+            waited = utcnow() - deferred.created_at
+            deferred.lease_owner = None
+            deferred.lease_until = None
+            if waited > LOCKED_GIVE_UP_AFTER:
+                deferred.state = TaskState.DEAD
+                deferred.last_error = (
+                    f"the vault stayed locked for {waited.days}d; giving up on this task"
+                )
+                log.error("task.locked_gave_up", task_id=task_id, kind=kind)
+            else:
+                deferred.state = TaskState.PENDING
+                deferred.attempts = max(0, deferred.attempts - 1)  # a wait is not an attempt
+                deferred.last_error = "waiting for the vault to be unlocked"
+                deferred.next_run_at = utcnow() + LOCKED_RETRY_AFTER
+                log.info("task.deferred_locked", task_id=task_id, kind=kind)
+        return True
     except Exception as exc:
         with session_scope() as session:
             failed = session.get(Task, task_id)
@@ -431,6 +479,10 @@ def recover_stale_leases() -> int:
 
 
 async def run_task_now(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Run a handler inline. Used by the CLI, never by the API."""
-    func = _handlers[kind]
-    return await asyncio.to_thread(func, payload)
+    """Run a handler inline. Used by the CLI, never by the API.
+
+    Goes through :func:`_call` so an async handler is actually awaited. Handing the raw
+    coroutine to ``to_thread`` returned it un-awaited, so every async task this ran did
+    nothing at all and reported success.
+    """
+    return await asyncio.to_thread(_call, _handlers[kind], payload)

@@ -94,14 +94,36 @@ def rules_version(markers: list[Marker], dialogue: object = None) -> str:
     return sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
-def classify(text: str, markers: list[Marker]) -> Classification:
-    """Read one reply. Returns ``unknown`` unless a marker says otherwise."""
+def classify(text: str, markers: list[Marker], *, expect_phone: str = "") -> Classification:
+    """Read one reply. Returns ``unknown`` unless a marker says otherwise.
+
+    ``expect_phone`` is the number the reply is supposed to be *about*. Both chat buyers
+    confirm accounts unprompted, one line each, so an unrelated ``Congrats +<other> Add 1$``
+    routinely lands in the window we are waiting in. A marker matches the words, not the
+    number — so without this the reply would be read as *our* sale, and the door would open
+    on the wrong credential.
+
+    The rule is the one ``_handover_acknowledged`` already applies to receipts: a message
+    that names a *different* account tells us nothing about this one, so it classifies as
+    ``unknown`` and changes nothing. A message that names no account at all is still judged
+    on its words — "This country is full" is about the offer in hand.
+    """
     if not text or not text.strip():
         return Classification(Verdict.UNKNOWN, reason="empty reply")
 
     # Facts first: the price, the deadline and the phone come from the buyer's own format,
     # not from a marker. Markers decide *what happened*, not *how much*.
     event = parse_event(text)
+
+    if expect_phone and event is not None and event.phone and event.phone != expect_phone:
+        return Classification(
+            Verdict.UNKNOWN,
+            phone=event.phone,
+            reason=(
+                f"the buyer was talking about {event.phone}, not {expect_phone}; "
+                "nothing here is about this account"
+            ),
+        )
 
     by_kind: dict[str, list[Marker]] = {}
     for marker in markers:

@@ -158,6 +158,30 @@ class SettlementResult:
     detail: str = ""
 
 
+def _refuse_on_a_reply_about_someone_else(session: Session, offer: Offer) -> None:
+    """Refuse when the stored reply is plainly about a different account.
+
+    The classifier matches words; the phone number in those words is a separate fact. A
+    buyer that confirms one account per line will sooner or later put someone else's
+    ``Congrats`` in front of us while we are waiting, and a marker cannot tell the
+    difference. Reading the number back off the evidence is how it can.
+    """
+    from ..domain.buyer_messages import parse_event
+    from ..infra.models import Transcript
+
+    transcript = session.scalar(select(Transcript).where(Transcript.offer_id == offer.id))
+    if transcript is None or not transcript.raw_reply:
+        return
+    event = parse_event(transcript.raw_reply)
+    if event is None or not event.phone or event.phone == offer.account_phone:
+        return
+    raise SettlementRefused(
+        f"The reply on file names {event.phone}, not {offer.account_phone}. Refusing to "
+        "sign out an account on someone else's confirmation.",
+        code="settlement.reply_is_about_another_account",
+    )
+
+
 def _journal(offer: Offer, step: str) -> None:
     offer.error_code = None
     offer.error_detail = f"settlement:{step}"
@@ -232,9 +256,9 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
                 "This run carries no confirmation token; nothing may be destroyed.",
                 code="run.confirm_token_invalid",
             )
-        if account_set_hash([offer.account_phone]) and offer.account_phone not in (
-            run.params.get("phones") or []
-        ):
+        # `account_set_hash(...)` used to be the left half of this condition; it returns a
+        # sha256 digest, which is always truthy, so half the guard was decoration.
+        if offer.account_phone not in (run.params.get("phones") or []):
             raise SettlementRefused(
                 "This account is not in the run's confirmed set.",
                 code="run.confirm_token_invalid",
@@ -243,6 +267,12 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
         account = session.scalar(select(Account).where(Account.phone == offer.account_phone))
         if account is None:
             raise SettlementRefused("The account is no longer in inventory.")
+
+        # Belt and braces on the reply itself. `classify` already refuses to judge a message
+        # that names a different account, but this is the last gate before a credential is
+        # destroyed and it costs one query: if the evidence on file is demonstrably about
+        # someone else's number, do not open the door on the strength of it.
+        _refuse_on_a_reply_about_someone_else(session, offer)
 
         if (
             on_handover
@@ -257,9 +287,27 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
                 code="settlement.sign_out_not_required",
             )
 
+        if offer.verdict is Verdict.DUPLICATE and not buyer.signout_on_duplicate:
+            # **B8** is a per-buyer switch and it was stored but never read: every buyer
+            # destroyed on a duplicate regardless of how it was configured.
+            raise SettlementRefused(
+                f"{buyer.display_name} is not set to sign out on a duplicate. The number is "
+                "spent for this buyer, but the account is untouched.",
+                code="settlement.duplicate_not_signed_out",
+            )
+
         phone = offer.account_phone
+        price_source = offer.price_source or "bot_field"
         if offer.verdict is Verdict.SOLD:
             price_cents = offer.price_cents
+            if price_cents is None:
+                # A sold verdict whose reply carried no readable amount. Booking a silent
+                # zero makes it indistinguishable from a duplicate, which is the one case
+                # that is *meant* to be zero (**B8**). Record it as unpriced instead, so
+                # reconciliation and the Sales screen can both see there is a figure missing.
+                price_cents = 0
+                price_source = "none"
+                log.warning("settlement.sold_without_a_price", offer_id=offer_id, phone=phone)
         elif on_handover and offer.verdict not in DESTRUCTIVE_VERDICTS:
             # The price the buyer itself quoted when it took the number. Not money yet —
             # the sale stays pending until the credit lands and reconciliation finalises it
@@ -290,7 +338,7 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
                 account_country_iso=country,
                 price_cents=price_cents or 0,
                 quoted_price_cents=offer.quoted_price_cents,
-                price_source=offer.price_source or "bot_field",
+                price_source=price_source,
                 raw_price_line=None,
                 sold_at=utcnow(),
                 verification_deadline_at=offer.verification_deadline_at,

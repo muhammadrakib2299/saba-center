@@ -24,7 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -33,6 +33,7 @@ from ..domain.classifier import Classification, Marker, classify, rules_version
 from ..domain.errors import ConflictError
 from ..domain.states import (
     DESTRUCTIVE_VERDICTS,
+    TERMINAL_OFFER_STATES,
     Availability,
     OfferState,
     RunState,
@@ -151,7 +152,14 @@ class PreflightResult:
     detail: str = ""
 
 
-def preflight(session: Session, account: Account, buyer: Buyer) -> PreflightResult:
+def preflight(
+    session: Session,
+    account: Account,
+    buyer: Buyer,
+    *,
+    dry_run: bool = True,
+    retry_tried: bool = False,
+) -> PreflightResult:
     """Everything that can be checked without spending a message (**B14**)."""
     if account.availability is Availability.SOLD:
         return PreflightResult(False, Verdict.SKIPPED_ALREADY_TRIED, "already sold")
@@ -161,17 +169,41 @@ def preflight(session: Session, account: Account, buyer: Buyer) -> PreflightResu
     if buyer.requires_2fa_password and account.twofa_present and not account.twofa_password_enc:
         return PreflightResult(False, Verdict.NEEDS_2FA, "2FA is set and no password is stored")
 
-    already = session.scalar(
-        select(Offer).where(
-            Offer.account_phone == account.phone,
-            Offer.buyer_id == buyer.id,
-            Offer.verdict.notin_([Verdict.COUNTRY_FULL, Verdict.STOPPED]),
+    # **B6** — one number, one offer. But a *dry run* is not an offer: nothing was sent that
+    # the buyer will remember, nothing was spent, and no account changed hands. Counting one
+    # made the ritual every document prescribes impossible — dry-run three accounts, read the
+    # transcripts, then run those same three live and every one comes back
+    # `skipped_already_tried`. Only a real offer blocks, and `retry_tried` is the deliberate
+    # re-offer B6 has always reserved to the operator.
+    if not retry_tried:
+        already = session.scalar(
+            select(Offer).where(
+                Offer.account_phone == account.phone,
+                Offer.buyer_id == buyer.id,
+                Offer.dry_run.is_(False),
+                Offer.verdict.notin_([Verdict.COUNTRY_FULL, Verdict.STOPPED]),
+            )
         )
-    )
-    if already is not None:
-        return PreflightResult(
-            False, Verdict.SKIPPED_ALREADY_TRIED, "already offered to this buyer"
+        if already is not None:
+            return PreflightResult(
+                False, Verdict.SKIPPED_ALREADY_TRIED, "already offered to this buyer"
+            )
+    # A dry run still refuses to repeat *itself* while one is in flight, so a double-click
+    # cannot start two conversations about one account.
+    if dry_run and not retry_tried:
+        in_flight = session.scalar(
+            select(Offer).where(
+                Offer.account_phone == account.phone,
+                Offer.buyer_id == buyer.id,
+                Offer.dry_run.is_(True),
+                Offer.state.notin_(list(TERMINAL_OFFER_STATES)),
+                Offer.verdict.is_(None),
+            )
         )
+        if in_flight is not None:
+            return PreflightResult(
+                False, Verdict.SKIPPED_ALREADY_TRIED, "a dry run for this account is still open"
+            )
 
     if account.country_iso:
         capacity = session.get(CountryCapacity, (buyer.id, account.country_iso))
@@ -213,14 +245,29 @@ class DialogueInterpreter:
         "classify",
     }
 
-    def __init__(self, seller, account_client, peer: PinnedPeer, buyer: Buyer) -> None:
+    def __init__(
+        self,
+        seller,
+        account_client,
+        peer: PinnedPeer,
+        buyer: Buyer,
+        *,
+        dry_run: bool = True,
+    ) -> None:
         self.seller = seller
         self.account_client = account_client
         self.peer = peer
         self.buyer = buyer
+        self.dry_run = dry_run
         self.transcript: list[dict] = []
         self.sign_out_required = False
         self.last_message_id = 0
+        # Counted so `reporting.otp_success` has something to report. Both columns have
+        # existed since P1 and nothing ever wrote them, so the per-country OTP success
+        # rate — OPERATIONS §7's "act below 70%" threshold, and the headline mitigation
+        # for **R3** — was permanently empty.
+        self.otp_attempts = 0
+        self.otp_received = False
 
     def _log(self, direction: str, text: str) -> None:
         self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
@@ -238,6 +285,19 @@ class DialogueInterpreter:
                 text = str(step.get("text") or step.get("button") or phone).replace(
                     "{phone}", phone
                 )
+                # A dry run does not hand the account over.
+                #
+                # It used to. The interpreter had no idea a run was dry — only settlement
+                # did — so `dry_run=True` sent the number and then the login code, and the
+                # buyer could sign in and keep the account. Every document calls a dry run
+                # the mandatory rehearsal before a live run ("read every transcript first"),
+                # so following the instructions was itself the way to lose stock.
+                #
+                # A command like `/sell` still goes out: opening the conversation is the
+                # thing being rehearsed, and it costs nothing. The number does not.
+                if self.dry_run and verb == "submit_account":
+                    self._log("system", f"dry run — would submit {phone}, and did not")
+                    continue
                 message = await self.seller.send(self.peer, text)
                 self.last_message_id = message.id
                 self._log("out", text)
@@ -281,13 +341,21 @@ class DialogueInterpreter:
                     self._log("system", f"no reply within {timeout}s")
 
             elif verb == "read_otp":
+                if self.dry_run:
+                    # Reading the code is harmless; *sending* it is the hand-over. Neither
+                    # happens in a dry run — asking Telegram for a login code on an account
+                    # nobody is signing into spends a rate-limited action for nothing.
+                    self._log("system", "dry run — would read and send the login code")
+                    continue
                 attempts = int(step.get("attempts", self.buyer.code_attempts))
                 wait = int(step.get("wait_s", self.buyer.code_wait_seconds))
                 code = None
                 for _ in range(max(1, attempts)):
+                    self.otp_attempts += 1
                     code = await self.account_client.wait_for_login_code(wait)
                     if code:
                         break
+                self.otp_received = bool(code)
                 if code:
                     self._log("system", "login code received")
                     await self.seller.send(self.peer, code)
@@ -324,6 +392,7 @@ async def run_offers(
     actor: str = "operator",
     limit: int | None = None,
     confirm_token: str | None = None,
+    retry_tried: bool = False,
 ) -> RunOutcome:
     """Offer a batch, one account at a time (**D15**).
 
@@ -346,6 +415,23 @@ async def run_offers(
         if not dry_run and not buyer.supports_automated_settlement:
             raise ConflictError(
                 f"{buyer.display_name} is a mini-app buyer: settlement is manual in v1 (D20)."
+            )
+        # Safe mode has to be checked *here*, not only at the door.
+        #
+        # A run gives the account away long before it signs it out: it sends the number and
+        # then the login code, and from that moment the buyer can take the account over.
+        # Letting the dialogue finish and refusing at `settle()` leaves the worst possible
+        # state — the buyer holding a working credential we have not signed out of, which is
+        # exactly the state neither buyer will pay for (**B7b**, **D29**). Refuse before a
+        # single message is sent.
+        from . import safety
+
+        if not dry_run and safety.active():
+            raise ConflictError(
+                "Safe mode is on, so this run could not sign anything out — and a run that "
+                "cannot sign out still hands the account and its login code to the buyer. "
+                "Turn safe mode off deliberately before running live.",
+                code="telegram.safe_mode",
             )
 
         # R5: refuse rather than convert stock into `unknown` during an outage.
@@ -399,7 +485,7 @@ async def run_offers(
             state=RunState.RUNNING,
             dry_run=dry_run,
             confirm_token_hash=token_hash,
-            params={"phones": selected, "limit": limit},
+            params={"phones": selected, "limit": limit, "retry_tried": retry_tried},
             candidate_count=len(phones),
             rules_version=version,
         )
@@ -438,6 +524,7 @@ async def run_offers(
                 markers,
                 version,
                 actor,
+                retry_tried=retry_tried,
             )
             # One account through the door before the next one is offered. A batch that
             # handed over five numbers and then signed out five times would leave every one
@@ -463,6 +550,14 @@ async def run_offers(
             outcome.offers.append(result)
             if result.verdict is Verdict.COUNTRY_FULL:
                 outcome.stop_reason = "country_full"
+                break
+            # The operator asked it to stop. Checked *between* accounts, never inside one:
+            # OPERATIONS §3 promises a run "finishes the current offer and halts, never
+            # mid-settlement", and stopping halfway through the door is the one thing worse
+            # than not stopping at all.
+            if _stop_requested(run_id):
+                outcome.stop_reason = "stopped_by_operator"
+                log.info("run.stopped", run_id=run_id, done=len(outcome.offers))
                 break
     finally:
         await seller_client.close()
@@ -504,6 +599,40 @@ async def run_offers(
     return outcome
 
 
+def request_stop(session: Session, run_id: int, *, actor: str = "operator") -> SellRun:
+    """Ask a run to stop after the account it is on.
+
+    OPERATIONS §3's incident playbook opens with *"A live run is behaving strangely. Stop
+    it."* — and there was nothing to stop it with: no endpoint, no flag, and `run_state`
+    carrying `stopping`/`stopped` values that nothing ever set. The run reads this between
+    accounts, so the current one finishes its settlement rather than being abandoned
+    half-way through the door.
+    """
+    run = session.get(SellRun, run_id)
+    if run is None:
+        raise ConflictError(f"No run {run_id}.")
+    if run.state in (RunState.COMPLETED, RunState.STOPPED, RunState.FAILED):
+        return run
+    run.state = RunState.STOPPING
+    run.stop_reason = "stop_requested"
+    audit.record(
+        session,
+        action="run.stop_requested",
+        actor=actor,
+        entity_type="run",
+        entity_id=run_id,
+        after={"state": RunState.STOPPING.value},
+    )
+    return run
+
+
+def _stop_requested(run_id: int) -> bool:
+    """Read the stop flag in its own transaction — the run's own session is long gone."""
+    with session_scope() as session:
+        run = session.get(SellRun, run_id)
+        return run is not None and run.state is RunState.STOPPING
+
+
 def _handover_acknowledged(transcript: list[dict], phone: str) -> BuyerEvent | None:
     """The buyer's own acknowledgement that it is holding **this** number.
 
@@ -534,6 +663,7 @@ async def _offer_one(
     markers: list[Marker],
     version: str,
     actor: str,
+    retry_tried: bool = False,
 ) -> OfferOutcome:
     with session_scope() as session:
         buyer = session.get(Buyer, buyer_id)
@@ -544,13 +674,28 @@ async def _offer_one(
         buyer_display = buyer.display_name
         requires_sign_out = bool(buyer.requires_sign_out)
         account = get_account(session, phone)
-        check = preflight(session, account, buyer)
+        check = preflight(session, account, buyer, dry_run=dry_run, retry_tried=retry_tried)
+
+        # Which attempt this is. Declared in P1 and never incremented, so a deliberate
+        # re-offer (**B6**, now reachable through `retry_tried`) looked exactly like a first
+        # one — and "how many times have we shown this number to this buyer" was a question
+        # the offer row could not answer.
+        prior = (
+            session.scalar(
+                select(func.count(Offer.id)).where(
+                    Offer.account_phone == account.phone,
+                    Offer.buyer_id == buyer_id,
+                )
+            )
+            or 0
+        )
 
         offer = Offer(
             run_id=run_id,
             account_id=account.id,
             account_phone=account.phone,
             buyer_id=buyer_id,
+            attempt_no=prior + 1,
             state=OfferState.PRECHECK,
             dry_run=dry_run,
             rules_version=version,
@@ -577,13 +722,17 @@ async def _offer_one(
         account.availability = Availability.OFFERED
 
     account_client = await gateway.account_session(credential)
-    interpreter = DialogueInterpreter(seller_client, account_client, peer, buyer)
+    interpreter = DialogueInterpreter(seller_client, account_client, peer, buyer, dry_run=dry_run)
     try:
         reply = await interpreter.run(dialogue, phone)
     finally:
         await account_client.close()
 
-    result: Classification = classify(reply, markers)
+    # The reply is judged *against this account's number*. Both bots confirm other accounts
+    # unprompted, so a `Congrats +<someone else> Add 1$` can land in our await window; read
+    # as ours it would sign out the wrong credential (the guard `_handover_acknowledged`
+    # already applies to receipts, applied here to markers as well).
+    result: Classification = classify(reply, markers, expect_phone=phone)
 
     with session_scope() as session:
         offer = session.get(Offer, offer_id)
@@ -602,6 +751,8 @@ async def _offer_one(
             handover.price_cents if handover else None
         )
         offer.sign_out_required = interpreter.sign_out_required or requires_sign_out
+        offer.otp_attempts = interpreter.otp_attempts
+        offer.otp_received = interpreter.otp_received
         offer.sent_at = utcnow()
         offer.replied_at = utcnow() if reply else None
         offer.error_detail = result.reason

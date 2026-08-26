@@ -10,6 +10,39 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
+## Where this stands · 2026-08-26
+
+*Read from `data/app.db` (read-only), not from memory. Replace this block each session
+rather than appending to it; the dated entries below are the history.*
+
+| | |
+|---|---|
+| **Inventory** | 31 held, and the two axes line up exactly: **9 sellable and alive**, **21 quarantined and dead**, 1 sold (dead, because it was signed out) |
+| **First sale** | `67974…511`, **$0.50**, by hand, 12:21 today — offered, settled, **signed out** |
+| **Money** | that sale is **not yet verified**: the buyer's credit message has not been reconciled |
+| **Seller account** | `+8801611345818` — `authorized=0, active=0`, **still not connected** |
+| **Buyers** | TG-LioN, TG GET, NewOne active and pinned; **`live_runs_enabled = 0` on all three**; BOT-STAR inactive |
+| **Safe mode** | on |
+
+**The first account has been sold.** Not by a run — through the Sell-by-hand path, and the
+one-way door did open: `signed_out = 1`, settled 12:21:13. Entries 30–31 say *"nothing here
+has been run against a live buyer"* and *"no account is verified"*; both were true when
+written and neither is true now. The verify sweep has also finished what entry 30 found
+stuck: 22 of the 31 came back **dead**, which is why 9 sellable is the whole of the stock.
+
+**Next, in order.**
+
+1. **Reconcile that $0.50.** It is recorded and the account is gone; the money is not
+   confirmed. Paste the buyer's credit message into Reconcile on Sales.
+2. **Connect the seller account.** No run of any kind can start without it — it is the first
+   blocker every preview prints.
+3. **Dry-run one account and read the transcript.** A dry run now genuinely rehearses:
+   since **D30** it opens the conversation and sends neither the number nor the code.
+4. **Then, deliberately:** `live_runs_enabled` on for one buyer (Buyers page), and
+   `TGSELL_SAFE_MODE=false` in `.env` + restart. One account, watched.
+
+---
+
 ## 2026-08-24 · Entry 1 — Exploration and the first design set
 
 **Asked:** read `My Promt.txt`; explore the repository deeply before writing any code, then
@@ -3249,3 +3282,47 @@ opening on TG GET rather than on the buyer that settles manually, and both block
 **Nothing was sold.** Safe mode is on and no buyer has live runs enabled, so the button stays
 disabled with its reasons printed — which is exactly what it should do until the operator
 turns those off deliberately.
+
+## 35 · 2026-08-26 — The log said nothing had been sold. The database disagreed.
+
+Asked to update the session log and push. It was already pushed — entry 34 went out with
+`fc5b150`, tree clean, nothing unpushed. So the useful thing was not to write the same
+entry again but to check whether what the log *says* is still true.
+
+It was not. **Read from `data/app.db` read-only:**
+
+| | Log said | Database says |
+|---|---|---|
+| Sold | nothing has been run against a live buyer | **1 sold, signed out, 12:21 today** |
+| Verified | no account is verified | 9 alive and sellable, 22 dead |
+| Stock | 31 unverified, blocked on the exit | 31 held: 9 sellable · 22 dead · 21 quarantined |
+
+**The first account was sold at 12:21 today** — `67974…511`, $0.50, through the Sell-by-hand
+path, not a run. The offer reads `verdict=sold, state=settled, dry_run=0, signed_out=1`,
+settled three seconds after the sale row was written. The one-way door has been through once,
+in the order settlement promises: sale first, archive, then `log_out`.
+
+**And the money is still unconfirmed.** `verified_at` is null — the buyer's credit message
+has not been reconciled, so the app is holding a recorded sale for an account it no longer
+has. That is the designed state (**B12b**), and it is also the top of the next-actions list.
+
+The verify sweep has finished what entry 30 found stuck behind a locked vault: **22 of the 31
+came back dead**. Nine sellable is the whole of the stock, which reframes everything the
+earlier entries say about "31 accounts waiting" — most of them were never going to sell.
+
+**Two standing claims corrected.** Entries 30 and 31 both close with *"nothing here has been
+run against a live buyer"* and *"no account is verified"*. Both were true when written. The
+entries are left as they stand — they are dated records, and rewriting them would be the
+opposite of what this log is for — but a reader arriving at 3,251 lines should not have to
+reach entry 35 to find out that the headline of entry 31 expired.
+
+So the file now opens with **Where this stands**, read from the database rather than from
+memory, and marked to be *replaced* each session rather than appended to. Current state at
+the top, history below it, and no need to read backwards to learn what is true.
+
+### Verified
+
+`ruff check`, `ruff format --check`, `pytest` (**353 passing, 0 failed**), `tsc -b`,
+`npm run build` — unchanged from entry 34; this entry adds documentation only. Every figure
+above came from a read-only connection (`file:data/app.db?mode=ro`) and nothing was written
+to the operator's database.

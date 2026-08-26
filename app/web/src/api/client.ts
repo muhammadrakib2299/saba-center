@@ -109,6 +109,24 @@ export const api = {
       body: JSON.stringify({ action, phones, reason }),
     }),
 
+  // --- conversation classification -------------------------------------------
+  conversationScan: (phone: string) =>
+    request<ConversationScan>(`/accounts/${phone}/conversation-scan`),
+  accountConversations: (phone: string, scanId?: number) =>
+    request<AccountConversation[]>(
+      `/accounts/${phone}/conversations${qs({ scan_id: scanId, limit: 500 })}`,
+    ),
+  startConversationScan: (phone: string, store_details: boolean) =>
+    request<Task>(`/accounts/${phone}/conversation-scan`, {
+      method: "POST",
+      body: JSON.stringify({ store_details }),
+    }),
+  rescanConversations: (phone: string, store_details: boolean) =>
+    request<Task>(`/accounts/${phone}/conversation-scan/rescan`, {
+      method: "POST",
+      body: JSON.stringify({ store_details }),
+    }),
+
   // --- selling one account by hand -------------------------------------------
   /** Read the login code Telegram sends to the account while a buyer signs in. A task. */
   loginCode: (phone: string, timeout_s?: number) =>
@@ -621,6 +639,37 @@ export type ImportScan = {
   /** True when the operator imported with verify_after=false — nothing was queued. */
   verification_skipped: boolean;
   done: boolean;
+};
+
+export type ConversationScan = {
+  id: number;
+  account_id: number;
+  status: string;
+  total_conversations: number;
+  person_count: number;
+  bot_count: number;
+  group_count: number;
+  supergroup_count: number;
+  channel_count: number;
+  unknown_count: number;
+  started_at: string;
+  finished_at: string | null;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AccountConversation = {
+  id: number;
+  account_id: number;
+  scan_id: number;
+  external_conversation_id: number | null;
+  conversation_type: string;
+  title: string;
+  username: string;
+  is_archived: boolean;
+  is_pinned: boolean;
+  last_activity_at: string | null;
 };
 
 export type ActiveImport = {

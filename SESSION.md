@@ -3792,5 +3792,54 @@ status; if that proves too coarse, the Phase 3 throttled-progress pattern can be
 **Next:** Phase 8 — frontend conversation UI (account-scoped view for latest scan, counts,
 per-conversation rows and the scan/rescan actions). Waiting for approval.
 
+## 44 · 2026-08-27 — Conversation scan, Phase 8: frontend UI
+
+**Asked:** give operators a way to run and read the classification scan from the account
+drawer — where they already look at an account — using only the Phase 7 API.
+
+**Current implementation / root cause:** the API and worker existed but no screen called
+them, so the feature was invisible. The drawer already had a verification chat-count
+section (`ConversationsSection`); the classification scan needed its own section without
+being confused with it.
+
+**Planned changes (and what was actually done):**
+
+1. `client.ts` — `ConversationScan` + `AccountConversation` types and four methods:
+   `conversationScan`, `accountConversations(phone, scanId?)`, `startConversationScan`,
+   `rescanConversations`.
+2. `AccountDrawer.tsx` — a new **Classification** section between the verification chat
+   counts and the device section:
+   - latest scan query with a 404 → "never scanned yet" (not an error state), refetching
+     every 1.5s while the scan is pending/running and stopping when it settles;
+   - one button that is "Scan conversations" before the first scan and "Rescan now" after —
+     the mutation picks the right endpoint, so there is exactly one call site;
+   - "store one row per conversation" checkbox (default on) wired to `store_details`;
+   - status pill (pending/running/completed/failed), start/finish times, error callout on
+     failure;
+   - a six-count grid (total/people/bots/groups/supergroups/channels) after completion,
+     plus an "unclassified" line when `unknown_count > 0`;
+   - per-conversation rows (type pill, title/@username, pinned/archived, last activity)
+     when a completed scan stored details. No message content anywhere — the rows are the
+     Phase 5 metadata columns only.
+   - A just-finished scan invalidates the conversations list and the account query, so the
+     drawer's other sections stay true.
+
+**Verified:**
+
+- `npx tsc -b --noEmit` clean; `npm run build` clean (build before the test suite, per the
+  Phase 3 note).
+- No new server behaviour, so no new Python tests — the Phase 7 API tests still own the
+  contract. Full suite → **394 passed, 5 skipped, 0 failed**.
+
+**Risks remaining:** the scan row has no live per-item progress, so the UI shows the status
+pill while running (fine at this scale); if a live account ever has more than the 500-dialog
+bound the counts stop at the bound — the same bound verification has always used.
+
+**Files changed:** `app/web/src/api/client.ts`,
+`app/web/src/features/inventory/AccountDrawer.tsx`.
+
+**Next:** Phase 9 — optional integration with import (queue a classification scan for newly
+imported/verified accounts; off by default). Waiting for approval.
+
 **Next:** Phase 6 — Telegram conversation classification through the gateway abstraction
 (dialogs iteration + classification rules + fake-gateway tests). Waiting for approval.

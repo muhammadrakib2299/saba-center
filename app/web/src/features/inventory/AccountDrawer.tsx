@@ -8,10 +8,17 @@
  * crosses the wire and never sits in a response the browser cached.
  */
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type AccountDetail, type AccountSummary } from "../../api/client";
+import {
+  api,
+  ApiError,
+  type AccountConversation,
+  type AccountDetail,
+  type AccountSummary,
+  type ConversationScan,
+} from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -162,6 +169,8 @@ export function AccountDrawer({
           <OperatorNotes account={data} />
 
           <ConversationsSection account={data} />
+
+          <ConversationScanSection phone={phone} />
 
           <Section title="Device" icon={<Icon.Fingerprint size={13} {...ICON} />}>
             <Row label="api_id">{data.api_id ?? "—"}</Row>
@@ -361,6 +370,215 @@ function ConversationsSection({ account }: { account: AccountDetail }) {
         </>
       )}
     </Section>
+  );
+}
+
+/**
+ * The classification scan — what an account's conversations are made of.
+ *
+ * This is a separate, deliberate workflow: it opens the account read-only through the
+ * gateway, classifies each dialog into person/bot/group/supergroup/channel/unknown, and
+ * stores counts (and optionally one metadata row per conversation). No message content is
+ * ever collected or shown.
+ */
+function ConversationScanSection({ phone }: { phone: string }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [storeDetails, setStoreDetails] = useState(true);
+
+  const scan = useQuery({
+    queryKey: ["conversation-scan", phone],
+    queryFn: async (): Promise<ConversationScan | null> => {
+      try {
+        return await api.conversationScan(phone);
+      } catch (error) {
+        // 404 just means "never scanned" — not an error state for this section.
+        if (error instanceof ApiError && error.problem.status === 404) return null;
+        throw error;
+      }
+    },
+    // While the worker is at it, follow the scan row until it settles.
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === "pending" || status === "running" ? 1500 : false;
+    },
+  });
+
+  const scanId = scan.data?.id ?? null;
+  const conversations = useQuery({
+    queryKey: ["account-conversations", phone, scanId],
+    queryFn: () => api.accountConversations(phone, scanId ?? undefined),
+    enabled: scanId !== null && !["pending", "running"].includes(scan.data?.status ?? ""),
+  });
+
+  const start = useMutation({
+    mutationFn: () =>
+      scan.data
+        ? api.rescanConversations(phone, storeDetails)
+        : api.startConversationScan(phone, storeDetails),
+    onSuccess: () => {
+      toast.success("Scan queued", "The worker will classify the account's conversations.");
+      queryClient.invalidateQueries({ queryKey: ["conversation-scan", phone] });
+    },
+    onError: (error) => toast.error("Could not queue that", problemOf(error)?.detail),
+  });
+
+  // A just-finished scan changes the conversations list and the account's dialogs counts.
+  useEffect(() => {
+    if (!scan.data || !["completed", "failed"].includes(scan.data.status)) return;
+    queryClient.invalidateQueries({ queryKey: ["account-conversations", phone] });
+    queryClient.invalidateQueries({ queryKey: ["account", phone] });
+  }, [scan.data, phone, queryClient]);
+
+  const running = scan.data?.status === "pending" || scan.data?.status === "running";
+  const finished = scan.data?.status === "completed";
+  const counts: { key: keyof ConversationScan; label: string; icon: ReactNode }[] = [
+    { key: "total_conversations", label: "Total", icon: <Icon.MessageSquare size={12} {...ICON} /> },
+    { key: "person_count", label: "People", icon: <Icon.Users size={12} {...ICON} /> },
+    { key: "bot_count", label: "Bots", icon: <Icon.Buyers size={12} {...ICON} /> },
+    { key: "group_count", label: "Groups", icon: <Icon.Users size={12} {...ICON} /> },
+    { key: "supergroup_count", label: "Supergroups", icon: <Icon.MessageSquare size={12} {...ICON} /> },
+    { key: "channel_count", label: "Channels", icon: <Icon.Megaphone size={12} {...ICON} /> },
+  ];
+
+  return (
+    <Section title="Classification" icon={<Icon.Megaphone size={13} {...ICON} />}>
+      <div className="flex flex-wrap items-center gap-2 py-1">
+        <Button
+          size="sm"
+          loading={start.isPending}
+          disabled={running || start.isPending}
+          onClick={() => start.mutate()}
+        >
+          <Icon.Verify size={12} {...ICON} />
+          {scan.data ? "Rescan now" : "Scan conversations"}
+        </Button>
+        <label className="flex items-center gap-1.5 text-[12px] text-muted">
+          <input
+            type="checkbox"
+            checked={storeDetails}
+            onChange={(event) => setStoreDetails(event.target.checked)}
+            className="accent-accent"
+          />
+          store one row per conversation
+        </label>
+      </div>
+
+      {scan.isLoading && <SkeletonText lines={2} />}
+      {scan.isError && <ErrorState error={scan.error} onRetry={() => scan.refetch()} />}
+
+      {scan.data === null && !scan.isLoading && !scan.isError && (
+        <p className="py-1 text-[12.5px] text-faint">
+          Not classified yet. A scan opens the account read-only and counts what kind of
+          conversations it holds — no messages are read or stored.
+        </p>
+      )}
+
+      {scan.data && (
+        <>
+          <div className="flex flex-wrap items-center gap-2 py-1">
+            <Pill
+              size="sm"
+              kind="plain"
+              dot
+              tone={finished ? "good" : running ? "warn" : "bad"}
+              value={scan.data.status}
+            />
+            {scan.data.started_at && (
+              <span className="text-[11px] text-faint">
+                {running ? "started" : "finished"}{" "}
+                <RelativeTime value={running ? scan.data.started_at : (scan.data.finished_at ?? scan.data.started_at)} />
+              </span>
+            )}
+          </div>
+
+          {scan.data.error && <Callout tone="bad" compact>{scan.data.error}</Callout>}
+
+          {finished && (
+            <div className="grid grid-cols-3 gap-2 py-1.5">
+              {counts.map((item) => (
+                <div key={item.key} className="rounded-md border border-line px-2 py-1.5">
+                  <p className="flex items-center gap-1 text-[10.5px] uppercase tracking-[0.04em] text-faint">
+                    {item.icon}
+                    {item.label}
+                  </p>
+                  <p className="text-[16px] font-semibold tabular-nums text-ink">
+                    {scan.data?.[item.key] ?? 0}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {scan.data.unknown_count > 0 && (
+            <Row label="Unclassified">
+              <span className="text-warn">{scan.data.unknown_count} could not be classified</span>
+            </Row>
+          )}
+
+          {finished && storeDetails && (
+            <ConversationRows
+              conversations={conversations.data ?? []}
+              loading={conversations.isLoading}
+              error={conversations.error}
+              onRetry={() => conversations.refetch()}
+            />
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
+function ConversationRows({
+  conversations,
+  loading,
+  error,
+  onRetry,
+}: {
+  conversations: AccountConversation[];
+  loading: boolean;
+  error: unknown;
+  onRetry: () => void;
+}) {
+  if (loading) return <SkeletonText lines={4} />;
+  if (error) return <ErrorState error={error} onRetry={onRetry} />;
+  if (conversations.length === 0) {
+    return <p className="py-1 text-[12.5px] text-faint">This scan stored no per-conversation rows.</p>;
+  }
+  return (
+    <div className="py-1">
+      <p className="mb-1 text-[11px] uppercase tracking-[0.05em] text-faint">
+        {conversations.length} conversations
+      </p>
+      <ul className="divide-y divide-line border-t border-line">
+        {conversations.map((row) => (
+          <li key={row.id} className="flex items-center gap-2 py-1.5 text-[12px]">
+            <span className="w-[76px] shrink-0">
+              <Pill size="sm" kind="plain" value={row.conversation_type} />
+            </span>
+            <span className="min-w-0 flex-1 truncate text-ink">
+              {row.title || (row.username ? `@${row.username}` : "—")}
+              {row.username && row.title && (
+                <span className="ml-1.5 text-faint">@{row.username}</span>
+              )}
+            </span>
+            {(row.is_pinned || row.is_archived) && (
+              <span className="shrink-0 text-[10.5px] text-faint">
+                {row.is_pinned ? "pinned" : ""}
+                {row.is_pinned && row.is_archived ? " · " : ""}
+                {row.is_archived ? "archived" : ""}
+              </span>
+            )}
+            {row.last_activity_at && (
+              <span className="shrink-0 text-[10.5px] text-faint">
+                <RelativeTime value={row.last_activity_at} />
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

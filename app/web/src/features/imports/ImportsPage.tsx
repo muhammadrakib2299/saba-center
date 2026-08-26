@@ -20,6 +20,7 @@ import {
   api,
   type ImportPreview,
   type ImportPreviewItem,
+  type ImportProgress,
   type ImportReport,
   type ImportScan,
   type ImportSummary,
@@ -347,11 +348,7 @@ export function ImportsPage() {
               <span className="text-[11px] text-faint">Preview probes the exits now; the import re-checks the exits it uses in the worker.</span>
             </div>
 
-            {running && (
-              <Callout tone="info" compact className="mt-3" icon={<Icon.Spinner size={13} {...ICON} className="animate-spin" />}>
-                Reading one pair at a time — duplicates skipped, broken artefacts quarantined, and nothing in the source folder modified.
-              </Callout>
-            )}
+            {running && <ImportRunning progress={task.data?.result?.progress} />}
 
             {problem !== null && (
               <Callout tone="bad" compact className="mt-3">
@@ -527,6 +524,38 @@ function AdmissionVerdict({ scan }: { scan: ImportScan }) {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** What a running import has done so far, from `Task.result.progress`.
+
+ *  Before the worker's first progress write lands, or while an older task runs, there is
+ *  no contract to render — so this falls back to the plain "one pair at a time" callout
+ *  instead of showing zeros the operator would read as a stuck import. */
+function ImportRunning({ progress }: { progress?: ImportProgress }) {
+  if (!progress) {
+    return (
+      <Callout tone="info" compact className="mt-3" icon={<Icon.Spinner size={13} {...ICON} className="animate-spin" />}>
+        Reading one pair at a time — duplicates skipped, broken artefacts quarantined, and nothing in the source folder modified.
+      </Callout>
+    );
+  }
+
+  return (
+    <div className="mt-3 rounded-[10px] border border-line bg-sunken px-3 py-2.5">
+      <div className="flex items-baseline gap-2 text-[12px] font-semibold text-ink">
+        <Icon.Spinner size={13} {...ICON} className="animate-spin self-center text-accent" />
+        Importing {progress.processed} of {progress.total}
+        <span className="ml-auto font-normal tabular-nums text-muted">{progress.percentage}%</span>
+      </div>
+      <Progress className="mt-2" value={progress.processed} max={progress.total} />
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px]">
+        <Outcome label="imported" value={progress.imported} tone="text-good" />
+        <Outcome label="duplicate" value={progress.duplicate} tone="text-muted" />
+        <Outcome label="quarantined" value={progress.quarantined} tone="text-warn" />
+        <Outcome label="failed" value={progress.failed} tone="text-bad" />
+      </div>
     </div>
   );
 }

@@ -80,6 +80,11 @@ class ImportReport:
     by_country: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     items: list[ImportItemResult] = field(default_factory=list)
+    total: int = 0
+    """How many candidates the scan found — known before the first pair is copied."""
+    failed: int = 0
+    """The subset of quarantined items that failed *unexpectedly* (defensive handler).
+    Progress only; the report's reconciliation still counts them under quarantined."""
 
     @property
     def reconciles(self) -> bool:
@@ -626,7 +631,12 @@ class Importer:
             raise
 
         report = ImportReport(import_id=import_id, source_path=str(source), warnings=list(warnings))
+        report.total = len(candidates)
         counts: Counter[str] = Counter()
+
+        # The answer to "how big is this?" exists before the first pair is copied.
+        if progress:
+            progress(report)
 
         try:
             for candidate in candidates:
@@ -636,6 +646,7 @@ class Importer:
                         result = self._process(session, import_id, candidate)
                 except Exception as exc:  # pragma: no cover - defensive, must never abort a run
                     log.error("import.item_failed", stem=candidate.stem, error=str(exc))
+                    report.failed += 1
                     result = ImportItemResult(
                         phone=candidate.phone or candidate.stem,
                         outcome=ImportItemOutcome.QUARANTINED,

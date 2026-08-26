@@ -3504,3 +3504,67 @@ defaults to `check_proxies=true`, so existing API callers see no behaviour chang
 **Next:** Phase 3 — live import progress (use the existing `Importer.run` progress
 mechanism, surface it through the task, and render it in the running callout). Waiting for
 approval.
+
+## 39 · 2026-08-27 — Import repair, Phase 3: live import progress
+
+**Asked:** complete the existing `Importer.run(progress=...)` mechanism instead of building
+a second progress system — a clear contract (`status, total, processed, imported, duplicate,
+quarantined, failed, percentage`), surfaced through the task infrastructure without writing
+to the database once per pair, and rendered by the frontend.
+
+**Current implementation / root cause:** `Importer.run` already accepted a `progress`
+callback and invoked it per pair, but the worker never passed one and `Task.result` was
+written only once at completion — so the UI had a spinner and a static sentence for the
+whole run.
+
+**Planned changes (and what was actually done):**
+
+1. `services/importing.py` — `ImportReport` gained `total` (candidate count, known before
+   the first copy) and `failed` (the subset of quarantined items that failed unexpectedly;
+   reconciliation still counts them under quarantined). `run()` now calls `progress(report)`
+   once right after the scan (processed=0, total=N) and then after each pair as before, and
+   increments `report.failed` in the defensive per-item handler.
+2. `worker.py` —
+   - `progress_payload(report)` builds the exact contract dict with a rounded percentage.
+   - `_write_progress(task_id, report)` writes `Task.result = {"progress": ...}`,
+     best-effort and suppressed — a progress write can never fail the import.
+   - `_import_path` passes a throttled callback (at most one write per 0.8s, always the
+     final snapshot) into `Importer.run`.
+   - A `contextvars.ContextVar` carries the running task id so handlers can write progress
+     without changing every handler signature; `run_once` sets and resets it on all paths.
+   - The final handler result still overwrites `Task.result` on completion, so the contract
+     is unchanged for anything that already read `result.import_id`.
+3. Frontend — `client.ts` gains `ImportProgress` and `Task.result.progress`; `ImportsPage`
+   renders a new `ImportRunning` panel: "Importing X of Y · Z%", a progress bar, and
+   imported/duplicate/quarantined/failed counts. Before the first progress write lands it
+   falls back to the old static callout rather than showing misleading zeros. Polling still
+   stops on terminal task states (unchanged).
+
+**Tests added — `tests/test_import_progress.py` (6 tests):** the importer reports total
+upfront and then each pair; unexpected item failures are counted in `failed`; the payload
+matches the exact contract and rounds/guards percentages; `_write_progress` stores under
+`Task.result["progress"]`; `_import_path` wires the existing callback (first write total=2
+processed=0, last processed=2).
+
+**Verified:**
+
+- `python -m pytest tests/test_import_progress.py` → **6 passed**.
+- `test_import_progress + test_importing + test_import_state` → **39 passed**.
+- `ruff check` + `ruff format --check` clean; `tsc -b` clean; `npm run build` clean.
+- Full suite → **369 passed, 5 skipped, 0 failed**. (One earlier full-suite run showed 4
+  spurious errors: I had run `npm run build` concurrently, and Vite clears `dist/` while it
+  rebuilds, so `StaticFiles(directory=dist/assets)` briefly could not find its directory.
+  Re-running with the build finished is clean. Not a code change — an environment race to
+  avoid in future phases: never build while pytest is running.)
+
+**Risks remaining:** the throttled write is best-effort — a database hiccup mid-run leaves
+the last progress snapshot until the next interval; harmless. Browser refresh during an
+import still loses the task id; that is exactly Phase 4's job.
+
+**Files changed:** `app/server/services/importing.py`, `app/server/worker.py`,
+`app/web/src/api/client.ts`, `app/web/src/features/imports/ImportsPage.tsx`,
+`tests/test_import_progress.py` (new).
+
+**Next:** Phase 4 — active import recovery after a browser refresh (detect unfinished
+`ImportRun`s on page load, reconnect to their tasks, resume polling, restore progress).
+Waiting for approval.

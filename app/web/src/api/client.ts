@@ -479,13 +479,26 @@ export type AccountStats = {
 
 export type BulkResult = { action: string; changed: number; skipped: { phone: string; reason: string }[] };
 
+/** Live per-item import progress, written by the worker into `Task.result.progress`
+ *  while the import runs, then replaced by the final result on completion. */
+export type ImportProgress = {
+  status: string;
+  total: number;
+  processed: number;
+  imported: number;
+  duplicate: number;
+  quarantined: number;
+  failed: number;
+  percentage: number;
+};
+
 export type Task = {
   id: number;
   kind: string;
   state: string;
   attempts: number;
   last_error: string | null;
-  result: ({ import_id?: number; code?: string | null; source?: string; waited_s?: number; detail?: string } & Record<string, unknown>) | null;
+  result: ({ import_id?: number; progress?: ImportProgress; code?: string | null; source?: string; waited_s?: number; detail?: string } & Record<string, unknown>) | null;
   created_at: string;
   updated_at: string;
 };

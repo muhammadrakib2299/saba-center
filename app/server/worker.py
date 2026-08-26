@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import inspect
 import os
 import socket
+import time
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
@@ -45,6 +47,12 @@ LOCKED_GIVE_UP_AFTER = timedelta(days=1)
 
 Handler = Callable[[dict[str, Any]], Any]
 _handlers: dict[str, Handler] = {}
+
+#: The task ``run_once`` is executing, for handlers that write live progress back to the
+#: task row without changing every handler's signature.
+_current_task_id: contextvars.ContextVar[int | None] = contextvars.ContextVar(
+    "worker_current_task_id", default=None
+)
 
 
 def _call(func: Handler, payload: dict[str, Any]) -> dict[str, Any]:
@@ -90,13 +98,63 @@ def enqueue(
 
 
 # --- handlers --------------------------------------------------------------
+def progress_payload(report: Any) -> dict[str, Any]:
+    """The live-progress contract stored under ``Task.result["progress"]``.
+
+    ``report`` is the importer's :class:`~app.server.services.importing.ImportReport`,
+    which the worker's progress callback receives after the scan and after every pair.
+    """
+    total = int(report.total or 0)
+    return {
+        "status": "running",
+        "total": total,
+        "processed": int(report.found),
+        "imported": int(report.imported),
+        "duplicate": int(report.duplicates_skipped),
+        "quarantined": int(report.quarantined),
+        "failed": int(report.failed),
+        "percentage": round((report.found * 100) / total) if total else 100,
+    }
+
+
+#: How often live progress may touch the task row. The importer calls the callback once
+#: per pair; a thousand-pair folder should not mean a thousand small UPDATEs.
+PROGRESS_WRITE_INTERVAL_S = 0.8
+
+
+def _write_progress(task_id: int, report: Any) -> None:
+    """Best-effort live progress. A failure here must never fail the import itself."""
+    with contextlib.suppress(Exception), session_scope() as session:
+        task = session.get(Task, task_id)
+        if task is not None:
+            task.result = {"progress": progress_payload(report)}
+
+
 @handler("import_path")
 def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
     source = validate_source(str(payload["source_path"]))
     verify = bool(payload.get("verify_after", True))
     proxies = bool(payload.get("check_proxies", True))
+    task_id = _current_task_id.get()
+    last_write = 0.0
+
+    def progress(report: Any) -> None:
+        nonlocal last_write
+        if task_id is None:
+            return
+        now = time.monotonic()
+        final = int(report.found) >= int(report.total or 0) and int(report.total or 0) > 0
+        if not final and now - last_write < PROGRESS_WRITE_INTERVAL_S:
+            return
+        last_write = now
+        _write_progress(task_id, report)
+
     report = Importer().run(
-        Path(source), note=payload.get("note"), verify_after=verify, check_proxies=proxies
+        Path(source),
+        note=payload.get("note"),
+        verify_after=verify,
+        check_proxies=proxies,
+        progress=progress,
     )
 
     # Workflow A, step 8: copying the files is not the end of an import. Every new
@@ -384,6 +442,7 @@ def run_once(owner: str | None = None) -> bool:
         log.error("task.no_handler", task_id=task_id, kind=kind)
         return True
 
+    token = _current_task_id.set(task_id)
     try:
         result = _call(func, payload)
     except LockedError:
@@ -415,6 +474,7 @@ def run_once(owner: str | None = None) -> bool:
                 deferred.last_error = "waiting for the vault to be unlocked"
                 deferred.next_run_at = utcnow() + LOCKED_RETRY_AFTER
                 log.info("task.deferred_locked", task_id=task_id, kind=kind)
+        _current_task_id.reset(token)
         return True
     except Exception as exc:
         with session_scope() as session:
@@ -429,6 +489,7 @@ def run_once(owner: str | None = None) -> bool:
                 failed.state = TaskState.PENDING
                 failed.next_run_at = utcnow() + timedelta(seconds=min(60, 2**attempts))
         log.error("task.failed", task_id=task_id, kind=kind, attempt=attempts, error=str(exc))
+        _current_task_id.reset(token)
         return True
 
     with session_scope() as session:
@@ -440,6 +501,7 @@ def run_once(owner: str | None = None) -> bool:
         done.lease_until = None
         done.last_error = None
     log.info("task.done", task_id=task_id, kind=kind)
+    _current_task_id.reset(token)
     return True
 
 

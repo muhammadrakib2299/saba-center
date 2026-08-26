@@ -24,8 +24,14 @@ Mandatory before a buyer's first live run, and after **any** of: a marker change
 change, an observed wording change, a Telethon upgrade, a proxy provider change.
 
 1. Pick 3–5 accounts across two countries.
-2. Run with `dry_run = true` (the default) and `--safe-mode` on.
-3. Read **every** transcript, not the verdict column.
+2. Run with `dry_run = true` (the default). Safe mode can stay on.
+   *A dry run opens the conversation and stops.* It sends the buyer's entry command and
+   nothing else — never the number, never the login code — so no account is handed over
+   and the same accounts can be run live afterwards. It was not always so: until
+   2026-08-26 the interpreter had no idea a run was dry, only settlement did, and
+   following this ritual handed working credentials to the buyer.
+3. Read **every** transcript, not the verdict column. `GET /offers/{id}/transcript`, or
+   the *Read it* button under **Sell → Needs reading**.
 4. Check each verdict against the reply *and* the marker that matched.
 5. Anything `unknown` → add a marker via the tester, read the danger report, save.
 6. Only then does `live_runs_enabled` come back, and only for that rules version.
@@ -34,8 +40,9 @@ The system enforces the gate; the reading is the operator's job and cannot be au
 
 ## 3. Incident playbook
 
-**A live run is behaving strangely.** Stop it — it finishes the current offer and halts, never
-mid-settlement. Read the last three transcripts. If a verdict was wrong, check whether it
+**A live run is behaving strangely.** Stop it — **Sell → Runs → Stop**, or
+`POST /sell/runs/{id}/stop`. It finishes the account it is on, including that account's
+settlement, and halts: a run is never abandoned half-way through the one-way door. Read the last three transcripts. If a verdict was wrong, check whether it
 caused a sign-out (`offers.signed_out`), disable the marker that matched, then resume.
 
 **A buyer's column is empty, or its freshness says `never`.** Open Prices and read the
@@ -60,6 +67,13 @@ disagrees with the buyer's list is an announcement from weeks ago; the command s
 What remains is forensics, and they exist: `matched_marker_id`, `rules_version`, the
 transcript, the audit event. Fix the marker, run the danger report against the corpus to see
 whether others are at risk, and note it on the buyer.
+
+**Nothing is verifying, and the tasks are dead.** Check whether the vault was locked when
+they ran: `verify_account` and `check_proxies` both need it, and a locked vault used to burn
+all three retries in seven seconds and mark the task DEAD for good. It now *defers* — a
+minute at a time, for up to a day — so the fix is simply to unlock and wait. If you see a
+pile of `dead` tasks whose error is "The vault is locked", they predate that change; the
+next `verify_sweep` re-queues those accounts.
 
 **Everything is coming back `unknown`.** Almost always the proxy, not the classifier. The
 breaker should already have paused the run after 3 consecutive failures. Do not "just retry" —
@@ -112,7 +126,10 @@ Nightly, automatic, encrypted, 14 daily + 8 weekly.
 
 **Restore drill — quarterly, on a copy:**
 
-1. Restore `app.db` and the vault archive to a scratch directory.
+1. Decrypt both artefacts into a scratch directory:
+   `tgsell backup --restore data/backups/app-<stamp>.db.enc --to scratch/app.db`
+   and the same for `vault-<stamp>.zip.enc`. They are AES-GCM under the vault key, so this
+   needs the passphrase and this machine's keyring.
 2. Start with `--vault <scratch> --safe-mode`.
 3. Run `cli doctor`: pair integrity, hash manifests, DB↔vault agreement, ACLs.
 4. Verify 5 accounts read-only and confirm the sales totals match the source.

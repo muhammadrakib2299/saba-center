@@ -2476,3 +2476,287 @@ acknowledgement still settles nothing; a dry run never settles on a receipt.
 * Safe mode and per-buyer `live_runs_enabled` are still shut, and both must be opened
   deliberately before any of this can fire.
 * NewOne is unaffected: `supports_automated_settlement = 0`, so it settles by hand (**D20**).
+
+---
+
+## 30 · 2026-08-26 — A whole-project audit, and the 42 defects it found
+
+**Asked:** *"explore the projects, read full session.d file, inside docs files all explore
+one by one, try to find out buggs, errors, gaps, backend + frontend both"* — then, after
+reading the findings: *"fix all one by one"*.
+
+Read SESSION.md end to end, all twenty documents in the README's order, then traced the code
+each document describes: 21.3k lines of Python and 15.7k of TSX. Every finding below was
+checked by running it, by reading it at the line cited, or against the live database through
+a read-only connection.
+
+### What was already true, because it changes what the rest means
+
+The CI gate passes exactly as claimed — `ruff check`, `ruff format --check`, 315 tests. The
+models and the Alembic migrations agree column for column, verified against a database built
+from nothing through all ten revisions. No credential is tracked in git. `domain/` really is
+pure, only `infra/telegram/` imports Telethon, and `log_out()` really does have one call
+site. The frontend has no `dangerouslySetInnerHTML` anywhere, handles money as integer cents
+throughout, and never sends a masked phone back to the API.
+
+**None of the 42 defects is a symptom of sloppy work.** They cluster into three shapes, and
+the shapes are the useful part.
+
+### Shape one — the guard exists, one path over
+
+Every one of these had its correct implementation written a few lines away.
+
+**A confirmation for someone else's number signed out our account.** `classify()` never
+compared the phone in the buyer's reply to the offer's phone. Both bots confirm accounts
+unprompted, one line each — BUYERS.md documents it, and it is the stated reason
+`_handover_acknowledged` checks the phone. Proven end to end:
+
+```
+reply was about : 99988877766
+our account     : 34600333214
+verdict         : sold
+logged out      : ['34600333214']      <- the wrong credential
+sale recorded   : 100                  <- $1.00 booked against another number's payment
+```
+
+`classify(..., expect_phone=)` now returns `unknown` for a message about a different
+account, and `settle()` re-reads the stored reply as a second gate. A message naming *no*
+account — "This country is full" — is still judged on its words.
+
+**Safe mode did not stop the hand-over, only the sign-out.** `run_offers` checked
+`live_runs_enabled`, the confirmation token and the proxy breaker, and never
+`safety.active()`. With safe mode on, a live run completed the whole dialogue first:
+
+```
+    -> 7407502440: '/sell'
+    -> 7407502440: '34600333214'      <- the number
+    -> 7407502440: '55555'            <- the login code
+detail : settlement refused: Safe mode is on.
+```
+
+The buyer can now sign in and keep the account, and we have not signed out — which is
+exactly the state **D29** was written to escape, reintroduced through the safety overlay.
+Safe mode guards `log_out()`; it does not guard the act that loses the asset. Refused at the
+top of `run_offers` now, before the first message.
+
+**A "dry run" was not dry.** The interpreter never learned a run was dry; only settlement
+did. So `submit_account` sent the number and `read_otp` sent the login code, and the
+rehearsal every document prescribes — *"pick 3–5 accounts, run with dry_run = true, read
+every transcript"* — handed working credentials to the buyer. It now stops before both and
+records what it would have sent. Which also settles a finding I had got half-wrong: a dry
+run no longer blocking the live run of the same account is *correct* only because a dry run
+no longer offers anything. `retry_tried` — documented in API.md, PRODUCT.md **B6** and the
+inherited audit, and implemented nowhere — now exists for the deliberate re-offer.
+
+**A locked vault killed tasks instead of deferring them.** The live database told this story
+without help:
+
+```
+07:28:37   31 accounts imported          (the §22 fresh-vault reset)
+07:30:17   verify_sweep queues 31 tasks
+07:30:24   all 31 DEAD — "The vault is locked."   7 seconds later
+07:31:58   operator unlocks the vault           91 seconds too late
+```
+
+The backoff is `min(60, 2**attempts)` — three attempts inside seven seconds against a
+condition that takes a person minutes. This is much of why the inventory has read "31
+unverified, blocked on the exit" for three sessions: the queue never reached the exit. Same
+class of bug §26 found and fixed for `check_proxies` and did not fix for `verify_account`.
+A `LockedError` is now a deferral — the attempt is given back, the retry pushed past human
+reaction time, and only a vault locked for a whole day gives up.
+
+**The hand-sale sign-out was one click, with no confirmation at all** — while the *less*
+dangerous automated path made you type the buyer's name. The backend had been returning
+`confirmation_phrase` for exactly that gate and `ManualSell.tsx` never read it. It also
+hard-coded `sign_out: true`, so a buyer that does not require a sign-out had its account
+destroyed anyway, and a sale for an account already signed out elsewhere could not be
+recorded. Both fixed; the sign-out now follows the buyer's own `requires_sign_out` and asks.
+
+**A network blip during an import blanked the whole application.** `request()` wraps only
+*HTTP* failures in `ApiError`; a connection reset rejects with a plain `TypeError`.
+`ImportsPage` cast it blindly and rendered `problem.problem.detail` — and there was no
+ErrorBoundary anywhere in the SPA. Every other page used `problemOf(err)?.detail`.
+
+**The run targeted a different set than the one confirmed.** `SellPage` called `phonesFor()`
+for the preview and again at click, so the run went out against whatever a fresh query
+returned. A live run was caught by **B15** — but in the worker, after the UI had already
+said "Live run started"; a dry run had no token and was never caught.
+
+### Shape two — the capability was built and the control was not
+
+`set_live_runs` existed and no route called it, so `live_runs_enabled` could only go
+False -> False and **an automated live run was unreachable through the product** while three
+separate places refused one without it. The Getting-Started step "Turn live runs on" pointed
+at a page that could only display it. Likewise: no way to stop a run (OPERATIONS §3's
+incident playbook opens with *"Stop it"*), to read a transcript (which the dry-run ritual,
+the tour and the run-preview blocker all insist on), to retire a marker (the thing that
+triggers sign-outs), to mark a reply read, to acknowledge a price alert, or to adjust or
+verify a sale — every one an implemented, tested endpoint or service function with nothing
+calling it. All now reachable.
+
+### Shape three — the documents described the design, not the build
+
+27 endpoints, 15 columns, an OTP metric and the entire WebSocket protocol were specified and
+absent. `otp_attempts`/`otp_received` were declared, migrated, read by
+`reporting.otp_success` and written by nothing, so the per-country OTP success rate — an
+OPERATIONS §7 "act below 70%" threshold and the headline mitigation for **R3** — reported an
+empty list forever. `account.sold_offer_id` was assigned in two services, documented in
+DATABASE.md, and was not a column: SQLAlchemy accepts an unknown attribute and drops it at
+flush. Migration `c1d7e4a90f56` adds it and backfills from the offers that signed each
+account out.
+
+Backups were the sharpest one. SECURITY.md lists T6's control as *"Encrypt before writing;
+never plaintext outside the vault"*; `backup.py` wrote a plain zip. Opening the operator's
+own archive:
+
+```
+.session files inside   : 31
+encrypted?              : False
+read accounts/2385912118/account.session -> 28672 bytes, no password needed
+```
+
+Now AES-GCM under the vault key, plaintext intermediates shredded, `tgsell backup --restore`
+as the other half — encryption without a tested decrypt path is a one-way door of its own —
+and a locked vault skips the backup rather than downgrading it.
+
+**And D29 changed what "normal" means without the watchers being updated.** Signing out on
+the receipt made `verdict != sold` the healthy state, so the notification feed had both its
+critical alerts inverted: a textbook-correct sale raised *"1 account was destroyed and
+nothing was paid. This should always be zero"*, while a genuinely
+handed-over-but-unsigned-out account raised nothing at all.
+`settlement.reconcile_internal` got both right; the two disagreed. The review-queue counter
+had the same problem — a receipt reads `unknown` by design and was being counted as an
+unread reply.
+
+### Everything else
+
+Readiness and routing disagreeing about a stale price, so the drawer said "ready — pays
+100c" about a price a run would refuse. The reconcile preview hardcoding `sales_recorded=0`
+while promising to say what would change (it now runs the real ingest inside a savepoint and
+rolls it back). Reconciled offers parked in `AWAITING_REPLY`, which startup recovery turns
+into false "needs attention" warnings at every boot. `verify_sweep` enqueueing with
+`account_id=None`, invisible to the **B23** per-account guard. A `sold` verdict with no
+parsed price booking a silent `$0.00`, indistinguishable from the **B8** duplicate case that
+is meant to be the only zero. `signout_on_duplicate` stored and never read. A fresh clone
+having no UI at all, because `dist/` is gitignored and `run.cmd` had no `npm` in it. The
+Sales screen silently stopping at 200 rows, so every figure on the money screen came from a
+slice. Table selection spanning filters and pages, with bulk Verify firing on the hidden
+set. The marker tester arming Save for a pattern it never tested. Shallow audit redaction.
+Three swallowed UI errors. `run_task_now` never awaiting an async handler. Half a settlement
+guard that was a truthy constant.
+
+### Verified
+
+```
+$ ruff check app/ tests/            All checks passed!
+$ ruff format --check app/ tests/   82 files already formatted
+$ pytest -q                         337 passed
+$ npm run build (app/web)           clean, tsc -b strict
+$ alembic                           f1c9a4e7b382 -> c1d7e4a90f56
+```
+
+`tests/test_audit_fixes.py` is new: 21 tests, one per defect that can be pinned by one, each
+written to fail against the code as it stood this morning. The three criticals were each
+proven *first* as a defect — a probe asserting the bug — and the probe then re-run against
+the fix.
+
+### Two things I got wrong on the way, recorded because the pattern repeats
+
+1. **I reported the dry-run/live-run block as a workflow bug and half-diagnosed it.** The
+   real cause was worse: a dry run was handing the account over, so B6 was right to count
+   it. Fixing the actual defect made my proposed fix correct as a side effect. The
+   difference matters — I nearly weakened B6 to work around a symptom.
+2. **I listed the onboarding checklist's final step as unfinishable.** It requires
+   `not safe_mode`, and I read that as drift from §18. It is not: a live run genuinely
+   requires safe mode off, so the step is telling the truth. Dropped, not fixed.
+
+### The last nine, and a correction to this entry
+
+I wrote *"all fixed and verified"* above with nine items still open — the small end of the
+list, but I had said "all", and that was not true when I said it. They are done now, and
+recording the overclaim matters more than the items:
+
+* **`attempt_no` never incremented.** Declared in P1, defaulted to 1 forever, so a
+  deliberate re-offer (which `retry_tried` now makes reachable) was indistinguishable from a
+  first attempt. It counts the prior offers for that account and buyer.
+* **`POST /offers/{id}/settle` had no button**, on a Settings panel whose own text says
+  *"the door can still be walked back through"*. Each stuck offer now carries a
+  *Finish the sign-out* action; settlement is idempotent and resumes at the archive step.
+* **`PATCH /accounts/{phone}` had no caller**, so `notes`, `held_reason` and `cost_cents`
+  could not be entered — and `notes` was not displayed anywhere either. A *Your notes*
+  section in the drawer writes all three. `cost_cents` is **[Q1]**: the column exists so the
+  answer has somewhere to go, and without a field it never could.
+* **`POST /buyers/{key}/pin-peer` had no caller**, while OPERATIONS §3 carries a playbook
+  entry for a handle that starts resolving somewhere new — *"confirm out of band, then
+  re-pin deliberately"*. Now a `change` control on the buyer card, with that warning on it.
+* **Escape closed every stacked overlay at once.** Each drawer, modal and dialog attached
+  its own unstacked `window` listener, so dismissing the command palette also closed the
+  drawer behind it — discarding a fetched login code with it. Overlays are a stack now and
+  Escape closes the top one.
+* **"Still inside the verification window" counted overdue sales too.** Those are opposite
+  facts: one is money that has not landed yet, the other is the one that needs a person.
+  Counted and shown separately.
+* **Inventory's "Worth" totalled sold, held and quarantined rows** at full best price — an
+  inventory valuation of things that are not for sale. Sellable only, and the header says so.
+* **The revenue chart drew 30 buckets for a 90-day range** without saying it had.
+* **A dead `quarantine` branch** in the inventory confirm dialog, with labels from the
+  release case. Left in place but no longer reachable by mistake.
+
+### Verified again, after those
+
+```
+$ ruff check app/ tests/            All checks passed!
+$ ruff format --check app/ tests/   82 files already formatted
+$ pytest -q                         337 passed
+$ npm run build (app/web)           clean, tsc -b strict
+$ cli doctor                        1 problem — cryptg is not installed
+```
+
+That last line is the point of the `doctor` change: it used to print Telethon's own
+*"falling back to (slower) Python encryption"* warning and report **no problems found**
+directly underneath it. Capturing the message is not reliable — it fires at first import,
+long before `doctor` runs — so the *condition* is checked instead. Every account on this
+machine is doing AES in pure Python, through a SOCKS5 exit. `pip install cryptg` fixes it.
+
+**Three of the 42 were not defects and were dropped rather than "fixed":** the onboarding
+checklist's final step (it requires safe mode off, and a live run genuinely does, so it was
+telling the truth); the dry-run/live-run block as I first described it (the real cause was
+that a dry run handed the account over, which is a different and worse bug); and `dist/`
+being gitignored (correct — `run.cmd` building it is the fix, not tracking it).
+
+### And the reconcile screen, which was the last one reachable only from a CLI
+
+`POST /buyers/{key}/reconcile` and `…:preview` have existed since P1 and nothing in
+`app/web` called either — a gap §21 recorded and left open, on the grounds that it was a new
+screen and the UI deserved a considered pass rather than a bolt-on. It is a modal on
+**Sales**, because that is where the question is asked: paste what the bot said, one message
+per block, see what it *would* change, then apply it.
+
+The preview is the real ingest run inside a savepoint and rolled back, not a second
+implementation of the rules — which is the only way it can be trusted to match what
+committing does. Every runbook step that says "run a reconcile" is now reachable without the
+CLI: finalising a wait-time sale when `Congrats … Add $X` finally lands, mirroring
+`/settings` into `buyer_balances`, and seeing the numbers a buyer paid for that we have no
+record of ever holding.
+
+**Ten items remain open on TODO.md, and none of them is a defect from this audit** — four
+are questions that need an observation rather than code (**Q2**, **Q13**, **Q15**, **Q16**),
+and the rest are deliberate decisions and small features that predate it: offer history in
+the account drawer, channel prices stamped when read rather than when posted, the venv/CI
+Python split, `FROZEN` as a verify outcome, probing exits for pairs already held, and one
+more look at TG-Lion's HTTP API before the next parser is written.
+
+**One tooling note, because it nearly cost work.** Writing a file with `pathlib.write_text`
+truncates it *before* encoding, so a `UnicodeEncodeError` part-way through leaves an empty
+file rather than the original. `SalesPage.tsx` went to zero bytes that way. Git had it, and
+the three fixes on top of it were re-applied and re-verified — but the safe habit is to
+encode first and write bytes, or to keep the content out of the shell entirely.
+
+### What this does not change
+
+**Nothing here has been run against a live buyer.** The exit still rejects our credentials,
+no account is verified, and — found in the live database rather than in the code — the
+seller account `+8801611345818` reads `authorized=0, active=0`, so it is not connected,
+whatever `docs/TODO.md` said this morning. Safe mode and every per-buyer `live_runs_enabled`
+are still off. The first automated run should still be one account, watched, after a dry run
+— and that dry run is now genuinely a rehearsal rather than a sale, which it was not before.

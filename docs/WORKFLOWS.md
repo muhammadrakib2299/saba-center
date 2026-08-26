@@ -102,12 +102,22 @@ Inventory → filter (sellable, country, stale?, 2FA?) → select
 
 No Telegram connection is made. This is the last point at which being wrong is free.
 
+**A dry run stops before the hand-over.** It sends the buyer's entry command — `/sell`, or
+nothing at all for TG GET, which takes the account with no command — and then records what
+it *would* have sent. The number and the login code never leave. That is what makes a dry
+run a rehearsal rather than a sale, and it is why the same accounts can be run live
+afterwards (**B6**).
+
 ### 4.2 Phase 2 — the gate
 
 ```
 click a cell → RunWizard
    dry-run toggle DEFAULTS TO DRY                                    [C1]
    limit pre-filled small (10); typed confirmation above 25          [C2]
+   a LIVE run is refused while safe mode is on — checked before the
+   first message, because a run hands the account over long before
+   it signs out, and a run that cannot sign out is the one state
+   neither buyer pays for                                     [B7b, D29]
         ▼  POST /sell/runs/preview
    returns: candidates (masked), per-country counts, expected revenue,
             rules_version, warnings, and — for a live run — a confirm_token

@@ -106,7 +106,7 @@ every data-quality finding in the audit ends at.
 | `register_time` / `imported_at` / `last_verified_at` | TEXT | |
 | `verify_result` | TEXT | `alive`/`dead`/`unreachable`/`needs_2fa` |
 | `held_reason` | TEXT | the `keep/` policy, finally written down (**M7**) |
-| `sold_offer_id` | FK → offers | |
+| `sold_offer_id` | INTEGER | Which offer sold it. Documented from P3 and **not migrated until 2026-08-26** — settlement and reconciliation both assigned it and SQLAlchemy dropped it on every flush. No FK: a legacy ledger row may name an offer that predates this database |
 | `notes` | TEXT | |
 | `lease_owner` / `lease_until` | TEXT | one client per account (**B23**, **I6**) |
 | `created_at` / `updated_at` / `deleted_at` | TEXT | |
@@ -163,14 +163,19 @@ stable and every offer records the rules that judged it.
 |--------|------|-------|
 | `buyer_id` · `country_iso` | FK · TEXT(2) | PK together |
 | `price_cents` | INTEGER | integers only; `1.4$` is `140` |
-| `qty_available` | INTEGER | null unless the buyer reports capacity |
+| `qty_wanted` | INTEGER | How many the buyer still wants, when the list says. NULL means *not published*, which is different from zero |
 | `source` | TEXT | `channel` \| `command` \| `manual` |
 | `capacity` | TEXT | `open` \| `full` \| `unknown` — TG-Lion publishes `→ Full` inline in its price list, so a closed country is known before an offer is spent (**B27**) |
-| `verification_seconds` | INTEGER | per country where the buyer states it (TG GET: 3600, but 21600 for `+44`) |
-| `direction` | TEXT | `pays_us` \| `charges_us` \| `unknown` — **[Q4]**; only `pays_us` routes |
 | `raw_line` | TEXT | `[🇺🇿]+998–UZ: 0.40$` — the evidence behind the parse |
-| `observed_at` · `stale_after` | TEXT | staleness is shown, never hidden |
-| `parse_ok` | INTEGER | 0 marks a value kept from before a failed parse (**B29**) |
+| `observed_at` | TEXT | staleness is shown, never hidden. Both `readiness` and `routing` refuse a price older than six hours |
+| `delisted_at` | TEXT | When a *complete* list from this buyer last omitted the country. Not buying is a different fact from paying less (**B19**); NULL means currently listed |
+
+> **Four columns this table was documented with and never had:** `qty_available`
+> (it is `qty_wanted`), `verification_seconds` (the window is read per *account* from the
+> buyer's own reply, not per country), `direction` (**[Q4]** was closed by **D25** — no
+> buyer API, so nothing charges us) and `parse_ok`/`stale_after` (**B29** is enforced by
+> never writing a failed parse at all, so there is no flag to keep). The §4 matrix query
+> below is written against the real columns.
 
 ### 3.7 `buyer_price_history`
 
@@ -178,11 +183,6 @@ stable and every offer records the rules that judged it.
 
 `id` · `buyer_id` · `country_iso` · `price_cents` · `source` · `observed_at`. Append-only.
 Turns a payout cut into an alert instead of a surprise in the monthly total.
-
-`offers.handover_ack_at` is when the buyer acknowledged **this** number back to us. It is
-what lets a sign-out happen without a `sold` verdict (**D29**), and it is deliberately a fact
-rather than a classification: no marker sets it, and the phone in the buyer’s message must
-match the offer’s.
 
 ### 3.8 `buyer_channels`
 
@@ -245,6 +245,16 @@ $0.40" becomes visible per run.
 
 Indexes: `(account_id, buyer_id)` · `(buyer_id, verdict)` · `run_id` · `settled_at` ·
 `(verdict, state)` for the review queue.
+
+`handover_ack_at` is when the buyer acknowledged **this** number back to us. It is what
+lets a sign-out happen without a `sold` verdict (**D29**), and it is deliberately a fact
+rather than a classification: no marker sets it, and the phone in the buyer’s message must
+match the offer’s. The classifier applies the same rule — a reply naming a different
+account classifies as `unknown` and changes nothing.
+
+`otp_attempts` / `otp_received` are written by the dialogue interpreter. They were declared
+in P1, read by `reporting.otp_success`, and written by nothing until 2026-08-26, so the
+per-country OTP success rate (**R3**) reported an empty list forever.
 
 `(account_id, buyer_id)` makes **B6** a query rather than a JSON scan. Uniqueness is not a
 constraint, because deliberate re-offers are legitimate; the rule lives in
@@ -328,7 +338,7 @@ LEFT JOIN offers o
        ON o.account_id = a.id AND o.buyer_id = b.id AND o.verdict <> 'country_full'
 LEFT JOIN buyer_country_prices p
        ON p.buyer_id = b.id AND p.country_iso = a.country_iso
-      AND p.direction = 'pays_us' AND p.observed_at > :fresh_since
+      AND p.delisted_at IS NULL AND p.observed_at > :fresh_since
 LEFT JOIN country_capacity cc
        ON cc.buyer_id = b.id AND cc.country_iso = a.country_iso
       AND (cc.reopen_after_at IS NULL OR cc.reopen_after_at > :now)

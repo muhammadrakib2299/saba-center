@@ -142,10 +142,19 @@ run?* The predecessor could answer the first of those six.
 ## 9. Backups
 
 - Nightly `VACUUM INTO` for the database plus an archive of the vault.
-- **Encrypted before writing** (age, or 7-Zip AES-256 with a key from the keyring). An
-  unencrypted backup is a second, less-guarded copy of every credential (**T6**).
-- 14 daily, 8 weekly; restore tested quarterly. A backup that has never been restored is a
-  hypothesis.
+- **Encrypted before writing**, with the vault's own data key (AES-256-GCM), because an
+  unencrypted backup is a second, less-guarded copy of every credential (**T6**). For a
+  while this was a claim rather than a control: `backup.py` wrote a plain zip holding every
+  live `.session`, openable with no password. It now encrypts both artefacts and shreds the
+  plaintext intermediates.
+- **A backup therefore needs the vault unlocked.** A scheduled backup while the app is
+  locked is skipped and reported — never silently downgraded to plaintext. A missed backup
+  shows as an ageing timestamp on the health panel, which is a failure you can see.
+- **Restoring is a command, not a paragraph:** `tgsell backup --restore <file>`. A backup
+  that cannot be restored is a hypothesis, and encryption without a tested decrypt path is
+  a one-way door of its own.
+- 14 of each artefact are kept. A weekly tier is **not** implemented — `_prune` keeps the
+  newest 14 database and 14 vault archives and nothing else. Restore tested quarterly.
 - `Privious_AC` (451 pairs) stays **out of the working tree**, encrypted and offline (**R6**,
   **[Q7]**). It is the largest single concentration of credentials in the operation and it
   earns nothing where it sits.

@@ -146,7 +146,11 @@ Numbered so code and tests can cite them.
 ### Selling
 
 - **B6 One number, one offer.** An account is offered to a given buyer at most once unless
-  the operator explicitly re-offers. Enforced in SQL, not by scanning a JSON file. **[E → R]**
+  the operator explicitly re-offers (`retry_tried`). Enforced in SQL, not by scanning a JSON
+  file. **A dry run is not an offer** and does not count: it opens the conversation and
+  stops before the number, so nothing was handed over and nothing was spent — which is what
+  makes the documented ritual (dry-run these accounts, read the transcripts, then run *these
+  accounts* live) possible at all. **[E → R]**
 - **B7** Only a `sold` or `duplicate` verdict may sign an account out. **[E]**
 - **B7b** **Signing out is part of the sale protocol, not bookkeeping.** TG GET refuses to
   verify an account while our own session is still live — *"you have an active session you
@@ -157,7 +161,10 @@ Numbered so code and tests can cite them.
 - **B8** `duplicate` signs out (the number is spent for that buyer) but records **$0.00**,
   never a guessed price. Per-buyer switch. **[E]**
 - **B9** A reply matching no marker is `unknown`: nothing sent, nothing changed, transcript
-  queued for review. **[E]**
+  queued for review. **And a reply that names a *different* account is `unknown` too** —
+  both bots confirm accounts unprompted, one line each, so somebody else's `Congrats` lands
+  in our window sooner or later. A marker matches words; only the phone number says whose
+  sale it was, and reading one as ours signs out the wrong credential. **[E]**
 - **B10** Marker order is fixed: **duplicate → failed → sold → country_full → blocked →
   needs_2fa → unknown**. Duplicate before failed, because duplicate lines contain failure
   words; reversing it swallows the category and accounts are never signed out. **[E]**

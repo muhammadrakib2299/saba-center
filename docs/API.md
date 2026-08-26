@@ -117,15 +117,21 @@ GET    /buyers                       + offerable counts, price freshness, live_r
                                        peer status, transport
 POST   /buyers                       {key, display_name, bot_handle, transport, commands, ...}
 PATCH  /buyers/{key}
+PATCH  /buyers/{key}                 {active, live_runs_enabled, requires_sign_out, notes}
 POST   /buyers/{key}/pin-peer        resolves the handle once and pins the id       (B13)
-GET    /buyers/{key}/dialogue    PUT /buyers/{key}/dialogue      resets live_runs_enabled
-POST   /buyers/{key}/dialogue/dry    replay the script against a recorded transcript
+POST   /buyers/seed                  insert the four observed buyers; never overwrites
 GET    /buyers/{key}/markers         ?include_retired=
-POST   /buyers/{key}/markers         {kind, pattern, is_regex, priority}
+POST   /buyers/{key}/markers         {kind, pattern, is_regex}
 DELETE /buyers/{key}/markers/{id}    retires (never deletes)                        (N4)
-POST   /buyers/{key}/markers/test    {kind, pattern, is_regex}
-                                     → {matches, verdict_shift[], dangerous_count}
+POST   /buyers/{key}/markers:test    {kind, pattern, is_regex}
+                                     → {total_checked, newly_destructive, is_dangerous, changed[]}
+POST   /buyers/{key}/reconcile       → 202 task: ingest the buyer's own messages
+POST   /buyers/{key}/reconcile:preview  what it *would* change, computed and rolled back
 ```
+
+`live_runs_enabled` is on `PATCH /buyers/{key}` and nowhere else. It had no setter at all
+until 2026-08-26 — the service function existed, no route called it, and every other write
+set it to false — so an automated live run was unreachable through the product.
 
 `markers/test` is the endpoint that prevents the accident this whole system guards against: it
 reports how many past transcripts would newly classify as `sold`/`duplicate` — i.e. how many
@@ -134,15 +140,16 @@ accounts this edit would have destroyed.
 ### Prices
 
 ```
-GET    /prices/matrix                every buyer × country: price, qty, source, age, direction
-GET    /buyers/{key}/prices          one buyer's list + parse failures
-POST   /buyers/{key}/prices/refresh  → 202 task (command, API, or channel backfill)
-PATCH  /buyers/{key}/prices/{iso}    {price_cents} — manual override, flagged
-GET    /prices/history               ?buyer=&country=&from=&to=
-GET    /prices/alerts                drops, disappearances, parse failures, quote-vs-paid gaps
-GET    /buyers/{key}/channels   POST /buyers/{key}/channels  {handle_or_invite, format_key}
-                                     resolves and pins the channel id               (C10)
+GET    /prices                       ?buyer=   every row: price, capacity, qty, source, age
+POST   /prices/refresh               ask every active buyer and read every channel
+POST   /buyers/{key}/prices/refresh  ask one buyer now, through the connected account
+POST   /buyers/{key}/prices          paste a /list or /cap reply in
+GET    /prices/alerts                drops, disappearances, parse failures
+POST   /prices/alerts/{id}/ack       acknowledge one, so the panel can be cleared
 ```
+
+The buyer × country matrix is `POST /sell/overview`, not a `/prices/matrix` — it takes a
+filter, so it is a POST.
 
 ### Selling
 
@@ -159,16 +166,17 @@ POST   /sell/runs                {buyer, seller_account_id, account_ids, limit, 
                                   retry_tried, confirm_token}          → 202 run
 GET    /sell/runs                ?state=&buyer=&page=
 GET    /sell/runs/{id}           run + offers (paged) + live counters + expected vs earned
-POST   /sell/runs/{id}/pause     after the current offer settles
-POST   /sell/runs/{id}/resume
-POST   /sell/runs/{id}/stop
-POST   /sell/runs/{id}/retarget  {buyer} → child run for the remainder             (B11)
-GET    /offers                   ?verdict=&buyer=&run=&reviewed=&page=
-GET    /offers/{id}              offer + transcript + matched marker + quoted vs paid
+POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement
+GET    /sell/recovery            what the last restart found; nothing is ever re-sent
+GET    /offers                   ?verdict=&run=&unreviewed=&limit=
+GET    /offers/{id}/transcript   the verbatim exchange behind a verdict
 POST   /offers/{id}/review       {note} — clears it from the review queue
-POST   /offers/{id}/record       {verdict, price_cents, raw_line} — **manual result for a
-                                 mini-app sale completed by the operator**          (D20)
+POST   /offers/{id}/settle       → 202 task: resume a settlement that stopped mid-door
 ```
+
+A run is stopped, not paused: `run_offers` checks the flag *between* accounts, so the one it
+is working on finishes its settlement rather than being abandoned half-way through the
+one-way door.
 
 ### Sales and money
 
@@ -177,13 +185,17 @@ GET    /sales                    ?from=&to=&buyer=&country=&verified=&page=
 GET    /sales/summary            → {total_cents, count, per_buyer[], per_country[], per_day[],
                                     promised_vs_paid_cents}
 GET    /sales/{id}/receipt       the raw buyer confirmation, verbatim
-POST   /sales/{id}/verify        marks verification observed
-POST   /sales/{id}/adjust        {delta_cents, reason}                             (B19)
+POST   /sales/{id}/verify        marks the buyer's credit as observed               (B18)
+POST   /sales/{id}/adjust        {delta_cents, reason} — a signed row, never an edit (B19)
 GET    /sales/export.csv         ?from=&to=   (no secrets; phones masked by default)
-GET    /buyers/{key}/balance     mirrored balance / pending / income / level        (B31)
-POST   /buyers/{key}/balance/refresh  → 202 task
-GET    /reports/reconciliation   both directions, plus pending older than the window
+GET    /reports/reconciliation   sales without a sign-out, sign-outs without a sale
+GET    /reports/dashboard        the tiles: sold today/week, unreviewed, money outstanding
+GET    /reports/decay            dead-rate over time, per country                   (M9)
+GET    /reports/otp              login-code success per country                     (R3)
 ```
+
+Each buyer's mirrored balance rides on `GET /buyers` (`their_balance_cents`,
+`their_sold_count`, `their_balance_at`); it is written by a reconcile, not fetched on its own.
 
 ### Operations
 
@@ -195,11 +207,14 @@ POST   /sellers/login/start      {phone} → {login_id}
 POST   /sellers/login/code       {login_id, code}
 POST   /sellers/login/password   {login_id, password}
 PATCH  /sellers/{id}             {label, active}       DELETE /sellers/{id}
-GET    /settings                 PATCH /settings
-GET    /health                   worker, listener, seller, queue depth, breaker, price
-                                 staleness, backup age, vault
-GET    /audit                    ?entity=&action=&from=&to=                         (I8)
-GET    /reports/decay            dead-rate over time, per country                   (M9)
+GET    /health                   version, safe mode, vault, worker, queue depth, accounts
+GET    /jobs                     every scheduled job with its age and whether it is due
+GET    /tasks/{id}               one task's state and result — what the UI polls
+GET    /notifications            everything currently asking for a person, worst first
+GET    /onboarding               the six steps from an empty app to a live sale
+GET    /audit                    ?entity=&action=&actor=&q=&from=&to=               (I8)
+GET    /audit/actions            the action names actually present, for the filter
+POST   /backup                   → 202 task: an **encrypted** database + vault snapshot
 ```
 
 ## 5. Destructive endpoints and the confirmation token
@@ -250,7 +265,16 @@ Status mapping: `400` malformed · `401` locked · `403` role · `404` missing �
 conflict (the common one) · `422` semantic validation · `429` local rate limit · `503` worker
 down or breaker open.
 
-## 7. WebSocket
+## 7. WebSocket — **specified, not built**
+
+> Nothing below exists. There is no `/events` route, no event bus and no socket client:
+> `websocket` appears zero times in the Python and zero times in the TypeScript. The UI
+> polls instead, with `refetchInterval` on the queries that need to be live, and every
+> screen is correct without it — which is why this went unnoticed for so long.
+>
+> It is kept here because the event shapes are the right ones and this is the design to
+> build against, not because any of it is running. **ARCHITECTURE §9** and **UI-UX §7**
+> (the "Degraded — live updates reconnecting" state) describe the same unbuilt thing.
 
 ```
 GET /api/v1/events        (cookie-authenticated, same origin only)
@@ -278,6 +302,25 @@ GET /api/v1/events        (cookie-authenticated, same origin only)
 Client → server: `{"type":"ping"}` only. **The socket carries no commands** — every action is
 an HTTP request with an audit trail. If it drops, the UI falls back to polling and stays
 correct.
+
+## 7b. Specified elsewhere, not built
+
+Named in these documents and absent from the server. Listed rather than quietly deleted,
+because each one is a real gap with a real consequence — and because a document that
+describes the design as though it were the build is the failure this list exists to stop.
+
+| Missing | What depends on it |
+|---------|--------------------|
+| `GET`/`PATCH /settings` | The Settings tabs in UI-UX §4.8 — staleness window, drop threshold, retention, breaker — have no backing. Those values are code constants |
+| `POST /buyers`, `PUT /buyers/{key}/dialogue` | **D17**/**B24**: "a buyer is a form and a dry run". Adding or re-scripting a buyer means a migration, not a form |
+| `POST /buyers/{key}/dialogue/dry` | Replaying a script against a recorded transcript before saving it |
+| `GET`/`POST /buyers/{key}/channels` | A price feed is attached by migration; **D22**'s pin-by-id is enforced in the seed |
+| `PATCH /buyers/{key}/prices/{iso}` | The `manual` price source exists in the schema and cannot be entered |
+| `GET /prices/history` | `buyer_price_history` is written and never read back |
+| `POST /offers/{id}/record` | **D20**: the mini-app work-list result. Selling to NewOne goes through the hand-sale drawer instead, which does work |
+| `POST /sell/runs/{id}/pause`/`resume`/`retarget` | Workflow C's country-full switch to the next buyer. `stop` exists; these do not |
+| `GET /sell/runs/{id}`, `GET /offers/{id}` | A run detail view. The list endpoints carry enough for the current screens |
+| `PATCH /sellers/{id}` | Relabelling or deactivating a connected account |
 
 ## 8. What this API deliberately does not have
 

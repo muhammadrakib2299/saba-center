@@ -6,11 +6,22 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-25** (SESSION.md §29)
+Last updated: **2026-08-26** (SESSION.md §30)
 
 ---
 
 ## 🔴 Blocking everything — fix first
+
+- [!] **Reconnect the seller Telegram account.** The live database says
+      `+8801611345818` is `authorized=0, active=0` — it is **not** connected, whatever the
+      line further down this file used to claim. Without it there are no prices and no runs
+      at all. Settings → Connected accounts.
+
+- [!] **31 verify tasks are sitting `dead` with "The vault is locked".** They died seven
+      seconds after an import, ninety seconds before the operator unlocked (SESSION §30).
+      The cause is fixed — a locked vault now *defers* a task rather than killing it — but
+      those rows are still dead. The next `verify_sweep` re-queues those accounts; nothing
+      needs doing but letting it run with the vault unlocked.
 
 - [!] **The SOCKS5 exit rejects our credentials.** `gate.kookeey.info:1000` answers
       `auth_failed` — *"SOCKS5 authentication failed"*. **All 31 accounts share this one
@@ -30,8 +41,9 @@ Last updated: **2026-08-25** (SESSION.md §29)
       during verification (**D28**), so every account drawer reads *"never looked inside"*
       until the exit works.
 
-- [x] **~~Reconnect the seller Telegram account.~~** `+8801611345818` is connected,
-      authorized and active. It pulled 438 price lines from three buyers on 2026-08-25.
+- [!] **~~Reconnect the seller Telegram account.~~** ← **this was wrong.** It read as done
+      on 2026-08-25 and the live database says `authorized=0, active=0`. Moved to the top of
+      this file. It did pull 438 price lines that day; it is not connected now.
 
 ---
 
@@ -98,6 +110,75 @@ Last updated: **2026-08-25** (SESSION.md §29)
 
 ---
 
+## ✅ Closed 2026-08-26 — the audit, and the 42 defects it found
+
+Full write-up in SESSION.md §30. The four that could lose money or an account:
+
+- [x] **A confirmation for someone else's number signed out our account.** `classify()`
+      never compared the phone in the buyer's reply to the offer's. Both bots confirm
+      accounts unprompted, so an unrelated `Congrats +<other> Add 1$` landing in our await
+      window read as our sale, settled, and destroyed the wrong credential — proven end to
+      end. `classify(..., expect_phone=)` now refuses to judge a message about a different
+      account, and settlement re-reads the stored reply as a second gate.
+- [x] **Safe mode did not stop the hand-over, only the sign-out.** A live run sent the
+      number *and the login code* and was then refused at the door, leaving the buyer
+      holding a live credential nobody had signed out of — the exact deadlock D29 exists to
+      break. `run_offers` now refuses before the first message.
+- [x] **A "dry run" was not dry.** The interpreter never learned a run was dry; only
+      settlement did. So the rehearsal every document prescribes handed the account over.
+      It now stops before the number and the code — which also means a dry run no longer
+      blocks the live run of the same account, and `retry_tried` (documented since P1,
+      implemented nowhere) exists.
+- [x] **Backups were plaintext.** SECURITY T6 names "encrypt before writing"; `backup.py`
+      wrote a plain zip of 31 live `.session` files. Now AES-GCM under the vault key, with
+      `tgsell backup --restore` as the other half, and a locked vault skips rather than
+      downgrades.
+- [x] **`live_runs_enabled` could never be turned on** — the service function existed and no
+      route called it, so automated selling was unreachable. `PATCH /buyers/{key}`, and a
+      switch on the Buyers page behind a typed confirmation.
+- [x] **A locked vault killed tasks instead of deferring them.** Three retries in seven
+      seconds against a condition that takes a person minutes.
+- [x] **The notification feed had D29 backwards** — the designed happy path raised
+      *"destroyed and nothing was paid"*, and a genuinely handed-over-but-unsigned-out
+      account raised nothing.
+- [x] **`account.sold_offer_id` was written twice and was not a column.** Migration
+      `c1d7e4a90f56`, backfilled from the offers that signed each account out.
+- [x] **The hand-sale sign-out was one click with no confirmation**, while the *automated*
+      path made you type the buyer's name. It now asks, and the sign-out is a choice driven
+      by the buyer's own `requires_sign_out` rather than a hard-coded `true`.
+- [x] **A run could not be stopped.** `POST /sell/runs/{id}/stop`, checked between accounts.
+- [x] **There was nowhere to read a transcript**, retire a marker, mark a reply read,
+      acknowledge a price alert, adjust a sale or verify one — all endpoints or controls
+      that the workflow depends on. All six now exist.
+- [x] **A network blip during an import blanked the whole app** — an unguarded
+      `problem.problem.detail` with no ErrorBoundary anywhere.
+- [x] **The Sales screen silently stopped at 200 rows**, so every figure on the money screen
+      was computed from a slice.
+- [x] **The run targeted a different account set than the one confirmed** — `SellPage`
+      re-queried at click instead of reusing the previewed list.
+- [x] **`otp_attempts`/`otp_received` were never written**, so the OTP success report (R3,
+      and an OPERATIONS §7 threshold) was permanently empty.
+- [x] **`doctor` reported "no problems found" under Telethon's own warnings.** It only
+      import-checked, and Telethon does not raise when it cannot find a crypto library — it
+      prints and carries on in pure Python. The *condition* is checked now, not the message.
+- [x] **Six more endpoints that existed and nothing called**: `offers/{id}/settle` (the
+      Settings panel advertised the recovery and offered no button), `PATCH /accounts`
+      (notes, held reason and **[Q1]**'s `cost_cents` could not be entered, and notes were
+      not even displayed), `pin-peer` (OPERATIONS §3 has a playbook entry for it),
+      `offers/{id}/review`, `prices/alerts/{id}/ack`, `sales/{id}/adjust` and `/verify`.
+- [x] **`attempt_no` never incremented**, so a deliberate re-offer looked like a first one.
+- [x] **Escape closed every stacked overlay at once** — dismissing the command palette also
+      discarded a fetched login code in the drawer behind it.
+- [x] **Inventory's "Worth" totalled sold, held and quarantined rows**; Sales counted
+      overdue money as "inside the verification window".
+- [x] Plus: readiness and routing disagreeing about stale prices; the reconcile preview
+      hardcoding zeros; reconciled offers turning into false "needs attention" at every
+      restart; `verify_sweep` bypassing per-account exclusivity; a `sold` with no price
+      booking a silent $0.00; `signout_on_duplicate` never being read; a fresh clone having
+      no UI; table selection spanning filters; the marker tester arming Save for an untested
+      pattern; shallow audit redaction; three swallowed UI errors; and the documentation
+      drift (27 endpoints and 15 columns that were specified and absent).
+
 ## 🟠 Next code work
 
 - [ ] **[Q2] TG-LioN's withdrawal flow past the network choice.** `/withdraw` answers
@@ -130,16 +211,18 @@ Last updated: **2026-08-25** (SESSION.md §29)
       stands until the buyer posts a new one — but it means a country last posted in July
       reads as freshly observed. Carrying the post's own date through would be truer.
 
-- [ ] **No UI drives a buyer reconcile.** `POST /buyers/{key}/reconcile` and
-      `…/reconcile:preview` are implemented and tested, but nothing in `app/web` calls
-      either — the Prices paste box ingests *price lists*, not sale messages. A paste box on
-      the Sales screen mirroring the Prices one closes it. CLI-only today:
-      `python -m app.server.cli reconcile --buyer <key> --file <messages.txt>`.
+- [x] **~~No UI drives a buyer reconcile.~~** Done 2026-08-26. **Sales → Reconcile** takes a
+      paste of the buyer's own messages, previews what it *would* change — the real ingest
+      inside a savepoint, rolled back, so the preview cannot drift from the commit — and then
+      applies it. Every runbook step that says "run a reconcile" is reachable without the CLI
+      now: finalising a wait-time sale when `Congrats … Add $X` lands, mirroring `/settings`
+      into `buyer_balances`, and seeing the numbers a buyer paid for that we never held.
 
-- [ ] **A "record only" escape hatch for hand sales.** `ManualSell.tsx` now always sends
-      `sign_out: true`; there is no way to record a sale without destroying the credential,
-      including when the account was already signed out elsewhere. The backend still accepts
-      `sign_out=false` — only the UI stopped offering it.
+- [x] **~~A "record only" escape hatch for hand sales.~~** Done 2026-08-26. The sign-out is
+      a checkbox again, defaulted from the buyer's own `requires_sign_out` rather than
+      hard-coded — so a buyer that does not need one no longer has the account destroyed
+      anyway, and a sale for an account signed out elsewhere can be recorded. It also asks
+      for a typed confirmation now, which it never did.
 
 ---
 
@@ -150,11 +233,12 @@ Last updated: **2026-08-25** (SESSION.md §29)
       currently reads as `ALIVE`. Needs one real observation before the error class is
       guessed at.
 
-- [ ] **`doctor` should fail on Telethon's own warnings.** It prints
-      `Failed to load SSL library` and `cryptg not installed … falling back to (slower)
-      Python encryption`, then reports **"no problems found"** — because it only
-      import-checks and those go to stderr from inside Telethon. Same blind spot §11 built
-      `doctor` to prevent. All 31 accounts are doing AES in pure Python.
+- [x] **~~`doctor` should fail on Telethon's own warnings.~~** Done 2026-08-26. Capturing
+      the message is not reliable — it fires at first import, long before `doctor` runs — so
+      the *conditions* are checked instead: `cryptg` and `ssl`. It now reports
+      **1 problem: cryptg is not installed**, which is true and worth fixing
+      (`pip install cryptg`): every account is doing AES in pure Python through a SOCKS5
+      exit.
 
 - [ ] **Align the venv with CI.** Local Python **3.14.3** vs CI's **3.12** (ruff targets
       `py312`); `python-multipart` **0.0.32** installed vs **0.0.20** pinned. Decide which

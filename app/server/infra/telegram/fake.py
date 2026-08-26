@@ -18,6 +18,7 @@ from pathlib import Path
 from .gateway import (
     AccountCredential,
     AccountSnapshot,
+    DialogMeta,
     Identity,
     Message,
     PinnedPeer,
@@ -44,6 +45,8 @@ class FakeAccount:
     dialogs: dict[str, int] | None = None
     """Chat counts. ``None`` means the scan did not run — different from an account whose
     every count is zero, and the drawer says so."""
+    conversations: list[DialogMeta] = field(default_factory=list)
+    """What ``dialogs()`` hands back — the classification scan's input."""
 
 
 @dataclass
@@ -91,6 +94,10 @@ class FakeAccountSession:
             dialogs=dict(state.dialogs or {}),
             scanned=state.dialogs is not None,
         )
+
+    async def dialogs(self, limit: int = 500) -> list[DialogMeta]:
+        self._gateway.calls.append(("dialogs", self._credential.phone))
+        return list(self._state.conversations[:limit])
 
     async def wait_for_login_code(self, timeout_s: int) -> str | None:
         self._gateway.calls.append(("wait_for_login_code", self._credential.phone))

@@ -16,6 +16,7 @@ Two client kinds, deliberately separate — the audit conflated them (**C5**):
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -107,6 +108,30 @@ class Message:
 
 
 @dataclass(frozen=True, slots=True)
+class DialogMeta:
+    """One conversation's classification-relevant metadata, adapter-neutral.
+
+    The service layer classifies from these booleans; it never sees a Telethon object.
+    ``title`` and ``username`` are the only identity-ish text kept — no message content.
+    """
+
+    peer_id: int | None
+    """Telegram peer id when one exists. ``None`` for unsupported/ambiguous entities."""
+    is_user: bool = False
+    is_bot: bool = False
+    is_group: bool = False
+    """A basic group — not a supergroup."""
+    is_supergroup: bool = False
+    is_channel: bool = False
+    """A broadcast channel — not a supergroup."""
+    title: str = ""
+    username: str = ""
+    is_archived: bool = False
+    is_pinned: bool = False
+    last_activity_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class AccountSnapshot:
     """What the account looks like from the inside, taken while it is already connected.
 
@@ -134,6 +159,13 @@ class AccountSession(Protocol):
     async def snapshot(self) -> AccountSnapshot:
         """The photo and the chat counts. Read-only, and never raises."""
         ...
+
+    async def dialogs(self, limit: int = 500) -> list[DialogMeta]:
+        """Iterate this account's conversations as adapter-neutral metadata.
+
+        Read-only. May raise on live-network failure — the caller decides whether a scan
+        fails or records what it got.
+        """
 
     async def wait_for_login_code(self, timeout_s: int) -> str | None: ...
 

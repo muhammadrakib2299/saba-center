@@ -23,6 +23,7 @@ from ...services import safety
 from .gateway import (
     AccountCredential,
     AccountSnapshot,
+    DialogMeta,
     Identity,
     Message,
     PinnedPeer,
@@ -96,10 +97,48 @@ def _fingerprint(fp: dict) -> dict:
     }
 
 
+def _dialog_to_meta(dialog) -> DialogMeta:
+    """Map one Telethon ``Dialog`` to adapter-neutral classification metadata.
+
+    Uses only the documented Telethon ``Dialog`` surface: ``is_user`` / ``is_group`` /
+    ``is_channel``, the entity's ``bot`` flag, and the dialog's own name/date flags. A
+    megagroup answers yes to both ``is_group`` and ``is_channel`` — it is a supergroup,
+    not a broadcast channel (the same order the snapshot counter already relies on).
+    """
+    entity = getattr(dialog, "entity", None)
+    is_user = bool(getattr(dialog, "is_user", False))
+    is_group = bool(getattr(dialog, "is_group", False))
+    is_channel = bool(getattr(dialog, "is_channel", False))
+    return DialogMeta(
+        peer_id=getattr(entity, "id", None),
+        is_user=is_user,
+        is_bot=is_user and bool(getattr(entity, "bot", False)),
+        is_group=is_group and not is_channel,
+        is_supergroup=is_group and is_channel,
+        is_channel=is_channel and not is_group,
+        title=getattr(dialog, "name", "") or "",
+        username=getattr(entity, "username", "") or "",
+        is_archived=bool(getattr(dialog, "archived", False)),
+        is_pinned=bool(getattr(dialog, "pinned", False)),
+        last_activity_at=getattr(dialog, "date", None),
+    )
+
+
 class TelethonAccountSession:
     def __init__(self, client, credential: AccountCredential) -> None:
         self._client = client
         self._credential = credential
+
+    async def dialogs(self, limit: int = DIALOG_SCAN_LIMIT) -> list[DialogMeta]:
+        """Iterate this account's conversations as classification metadata.
+
+        Read-only, and bounded by the same limit the snapshot uses. A live-network failure
+        raises — the scan service records it, it does not fabricate a completed scan.
+        """
+        metas: list[DialogMeta] = []
+        async for dialog in self._client.iter_dialogs(limit=limit):
+            metas.append(_dialog_to_meta(dialog))
+        return metas
 
     async def whoami(self) -> VerifyResult:
         from telethon import errors

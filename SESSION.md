@@ -3675,5 +3675,60 @@ worker in Phase 7, where the scan transaction can delete-and-reinsert its own ro
 `app/server/migrations/versions/3c7e9f1a5b82_conversation_scan_tables.py` (new),
 `app/server/api/schemas.py`, `tests/test_conversation_scan_foundation.py` (new).
 
+## 42 · 2026-08-27 — Conversation scan, Phase 6: Telegram classification
+
+**Asked:** extend the existing Telegram gateway abstraction so it can supply the metadata
+needed to classify conversations, and implement the classification rules — with no
+Telethon import outside the adapter. Categories: person, bot, group, supergroup, channel,
+unknown. No live Telegram yet; tests run against the fake gateway and stub dialogs.
+
+**Current implementation / root cause:** the gateway had `whoami`/`snapshot`/login-code
+methods, and `snapshot` already counted dialogs, but there was no way to *iterate* dialogs
+as metadata, so no service could classify what an account's conversations are made of.
+
+**Planned changes (and what was actually done):**
+
+1. `infra/telegram/gateway.py` — new adapter-neutral value object `DialogMeta`
+   (`peer_id`, `is_user`, `is_bot`, `is_group`, `is_supergroup`, `is_channel`, `title`,
+   `username`, `is_archived`, `is_pinned`, `last_activity_at`) and a `dialogs(limit)`
+   method on the `AccountSession` protocol. No message content in the value object.
+2. `infra/telegram/telethon_gateway.py` — `_dialog_to_meta(dialog)` maps a Telethon
+   `Dialog` using only its documented surface (`is_user`/`is_group`/`is_channel`, the
+   entity's `bot` flag, name/date/archived/pinned). A megagroup answers yes to both
+   `is_group` and `is_channel`, so it becomes `is_supergroup` and not a broadcast channel —
+   the same ordering the snapshot counter already used. `TelethonAccountSession.dialogs()`
+   iterates `iter_dialogs(limit=...)` into `DialogMeta` rows. Pure mapping is testable
+   without importing Telethon.
+3. `infra/telegram/fake.py` — `FakeAccount.conversations` holds scripted `DialogMeta`s and
+   `FakeAccountSession.dialogs()` returns them (recorded in `gateway.calls`).
+4. `services/conversations.py` — pure classification: bot → BOT; user → PERSON; megagroup →
+   SUPERGROUP; broadcast channel → CHANNEL; basic group → GROUP; else UNKNOWN. Plus
+   `classify_many` and an aggregate `counts()` for the scan row.
+
+**Tests added — `tests/test_conversation_classification.py` (10 tests):** all six
+categories classify correctly (parametrized); `classify_many` preserves order and the
+aggregate counts add up; the fake gateway returns scripted conversations through the port;
+the Telethon dialog mapping is correct for person/bot/basic group/megagroup/channel; and
+the mapping keeps only identity metadata (title, archive/pin, activity) with no content.
+
+**Verified:**
+
+- `python -m pytest tests/test_conversation_classification.py` → **10 passed**.
+- `ruff check` + `ruff format --check` clean.
+- Full suite → **389 passed, 5 skipped, 0 failed**.
+
+**Risks remaining:** the Telethon adapter's `dialogs()` is new code exercised only against
+stub dialogs — like the rest of the adapter it awaits a real Telegram run
+(**needs runtime verification**). The fake gateway's `AccountCredential` call passes a
+`None` session_path in one test, which the fake never reads.
+
+**Files changed:** `app/server/infra/telegram/gateway.py`,
+`app/server/infra/telegram/telethon_gateway.py`, `app/server/infra/telegram/fake.py`,
+`app/server/services/conversations.py` (new),
+`tests/test_conversation_classification.py` (new).
+
+**Next:** Phase 7 — conversation scan API + worker (durable task, retries, idempotency,
+progress, error persistence; routes adapted to project conventions). Waiting for approval.
+
 **Next:** Phase 6 — Telegram conversation classification through the gateway abstraction
 (dialogs iteration + classification rules + fake-gateway tests). Waiting for approval.

@@ -163,6 +163,21 @@ export function ImportsPage() {
 
   const historyColumns: Column<ImportSummary>[] = [
     {
+      key: "status",
+      header: "Status",
+      width: "92px",
+      sortable: true,
+      value: (row) => row.status,
+      render: (row) => (
+        <Pill
+          size="sm"
+          kind="plain"
+          value={row.status}
+          tone={row.status === "failed" ? "bad" : row.status === "completed" ? "good" : "neutral"}
+        />
+      ),
+    },
+    {
       key: "when",
       header: "When",
       width: "110px",
@@ -376,7 +391,7 @@ export function ImportsPage() {
                   error={imports.error}
                   onRetry={() => imports.refetch()}
                   onRowClick={(row) => openReport(row.id)}
-                  rowTone={(row) => (row.quarantined ? "warn" : undefined)}
+                  rowTone={(row) => (row.status === "failed" ? "bad" : row.quarantined ? "warn" : undefined)}
                   dense
                   searchPlaceholder="Folder or note"
                   actions={(row) => (
@@ -710,7 +725,7 @@ function ImportReportModal({
   return (
     <Modal
       width="xl"
-      title={nothingNew ? "Nothing new arrived" : "Import complete"}
+      title={report.status === "failed" ? "Import failed" : nothingNew ? "Nothing new arrived" : "Import complete"}
       subtitle={
         <span className="font-mono text-[11px]">
           {report.source_path} · {(report.duration_ms / 1000).toFixed(1)} s
@@ -765,6 +780,11 @@ function ImportReportModal({
             Every item was already held or could not be paired. That is a normal result for a folder you have imported before.
           </Callout>
         )}
+        {report.status === "failed" && report.error && (
+          <Callout tone="bad" compact>
+            {report.error}
+          </Callout>
+        )}
         {report.warnings.map((warning) => (
           <Callout key={warning} tone="warn" compact>
             {warning}
@@ -782,18 +802,22 @@ function ImportReportModal({
         <section className="mt-4 rounded-[10px] border border-line">
           <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
             <span className="flex items-center gap-2 text-[12.5px] font-semibold text-ink">
-              {scanData && !scanData.done ? (
+              {scanData?.verification_skipped ? (
+                <Icon.Verify size={13} {...ICON} className="text-muted" />
+              ) : scanData && !scanData.done ? (
                 <Icon.Spinner size={13} {...ICON} className="animate-spin text-accent" />
               ) : (
                 <Icon.Verify size={13} {...ICON} className="text-good" />
               )}
               Health scan
               <span className="font-normal text-muted">
-                {scanData
-                  ? scanData.done
-                    ? `${scanData.checked} of ${scanData.total} checked`
-                    : `${scanData.checked} of ${scanData.total} checked · ${scanData.pending} waiting`
-                  : "starting"}
+                {scanData?.verification_skipped
+                  ? "Verification skipped"
+                  : scanData
+                    ? scanData.done
+                      ? `${scanData.checked} of ${scanData.total} checked`
+                      : `${scanData.checked} of ${scanData.total} checked · ${scanData.pending} waiting`
+                    : "starting"}
               </span>
             </span>
             <Button size="sm" variant="ghost" loading={rescan.isPending} onClick={() => rescan.mutate()}>
@@ -802,15 +826,24 @@ function ImportReportModal({
             </Button>
           </div>
           <div className="px-3 py-2.5">
-            <Progress value={scanData?.checked ?? 0} max={scanData?.total ?? report.imported} tone={scanData?.done ? "good" : "accent"} />
-            <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
-              <Outcome label="alive · sellable" value={outcomes.alive ?? 0} tone="text-good" />
-              <Outcome label="dead" value={outcomes.dead ?? 0} tone="text-bad" />
-              <Outcome label="banned" value={outcomes.banned ?? 0} tone="text-bad" />
-              <Outcome label="cloud password" value={outcomes.needs_2fa ?? 0} tone="text-warn" />
-              <Outcome label="unreachable" value={outcomes.unreachable ?? 0} tone="text-warn" />
-              <Outcome label="waiting" value={outcomes.pending ?? 0} tone="text-faint" />
-            </div>
+            {scanData?.verification_skipped ? (
+              <Callout tone="neutral" compact>
+                Verification was not requested for this import — nothing was queued, and no account has been
+                proved to sign in. Use “Scan again” to run the proof now.
+              </Callout>
+            ) : (
+              <>
+                <Progress value={scanData?.checked ?? 0} max={scanData?.total ?? report.imported} tone={scanData?.done ? "good" : "accent"} />
+                <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+                  <Outcome label="alive · sellable" value={outcomes.alive ?? 0} tone="text-good" />
+                  <Outcome label="dead" value={outcomes.dead ?? 0} tone="text-bad" />
+                  <Outcome label="banned" value={outcomes.banned ?? 0} tone="text-bad" />
+                  <Outcome label="cloud password" value={outcomes.needs_2fa ?? 0} tone="text-warn" />
+                  <Outcome label="unreachable" value={outcomes.unreachable ?? 0} tone="text-warn" />
+                  <Outcome label="waiting" value={outcomes.pending ?? 0} tone="text-faint" />
+                </div>
+              </>
+            )}
             {scanData && scanData.proxies.length > 0 && (
               <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
                 <span className="text-faint">Exits:</span>

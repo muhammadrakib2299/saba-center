@@ -168,7 +168,7 @@ def cmd_import(args: argparse.Namespace) -> int:
     source = validate_source(args.path)
     print(f"importing from {source} …")
 
-    report = Importer().run(Path(source), note=args.note)
+    report = Importer().run(Path(source), note=args.note, verify_after=False, check_proxies=False)
 
     print(f"\n{report.found} item(s) found in {report.duration_ms} ms")
     print(f"  imported            {report.imported}")

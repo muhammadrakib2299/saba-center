@@ -93,13 +93,15 @@ def enqueue(
 @handler("import_path")
 def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
     source = validate_source(str(payload["source_path"]))
-    report = Importer().run(Path(source), note=payload.get("note"))
+    verify = bool(payload.get("verify_after", True))
+    proxies = bool(payload.get("check_proxies", True))
+    report = Importer().run(
+        Path(source), note=payload.get("note"), verify_after=verify, check_proxies=proxies
+    )
 
     # Workflow A, step 8: copying the files is not the end of an import. Every new
     # account is asked whether it still signs in, and the exits are dialled once.
     scan = {"verify_queued": 0, "proxy_check": 0}
-    verify = bool(payload.get("verify_after", True))
-    proxies = bool(payload.get("check_proxies", True))
     if (verify or proxies) and report.imported:
         from .services.importing import schedule_scan
 

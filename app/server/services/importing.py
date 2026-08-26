@@ -427,6 +427,7 @@ def scan_status(session: Session, import_id: int) -> dict:
     from ..domain.states import TaskState
     from ..infra.models import Task
 
+    run = session.get(ImportRun, import_id)
     accounts = list(
         session.scalars(
             select(Account).where(Account.import_id == import_id, Account.deleted_at.is_(None))
@@ -434,6 +435,7 @@ def scan_status(session: Session, import_id: int) -> dict:
     )
     ids = [a.id for a in accounts]
     pending = 0
+    verify_tasks_total = 0
     if ids:
         pending = (
             session.scalar(
@@ -445,6 +447,19 @@ def scan_status(session: Session, import_id: int) -> dict:
             )
             or 0
         )
+        verify_tasks_total = (
+            session.scalar(
+                select(func.count(Task.id)).where(
+                    Task.kind == "verify_account",
+                    Task.account_id.in_(ids),
+                )
+            )
+            or 0
+        )
+    # Verification is "skipped" only when the operator asked to skip it *and* no one has
+    # since queued a proof for these accounts ("Scan again" on a skipped import queues
+    # real tasks, and the scan then reports on them instead of pretending they are absent).
+    verification_skipped = run is not None and not run.verify_after and verify_tasks_total == 0
 
     outcomes: Counter[str] = Counter()
     checked = 0
@@ -520,7 +535,11 @@ def scan_status(session: Session, import_id: int) -> dict:
             "blockers": summary.blockers,
             "revenue_cents": summary.revenue_cents,
         },
-        "done": len(accounts) == 0 or (pending == 0 and checked == len(accounts)),
+        "verification_skipped": verification_skipped,
+        # The scan is done when nothing is left queued. Requiring `checked == len(accounts)`
+        # too would hang forever on a verification task that went DEAD without a verdict —
+        # the account then legitimately stays "waiting", and the operator can scan again.
+        "done": verification_skipped or len(accounts) == 0 or pending == 0,
     }
 
 
@@ -560,13 +579,23 @@ class Importer:
         *,
         note: str | None = None,
         progress: Callable[[ImportReport], None] | None = None,
+        verify_after: bool = True,
+        check_proxies: bool = True,
     ) -> ImportReport:
-        started = time.perf_counter()
-        candidates, warnings = scan(source)
+        """Take delivery of one folder.
 
+        ``verify_after`` / ``check_proxies`` are recorded on the run row so the operator's
+        intent outlives the task payload — the health scan reads them back to say whether
+        verification was skipped rather than inferring it.
+        """
+        started = time.perf_counter()
         with session_scope() as session:
             import_run = ImportRun(
-                source_path=str(source), source_kind="folder", operator_note=note
+                source_path=str(source),
+                source_kind="folder",
+                operator_note=note,
+                verify_after=verify_after,
+                check_proxies=check_proxies,
             )
             session.add(import_run)
             session.flush()
@@ -576,45 +605,59 @@ class Importer:
                 action="import.started",
                 entity_type="import",
                 entity_id=import_id,
-                after={"source_path": str(source), "candidates": len(candidates)},
+                after={
+                    "source_path": str(source),
+                    "verify_after": verify_after,
+                    "check_proxies": check_proxies,
+                },
             )
+
+        try:
+            candidates, warnings = scan(source)
+        except Exception as exc:
+            self._mark_failed(import_id, exc)
+            raise
 
         report = ImportReport(import_id=import_id, source_path=str(source), warnings=list(warnings))
         counts: Counter[str] = Counter()
 
-        for candidate in candidates:
-            # Every stem is its own transaction: a failure at 24 leaves 23 imported.
-            try:
-                with session_scope() as session:
-                    result = self._process(session, import_id, candidate)
-            except Exception as exc:  # pragma: no cover - defensive, must never abort a run
-                log.error("import.item_failed", stem=candidate.stem, error=str(exc))
-                result = ImportItemResult(
-                    phone=candidate.phone or candidate.stem,
-                    outcome=ImportItemOutcome.QUARANTINED,
-                    detail=f"unexpected failure: {exc}",
-                )
-                with session_scope() as session:
-                    self._record_item(session, import_id, result)
+        try:
+            for candidate in candidates:
+                # Every stem is its own transaction: a failure at 24 leaves 23 imported.
+                try:
+                    with session_scope() as session:
+                        result = self._process(session, import_id, candidate)
+                except Exception as exc:  # pragma: no cover - defensive, must never abort a run
+                    log.error("import.item_failed", stem=candidate.stem, error=str(exc))
+                    result = ImportItemResult(
+                        phone=candidate.phone or candidate.stem,
+                        outcome=ImportItemOutcome.QUARANTINED,
+                        detail=f"unexpected failure: {exc}",
+                    )
+                    with session_scope() as session:
+                        self._record_item(session, import_id, result)
 
-            report.items.append(result)
-            report.found += 1
-            if result.outcome is ImportItemOutcome.IMPORTED:
-                report.imported += 1
-                if result.country_iso:
-                    counts[result.country_iso] += 1
-            elif result.outcome is ImportItemOutcome.DUPLICATE:
-                report.duplicates_skipped += 1
-            elif result.outcome is ImportItemOutcome.QUARANTINED:
-                report.quarantined += 1
-            elif result.outcome is ImportItemOutcome.RESOLVED:
-                report.imported += 1
-                report.orphans_resolved += 1
-                if result.country_iso:
-                    counts[result.country_iso] += 1
+                report.items.append(result)
+                report.found += 1
+                if result.outcome is ImportItemOutcome.IMPORTED:
+                    report.imported += 1
+                    if result.country_iso:
+                        counts[result.country_iso] += 1
+                elif result.outcome is ImportItemOutcome.DUPLICATE:
+                    report.duplicates_skipped += 1
+                elif result.outcome is ImportItemOutcome.QUARANTINED:
+                    report.quarantined += 1
+                elif result.outcome is ImportItemOutcome.RESOLVED:
+                    report.imported += 1
+                    report.orphans_resolved += 1
+                    if result.country_iso:
+                        counts[result.country_iso] += 1
 
-            if progress:
-                progress(report)
+                if progress:
+                    progress(report)
+        except Exception as exc:
+            self._mark_failed(import_id, exc)
+            raise
 
         report.by_country = dict(counts.most_common())
         report.duration_ms = int((time.perf_counter() - started) * 1000)
@@ -658,6 +701,39 @@ class Importer:
             ms=report.duration_ms,
         )
         return report
+
+    # -- failure ------------------------------------------------------------
+    @staticmethod
+    def _safe_error(exc: Exception) -> str:
+        """One line, length-capped, no traceback — what a person needs, nothing more.
+
+        The audit layer redacts dict payloads; a plain string column needs the same care,
+        so this never stores the exception's repr, args tuple or traceback.
+        """
+        text = str(exc).strip().replace("\n", " ") or type(exc).__name__
+        return text[:500] if len(text) > 500 else text
+
+    def _mark_failed(self, import_id: int, exc: Exception) -> None:
+        """Persist a fatal import failure on its run row, then leave the task to retry.
+
+        Already-committed per-item results are preserved: each pair lives in its own
+        transaction, so this only records the failure of the attempt as a whole.
+        """
+        message = self._safe_error(exc)
+        with session_scope() as session:
+            run = session.get(ImportRun, import_id)
+            if run is None:  # pragma: no cover - the run row is created before any work
+                return
+            run.error = message
+            run.finished_at = run.finished_at or utcnow()
+            audit.record(
+                session,
+                action="import.failed",
+                entity_type="import",
+                entity_id=import_id,
+                after={"error": message},
+            )
+        log.error("import.failed", import_id=import_id, error=message)
 
     # -- one artefact ------------------------------------------------------
     def _process(self, session: Session, import_id: int, cand: _Candidate) -> ImportItemResult:

@@ -603,6 +603,8 @@ export type ImportScan = {
   /** Where the imported accounts ended up — the verdict, not the raw verify outcomes. */
   availability: Record<string, number>;
   readiness: ReadinessSummary | null;
+  /** True when the operator imported with verify_after=false — nothing was queued. */
+  verification_skipped: boolean;
   done: boolean;
 };
 
@@ -618,6 +620,8 @@ export type ImportSummary = {
   quarantined: number;
   orphans_resolved: number;
   operator_note: string | null;
+  /** running · completed · failed — the import's own lifecycle. */
+  status: string;
 };
 
 export type ImportReport = {
@@ -633,6 +637,10 @@ export type ImportReport = {
   warnings: string[];
   items: { phone_masked: string; outcome: string; detail: string | null; country_iso: string | null }[];
   reconciles: boolean;
+  /** running · completed · failed — drives the report modal's headline. */
+  status: string;
+  /** Sanitized fatal-failure message, when status is "failed". */
+  error: string | null;
 };
 
 export type QuarantineItem = {

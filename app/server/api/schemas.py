@@ -283,6 +283,9 @@ class ImportScanOut(BaseModel):
     availability: dict[str, int] = Field(default_factory=dict)
     """Where the imported accounts ended up — the admission verdict, not the raw outcomes."""
     readiness: ReadinessSummaryOut | None = None
+    verification_skipped: bool = False
+    """True when the operator imported with ``verify_after=false``. ``done`` is then a fact
+    rather than a wait — nothing was ever queued to finish."""
     done: bool
 
 
@@ -307,6 +310,8 @@ class ImportSummary(BaseModel):
     quarantined: int
     orphans_resolved: int
     operator_note: str | None
+    status: str
+    """running · completed · failed — the import's own lifecycle, from the run row."""
 
 
 class ImportReportOut(BaseModel):
@@ -324,6 +329,10 @@ class ImportReportOut(BaseModel):
     warnings: list[str]
     items: list[ImportItemOut]
     reconciles: bool
+    status: str
+    """running · completed · failed — drives the report modal's headline."""
+    error: str | None = None
+    """Sanitized fatal-failure message, when ``status == "failed"``."""
 
 
 class QuarantineOut(BaseModel):

@@ -129,6 +129,10 @@ class ImportRun(Base):
     orphans_resolved: Mapped[int] = mapped_column(Integer, default=0)
     operator_note: Mapped[str | None] = mapped_column(Text)
     error: Mapped[str | None] = mapped_column(Text)
+    verify_after: Mapped[bool] = mapped_column(Boolean, default=True)
+    """What the operator asked for: queue a proof-of-sign-in for each new account."""
+    check_proxies: Mapped[bool] = mapped_column(Boolean, default=True)
+    """What the operator asked for: dial the exits the new accounts use."""
 
     items: Mapped[list[ImportItem]] = relationship(
         back_populates="import_run", cascade="all, delete-orphan"
@@ -138,6 +142,21 @@ class ImportRun(Base):
     def reconciles(self) -> bool:
         """found = imported + duplicates + quarantined. The report must always add up."""
         return self.found_pairs == self.imported + self.duplicates_skipped + self.quarantined
+
+    @property
+    def status(self) -> str:
+        """The import's own lifecycle, independent of any post-import scan.
+
+        ``error`` is written by :func:`app.server.services.importing.Importer.run` on a
+        fatal failure; ``finished_at`` only on success or on that same failure path, so a
+        row with neither is still running (or was abandoned by a crashed process — the
+        worker lease recovery turns that into a retry or a failed task).
+        """
+        if self.error:
+            return "failed"
+        if self.finished_at:
+            return "completed"
+        return "running"
 
 
 class ImportItem(Base):

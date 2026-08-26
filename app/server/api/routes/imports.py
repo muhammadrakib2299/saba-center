@@ -167,8 +167,6 @@ def import_report(
             by_country[item.country_iso] = by_country.get(item.country_iso, 0) + 1
 
     warnings: list[str] = []
-    if run.error:
-        warnings.append(run.error)
     if run.finished_at and not run.reconciles:
         warnings.append("Counts do not reconcile — please report this.")
     if run.imported == 0 and run.found_pairs > 0:
@@ -199,6 +197,8 @@ def import_report(
             for i in items
         ],
         reconciles=run.reconciles,
+        status=run.status,
+        error=run.error,
     )
 
 

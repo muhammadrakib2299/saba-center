@@ -3361,3 +3361,84 @@ this phase; they are intentionally left out of the import-repair commits.
 
 **Next:** Phase 1 — import state & failure handling (fix A and B, add regression tests).
 Waiting for approval before changing code.
+
+## 37 · 2026-08-27 — Import repair, Phase 1: state & failure handling
+
+**Asked:** fix the two Phase 1 findings — (A) `verify_after=false` leaves the health scan
+in an infinite spinner, and (B) fatal import failures never write `ImportRun.error` — then
+add regression tests and stop for approval.
+
+**Current implementation / root cause:**
+
+- **A.** `scan_status()` computed `done = len(accounts)==0 or (pending==0 and checked==len(accounts))`.
+  With verification disabled, no `verify_account` tasks were queued, so `checked` stayed 0
+  and `done` stayed False forever; `ImportsPage.tsx` polled `/imports/{id}/scan` every 1.5s
+  without end. The operator's `verify_after` choice lived only in the worker task payload and
+  vanished once the task completed — the backend could not even *know* verification was skipped.
+- **B.** `ImportRun.error` was read by the report route but never written anywhere; the worker
+  stored fatal exceptions only on `Task.last_error`, so a failed import looked like an empty
+  completed import in history.
+
+**Planned changes (and what was actually done):**
+
+1. `infra/models.py` — `ImportRun` gained `verify_after` and `check_proxies` (Boolean, default
+   True) plus a `status` property (`running · completed · failed`).
+2. New migration `2b6f9e8d4a71_import_verification_flags.py` (head was `c1d7e4a90f56`) —
+   adds the two columns with `server_default=true` so existing rows backfill cleanly.
+3. `services/importing.py` —
+   - `Importer.run(..., verify_after=True, check_proxies=True)` creates the `ImportRun`
+     **before** scanning and stores the operator's intent.
+   - A fatal failure anywhere in the run now calls `_mark_failed()`: sanitized, length-capped
+     error → `ImportRun.error`, `finished_at` set, `import.failed` audit row, then re-raises
+     so the task's own retry/dead machinery still runs. Per-item commits are untouched.
+   - `scan_status()` reads `run.verify_after` **and** counts any `verify_account` tasks for the
+     import's accounts: `verification_skipped = not verify_after and no verify tasks exist`,
+     and `done = verification_skipped or len(accounts)==0 or pending==0`. The `pending==0`
+     terminal also ends the poll when a verification task dies without a verdict (the account
+     then honestly shows "waiting").
+4. `worker.py` — `_import_path` parses `verify_after`/`check_proxies` once and passes them
+   into `Importer.run` (they are now facts on the run row, not just the payload).
+5. `cli.py` — CLI imports pass `verify_after=False, check_proxies=False` (the CLI never
+   schedules post-import scans), so their reports show "Verification skipped" instead of
+   an un-finishable scan.
+6. API contracts — `ImportScanOut.verification_skipped`, `ImportSummary.status`,
+   `ImportReportOut.status` + `ImportReportOut.error`. The report route now returns
+   `status`/`error` directly and no longer duplicates the error inside `warnings`.
+7. Frontend — `client.ts` types match the new fields; `ImportsPage.tsx` history table gained
+   a Status pill and failed rows render with the bad tone; the report modal titles failed
+   imports "Import failed" with a red error callout, and the health-scan section shows
+   "Verification skipped" (no spinner, no progress bar) when the scan reports
+   `verification_skipped`. "Scan again" still works on a skipped import — it queues real
+   verification tasks, and `scan_status` then reports on them instead of staying "skipped".
+
+**Tests added — `tests/test_import_state.py` (8 tests):** successful import records
+`completed` + operator intent; verification-enabled scan waits then finishes; verification-
+disabled scan reports `skipped` + `done`; "scan again" on a skipped import queues real
+verification; fatal scan failure persists `error` + `finished_at` and invents no items;
+mid-run failure keeps the two committed pairs and quarantines the failing one; API-level
+`/scan` reports skipped for a `verify_after=false` import; a failed import is visible in
+`/imports` history and its `/report` carries `status=failed` + the sanitized error.
+
+**Verified:**
+
+- `python -m pytest tests/test_import_state.py` → **8 passed**.
+- Related suites (`test_importing`, `test_p6_manual_sales_and_scan`, `test_the_whole_flow`,
+  `test_the_ui_reaches_the_backend`, `test_api`, `test_docs_match_the_build`) → **81 passed**.
+- Full suite → **356 passed, 5 skipped, 1 warning** (baseline 348 + 5).
+- `ruff check` + `ruff format --check` clean on all changed files; `tsc -b` clean;
+  `npm run build` clean (4.32s).
+
+**Risks remaining:** a run abandoned by a crashed process before `finished_at` is written
+still shows `status=running` in history (worker lease recovery retries or kills the task;
+Phase 3/4 will surface those rows as "active"). The dead-verification-task case now stops
+polling with the account left "waiting" — visible and rescan-able, which is the intent.
+
+**Files changed:** `app/server/infra/models.py`,
+`app/server/migrations/versions/2b6f9e8d4a71_import_verification_flags.py` (new),
+`app/server/services/importing.py`, `app/server/worker.py`, `app/server/cli.py`,
+`app/server/api/schemas.py`, `app/server/api/routes/imports.py`,
+`app/web/src/api/client.ts`, `app/web/src/features/imports/ImportsPage.tsx`,
+`tests/test_import_state.py` (new).
+
+**Next:** Phase 2 — scoped post-import proxy check, controllable preview proxy probing,
+and the two validation gaps. Waiting for approval.

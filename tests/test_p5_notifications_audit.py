@@ -59,6 +59,9 @@ def test_sold_but_still_signed_in_outranks_everything(data_dir) -> None:
                 verdict=Verdict.SOLD,
                 sign_out_required=True,
                 signed_out=False,
+                # A real settled offer is not a dry run, and the alert deliberately ignores
+                # dry runs now — nothing was ever handed over in one.
+                dry_run=False,
             )
         )
         # Twenty quarantined files — far more numerous, far less urgent.

@@ -7,8 +7,6 @@ and even a `sold` verdict must not reach the door, because the door is P3.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from sqlalchemy import select
 
@@ -23,15 +21,11 @@ from app.server.infra.models import (
     SellerAccount,
     Transcript,
 )
-from app.server.infra.telegram import VerifyOutcome, set_gateway
-from app.server.infra.telegram.fake import FakeGateway
 from app.server.services import buyers as buyers_service
-from app.server.services import inventory, selling
+from app.server.services import inventory, selling, settlement
 from app.server.services.importing import Importer
-from tests.conftest import make_pair
-
-TGLION_PEER = 7407502440
-TGGET_PEER = 7727979280
+from tests.conftest import TGLION_PEER, make_pair
+from tests.conftest import script as _script
 
 SOLD = "🎉 Congrats +34600333214 Add 1$"
 FREEZE = "❄️ Freeze +34600333214 No Add"
@@ -114,43 +108,6 @@ class TestClassifier:
         assert report.newly_destructive == 1
         assert report.is_dangerous
         assert report.changed[0]["after"] == "sold"
-
-
-@pytest.fixture()
-def selling_world(data_dir: Path, tmp_path: Path):
-    """One verified, sellable account and a scripted TG-Lion."""
-    fake = FakeGateway()
-    set_gateway(fake)
-
-    source = tmp_path / "delivery"
-    make_pair(source, PHONE)
-    Importer().run(source)
-
-    with session_scope() as session:
-        buyers_service.seed_buyers(session)
-        buyer = buyers_service.get_buyer(session, "tglion")
-        selling.seed_markers(session, buyer)
-        account = inventory.get_account(session, PHONE)
-        inventory.record_verification(
-            session,
-            account,
-            liveness=Liveness.ALIVE,
-            availability=Availability.SELLABLE,
-            result="alive",
-        )
-        # A run talks to the buyer through the operator's own connected account.
-        session.add(
-            SellerAccount(phone="10000000000", authorized=True, active=True, label="seller")
-        )
-
-    fake.add_chat(TGLION_PEER, handle="@TGLionAPI_bot")
-    fake.set_account(PHONE, outcome=VerifyOutcome.ALIVE)
-    yield fake
-    set_gateway(None)
-
-
-def _script(fake: FakeGateway, reply: str) -> None:
-    fake.chat(TGLION_PEER).default_reply = [reply]
 
 
 class TestHandoverAcknowledgement:
@@ -318,16 +275,47 @@ class TestDryRun:
 
 
 class TestPreflight:
-    async def test_one_number_one_offer(self, selling_world) -> None:
-        """B6 — and the second attempt must cost nothing at all."""
+    async def test_one_number_one_offer(self, selling_world, monkeypatch) -> None:
+        """B6 — and the second attempt must cost nothing at all.
+
+        Stated over *real* offers. A dry run no longer counts as one, because a dry run no
+        longer hands the account over: it stops before the number and the login code, so
+        the buyer has not seen the account and nothing has been spent.
+        """
+        from app.server import config
+
+        monkeypatch.setenv("TGSELL_SAFE_MODE", "false")
+        config.reset_settings_cache()
+
         _script(selling_world, "unrecognised")
-        await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+        with session_scope() as session:
+            buyers_service.get_buyer(session, "tglion").live_runs_enabled = True
+            token, _ = settlement.issue_confirm_token(session, buyer_key="tglion", phones=[PHONE])
+        await selling.run_offers(
+            buyer_key="tglion", phones=[PHONE], dry_run=False, confirm_token=token
+        )
         after_first = len(selling_world.sent)
 
         second = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
 
         assert second.offers[0].verdict is Verdict.SKIPPED_ALREADY_TRIED
         assert len(selling_world.sent) == after_first  # not one further message
+
+    async def test_a_dry_run_never_hands_the_account_over(self, selling_world) -> None:
+        """The rehearsal must not be the thing that loses the account.
+
+        A dry run used to send the number and then the login code — the interpreter did not
+        know the run was dry, only settlement did. Following the documented ritual therefore
+        handed a working credential to the buyer.
+        """
+        _script(selling_world, "unrecognised")
+
+        await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+
+        sent = [text for _peer, text in selling_world.sent]
+        assert PHONE not in sent, "the number must not reach the buyer in a dry run"
+        assert "12345" not in sent, "nor the login code"
+        assert sent == ["/sell"], "only the entry command is rehearsed"
 
     async def test_an_unverified_account_is_not_offered(self, selling_world, tmp_path) -> None:
         source = tmp_path / "more"
@@ -519,7 +507,11 @@ class TestDialogueInterpreter:
             for (peer, msg, label) in selling_world.clicked
         ), f"the Sell Account button was not pressed: {selling_world.clicked}"
         assert (TGLION_PEER, "Sell Account") not in selling_world.sent  # not typed as text
-        assert outcome.offers[0].verdict is Verdict.SOLD
+        # No verdict is asserted: this is a dry run, so the account was never submitted and
+        # the buyer never said anything about a sale. That is the point of a dry run — the
+        # press is rehearsed, the account stays ours.
+        assert outcome.offers[0].verdict is Verdict.UNKNOWN
+        assert PHONE not in [text for _peer, text in selling_world.sent]
 
     async def test_press_falls_back_to_text_when_there_is_no_inline_button(
         self, selling_world
@@ -536,11 +528,11 @@ class TestDialogueInterpreter:
 
         _script(selling_world, SOLD)
 
-        outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
+        await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
 
         assert selling_world.clicked == []
         assert (TGLION_PEER, "Sell Account") in selling_world.sent  # sent as text
-        assert outcome.offers[0].verdict is Verdict.SOLD
+        assert PHONE not in [text for _peer, text in selling_world.sent]  # still dry
 
 
 # ------------------------------------------- the seeded dialogues, against what was observed

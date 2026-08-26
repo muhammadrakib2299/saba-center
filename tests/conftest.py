@@ -151,3 +151,73 @@ def make_pair(folder: Path, phone: str, **sidecar_overrides) -> tuple[Path, Path
         make_session_file(folder / f"{phone}.session"),
         make_sidecar(folder / f"{phone}.json", phone, **sidecar_overrides),
     )
+
+
+# --------------------------------------------------------------- the selling world
+
+#: The buyers' real pinned peer ids (docs/BUYERS.md §1).
+TGLION_PEER = 7407502440
+TGGET_PEER = 7727979280
+
+#: The account every selling test sells. A real Spanish number from the operator's stock.
+SELL_PHONE = "34600333214"
+
+
+@pytest.fixture()
+def selling_world(data_dir: Path, tmp_path: Path):
+    """One verified, sellable account and a scripted TG-Lion.
+
+    Lives here rather than in a test module because more than one file needs it, and
+    importing a fixture across test modules shadows the name in every function that takes
+    it as a parameter.
+    """
+    from app.server.domain.states import Availability, Liveness
+    from app.server.infra.db import session_scope
+    from app.server.infra.models import SellerAccount
+    from app.server.infra.telegram import VerifyOutcome, set_gateway
+    from app.server.infra.telegram.fake import FakeGateway
+    from app.server.services import buyers as buyers_service
+    from app.server.services import inventory, selling
+    from app.server.services.importing import Importer
+
+    fake = FakeGateway()
+    set_gateway(fake)
+
+    source = tmp_path / "delivery"
+    make_pair(source, SELL_PHONE)
+    Importer().run(source)
+
+    with session_scope() as session:
+        buyers_service.seed_buyers(session)
+        buyer = buyers_service.get_buyer(session, "tglion")
+        selling.seed_markers(session, buyer)
+        account = inventory.get_account(session, SELL_PHONE)
+        inventory.record_verification(
+            session,
+            account,
+            liveness=Liveness.ALIVE,
+            availability=Availability.SELLABLE,
+            result="alive",
+        )
+        # A run talks to the buyer through the operator's own connected account.
+        session.add(
+            SellerAccount(phone="10000000000", authorized=True, active=True, label="seller")
+        )
+
+    fake.add_chat(TGLION_PEER, handle="@TGLionAPI_bot")
+    fake.set_account(SELL_PHONE, outcome=VerifyOutcome.ALIVE)
+    yield fake
+    set_gateway(None)
+
+
+def script(fake, reply: str) -> None:
+    """What the buyer says back to anything we send."""
+    fake.chat(TGLION_PEER).default_reply = [reply]
+
+
+def safe_mode_off(monkeypatch) -> None:
+    """What an operator does deliberately before a live run."""
+    from app.server import config
+
+    monkeypatch.setenv("TGSELL_SAFE_MODE", "false")
+    config.reset_settings_cache()

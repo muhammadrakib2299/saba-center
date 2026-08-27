@@ -13,6 +13,7 @@ Two things the inherited documentation got wrong and this module gets right:
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -50,8 +51,25 @@ class Proxy:
     password: str | None = None
 
     @property
-    def identity(self) -> tuple[str, str, int, str]:
-        """Deduplication key. The password is deliberately not part of it."""
+    def fingerprint(self) -> str:
+        """SHA-256 of the credential pair, hex.
+
+        The password itself never enters an index, a log or a comparison key; only this
+        fingerprint does. Two configurations with different passwords therefore have
+        different identities, and a rotated credential is a *new* configuration rather
+        than an in-place overwrite of one other accounts may still be using.
+        """
+        material = f"{(self.username or '')}\0{self.password or ''}"
+        return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+    @property
+    def identity(self) -> tuple[str, str, int, str, str]:
+        """Deduplication key: protocol, endpoint, username, credential fingerprint."""
+        return (self.kind, self.host, self.port, self.username or "", self.fingerprint)
+
+    @property
+    def endpoint(self) -> tuple[str, str, int, str]:
+        """Where the exit lives, ignoring which credential is used on it."""
         return (self.kind, self.host, self.port, self.username or "")
 
 

@@ -221,6 +221,53 @@ def cmd_stats(_: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_proxy_refresh(args: argparse.Namespace) -> int:
+    """Compare stored proxy associations with the source sidecars and repair them."""
+    from .services import proxy_refresh
+
+    source = Path(args.source).resolve()
+    if not source.is_dir():
+        print(f"not a directory: {source}")
+        return 2
+
+    with session_scope() as session:
+        items = proxy_refresh.plan(session, source)
+
+    if args.phones:
+        wanted = set(args.phones.split(","))
+        items = [item for item in items if item.phone in wanted]
+        if not items:
+            print("none of those phones are in the source folder")
+            return 2
+
+    print(f"{len(items)} account(s) compared with {source}")
+    print("")
+    print(f"{'account':<16} {'action':<14} {'current':<12} {'source':<12} detail")
+    for item in items:
+        print(
+            f"{item.phone_masked:<16} {item.action:<14} "
+            f"{(item.current_fingerprint or '—')[:10]:<12} "
+            f"{(item.source_fingerprint or '—')[:10]:<12} {item.detail}"
+        )
+
+    changing = [item for item in items if item.changes_something]
+    print("")
+    print(f"{len(changing)} account(s) would change · {len(items) - len(changing)} unchanged")
+    if not args.apply:
+        print("dry run — nothing was written. Pass --apply to execute.")
+        return 0
+
+    if not changing:
+        print("nothing to do")
+        return 0
+
+    _unlock_or_exit()
+    with session_scope() as session:
+        changed = proxy_refresh.apply(session, source, items)
+    print(f"done — {changed} account(s) re-associated to the proxy their sidecar names")
+    return 0
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     """Prove accounts sign in. The first command that dials Telegram."""
     import asyncio
@@ -425,6 +472,17 @@ def main(argv: list[str] | None = None) -> int:
     p_accounts.set_defaults(func=cmd_accounts)
 
     sub.add_parser("stats", help="inventory summary").set_defaults(func=cmd_stats)
+
+    p_refresh = sub.add_parser(
+        "proxy-refresh",
+        help="compare stored proxy associations with the source sidecars and repair them",
+    )
+    p_refresh.add_argument("source", help="folder holding the current .session + .json pairs")
+    p_refresh.add_argument(
+        "--apply", action="store_true", help="write the repairs (default: dry run)"
+    )
+    p_refresh.add_argument("--phones", default=None, help="comma-separated phones to limit the run")
+    p_refresh.set_defaults(func=cmd_proxy_refresh)
 
     p_verify = sub.add_parser("verify", help="prove accounts sign in (dials Telegram)")
     p_verify.add_argument("phone", nargs="?", default=None)

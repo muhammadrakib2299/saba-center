@@ -214,6 +214,11 @@ class Proxy(Base):
     port: Mapped[int] = mapped_column(Integer)
     username: Mapped[str | None] = mapped_column(String(255))
     password_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+    credential_fingerprint: Mapped[str] = mapped_column(String(64), default="")
+    """SHA-256 of ``username\\0password``, hex. In the identity so that two accounts that
+    share an endpoint and a username but carry different credentials are two different
+    configurations — never collapsed, never silently swapped. The password itself is not
+    stored here and never appears in an index or a log."""
     rdns: Mapped[bool] = mapped_column(Boolean, default=True)
     health: Mapped[str] = mapped_column(String(16), default="unknown")
     last_code: Mapped[str | None] = mapped_column(String(24))
@@ -226,7 +231,14 @@ class Proxy(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
     __table_args__ = (
-        UniqueConstraint("kind", "host", "port", "username", name="uq_proxy_identity"),
+        UniqueConstraint(
+            "kind",
+            "host",
+            "port",
+            "username",
+            "credential_fingerprint",
+            name="uq_proxy_identity_v2",
+        ),
     )
 
 

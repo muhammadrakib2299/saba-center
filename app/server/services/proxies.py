@@ -21,6 +21,7 @@ from datetime import timedelta
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..domain.sidecar import Proxy as ProxyValue
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
@@ -145,13 +146,11 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
 def probe_many(
     proxies: Sequence[ProxyValue | None], *, timeout_s: float = PROBE_TIMEOUT_S
 ) -> dict[tuple, ProxyProbe]:
-    """Probe each *distinct* exit once, concurrently, keyed by :attr:`Proxy.identity`.
+    """Probe each *distinct* configuration once, concurrently, keyed by the full identity.
 
-    Every sidecar in this stock names the same provider, so a folder of 500 pairs is one
-    probe, not 500. Identity excludes the password on purpose, matching how
-    ``Importer._upsert_proxy`` stores exits: one row per kind/host/port/username, holding a
-    single password. Keying on the password here would report per-account results the
-    database cannot represent.
+    Identity includes the credential fingerprint, so two accounts that share an endpoint
+    and a username but carry different passwords are probed separately — the database
+    represents them as separate rows, and this must match.
     """
     unique: dict[tuple, ProxyValue] = {}
     for proxy in proxies:
@@ -344,3 +343,76 @@ def decrypt_password(proxy: Proxy) -> str | None:
         proxy.password_enc, table="proxies", column="password", row=f"{proxy.host}:{proxy.port}"
     )
     return blob.decode() if blob else None
+
+
+#: Some registrators write this literal template into the sidecar instead of the real
+#: per-account password. The real password is the operator's master password followed by
+#: the template's suffix (``-CC-xxxxxxxx``), verified against the live exit on 2026-08-27.
+_KOOKEEY_PASSWORD_TEMPLATE = "KOOKEEY_AUTHPWD"
+
+
+def resolve_password(raw: str | None) -> str | None:
+    """Turn a sidecar password into the password the exit actually expects.
+
+    Only the one provider template above is recognised; anything else is returned
+    untouched. When a template is present but no master password is configured, the raw
+    value is returned so the failure stays visible (the probe reports ``auth_failed``)
+    rather than silently dialling with a placeholder.
+    """
+    if not raw or not raw.startswith(_KOOKEEY_PASSWORD_TEMPLATE + "-"):
+        return raw
+    master = get_settings().kookeey_master_password
+    if not master:
+        return raw
+    return master + raw[len(_KOOKEEY_PASSWORD_TEMPLATE) :]
+
+
+def resolved_value(proxy: ProxyValue | None) -> ProxyValue | None:
+    """The sidecar's proxy with its password resolved to what the exit expects."""
+    if proxy is None:
+        return None
+    return ProxyValue(
+        kind=proxy.kind,
+        host=proxy.host,
+        port=proxy.port,
+        rdns=proxy.rdns,
+        username=proxy.username,
+        password=resolve_password(proxy.password),
+    )
+
+
+def get_or_create(session: Session, proxy: ProxyValue) -> Proxy:
+    """Find the proxy row with this exact identity, or create it.
+
+    Identity is protocol + endpoint + username + credential fingerprint, so the same
+    endpoint with a different password is a *different* row. Nothing is overwritten in
+    place: a rotated credential creates a new configuration and the account is
+    re-associated to it, leaving rows other accounts still use untouched.
+    """
+    kind, host, port, username, fingerprint = proxy.identity
+    existing = session.scalar(
+        select(Proxy).where(
+            Proxy.kind == kind,
+            Proxy.host == host,
+            Proxy.port == port,
+            Proxy.username == (username or None),
+            Proxy.credential_fingerprint == fingerprint,
+        )
+    )
+    if existing is not None:
+        return existing
+
+    row = Proxy(
+        kind=kind,
+        host=host,
+        port=port,
+        username=username or None,
+        password_enc=secret_box.encrypt(
+            proxy.password, table="proxies", column="password", row=f"{host}:{port}"
+        ),
+        credential_fingerprint=fingerprint,
+        rdns=proxy.rdns,
+    )
+    session.add(row)
+    session.flush()
+    return row

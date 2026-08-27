@@ -58,6 +58,13 @@ class Settings(BaseSettings):
     verify_concurrency: int = 4
     verify_timeout_s: int = 45
 
+    # --- proxy provider ------------------------------------------------------
+    kookeey_master_password: str | None = None
+    """The operator's kookeey master password. Used only to resolve the
+    ``KOOKEEY_AUTHPWD-…`` template some registrators write into sidecars; never logged,
+    never shown, never stored in the database. Set via ``TGSELL_KOOKEEY_MASTER_PASSWORD``
+    in ``.env`` or the process environment."""
+
     # --- behaviour ---------------------------------------------------------
     verification_stale_days: int = 7
     retention_days: int = 30

@@ -240,7 +240,10 @@ def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) ->
     """
     from . import proxies as proxy_service
 
-    results = proxy_service.probe_many([sc.proxy for sc in sidecars.values()])
+    # Probe with the same password resolution the importer will store, so a preview and
+    # the import that follows it see the same exit verdict.
+    resolved = {stem: proxy_service.resolved_value(sc.proxy) for stem, sc in sidecars.items()}
+    results = proxy_service.probe_many(list(resolved.values()))
     for item in report.items:
         sidecar = sidecars.get(item.stem)
         if sidecar is None:
@@ -251,7 +254,7 @@ def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) ->
             report.proxy_failing += 1
             continue
         item.proxy_label = f"{sidecar.proxy.host}:{sidecar.proxy.port}"
-        result = results.get(proxy_service.probe_key(sidecar.proxy))
+        result = results.get(proxy_service.probe_key(resolved[item.stem]))
         if result is None:
             continue
         item.proxy_code = result.code
@@ -1047,31 +1050,11 @@ class Importer:
     def _upsert_proxy(self, session: Session, proxy: ProxyValue | None) -> int | None:
         if proxy is None:
             return None
-        kind, host, port, username = proxy.identity
-        existing = session.scalar(
-            select(Proxy).where(
-                Proxy.kind == kind,
-                Proxy.host == host,
-                Proxy.port == port,
-                Proxy.username == (username or None),
-            )
-        )
-        if existing is not None:
-            return existing.id
+        from . import proxies as proxy_service
 
-        row = Proxy(
-            kind=kind,
-            host=host,
-            port=port,
-            username=username or None,
-            password_enc=secret_box.encrypt(
-                proxy.password, table="proxies", column="password", row=f"{host}:{port}"
-            ),
-            rdns=proxy.rdns,
-        )
-        session.add(row)
-        session.flush()
-        return row.id
+        resolved = proxy_service.resolved_value(proxy)
+        assert resolved is not None
+        return proxy_service.get_or_create(session, resolved).id
 
     def _quarantine(
         self,

@@ -17,26 +17,28 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Inventory** | **22 imported** — 17 alive/sellable, 5 dead/quarantined (real E2E test of `AC`, report below) |
-| **Exits** | `gate.kookeey.info:1000` — both stored exits `dead/auth_failed`; **the folder's 22 proxy passwords are rejected by the provider** |
-| **Readiness** | `ready: 0` — all 22 blocked on the exit |
+| **Inventory** | **22 imported** — 10 alive/sellable, 12 dead/quarantined (re-verified through their own exits) |
+| **Exits** | `gate.kookeey.info:1000` — **22 per-account configs, all `ok/reachable`** (2 legacy rows orphaned) |
+| **Readiness** | `ready: 0` — blockers `{buyer: 10, alive: 12}`; the exit blocker is gone |
 | **Sales** | none |
 | **Seller account** | none connected |
 | **Buyers** | 3 active, seeded; `live_runs_enabled = 0` on all three |
-| **Schema** | `3c7e9f1a5b82` (head) |
+| **Schema** | `4d2b6f7c8e91` (head) — proxy credential fingerprint identity |
 | **Safe mode** | on |
-| **Tests** | **411 passed, 5 skipped** (after the P0 proxy fix + 3 guard tests) |
+| **Tests** | **421 passed, 5 skipped** |
 
-**P0 fixed this session:** Telethon 1.43 silently **ignores `proxy=`** when `python-socks`
-is missing and dials DIRECT. Now pinned, doctor-checked, and the gateway refuses a direct
-dial instead. **P1 open:** proxy dedup by username collapses per-account passwords (22 → 2
-rows) — must be fixed before the exit can work for the whole stock.
+**Proxy identity fixed this session:** dedup is now `(kind, host, port, username,
+credential_fingerprint)` — one row per account credential, never collapsed. The kookeey
+sidecar template (`KOOKEEY_AUTHPWD-…`) is resolved with the operator's master password
+from `.env` (`TGSELL_KOOKEEY_MASTER_PASSWORD`, git-ignored). A `proxy-refresh` CLI
+(dry-run first, then `--apply`) re-associated all 22 accounts; verification through the
+exact assigned exits gives **10 alive, 12 dead**.
 
 **Next, in order.**
 
-1. **Renew the kookeey proxy credentials** in the sidecars (or update the stored exits).
-2. **Fix P1** — include the password in proxy identity + migration, re-import/re-associate.
-3. **Re-verify all 22 through the real exit**, then connect the seller account and dry-run.
+1. **Refresh buyer prices** for pt/sy/es/fr so the 10 alive accounts can turn `ready`.
+2. Reconcile the 12 dead accounts with the registrator.
+3. Connect the seller account and run the first dry-run sale.
 
 ---
 
@@ -4419,3 +4421,151 @@ signal. Full suite **414 passed, 5 skipped**.
 2. Fix proxy identity to include the password fingerprint + migration (P1).
 3. Re-verify all 22 through the real exit; the Ready column will then turn green for
    the accounts that genuinely can be sold.
+
+---
+
+# Proxy Identity, Deduplication and Re-Association Fix
+
+## 1. Original Problem
+
+The live stock's 22 sidecars share one proxy hostname, port and username, but each
+carries a **different password**. The old dedup identity `(kind, host, port, username)`
+collapsed them into 2 rows, so 20 accounts were associated with the wrong credential —
+and every readiness check correctly reported the exit dead.
+
+## 2. Root Cause
+
+- `Proxy.identity` and the `proxies` unique constraint deliberately excluded the password
+  ("one row per kind/host/port/username, holding a single password").
+- The real stock falsified that assumption: one username, 22 per-account passwords.
+- Additionally, the registrator wrote the literal template `KOOKEEY_AUTHPWD-…` into 20
+  sidecars instead of the real per-account password. The real password is the operator's
+  kookeey master password followed by the template's suffix (`-CC-xxxxxxxx`) — verified
+  live against the exit: **22/22 reachable** after resolution.
+
+## 3. Previous Proxy Identity Rule
+
+`(kind, host, port, username)` — password excluded. Broken for per-account credentials
+and for credential rotation.
+
+## 4. New Proxy Identity Strategy
+
+`(kind, host, port, username, credential_fingerprint)` where the fingerprint is SHA-256
+of `username\0password` (hex). The password itself never enters an index, a log, the UI
+or a report. A rotated credential is a **new row**; nothing is overwritten in place, so
+an account never silently switches to another account's credentials.
+
+## 5. Files Changed
+
+- `app/server/domain/sidecar.py` — `Proxy.fingerprint`, 5-tuple `identity`, `endpoint`.
+- `app/server/infra/models.py` — `proxies.credential_fingerprint` + unique constraint
+  `uq_proxy_identity_v2`.
+- `app/server/services/proxies.py` — `resolve_password` (kookeey template, gated on
+  `TGSELL_KOOKEEY_MASTER_PASSWORD`), `resolved_value`, `get_or_create`, probe_many keyed
+  on the full identity.
+- `app/server/services/importing.py` — `_upsert_proxy` uses `get_or_create`; preview
+  probes with the same resolved credentials it would store.
+- `app/server/services/proxy_refresh.py` (new) — dry-run + apply account→proxy refresh.
+- `app/server/cli.py` — `proxy-refresh SOURCE [--apply] [--phones …]` command.
+- `app/server/config.py` — `TGSELL_KOOKEEY_MASTER_PASSWORD` setting (env / `.env`).
+- `.env` (new, git-ignored) — carries the operator's kookeey master password; the value
+  is **not** recorded here or anywhere tracked.
+
+## 6. Database Migration
+
+`4d2b6f7c8e91` (revises `3c7e9f1a5b82`): adds `proxies.credential_fingerprint`
+(NOT NULL, `legacy` for pre-existing rows), drops `uq_proxy_identity`, creates
+`uq_proxy_identity_v2`. The migration preserves `Account.proxy_id` references around the
+SQLite batch table rebuild.
+
+## 7. Tests Added
+
+`tests/test_proxy_identity.py` — 7 tests covering the six required cases (same config =
+one row; same endpoint + different password = two rows; rotation creates a new row and
+leaves the old; different protocol = different row; re-import unchanged = no duplicates;
+re-import with updated proxy = refreshed association) plus template password resolution.
+**421 passed, 5 skipped.**
+
+## 8. Dry-Run Results
+
+22 accounts compared. Initially all 22 reported `attach` — the pre-fix migration's batch
+rebuild had nulled the old (wrong) associations, so each account needed its correct row.
+No credentials appear in the dry-run output; only short fingerprints.
+
+## 9. Sample Runtime Test
+
+Three accounts: PT (was failing), BR (was working), SY (was failing).
+
+| Account | Before | After | SOCKS5 auth | Telegram connection | Session | Ready |
+|---|---|---|---|---|---|---|
+| 35196… | wrong legacy row | own row | ✅ | ✅ dialled through own exit | dead (real Telegram verdict) | no (dead) |
+| 55119… | wrong legacy row | own row | ✅ | ✅ dialled through own exit | dead (real Telegram verdict) | no (dead) |
+| 96395… | wrong legacy row | own row | ✅ | ✅ dialled through own exit | **alive** | no (buyer) |
+
+All three proxies authenticated and connected through the exit; verification returned
+real Telegram verdicts — two accounts are honestly dead and were quarantined, one is
+alive and stayed sellable.
+
+## 10. Full Re-Association Results
+
+`proxy-refresh … --apply` re-associated all 22 accounts to their exact sidecar
+credentials: **22/22 accounts now have `proxy_id` set to a fingerprint-matching row**,
+0 accounts without a proxy, 0 broken foreign keys.
+
+## 11. Proxy Health Results
+
+22 configured proxy rows (one per account) — **all 22 `health=ok`, `last_code=reachable`**
+after a full authenticated probe through `api.telegram.org:443`. The 2 pre-fix `legacy`
+rows remain orphaned with 0 accounts.
+
+## 12. Account Verification Results
+
+All 22 accounts verified through their exact assigned SOCKS5 proxy (real Telethon dials):
+
+- **10 alive → sellable**
+- **12 dead → quarantined**
+
+The previous 17-alive figure came from direct dials (the P0 proxy-ignored bug). Through
+the real exits the honest number is 10.
+
+## 13. Before vs After Metrics
+
+| Metric | Before | After |
+|---|---:|---:|
+| Imported accounts | 22 | 22 |
+| Sellable accounts | 17 | 10 |
+| Proxy configs | 2 (collapsed) | 22 (one per account) + 2 legacy |
+| Healthy proxies | 0 | 22 |
+| Accounts with valid proxy auth | 0 | 22 |
+| Accounts with Telegram connectivity | 17 (direct, misleading) | 22 (through own exit) |
+| Valid sessions | 17 claimed | 10 |
+| Ready accounts | 0 | 0 (blocked on buyer ×10, alive ×12) |
+
+## 14. Database Integrity Results
+
+- Duplicate proxy records: none except the two harmless `legacy` orphans.
+- Incorrectly merged records: fixed (22 distinct fingerprints).
+- Orphan proxy records: 2 legacy rows, 0 accounts (cleanup candidate, P3).
+- Accounts without proxies: 0.
+- Accounts sharing credentials incorrectly: 0 (one row per account credential).
+- Broken foreign keys: 0.
+
+## 15. Inventory Runtime Results
+
+`/inventory?availability=sellable` → **10 rows** (was 17), every row `exit ok`,
+`ready=false`, `blocker=buyer`. Readiness summary → `ready=0, blockers={buyer:10,
+alive:12}`. API and UI agree; the Ready column shows the honest reason.
+
+## 16. Remaining Issues
+
+- **P0:** none left on the proxy path. The exit blocker is gone.
+- **P1:** the 10 alive accounts need a **buyer price refresh** for their countries
+  (pt/sy/es/fr) before they turn `ready`.
+- **P1:** 12 accounts are dead per Telegram through their own exits — the operator
+  should reconcile these with the registrator.
+- **P3:** delete the 2 orphan `legacy` proxy rows (harmless, keep for now).
+- **P3:** consider provider-agnostic credential derivation if another registrator
+  template appears.
+
+The running server was restarted with the new schema and code; the vault is locked
+again as designed.

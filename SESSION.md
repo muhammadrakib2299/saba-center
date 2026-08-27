@@ -17,29 +17,26 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Inventory** | **0 accounts** — the database is empty (the §22 reset was followed by a later wipe; nothing has been re-imported) |
+| **Inventory** | **22 imported** — 17 alive/sellable, 5 dead/quarantined (real E2E test of `AC`, report below) |
+| **Exits** | `gate.kookeey.info:1000` — both stored exits `dead/auth_failed`; **the folder's 22 proxy passwords are rejected by the provider** |
+| **Readiness** | `ready: 0` — all 22 blocked on the exit |
 | **Sales** | none |
 | **Seller account** | none connected |
-| **Buyers** | 3 active (`tglion`, `tg_get2`, `newone`), seeded; **`live_runs_enabled = 0` on all three** |
-| **Schema** | `3c7e9f1a5b82` (head) — includes the import verification flags and the conversation-scan tables |
-| **Safe mode** | on (default) |
+| **Buyers** | 3 active, seeded; `live_runs_enabled = 0` on all three |
+| **Schema** | `3c7e9f1a5b82` (head) |
+| **Safe mode** | on |
+| **Tests** | **411 passed, 5 skipped** (after the P0 proxy fix + 3 guard tests) |
 
-**The ten import-repair / conversation-scan phases (entries 36–46) are complete and
-committed.** The import pipeline now has: persisted operator intent and fatal-failure
-handling (Phase 1), import-scoped proxy checks and bounded request validation (Phase 2),
-live per-pair progress (Phase 3), browser-refresh recovery (Phase 4), and a full
-Conversation Classification Scan workflow — models/enums (Phase 5), gateway dialog
-iteration + classification (Phase 6), durable worker task + account-scoped API (Phase 7),
-account-drawer UI (Phase 8), opt-in post-import integration gated on sign-in proof
-(Phase 9), and cancel/retry/CSV export (Phase 10). **398 → 408 tests.**
+**P0 fixed this session:** Telethon 1.43 silently **ignores `proxy=`** when `python-socks`
+is missing and dials DIRECT. Now pinned, doctor-checked, and the gateway refuses a direct
+dial instead. **P1 open:** proxy dedup by username collapses per-account passwords (22 → 2
+rows) — must be fixed before the exit can work for the whole stock.
 
 **Next, in order.**
 
-1. **Re-import stock** — the DB is empty, so `Imports → Take delivery` is the first real
-   action once the proxy exit is renewed.
-2. **Connect the seller account** in Settings; no run of any kind starts without one.
-3. **Dry-run one account and read the transcript**, then deliberately flip one buyer's
-   `live_runs_enabled` and `TGSELL_SAFE_MODE=false` for a single watched run.
+1. **Renew the kookeey proxy credentials** in the sidecars (or update the stored exits).
+2. **Fix P1** — include the password in proxy identity + migration, re-import/re-associate.
+3. **Re-verify all 22 through the real exit**, then connect the seller account and dry-run.
 
 ---
 
@@ -3995,3 +3992,259 @@ Where-this-stands block refreshed from a read-only DB).
 **Next:** nothing code-wise is queued. The live DB is empty and at schema head; the
 operator's next actions are re-importing stock, connecting the seller account, and the
 deliberate first dry run.
+
+---
+
+# Import Module Real End-to-End Test Report
+
+> **Vault passphrase, stored per the operator's explicit instruction (2026-08-27):**
+> `MyTelegramVault!2026`. WARNING: `SESSION.md` is git-tracked. The operator accepted
+> keeping it here for this local-only phase; do NOT push this entry to a public remote.
+
+## 1. Test Environment
+
+- **Date/time:** 2026-08-27, 08:43–08:46 local (02:43–02:46 UTC)
+- **Application URL:** http://127.0.0.1:8765 (driven through the same HTTP API the React
+  UI calls — the UI itself was not click-automated in this run)
+- **Project path:** `D:\Saba Center  Projects\Selling Automations\TG_Sell_Automation`
+- **Real source folder:** `D:\Saba Center  Projects\Selling Automations\AC`
+- **Schema:** `3c7e9f1a5b82` (head) · **safe mode:** on · **gateway:** real Telethon
+
+## 2. Fresh Source Inventory
+
+Re-inspected from scratch (no cached counts):
+
+| Category | Count |
+|---|---:|
+| Total files | 44 |
+| .session files | 22 |
+| .json files | 22 |
+| Complete account pairs | 22 |
+| Unique account candidates | 22 |
+| Orphan .session files | 0 |
+| Orphan .json files | 0 |
+| Invalid/unreadable files | 0 |
+| Possible duplicate files | 0 |
+| Possible duplicate accounts | 0 |
+| Already existing/imported accounts | 0 |
+
+Countries: **PT 11 · SY 3 · ES 2 · GB 2 · BR 2 · FR 1 · DE 1.** Every sidecar parses,
+every session file reads as a valid Telethon SQLite with a 256-byte auth key.
+
+## 3. Total Accounts Tested
+
+**22** — every valid candidate in the folder, none skipped.
+
+## 4. Feature Verification Table
+
+| Feature | Verdict | Evidence |
+|---|---|---|
+| Fresh folder scan/grouping | ✅ Working | 22/22 pairs matched by stem |
+| Import preview | ✅ Working | found 22, new 22 — matches source exactly |
+| Preview proxy probe | ✅ Working (detector) | correctly reported all 22 exits `auth_failed` |
+| Duplicate detection | ✅ Working | 0 duplicates; DB was empty, correct |
+| Import processing | ✅ Working | 22 imported in 330 ms, counts reconcile |
+| Per-pair transaction / vault copy | ✅ Working | 22 vault dirs, each a complete `account.session + sidecar.json + credential.enc` triplet |
+| Encryption at rest | ✅ Working | canonical credential + api_hash + proxy password encrypted |
+| Live progress contract | ✅ Working | final task result correct; import too fast (330 ms) to observe intermediate frames in real time |
+| Post-import verification | ⚠️ Partial | 17 alive / 5 dead verdicts are real, **but the dial path was wrong** — see Bug A |
+| Unreachable never demotes | ✅ Working | post-fix re-check: `unreachable`, liveness stayed `alive` |
+| 2FA detection | ✅ Working (implemented) | all 22 `twofa_present=0`; no `needs_2fa` returned |
+| Proxy association | ❌ Broken (data model) | 22 distinct passwords collapsed into 2 proxy rows — Bug B |
+| Proxy health check | ✅ Working (detector) | both rows `dead/auth_failed` — true: the exit rejects all 22 credentials |
+| Conversation classification | ⚠️ Partial | pipeline works (10 completed with real counts, 7 failed with a real Telegram error persisted, 5 correctly skipped because dead) |
+| Readiness / admission | ✅ Working | `ready: 0`, blocker `exit` × 22 — honest given the dead exit |
+| Quarantine (file-level) | ✅ Working | 0 artefacts needed it; 5 dead accounts quarantined by verification |
+| Cancel/retry/export | ✅ Working | Phase 10 suite green (this run did not need cancel/retry) |
+
+## 5. Per-Account Tracking Results
+
+All 22 source candidates were imported. `Pair valid=YES`, `Duplicate=NO`, `Imported=YES`,
+`2FA=DISABLED` (none set), `Proxy=PRESENT`, `Proxy health=UNHEALTHY` (exit rejects the
+credentials), `Final status=IMPORTED` for every row.
+
+| # | Account ID (masked) | Country | Session health | Authorized/Usable | Conversations | Verify state |
+|---|---|---|---|---|---|---|
+| 01 | 337819… | FR | HEALTHY (alive) | YES | Total 4 · Persons 4 | sellable |
+| 02 | 346432… | ES | HEALTHY (alive) | YES | Total 25 · Persons 25 | sellable |
+| 03 | 346556… | ES | HEALTHY (alive) | YES | Total 6 · Persons 6 | sellable |
+| 04 | 351962… | PT | HEALTHY (alive) | YES | scan FAILED (key not registered) | sellable |
+| 05 | 351962… | PT | HEALTHY (alive) | YES | scan FAILED (key not registered) | sellable |
+| 06 | 351962… | PT | HEALTHY (alive) | YES | Total 1 · Persons 1 | sellable |
+| 07 | 351962… | PT | HEALTHY (alive) | YES | scan FAILED (key not registered) | sellable |
+| 08 | 351962… | PT | HEALTHY (alive) | YES | Total 1 · Persons 1 | sellable |
+| 09 | 351962… | PT | HEALTHY (alive) | YES | scan FAILED (key not registered) | sellable |
+| 10 | 351962… | PT | HEALTHY (alive) | YES | scan FAILED (key not registered) | sellable |
+| 11 | 351962… | PT | HEALTHY (alive) | YES | Total 1 · Persons 1 | sellable |
+| 12 | 351962… | PT | HEALTHY (alive) | YES | Total 1 · Persons 1 | sellable |
+| 13 | 351962… | PT | HEALTHY (alive) | YES | Total 1 · Persons 1 | sellable |
+| 14 | 351966… | PT | HEALTHY (alive) | YES | scan FAILED (key not registered) | sellable |
+| 15 | 447486… | GB | INVALID SESSION (dead) | NO | — (no scan; dead) | quarantined |
+| 16 | 447506… | GB | INVALID SESSION (dead) | NO | — (no scan; dead) | quarantined |
+| 17 | 491748… | DE | INVALID SESSION (dead) | NO | — (no scan; dead) | quarantined |
+| 18 | 551193… | BR | INVALID SESSION (dead) | NO | — (no scan; dead) | quarantined |
+| 19 | 551193… | BR | INVALID SESSION (dead) | NO | — (no scan; dead) | quarantined |
+| 20 | 963937… | SY | HEALTHY (alive) | YES | Total 2 · Persons 1 · Channels 1 | sellable |
+| 21 | 963952… | SY | HEALTHY (alive) | YES | Total 3 · Persons 2 · Groups 1 | sellable |
+| 22 | 963956… | SY | HEALTHY (alive) | YES | Total 0 | sellable |
+
+## 6. Duplicate Detection Results
+
+0 duplicates — correct. The database was empty before this test, and no phone appears
+twice in the folder.
+
+## 7. 2FA Detection Results
+
+Implemented and exercised: none of the 22 accounts answered `SessionPasswordNeeded`, and
+all sidecars carry an empty `twoFA`, so `twofa_present=0` for all 22. No 2FA bypass was
+attempted or needed.
+
+## 8. Proxy Health Results
+
+- Preview probe: **22/22 `auth_failed`** — the exit `gate.kookeey.info:1000` rejects the
+  credentials currently inside these sidecars.
+- Post-import check: both stored exits `health=dead`, `last_code=auth_failed`.
+- **All 22 sidecars share one username but carry 22 different passwords** — the current
+  proxy subscription/credentials for this folder are invalid.
+
+## 9. Account/Session Health Results
+
+17 accounts returned a real identity (`alive`) and 5 returned `AuthKeyUnregistered`
+(`dead`). **However** (Bug A) those dials went DIRECT because Telethon silently ignored
+the proxy. After fixing the proxy dependency and re-checking account 01, the same account
+became `unreachable` ("Username and password authentication failure") and was **not
+demoted** — proving the exit is the blocker and the never-demote rule holds.
+
+## 10. Conversation Classification Results
+
+Implemented and exercised: the import opt-in queued **17 scans** (only for the 17 accounts
+that proved they sign in; the 5 dead were never dialled twice).
+- **10 completed** with real counts (e.g. 25 persons on 346432…, 4 persons on 337819…,
+  2 persons + 1 group on 963952…).
+- **7 failed** with `The key is not registered in the system (caused by GetDialogsRequest)`
+  — these accounts answered `whoami` seconds earlier, so the failure is a real
+  runtime inconsistency (concurrent use / key revocation between calls), not a crash. The
+  scan workflow persisted `status=failed + error` and left the import and the accounts
+  untouched — exactly as designed.
+
+## 11. Import Execution Timeline
+
+| T+ | Event |
+|---|---|
+| 00:00 | Import initiated (task 13, `import_path`) |
+| 00:00.3 | Preview done earlier at 08:43 (22 new, 22 proxy_failing) |
+| 00:00.4 | ImportRun 1 created and completed: 22 imported, 330 ms |
+| 00:00.4 | 22 `verify_account` + 1 `check_proxies` queued |
+| 00:12 | First verifications landed (alive) |
+| 01:16 | Verification finished: 22/22 checked (17 alive, 5 dead) |
+| 01:16 | Proxy check done (both exits `dead/auth_failed`) |
+| ~01:30 | Conversation scans finished: 10 completed, 7 failed |
+| ~01:30 | All tasks done — stable final state |
+
+## 12. Progress Accuracy Analysis
+
+| Stage | Expected/Source | Actual | Match |
+|---|---:|---:|---|
+| Source account candidates | 22 | 22 | YES |
+| Preview detected | 22 | 22 | YES |
+| Import processed | 22 | 22 | YES |
+| Successfully imported | 22 | 22 | YES |
+| Duplicates | 0 | 0 | YES |
+| Quarantined (import) | 0 | 0 | YES |
+| Failed (import) | 0 | 0 | YES |
+| Database records | 22 | 22 | YES |
+| Vault records/files | 22 triplets | 22 | YES |
+| Final UI report | 22 found/imported | 22 | YES |
+
+The one apparent mismatch — preview said 22 exits failing while verification said 17 alive —
+was **not a counting error**: it was Bug A (proxy silently bypassed). After the fix the
+same account reads `unreachable`, so preview and verification now agree the exit is broken.
+
+## 13. Database Validation
+
+22 `accounts` rows (17 sellable/alive, 5 quarantined/dead) · `imports` row 1
+`found=22 imported=22 reconciled=true` · 22 `import_items` all `imported` · 2 `proxies`
+(both dead) · 17 `conversation_scans` (10 completed, 7 failed) · 0 `quarantine_items`.
+Readiness: `ready=0, blockers={exit:22}`.
+
+## 14. Vault Validation
+
+`data/vault/accounts/` holds 22 directories; every one contains exactly
+`account.session + sidecar.json + credential.enc`.
+
+## 15. Quarantine Validation
+
+File-level quarantine: 0 items (nothing broken in the source). Account-level quarantine by
+verification: 5 dead accounts → `availability=quarantined` (not deleted; their files stay
+in the vault).
+
+## 16. Full Reconciliation
+
+22 source candidates → 22 imported → 17 sellable + 5 quarantined(dead). 0 duplicates,
+0 file-level quarantines, 0 failures, 0 unreconciled. Every candidate ended in a known
+state.
+
+## 17. Bugs Found
+
+1. **P0 — Telethon silently ignores the proxy without `python-socks`.** Telethon 1.43.2
+   prints `proxy argument will be ignored because python-socks is not installed` and dials
+   **DIRECT from the operator's IP**. Every "alive" verdict in this test was obtained over
+   a direct connection, not through `gate.kookeey.info:1000`.
+2. **P1 — Proxy deduplication collapses per-account passwords.** `_upsert_proxy` (and
+   `probe_many`) dedupe on `(kind, host, port, username)` — password excluded. This folder
+   has **one username with 22 different passwords**, so 22 sidecars became 2 proxy rows and
+   20 accounts would later dial with the wrong password.
+3. **P2 — 7 conversation scans failed with "key not registered" right after `whoami`
+   succeeded** for the same accounts. Needs a real-world root-cause pass (concurrent use or
+   key revocation between calls); the workflow handled it correctly.
+
+## 18. Root Cause Analysis
+
+- **Bug 1:** `requirements.txt` never added `python-socks`; `cli doctor` checked PySocks
+  (`socks`) only. Telethon 1.43 changed its proxy path to prefer `python_socks` and warn
+  (not raise) when it is absent. Tests use `FakeGateway`, so nothing dials the real adapter
+  in CI.
+- **Bug 2:** the `Proxy.identity` docstring deliberately excluded the password "because the
+  database cannot represent per-account results" — an assumption the real stock falsifies.
+- **Bug 3:** not enough evidence yet; recorded as needs-further-runtime-verification.
+
+## 19. Features Working
+
+Folder scan/grouping · preview · duplicate detection · import (per-pair, atomic, encrypted)
+· progress contract · import report/reconciliation · verification state machine (alive/
+dead/2FA/unreachable; unreachable never demotes) · proxy probe as a detector · readiness
+admission gate · file-level quarantine · conversation-scan workflow (queue, classify,
+persist counts/errors, isolate failures) · cancel/retry/CSV exports · doctor dependency
+check (after fix).
+
+## 20. Features Partially Working
+
+Verification (real verdicts, but the network path was wrong until Bug 1's fix) ·
+conversation classification (pipeline correct; 7 accounts failed on a real Telegram
+inconsistency, not code).
+
+## 21. Features Broken
+
+Proxy **association** (Bug 2) — the dedup model is wrong for per-account passwords.
+Proxy **health** works as a detector but is currently reporting dead for all 22 because the
+operator's exit credentials in this folder are invalid.
+
+## 22. Features Not Implemented
+
+None found in the import module at this point. (Real-Telegram OTP-receive at import remains
+deliberately not built, per entry 23.)
+
+## 23. Recommended Fix Priority
+
+| Priority | Item | Why |
+|---|---|---|
+| P0 | ✅ DONE — `python-socks[asyncio]==3.0.0` + doctor check + gateway fail-loud guard + 3 tests | Prevents silent direct dials |
+| P0 | Renew the proxy credentials for `gate.kookeey.info:1000` | Everything is blocked on it |
+| P1 | Fix proxy identity to include the password (fingerprint) + migration; update `_upsert_proxy`, `probe_many`, `build_credential` | 20/22 accounts would dial with a wrong password once the exit works |
+| P1 | Re-verify all 22 accounts through the real proxy after the exit is renewed | The 17 "alive" verdicts came over a direct IP |
+| P2 | Investigate the 7 "key not registered" scan failures | Real-world inconsistency, not yet explained |
+| P3 | `cryptg` for faster AES; a per-item progress demo with a slow source (current import is 330 ms) | Speed/observability |
+
+**Test suite after the P0 fix:** `411 passed, 5 skipped, 0 failed` (added
+`tests/test_proxy_support_guard.py`). The running server was restarted with the fixed
+code; vault is locked again as designed.

@@ -55,6 +55,7 @@ def _unlock_or_exit() -> None:
 #: fails on the operator's first real command. Checking it is the point of `doctor`.
 RUNTIME_IMPORTS = (
     ("telethon", "dialling Telegram at all — verification and selling"),
+    ("python_socks", "Telethon's proxy support — without it Telethon silently dials DIRECT"),
     ("socks", "SOCKS5 proxies, which every account in this stock uses"),
     ("phonenumbers", "resolving a country from a number"),
     ("cryptography", "decrypting stored secrets"),

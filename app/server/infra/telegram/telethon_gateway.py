@@ -82,6 +82,25 @@ def _proxy_tuple(proxy: ProxySpec | None):
     return (kind, proxy.host, proxy.port, proxy.rdns, proxy.username, proxy.password)
 
 
+def _require_proxy_support(proxy: ProxySpec | None) -> None:
+    """Fail loud when Telethon cannot honour the proxy.
+
+    Telethon 1.43 silently **ignores** ``proxy=`` when ``python-socks`` is not
+    installed — it warns to stderr and dials DIRECT from the operator's own IP.
+    That is exactly the R5/B23 failure this whole stock's exits exist to prevent,
+    so a configured exit without proxy support is an error, never a direct dial.
+    """
+    if proxy is None:
+        return
+    try:
+        import python_socks  # noqa: F401
+    except ImportError as exc:  # pragma: no cover - depends on the environment
+        raise TelegramError(
+            "a proxy is configured but python-socks is not installed; "
+            "refusing to dial Telegram directly"
+        ) from exc
+
+
 def _fingerprint(fp: dict) -> dict:
     """Re-present the device the account was registered with.
 
@@ -443,6 +462,7 @@ class TelethonGateway:
     async def account_session(self, credential: AccountCredential) -> TelethonAccountSession:
         from telethon import TelegramClient
 
+        _require_proxy_support(credential.proxy)
         client = TelegramClient(
             str(credential.session_path),
             credential.api_id,

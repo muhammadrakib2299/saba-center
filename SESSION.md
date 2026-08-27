@@ -5801,3 +5801,60 @@ the doc-drift test green after `API.md` learned the five `/auth/2fa/*` endpoints
 - **`serve --reload` and repeated force-kills** left this session fighting stale locks and
   orphaned children repeatedly. The lock is liveness-checked and self-heals, but the operational
   answer stands: run a plain `serve`, restart by hand after Python changes.
+
+---
+
+## 57 · 2026-08-28 — The Sell page removed, and what it left without a home
+
+**Asked:** remove the `/sell` page, update every doc, SESSION.md and TODO.md.
+
+**Mapped before cutting.** The page (`SellPage.tsx`, "the matrix, the gate, and the run")
+turned out to be three things wearing one hat, only one of which was truly redundant:
+
+1. **A filter-based sell matrix** — pick a country, pick a buyer, take the first N. This *is*
+   redundant: selling a selection already starts from Inventory (tick rows → *Sell selected*),
+   and the buyer × country matrix already lives on Prices. Both go through the same
+   `POST /sell/overview` and `POST /sell/runs` the page used.
+2. **A run console** — the streaming per-account view, and the only button that called
+   `POST /sell/runs/{id}/stop`.
+3. **The transcript-review gate** — the *Needs reading* tab, where a dry run is read before
+   live runs are enabled for a buyer.
+
+Removing the page retires (1) cleanly and **orphans (2) and (3)**: the backend still serves
+runs and transcripts, but nothing on screen watches a run, stops one, or surfaces the dry-run
+transcripts for review. That is a real consequence, recorded rather than hidden — safe mode is
+on and `live_runs_enabled` is off on every buyer, so nothing runs live by accident while a home
+for monitoring and review is found.
+
+**Done, cleanly:**
+
+- `SellPage.tsx` deleted; the `/sell` route now **redirects to `/inventory`**, so an old
+  bookmark or the selection modal's own toast still lands somewhere real.
+- The **Sell** nav item is gone; the *attention* badge (needs-attention + unreviewed unknowns)
+  moved to Inventory, which is where selling now starts.
+- Dashboard's four `navigate("/sell")` calls now go to Inventory; the selection toast reworded;
+  the `/sell` onboarding tour step removed (steps 1–4 stay contiguous — it was the last numbered
+  one); a stale `SellPage.tsx` mention in `icons.tsx` repointed.
+- **The backend is untouched.** Every `/sell/*` endpoint remains and is still used — by the
+  Inventory selection flow, the Prices matrix, and the Dashboard's run count. This was a
+  UI removal, not a capability removal.
+
+**Docs.** Only `UI-UX.md` genuinely documented the Sell *screen*; it was rewritten (§4.3 is now
+"Selling — folded into Inventory", the nav diagram refreshed to the real grouped sidebar and
+rail foot, the transcript pointer corrected). The other docs' "sell" references are the backend
+API (`POST /sell/*`, unchanged) or the Telegram bot command `/sell` (unchanged), so touching
+them would have made them *wrong* — they were left exactly as they are.
+
+**Verified:** `tsc` clean · `vite build` green · the doc-drift test green (the `/sell/*`
+endpoints still exist, so `API.md` needed no change). The Python suite is unaffected — no
+backend line changed.
+
+### What it leaves open
+
+- **Run monitoring has no UI.** Watching a run in flight, and stopping it, were the page's and
+  now belong nowhere. `POST /sell/runs/{id}/stop` is reachable only by hand. A small Runs panel
+  — on the Dashboard, or as an Inventory drawer — is the natural home. **In TODO.**
+- **The transcript-review gate has no UI.** "Read the dry run before enabling live" was the
+  page's *Needs reading* tab. Until it is re-homed, enabling a buyer's live runs would be done
+  without the on-screen evidence the workflow assumes. **In TODO**, and it should land before
+  anyone turns `live_runs_enabled` on.

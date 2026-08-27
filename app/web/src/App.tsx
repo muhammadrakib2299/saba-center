@@ -51,7 +51,6 @@ import { PricesPage } from "./features/prices/PricesPage";
 import { AccountDetailPage } from "./features/profile/AccountDetailPage";
 import { ProfilePage } from "./features/profile/ProfilePage";
 import { SalesPage } from "./features/sales/SalesPage";
-import { SellPage } from "./features/sell/SellPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 
 type NavItem = {
@@ -74,8 +73,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
     label: "Trade",
     items: [
       { to: "/dashboard", label: "Dashboard", icon: Icon.Dashboard, key: "d" },
-      { to: "/inventory", label: "Inventory", icon: Icon.Inventory, key: "i" },
-      { to: "/sell", label: "Sell", icon: Icon.Sell, badge: "attention", key: "s" },
+      { to: "/inventory", label: "Inventory", icon: Icon.Inventory, badge: "attention", key: "i" },
       { to: "/prices", label: "Prices", icon: Icon.Prices, key: "p" },
     ],
   },
@@ -363,7 +361,7 @@ function Shell() {
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/inventory" element={<InventoryPage />} />
-              <Route path="/sell" element={<SellPage />} />
+              <Route path="/sell" element={<Navigate to="/inventory" replace />} />
               <Route path="/prices" element={<PricesPage />} />
               <Route path="/sales" element={<SalesPage />} />
               <Route path="/buyers" element={<BuyersPage />} />

@@ -159,7 +159,7 @@ export function DashboardPage() {
               <Icon.Prices size={12} {...ICON} />
               Prices
             </Button>
-            <Button variant="primary" onClick={() => navigate("/sell")}>
+            <Button variant="primary" onClick={() => navigate("/inventory")}>
               <Icon.Sell size={12} {...ICON} />
               Plan a run
             </Button>
@@ -218,7 +218,7 @@ export function DashboardPage() {
                 icon={<Icon.Money size={13} {...ICON} />}
                 sub="each country routed to whoever pays most"
                 loading={overview.isLoading}
-                onClick={() => navigate("/sell")}
+                onClick={() => navigate("/inventory")}
               />
               <Stat
                 label="Earned today"
@@ -284,7 +284,7 @@ export function DashboardPage() {
                     value: money(dashboard.data?.unverified_money_cents),
                   },
                 ]}
-                onClick={() => navigate("/sell")}
+                onClick={() => navigate("/inventory")}
               />
             </Grid>
           )}
@@ -332,7 +332,7 @@ export function DashboardPage() {
                 error={overview.error}
                 onRetry={() => overview.refetch()}
                 actions={
-                  <Button variant="ghost" size="sm" onClick={() => navigate("/sell")}>
+                  <Button variant="ghost" size="sm" onClick={() => navigate("/inventory")}>
                     Plan a run
                     <Icon.ArrowRight size={12} {...ICON} />
                   </Button>

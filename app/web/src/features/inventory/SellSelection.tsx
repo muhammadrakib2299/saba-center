@@ -94,7 +94,7 @@ export function SellSelectionModal({
         "Selling started",
         `${preview.data?.count ?? phones.length} account(s) to ${
           preview.data?.display_name ?? buyer
-        }. Watch it on the Sell page.`,
+        }. Watch it from the account's activity.`,
       );
       onStarted();
       onClose();

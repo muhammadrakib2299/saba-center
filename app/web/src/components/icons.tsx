@@ -7,7 +7,7 @@
  *
  * Everything is re-exported under a *semantic* name: the app asks for `Inventory`, not
  * `Boxes`. That way the picture can be reconsidered without touching eight screens, and a
- * reader of `SellPage.tsx` sees what the icon means rather than what it looks like.
+ * reader of `InventoryPage.tsx` sees what the icon means rather than what it looks like.
  *
  * One import site, so the bundle only carries the icons actually used.
  */

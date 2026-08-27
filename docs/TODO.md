@@ -6,8 +6,8 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-28** (SESSION.md §56 — the import gate audited, an honest session
-footer, and passphrase-sealed TOTP 2FA; §55 rebuilt the account page around reading messages)
+Last updated: **2026-08-28** (SESSION.md §57 — the Sell page removed and selling folded into
+Inventory; §56 audited the import gate and added passphrase-sealed TOTP 2FA)
 
 > **This file describes the workstation it was written on.** `data/` is git-ignored — correctly,
 > it holds live credentials — so the database does **not** travel between machines with the code.
@@ -239,6 +239,21 @@ stayed `completed`; no account's availability moved. → **[Q17]** below.
 ---
 
 ## 🟠 Next code work
+
+### Opened 2026-08-28 — the Sell page removal left two things without a UI (SESSION §57)
+
+- [ ] **Run monitoring has no home.** Removing the Sell page retired the streaming per-account
+      run console and the only control that called `POST /sell/runs/{id}/stop`. The backend
+      still runs and still stops on request; nothing on screen watches or halts a run. A small
+      **Runs** panel — on the Dashboard, or an Inventory drawer keyed to the active run — is the
+      natural place. Until then a run in flight is invisible and can only be stopped by hand.
+
+- [ ] **The transcript-review gate has no home, and it should land before any live run.** The
+      *Needs reading* tab was where a dry run's transcripts are read before `live_runs_enabled`
+      is turned on for a buyer — the safety step the whole selling workflow assumes. The offers
+      and transcripts are still recorded (`offers`, `transcripts`); the review surface is gone.
+      Re-home it (an Inventory or Buyers drawer) **before** anyone enables a buyer's live runs.
+
 
 ### ✅ Closed 2026-08-27 — Profile as an account-management centre (SESSION.md §50)
 

@@ -150,26 +150,6 @@ export const MAIN_TOUR: TourStep[] = [
     ),
   },
   {
-    route: "/sell",
-    target: "sell-matrix",
-    placement: "top",
-    title: "Step 5 · Sell — dry run first, always",
-    body: (
-      <>
-        <p>
-          Click a price to plan a run. The mode defaults to{" "}
-          <strong className="text-ink">dry run</strong>: the buyer is really talked to and every
-          reply is recorded, but nothing is signed out. Read the transcripts.
-        </p>
-        <p className="mt-2">
-          A <strong className="text-ink">live</strong> run needs safe mode off, a reviewed dry
-          run for that buyer, and a confirmation naming the exact accounts. Each confirmed sale
-          then signs that account out — that is what makes TG GET pay.
-        </p>
-      </>
-    ),
-  },
-  {
     route: "/buyers",
     target: "buyers-grid",
     placement: "top",

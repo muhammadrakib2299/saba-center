@@ -25,33 +25,39 @@ one irreversible button feel deliberate. Everything else is subtraction.
 
 ## 2. Navigation
 
-Fixed left sidebar, eight items, no nesting.
+Fixed left sidebar, grouped by what you are *doing*.
 
 ```
-┌────────────────┬────────────────────────────────────────────────────────┐
-│ TG Sell        │  Inventory                       [Seller ✓] [Lock]     │
-│                │  ────────────────────────────────────────────────────  │
-│ ▸ Dashboard    │   filters ─────────────────────────────────────────    │
-│ ▸ Inventory  ● │   table                                                │
-│ ▸ Sell         │                                                        │
-│ ▸ Prices       │                                                        │
-│ ▸ Sales        │                                                        │
-│ ▸ Buyers       │                                                        │
-│ ▸ Imports      │                                                        │
-│ ▸ Activity log │                                                        │
-│ ▸ Profile      │   ← the accounts you sell *from*                       │
-│ ▸ Settings     │                                                        │
-│ ── status ──   │                                                        │
-│ Worker  ●      │                                                        │
-│ Listener ●     │   ← the price channel subscriber                       │
-│ Seller  ●      │                                                        │
-│ Proxy   ●      │                                                        │
-│ Run: 12/18 ▮▮▯ │                                                        │
-└────────────────┴────────────────────────────────────────────────────────┘
+┌────────────────────┬────────────────────────────────────────────────────┐
+│ TG Sell            │  Inventory                                          │
+│                    │  ─────────────────────────────────────────────────  │
+│ TRADE              │   filters ──────────────────────────────────────    │
+│  ▸ Dashboard       │   table                                             │
+│  ▸ Inventory  ●    │                                                     │
+│  ▸ Prices          │                                                     │
+│ MONEY              │                                                     │
+│  ▸ Sales           │                                                     │
+│  ▸ Buyers          │                                                     │
+│ SYSTEM             │                                                     │
+│  ▸ Imports         │                                                     │
+│  ▸ Telegram accts  │   ← the accounts you sell *from*                    │
+│  ▸ Settings        │                                                     │
+│  ▸ Activity log    │                                                     │
+│ ──────────────     │                                                     │
+│  🔓  ☾  ⇤          │   ← lock · theme · collapse                         │
+└────────────────────┴────────────────────────────────────────────────────┘
 ```
 
-The status block is always visible, and a run is always one click away. Detail opens in a
-**drawer** over the list, so filters and scroll position survive.
+**There is no Sell item.** Selling a selection starts from Inventory (tick rows → *Sell
+selected*), and a single manual sale from an account's own drawer — one door, not two. The
+buyer × country matrix that the old Sell page carried lives on Prices, fed by the same
+`POST /sell/overview` the page used. The dedicated screen was removed 2026-08-28 (SESSION §57).
+
+The rail foot carries only machine-level controls — the vault lock and the theme toggle. What
+used to be a wall of status dots (worker · listener · seller · proxy · run) is gone: a stopped
+worker or safe-mode-off raises a banner across the top of the page, which is where an alarm
+belongs, not a dot you have to notice. Detail opens in a **drawer** over the list, so filters
+and scroll position survive.
 
 ## 3. Shared components
 
@@ -104,7 +110,9 @@ readiness, identity, **conversations**, provenance (import, provider, register t
 
 It does **not** show offer history or transcripts, which this line claimed for three
 revisions. `GET /accounts/{phone}` has never returned them and the drawer has never
-drawn them; see TODO. Transcripts *are* readable now — under **Sell → Needs reading →
+drawn them; see TODO. Transcripts are still read through `GET /sell/runs/{id}/...` and the
+offer records, but the **Needs reading** review surface moved off-screen with the Sell page
+and has no home yet (SESSION §57) —
 Read it** — which is what the dry-run ritual asks for; they are simply not on the account.
 
 It does show **your notes**: a note, a held reason and **[Q1]**'s cost to produce.
@@ -134,49 +142,36 @@ States: first-run → *"No accounts yet. Import a folder of `.session` + `.json`
 no-results → *"No accounts match these filters"* + clear · loading → skeleton rows · error →
 `ErrorState`.
 
-### 4.3 Sell
+### 4.3 Selling — folded into Inventory
 
-Three steps on one screen.
+There is no longer a dedicated Sell screen. Selling now begins where the stock already is:
 
-**Step 1 — Scope.** *"62 accounts selected · 5 countries · all verified within 7 days."*
+- **A selection.** Tick accounts on Inventory → *Sell selected* → pick a buyer → the same
+  dry-run-first confirm gate the old page had (limit, named seller, and — for a live run — the
+  "type the buyer's name to continue" step that names the exact accounts). This runs through
+  the unchanged `POST /sell/runs/preview` (issues the confirm token) and `POST /sell/runs`.
+- **A single account.** Its own drawer carries a manual-sale flow for one number.
 
-**Step 2 — the Buyer × Country price matrix.** The predecessor's best idea, upgraded from
-counts to money.
+The **buyer × country price matrix** — the old page's best idea — was not lost: it is the
+Prices screen, fed by the same `POST /sell/overview`. Best-payout, country-full, already-offered
+and stale-price cues live there.
 
-```
-Country       TG-Lion        TG GET        NewOne         (cells are buttons)
-TH  (21)   21 · $0.55★   21 · $0.40    21 · $0.45
-BR  (12)   12 · $0.40    12 · $0.52★   12 · $0.38
-ES   (7)    7 · $0.60★    0 · full      7 · $0.55
-GB   (3)    0 · offered†  3 · $0.70★    3 · $0.65
-                          ★ best payout   † already offered   ⧗ price 3 h old
-             Selected: 43 accounts · expected ≈ $24.15 · prices 4 min old
-```
+**What removing the page left without a UI home** (the backend is intact and still serves it):
 
-Greyed cells carry their reason on hover: *already offered* (**B6**), *country full until
-14:20* (**B11**), *no capacity reported* (**B27**), *buyer inactive*, *2FA required and
-missing* (**R2**), *price too stale to trust*. Prices past the staleness window are amber with
-their age — never silently trusted.
+- **Watching a run in flight** — the streaming per-account console (`GET /sell/runs`,
+  refetched) had no other home. `POST /sell/runs/{id}/stop` is still the way to halt a run
+  (after the account it is on), but nothing on screen calls it.
+- **The transcript-review gate** — *read the dry run before you enable live* — lived on the
+  page's *Needs reading* tab. The offers and transcripts are still recorded; the review surface
+  is gone.
 
-**Step 3 — Confirm.** Dry-run defaults to dry (**C1**); limit pre-filled at 10 (**C2**); the
-seller account is named. Then the preview panel — what will happen, in order, with warnings —
-and for a live run:
+Both are recorded as open items in TODO. Safe mode is on and `live_runs_enabled` is off on
+every buyer, so nothing runs live by accident in the meantime; a home for run monitoring and
+transcript review is the follow-up.
 
-> **18 accounts will be offered to TG-Lion.**
-> Expected revenue ≈ $9.90.
-> Each confirmed sale **signs that account out and deletes its session file permanently.**
-> This cannot be undone. Type **TG-Lion** to continue.
-
-**Run console.** One row per account, streaming: phase → verdict → **quoted vs paid**, with a
-transcript peek, elapsed time and the proxy in use. Sticky summary: offered / sold / duplicate
-/ failed / unknown / earned vs expected. Controls: pause (finishes the current offer), stop,
-export transcripts. Country-full opens an **inline panel** — never a modal that hides the log —
-offering the remainder to the next best-paying buyer.
-
-**Mini-app buyers (NewOne, v1).** The same matrix and the same routing, but the run produces a
-**work list** rather than a conversation: *"Sell these 6 accounts in the NewOne app at $0.45"*,
-with copy buttons per number and a **Record result** action per row (**D20**). No automated
-sign-out; the operator's recorded result drives settlement.
+**Mini-app buyers (NewOne, v1).** Unchanged at the backend: a run produces a **work list**
+rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.45"* — with a
+**Record result** per row (**D20**), no automated sign-out.
 
 ### 4.4 Prices
 

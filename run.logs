@@ -1,0 +1,233 @@
+
+===== run started 2026-08-27T15:09:50+00:00 =====
+Context impl SQLiteImpl.
+Will assume non-transactional DDL.
+
+===== run started 2026-08-27T15:09:54+00:00 =====
+Context impl SQLiteImpl.
+Will assume non-transactional DDL.
+Failed to load SSL library: <class 'OSError'> (no library called "ssl" found)
+cryptg detected, it will be used for encryption
+{"version": "0.1.0", "data_dir": "D:\\projects\\SB Pro\\TG_Sell_Automations\\data", "safe_mode": true, "event": "startup.ready", "level": "info", "timestamp": "2026-08-27T15:09:55.609426Z"}
+{"owner": "DESKTOP-1USL5GS:14952", "event": "worker.started", "level": "info", "timestamp": "2026-08-27T15:09:55.609847Z"}
+{"import_id": 1, "found": 10, "imported": 8, "duplicates": 0, "quarantined": 2, "resolved": 0, "ms": 2456, "event": "import.done", "level": "info", "timestamp": "2026-08-27T15:14:26.126763Z"}
+{"task_id": 1, "kind": "import_path", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:14:26.226375Z"}
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Disconnecting from 149.154.167.92:443/TcpFull...
+Disconnection from 149.154.167.92:443/TcpFull complete!
+{"phone": "23859\u2026118", "outcome": "dead", "event": "verify.done", "level": "info", "timestamp": "2026-08-27T15:14:31.018868Z"}
+{"task_id": 2, "kind": "verify_account", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:14:31.111138Z"}
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Disconnecting from 149.154.167.92:443/TcpFull...
+Disconnection from 149.154.167.92:443/TcpFull complete!
+{"phone": "33781\u2026112", "outcome": "dead", "event": "verify.done", "level": "info", "timestamp": "2026-08-27T15:14:34.513607Z"}
+{"task_id": 3, "kind": "verify_account", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:14:34.585948Z"}
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Disconnecting from 149.154.167.92:443/TcpFull...
+Disconnection from 149.154.167.92:443/TcpFull complete!
+{"phone": "34643\u2026816", "outcome": "alive", "event": "verify.done", "level": "info", "timestamp": "2026-08-27T15:14:39.332606Z"}
+{"task_id": 4, "kind": "verify_account", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:14:39.494670Z"}
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Disconnecting from 149.154.167.92:443/TcpFull...
+Disconnection from 149.154.167.92:443/TcpFull complete!
+{"phone": "34655\u2026511", "outcome": "alive", "event": "verify.done", "level": "info", "timestamp": "2026-08-27T15:14:48.617152Z"}
+{"task_id": 5, "kind": "verify_account", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:14:48.714147Z"}
+Connecting to 149.154.167.51:443/TcpFull...
+Connection to 149.154.167.51:443/TcpFull complete!
+Disconnecting from 149.154.167.51:443/TcpFull...
+Disconnection from 149.154.167.51:443/TcpFull complete!
+{"phone": "49152\u2026996", "outcome": "alive", "event": "verify.done", "level": "info", "timestamp": "2026-08-27T15:14:52.491754Z"}
+{"task_id": 6, "kind": "verify_account", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:14:52.542080Z"}
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: 199 bytes read on a total of 1347703872 expected bytes
+Connection closed while receiving data: 199 bytes read on a total of 1347703872 expected bytes
+Closing current connection to begin reconnect...
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: 199 bytes read on a total of 1347703872 expected bytes
+Connection closed while receiving data: 199 bytes read on a total of 1347703872 expected bytes
+Closing current connection to begin reconnect...
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server closed the connection: [WinError 64] The specified network name is no longer available
+Connection closed while receiving data: [WinError 64] The specified network name is no longer available
+Closing current connection to begin reconnect...
+<class 'ConnectionResetError'> during disconnect: [WinError 64] The specified network name is no longer available
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Server resent the older message 7678730693381797889, ignoring
+Disconnecting from 149.154.167.92:443/TcpFull...
+Disconnection from 149.154.167.92:443/TcpFull complete!
+{"phone": "96393\u2026348", "outcome": "alive", "event": "verify.done", "level": "info", "timestamp": "2026-08-27T15:17:30.053600Z"}
+{"task_id": 7, "kind": "verify_account", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:17:30.111470Z"}
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Disconnecting from 149.154.167.92:443/TcpFull...
+Disconnection from 149.154.167.92:443/TcpFull complete!
+{"phone": "96395\u2026715", "outcome": "alive", "event": "verify.done", "level": "info", "timestamp": "2026-08-27T15:17:37.513139Z"}
+{"task_id": 8, "kind": "verify_account", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:17:37.532414Z"}
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+Disconnecting from 149.154.167.92:443/TcpFull...
+Disconnection from 149.154.167.92:443/TcpFull complete!
+{"phone": "96399\u2026915", "outcome": "dead", "event": "verify.done", "level": "info", "timestamp": "2026-08-27T15:17:41.472066Z"}
+{"task_id": 9, "kind": "verify_account", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:17:41.528448Z"}
+{"host": "gate.kookeey.info", "port": 1000, "ok": true, "event": "proxy.checked", "level": "info", "timestamp": "2026-08-27T15:17:41.909387Z"}
+{"host": "gate.kookeey.info", "port": 1000, "ok": true, "event": "proxy.checked", "level": "info", "timestamp": "2026-08-27T15:17:42.257732Z"}
+{"host": "gate.kookeey.info", "port": 1000, "ok": true, "event": "proxy.checked", "level": "info", "timestamp": "2026-08-27T15:17:42.634221Z"}
+{"host": "gate.kookeey.info", "port": 1000, "ok": true, "event": "proxy.checked", "level": "info", "timestamp": "2026-08-27T15:17:43.003833Z"}
+{"host": "gate.kookeey.info", "port": 1000, "ok": true, "event": "proxy.checked", "level": "info", "timestamp": "2026-08-27T15:17:43.337853Z"}
+{"host": "gate.kookeey.info", "port": 1000, "ok": true, "event": "proxy.checked", "level": "info", "timestamp": "2026-08-27T15:17:43.680902Z"}
+{"host": "gate.kookeey.info", "port": 1000, "ok": true, "event": "proxy.checked", "level": "info", "timestamp": "2026-08-27T15:17:44.009403Z"}
+{"host": "gate.kookeey.info", "port": 1000, "ok": true, "event": "proxy.checked", "level": "info", "timestamp": "2026-08-27T15:17:44.346976Z"}
+{"task_id": 10, "kind": "check_proxies", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:17:44.349373Z"}
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+{"scan_id": 2, "total": 25, "person": 25, "bot": 0, "group": 0, "supergroup": 0, "channel": 0, "unknown": 0, "event": "conversation_scan.done", "level": "info", "timestamp": "2026-08-27T15:17:48.106847Z"}
+Disconnecting from 149.154.167.92:443/TcpFull...
+Disconnection from 149.154.167.92:443/TcpFull complete!
+{"task_id": 11, "kind": "conversation_scan", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:17:48.142353Z"}
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+{"scan_id": 3, "total": 6, "person": 6, "bot": 0, "group": 0, "supergroup": 0, "channel": 0, "unknown": 0, "event": "conversation_scan.done", "level": "info", "timestamp": "2026-08-27T15:17:54.893361Z"}
+Disconnecting from 149.154.167.92:443/TcpFull...
+Disconnection from 149.154.167.92:443/TcpFull complete!
+{"task_id": 12, "kind": "conversation_scan", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:17:54.933100Z"}
+Connecting to 149.154.167.51:443/TcpFull...
+Connection to 149.154.167.51:443/TcpFull complete!
+{"scan_id": 4, "total": 31, "person": 31, "bot": 0, "group": 0, "supergroup": 0, "channel": 0, "unknown": 0, "event": "conversation_scan.done", "level": "info", "timestamp": "2026-08-27T15:17:57.940739Z"}
+Disconnecting from 149.154.167.51:443/TcpFull...
+Disconnection from 149.154.167.51:443/TcpFull complete!
+{"task_id": 13, "kind": "conversation_scan", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:17:57.979769Z"}
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+{"scan_id": 5, "total": 2, "person": 1, "bot": 0, "group": 0, "supergroup": 0, "channel": 1, "unknown": 0, "event": "conversation_scan.done", "level": "info", "timestamp": "2026-08-27T15:18:06.788334Z"}
+Disconnecting from 149.154.167.92:443/TcpFull...
+Disconnection from 149.154.167.92:443/TcpFull complete!
+{"task_id": 14, "kind": "conversation_scan", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:18:06.842054Z"}
+Connecting to 149.154.167.92:443/TcpFull...
+Connection to 149.154.167.92:443/TcpFull complete!
+{"scan_id": 6, "total": 3, "person": 2, "bot": 0, "group": 1, "supergroup": 0, "channel": 0, "unknown": 0, "event": "conversation_scan.done", "level": "info", "timestamp": "2026-08-27T15:18:10.600506Z"}
+Disconnecting from 149.154.167.92:443/TcpFull...
+Disconnection from 149.154.167.92:443/TcpFull complete!
+{"task_id": 15, "kind": "conversation_scan", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:18:10.685920Z"}
+{"kinds": "seller_health", "event": "jobs.scheduled", "level": "info", "timestamp": "2026-08-27T15:22:04.334432Z"}
+Connecting to 91.108.56.138:443/TcpFull...
+Connection to 91.108.56.138:443/TcpFull complete!
+Disconnecting from 91.108.56.138:443/TcpFull...
+Disconnection from 91.108.56.138:443/TcpFull complete!
+{"checked": 1, "updated": 1, "failed": 0, "event": "seller_health.swept", "level": "info", "timestamp": "2026-08-27T15:22:04.862668Z"}
+{"task_id": 16, "kind": "seller_health", "event": "task.done", "level": "info", "timestamp": "2026-08-27T15:22:04.864787Z"}

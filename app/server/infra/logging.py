@@ -11,6 +11,8 @@ import contextlib
 import logging
 import re
 import sys
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import structlog
@@ -60,6 +62,19 @@ def configure_logging(settings: Settings | None = None) -> None:
     handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
     with contextlib.suppress(OSError):  # a read-only volume must not stop the app
         handlers.append(logging.FileHandler(settings.logs_dir / "app.jsonl", encoding="utf-8"))
+
+    # A second, persistent sink at the project root. `run.logs` accumulates across *every*
+    # run (append), separated by a banner, so the operator has one growing file to read after
+    # any launch — run.cmd, start.bat or otherwise — not just the console of the run in front
+    # of them. Same scrubbed, rendered lines as app.jsonl; the scrubber still masks secrets.
+    # Never under pytest: create_app() runs configure_logging once per test, which would
+    # otherwise flood run.logs with thousands of lines a real run never produced.
+    if "pytest" not in sys.modules:
+        with contextlib.suppress(OSError):
+            run_log = Path(__file__).resolve().parents[3] / "run.logs"
+            with open(run_log, "a", encoding="utf-8") as banner:
+                banner.write(f"\n===== run started {datetime.now(timezone.utc).isoformat(timespec='seconds')} =====\n")
+            handlers.append(logging.FileHandler(run_log, encoding="utf-8"))
 
     logging.basicConfig(format="%(message)s", level=level, handlers=handlers, force=True)
 

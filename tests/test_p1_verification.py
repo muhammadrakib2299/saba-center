@@ -153,6 +153,13 @@ async def test_an_unregistered_key_is_dead_and_quarantined(imported) -> None:
         account = session.scalar(select(Account).where(Account.phone == PHONE))
         assert account.liveness is Liveness.DEAD
         assert account.availability is Availability.QUARANTINED
+        # The reason reaches the trail, not just the verdict — so an operator can tell a dead
+        # session (auth key not registered) from a dead phone number.
+        event = session.scalar(
+            select(AuditEvent).where(AuditEvent.action == "account.verified.dead")
+        )
+        assert event is not None
+        assert event.after["detail"] == "auth key is not registered"
 
 
 async def test_a_cloud_password_locks_rather_than_kills(imported) -> None:

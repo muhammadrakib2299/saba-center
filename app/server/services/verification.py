@@ -259,9 +259,18 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             actor=owner,
             entity_type="account",
             entity_id=phone,
-            after={"liveness": liveness.value, "availability": availability.value},
+            after={
+                "liveness": liveness.value,
+                "availability": availability.value,
+                # The *reason*, not just the verdict: "auth key is not registered", "account is
+                # banned", "no identity returned". Without it the trail says `dead` and leaves the
+                # operator to guess whether the number is gone or only its session.
+                "detail": result.detail,
+            },
         )
-        log.info("verify.done", phone=phone, outcome=result.outcome.value)
+        log.info(
+            "verify.done", phone=phone, outcome=result.outcome.value, detail=result.detail
+        )
         return VerificationReport(
             phone, result.outcome.value, liveness.value, availability.value, result.detail
         )

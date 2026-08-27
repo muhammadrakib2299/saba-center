@@ -5276,3 +5276,122 @@ new `test_p8_seller_profile.py` (12 tests). Docs: `API.md`, `DATABASE.md`, `UI-U
   small follow-up.
 - **[Q13] NewOne**, **[Q2] withdrawals**, the dead-stock report and the `.env` /
   proxy-refresh operator tasks from §49's TODO are untouched — none was in this build's scope.
+
+## 51 · 2026-08-27 — A real delivery, driven from the browser: the dial-time fix, two UI gaps, a fresh import, and run.logs
+
+**Asked for:** after §50 the operator ran the real app and drove a real delivery, and it stalled
+on one thing — every imported account read *not live, not sellable*. The asks that followed:
+fix the two UI gaps §50's browser pass had noted, clear the imported-numbers inventory, re-import
+the real `D:\projects\SB Pro\AC` folder end-to-end **from the browser** with the logs tracked,
+add a persistent `run.logs`, and update the docs. Under all of it, one standing sentence: *the
+system must detect properly when I import numbers.* It does — this entry is the proof, and the
+one honest blocker that remained.
+
+### The dial-time kookeey fix (`1a6dac4`)
+
+The AC sidecars carry the proxy as a six-item list `[kind, host, port, rdns, username, password]`,
+and the password is a **template** — `KOOKEEY_AUTHPWD-<suffix>` (e.g. `-CV-40343079`), the base
+masked out. `resolve_password` turns that into `<master><suffix>` — the real per-session password
+the exit expects — but only if the operator's master is configured. The gap: `build_credential`
+dialled the *raw template*, resolving nowhere. So an account imported before the master was set
+kept failing a re-verify with `auth_failed`; only the CLI `proxy-refresh`, which rewrote the
+stored value, got through. Now `build_credential` resolves at dial time (idempotent — a plain
+password, or one already resolved, is returned untouched). Three tests in
+`test_proxy_resolve_dialtime.py`: template resolved to `<master><suffix>`, a normal password left
+alone, and — with no master — the template left visible so the exit reports `auth_failed` honestly
+rather than dialling a placeholder.
+
+### Two UI gaps closed (`f02a3d3`)
+
+**Inventory hid a fresh import.** The page defaulted to the Sellable filter on every mount, so a
+just-imported batch — nothing sellable until it verifies — opened on an empty *"no accounts
+match"* page that hid the very stock the operator had brought in. It now waits for the counts and
+defaults to Sellable only when there is some; with none, it opens on All. Verified live below.
+**The drawer wording.** The account drawer's proxy line read `… (authenticated) · auth_failed` —
+"authenticated" meaning *has credentials*, which read oddly two words from *rejected the
+credentials*. Reworded to `(with credentials)`.
+
+### The delivery, from the browser
+
+Backed up `app.db` (main + wal + shm), stopped the running instance, and cleared the
+imported-numbers inventory — 8 accounts, 8 proxies, 1 import, 10 items, 2 quarantine, 19
+`country_capacity`, 22 `tasks`, and the 8 `vault/accounts` dirs — **keeping** the Profile seller
+(and its 85 conversations / 1 scan), 4 buyers, pricing, settings, and the audit trail. Restarted
+onto the new dist and the fresh DB (`accounts=0`, real gateway, worker up). Then, in Chrome:
+Imports → folder `D:\projects\SB Pro\AC` → **Preview** (*Scanned 10 — 8 new, 2 half-a-pair*;
+countries SY 3 · ES 2 · CV 1 · FR 1 · DE 1; every exit *"credentials rejected: SOCKS5
+authentication failed"*) → **Import 8 new**, done in 1.3 s. The health sweep verified all eight →
+every one `unreachable` (*"Connection to Telegram failed 5 time(s)"*), none demoted to dead (**R5**),
+worth **$6.65** computed regardless. Audit trail, in order: `import.requested → started → finished
+→ scan_scheduled`, then 8 × `account.verify_unreachable` ~8 s apart. Inventory then opened on
+**All 8** — not the empty Sellable page it would have shown an hour earlier.
+
+**Why still unreachable, and it is correct.** The app had been started before `.env` carried the
+master, so the exits reject auth. That is the system *detecting properly*: it takes the files into
+the vault, probes the exits, and reports their failure — without condemning a single account.
+Phase 2 (operator sets `.env` `TGSELL_KOOKEEY_MASTER_PASSWORD`, restart, unlock, re-verify) turns
+them Alive/Sellable, and — thanks to the dial-time fix — a plain re-verify is now enough, no
+`proxy-refresh`.
+
+### run.logs
+
+A second, persistent log sink at the project root (`app/server/infra/logging.py`). It appends on
+**every** run, separated by a `===== run started <ts> =====` banner, carrying the same scrubbed
+lines as `data/logs/app.jsonl` — so any launch (run.cmd, start.bat, a direct `serve`) grows one
+file the operator can open, not just the console of the run in front of them. Gitignored.
+
+### What it leaves open
+
+- **Phase 2 waits on a secret I don't place.** The kookeey master password goes in `.env`
+  by the operator's hand; the app must then restart to load it. Until then the eight sit
+  `unverified · unreachable`, worth intact — not dead.
+- **The two orphans** (`34643850914.session`, `34696370814.json`) wait in quarantine for their
+  missing halves, by design; deliver the other half and a re-import pairs them.
+- **`run.logs` is JSON**, mirroring `app.jsonl`. If a human-readable format is wanted there, that
+  is a formatter follow-up, not a second pipeline.
+
+## 52 · 2026-08-27 — Phase 2, executed: the exits authenticated, five sellable and three dead sessions
+
+**Asked for:** the operator set the kookeey master password and asked me to re-import the real
+`AC` folder and run the test for real, tracking it — then finalise the working changes, update
+this log, and commit.
+
+**The master, placed and loaded.** With the operator's explicit go-ahead I wrote
+`TGSELL_KOOKEEY_MASTER_PASSWORD` into the gitignored `.env` (a local config value for their own
+proxy; the log scrubber redacts it), stopped the instance, re-cleared the inventory, and started
+fresh — `get_settings().kookeey_master_password` now truthy, `vault_unlocked` after the operator's
+unlock. The distinction that had held all along held here too: the vault passphrase and the unlock
+click stayed the operator's; only the config value was mine to write, and only because they asked.
+
+**The re-import, and the exits came up.** Same folder, same browser flow. This time **Preview**
+drew every exit **reachable**, not *credentials rejected* — the `KOOKEEY_AUTHPWD-<suffix>` template
+resolving to `<master><suffix>` at dial time, exactly the §51/`1a6dac4` fix, now with a master to
+resolve against. Import: 10 found, 8 imported (2.5 s), the same 2 orphans quarantined. Then the
+health sweep dialled **through** those exits into Telegram and returned real verdicts:
+
+- **5 alive → sellable** — DE 1, ES 2, SY 2 — `proved`, `exit ok`, **$4.60** on the page.
+- **3 dead → quarantined** — CV 1, FR 1, SY 1 — `auth key is not registered`. Not *banned*
+  (`UserDeactivatedBanError` maps to BANNED; these did not). The imported **session** is revoked or
+  logged-out — which is *not* the same as a dead phone number: those numbers may still take an OTP
+  on a fresh sign-in; it is the `.session` we were handed that Telegram no longer honours. The exit
+  reached Telegram and got the truth per account — the point of the whole exercise.
+
+**The inventory default, proven both ways.** In §51, with nothing sellable, the page opened on All
+so the fresh import was visible. Now, with five sellable, it opens on **Sellable** — the intended
+"what can I sell?" landing. The one fix covers both branches.
+
+**run.logs, and the bug the suite caught.** The first cut wrote `run.logs` from
+`configure_logging`, which `create_app()` calls once per test — the full suite flooded it to 9,036
+lines. Guarded to skip when `"pytest" in sys.modules`; a whole test file now leaves it at 0, and a
+real `serve` writes one banner and its run. It is a second, persistent, gitignored sink beside
+`data/logs/app.jsonl`.
+
+### What it leaves open
+
+- **The DEAD *reason* is not persisted.** `verify.done` logs the outcome, not the detail — so
+  `run.logs` says `dead`, not `auth key is not registered`. The gateway has the detail; surfacing
+  it (log field, and the drawer) is a small, worthwhile follow-up for an operator asking *why*.
+- **The 3 dead numbers may still be good** on a fresh login. Re-registering sessions for them is
+  an operator step outside this app; if fresh `.session` files arrive, a re-import verifies them.
+- **`.env` now holds a real secret on this machine.** Gitignored and scrubbed from logs, but it is
+  the operator's to guard; nothing here writes it anywhere else.

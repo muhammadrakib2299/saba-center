@@ -91,9 +91,12 @@ GET    /accounts/readiness:summary    the whole inventory in one line — {ready
 
 **Conversation classification scan.** A separate background workflow from import and from
 verification: it reads what an account's chats *are* (person, bot, group, supergroup,
-channel), never what they say. **No message content is stored** — the two tables carry
-title, `@username`, type, pinned, archived and last activity, and a test fails if a column
-named `content`, `body`, `text` or `transcript` ever appears on them.
+channel). **No message content is stored** — the two tables carry title, `@username`,
+type, pinned, archived, last activity, member and unread counts, and a test fails if a
+column named `content`, `body`, `text` or `transcript` ever appears on them. What a chat
+*says* can be **read live**, on request, through the connected account
+(`GET /sellers/{phone}/conversations/{id}/messages` below): one page comes back to the
+browser and nothing is written anywhere.
 
 ```
 POST   /accounts/{phone}/conversation-scan          {store_details=false} → 202 task.
@@ -322,6 +325,16 @@ GET    /sellers/{phone}/conversation-scan          the latest scan: status, the 
                                  404 before the first one — "never scanned yet" is an answer
 GET    /sellers/{phone}/conversations              ?q=&type=&scan_id=&page=&page_size=  paged,
                                  searchable, type-filterable per-conversation rows (metadata)
+GET    /sellers/{phone}/conversations/{id}/messages  ?limit=50&before=&q=  one page of that
+                                     chat, **read live from Telegram**, newest first:
+                                     {conversation_id, title, items:[{id, at, outgoing,
+                                     sender, text, media, media_label, service, reply_to,
+                                     edited}], has_more}. `before` pages older by message
+                                     id; `q` is Telegram's own search. `Cache-Control:
+                                     no-store`; nothing lands in a table; the audit log
+                                     records that a read happened and how many, never
+                                     the text. 404 unless the row belongs to that
+                                     account; 409 when the session is no longer live
 GET    /sellers/{phone}/conversations/export.csv   ?scan_id=  the same rows as a spreadsheet,
                                  phone masked, formula-injection guarded
 GET    /health                   version, safe mode, vault, worker, queue depth, accounts

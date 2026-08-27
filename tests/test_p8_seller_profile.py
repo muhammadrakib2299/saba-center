@@ -14,6 +14,8 @@ from sqlalchemy import select
 from app.server.domain.states import SellerRole, SyncRunStatus
 from app.server.infra.db import session_scope
 from app.server.infra.models import (
+    AuditEvent,
+    Base,
     Buyer,
     BuyerChannel,
     SellerAccount,
@@ -21,7 +23,7 @@ from app.server.infra.models import (
 )
 from app.server.infra.telegram import VerifyOutcome, set_gateway
 from app.server.infra.telegram.fake import FakeGateway
-from app.server.infra.telegram.gateway import DialogMeta
+from app.server.infra.telegram.gateway import ChatMessage, DialogMeta
 from app.server.worker import run_once
 
 CSRF = {"X-Requested-With": "tg-sell"}
@@ -427,3 +429,95 @@ def test_first_sync_status_without_ids_is_empty_rather_than_a_guess(client) -> N
     _connect("447700900123")
     _unlock(client)
     assert client.get("/api/v1/sellers/447700900123/first-sync").json()["tasks"] == []
+
+
+def _scan_one_bot(client, fake_gateway, phone: str = "447700900123") -> dict:
+    """Connect, scan one bot chat with real-looking counts, and return its stored row."""
+    _connect(phone)
+    fake_gateway.set_seller(
+        phone,
+        conversations=[
+            DialogMeta(
+                peer_id=77,
+                is_user=True,
+                is_bot=True,
+                title="TG GET",
+                username="tg_get2_bot",
+                unread_count=2,
+            ),
+            DialogMeta(
+                peer_id=78, is_supergroup=True, title="Sellers", participants=1200, unread_count=0
+            ),
+        ],
+    )
+    _unlock(client)
+    client.post(
+        f"/api/v1/sellers/{phone}/conversation-scan", json={"store_details": True}, headers=CSRF
+    )
+    assert _drain_scan(client, phone)["status"] == "completed"
+    rows = client.get(f"/api/v1/sellers/{phone}/conversations").json()["items"]
+    return next(row for row in rows if row["title"] == "TG GET")
+
+
+def test_the_scan_keeps_member_and_unread_counts(client, fake_gateway) -> None:
+    """Telethon reported both on every dialog; the scan had been throwing them away."""
+    bot = _scan_one_bot(client, fake_gateway)
+    assert bot["unread_count"] == 2 and bot["member_count"] is None
+    rows = client.get("/api/v1/sellers/447700900123/conversations").json()["items"]
+    group = next(row for row in rows if row["title"] == "Sellers")
+    assert group["member_count"] == 1200 and group["unread_count"] == 0
+
+
+def test_reading_a_conversation_is_live_and_stores_nothing(client, fake_gateway) -> None:
+    """The one place message content crosses the API — and it must not land anywhere."""
+    bot = _scan_one_bot(client, fake_gateway)
+    fake_gateway.chat(77).messages = [
+        ChatMessage(id=1, at="2026-08-27T10:00:00Z", outgoing=True, text="/cap xq7731"),
+        ChatMessage(
+            id=2, at="2026-08-27T10:00:05Z", sender="TG GET", text="🇸🇾SY +963 → $0.55 xq7731"
+        ),
+        ChatMessage(
+            id=3, at="2026-08-27T10:01:00Z", sender="TG GET", media="photo", text="receipt"
+        ),
+    ]
+    base = f"/api/v1/sellers/447700900123/conversations/{bot['id']}/messages"
+
+    page = client.get(base)
+    assert page.status_code == 200
+    assert page.headers["cache-control"] == "no-store"
+    body = page.json()
+    assert body["title"] == "TG GET"
+    assert [m["id"] for m in body["items"]] == [3, 2, 1], "newest first"
+    assert body["items"][1]["text"] == "🇸🇾SY +963 → $0.55 xq7731"
+    assert body["items"][0]["media"] == "photo"
+    assert body["items"][2]["outgoing"] is True
+    assert body["has_more"] is False
+
+    # Search is Telegram's, and older pages are addressed by message id.
+    assert [m["id"] for m in client.get(base, params={"q": "CAP"}).json()["items"]] == [1]
+    older = client.get(base, params={"before": 3, "limit": 1}).json()
+    assert [m["id"] for m in older["items"]] == [2] and older["has_more"] is True
+
+    with session_scope() as session:
+        # Three reads, on the record — as counts, never as text.
+        reads = session.scalars(
+            select(AuditEvent).where(AuditEvent.action == "seller.conversation_read")
+        ).all()
+        assert len(reads) == 3
+        assert all("xq7731" not in repr(event.after) for event in reads)
+        # And nothing, in any table, carries what the messages said.
+        for table in Base.metadata.sorted_tables:
+            for row in session.execute(table.select()).all():
+                # A sentinel, not a real-looking value: `/cap` is TG GET's configured
+                # price command and lives in `buyers` legitimately.
+                assert "xq7731" not in repr(row), f"message text found in {table.name}"
+
+
+def test_a_conversation_cannot_be_read_through_another_account(client, fake_gateway) -> None:
+    bot = _scan_one_bot(client, fake_gateway)
+    _connect("447700900999")
+    fake_gateway.set_seller("447700900999")
+    other = client.get(f"/api/v1/sellers/447700900999/conversations/{bot['id']}/messages")
+    assert other.status_code == 404
+    # And the read never reached Telegram.
+    assert not any(call[0] == "read" and call[1] == "447700900999" for call in fake_gateway.calls)

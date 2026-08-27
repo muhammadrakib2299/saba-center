@@ -437,8 +437,11 @@ bodies or content — ever.** `id` · `account_id` (FK, CASCADE, **nullable**) �
 `seller_account_id` (FK, CASCADE, **nullable**) · `scan_id` (FK, CASCADE) ·
 `external_conversation_id` (nullable 64-bit peer id) · `conversation_type`
 (`person · bot · group · supergroup · channel · unknown`, CHECK) · `title` · `username` ·
-`is_archived` · `is_pinned` · `last_activity_at` · `created_at` · `updated_at`. Index:
+`is_archived` · `is_pinned` · `last_activity_at` · `member_count` (nullable; groups and
+channels) · `unread_count` (nullable; at scan time) · `created_at` · `updated_at`. Index:
 `(seller_account_id, conversation_type)`. Same one-owner CHECK as `conversation_scans`.
+The two counts arrived in `7b2e4c9f1a35`: Telethon reports both on every dialog, and the
+scan had been reading them and throwing them away.
 
 ### 3.23 `sync_runs`
 

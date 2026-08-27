@@ -118,6 +118,16 @@ import {
   Wand2,
   X,
   Zap,
+  Archive,
+  Contact,
+  FileText,
+  Film,
+  Image,
+  MapPin,
+  Mic,
+  Paperclip,
+  Reply,
+  Sticker,
 } from "lucide-react";
 
 /* --------------------------------------------------------------- navigation */
@@ -254,3 +264,13 @@ export const Spinner = LoaderCircle;
  * 1.5 goes muddy on a low-DPI monitor, which is what this runs on.
  */
 export const ICON = { strokeWidth: 1.75, absoluteStrokeWidth: true } as const;
+
+/* ----------------------------------------------------------------- messages */
+/** What a message carried, for the live conversation reader. One glyph per kind. */
+export const Photo = Image;
+export const File = Paperclip;
+export const Voice = Mic;
+export const Video = Film;
+export const Location = MapPin;
+export const Document = FileText;
+export { Sticker, Contact, Reply, Archive };

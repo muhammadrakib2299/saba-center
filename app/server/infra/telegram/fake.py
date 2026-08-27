@@ -23,6 +23,7 @@ from pathlib import Path
 from .gateway import (
     AccountCredential,
     AccountSnapshot,
+    ChatMessage,
     DialogMeta,
     Identity,
     LoginOutcome,
@@ -115,6 +116,8 @@ class FakeChat:
     default_reply: list[str] = field(default_factory=list)
     history: list[Message] = field(default_factory=list)
     message_buttons: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    messages: list[ChatMessage] = field(default_factory=list)
+    """What `read` returns for this chat. Empty falls back to `history`, as plain text."""
 
 
 class FakeAccountSession:
@@ -222,6 +225,29 @@ class FakeSellerSession:
             if chat.default_reply:
                 self._gateway.pending.setdefault(peer.peer_id, []).extend(chat.default_reply)
         return message
+
+    async def read(
+        self,
+        peer_id: int,
+        kind: str,
+        *,
+        limit: int = 50,
+        before_id: int | None = None,
+        query: str = "",
+    ) -> list[ChatMessage]:
+        self._gateway.calls.append(("read", self._phone, peer_id))
+        chat = self._gateway.chat(peer_id)
+        source = list(chat.messages) or [
+            ChatMessage(id=m.id, at=m.at, outgoing=m.outgoing, text=m.text) for m in chat.history
+        ]
+        needle = query.strip().lower()
+        rows = [
+            m
+            for m in source
+            if (before_id is None or m.id < before_id) and (not needle or needle in m.text.lower())
+        ]
+        rows.sort(key=lambda m: m.id, reverse=True)
+        return rows[:limit]
 
     async def history(
         self, peer: PinnedPeer, limit: int = 100, since: datetime | None = None

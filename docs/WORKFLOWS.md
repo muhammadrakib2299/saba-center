@@ -531,8 +531,17 @@ POST /accounts/{phone}/conversation-scan  {store_details}   → 202 task
 ```
 
 **No message content is ever stored.** `account_conversations` carries `title`, `username`,
-type, `is_pinned`, `is_archived` and `last_activity_at` — nothing else. A test fails if a
-column named `content`, `body`, `text` or `transcript` ever appears on either table.
+type, `is_pinned`, `is_archived`, `last_activity_at`, `member_count` and `unread_count` —
+nothing else. A test fails if a column named `content`, `body`, `text` or `transcript` ever
+appears on either table.
+
+**Reading is live.** Clicking a row on the account's Conversations tab calls
+`GET /sellers/{phone}/conversations/{id}/messages`, which opens the connected account, asks
+Telegram for one page of that chat, hands it to the browser and closes. Search is Telegram's
+own. Nothing lands in a table; the audit log records that a read happened and how many
+messages came back, never what they said. The row's stored `conversation_type` is what makes
+the read possible: the scan keeps Telegram's *unmarked* id, which does not say by itself
+whether it names a user or a channel.
 
 **Cancelling is soft.** `POST …/conversation-scan/cancel` marks the queued task dead and
 closes the scan row as `cancelled`; a worker already mid-scan finishes its one bounded pass,

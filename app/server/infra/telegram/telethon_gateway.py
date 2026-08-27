@@ -24,6 +24,7 @@ from ...services import safety
 from .gateway import (
     AccountCredential,
     AccountSnapshot,
+    ChatMessage,
     DialogMeta,
     Identity,
     LoginOutcome,
@@ -143,6 +144,8 @@ def _dialog_to_meta(dialog) -> DialogMeta:
         is_archived=bool(getattr(dialog, "archived", False)),
         is_pinned=bool(getattr(dialog, "pinned", False)),
         last_activity_at=getattr(dialog, "date", None),
+        participants=getattr(entity, "participants_count", None),
+        unread_count=getattr(dialog, "unread_count", None),
     )
 
 
@@ -378,6 +381,34 @@ class TelethonSellerSession:
         """This account's conversations as metadata — the conversation scan's input."""
         return await _iter_dialog_meta(self._client, limit)
 
+    async def read(
+        self,
+        peer_id: int,
+        kind: str,
+        *,
+        limit: int = 50,
+        before_id: int | None = None,
+        query: str = "",
+    ) -> list[ChatMessage]:
+        from telethon import errors
+
+        peer = _peer_for(kind, peer_id)
+        try:
+            # One request. getHistory / search return the senders alongside the messages,
+            # so `sender` below resolves from the response — no per-message round trip.
+            raw = await self._client.get_messages(
+                peer, limit=limit, offset_id=before_id or 0, search=query or None
+            )
+        except (errors.ChannelPrivateError, errors.ChatForbiddenError) as exc:
+            raise TelegramError("This account no longer has access to that chat.") from exc
+        except (errors.PeerIdInvalidError, ValueError) as exc:
+            # Telethon raises ValueError for "could not find the input entity": an older
+            # scan saw the chat and its access hash is gone. A rescan puts it back.
+            raise TelegramError(
+                "Telegram cannot find that chat from this account any more. Rescan, then retry."
+            ) from exc
+        return [_to_chat_message(m) for m in raw]
+
     async def send(self, peer: PinnedPeer, text: str) -> Message:
         sent = await self._client.send_message(peer.peer_id, text)
         return _to_message(sent, peer.peer_id, outgoing=True)
@@ -603,6 +634,92 @@ class TelethonLoginSession:
     async def close(self) -> None:
         with contextlib.suppress(Exception):
             await self._client.disconnect()
+
+
+def _peer_for(kind: str, peer_id: int):
+    """The scan stores an *unmarked* id and the kind separately; Telethon wants a Peer."""
+    from telethon.tl.types import PeerChannel, PeerChat, PeerUser
+
+    if kind in ("channel", "supergroup"):
+        return PeerChannel(peer_id)
+    if kind == "group":
+        return PeerChat(peer_id)
+    return PeerUser(peer_id)
+
+
+def _sender_name(raw) -> str:
+    sender = getattr(raw, "sender", None)
+    if sender is None:
+        return ""
+    title = getattr(sender, "title", None)
+    if title:
+        return str(title)
+    parts = [getattr(sender, "first_name", None), getattr(sender, "last_name", None)]
+    name = " ".join(str(part) for part in parts if part)
+    username = getattr(sender, "username", None)
+    return name or (f"@{username}" if username else "")
+
+
+def _media_of(raw) -> tuple[str, str]:
+    """What kind of attachment, and the one short thing worth showing for it."""
+    from telethon.tl import types as t
+
+    media = getattr(raw, "media", None)
+    if media is None or isinstance(media, t.MessageMediaWebPage):
+        return "", ""
+    if isinstance(media, t.MessageMediaPhoto):
+        return "photo", ""
+    if isinstance(media, t.MessageMediaContact):
+        return "contact", " ".join(p for p in (media.first_name, media.last_name) if p)
+    if isinstance(media, (t.MessageMediaGeo, t.MessageMediaGeoLive, t.MessageMediaVenue)):
+        return "location", getattr(media, "title", "") or ""
+    if isinstance(media, t.MessageMediaPoll):
+        question = getattr(media.poll, "question", "")
+        return "poll", getattr(question, "text", None) or str(question or "")
+    if isinstance(media, t.MessageMediaDocument):
+        document = media.document
+        filename = ""
+        for attribute in getattr(document, "attributes", None) or []:
+            if isinstance(attribute, t.DocumentAttributeSticker):
+                return "sticker", attribute.alt or ""
+            if isinstance(attribute, t.DocumentAttributeAudio):
+                return ("voice", "") if attribute.voice else ("audio", attribute.title or "")
+            if isinstance(attribute, t.DocumentAttributeVideo):
+                return ("video_note", "") if attribute.round_message else ("video", "")
+            if isinstance(attribute, t.DocumentAttributeFilename):
+                filename = attribute.file_name
+        mime = getattr(document, "mime_type", "") or ""
+        return ("photo" if mime.startswith("image/") else "file"), filename
+    return "other", ""
+
+
+def _service_label(raw) -> str:
+    """`MessageActionChatAddUser` → `chat add user`: readable, never a guess at content."""
+    action = getattr(raw, "action", None)
+    if action is None:
+        return ""
+    name = type(action).__name__.removeprefix("MessageAction")
+    words = "".join(f" {c.lower()}" if c.isupper() else c for c in name).strip()
+    return words or "system message"
+
+
+def _to_chat_message(raw) -> ChatMessage:
+    service = getattr(raw, "action", None) is not None
+    media, label = ("", "") if service else _media_of(raw)
+    reply = getattr(raw, "reply_to", None)
+    outgoing = bool(getattr(raw, "out", False))
+    return ChatMessage(
+        id=int(getattr(raw, "id", 0)),
+        at=str(getattr(raw, "date", "") or ""),
+        outgoing=outgoing,
+        sender="" if outgoing else _sender_name(raw),
+        text=_service_label(raw) if service else (getattr(raw, "message", None) or ""),
+        media=media,
+        media_label=label,
+        service=service,
+        reply_to=getattr(reply, "reply_to_msg_id", None) if reply is not None else None,
+        edited=getattr(raw, "edit_date", None) is not None,
+    )
 
 
 def _to_message(raw, peer_id: int, *, outgoing: bool = False) -> Message:

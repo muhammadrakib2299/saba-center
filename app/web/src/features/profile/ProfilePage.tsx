@@ -469,12 +469,6 @@ function AccountCard({
                   Scan conversations
                 </MenuItem>
                 <MenuItem
-                  icon={<Icon.History size={13} {...ICON} />}
-                  onClick={() => { close(); onView(); }}
-                >
-                  Sync history
-                </MenuItem>
-                <MenuItem
                   icon={<Icon.Copy size={13} {...ICON} />}
                   onClick={() => {
                     close();

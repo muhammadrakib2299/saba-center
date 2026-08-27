@@ -5628,3 +5628,82 @@ they left open had ever been written down.** Re-read line by line against the tr
 - **This laptop has never imported anything.** 0 accounts, 0 proxies, 0 sellers, 4 seeded buyers,
   schema at head. Every 🔴 item about 31 accounts belongs to a different machine, which is now
   stated in the file rather than assumed by the reader.
+
+---
+
+## 55 · 2026-08-28 — The account page, rebuilt around reading: live messages, a real table, and three tabs instead of four
+
+**Asked:** explore every tab of the connected-account page and find the gaps. Overview: more
+organised, more information. Conversations: rethink the table and its columns; drop the
+"Classification scan · completed · finished 22m ago" panel and keep one Rescan button; a row
+click opens a right-hand drawer showing the **real conversation** — text, emoji, media — like
+Telegram, scrollable, with a search box. Fold Sync history into the bottom of Overview. Simple
+English, no explanatory prose. (The session before this one — `716b29f` — shipped the connect
+flow's automatic first sync, buyer sources, the portalled menu, the rail foot and the rename to
+*Telegram accounts*; it is recorded here rather than in an entry of its own.)
+
+**The one real decision.** The project's rule is *no message content is stored*, and
+`test_no_message_content_columns_exist` enforces it. It is a storage rule, not a reading rule:
+the price sync already reads channels live through `SellerSession.history()`. So the drawer
+**reads live and stores nothing** — `GET /sellers/{phone}/conversations/{id}/messages` opens the
+connected account, asks Telegram for one page, returns it with `Cache-Control: no-store`, and
+closes. The audit log gets a `seller.conversation_read` row carrying a count and never a word.
+The browser drops the page from memory when the drawer closes (`gcTime: 0`). The guard test
+stays green because nothing was added for it to catch.
+
+A subtlety the row itself solved: the scan stores Telegram's *unmarked* entity id, and a bare
+int does not tell Telethon whether it names a user or a channel. The row also stores
+`conversation_type`, so the reader builds `PeerUser` / `PeerChat` / `PeerChannel` from the two
+together (`_peer_for`), and `get_messages` resolves against the access hashes the scan cached.
+
+**Built.**
+
+- `ChatMessage` on the port; `read()` on `SellerSession`; Telethon mapping for text, sender,
+  eleven media kinds (a sticker shows its emoji, a file its name, a poll its question), service
+  lines, replies and edits; the fake reads `FakeChat.messages`. Two new columns —
+  `member_count`, `unread_count` — in migration `7b2e4c9f1a35`: Telethon reported both on every
+  dialog and the scan had been throwing them away.
+- **Overview**: identity · four counts · *Health* (status, last/next check, unread, archived,
+  the error if there is one) · *Buyers it reaches* (the observed source join from `716b29f`,
+  filtered to this account) · *Sync history* at the foot, ten per page. The four-line
+  ✓/✗ "Connection health" list is gone; it said the same thing as the status pill, longer.
+- **Conversations**: a table — Chat · Type · Members · Unread · Last message · pinned/archived
+  — sorted by the API, filtered by the same search and type controls, CSV kept. One **Rescan**
+  button in the panel header that reads *Scanning* while it runs; the store-details toggle is
+  gone (always on — it was the switch that produced "This scan stored no rows"). Row click, or
+  Enter, opens the drawer.
+- **The drawer**: own messages right, others left, a sender name above a stranger's message in
+  a group, a date line between days, an attachment chip saying what it is, time and *edited* on
+  each bubble. Search box sticky at the top — it is Telegram's search, not ours, and it
+  debounces 300 ms. *Older messages* at the top loads the previous page and holds the reader's
+  scroll position while it lands. One line at the bottom: *Read live from Telegram. Nothing is
+  saved.*
+- Three tabs. The Sync-history tab and the duplicate "Sync history" overflow item are gone.
+
+**Verified:** `ruff` clean · 34 targeted tests green including three new ones — the scan keeps
+both counts; a read returns newest-first with search and paging, leaves the sentinel string in
+**no table** and writes three audit rows without it; a conversation id from another account's
+scan is a 404 and never reaches Telegram · `tsc` clean first pass · `vite build` green · the
+doc-drift test passed after `API.md`, `WORKFLOWS.md` and `DATABASE.md` were updated. Full suite
+below.
+
+**What the first cut of the leak test taught.** It scanned every table for `/cap` and failed —
+on `buyers`, where `/cap` is TG GET's *configured* price command. A leak check that matches
+legitimate data is worse than none, because it trains people to ignore it. The messages now
+carry a sentinel (`xq7731`) that cannot exist anywhere honestly.
+
+### What it leaves open
+
+- **The real `read()` has not been exercised against live Telegram.** The fake proves the
+  service, the route and the drawer; the Telethon mapping is written from the documented types
+  and the same `get_messages` call `history()` already makes. The first row the operator clicks
+  is the real test. The endpoint needs the browser session, so it could not be curled here.
+- **`serve --reload` is not safe on this Windows machine.** Uvicorn's reloader spawns the
+  server as a multiprocessing child; killing the parent orphans the child, which keeps the port
+  and the *old* code while `netstat` still names the dead parent. This session found the server
+  answering with a schema one migration behind and no `messages` route, for exactly that reason.
+  The backend now runs as a plain `serve` and is restarted by hand after Python changes; Vite
+  still hot-reloads the frontend.
+- **The vault locks on every backend restart** — `.env` carries no `TGSELL_PASSPHRASE`, by
+  design. Each restart is an unlock in the browser.
+- **Existing conversation rows have null counts** until the next rescan fills them.

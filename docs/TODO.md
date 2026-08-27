@@ -6,8 +6,8 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-28** (SESSION.md §54 — the CI race fixed; this file re-read against the
-tree and against §51–§53, which it had never absorbed)
+Last updated: **2026-08-28** (SESSION.md §55 — the account page rebuilt around reading messages
+live; §54 fixed the CI race and re-read this file against §51–§53)
 
 > **This file describes the workstation it was written on.** `data/` is git-ignored — correctly,
 > it holds live credentials — so the database does **not** travel between machines with the code.
@@ -268,6 +268,27 @@ Still open from that area:
       paged/searchable/type-filtered `GET /sellers/{phone}/conversations`;
       `GET /accounts/{phone}/conversations` should get the same `Page[T]` + `q` + `type`.
 
+
+### Open from 2026-08-28 — the account page (SESSION.md §55)
+
+- [!] **Click one conversation row on the real account.** The live reader
+      (`GET /sellers/{phone}/conversations/{id}/messages`) is proven through the fake gateway
+      end to end; the Telethon `read()` itself has not yet met real Telegram. It uses the same
+      `get_messages` call the price sync makes, but the peer construction from an unmarked id
+      plus the stored type (`_peer_for`) is new. One click settles it; a failure there is a
+      mapping bug, not a design one.
+
+- [ ] **`serve --reload` orphans its child on Windows.** Uvicorn's reloader runs the server as
+      a multiprocessing child; kill the parent and the child keeps the port with the *old*
+      code, while `netstat` still names the dead parent. Found serving a schema one migration
+      behind. Either drop `--reload` from every launcher and the docs, or make the CLI's
+      single-instance check kill a stale child instead of refusing to start.
+
+- [ ] **Rescan once so `member_count` / `unread_count` fill in.** Rows from before
+      `7b2e4c9f1a35` carry null in both; the table shows "—" for them until a rescan.
+
+- [ ] **The inventory-side conversations table has the same two new columns and no UI for
+      them.** `AccountConversation` is shared; the inventory drawer still draws the old row.
 
 ### Never tracked until now — found 2026-08-28 by reading §51–§53 against the tree
 

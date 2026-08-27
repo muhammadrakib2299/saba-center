@@ -827,6 +827,10 @@ class AccountConversation(Base):
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
     is_pinned: Mapped[bool] = mapped_column(Boolean, default=False)
     last_activity_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    member_count: Mapped[int | None] = mapped_column(Integer)
+    """Groups and channels only. A size, never a membership list."""
+    unread_count: Mapped[int | None] = mapped_column(Integer)
+    """At scan time. A count of what is waiting, never what it says."""
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 

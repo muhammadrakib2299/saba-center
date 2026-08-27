@@ -447,6 +447,8 @@ class AccountConversationOut(BaseModel):
     is_archived: bool
     is_pinned: bool
     last_activity_at: datetime | None
+    member_count: int | None = None
+    unread_count: int | None = None
 
 
 class TaskOut(BaseModel):
@@ -639,6 +641,28 @@ class FirstSyncOut(BaseModel):
     """
 
     tasks: list[TaskStateOut]
+
+
+class ChatMessageOut(BaseModel):
+    id: int
+    at: str
+    outgoing: bool
+    sender: str
+    text: str
+    media: str
+    media_label: str
+    service: bool
+    reply_to: int | None
+    edited: bool
+
+
+class ConversationReadOut(BaseModel):
+    """One page of one chat, read live. Not from the database, and never written to it."""
+
+    conversation_id: int
+    title: str
+    items: list[ChatMessageOut]
+    has_more: bool
 
 
 class PinPeerRequest(BaseModel):

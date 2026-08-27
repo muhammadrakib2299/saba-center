@@ -1919,6 +1919,8 @@ export function Drawer({
   width = "max-w-xl",
   icon,
   header,
+  bodyRef,
+  bodyClassName,
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
@@ -1929,6 +1931,10 @@ export function Drawer({
   icon?: ReactNode;
   /** Controls drawn beside the close button. */
   header?: ReactNode;
+  /** The scrolling body, for a caller that needs to drive it — a chat that opens at the
+   *  bottom and keeps its place while older messages load in above. */
+  bodyRef?: React.Ref<HTMLDivElement>;
+  bodyClassName?: string;
 }) {
   useDismiss(onClose);
   return (
@@ -1963,7 +1969,9 @@ export function Drawer({
             </IconButton>
           </div>
         </div>
-        <div className="scroll-area min-h-0 flex-1 p-4">{children}</div>
+        <div ref={bodyRef} className={cx("scroll-area min-h-0 flex-1", bodyClassName ?? "p-4")}>
+          {children}
+        </div>
         {footer && (
           <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-sunken px-4 py-2.5">
             {footer}

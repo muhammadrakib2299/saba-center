@@ -1,13 +1,16 @@
 /**
- * One connected account, in full: identity, an Overview, its Conversations, the bots and
- * channels it can reach, and its synchronisation history.
+ * One connected account, in full: who it is, how it is doing, what it holds and what it
+ * reaches — and every conversation it can open, readable in place.
  *
- * A route rather than a drawer because the detail contains two tables of its own, and because
- * a route is linkable — which is what lets the health banner on /profile deep-link to the
+ * A route rather than a drawer because it holds a table of its own and a drawer of its own,
+ * and because a route is linkable: the health banner on the accounts page deep-links to the
  * account that broke. Keyed by phone, because the whole API already is.
+ *
+ * Three tabs, not four. Sync history was a tab of its own and read like a log nobody opens;
+ * it now sits at the foot of Overview, where "when did this last run" is asked.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 
@@ -39,7 +42,6 @@ import {
   Segmented,
   SkeletonText,
   Stat,
-  Toggle,
   cx,
   problemOf,
   useTicker,
@@ -47,9 +49,10 @@ import {
 import type { Tone } from "../../components/ui";
 import { Pagination } from "../../components/table";
 import { ConnectAccountModal, DialogPicker } from "./ConnectAccount";
+import { ConversationDrawer } from "./ConversationDrawer";
 import { EditSellerModal, SellerAvatar } from "./ProfilePage";
 
-type Tab = "overview" | "conversations" | "dialogs" | "history";
+type Tab = "overview" | "conversations" | "dialogs";
 
 const STATE_TONE: Record<string, Tone> = {
   connected: "good",
@@ -57,6 +60,12 @@ const STATE_TONE: Record<string, Tone> = {
   cooldown: "warn",
   needs_reconnect: "bad",
   error: "bad",
+};
+
+const ROLE_LABEL: Record<string, string> = {
+  prices: "Prices only",
+  offers: "Offers only",
+  both: "Prices & offers",
 };
 
 export function AccountDetailPage() {
@@ -83,7 +92,7 @@ export function AccountDetailPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["seller", phone] });
       queryClient.invalidateQueries({ queryKey: ["seller-sync-runs", phone] });
-      toast.success("Re-checking", "The worker will refresh this account in a moment.");
+      toast.success("Checking now", "This account will refresh in a moment.");
     },
     onError: (error) => toast.error("Could not sync", problemOf(error)?.detail),
   });
@@ -100,7 +109,7 @@ export function AccountDetailPage() {
     mutationFn: () => api.sellerDisconnect(phone),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["sellers"] });
-      toast.success("Forgotten locally", "The Telegram session was not signed out.");
+      toast.success("Disconnected", "The Telegram session was not signed out.");
       navigate("/profile");
     },
     onError: (error) => toast.error("Could not disconnect", problemOf(error)?.detail),
@@ -109,15 +118,15 @@ export function AccountDetailPage() {
   if (seller.isError && seller.error instanceof ApiError && seller.error.problem.status === 404) {
     return (
       <Page>
-        <PageHeader title="Account" icon={<Icon.Profile size={17} {...ICON} />} />
+        <PageHeader title="Account" icon={<Icon.Phone size={17} {...ICON} />} />
         <PageFill>
           <EmptyState
             title="No such connected account"
-            hint="It may have been disconnected. Back to Profile to see what is connected."
+            hint="It may have been disconnected."
             icon={<Icon.Phone size={16} {...ICON} />}
             action={
               <Button size="sm" variant="primary" onClick={() => navigate("/profile")}>
-                Back to Profile
+                Back to Telegram accounts
               </Button>
             }
           />
@@ -127,18 +136,19 @@ export function AccountDetailPage() {
   }
 
   const needsReconnect = data?.state === "needs_reconnect";
+  const name = data?.label || data?.phone_masked || phone;
 
   return (
     <Page>
       <PageHeader
-        title={data?.label || data?.phone_masked || phone}
-        icon={<Icon.Profile size={17} {...ICON} />}
+        title={name}
+        icon={<Icon.Phone size={17} {...ICON} />}
         subtitle={
           <button className="press inline-flex items-center gap-1 hover:text-ink" onClick={() => navigate("/profile")}>
             <Icon.ChevronLeft size={11} {...ICON} />
-            Profile
+            Telegram accounts
             <span className="mx-1 text-faint">›</span>
-            <span className="text-muted">{data?.label || data?.phone_masked || phone}</span>
+            <span className="text-muted">{name}</span>
           </button>
         }
         actions={
@@ -175,6 +185,16 @@ export function AccountDetailPage() {
                     >
                       {data.active ? "Pause" : "Resume"}
                     </MenuItem>
+                    <MenuItem
+                      icon={<Icon.Copy size={13} {...ICON} />}
+                      onClick={() => {
+                        close();
+                        navigator.clipboard?.writeText(data.phone).catch(() => undefined);
+                        toast.success("Copied", "Phone number on the clipboard.");
+                      }}
+                    >
+                      Copy phone number
+                    </MenuItem>
                     <MenuDivider />
                     <MenuItem icon={<Icon.Delete size={13} {...ICON} />} tone="danger" onClick={() => { close(); setDisconnecting(true); }}>
                       Disconnect
@@ -193,7 +213,6 @@ export function AccountDetailPage() {
             { value: "overview", label: "Overview", icon: <Icon.Dashboard size={13} {...ICON} /> },
             { value: "conversations", label: "Conversations", icon: <Icon.MessageSquare size={13} {...ICON} />, count: data?.conversations },
             { value: "dialogs", label: "Bots & channels", icon: <Icon.Link size={13} {...ICON} /> },
-            { value: "history", label: "Sync history", icon: <Icon.History size={13} {...ICON} /> },
           ] as const).map((entry) => {
             const active = tab === entry.value;
             return (
@@ -226,14 +245,23 @@ export function AccountDetailPage() {
           {seller.isError && !(seller.error instanceof ApiError && seller.error.problem.status === 404) && (
             <ErrorState error={seller.error} onRetry={() => seller.refetch()} />
           )}
-          {data && tab === "overview" && <OverviewTab seller={data} onReconnect={() => setReconnecting(true)} />}
-          {data && tab === "conversations" && <ConversationsTab phone={phone} />}
+          {data && tab === "overview" && (
+            <OverviewTab
+              seller={data}
+              onReconnect={() => setReconnecting(true)}
+              onSyncNow={() => sync.mutate()}
+              syncing={sync.isPending}
+              onConversations={() => setTab("conversations")}
+            />
+          )}
+          {data && tab === "conversations" && (
+            <ConversationsTab phone={phone} onReconnect={() => setReconnecting(true)} />
+          )}
           {data && tab === "dialogs" && (
             <Panel title="Bots, channels and groups this account can reach" icon={<Icon.Link size={13} {...ICON} />} rise={1}>
               <DialogPicker phone={phone} onReconnect={() => setReconnecting(true)} />
             </Panel>
           )}
-          {data && tab === "history" && <SyncHistoryTab phone={phone} onSyncNow={() => sync.mutate()} syncing={sync.isPending} />}
         </div>
       </PageFill>
 
@@ -246,9 +274,9 @@ export function AccountDetailPage() {
           icon={<Icon.Phone size={16} {...ICON} />}
           body={
             <>
-              {data.label || data.phone_masked} will no longer read prices or send offers.
+              {name} will no longer read prices or send offers.
               <span className="mt-2 block text-muted">
-                The Telegram session is <strong className="font-semibold text-ink">not</strong> revoked.
+                The Telegram session is <strong className="font-semibold text-ink">not</strong> signed out.
               </span>
             </>
           }
@@ -265,13 +293,25 @@ export function AccountDetailPage() {
 
 /* ================================================================ overview */
 
-function OverviewTab({ seller, onReconnect }: { seller: SellerRow; onReconnect: () => void }) {
-  const checks: { ok: boolean; label: string; detail: string }[] = [
-    { ok: seller.authorized, label: "Signed in", detail: seller.authorized ? "Telegram holds a live authorisation." : "Signed out — reconnect it." },
-    { ok: seller.active, label: "Active", detail: seller.active ? "Reading prices and sending offers." : "Paused — resume it to use it." },
-    { ok: !seller.last_error, label: "No errors", detail: seller.last_error ?? "The last health check was clean." },
-    { ok: !!seller.last_check_at, label: "Health-checked", detail: seller.last_check_at ? "Re-checked every 15 minutes." : "Not checked yet — Sync now." },
-  ];
+function OverviewTab({
+  seller,
+  onReconnect,
+  onSyncNow,
+  syncing,
+  onConversations,
+}: {
+  seller: SellerRow;
+  onReconnect: () => void;
+  onSyncNow: () => void;
+  syncing: boolean;
+  onConversations: () => void;
+}) {
+  // Which buyers this account has actually been seen to reach — the same observed join
+  // the Buyers page draws, filtered to this one account. Real, or absent.
+  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  const reached = (buyers.data ?? []).filter((buyer) =>
+    buyer.sources.some((source) => source.phone === seller.phone),
+  );
 
   return (
     <div className="flex flex-col gap-3">
@@ -279,16 +319,26 @@ function OverviewTab({ seller, onReconnect }: { seller: SellerRow; onReconnect: 
         <div className="flex flex-wrap items-center gap-4">
           <SellerAvatar seller={seller} size={64} />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <p className="truncate text-[16px] font-semibold text-ink">{seller.label || seller.phone_masked}</p>
               <Pill size="sm" kind="plain" dot tone={STATE_TONE[seller.state] ?? "neutral"} value={seller.state.replace(/_/g, " ")} />
             </div>
             <p className="mt-0.5 text-[12.5px] text-muted">
               {seller.username ? `@${seller.username}` : "no username"}
-              {seller.telegram_user_id ? <span className="font-mono text-faint"> · id {seller.telegram_user_id}</span> : null}
               <span className="font-mono text-faint"> · {seller.phone_masked}</span>
+              {seller.telegram_user_id ? <span className="font-mono text-faint"> · id {seller.telegram_user_id}</span> : null}
             </p>
-            <p className="mt-1 text-[12px] text-muted">{seller.state_detail}</p>
+            <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
+              <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 font-medium ring-1 ring-line">
+                <Icon.Prices size={10} {...ICON} />
+                {ROLE_LABEL[seller.role] ?? seller.role}
+              </span>
+              {seller.created_at && (
+                <span>
+                  Connected <RelativeTime value={seller.created_at} />
+                </span>
+              )}
+            </p>
           </div>
           {seller.state === "needs_reconnect" && (
             <Button variant="primary" onClick={onReconnect}>
@@ -300,37 +350,77 @@ function OverviewTab({ seller, onReconnect }: { seller: SellerRow; onReconnect: 
       </Panel>
 
       <Grid cols={4}>
-        <Stat label="Conversations" value={seller.conversations} icon={<Icon.MessageSquare size={14} {...ICON} />} />
+        <Stat label="Chats" value={seller.dialogs.total ?? seller.conversations} icon={<Icon.MessageSquare size={14} {...ICON} />} />
         <Stat label="Bots" value={seller.bots} icon={<Icon.Buyers size={14} {...ICON} />} />
         <Stat label="Groups" value={seller.groups} icon={<Icon.Users size={14} {...ICON} />} />
         <Stat label="Channels" value={seller.channels} icon={<Icon.Megaphone size={14} {...ICON} />} />
       </Grid>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <Panel title="Connection health" icon={<Icon.Verify size={13} {...ICON} />} rise={2}>
-          {checks.map((check) => (
-            <div key={check.label} className="flex items-baseline gap-2 py-[3px] text-[12px]">
-              <span className={cx("shrink-0 font-semibold", check.ok ? "text-good" : "text-bad")}>{check.ok ? "✓" : "✗"}</span>
-              <span className="w-[104px] shrink-0 text-muted">{check.label}</span>
-              <span className={cx("min-w-0 flex-1", check.ok ? "text-faint" : "text-ink")}>{check.detail}</span>
-            </div>
-          ))}
+        <Panel title="Health" icon={<Icon.Verify size={13} {...ICON} />} rise={2}>
+          <Row label="Status">
+            <span className="flex items-center gap-1.5">
+              <Pill size="sm" kind="plain" dot tone={STATE_TONE[seller.state] ?? "neutral"} value={seller.state.replace(/_/g, " ")} />
+              <span className="text-muted">{seller.state_detail}</span>
+            </span>
+          </Row>
+          <Row label="Last checked">{seller.last_check_at ? <RelativeTime value={seller.last_check_at} /> : "never"}</Row>
+          <Row label="Next check">{seller.state === "connected" && seller.next_sync_at ? <RelativeTime value={seller.next_sync_at} /> : "—"}</Row>
+          <Row label="Unread">{seller.dialogs.unread ?? "—"}</Row>
+          <Row label="Archived">{seller.dialogs.archived ?? "—"}</Row>
+          {seller.last_error && (
+            <Callout tone={seller.state === "needs_reconnect" ? "warn" : "bad"} compact className="mt-2">
+              {seller.last_error}
+            </Callout>
+          )}
         </Panel>
 
-        <Panel title="Account" icon={<Icon.Users size={13} {...ICON} />} rise={3}>
-          <Row label="Role">{seller.role.replace(/_/g, " ").replace("both", "prices & offers")}</Row>
-          <Row label="Last checked">{seller.last_check_at ? <RelativeTime value={seller.last_check_at} /> : "never"}</Row>
-          <Row label="Next check">{seller.next_sync_at ? <RelativeTime value={seller.next_sync_at} /> : "—"}</Row>
-          <Row label="Connected">{seller.created_at ? <RelativeTime value={seller.created_at} /> : "—"}</Row>
-          <Row label="Total chats">{seller.dialogs.total ?? seller.conversations}</Row>
+        <Panel
+          title="Buyers it reaches"
+          hint={reached.length ? String(reached.length) : undefined}
+          icon={<Icon.Buyers size={13} {...ICON} />}
+          rise={3}
+          busy={buyers.isFetching}
+          bodyClassName={reached.length ? "p-0" : undefined}
+        >
+          {buyers.isLoading ? (
+            <SkeletonText lines={3} />
+          ) : reached.length === 0 ? (
+            <EmptyState
+              title="No buyer found in this account's chats yet"
+              hint="Scan its conversations and any buyer bot it talks to appears here."
+              icon={<Icon.Buyers size={16} {...ICON} />}
+              compact
+              action={
+                <Button size="sm" onClick={onConversations}>
+                  <Icon.MessageSquare size={11} {...ICON} />
+                  Conversations
+                </Button>
+              }
+            />
+          ) : (
+            <ul>
+              {reached.map((buyer) => (
+                <li key={buyer.key} className="flex items-center gap-2.5 border-b border-line px-3 py-2 last:border-0">
+                  <Icon.Buyers size={14} {...ICON} className="shrink-0 text-faint" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12.5px] font-medium text-ink">{buyer.display_name}</p>
+                    <p className="truncate text-[11px] text-faint">{buyer.bot_handle}</p>
+                  </div>
+                  <span className="text-[11.5px] tabular-nums text-muted">
+                    {buyer.price_countries > 0
+                      ? `${buyer.price_countries} ${buyer.price_countries === 1 ? "country" : "countries"}`
+                      : "no prices yet"}
+                  </span>
+                  <Pill size="sm" kind="plain" dot tone={buyer.active ? "good" : "neutral"} value={buyer.active ? "active" : "inactive"} />
+                </li>
+              ))}
+            </ul>
+          )}
         </Panel>
       </div>
 
-      {seller.last_error && (
-        <Callout tone={seller.state === "needs_reconnect" ? "warn" : "bad"} title="The last check reported a problem">
-          {seller.last_error}
-        </Callout>
-      )}
+      <SyncHistoryPanel phone={seller.phone} onSyncNow={onSyncNow} syncing={syncing} />
     </div>
   );
 }
@@ -346,13 +436,15 @@ const TYPE_OPTIONS = [
   { value: "channel", label: "Channels" },
 ] as const;
 
-function ConversationsTab({ phone }: { phone: string }) {
+const PAGE_SIZE = 50;
+
+function ConversationsTab({ phone, onReconnect }: { phone: string; onReconnect: () => void }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [q, setQ] = useState("");
   const [type, setType] = useState("");
   const [page, setPage] = useState(1);
-  const [storeDetails, setStoreDetails] = useState(true);
+  const [open, setOpen] = useState<AccountConversation | null>(null);
 
   const scan = useQuery({
     queryKey: ["seller-scan", phone],
@@ -369,88 +461,53 @@ function ConversationsTab({ phone }: { phone: string }) {
       return status === "pending" || status === "running" ? 1500 : false;
     },
   });
-
   const running = scan.data?.status === "pending" || scan.data?.status === "running";
+
+  // The moment a scan settles, the table and the tab count are stale.
+  useEffect(() => {
+    if (running) return;
+    queryClient.invalidateQueries({ queryKey: ["seller-conversations", phone] });
+    queryClient.invalidateQueries({ queryKey: ["seller", phone] });
+  }, [running, phone, queryClient]);
 
   const conversations = useQuery({
     queryKey: ["seller-conversations", phone, q, type, page],
-    queryFn: () => api.sellerConversations(phone, { q: q || undefined, type: type || undefined, page, page_size: 50 }),
-    enabled: !running,
+    queryFn: () => api.sellerConversations(phone, { q: q || undefined, type: type || undefined, page, page_size: PAGE_SIZE }),
   });
 
-  const start = useMutation({
-    mutationFn: () => (scan.data ? api.rescanSellerConversations(phone, storeDetails) : api.startSellerConversationScan(phone, storeDetails)),
-    onSuccess: () => {
-      toast.success("Scan queued", "The worker will classify this account's conversations.");
-      queryClient.invalidateQueries({ queryKey: ["seller-scan", phone] });
-    },
+  const rescan = useMutation({
+    mutationFn: () => (scan.data ? api.rescanSellerConversations(phone, true) : api.startSellerConversationScan(phone, true)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["seller-scan", phone] }),
     onError: (error) => toast.error("Could not scan", problemOf(error)?.detail),
-  });
-  const cancel = useMutation({
-    mutationFn: () => api.cancelSellerConversationScan(phone),
-    onSuccess: () => {
-      toast.success("Scan cancelled", "It was closed before it ran.");
-      queryClient.invalidateQueries({ queryKey: ["seller-scan", phone] });
-    },
-    onError: (error) => toast.error("Could not cancel", problemOf(error)?.detail),
   });
 
   const rows = conversations.data?.items ?? [];
   const total = conversations.data?.total ?? 0;
-  const pages = Math.max(1, Math.ceil(total / 50));
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const filtered = !!q || !!type;
 
   return (
-    <div className="flex flex-col gap-3">
-      <Panel title="Classification scan" icon={<Icon.Scan size={13} {...ICON} />} rise={1}>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" loading={start.isPending} disabled={running} onClick={() => start.mutate()}>
-            <Icon.Verify size={12} {...ICON} />
-            {scan.data ? "Rescan now" : "Scan conversations"}
-          </Button>
-          {running && (
-            <Button size="sm" variant="ghost" loading={cancel.isPending} onClick={() => cancel.mutate()}>
-              <Icon.Fail size={12} {...ICON} />
-              Cancel
-            </Button>
-          )}
-          {scan.data && (
-            <span className="flex items-center gap-1.5 text-[11.5px]">
-              <Pill size="sm" kind="plain" dot tone={scan.data.status === "completed" ? "good" : running ? "warn" : "bad"} value={scan.data.status} />
-              {scan.data.finished_at || scan.data.started_at ? (
-                <span className="text-faint">
-                  {running ? "started" : "finished"} <RelativeTime value={running ? scan.data.started_at : (scan.data.finished_at ?? scan.data.started_at)} />
-                </span>
-              ) : null}
-            </span>
-          )}
-          <label className="ml-auto flex items-center gap-2 text-[11.5px] text-muted">
-            store one row per conversation
-            <Toggle checked={storeDetails} onChange={setStoreDetails} label="store details" />
-          </label>
-        </div>
-        {scan.data?.error && <Callout tone="bad" compact className="mt-2">{scan.data.error}</Callout>}
-        {scan.data === null && !scan.isLoading && (
-          <p className="mt-2 text-[12px] text-faint">
-            Not classified yet. A scan opens the account read-only and counts what kind of
-            conversations it holds — no messages are read or stored.
-          </p>
-        )}
-      </Panel>
-
+    <>
       <Panel
         title="Conversations"
-        hint={total ? `${total.toLocaleString()} stored` : undefined}
+        hint={total ? total.toLocaleString() : undefined}
         icon={<Icon.MessageSquare size={13} {...ICON} />}
-        rise={2}
-        busy={conversations.isFetching}
+        rise={1}
+        busy={conversations.isFetching || running}
         bodyClassName="p-0"
+        actions={
+          <Button size="sm" loading={rescan.isPending || running} disabled={running} onClick={() => rescan.mutate()}>
+            <Icon.Refresh size={11} {...ICON} />
+            {running ? "Scanning" : "Rescan"}
+          </Button>
+        }
       >
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
           <SearchInput
             value={q}
             onChange={(next) => { setQ(next); setPage(1); }}
-            placeholder="Find a chat by title or @username"
-            className="w-64"
+            placeholder="Find a chat"
+            className="w-56"
           />
           <Segmented value={type} onChange={(next) => { setType(next); setPage(1); }} options={TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} size="sm" />
           {rows.length > 0 && (
@@ -461,82 +518,153 @@ function ConversationsTab({ phone }: { phone: string }) {
           )}
         </div>
 
+        {scan.data?.error && (
+          <Callout tone="bad" compact className="m-3">
+            {scan.data.error}
+          </Callout>
+        )}
+
         {conversations.isLoading ? (
           <SkeletonText lines={6} />
         ) : conversations.isError ? (
           <ErrorState error={conversations.error} onRetry={() => conversations.refetch()} />
         ) : rows.length === 0 ? (
           <EmptyState
-            title={q || type ? "No conversation matches" : scan.data ? "This scan stored no rows" : "Not scanned yet"}
-            hint={q || type ? "Clear the search or filter to widen the view." : "Run a scan with “store one row per conversation” on to list them here."}
+            title={filtered ? "No chat matches" : running ? "Reading this account's chats" : "No conversations yet"}
+            hint={filtered ? "Clear the search or filter." : running ? undefined : "Rescan to read this account's chats."}
             icon={<Icon.MessageSquare size={16} {...ICON} />}
             compact
+            action={
+              !filtered && !running ? (
+                <Button size="sm" variant="primary" loading={rescan.isPending} onClick={() => rescan.mutate()}>
+                  <Icon.Refresh size={11} {...ICON} />
+                  Rescan
+                </Button>
+              ) : undefined
+            }
           />
         ) : (
-          <ul>
-            {rows.map((row) => (
-              <ConversationRow key={row.id} row={row} />
-            ))}
-          </ul>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-[12.5px]" style={{ minWidth: 680 }}>
+              <thead className="thead sticky top-0">
+                <tr>
+                  <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">Chat</th>
+                  <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">Type</th>
+                  <th className="border-b border-line bg-surface px-3 py-2 text-right font-semibold">Members</th>
+                  <th className="border-b border-line bg-surface px-3 py-2 text-right font-semibold">Unread</th>
+                  <th className="border-b border-line bg-surface px-3 py-2 text-right font-semibold">Last message</th>
+                  <th className="border-b border-line bg-surface px-2 py-2" aria-label="Flags" />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <ConversationRow key={row.id} row={row} onOpen={() => setOpen(row)} />
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
 
-        {total > 50 && (
+        {total > PAGE_SIZE && (
           <div className="border-t border-line px-3 py-2">
-            <Pagination page={page} pages={pages} total={total} onPage={setPage} pageSize={50} unit="conversation" />
+            <Pagination page={page} pages={pages} total={total} onPage={setPage} pageSize={PAGE_SIZE} unit="conversation" />
           </div>
         )}
       </Panel>
-    </div>
+
+      {open && (
+        <ConversationDrawer
+          phone={phone}
+          conversation={open}
+          onClose={() => setOpen(null)}
+          onReconnect={() => { setOpen(null); onReconnect(); }}
+        />
+      )}
+    </>
   );
 }
 
-function ConversationRow({ row }: { row: AccountConversation }) {
+function ConversationRow({ row, onOpen }: { row: AccountConversation; onOpen: () => void }) {
   const icon =
     row.conversation_type === "bot" ? <Icon.Buyers size={14} {...ICON} /> :
     row.conversation_type === "channel" ? <Icon.Megaphone size={14} {...ICON} /> :
     row.conversation_type === "person" ? <Icon.Users size={14} {...ICON} /> :
     <Icon.MessageSquare size={14} {...ICON} />;
+  const sized = row.conversation_type !== "person" && row.conversation_type !== "bot";
   return (
-    <li className="row-hover flex items-center gap-2.5 border-b border-line px-3 py-2 last:border-0">
-      <span className="shrink-0 text-faint">{icon}</span>
-      <span className="w-[84px] shrink-0">
-        <Pill size="sm" kind="plain" value={row.conversation_type} />
-      </span>
-      <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink">
-        {row.title || (row.username ? `@${row.username}` : "—")}
-        {row.username && row.title && <span className="ml-1.5 text-faint">@{row.username}</span>}
-      </span>
-      {(row.is_pinned || row.is_archived) && (
-        <span className="shrink-0 text-[10.5px] text-faint">
-          {row.is_pinned ? "pinned" : ""}{row.is_pinned && row.is_archived ? " · " : ""}{row.is_archived ? "archived" : ""}
+    <tr
+      className="row-hover cursor-pointer border-b border-line"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
+    >
+      <td className="px-3 py-2">
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span className="shrink-0 text-faint">{icon}</span>
+          <span className="min-w-0">
+            <span className="block truncate font-medium text-ink">
+              {row.title || (row.username ? `@${row.username}` : "—")}
+            </span>
+            {row.username && row.title && (
+              <span className="block truncate text-[11px] text-faint">@{row.username}</span>
+            )}
+          </span>
         </span>
-      )}
-      {row.last_activity_at && (
-        <span className="shrink-0 text-[10.5px] text-faint"><RelativeTime value={row.last_activity_at} /></span>
-      )}
-    </li>
+      </td>
+      <td className="px-3 py-2">
+        <Pill size="sm" kind="plain" value={row.conversation_type} />
+      </td>
+      <td className="px-3 py-2 text-right tabular-nums text-muted">
+        {sized && row.member_count !== null ? row.member_count.toLocaleString() : <span className="text-faint">—</span>}
+      </td>
+      <td className="px-3 py-2 text-right tabular-nums">
+        {row.unread_count ? (
+          <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1.5 text-[10.5px] font-semibold text-accent-ink">
+            {row.unread_count > 999 ? "999+" : row.unread_count}
+          </span>
+        ) : (
+          <span className="text-faint">—</span>
+        )}
+      </td>
+      <td className="px-3 py-2 text-right text-muted">
+        {row.last_activity_at ? <RelativeTime value={row.last_activity_at} /> : <span className="text-faint">—</span>}
+      </td>
+      <td className="px-2 py-2">
+        <span className="flex items-center justify-end gap-1 text-faint">
+          {row.is_pinned && <Icon.Pin size={12} {...ICON} aria-label="Pinned" />}
+          {row.is_archived && <Icon.Archive size={12} {...ICON} aria-label="Archived" />}
+        </span>
+      </td>
+    </tr>
   );
 }
 
 /* ============================================================ sync history */
 
-function SyncHistoryTab({ phone, onSyncNow, syncing }: { phone: string; onSyncNow: () => void; syncing: boolean }) {
+const HISTORY_PAGE = 10;
+
+function SyncHistoryPanel({ phone, onSyncNow, syncing }: { phone: string; onSyncNow: () => void; syncing: boolean }) {
   const [page, setPage] = useState(1);
   const runs = useQuery({
     queryKey: ["seller-sync-runs", phone, page],
-    queryFn: () => api.sellerSyncRuns(phone, page, 25),
+    queryFn: () => api.sellerSyncRuns(phone, page, HISTORY_PAGE),
     refetchInterval: 5000,
   });
   const rows = runs.data?.items ?? [];
   const total = runs.data?.total ?? 0;
-  const pages = Math.max(1, Math.ceil(total / 25));
+  const pages = Math.max(1, Math.ceil(total / HISTORY_PAGE));
 
   return (
     <Panel
-      title="Synchronisation history"
-      hint={total ? `${total} run${total === 1 ? "" : "s"}` : undefined}
+      title="Sync history"
+      hint={total ? `${total} ${total === 1 ? "run" : "runs"}` : undefined}
       icon={<Icon.History size={13} {...ICON} />}
-      rise={1}
+      rise={4}
       busy={runs.isFetching}
       bodyClassName="p-0"
       actions={
@@ -547,24 +675,19 @@ function SyncHistoryTab({ phone, onSyncNow, syncing }: { phone: string; onSyncNo
       }
     >
       {runs.isLoading ? (
-        <SkeletonText lines={6} />
+        <SkeletonText lines={4} />
       ) : runs.isError ? (
         <ErrorState error={runs.error} onRetry={() => runs.refetch()} />
       ) : rows.length === 0 ? (
-        <EmptyState
-          title="No syncs yet"
-          hint="Health checks, price pulls and scans through this account will appear here."
-          icon={<Icon.History size={16} {...ICON} />}
-          compact
-        />
+        <EmptyState title="No syncs yet" icon={<Icon.History size={16} {...ICON} />} compact />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-[12.5px]" style={{ minWidth: 640 }}>
             <thead className="thead sticky top-0">
               <tr>
-                <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">Kind</th>
-                <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">Started</th>
-                <th className="border-b border-line bg-surface px-3 py-2 text-right font-semibold">Duration</th>
+                <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">What</th>
+                <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">When</th>
+                <th className="border-b border-line bg-surface px-3 py-2 text-right font-semibold">Took</th>
                 <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">Result</th>
                 <th className="border-b border-line bg-surface px-3 py-2 text-right font-semibold">Found / Updated / Failed</th>
               </tr>
@@ -577,9 +700,9 @@ function SyncHistoryTab({ phone, onSyncNow, syncing }: { phone: string; onSyncNo
           </table>
         </div>
       )}
-      {total > 25 && (
+      {total > HISTORY_PAGE && (
         <div className="border-t border-line px-3 py-2">
-          <Pagination page={page} pages={pages} total={total} onPage={setPage} pageSize={25} unit="run" />
+          <Pagination page={page} pages={pages} total={total} onPage={setPage} pageSize={HISTORY_PAGE} unit="run" />
         </div>
       )}
     </Panel>

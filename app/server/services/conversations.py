@@ -310,6 +310,8 @@ def _store_results(
                         is_archived=meta.is_archived,
                         is_pinned=meta.is_pinned,
                         last_activity_at=meta.last_activity_at,
+                        member_count=meta.participants,
+                        unread_count=meta.unread_count,
                     )
                 )
 

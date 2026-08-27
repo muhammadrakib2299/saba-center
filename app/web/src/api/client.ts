@@ -267,6 +267,16 @@ export const api = {
     request<Page<AccountConversation>>(
       `/sellers/${encodeURIComponent(phone)}/conversations${qs(params)}`,
     ),
+  /** One page of one chat, straight from Telegram. Nothing is stored — not by the server,
+   *  and the caller should not cache it either. Newest first; `before` pages older. */
+  sellerConversationMessages: (
+    phone: string,
+    conversationId: number,
+    params: { limit?: number; before?: number; q?: string } = {},
+  ) =>
+    request<ConversationRead>(
+      `/sellers/${encodeURIComponent(phone)}/conversations/${conversationId}/messages${qs(params)}`,
+    ),
   sellerConversationsExportUrl: (phone: string, scanId?: number) =>
     `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/export.csv${qs({ scan_id: scanId })}`,
 
@@ -740,6 +750,32 @@ export type AccountConversation = {
   is_archived: boolean;
   is_pinned: boolean;
   last_activity_at: string | null;
+  /** Groups and channels; null for people and bots. */
+  member_count: number | null;
+  /** At scan time. */
+  unread_count: number | null;
+};
+
+/** One message, read live from Telegram. Never stored — see `sellerConversationMessages`. */
+export type ChatMessage = {
+  id: number;
+  at: string;
+  outgoing: boolean;
+  sender: string;
+  text: string;
+  media: "" | "photo" | "video" | "video_note" | "voice" | "audio" | "sticker" | "file" | "contact" | "location" | "poll" | "other";
+  media_label: string;
+  service: boolean;
+  reply_to: number | null;
+  edited: boolean;
+};
+
+export type ConversationRead = {
+  conversation_id: number;
+  title: string;
+  /** Newest first. */
+  items: ChatMessage[];
+  has_more: boolean;
 };
 
 export type ActiveImport = {

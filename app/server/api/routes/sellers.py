@@ -7,7 +7,7 @@ to accept it.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -27,6 +27,7 @@ from ..deps import db_session, require_operator
 from ..schemas import (
     AccountConversationOut,
     AddBuyerFromDialogRequest,
+    ConversationReadOut,
     ConversationScanCancelOut,
     ConversationScanOut,
     ConversationScanRequest,
@@ -453,6 +454,29 @@ def seller_conversations(
         page_size=page_size,
         total=total,
     )
+
+
+@router.get("/{phone}/conversations/{conversation_id}/messages", response_model=ConversationReadOut)
+async def read_seller_conversation(
+    phone: str,
+    conversation_id: int,
+    response: Response,
+    limit: int = Query(50, ge=1, le=100),
+    before: int | None = Query(None, ge=1),
+    q: str = Query("", max_length=200),
+    _: str = Depends(require_operator),
+) -> ConversationReadOut:
+    """One page of that chat, read live from Telegram and shown — never stored.
+
+    The only place message content passes through the API. `no-store` so no cache keeps
+    what the database deliberately does not; `before` pages older by message id; `q` is
+    Telegram's own search, not ours.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    result = await sellers_service.read_conversation(
+        phone, conversation_id, limit=limit, before_id=before, query=q
+    )
+    return ConversationReadOut(**result)
 
 
 @router.get("/{phone}/conversations/export.csv")

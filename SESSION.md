@@ -10,36 +10,36 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-08-26
+## Where this stands · 2026-08-27
 
 *Read from `data/app.db` (read-only), not from memory. Replace this block each session
 rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Inventory** | 31 held, and the two axes line up exactly: **9 sellable and alive**, **21 quarantined and dead**, 1 sold (dead, because it was signed out) |
-| **First sale** | `67974…511`, **$0.50**, by hand, 12:21 today — offered, settled, **signed out** |
-| **Money** | that sale is **not yet verified**: the buyer's credit message has not been reconciled |
-| **Seller account** | `+8801611345818` — `authorized=0, active=0`, **still not connected** |
-| **Buyers** | TG-LioN, TG GET, NewOne active and pinned; **`live_runs_enabled = 0` on all three**; BOT-STAR inactive |
-| **Safe mode** | on |
+| **Inventory** | **0 accounts** — the database is empty (the §22 reset was followed by a later wipe; nothing has been re-imported) |
+| **Sales** | none |
+| **Seller account** | none connected |
+| **Buyers** | 3 active (`tglion`, `tg_get2`, `newone`), seeded; **`live_runs_enabled = 0` on all three** |
+| **Schema** | `3c7e9f1a5b82` (head) — includes the import verification flags and the conversation-scan tables |
+| **Safe mode** | on (default) |
 
-**The first account has been sold.** Not by a run — through the Sell-by-hand path, and the
-one-way door did open: `signed_out = 1`, settled 12:21:13. Entries 30–31 say *"nothing here
-has been run against a live buyer"* and *"no account is verified"*; both were true when
-written and neither is true now. The verify sweep has also finished what entry 30 found
-stuck: 22 of the 31 came back **dead**, which is why 9 sellable is the whole of the stock.
+**The ten import-repair / conversation-scan phases (entries 36–46) are complete and
+committed.** The import pipeline now has: persisted operator intent and fatal-failure
+handling (Phase 1), import-scoped proxy checks and bounded request validation (Phase 2),
+live per-pair progress (Phase 3), browser-refresh recovery (Phase 4), and a full
+Conversation Classification Scan workflow — models/enums (Phase 5), gateway dialog
+iteration + classification (Phase 6), durable worker task + account-scoped API (Phase 7),
+account-drawer UI (Phase 8), opt-in post-import integration gated on sign-in proof
+(Phase 9), and cancel/retry/CSV export (Phase 10). **398 → 408 tests.**
 
 **Next, in order.**
 
-1. **Reconcile that $0.50.** It is recorded and the account is gone; the money is not
-   confirmed. Paste the buyer's credit message into Reconcile on Sales.
-2. **Connect the seller account.** No run of any kind can start without it — it is the first
-   blocker every preview prints.
-3. **Dry-run one account and read the transcript.** A dry run now genuinely rehearses:
-   since **D30** it opens the conversation and sends neither the number nor the code.
-4. **Then, deliberately:** `live_runs_enabled` on for one buyer (Buyers page), and
-   `TGSELL_SAFE_MODE=false` in `.env` + restart. One account, watched.
+1. **Re-import stock** — the DB is empty, so `Imports → Take delivery` is the first real
+   action once the proxy exit is renewed.
+2. **Connect the seller account** in Settings; no run of any kind starts without one.
+3. **Dry-run one account and read the transcript**, then deliberately flip one buyer's
+   `live_runs_enabled` and `TGSELL_SAFE_MODE=false` for a single watched run.
 
 ---
 
@@ -3895,5 +3895,103 @@ those live on the account drawer.
 **Next:** Phase 10 — cancel, retry, export (import task cancel/retry and conversation-scan
 export). Waiting for approval.
 
-**Next:** Phase 6 — Telegram conversation classification through the gateway abstraction
-(dialogs iteration + classification rules + fake-gateway tests). Waiting for approval.
+## 46 · 2026-08-27 — Conversation scan, Phase 10: cancel, retry and export — and the quality gate
+
+**Asked:** complete the unfinished phase — Phase 10 (safe cancellation, retry, export) —
+then run the final quality gate, update `SESSION.md` and commit locally. Phase 9 had been
+committed as `b38083d`; Phase 10 existed only as uncommitted partial work (backend
+`cancel_task`/`retry_task`, the conversations CSV route, three client methods, and a
+half-wired `ImportRunning` cancel button that did not type-check).
+
+**Current implementation / root cause:** the task table already had `DEAD` as its cancelled
+state and the worker already never claims `DEAD` tasks, so cancellation could reuse the
+existing model instead of inventing `CANCELLING`. The gaps: no UI hung on the endpoints,
+the `ImportRunning` component did not accept the cancel props it was being given (a
+TypeScript error), a conversation scan could only be cancelled through its task id (which
+a refreshed drawer no longer has), and there was no downloadable import report.
+
+**Planned changes (and what was actually done):**
+
+1. `services/conversations.py` — `cancel_scan(session, account_id)`: soft-cancels the
+   account's active scan — its queued `conversation_scan` task (when one exists) is marked
+   `DEAD` and the scan row is closed as `cancelled` with `finished_at` + error. A worker
+   already mid-scan is not interrupted; already-stored rows are never deleted.
+2. `api/routes/accounts.py` — `POST /accounts/{phone}/conversation-scan/cancel` →
+   `ConversationScanCancelOut {scan_id, task_id, status}`, audited as
+   `conversation_scan.cancelled`.
+3. `api/routes/imports.py` — `GET /imports/{import_id}/report.csv` (all artefacts, or
+   `errors_only=true` for the quarantined ones), phone masked, CSV-injection guard, the
+   same shape as the existing conversations export.
+4. `api/schemas.py` — `ConversationScanCancelOut`.
+5. Frontend:
+   - `client.ts` — `importReportCsvUrl`, `cancelConversationScan`.
+   - `ImportsPage.tsx` — `ImportRunning` now renders a Cancel button (and the fallback
+     callout does too); a failed/dead task shows a Retry button that re-queues it; the
+     report modal footer gains **Download errors (.csv)** when anything was quarantined,
+     otherwise **Download report (.csv)**.
+   - `AccountDrawer.tsx` — a **Cancel scan** button while a scan is pending/running, and a
+     **Download CSV** button once a completed scan stored per-conversation rows.
+6. `tests/test_phase10_cancel_retry_export.py` (new, 10 tests) — import-task cancel closes
+   the unfinished run row + audit; cancel refuses a non-cancellable kind and a done task;
+   retry re-queues a dead import task and refuses a non-failed one; scan-task cancel closes
+   the scan row; the scan-cancel route closes both scan and task with an audit line and
+   409s when nothing is running; the import CSV lists every artefact, honours
+   `errors_only`, masks phones, and 404s for an unknown import.
+
+**Verified:**
+
+```text
+$ ruff check app/ tests/            All checks passed!
+$ ruff format --check app/ tests/   96 files already formatted
+$ npx tsc -b --noEmit               clean
+$ npm run build                     clean
+$ pytest                            408 passed, 5 skipped, 0 failed   (was 398+5)
+$ alembic upgrade head              c1d7e4a90f56 -> 3c7e9f1a5b82 (live db brought to head)
+```
+
+Two test-race fixes worth recording: the app's own worker loop claims tasks immediately,
+so tasks meant to be cancelled are enqueued with `next_run_at` five minutes out; and the
+retry assertion accepts `PENDING | LEASED` because the worker may legitimately claim the
+re-queued task before the assert runs.
+
+**Final quality gate, as asked:**
+
+- Full suite green: **408 passed, 5 skipped** (the 5 are the acceptance tests that read the
+  operator's real delivery folders).
+- Regression tests exist for every fixed bug (Phases 1–4) and every new classification
+  category (Phases 5–6); Phase 10's cancel/retry/export now has its own suite.
+- Frontend API paths/verbs are pinned by `test_the_ui_reaches_the_backend.py` — still green
+  with the new client methods.
+- Migrations verified from a clean database (every test builds the schema through
+  `ensure_schema()`; the live DB was additionally upgraded to head `3c7e9f1a5b82`).
+- Duplicate-task idempotency: imports use per-account idempotency keys; a retried
+  conversation scan reuses the same `scan_id` and replaces its detail rows wholesale.
+- Refresh recovery: Phase 4's active-import reconnect is tested and unchanged.
+- Failure handling: `ImportRun.error` and `ConversationScan.error` both persist sanitized
+  one-line messages; no secrets are exported — CSV columns are masked phones and metadata
+  only, with a formula-injection guard.
+- Performance: progress writes are throttled (≤1 per 0.8 s) and the scan dialog bound is
+  500, unchanged.
+
+**Known limitations:**
+
+- Cancellation is **soft**: a worker already mid-item finishes it. For an import that is
+  one atomic pair; for a scan it is one bounded dialog pass. Already-committed data is
+  never deleted, which is the design.
+- `retry_task` re-queues a failed/dead import task; the worker then starts a **fresh**
+  import run row (the cancelled run's row was already closed), so a retried import
+  re-reads the folder and duplicates are skipped by B1 — that is the safe retry semantics.
+- The Telethon gateway's `dialogs()` and the real cancel-during-dial behaviour still await
+  a real Telegram runtime verification; nothing here claims otherwise.
+
+**Files changed:** `app/server/services/conversations.py`,
+`app/server/api/routes/accounts.py`, `app/server/api/routes/imports.py`,
+`app/server/api/schemas.py`, `app/web/src/api/client.ts`,
+`app/web/src/features/imports/ImportsPage.tsx`,
+`app/web/src/features/inventory/AccountDrawer.tsx`,
+`tests/test_phase10_cancel_retry_export.py` (new), `SESSION.md` (this entry + the
+Where-this-stands block refreshed from a read-only DB).
+
+**Next:** nothing code-wise is queued. The live DB is empty and at schema head; the
+operator's next actions are re-importing stock, connecting the seller account, and the
+deliberate first dry run.

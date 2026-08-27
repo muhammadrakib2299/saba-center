@@ -381,6 +381,15 @@ class ConversationScanRequest(BaseModel):
     store_details: bool = False
 
 
+class ConversationScanCancelOut(BaseModel):
+    """The result of soft-cancelling an account's active scan."""
+
+    scan_id: int
+    task_id: int | None = None
+    """The queued task that was marked DEAD, when one existed (null for an orphaned scan)."""
+    status: str
+
+
 class ConversationScanOut(BaseModel):
     """The counts a scan produced — the deliverable of the classification workflow."""
 

@@ -142,6 +142,29 @@ export function ImportsPage() {
     onError: (error) => setProblem(error),
   });
 
+  const cancel = useMutation({
+    mutationFn: () => api.cancelTask(taskId as number),
+    onSuccess: () => {
+      toast.success("Cancelled", "The worker will not start this task.");
+      ["imports", "active-imports", "task"].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }),
+      );
+      setTaskId(null);
+    },
+    onError: (error) => toast.error("Could not cancel that", problemDetail(error)),
+  });
+
+  const retry = useMutation({
+    mutationFn: () => api.retryTask(taskId as number),
+    onSuccess: () => {
+      toast.success("Queued again", "The worker will pick this task up.");
+      ["imports", "active-imports", "task"].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }),
+      );
+    },
+    onError: (error) => toast.error("Could not retry that", problemDetail(error)),
+  });
+
   // The import runs as a task; poll it until the report exists.
   const task = useQuery({
     queryKey: ["task", taskId],
@@ -382,7 +405,13 @@ export function ImportsPage() {
               <span className="text-[11px] text-faint">Preview probes the exits now; the import re-checks the exits it uses in the worker.</span>
             </div>
 
-            {running && <ImportRunning progress={task.data?.result?.progress} />}
+            {running && (
+              <ImportRunning
+                progress={task.data?.result?.progress}
+                onCancel={() => cancel.mutate()}
+                cancelPending={cancel.isPending}
+              />
+            )}
 
             {problem !== null && (
               <Callout tone="bad" compact className="mt-3">
@@ -392,9 +421,19 @@ export function ImportsPage() {
                 )}
               </Callout>
             )}
-            {task.data?.state === "dead" && (
+            {task.data && ["dead", "failed"].includes(task.data.state) && (
               <Callout tone="bad" compact className="mt-3">
-                {task.data.last_error}
+                <div className="flex items-center gap-3">
+                  <span className="min-w-0 flex-1">
+                    {task.data.state === "dead" && task.data.last_error === "cancelled by operator"
+                      ? "Cancelled before the worker started it."
+                      : task.data.last_error || "This task failed."}
+                  </span>
+                  <Button size="sm" variant="ghost" loading={retry.isPending} onClick={() => retry.mutate()}>
+                    <Icon.Refresh size={11} {...ICON} />
+                    Retry
+                  </Button>
+                </div>
               </Callout>
             )}
 
@@ -567,21 +606,42 @@ function AdmissionVerdict({ scan }: { scan: ImportScan }) {
  *  Before the worker's first progress write lands, or while an older task runs, there is
  *  no contract to render — so this falls back to the plain "one pair at a time" callout
  *  instead of showing zeros the operator would read as a stuck import. */
-function ImportRunning({ progress }: { progress?: ImportProgress }) {
+function ImportRunning({
+  progress,
+  onCancel,
+  cancelPending,
+}: {
+  progress?: ImportProgress;
+  onCancel: () => void;
+  cancelPending: boolean;
+}) {
+  const cancelButton = (
+    <Button size="sm" variant="ghost" loading={cancelPending} onClick={onCancel}>
+      <Icon.Fail size={11} {...ICON} />
+      Cancel
+    </Button>
+  );
+
   if (!progress) {
     return (
       <Callout tone="info" compact className="mt-3" icon={<Icon.Spinner size={13} {...ICON} className="animate-spin" />}>
-        Reading one pair at a time — duplicates skipped, broken artefacts quarantined, and nothing in the source folder modified.
+        <span className="flex flex-1 items-center gap-3">
+          <span>Reading one pair at a time — duplicates skipped, broken artefacts quarantined, and nothing in the source folder modified.</span>
+          {cancelButton}
+        </span>
       </Callout>
     );
   }
 
   return (
     <div className="mt-3 rounded-[10px] border border-line bg-sunken px-3 py-2.5">
-      <div className="flex items-baseline gap-2 text-[12px] font-semibold text-ink">
+      <div className="flex items-center gap-2 text-[12px] font-semibold text-ink">
         <Icon.Spinner size={13} {...ICON} className="animate-spin self-center text-accent" />
-        Importing {progress.processed} of {progress.total}
-        <span className="ml-auto font-normal tabular-nums text-muted">{progress.percentage}%</span>
+        <span className="flex items-baseline gap-2">
+          Importing {progress.processed} of {progress.total}
+          <span className="font-normal tabular-nums text-muted">{progress.percentage}%</span>
+        </span>
+        <span className="ml-auto">{cancelButton}</span>
       </div>
       <Progress className="mt-2" value={progress.processed} max={progress.total} />
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px]">
@@ -809,6 +869,18 @@ function ImportReportModal({
               View quarantine
             </Button>
           )}
+          <Button
+            variant="ghost"
+            onClick={() =>
+              window.open(
+                api.importReportCsvUrl(report.import_id, report.quarantined > 0),
+                "_blank",
+              )
+            }
+          >
+            <Icon.Export size={12} {...ICON} />
+            {report.quarantined > 0 ? "Download errors (.csv)" : "Download report (.csv)"}
+          </Button>
           <Button
             onClick={() => {
               onClose();

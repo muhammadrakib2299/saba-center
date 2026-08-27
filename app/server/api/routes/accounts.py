@@ -33,6 +33,7 @@ from ..schemas import (
     AccountStats,
     AccountSummary,
     BulkAction,
+    ConversationScanCancelOut,
     ConversationScanOut,
     ConversationScanRequest,
     LoginCodeRequest,
@@ -483,6 +484,30 @@ def start_conversation_scan(
     return TaskOut.model_validate(task)
 
 
+@router.post("/{phone}/conversation-scan/cancel", response_model=ConversationScanCancelOut)
+def cancel_conversation_scan(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ConversationScanCancelOut:
+    """Soft-cancel the account's active scan: its queued task never runs, the row closes.
+
+    A worker already mid-scan is not interrupted — it finishes the current call, and the
+    row is still closed because its result is no longer wanted. Already-stored rows are
+    kept; cancellation never deletes data.
+    """
+    account = inventory.get_account(session, phone)
+    scan, task_id = conversations.cancel_scan(session, account.id)
+    audit.record(
+        session,
+        action="conversation_scan.cancelled",
+        entity_type="conversation_scan",
+        entity_id=scan.id,
+        after={"phone_masked": mask(account.phone), "task_id": task_id},
+    )
+    return ConversationScanCancelOut(scan_id=scan.id, task_id=task_id, status=scan.status.value)
+
+
 @router.get("/{phone}/conversation-scan", response_model=ConversationScanOut)
 def latest_conversation_scan(
     phone: str,
@@ -507,6 +532,59 @@ def account_conversations(
     account = inventory.get_account(session, phone)
     rows = conversations.list_conversations(session, account.id, scan_id=scan_id, limit=limit)
     return [AccountConversationOut.model_validate(row) for row in rows]
+
+
+@router.get("/{phone}/conversations/export.csv")
+def export_conversations_csv(
+    phone: str,
+    scan_id: int | None = None,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+):
+    """The classified conversations, as a spreadsheet — metadata only, never content."""
+    import csv
+    import io
+
+    from fastapi.responses import StreamingResponse
+
+    account = inventory.get_account(session, phone)
+    rows = conversations.list_conversations(session, account.id, scan_id=scan_id, limit=500)
+
+    def safe(value: object) -> str:
+        text = "" if value is None else str(value)
+        return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(
+        [
+            "conversation_type",
+            "title",
+            "username",
+            "external_conversation_id",
+            "is_archived",
+            "is_pinned",
+            "last_activity_at",
+        ]
+    )
+    for row in rows:
+        writer.writerow(
+            [
+                row.conversation_type.value,
+                safe(row.title),
+                safe(row.username),
+                row.external_conversation_id or "",
+                "yes" if row.is_archived else "",
+                "yes" if row.is_pinned else "",
+                row.last_activity_at.isoformat() if row.last_activity_at else "",
+            ]
+        )
+    buffer.seek(0)
+    return StreamingResponse(
+        iter([buffer.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="conversations-{phone}.csv"'},
+    )
 
 
 @router.post("/{phone}/conversation-scan/rescan", response_model=TaskOut, status_code=202)

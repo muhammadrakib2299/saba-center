@@ -12,10 +12,11 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ...domain.errors import NotFoundError
+from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import mask
-from ...domain.states import TaskState
-from ...infra.models import ImportItem, ImportRun, QuarantineItem, Task
+from ...domain.states import ConversationScanStatus, ImportItemOutcome, TaskState
+from ...infra.db import utcnow
+from ...infra.models import ConversationScan, ImportItem, ImportRun, QuarantineItem, Task
 from ...services import audit
 from ...services.importing import preview, scan_status, schedule_scan, validate_source
 from ...worker import enqueue
@@ -249,6 +250,57 @@ def import_report(
     )
 
 
+@router.get("/imports/{import_id}/report.csv")
+def import_report_csv(
+    import_id: int,
+    errors_only: bool = False,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+):
+    """The import report as a spreadsheet — one row per artefact, phone masked.
+
+    ``errors_only=true`` narrows it to the rows that need a person: quarantined artefacts
+    (broken pairs, orphans, undialable sidecars). Like every other export here, cells that
+    could be read as a formula by a spreadsheet are prefixed so pasted data cannot execute.
+    """
+    import csv
+    import io
+
+    from fastapi.responses import StreamingResponse
+
+    run = session.get(ImportRun, import_id)
+    if run is None:
+        raise NotFoundError(f"No import with id {import_id}.")
+
+    stmt = select(ImportItem).where(ImportItem.import_id == import_id).order_by(ImportItem.id)
+    if errors_only:
+        stmt = stmt.where(ImportItem.outcome == ImportItemOutcome.QUARANTINED)
+    items = session.scalars(stmt).all()
+
+    def safe(value: object) -> str:
+        text = "" if value is None else str(value)
+        return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["phone_masked", "outcome", "detail", "country_iso"])
+    for item in items:
+        writer.writerow(
+            [
+                safe(mask(item.phone)),
+                item.outcome.value,
+                safe(item.detail),
+                item.country_iso or "",
+            ]
+        )
+    buffer.seek(0)
+    return StreamingResponse(
+        iter([buffer.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="import-{import_id}-report.csv"'},
+    )
+
+
 @router.get("/quarantine", response_model=list[QuarantineOut])
 def list_quarantine(
     reason: str | None = None,
@@ -286,4 +338,103 @@ def get_task(
     task = session.get(Task, task_id)
     if task is None:
         raise NotFoundError(f"No task with id {task_id}.")
+    return TaskOut.model_validate(task)
+
+
+_CANCELLABLE_KINDS = ("import_path", "conversation_scan")
+
+
+@router.post("/tasks/{task_id}/cancel", response_model=TaskOut)
+def cancel_task(
+    task_id: int,
+    session: Session = Depends(db_session),
+    operator: str = Depends(require_operator),
+) -> TaskOut:
+    """Soft-cancel a queued import or conversation-scan task.
+
+    Only PENDING/LEASED tasks can be cancelled; a task already done cannot be undone from
+    here. The worker never starts a DEAD task, and any unfinished run/scan row left behind
+    by a cancelled task is closed here so nothing reads "running" forever.
+    """
+    task = session.get(Task, task_id)
+    if task is None:
+        raise NotFoundError(f"No task with id {task_id}.")
+    if task.kind not in _CANCELLABLE_KINDS:
+        raise ConflictError(f"A {task.kind} task cannot be cancelled.")
+    if task.state not in (TaskState.PENDING, TaskState.LEASED):
+        raise ConflictError(f"A {task.state.value} task cannot be cancelled.")
+
+    task.state = TaskState.DEAD
+    task.lease_owner = None
+    task.lease_until = None
+    task.last_error = "cancelled by operator"
+
+    if task.kind == "import_path":
+        source = str((task.payload or {}).get("source_path") or "")
+        if source:
+            for run in session.scalars(
+                select(ImportRun).where(
+                    ImportRun.source_path == source, ImportRun.finished_at.is_(None)
+                )
+            ):
+                run.finished_at = utcnow()
+                run.error = "cancelled by operator"
+    else:  # conversation_scan
+        scan_id = (task.payload or {}).get("scan_id")
+        if scan_id is not None:
+            scan = session.get(ConversationScan, int(scan_id))
+            if scan is not None and scan.status in (
+                ConversationScanStatus.PENDING,
+                ConversationScanStatus.RUNNING,
+            ):
+                scan.status = ConversationScanStatus.CANCELLED
+                scan.finished_at = utcnow()
+                scan.error = "cancelled by operator"
+
+    audit.record(
+        session,
+        action="task.cancelled",
+        entity_type="task",
+        entity_id=task.id,
+        actor=operator,
+        after={"kind": task.kind, "state": "dead"},
+    )
+    return TaskOut.model_validate(task)
+
+
+@router.post("/tasks/{task_id}/retry", response_model=TaskOut)
+def retry_task(
+    task_id: int,
+    session: Session = Depends(db_session),
+    operator: str = Depends(require_operator),
+) -> TaskOut:
+    """Re-queue a failed or dead import/scan task with a clean slate.
+
+    For an import, the worker starts a fresh run row (a cancelled run's row is already
+    closed). For a scan, the same ``scan_id`` is reused, so a retry replaces that scan's
+    rows instead of duplicating them.
+    """
+    task = session.get(Task, task_id)
+    if task is None:
+        raise NotFoundError(f"No task with id {task_id}.")
+    if task.kind not in _CANCELLABLE_KINDS:
+        raise ConflictError(f"A {task.kind} task cannot be retried.")
+    if task.state not in (TaskState.FAILED, TaskState.DEAD):
+        raise ConflictError(f"A {task.state.value} task cannot be retried; it is not failed.")
+
+    task.state = TaskState.PENDING
+    task.attempts = 0
+    task.next_run_at = utcnow()
+    task.lease_owner = None
+    task.lease_until = None
+    task.last_error = None
+
+    audit.record(
+        session,
+        action="task.retried",
+        entity_type="task",
+        entity_id=task.id,
+        actor=operator,
+        after={"kind": task.kind, "state": "pending"},
+    )
     return TaskOut.model_validate(task)

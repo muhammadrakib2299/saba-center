@@ -117,6 +117,44 @@ def create_scan(session: Session, account_id: int) -> ConversationScan:
     return scan
 
 
+def cancel_scan(session: Session, account_id: int) -> tuple[ConversationScan, int | None]:
+    """Soft-cancel the account's active scan and close its row.
+
+    The same soft-cancel shape as the import path: a queued task is marked DEAD so the
+    worker never starts it, and the scan row is closed so nothing reads "running" forever.
+    A worker already mid-scan holds its own lease and finishes the current call; the scan
+    row is still closed because its result is no longer wanted. Already-stored rows from an
+    earlier attempt are kept — cancellation never deletes data.
+    """
+    from ..domain.states import TaskState
+    from ..infra.models import Task
+
+    scan = _active_scan(session, account_id)
+    if scan is None:
+        raise ConflictError("No conversation scan is running for this account.")
+
+    task_id: int | None = None
+    for task in session.scalars(
+        select(Task).where(
+            Task.kind == "conversation_scan",
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    ):
+        if int((task.payload or {}).get("scan_id", -1)) == scan.id:
+            task.state = TaskState.DEAD
+            task.lease_owner = None
+            task.lease_until = None
+            task.last_error = "cancelled by operator"
+            task_id = task.id
+            break
+
+    scan.status = ConversationScanStatus.CANCELLED
+    scan.finished_at = utcnow()
+    scan.error = "cancelled by operator"
+    log.info("conversation_scan.cancelled", scan_id=scan.id, task_id=task_id)
+    return scan, task_id
+
+
 def list_conversations(
     session: Session, account_id: int, *, scan_id: int | None = None, limit: int = 200
 ) -> list[AccountConversation]:

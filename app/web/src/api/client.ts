@@ -126,6 +126,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ store_details }),
     }),
+  cancelConversationScan: (phone: string) =>
+    request<{ scan_id: number; task_id: number | null; status: string }>(
+      `/accounts/${encodeURIComponent(phone)}/conversation-scan/cancel`,
+      { method: "POST" },
+    ),
 
   // --- selling one account by hand -------------------------------------------
   /** Read the login code Telegram sends to the account while a buyer signs in. A task. */
@@ -174,6 +179,9 @@ export const api = {
   /** Unfinished import runs + their live task, for reconnecting after a refresh. */
   activeImports: () => request<ActiveImport[]>("/imports/active"),
   importReport: (id: number) => request<ImportReport>(`/imports/${id}/report`),
+  /** The import report as a spreadsheet. A URL, because the browser downloads it. */
+  importReportCsvUrl: (id: number, errorsOnly = false) =>
+    `${BASE}/imports/${id}/report.csv${qs({ errors_only: errorsOnly })}`,
   importScan: (id: number) => request<ImportScan>(`/imports/${id}/scan`),
   accountReadiness: (phone: string) => request<Readiness>(`/accounts/${phone}/readiness`),
   readinessSummary: () => request<ReadinessSummary>("/accounts/readiness:summary"),
@@ -182,6 +190,11 @@ export const api = {
       method: "POST",
     }),
   task: (id: number) => request<Task>(`/tasks/${id}`),
+  cancelTask: (id: number) => request<Task>(`/tasks/${id}/cancel`, { method: "POST" }),
+  retryTask: (id: number) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
+  /** The classified conversations as a spreadsheet. A URL, because the browser downloads it. */
+  conversationsExportUrl: (phone: string, scanId?: number) =>
+    `${BASE}/accounts/${phone}/conversations/export.csv${qs({ scan_id: scanId })}`,
   quarantine: (includeResolved = false) =>
     request<QuarantineItem[]>(`/quarantine${qs({ include_resolved: includeResolved })}`),
 

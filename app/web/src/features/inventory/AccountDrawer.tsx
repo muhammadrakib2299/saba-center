@@ -423,6 +423,15 @@ function ConversationScanSection({ phone }: { phone: string }) {
     onError: (error) => toast.error("Could not queue that", problemOf(error)?.detail),
   });
 
+  const cancel = useMutation({
+    mutationFn: () => api.cancelConversationScan(phone),
+    onSuccess: (result) => {
+      toast.success("Scan cancelled", `Scan ${result.scan_id} was closed before it ran.`);
+      queryClient.invalidateQueries({ queryKey: ["conversation-scan", phone] });
+    },
+    onError: (error) => toast.error("Could not cancel that scan", problemOf(error)?.detail),
+  });
+
   // A just-finished scan changes the conversations list and the account's dialogs counts.
   useEffect(() => {
     if (!scan.data || !["completed", "failed"].includes(scan.data.status)) return;
@@ -453,6 +462,24 @@ function ConversationScanSection({ phone }: { phone: string }) {
           <Icon.Verify size={12} {...ICON} />
           {scan.data ? "Rescan now" : "Scan conversations"}
         </Button>
+        {running && (
+          <Button size="sm" variant="ghost" loading={cancel.isPending} onClick={() => cancel.mutate()}>
+            <Icon.Fail size={12} {...ICON} />
+            Cancel scan
+          </Button>
+        )}
+        {finished && storeDetails && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              window.open(api.conversationsExportUrl(phone, scanId ?? undefined), "_blank")
+            }
+          >
+            <Icon.Export size={12} {...ICON} />
+            Download CSV
+          </Button>
+        )}
         <label className="flex items-center gap-1.5 text-[12px] text-muted">
           <input
             type="checkbox"

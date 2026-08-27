@@ -38,7 +38,7 @@ export const MAIN_TOUR: TourStep[] = [
           <strong className="text-ink">Trade</strong> is the day's work — stock, selling,
           prices. <strong className="text-ink">Money</strong> is what came in and from whom.{" "}
           <strong className="text-ink">System</strong> is the machinery: imports, the audit
-          log, settings.
+          log, your own Telegram accounts, and settings.
         </p>
         <p className="mt-2">
           The badges are live: things waiting for you on Sell, files in quarantine on
@@ -49,8 +49,8 @@ export const MAIN_TOUR: TourStep[] = [
     ),
   },
   {
-    route: "/settings?tab=accounts",
-    target: "settings-accounts",
+    route: "/profile",
+    target: "profile-accounts",
     placement: "bottom",
     title: "Step 1 · Connect your own Telegram account",
     body: (

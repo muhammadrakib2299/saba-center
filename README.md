@@ -15,10 +15,11 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 
 ## On screen
 
-Ten screens behind one rail: **Dashboard** (a six-step getting-started checklist until the
+Eleven screens behind one rail: **Dashboard** (a six-step getting-started checklist until the
 first live sale), **Inventory** (the working table: country with flag, name and dial code;
 state; health; worth at today's best price; a pinned actions column), **Sell**, **Prices**,
-**Sales**, **Buyers**, **Imports**, **Activity log**, **Settings**, and the **Accounts Lab**
+**Sales**, **Buyers**, **Imports**, **Activity log**, **Profile** (the Telegram accounts you
+sell *from* — connect one before anything else), **Settings**, and the **Accounts Lab**
 placeholder. `Help` in the topbar starts a spotlight tour of the whole flow; `Ctrl+K` jumps
 anywhere or finds a number.
 

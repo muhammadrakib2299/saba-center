@@ -251,13 +251,24 @@ stayed `completed`; no account's availability moved. → **[Q17]** below.
       fixed:** consecutive clean runs rule one cause out; they are not the same as a clean run
       seen *after* a failure. Leave open.
 
-- [ ] **A third flake, seen once on 2026-08-27 (§47).**
-      `test_the_whole_flow::test_import_verify_price_sell_sign_out_and_get_paid` failed the D29
-      assertion in a full run — expected one signed-out phone, got none — then passed alone and
-      passed the next full run. Order- or timing-sensitive, and it sits on **the sign-out path**,
-      which is the one place a wrong answer costs an account rather than a retry. Worth
-      reproducing deliberately: run the suite with `-p no:randomly` fixed ordering, and with the
-      preceding test module alone, before assuming it is environmental.
+- [ ] **Two full-suite-only failures on 2026-08-27, and they may be one cause.** Both green in
+      isolation, both only in a whole-suite run, neither reproduced on a re-run:
+
+      1. §47 — `test_the_whole_flow::test_import_verify_price_sell_sign_out_and_get_paid` failed
+         the D29 assertion (expected one signed-out phone, got none).
+      2. §48 — the suite **wedged** at ~86%, inside the login-code tests of
+         `test_p6_manual_sales_and_scan.py`, and had to be killed at ten minutes. That module
+         runs alone in seconds.
+
+      Different tests, but the same shape: order- or timing-sensitive, and **both on paths that
+      wait on the worker** — the sign-out door and the login-code reader. One shared cause (a
+      task the previous module left leased, a worker loop not fully stopped between app
+      fixtures) explains both better than two coincidences.
+
+      Worth chasing deliberately rather than noting a third time: run with fixed ordering, run
+      `test_p6` immediately after `test_the_whole_flow`, and add `pytest-timeout` so a wedge
+      fails in ninety seconds with a traceback instead of hanging the run. It sits on the
+      sign-out path, which is the one place a wrong answer costs an account rather than a retry.
 
 - [ ] **Probe duplicates too.** Preview skips the exit probe for pairs already in inventory, so
       a folder of known numbers reports nothing about their exits. Arguably it should.

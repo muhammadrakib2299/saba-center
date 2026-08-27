@@ -41,6 +41,7 @@ import {
   CircleDashed,
   CircleDot,
   CircleHelp,
+  CircleUserRound,
   CircleX,
   ClipboardCopy,
   Columns3,
@@ -130,6 +131,8 @@ export const Imports = Upload;
 export const Settings = Settings2;
 export const ActivityLog = ScrollText;
 export const Lab = FlaskConical;
+/** *You* — the Telegram accounts the app sells *from*, not the stock it sells. */
+export const Profile = CircleUserRound;
 
 /* -------------------------------------------------------------------- shell */
 

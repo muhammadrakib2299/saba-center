@@ -48,6 +48,7 @@ import { AccountsLabPage } from "./features/lab/AccountsLabPage";
 import { HelpMenu, Shortcuts, WelcomeDialog } from "./features/onboarding/HelpMenu";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
 import { PricesPage } from "./features/prices/PricesPage";
+import { ProfilePage } from "./features/profile/ProfilePage";
 import { SalesPage } from "./features/sales/SalesPage";
 import { SellPage } from "./features/sell/SellPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
@@ -89,6 +90,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
     items: [
       { to: "/imports", label: "Imports", icon: Icon.Imports, badge: "quarantine", key: "t" },
       { to: "/activity", label: "Activity log", icon: Icon.ActivityLog, key: "a" },
+      { to: "/profile", label: "Profile", icon: Icon.Profile, key: "u" },
       { to: "/settings", label: "Settings", icon: Icon.Settings, key: "," },
     ],
   },
@@ -289,8 +291,8 @@ function Shell() {
         label: "Connect a Telegram account",
         icon: <Icon.Phone size={14} {...ICON} />,
         group: "Actions",
-        keywords: "seller login settings",
-        run: () => navigate("/settings?connect=1"),
+        keywords: "seller login profile settings",
+        run: () => navigate("/profile?connect=1"),
       },
       {
         id: "import",
@@ -352,6 +354,7 @@ function Shell() {
               <Route path="/buyers" element={<BuyersPage />} />
               <Route path="/imports" element={<ImportsPage />} />
               <Route path="/activity" element={<ActivityPage />} />
+              <Route path="/profile" element={<ProfilePage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/lab" element={<AccountsLabPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />

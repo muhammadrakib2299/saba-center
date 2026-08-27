@@ -1,20 +1,22 @@
 /**
- * Settings — the accounts you sell *from*, then safety, exits, scheduled work and backups.
+ * Settings — safety, exits, scheduled work and backups. The machinery.
  *
  * Tabbed rather than stacked. As one column this was the longest screen in the app and the
- * backup button lived below three scrolls; as five tabs every section fits the window and
- * the operator picks the one they came for.
+ * backup button lived below three scrolls; as tabs every section fits the window and the
+ * operator picks the one they came for.
  *
- * Connected accounts come first because nothing else works without one: prices are read
- * through the operator's own Telegram, and so is every offer.
+ * **Your Telegram accounts now live on `features/profile/ProfilePage.tsx`.** They were
+ * the first tab here, which put the app's one precondition — nothing reads a price or sends
+ * an offer without a connected account — behind a click, beside backups and cron. Identity
+ * is not machinery, so it got its own page.
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
 import { api } from "../../api/client";
-import type { JobRow, ProxyRow, SellerRow } from "../../api/client";
+import type { JobRow, ProxyRow } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
@@ -25,7 +27,6 @@ import {
   ConfirmDialog,
   EmptyState,
   Grid,
-  Modal,
   Page,
   PageFill,
   PageHeader,
@@ -40,7 +41,6 @@ import {
   problemOf,
   useTicker,
 } from "../../components/ui";
-import { ConnectAccountModal, DialogPicker } from "./ConnectAccount";
 
 /** What the exit answered, in words. `health` says whether to trust it; this says why. */
 const EXIT_REASON: Record<string, string> = {
@@ -52,8 +52,8 @@ const EXIT_REASON: Record<string, string> = {
   unsupported: "unsupported type",
 };
 
-type Tab = "accounts" | "safety" | "exits" | "schedule" | "backup";
-const TABS: Tab[] = ["accounts", "safety", "exits", "schedule", "backup"];
+type Tab = "safety" | "exits" | "schedule" | "backup";
+const TABS: Tab[] = ["safety", "exits", "schedule", "backup"];
 
 export function SettingsPage() {
   useTicker(30_000);
@@ -61,31 +61,18 @@ export function SettingsPage() {
   const toast = useToast();
 
   // The tab lives in the URL so the tour, the palette and a pasted link can open a
-  // specific one; `?connect=1` opens the connect flow straight away.
+  // specific one.
   const [params, setParams] = useSearchParams();
   const tabParam = params.get("tab") as Tab | null;
-  const tab: Tab = tabParam && TABS.includes(tabParam) ? tabParam : "accounts";
+  const tab: Tab = tabParam && TABS.includes(tabParam) ? tabParam : "safety";
   const setTab = (next: Tab) => {
     const search = new URLSearchParams(params);
     search.set("tab", next);
     setParams(search, { replace: true });
   };
-  const [connecting, setConnecting] = useState(false);
-  useEffect(() => {
-    if (params.get("connect") === "1") {
-      setConnecting(true);
-      const search = new URLSearchParams(params);
-      search.delete("connect");
-      setParams(search, { replace: true });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.get("connect")]);
-  const [browsing, setBrowsing] = useState<SellerRow | null>(null);
-  const [disconnecting, setDisconnecting] = useState<SellerRow | null>(null);
   const [confirmBackup, setConfirmBackup] = useState(false);
 
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
-  const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
   const proxies = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: api.jobs, refetchInterval: 60_000 });
   const reconciliation = useQuery({ queryKey: ["reconciliation"], queryFn: api.reconciliation });
@@ -111,17 +98,6 @@ export function SettingsPage() {
     onError: (error) => toast.error("Backup failed", problemOf(error)?.detail),
   });
 
-  const disconnect = useMutation({
-    mutationFn: (phone: string) => api.sellerDisconnect(phone),
-    onSuccess: (_result, phone) => {
-      queryClient.invalidateQueries({ queryKey: ["sellers"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications"] });
-      setDisconnecting(null);
-      toast.success("Forgotten locally", `${phone} is no longer used. Telegram was not signed out.`);
-    },
-    onError: (error) => toast.error("Could not disconnect", problemOf(error)?.detail),
-  });
-
   const deadExits = (proxies.data ?? []).filter((row) => row.health === "dead").length;
   const overdue = (jobs.data ?? []).filter((job) => job.due).length;
 
@@ -133,12 +109,6 @@ export function SettingsPage() {
         subtitle={
           health.data ? `v${health.data.version} · ${health.data.data_dir}` : "Reading status"
         }
-        actions={
-          <Button variant="primary" onClick={() => setConnecting(true)}>
-            <Icon.Plus size={12} {...ICON} />
-            Connect an account
-          </Button>
-        }
       />
 
       <PageFill>
@@ -147,12 +117,6 @@ export function SettingsPage() {
             value={tab}
             onChange={setTab}
             tabs={[
-              {
-                value: "accounts",
-                label: "Your accounts",
-                icon: <Icon.Phone size={12} {...ICON} />,
-                count: sellers.data?.length ?? 0,
-              },
               { value: "safety", label: "Safety", icon: <Icon.Secure size={12} {...ICON} /> },
               {
                 value: "exits",
@@ -171,18 +135,6 @@ export function SettingsPage() {
           />
 
           <div className="scroll-area min-h-0 flex-1 p-3">
-            {tab === "accounts" && (
-              <AccountsTab
-                sellers={sellers.data ?? []}
-                loading={sellers.isLoading}
-                error={sellers.error}
-                onRetry={() => sellers.refetch()}
-                onConnect={() => setConnecting(true)}
-                onBrowse={setBrowsing}
-                onDisconnect={setDisconnecting}
-              />
-            )}
-
             {tab === "safety" && (
               <SafetyTab
                 health={health.data}
@@ -222,45 +174,6 @@ export function SettingsPage() {
         </Panel>
       </PageFill>
 
-      {connecting && <ConnectAccountModal onClose={() => setConnecting(false)} />}
-
-      {browsing && (
-        <Modal
-          title={browsing.label || browsing.phone_masked}
-          subtitle="Bots, channels and groups this account can reach. Add a bot as a buyer, or attach a channel as a buyer's price feed."
-          icon={<Icon.Link size={16} {...ICON} />}
-          width="lg"
-          onClose={() => setBrowsing(null)}
-          footer={<Button onClick={() => setBrowsing(null)}>Close</Button>}
-        >
-          <DialogPicker phone={browsing.phone} />
-        </Modal>
-      )}
-
-      {disconnecting && (
-        <ConfirmDialog
-          title="Disconnect this account?"
-          tone="danger"
-          icon={<Icon.Phone size={16} {...ICON} />}
-          body={
-            <>
-              {disconnecting.label || disconnecting.phone_masked} will no longer be used to read
-              prices or send offers.
-              <span className="mt-2 block text-muted">
-                The Telegram session is <strong className="font-semibold text-ink">not</strong>{" "}
-                revoked. Signing an account out is what completes a sale, so it never happens by
-                accident here.
-              </span>
-            </>
-          }
-          confirmLabel="Disconnect"
-          cancelLabel="Keep it"
-          loading={disconnect.isPending}
-          onConfirm={() => disconnect.mutate(disconnecting.phone)}
-          onCancel={() => setDisconnecting(null)}
-        />
-      )}
-
       {confirmBackup && (
         <ConfirmDialog
           title="Write a backup now?"
@@ -282,136 +195,6 @@ export function SettingsPage() {
         />
       )}
     </Page>
-  );
-}
-
-/* ==================================================================== accounts */
-
-function AccountsTab({
-  sellers,
-  loading,
-  error,
-  onRetry,
-  onConnect,
-  onBrowse,
-  onDisconnect,
-}: {
-  sellers: SellerRow[];
-  loading: boolean;
-  error: unknown;
-  onRetry: () => void;
-  onConnect: () => void;
-  onBrowse: (row: SellerRow) => void;
-  onDisconnect: (row: SellerRow) => void;
-}) {
-  const connected = sellers.filter((row) => row.authorized).length;
-  return (
-    <Panel
-      title="Your Telegram accounts"
-      tourId="settings-accounts"
-      icon={<Icon.Phone size={13} {...ICON} />}
-      hint={
-        sellers.length
-          ? `${connected} connected of ${sellers.length} known`
-          : "prices and offers both go through these"
-      }
-      loading={loading}
-      error={error}
-      onRetry={onRetry}
-      skeleton={<SkeletonText lines={3} />}
-      bodyClassName="p-0"
-      actions={
-        <Button size="sm" onClick={onConnect}>
-          <Icon.Plus size={11} {...ICON} />
-          Connect
-        </Button>
-      }
-      footer="Disconnecting forgets the account here. It does not sign it out of Telegram — that is reserved for inventory, where signing out is what completes a sale."
-    >
-      {sellers.length === 0 ? (
-        <EmptyState
-          title="No account is connected"
-          hint="The app reads live prices and sends offers through your own Telegram account. Connect one to start."
-          icon={<Icon.Phone size={16} {...ICON} />}
-          action={
-            <Button size="sm" variant="primary" onClick={onConnect}>
-              <Icon.Plus size={11} {...ICON} />
-              Connect an account
-            </Button>
-          }
-        />
-      ) : (
-        <ul>
-          {sellers.map((seller) => (
-            <li
-              key={seller.phone}
-              className="row-hover flex items-center gap-3 border-b border-line px-3 py-2 last:border-0"
-            >
-              {/* Disconnecting is a decision, not a fault: it gets a neutral mark.
-                  The alarm colour is reserved for an account that should be working
-                  and is not. */}
-              <span
-                className={cx(
-                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
-                  seller.authorized
-                    ? "bg-good-soft text-good"
-                    : "bg-neutral-soft text-neutral",
-                )}
-              >
-                {seller.authorized ? (
-                  <Icon.Check size={13} {...ICON} />
-                ) : (
-                  <Icon.LogOut size={13} {...ICON} />
-                )}
-              </span>
-
-              <div className="min-w-0 flex-1">
-                <p className="flex items-center gap-1.5 truncate text-[12.5px] font-medium text-ink">
-                  {seller.label || seller.phone_masked}
-                  {seller.username && (
-                    <span className="font-normal text-muted">@{seller.username}</span>
-                  )}
-                  {!seller.authorized ? (
-                    <Pill value="disconnected" kind="plain" tone="neutral" />
-                  ) : (
-                    !seller.active && <Pill value="paused" kind="plain" tone="neutral" />
-                  )}
-                </p>
-                <p className="truncate font-mono text-[10.5px] text-faint">
-                  {seller.phone_masked}
-                  {seller.telegram_user_id ? ` · id ${seller.telegram_user_id}` : ""}
-                </p>
-              </div>
-
-              <span className="hidden shrink-0 text-[11px] text-muted sm:block">
-                checked <RelativeTime value={seller.last_check_at} />
-              </span>
-
-              {seller.authorized ? (
-                <Button size="sm" onClick={() => onBrowse(seller)}>
-                  <Icon.Link size={11} {...ICON} />
-                  Bots &amp; channels
-                </Button>
-              ) : (
-                <Button size="sm" onClick={onConnect}>
-                  <Icon.Refresh size={11} {...ICON} />
-                  Reconnect
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="ghost"
-                className="hover:text-bad"
-                onClick={() => onDisconnect(seller)}
-                title="Disconnect"
-              >
-                <Icon.Delete size={12} {...ICON} />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Panel>
   );
 }
 

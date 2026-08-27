@@ -38,6 +38,8 @@ Fixed left sidebar, eight items, no nesting.
 │ ▸ Sales        │                                                        │
 │ ▸ Buyers       │                                                        │
 │ ▸ Imports      │                                                        │
+│ ▸ Activity log │                                                        │
+│ ▸ Profile      │   ← the accounts you sell *from*                       │
 │ ▸ Settings     │                                                        │
 │ ── status ──   │                                                        │
 │ Worker  ●      │                                                        │
@@ -255,14 +257,29 @@ item is one click away, and duplicates are shown as a normal outcome — never a
 artefact with its reason and a resolve action. The predecessor's orphans were invisible
 (**F1**, **F2**); here they are a number with a button.
 
-### 4.8 Settings
+### 4.8 Profile
 
-**Seller accounts** (connect several, label them, see which buyer each speaks to — **B28**) ·
-**Buyers** (link) · **Proxies** (list, health, check now) · **Prices** (staleness window, drop
-alert threshold) · **Retention** (revoked-session purge, backup retention) · **Safety**
-(staleness days, confirmation threshold, breaker thresholds, safe mode) · **Backup** (last
-run, run now, restore instructions) · **Danger zone** (rotate the vault key, purge
-quarantine).
+**Your Telegram accounts** — the accounts the app sells *from*: connect several, label them,
+browse the bots and channels each can already reach, and disconnect one (**B28**).
+
+A page rather than a tab, because it is the app's one precondition: prices are read through a
+connected account every hour and every offer to a buyer is sent from one, so nothing else on
+any screen works until this page has a green row. It was the first tab of Settings, which
+filed identity under machinery and put it one click behind exits, cron and backups.
+
+**Disconnect ≠ sign out**, and the page says so under every row. Disconnecting forgets the
+account here and leaves the Telegram session alone. Signing out destroys a credential and
+belongs to Inventory, where it is what completes a sale — the same word for both operations
+is exactly the confusion this separation exists to prevent.
+
+### 4.9 Settings
+
+**Safety** (staleness days, confirmation threshold, breaker thresholds, safe mode) · **Exits**
+(list, health, reason, check now) · **Scheduled work** (each job, its age, whether it is due) ·
+**Backup** (last run, run now, restore instructions).
+
+Four tabs of machinery. Prices, retention and the danger zone are specified above and live in
+config rather than in the UI today.
 
 ## 5. Forms
 

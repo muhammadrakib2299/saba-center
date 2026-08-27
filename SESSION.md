@@ -4694,3 +4694,81 @@ supply), and it did not touch the live database at all — every read was agains
 `docs/TECHNOLOGY.md`, `docs/TODO.md`, `docs/WORKFLOWS.md`, `README.md`, `.env.example`,
 `SESSION.md` (this entry, the redaction, the status block),
 `tests/test_docs_match_the_build.py`, `app/web/dist/**` (rebuilt).
+
+---
+
+## 48 · 2026-08-27 — Profile: the accounts you sell *from* get a page of their own
+
+**Asked:** add a **Profile** page to the sidebar and move *Your Telegram accounts* into it —
+the panel showing `0 connected of 1 known`, the Connect button, and the row reading
+*Md. Rakib · @Mdrakib5561 · disconnected · 88016…818 · id 1425822773*.
+
+**Why it is worth doing, beyond the ask.** That panel was the first tab of Settings, which
+filed it under machinery beside exits, cron and backups. It is not machinery — it is the
+app's one precondition. Prices are read through a connected account every hour and every
+offer to a buyer is sent from one, so *nothing on any other screen works* until this has a
+green row. A precondition should not be one click behind a backup button.
+
+It also separates two things the same word describes. **Disconnect** forgets an account
+locally and leaves Telegram alone. **Sign out** destroys a credential and is what completes a
+sale — it lives in Inventory, behind a confirmation token and a hash-verified archive. Giving
+the operator's own accounts their own page, with that distinction stated under every row,
+makes the dangerous one harder to reach by accident.
+
+**What changed.**
+
+1. `features/profile/ProfilePage.tsx` (new) — the panel verbatim (same `Panel`, hint, rows,
+   footer), plus the three overlays it owns: the connect modal, the bots-and-channels dialog
+   picker, and the disconnect confirmation. `?connect=1` handling moved here with it, so the
+   palette, the tour and the dashboard checklist all still land on an open dialog.
+2. `features/profile/ConnectAccount.tsx` — **moved** from `features/settings/`. Nothing in
+   Settings imports it any more, and the frontend is feature-sliced: a change to connecting an
+   account should touch one folder.
+3. `SettingsPage.tsx` — the `accounts` tab, `AccountsTab`, the sellers query, the disconnect
+   mutation, the three overlays and the header's "Connect an account" button all removed.
+   Four tabs now (Safety · Exits · Scheduled work · Backup), defaulting to Safety. 888 → 671
+   lines. `Modal` and `SellerRow` dropped from its imports; `EmptyState`, `Pill`,
+   `RelativeTime`, `SkeletonText` and `cx` stay — all still used by the remaining tabs.
+4. `App.tsx` — route `/profile`, a rail entry in **System** between Activity log and Settings
+   (shortcut `u`, unused), and the palette's "Connect a Telegram account" repointed from
+   `/settings?connect=1` to `/profile?connect=1`.
+5. `icons.tsx` — `Profile` (`CircleUserRound`), named semantically like every other icon here.
+6. `tourSteps.tsx` — step 1 now routes to `/profile`, its target renamed
+   `settings-accounts` → `profile-accounts`, and the rail step's description of **System**
+   now mentions your own accounts.
+7. Docs: `UI-UX.md` §4.8 is now Profile (Settings becomes §4.9, corrected to the four tabs it
+   actually has), the rail diagram gains Profile and Activity log, `README.md` says eleven
+   screens, and `ARCHITECTURE.md`'s frontend tree lists `profile/`.
+
+**Verified — by using it, not by reading it.** Driven in the browser against the running app:
+
+- `/profile` renders the panel exactly as it read in Settings: *Your Telegram accounts ·
+  0 connected of 1 known · Connect*, and the row *Md. Rakib @Mdrakib5561 · disconnected ·
+  88016…818 · id 1425822773 · checked 2d ago* with Reconnect and delete.
+- The rail shows **Profile** under System, highlighted on that route.
+- `/settings` opens on Safety with four tabs and no accounts tab, and no stray "Connect an
+  account" button in its header.
+- `/profile?connect=1` opens the three-step connect dialog and strips the query back to
+  `/profile`, so a reload does not reopen it.
+- No console errors on any of the three routes.
+
+```text
+$ npx tsc -b --noEmit               clean
+$ npm run build                     clean, 10.45s
+$ pytest                            421 passed, 5 skipped, 0 failed
+$ ruff check / format --check       clean, 100 files
+```
+
+**A hang worth recording.** One full-suite run wedged at ~86% and had to be killed at ten
+minutes; it had reached the login-code tests in `test_p6_manual_sales_and_scan.py`. That
+module passes alone in seconds, and the next full run was clean. **Not reproduced, not
+explained** — and it is the second unexplained full-suite-only failure today, after the D29
+one in §47. Two different tests, both order-dependent, both green in isolation. That is
+starting to look like one cause rather than two coincidences, and it is now worth chasing
+deliberately rather than noting again. Added to `TODO.md`.
+
+**Files changed:** `app/web/src/features/profile/ProfilePage.tsx` (new),
+`app/web/src/features/profile/ConnectAccount.tsx` (moved from `settings/`),
+`app/web/src/features/settings/SettingsPage.tsx`, `app/web/src/App.tsx`,
+`app/web/src/components/icons.tsx`, `app/web/src/features/onboarding/tourSteps.tsx`,
+`docs/UI-UX.md`, `docs/ARCHITECTURE.md`, `README.md`, `docs/TODO.md`, `SESSION.md`.

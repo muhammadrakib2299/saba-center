@@ -394,7 +394,7 @@ app/web/src/
 │                            # boundary.tsx flag.tsx icons.tsx countries.ts cx.ts
 └── features/                # one folder per screen
     ├── dashboard/  inventory/  sell/  prices/  sales/  buyers/
-    ├── imports/  activity/  settings/  onboarding/  lab/
+    ├── imports/  activity/  profile/  settings/  onboarding/  lab/
 ```
 
 Layers are directories, so an illegal import shows up in a diff. The frontend is

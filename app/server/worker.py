@@ -329,6 +329,66 @@ async def _settle_offer(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@handler("seller_health")
+async def _seller_health(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every 15 minutes: a cheap whoami per connected account, so a sign-out elsewhere shows
+    up as a fact rather than as an hourly price pull failing against the wrong culprit."""
+    from .services.seller_health import sweep
+
+    return await sweep()
+
+
+@handler("seller_sync")
+async def _seller_sync(payload: dict[str, Any]) -> dict[str, Any]:
+    """"Sync now" for one connected account: a health check recorded as its own sync run."""
+    from .services.seller_health import sync_one_seller
+
+    return await sync_one_seller(str(payload["phone"]))
+
+
+@handler("seller_conversation_scan")
+async def _seller_conversation_scan(payload: dict[str, Any]) -> dict[str, Any]:
+    """Classify one connected account's conversations — the same pipeline inventory uses,
+    metadata only, never message content — and record it as a ``sync_runs`` row so the
+    account's Sync history shows it."""
+    from .domain.states import SyncRunStatus
+    from .infra.models import ConversationScan, SellerAccount
+    from .services import sync_runs
+    from .services.conversations import run_seller_scan
+
+    scan_id = int(payload["scan_id"])
+    with session_scope() as session:
+        scan = session.get(ConversationScan, scan_id)
+        seller = session.get(SellerAccount, scan.seller_account_id) if scan else None
+        phone = seller.phone if seller is not None else None
+        run_id = sync_runs.start(
+            session, kind="seller_conversations", target_type="seller", target_id=phone
+        ).id
+
+    try:
+        report = await run_seller_scan(
+            scan_id, store_details=bool(payload.get("store_details", False)), owner=worker_id()
+        )
+    except Exception as exc:
+        with session_scope() as session:
+            sync_runs.finish(
+                session, run_id, status=SyncRunStatus.FAILED, failed=1, error=str(exc)
+            )
+        raise
+
+    with session_scope() as session:
+        total = int(report["counts"]["total"])
+        sync_runs.finish(
+            session,
+            run_id,
+            status=SyncRunStatus.COMPLETED,
+            discovered=total,
+            processed=total,
+            updated=total,
+        )
+    return {"scan_id": report["scan_id"], "total": report["total"], "counts": report["counts"]}
+
+
 @handler("sync_prices_all")
 async def _sync_prices_all(_payload: dict[str, Any]) -> dict[str, Any]:
     """Hourly: ask every buyer for its price list and read its channels."""

@@ -123,10 +123,19 @@ class TelegramGateway(Protocol):
     async def account_client(self, cred: Credential) -> AccountSession: ...
 
 class SellerSession(Protocol):
+    async def whoami(self) -> VerifyResult                # the 15-min health check
+    async def snapshot(self) -> AccountSnapshot           # its face and chat counts
+    async def dialogs(self, limit: int) -> list[DialogMeta]  # the conversation scan's input
     async def send(self, peer: PinnedPeer, text: str) -> MessageRef: ...
+    async def history(self, peer, limit, since=None) -> list[Message]: ...  # time-bounded read
     async def await_reply(self, peer: PinnedPeer, after: MessageRef, timeout_s: int) -> list[Message]: ...
-    async def open_mini_app(self, peer: PinnedPeer) -> WebAppSession: ...   # requestWebView
-    async def channel_history(self, channel: PinnedPeer, limit: int) -> list[Message]: ...
+
+class LoginSession(Protocol):                             # a sign-in held across two requests
+    async def request_code(self) -> LoginStep             # the code, the cloud password, and
+    async def submit_code(self, code: str) -> LoginStep   # whoami/dialogs — all mapped to
+    async def submit_password(self, pw: str) -> LoginStep  # domain outcomes at the edge, so the
+    async def whoami(self) -> VerifyResult                # seller service never sees a Telethon
+    async def dialogs(self, limit: int) -> list[DialogMeta]  # error type (the port's whole point)
 
 class AccountSession(Protocol):
     async def whoami(self) -> Identity | None            # the proof-of-login check (B3)

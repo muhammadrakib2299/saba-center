@@ -12,6 +12,8 @@ they are runnable and reviewable without a UI.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import os
 import sys
 from pathlib import Path
 
@@ -441,13 +443,86 @@ def cmd_backup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _pid_alive(pid: int) -> bool:
+    """Is a process with this pid running right now? Cross-platform, no psutil."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+
+        # PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+        if handle:
+            ctypes.windll.kernel32.CloseHandle(handle)
+            return True
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+@contextlib.contextmanager
+def _single_instance(settings):
+    """Refuse to start a second server.
+
+    Two uvicorns on one SQLite database — and, on Windows, two sockets sharing the port under
+    ``SO_REUSEADDR`` — leave the app *listening but not responding*: every request hangs and
+    the operator watches the unlock screen do nothing. "One process, one port, one log" is the
+    design (**ARCHITECTURE §1**); this turns a baffling hang into a plain message.
+
+    A lock left by a crashed run (its pid no longer alive) is taken over, not treated as fatal.
+    """
+    settings.ensure_dirs()
+    lock = settings.data_dir / "serve.lock"
+    mine = os.getpid()
+
+    if lock.exists():
+        try:
+            other = int((lock.read_text() or "0").strip() or "0")
+        except (ValueError, OSError):
+            other = 0
+        if other and other != mine and _pid_alive(other):
+            print(
+                f"\nAnother TG Sell instance is already running (pid {other}).\n"
+                "Only one may run at a time — running two makes the app hang and the unlock\n"
+                "screen do nothing. Close the other window (or stop that process), then start\n"
+                "this one again.\n"
+            )
+            raise SystemExit(1)
+        with contextlib.suppress(OSError):
+            lock.unlink()  # stale lock from a crashed run
+
+    try:
+        fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        # Two starts in the same instant: exclusive-create lets exactly one win.
+        print("\nAnother TG Sell instance just started. Only one may run at a time.\n")
+        raise SystemExit(1) from None
+    try:
+        os.write(fd, str(mine).encode())
+    finally:
+        os.close(fd)
+
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            if lock.exists() and (lock.read_text() or "").strip() == str(mine):
+                lock.unlink()
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
     settings = get_settings()
     host = settings.host if not settings.allow_remote else args.host
-    print(f"http://{host}:{settings.port}")
-    uvicorn.run("app.server.main:app", host=host, port=settings.port, reload=args.reload)
+    with _single_instance(settings):
+        print(f"http://{host}:{settings.port}")
+        uvicorn.run("app.server.main:app", host=host, port=settings.port, reload=args.reload)
     return 0
 
 

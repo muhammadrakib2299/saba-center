@@ -8,9 +8,16 @@ form so a replacement is an adapter, not a rewrite.
 
 Two client kinds, deliberately separate — the audit conflated them (**C5**):
 
-* **SellerSession** — the operator's own account. Talks to buyers, reads channels.
+* **SellerSession** — the operator's own account. Talks to buyers, reads channels, and —
+  since it is an account like any other — can say who it is, what it looks like and what
+  it can reach.
 * **AccountSession** — one piece of inventory. Proves it signs in, reads its own login
   code, and is the only thing that can be signed out.
+
+And one more, for the moment between "send me a code" and "here is the code":
+
+* **LoginSession** — a sign-in of one of the operator's own accounts, held open across two
+  requests. The code and the cloud password pass through it once and are never kept.
 """
 
 from __future__ import annotations
@@ -54,6 +61,10 @@ class Identity:
     last_name: str = ""
     username: str = ""
     phone: str = ""
+
+    @property
+    def display_name(self) -> str:
+        return " ".join(part for part in (self.first_name, self.last_name) if part)
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +140,10 @@ class DialogMeta:
     is_archived: bool = False
     is_pinned: bool = False
     last_activity_at: datetime | None = None
+    participants: int | None = None
+    """Member count, when Telegram reports one. Still metadata, never content."""
+    verified: bool = False
+    """Telegram's own verified badge on the entity."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +164,31 @@ class AccountSnapshot:
     no chats at all — that one reports zeroes."""
     scanned: bool = False
     """Whether the dialog scan completed. Separates "no chats" from "did not look"."""
+
+
+class LoginOutcome(StrEnum):
+    """What one step of a sign-in came back with. Telegram's exceptions are mapped to these
+    at the adapter, so the service never handles a Telethon error type."""
+
+    CODE_SENT = "code_sent"
+    SIGNED_IN = "signed_in"
+    PASSWORD_NEEDED = "password_needed"
+    CODE_INVALID = "code_invalid"
+    CODE_EXPIRED = "code_expired"
+    PASSWORD_INVALID = "password_invalid"
+    PHONE_INVALID = "phone_invalid"
+    FLOOD_WAIT = "flood_wait"
+    REFUSED = "refused"
+    """Anything else Telegram said no to; ``detail`` carries its words."""
+
+
+@dataclass(frozen=True, slots=True)
+class LoginStep:
+    outcome: LoginOutcome
+    detail: str = ""
+    retry_after_s: int | None = None
+    hint: str = ""
+    """The cloud-password hint, on ``PASSWORD_NEEDED``. Never the password."""
 
 
 @runtime_checkable
@@ -188,9 +228,28 @@ class AccountSession(Protocol):
 
 @runtime_checkable
 class SellerSession(Protocol):
+    async def whoami(self) -> VerifyResult:
+        """Is this account still signed in, and as whom. The 15-minute health check is
+        exactly this call and nothing more."""
+
+    async def snapshot(self) -> AccountSnapshot:
+        """The photo and the chat counts. Read-only, and never raises."""
+        ...
+
+    async def dialogs(self, limit: int = 500) -> list[DialogMeta]:
+        """This account's conversations as metadata — the conversation scan's input."""
+
     async def send(self, peer: PinnedPeer, text: str) -> Message: ...
 
-    async def history(self, peer: PinnedPeer, limit: int = 100) -> list[Message]: ...
+    async def history(
+        self, peer: PinnedPeer, limit: int = 100, since: datetime | None = None
+    ) -> list[Message]:
+        """The newest ``limit`` messages in a chat, oldest first.
+
+        ``since`` bounds the read by time rather than by count: a price channel that posts
+        sixty times a day is read as *the last three days*, not *the last forty posts*.
+        """
+        ...
 
     async def await_reply(
         self, peer: PinnedPeer, after_id: int, timeout_s: int
@@ -212,7 +271,45 @@ class SellerSession(Protocol):
 
 
 @runtime_checkable
+class LoginSession(Protocol):
+    """A sign-in of one of the operator's own accounts, held open between two requests.
+
+    The service keeps the object in memory for the minutes it takes a person to read a
+    code off their phone. Nothing typed into it is stored anywhere by the adapter either.
+    """
+
+    async def is_authorized(self) -> bool:
+        """Whether the session file on disk already signs in — no code needed."""
+        ...
+
+    async def request_code(self) -> LoginStep:
+        """``CODE_SENT``, or why not (``PHONE_INVALID``, ``FLOOD_WAIT``, ``REFUSED``)."""
+        ...
+
+    async def submit_code(self, code: str) -> LoginStep:
+        """``SIGNED_IN`` · ``PASSWORD_NEEDED`` · ``CODE_INVALID`` · ``CODE_EXPIRED`` ·
+        ``REFUSED``."""
+        ...
+
+    async def submit_password(self, password: str) -> LoginStep:
+        """``SIGNED_IN`` · ``PASSWORD_INVALID`` · ``REFUSED``."""
+        ...
+
+    async def whoami(self) -> VerifyResult:
+        """After ``SIGNED_IN``: the identity to persist."""
+        ...
+
+    async def dialogs(self, limit: int = 500) -> list[DialogMeta]: ...
+
+    async def close(self) -> None: ...
+
+
+@runtime_checkable
 class TelegramGateway(Protocol):
     async def account_session(self, credential: AccountCredential) -> AccountSession: ...
 
     async def seller_session(self, phone: str, session_path: Path) -> SellerSession: ...
+
+    async def login_session(self, phone: str, session_path: Path) -> LoginSession:
+        """Open (or create) the seller session file at ``session_path`` for a sign-in."""
+        ...

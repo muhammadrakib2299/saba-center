@@ -25,6 +25,7 @@ import * as Icon from "../../components/icons";
 import { useToast } from "../../components/toast";
 import {
   Button,
+  Callout,
   EmptyState,
   Field,
   Loading,
@@ -41,15 +42,24 @@ type Phase = "phone" | "code" | "password" | "done";
 
 const CODE_LENGTH = 5; // what Telegram sends
 
-export function ConnectAccountModal({ onClose }: { onClose: () => void }) {
+export function ConnectAccountModal({
+  onClose,
+  initialPhone,
+}: {
+  onClose: () => void;
+  /** Prefilled when reconnecting a known number, so the operator does not retype a number
+   *  the app is showing two inches away. */
+  initialPhone?: string;
+}) {
   const queryClient = useQueryClient();
   const toast = useToast();
 
   const [phase, setPhase] = useState<Phase>("phone");
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(initialPhone ?? "");
   const [loginId, setLoginId] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
@@ -283,14 +293,25 @@ export function ConnectAccountModal({ onClose }: { onClose: () => void }) {
           }}
         >
           <Field label="Cloud password" hint={hint ? `Hint: ${hint}` : undefined}>
-            <input
-              autoFocus
-              type="password"
-              autoComplete="off"
-              className={cx(inputClass, "h-[38px]")}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
+            <div className="relative">
+              <input
+                autoFocus
+                type={showPassword ? "text" : "password"}
+                autoComplete="off"
+                className={cx(inputClass, "h-[38px] pr-9")}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              {/* Typed blind before this — a reveal toggle, works inside the dialog. */}
+              <button
+                type="button"
+                aria-label={showPassword ? "Hide the password" : "Show the password"}
+                onClick={() => setShowPassword((value) => !value)}
+                className="press absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-faint hover:text-ink"
+              >
+                {showPassword ? <Icon.EyeOff size={15} /> : <Icon.Eye size={15} />}
+              </button>
+            </div>
           </Field>
           <p className="flex gap-2 rounded-[8px] bg-sunken px-3.5 py-3 text-[12px] leading-relaxed text-muted">
             <Icon.Secure size={13} className="mt-0.5 shrink-0 text-faint" />
@@ -497,9 +518,12 @@ function ConnectedSummary({ login, phone }: { login: SellerLogin; phone: string 
 export function DialogPicker({
   phone,
   initial,
+  onReconnect,
 }: {
   phone: string;
   initial?: Dialog[];
+  /** Called from the dead-session error state, so the operator can fix it in place. */
+  onReconnect?: (phone: string) => void;
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -567,6 +591,35 @@ export function DialogPicker({
   );
 
   if (dialogs.isLoading) return <Loading label="Reading this account's chats" />;
+  // A dead session answers 409, not an empty list. Drawing "Nothing matches" for that read as
+  // "this account has no bots" — the error state says what actually happened, and offers a
+  // reconnect, which is the only thing that fixes it.
+  if (dialogs.isError) {
+    const problem = problemOf(dialogs.error);
+    const gone = problem?.code === "resource.conflict";
+    return (
+      <div className="space-y-3">
+        <Callout tone={gone ? "warn" : "bad"} icon={<Icon.Alert size={14} />}>
+          {gone
+            ? (problem?.detail ??
+              "This account is no longer authorised. Reconnect it to read its chats again.")
+            : (problem?.detail ?? "This account's chats could not be read.")}
+        </Callout>
+        <div className="flex gap-2">
+          <Button onClick={() => dialogs.refetch()} loading={dialogs.isFetching}>
+            <Icon.Refresh size={13} />
+            Try again
+          </Button>
+          {gone && onReconnect && (
+            <Button variant="primary" onClick={() => onReconnect(phone)}>
+              <Icon.Refresh size={13} />
+              Reconnect this account
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">

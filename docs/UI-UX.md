@@ -257,20 +257,50 @@ item is one click away, and duplicates are shown as a normal outcome — never a
 artefact with its reason and a resolve action. The predecessor's orphans were invisible
 (**F1**, **F2**); here they are a number with a button.
 
-### 4.8 Profile
+### 4.8 Profile — the Account Management Center
 
-**Your Telegram accounts** — the accounts the app sells *from*: connect several, label them,
-browse the bots and channels each can already reach, and disconnect one (**B28**).
+**The Telegram accounts the app sells *from*** — connect several, label them, give each a role,
+watch their health, classify their conversations, and manage them from one screen (**B28**).
 
 A page rather than a tab, because it is the app's one precondition: prices are read through a
-connected account every hour and every offer to a buyer is sent from one, so nothing else on
-any screen works until this page has a green row. It was the first tab of Settings, which
-filed identity under machinery and put it one click behind exits, cron and backups.
+connected account every hour and every offer is sent from one, so nothing else on any screen
+works until this page has a green card. It was the first tab of Settings, which filed identity
+under machinery and put it one click behind exits, cron and backups.
 
-**Disconnect ≠ sign out**, and the page says so under every row. Disconnecting forgets the
-account here and leaves the Telegram session alone. Signing out destroys a credential and
-belongs to Inventory, where it is what completes a sale — the same word for both operations
-is exactly the confusion this separation exists to prevent.
+**A card grid, not a table** (Principle 1's own exception). A table belongs where rows are
+homogeneous and numerous; seller accounts are neither — there are realistically fewer than a
+dozen, and each carries heterogeneous state (role, auth, sync health, four counts, an error
+sentence) a row cannot hold without becoming unreadable. `Buyers` made the same call. If the
+count ever passes ~12 the same data goes into a `DataTable`; the grid is not load-bearing.
+
+```
+/profile
+├── Header      "3 connected · 1 need attention · prices 4 min old"   [Sync all] [+ Connect]
+├── Banner      only when something is wrong, naming the account and the consequence
+├── Stat row    Connected · Reading prices · Conversations · Last checked
+└── Card grid   2-up ≥1280px · 1-up below — avatar · label · @username · id · role chip ·
+                state pill · Chats/Bots/Groups/Channels · "Checked 2m ago · next in 13m" ·
+                [View] [Sync now→Reconnect when auth is gone] [⋯]
+
+/profile/:phone
+├── Breadcrumb  Profile › Rakib · main
+├── Identity    avatar · name · @username · id · state · [Sync now] [⋯]
+└── Tabs        Overview (checklist · stats) · Conversations (paged · search · type filter ·
+                scan) · Bots & channels (the picker, promoted out of its modal) · Sync history
+```
+
+**State is one word, computed from four facts** — `authorized × active × last_error ×
+cooldown_until` → `connected` · `paused` · `needs_reconnect` · `cooldown` · `error`. Never a
+stored status column: two sources of truth for one fact is how the *3 connected / 2 connected*
+split happened. The overflow menu carries rename · set role · pause/resume · scan · bots &
+channels · copy id · disconnect; `Sync now` is disabled with a stated reason while cooling down,
+never silently absent. Only **Disconnect** confirms.
+
+**Disconnect ≠ sign out**, and the page says so. Disconnecting forgets the account here and
+leaves the Telegram session alone. Signing out destroys a credential and belongs to Inventory,
+where it completes a sale — the same word for both operations is exactly the confusion this
+separation exists to prevent. A dead session that fails a `whoami` flips to *reconnect* with a
+plain reason; it is never signed out to fix it.
 
 ### 4.9 Settings
 

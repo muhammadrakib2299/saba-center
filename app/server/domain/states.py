@@ -190,3 +190,24 @@ class ConversationType(StrEnum):
     SUPERGROUP = "supergroup"
     CHANNEL = "channel"
     UNKNOWN = "unknown"
+
+
+class SellerRole(StrEnum):
+    """What one of the operator's own accounts is used for.
+
+    Several may be connected (**B28**), and connecting a second is only worth something if it
+    can take on work the first cannot — read prices, send offers, or both. The default is
+    ``both`` because that is what a single connected account has always done.
+    """
+
+    PRICES = "prices"
+    OFFERS = "offers"
+    BOTH = "both"
+
+
+class SyncRunStatus(StrEnum):
+    """The lifecycle of one background synchronisation pass, as recorded in ``sync_runs``."""
+
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"

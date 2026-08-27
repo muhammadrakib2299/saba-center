@@ -1,57 +1,92 @@
 /**
- * Profile — the Telegram accounts you sell *from*.
+ * Profile — the Account Management Center for the Telegram accounts you sell *from*.
  *
- * This is the one screen about *you* rather than about stock. Everything else in the app
- * is inventory: numbers bought to be sold. These are the operator's own accounts, and the
- * distinction is worth a page of its own because the two are destroyed by different
- * gestures. Disconnecting here forgets an account locally and leaves Telegram alone;
- * signing out is reserved for Inventory, where it is what completes a sale.
+ * This is the one screen about *you* rather than about stock. Everything else in the app is
+ * inventory: numbers bought to be sold. These are the operator's own accounts, and the app's
+ * one precondition — prices are read through a connected account every hour, and every offer
+ * is sent from one, so nothing else works until a card here is green.
  *
- * It used to be the first tab of Settings, which put it behind a click and beside exits,
- * schedules and backups — machinery, not identity. Nothing else in the app works until an
- * account is connected: prices are read through it, and so is every offer. A thing that is
- * a precondition for the whole app should not be a tab.
+ * A card grid, not a table: there are realistically fewer than a dozen of these, and each
+ * carries heterogeneous state (role, auth, sync health, four counts, an error sentence) that a
+ * row cannot hold without becoming unreadable. `Buyers` made the same call for the same reason.
+ * Disconnecting forgets an account locally and leaves Telegram alone; signing out is reserved
+ * for Inventory, where it completes a sale — the same word for two operations is the confusion
+ * this separation exists to prevent.
  */
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api } from "../../api/client";
-import type { SellerRow } from "../../api/client";
+import type { SellerHealth, SellerRole, SellerRow, SellerState } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
 import {
+  Banner,
   Button,
+  Callout,
   ConfirmDialog,
+  Dropdown,
   EmptyState,
+  Field,
+  Grid,
+  IconButton,
+  MenuDivider,
+  MenuItem,
   Modal,
   Page,
   PageFill,
   PageHeader,
-  Panel,
   Pill,
   RelativeTime,
-  SkeletonText,
+  SkeletonTiles,
+  Stat,
   cx,
+  inputClass,
   problemOf,
+  selectClass,
   useTicker,
 } from "../../components/ui";
+import type { Tone } from "../../components/ui";
 import { ConnectAccountModal, DialogPicker } from "./ConnectAccount";
+
+const STATE_TONE: Record<SellerState, Tone> = {
+  connected: "good",
+  paused: "neutral",
+  cooldown: "warn",
+  needs_reconnect: "bad",
+  error: "bad",
+};
+
+const STATE_LABEL: Record<SellerState, string> = {
+  connected: "connected",
+  paused: "paused",
+  cooldown: "cooling down",
+  needs_reconnect: "reconnect",
+  error: "error",
+};
+
+const ROLE_LABEL: Record<SellerRole, string> = {
+  prices: "prices only",
+  offers: "offers only",
+  both: "prices & offers",
+};
 
 export function ProfilePage() {
   useTicker(30_000);
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
 
-  // `?connect=1` opens the connect flow straight away, so the palette, the tour and the
-  // dashboard checklist can all land on a ready dialog rather than on a page with a button.
   const [params, setParams] = useSearchParams();
-  const [connecting, setConnecting] = useState(false);
+  // `?connect=1` opens the connect flow straight away, for the palette, the tour and the
+  // dashboard checklist.
+  const [connecting, setConnecting] = useState<{ phone?: string } | null>(null);
   useEffect(() => {
     if (params.get("connect") === "1") {
-      setConnecting(true);
+      setConnecting({});
       const search = new URLSearchParams(params);
       search.delete("connect");
       setParams(search, { replace: true });
@@ -60,9 +95,26 @@ export function ProfilePage() {
   }, [params.get("connect")]);
 
   const [browsing, setBrowsing] = useState<SellerRow | null>(null);
+  const [editing, setEditing] = useState<SellerRow | null>(null);
   const [disconnecting, setDisconnecting] = useState<SellerRow | null>(null);
 
   const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
+  const onboarding = useQuery({ queryKey: ["onboarding"], queryFn: api.onboarding });
+
+  const rows = sellers.data ?? [];
+  const connected = rows.filter((row) => row.authorized).length;
+  const attention = rows.filter((row) => row.sync_health === "failing").length;
+  const reading = rows.filter(
+    (row) => row.state === "connected" && (row.role === "prices" || row.role === "both"),
+  ).length;
+  const conversations = rows.reduce((total, row) => total + row.conversations, 0);
+  const lastSync =
+    rows
+      .map((row) => row.last_check_at)
+      .filter((value): value is string => !!value)
+      .sort()
+      .at(-1) ?? null;
+  const priceAge = onboarding.data?.steps.find((step) => step.key === "prices")?.age_seconds ?? null;
 
   const disconnect = useMutation({
     mutationFn: (phone: string) => api.sellerDisconnect(phone),
@@ -75,8 +127,16 @@ export function ProfilePage() {
     onError: (error) => toast.error("Could not disconnect", problemOf(error)?.detail),
   });
 
-  const rows = sellers.data ?? [];
-  const connected = rows.filter((row) => row.authorized).length;
+  const syncAll = useMutation({
+    mutationFn: () => Promise.all(rows.filter((r) => r.authorized).map((r) => api.syncSeller(r.phone))),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["sellers"] });
+      toast.success("Re-checking every account", "The worker will refresh each one in a moment.");
+    },
+    onError: (error) => toast.error("Could not sync", problemOf(error)?.detail),
+  });
+
+  const worst = rows.find((row) => row.sync_health === "failing");
 
   return (
     <Page>
@@ -87,30 +147,97 @@ export function ProfilePage() {
           sellers.isLoading
             ? "Reading your accounts"
             : rows.length
-              ? `${connected} connected of ${rows.length} known`
+              ? summary(connected, attention, priceAge)
               : "No Telegram account is connected yet"
         }
         actions={
-          <Button variant="primary" onClick={() => setConnecting(true)}>
-            <Icon.Plus size={12} {...ICON} />
-            Connect an account
-          </Button>
+          <>
+            {connected > 0 && (
+              <Button onClick={() => syncAll.mutate()} loading={syncAll.isPending}>
+                <Icon.Refresh size={12} {...ICON} />
+                Sync all
+              </Button>
+            )}
+            <Button variant="primary" onClick={() => setConnecting({})}>
+              <Icon.Plus size={12} {...ICON} />
+              Connect an account
+            </Button>
+          </>
         }
       />
 
       <PageFill className="scroll-area">
-        <SellerAccounts
-          sellers={rows}
-          loading={sellers.isLoading}
-          error={sellers.error}
-          onRetry={() => sellers.refetch()}
-          onConnect={() => setConnecting(true)}
-          onBrowse={setBrowsing}
-          onDisconnect={setDisconnecting}
-        />
+        <div className="mx-auto flex max-w-[1200px] flex-col gap-3">
+          {worst && (
+            <Banner tone="bad" icon={<Icon.Alert size={13} {...ICON} />}>
+              {worst.label || worst.phone_masked}: {worst.state_detail}
+            </Banner>
+          )}
+
+          {sellers.isError ? (
+            <Callout tone="bad" title="Could not load your accounts">
+              {problemOf(sellers.error)?.detail ?? "The server did not answer."}{" "}
+              <button className="font-medium underline" onClick={() => sellers.refetch()}>
+                Try again
+              </button>
+            </Callout>
+          ) : sellers.isLoading ? (
+            <SkeletonTiles count={4} />
+          ) : rows.length === 0 ? (
+            <div className="panel rise p-2">
+              <EmptyState
+                title="No account is connected"
+                hint="The app reads live prices and sends offers through your own Telegram account. Connect one to start — nothing else works until you do."
+                icon={<Icon.Phone size={16} {...ICON} />}
+                action={
+                  <Button size="sm" variant="primary" onClick={() => setConnecting({})}>
+                    <Icon.Plus size={11} {...ICON} />
+                    Connect an account
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+            <>
+              <Grid cols={4}>
+                <Stat label="Connected" value={connected} icon={<Icon.Check size={14} {...ICON} />} tone={connected ? "good" : "neutral"} />
+                <Stat label="Reading prices" value={reading} icon={<Icon.Prices size={14} {...ICON} />} tone={reading ? "accent" : "warn"} />
+                <Stat label="Conversations" value={conversations} icon={<Icon.MessageSquare size={14} {...ICON} />} />
+                <Stat
+                  label="Last checked"
+                  value={lastSync ? <RelativeTime value={lastSync} /> : "never"}
+                  icon={<Icon.Clock size={14} {...ICON} />}
+                  tone={attention ? "bad" : "neutral"}
+                />
+              </Grid>
+
+              <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+                {rows.map((seller, index) => (
+                  <AccountCard
+                    key={seller.phone}
+                    seller={seller}
+                    rise={((index % 4) + 1) as 1 | 2 | 3 | 4}
+                    onView={() => navigate(`/profile/${encodeURIComponent(seller.phone)}`)}
+                    onReconnect={() => setConnecting({ phone: seller.phone })}
+                    onBrowse={() => setBrowsing(seller)}
+                    onEdit={() => setEditing(seller)}
+                    onDisconnect={() => setDisconnecting(seller)}
+                  />
+                ))}
+              </div>
+
+              <p className="px-1 pb-2 text-[11px] leading-relaxed text-faint">
+                Disconnecting forgets an account here. It does not sign it out of Telegram — that is
+                reserved for Inventory, where signing out is what completes a sale.
+              </p>
+            </>
+          )}
+        </div>
       </PageFill>
 
-      {connecting && <ConnectAccountModal onClose={() => setConnecting(false)} />}
+      {connecting && (
+        <ConnectAccountModal initialPhone={connecting.phone} onClose={() => setConnecting(null)} />
+      )}
 
       {browsing && (
         <Modal
@@ -121,9 +248,17 @@ export function ProfilePage() {
           onClose={() => setBrowsing(null)}
           footer={<Button onClick={() => setBrowsing(null)}>Close</Button>}
         >
-          <DialogPicker phone={browsing.phone} />
+          <DialogPicker
+            phone={browsing.phone}
+            onReconnect={(phone) => {
+              setBrowsing(null);
+              setConnecting({ phone });
+            }}
+          />
         </Modal>
       )}
+
+      {editing && <EditSellerModal seller={editing} onClose={() => setEditing(null)} />}
 
       {disconnecting && (
         <ConfirmDialog
@@ -152,131 +287,307 @@ export function ProfilePage() {
   );
 }
 
-/* ============================================================ your accounts */
+function summary(connected: number, attention: number, priceAge: number | null): string {
+  const parts = [`${connected} connected`];
+  if (attention > 0) parts.push(`${attention} need attention`);
+  if (priceAge !== null) parts.push(`prices ${humanAge(priceAge)} old`);
+  return parts.join(" · ");
+}
 
-function SellerAccounts({
-  sellers,
-  loading,
-  error,
-  onRetry,
-  onConnect,
+function humanAge(seconds: number): string {
+  if (seconds < 90) return `${Math.max(0, Math.round(seconds))}s`;
+  if (seconds < 5400) return `${Math.round(seconds / 60)}m`;
+  if (seconds < 172800) return `${Math.round(seconds / 3600)}h`;
+  return `${Math.round(seconds / 86400)}d`;
+}
+
+/* ============================================================ account card */
+
+function AccountCard({
+  seller,
+  rise,
+  onView,
+  onReconnect,
   onBrowse,
+  onEdit,
   onDisconnect,
 }: {
-  sellers: SellerRow[];
-  loading: boolean;
-  error: unknown;
-  onRetry: () => void;
-  onConnect: () => void;
-  onBrowse: (row: SellerRow) => void;
-  onDisconnect: (row: SellerRow) => void;
+  seller: SellerRow;
+  rise: 1 | 2 | 3 | 4;
+  onView: () => void;
+  onReconnect: () => void;
+  onBrowse: () => void;
+  onEdit: () => void;
+  onDisconnect: () => void;
 }) {
-  const connected = sellers.filter((row) => row.authorized).length;
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["sellers"] });
+
+  const sync = useMutation({
+    mutationFn: () => api.syncSeller(seller.phone),
+    onSuccess: () => {
+      invalidate();
+      toast.success("Re-checking", "The worker will refresh this account in a moment.");
+    },
+    onError: (error) => toast.error("Could not sync", problemOf(error)?.detail),
+  });
+  const pause = useMutation({
+    mutationFn: (active: boolean) => api.patchSeller(seller.phone, { active }),
+    onSuccess: (updated) => {
+      invalidate();
+      queryClient.invalidateQueries({ queryKey: ["seller", seller.phone] });
+      toast.success(updated.active ? "Resumed" : "Paused", updated.state_detail);
+    },
+    onError: (error) => toast.error("Could not change that", problemOf(error)?.detail),
+  });
+  const scan = useMutation({
+    mutationFn: () => api.startSellerConversationScan(seller.phone, true),
+    onSuccess: () => toast.success("Scan queued", "Classifying this account's conversations."),
+    onError: (error) => toast.error("Could not scan", problemOf(error)?.detail),
+  });
+
+  const needsReconnect = seller.state === "needs_reconnect";
+  const busy = seller.state === "cooldown";
+
   return (
-    <Panel
-      title="Your Telegram accounts"
-      tourId="profile-accounts"
-      icon={<Icon.Phone size={13} {...ICON} />}
-      hint={
-        sellers.length
-          ? `${connected} connected of ${sellers.length} known`
-          : "prices and offers both go through these"
-      }
-      loading={loading}
-      error={error}
-      onRetry={onRetry}
-      skeleton={<SkeletonText lines={3} />}
-      bodyClassName="p-0"
-      rise={1}
-      actions={
-        <Button size="sm" onClick={onConnect}>
-          <Icon.Plus size={11} {...ICON} />
-          Connect
-        </Button>
-      }
-      footer="Disconnecting forgets the account here. It does not sign it out of Telegram — that is reserved for inventory, where signing out is what completes a sale."
-    >
-      {sellers.length === 0 ? (
-        <EmptyState
-          title="No account is connected"
-          hint="The app reads live prices and sends offers through your own Telegram account. Connect one to start."
-          icon={<Icon.Phone size={16} {...ICON} />}
-          action={
-            <Button size="sm" variant="primary" onClick={onConnect}>
-              <Icon.Plus size={11} {...ICON} />
-              Connect an account
-            </Button>
-          }
-        />
-      ) : (
-        <ul>
-          {sellers.map((seller) => (
-            <li
-              key={seller.phone}
-              className="row-hover flex items-center gap-3 border-b border-line px-3 py-2 last:border-0"
-            >
-              {/* Disconnecting is a decision, not a fault: it gets a neutral mark.
-                  The alarm colour is reserved for an account that should be working
-                  and is not. */}
-              <span
-                className={cx(
-                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
-                  seller.authorized ? "bg-good-soft text-good" : "bg-neutral-soft text-neutral",
-                )}
-              >
-                {seller.authorized ? (
-                  <Icon.Check size={13} {...ICON} />
-                ) : (
-                  <Icon.LogOut size={13} {...ICON} />
-                )}
-              </span>
+    <section className={cx("panel flex min-w-0 flex-col overflow-hidden", `rise rise-${rise}`)}>
+      <div className="flex items-start gap-3 p-3.5">
+        <SellerAvatar seller={seller} />
 
-              <div className="min-w-0 flex-1">
-                <p className="flex items-center gap-1.5 truncate text-[12.5px] font-medium text-ink">
-                  {seller.label || seller.phone_masked}
-                  {seller.username && (
-                    <span className="font-normal text-muted">@{seller.username}</span>
-                  )}
-                  {!seller.authorized ? (
-                    <Pill value="disconnected" kind="plain" tone="neutral" />
-                  ) : (
-                    !seller.active && <Pill value="paused" kind="plain" tone="neutral" />
-                  )}
-                </p>
-                <p className="truncate font-mono text-[10.5px] text-faint">
-                  {seller.phone_masked}
-                  {seller.telegram_user_id ? ` · id ${seller.telegram_user_id}` : ""}
-                </p>
-              </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <p className="truncate text-[13.5px] font-semibold text-ink">
+              {seller.label || seller.phone_masked}
+            </p>
+            <Pill size="sm" kind="plain" dot tone={STATE_TONE[seller.state]} value={STATE_LABEL[seller.state]} />
+          </div>
+          <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11.5px] text-muted">
+            {seller.username ? <span>@{seller.username}</span> : <span className="text-faint">no username</span>}
+            <span className="text-faint">·</span>
+            <span className="font-mono text-faint">{seller.phone_masked}</span>
+            {seller.telegram_user_id ? (
+              <>
+                <span className="text-faint">·</span>
+                <span className="font-mono text-faint">id {seller.telegram_user_id}</span>
+              </>
+            ) : null}
+          </p>
+          <div className="mt-1.5">
+            <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-[10.5px] font-medium text-muted ring-1 ring-line">
+              <Icon.Prices size={10} {...ICON} />
+              {ROLE_LABEL[seller.role]}
+            </span>
+          </div>
+        </div>
+      </div>
 
-              <span className="hidden shrink-0 text-[11px] text-muted sm:block">
-                checked <RelativeTime value={seller.last_check_at} />
-              </span>
+      <div className="grid grid-cols-4 gap-px border-y border-line bg-line">
+        <Figure label="Chats" value={seller.conversations} />
+        <Figure label="Bots" value={seller.bots} />
+        <Figure label="Groups" value={seller.groups} />
+        <Figure label="Channels" value={seller.channels} />
+      </div>
 
-              {seller.authorized ? (
-                <Button size="sm" onClick={() => onBrowse(seller)}>
-                  <Icon.Link size={11} {...ICON} />
-                  Bots &amp; channels
-                </Button>
-              ) : (
-                <Button size="sm" onClick={onConnect}>
-                  <Icon.Refresh size={11} {...ICON} />
-                  Reconnect
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="ghost"
-                className="hover:text-bad"
-                onClick={() => onDisconnect(seller)}
-                title="Disconnect"
-              >
-                <Icon.Delete size={12} {...ICON} />
-              </Button>
-            </li>
-          ))}
-        </ul>
+      <div className="flex items-center gap-1.5 px-3.5 py-2 text-[11.5px] text-muted">
+        <span className={cx("h-[7px] w-[7px] shrink-0 rounded-full", HEALTH_DOT[seller.sync_health])} />
+        {seller.last_check_at ? (
+          <>
+            Checked <RelativeTime value={seller.last_check_at} />
+            {seller.state === "connected" && seller.next_sync_at && (
+              <>
+                <span className="text-faint">· next</span>{" "}
+                <RelativeTime value={seller.next_sync_at} />
+              </>
+            )}
+          </>
+        ) : (
+          "Not health-checked yet"
+        )}
+      </div>
+
+      {seller.last_error && (seller.state === "error" || seller.state === "needs_reconnect") && (
+        <p className="mx-3.5 mb-2 flex items-start gap-1.5 rounded-[7px] bg-bad-soft px-2.5 py-1.5 text-[11px] leading-relaxed text-bad">
+          <Icon.Alert size={12} className="mt-px shrink-0" />
+          <span className="min-w-0">{seller.last_error}</span>
+        </p>
       )}
-    </Panel>
+
+      <div className="mt-auto flex items-center gap-1.5 border-t border-line bg-sunken px-3.5 py-2.5">
+        <Button size="sm" onClick={onView}>
+          <Icon.OpenExternal size={11} {...ICON} />
+          View
+        </Button>
+
+        {needsReconnect ? (
+          <Button size="sm" variant="primary" onClick={onReconnect}>
+            <Icon.Refresh size={11} {...ICON} />
+            Reconnect
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            loading={sync.isPending}
+            disabled={busy}
+            title={busy ? "Rate-limited by Telegram — it will retry itself." : undefined}
+            onClick={() => sync.mutate()}
+          >
+            <Icon.Refresh size={11} {...ICON} />
+            Sync now
+          </Button>
+        )}
+
+        <div className="ml-auto">
+          <Dropdown
+            width={220}
+            trigger={({ open, toggle }) => (
+              <IconButton label="More actions" active={open} onClick={toggle} size="sm">
+                <Icon.More size={15} {...ICON} />
+              </IconButton>
+            )}
+          >
+            {(close) => (
+              <div className="py-1">
+                <MenuItem icon={<Icon.Guide size={13} {...ICON} />} onClick={() => { close(); onEdit(); }}>
+                  Rename or set role
+                </MenuItem>
+                <MenuItem
+                  icon={seller.active ? <Icon.Clock size={13} {...ICON} /> : <Icon.Play size={13} {...ICON} />}
+                  disabled={!seller.authorized || pause.isPending}
+                  onClick={() => { close(); pause.mutate(!seller.active); }}
+                >
+                  {seller.active ? "Pause" : "Resume"}
+                </MenuItem>
+                <MenuItem icon={<Icon.Scan size={13} {...ICON} />} disabled={!seller.authorized} onClick={() => { close(); scan.mutate(); }}>
+                  Scan conversations
+                </MenuItem>
+                <MenuItem icon={<Icon.Link size={13} {...ICON} />} disabled={!seller.authorized} onClick={() => { close(); onBrowse(); }}>
+                  Bots &amp; channels
+                </MenuItem>
+                {seller.telegram_user_id ? (
+                  <MenuItem
+                    icon={<Icon.Copy size={13} {...ICON} />}
+                    onClick={() => {
+                      close();
+                      navigator.clipboard?.writeText(String(seller.telegram_user_id)).catch(() => undefined);
+                      toast.success("Copied", "Telegram id on the clipboard.");
+                    }}
+                  >
+                    Copy Telegram id
+                  </MenuItem>
+                ) : null}
+                <MenuDivider />
+                <MenuItem icon={<Icon.Delete size={13} {...ICON} />} tone="danger" onClick={() => { close(); onDisconnect(); }}>
+                  Disconnect
+                </MenuItem>
+              </div>
+            )}
+          </Dropdown>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// Full literal class strings — Tailwind only emits what it sees written out.
+const HEALTH_DOT: Record<SellerHealth, string> = {
+  healthy: "bg-good",
+  paused: "bg-line-strong",
+  failing: "bg-bad",
+  never: "bg-line-strong",
+};
+
+function Figure({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="bg-surface px-2 py-2 text-center">
+      <p className="text-[16px] font-semibold tabular-nums text-ink">{value}</p>
+      <p className="text-[10px] uppercase tracking-[0.05em] text-faint">{label}</p>
+    </div>
+  );
+}
+
+/** The account's face, or an honest, stable stand-in derived from the number. */
+export function SellerAvatar({ seller, size = 44 }: { seller: SellerRow; size?: number }) {
+  const [broken, setBroken] = useState(false);
+  const name = seller.label || seller.username || seller.phone_masked;
+  const initials = name
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
+
+  if (seller.has_photo && !broken) {
+    return (
+      <img
+        src={api.sellerPhotoUrl(seller.phone, seller.photo_at)}
+        alt=""
+        onError={() => setBroken(true)}
+        className="shrink-0 rounded-full border border-line object-cover"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+  const hue = [...seller.phone].reduce((total, char) => total + char.charCodeAt(0), 0) % 360;
+  return (
+    <div
+      className="flex shrink-0 items-center justify-center rounded-full border border-line text-[14px] font-semibold"
+      style={{ width: size, height: size, backgroundColor: `hsl(${hue} 45% 88%)`, color: `hsl(${hue} 55% 28%)` }}
+    >
+      {initials || <Icon.Phone size={18} {...ICON} />}
+    </div>
+  );
+}
+
+/* ============================================================ edit modal */
+
+export function EditSellerModal({ seller, onClose }: { seller: SellerRow; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [label, setLabel] = useState(seller.label);
+  const [role, setRole] = useState<SellerRole>(seller.role);
+
+  const save = useMutation({
+    mutationFn: () => api.patchSeller(seller.phone, { label, role }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["sellers"] });
+      queryClient.invalidateQueries({ queryKey: ["seller", seller.phone] });
+      toast.success("Saved", "The account details are updated.");
+      onClose();
+    },
+    onError: (error) => toast.error("Could not save that", problemOf(error)?.detail),
+  });
+
+  const dirty = label !== seller.label || role !== seller.role;
+
+  return (
+    <Modal
+      title="Edit account"
+      subtitle={seller.phone_masked}
+      icon={<Icon.Guide size={16} {...ICON} />}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!dirty} loading={save.isPending} onClick={() => save.mutate()}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="Label" hint="What this account is called on its card — your name for it.">
+          <input autoFocus className={inputClass} value={label} maxLength={80} placeholder={seller.phone_masked} onChange={(event) => setLabel(event.target.value)} />
+        </Field>
+        <Field label="Role" hint="Prices are pulled through prices-capable accounts; offers are sent through offers-capable ones. A second account earns its keep by taking on work the first cannot.">
+          <select className={selectClass} value={role} onChange={(event) => setRole(event.target.value as SellerRole)}>
+            <option value="both">Prices &amp; offers</option>
+            <option value="prices">Prices only</option>
+            <option value="offers">Offers only</option>
+          </select>
+        </Field>
+      </div>
+    </Modal>
   );
 }

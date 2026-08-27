@@ -21,11 +21,12 @@ from ..infra.models import Account, Buyer, BuyerCountryPrice, SellerAccount, Sel
 def status(session: Session) -> dict:
     settings = get_settings()
 
+    # "Connected" means authorised — the account is signed in. `active` is a separate
+    # concept (pause), and counting it here read as *2 connected* on the Dashboard while
+    # /profile said *3 connected of 4* from the same rows. One definition, and this is it.
     sellers = (
         session.scalar(
-            select(func.count(SellerAccount.id)).where(
-                SellerAccount.authorized.is_(True), SellerAccount.active.is_(True)
-            )
+            select(func.count(SellerAccount.id)).where(SellerAccount.authorized.is_(True))
         )
         or 0
     )
@@ -82,7 +83,7 @@ def status(session: Session) -> dict:
     )
 
     steps = [
-        {"key": "seller", "done": sellers > 0, "count": sellers, "to": "/settings"},
+        {"key": "seller", "done": sellers > 0, "count": sellers, "to": "/profile"},
         {"key": "import", "done": accounts > 0, "count": accounts, "to": "/imports"},
         {
             "key": "verify",

@@ -216,6 +216,52 @@ export const api = {
 
   // --- the operator's own connected Telegram accounts -----------------------
   sellers: () => request<SellerRow[]>("/sellers"),
+  seller: (phone: string) => request<SellerRow>(`/sellers/${encodeURIComponent(phone)}`),
+  /** Rename, re-role, or pause/resume a connected account. */
+  patchSeller: (
+    phone: string,
+    body: Partial<{ label: string; role: SellerRole; active: boolean }>,
+  ) =>
+    request<SellerRow>(`/sellers/${encodeURIComponent(phone)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  /** Re-check one account now — a task that dials Telegram. */
+  syncSeller: (phone: string) =>
+    request<Task>(`/sellers/${encodeURIComponent(phone)}/sync`, { method: "POST" }),
+  sellerSyncRuns: (phone: string, page = 1, page_size = 50) =>
+    request<Page<SyncRun>>(`/sellers/${encodeURIComponent(phone)}/sync-runs${qs({ page, page_size })}`),
+  /** A URL, because the browser fetches the image itself. 404 when there is none. */
+  sellerPhotoUrl: (phone: string, at: string | null) =>
+    `${BASE}/sellers/${encodeURIComponent(phone)}/photo${at ? `?v=${encodeURIComponent(at)}` : ""}`,
+
+  sellerConversationScan: (phone: string) =>
+    request<ConversationScan>(`/sellers/${encodeURIComponent(phone)}/conversation-scan`),
+  startSellerConversationScan: (phone: string, store_details: boolean) =>
+    request<Task>(`/sellers/${encodeURIComponent(phone)}/conversation-scan`, {
+      method: "POST",
+      body: JSON.stringify({ store_details }),
+    }),
+  rescanSellerConversations: (phone: string, store_details: boolean) =>
+    request<Task>(`/sellers/${encodeURIComponent(phone)}/conversation-scan/rescan`, {
+      method: "POST",
+      body: JSON.stringify({ store_details }),
+    }),
+  cancelSellerConversationScan: (phone: string) =>
+    request<{ scan_id: number; task_id: number | null; status: string }>(
+      `/sellers/${encodeURIComponent(phone)}/conversation-scan/cancel`,
+      { method: "POST" },
+    ),
+  sellerConversations: (
+    phone: string,
+    params: { q?: string; type?: string; scan_id?: number; page?: number; page_size?: number } = {},
+  ) =>
+    request<Page<AccountConversation>>(
+      `/sellers/${encodeURIComponent(phone)}/conversations${qs(params)}`,
+    ),
+  sellerConversationsExportUrl: (phone: string, scanId?: number) =>
+    `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/export.csv${qs({ scan_id: scanId })}`,
+
   sellerStart: (phone: string) =>
     request<SellerLogin>("/sellers/login/start", {
       method: "POST",
@@ -794,6 +840,11 @@ export type PriceSync = {
   errors: string[];
 };
 
+/** The synchronisation state of a connected account, derived server-side from four facts. */
+export type SellerState = "connected" | "paused" | "needs_reconnect" | "cooldown" | "error";
+export type SellerHealth = "healthy" | "paused" | "failing" | "never";
+export type SellerRole = "prices" | "offers" | "both";
+
 /** One of the operator's own Telegram accounts — the ones the app sells *from*. */
 export type SellerRow = {
   phone: string;
@@ -803,8 +854,42 @@ export type SellerRow = {
   telegram_user_id: number | null;
   authorized: boolean;
   active: boolean;
+  role: SellerRole;
+  /** The one word the card's pill shows. */
+  state: SellerState;
+  state_detail: string;
   last_check_at: string | null;
+  next_sync_at: string | null;
+  sync_health: SellerHealth;
+  last_error: string | null;
+  cooldown_until: string | null;
+  has_photo: boolean;
+  photo_at: string | null;
+  dialogs: DialogCounts;
+  conversations: number;
+  bots: number;
+  groups: number;
+  channels: number;
   created_at: string;
+};
+
+/** One background synchronisation pass — health check, price pull or conversation scan. */
+export type SyncRun = {
+  id: number;
+  kind: string;
+  target_type: string;
+  target_id: string | null;
+  status: "running" | "completed" | "failed";
+  started_at: string;
+  finished_at: string | null;
+  duration_ms: number | null;
+  discovered: number;
+  processed: number;
+  updated: number;
+  skipped: number;
+  failed: number;
+  error: string | null;
+  next_run_at: string | null;
 };
 
 export type Dialog = {

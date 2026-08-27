@@ -11,12 +11,16 @@ Money, when it arrives in P2, is integer cents; there are no float fields here.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..domain.phones import country_name, dial_code_for, mask
+
+#: How long between the 15-minute health checks — for the card's "next sync" read. Kept as a
+#: literal here rather than imported from the service, so the response layer stays leaf.
+_SELLER_HEALTH_INTERVAL = timedelta(minutes=15)
 
 #: Field names that must never appear in a response model. Enforced by test.
 FORBIDDEN_FIELDS = {
@@ -410,7 +414,8 @@ class ConversationScanOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    account_id: int
+    account_id: int | None = None
+    seller_account_id: int | None = None
     status: str
     total_conversations: int
     person_count: int
@@ -432,7 +437,8 @@ class AccountConversationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    account_id: int
+    account_id: int | None = None
+    seller_account_id: int | None = None
     scan_id: int
     external_conversation_id: int | None
     conversation_type: str
@@ -885,6 +891,13 @@ class SellerLoginOut(BaseModel):
 
 
 class SellerOut(BaseModel):
+    """One of the operator's own accounts, with its derived state and its counts.
+
+    State is *derived* here from `authorized × active × last_error × cooldown_until` — never a
+    stored status column, because two sources of truth for one fact is exactly what split
+    *3 connected* from *2 connected*.
+    """
+
     phone: str
     phone_masked: str
     label: str
@@ -892,8 +905,118 @@ class SellerOut(BaseModel):
     telegram_user_id: int | None
     authorized: bool
     active: bool
+    role: str
+
+    state: str
+    """`connected` · `paused` · `needs_reconnect` · `cooldown` · `error` — the one word the
+    card's pill shows, computed from the four facts."""
+    state_detail: str
+
     last_check_at: datetime | None
+    next_sync_at: datetime | None
+    sync_health: str
+    """`healthy` · `paused` · `failing` · `never` — drives the card's colour without exposing
+    the raw error."""
+    last_error: str | None
+    cooldown_until: datetime | None
+
+    has_photo: bool
+    photo_at: datetime | None
+    dialogs: dict = Field(default_factory=dict)
+    conversations: int
+    bots: int
+    groups: int
+    channels: int
     created_at: datetime
+
+    @classmethod
+    def from_row(cls, row: Any, *, now: datetime, conversations_total: int | None = None) -> SellerOut:
+        dialogs = dict(row.dialogs or {})
+        if not row.authorized:
+            state, detail, health = (
+                "needs_reconnect",
+                "Signed out — reconnect it to read prices or send offers again.",
+                "failing",
+            )
+        elif row.cooldown_until and row.cooldown_until > now:
+            state, detail, health = (
+                "cooldown",
+                "Telegram is rate-limiting this account; it will retry itself.",
+                "failing",
+            )
+        elif row.last_error:
+            state, detail, health = "error", row.last_error, "failing"
+        elif not row.active:
+            state, detail, health = (
+                "paused",
+                "Paused — connected, but not reading prices or sending offers.",
+                "paused",
+            )
+        elif row.last_check_at is None:
+            state, detail, health = "connected", "Connected. Not health-checked yet.", "never"
+        else:
+            state, detail, health = "connected", "Signed in and active.", "healthy"
+
+        def _n(key: str) -> int:
+            return int(dialogs.get(key, 0) or 0)
+
+        total = conversations_total if conversations_total is not None else _n("total")
+        return cls(
+            phone=row.phone,
+            phone_masked=mask(row.phone),
+            label=row.label or "",
+            username=row.username or "",
+            telegram_user_id=row.telegram_user_id,
+            authorized=row.authorized,
+            active=row.active,
+            role=str(row.role),
+            state=state,
+            state_detail=detail,
+            last_check_at=row.last_check_at,
+            next_sync_at=(row.last_check_at + _SELLER_HEALTH_INTERVAL) if row.last_check_at else None,
+            sync_health=health,
+            last_error=row.last_error,
+            cooldown_until=row.cooldown_until,
+            has_photo=bool(row.has_photo),
+            photo_at=row.photo_at,
+            dialogs=dialogs,
+            conversations=total,
+            bots=_n("bots"),
+            groups=_n("groups"),
+            channels=_n("channels"),
+            created_at=row.created_at,
+        )
+
+
+class SellerPatch(BaseModel):
+    """What the operator may change about a connected account without editing SQLite by hand."""
+
+    label: str | None = Field(default=None, max_length=80)
+    role: str | None = Field(default=None, pattern="^(prices|offers|both)$")
+    active: bool | None = None
+    """The pause switch — reachable only by a DB edit before this."""
+
+
+class SyncRunOut(BaseModel):
+    """One background synchronisation pass, as the Sync history tab renders it."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    kind: str
+    target_type: str
+    target_id: str | None
+    status: str
+    started_at: datetime
+    finished_at: datetime | None
+    duration_ms: int | None
+    discovered: int
+    processed: int
+    updated: int
+    skipped: int
+    failed: int
+    error: str | None
+    next_run_at: datetime | None
 
 
 class AddBuyerFromDialogRequest(BaseModel):

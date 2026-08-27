@@ -282,19 +282,46 @@ def collect(session: Session) -> list[dict]:
         )
 
     # -- the machinery --------------------------------------------------------
-    if not session.scalar(
-        select(func.count(SellerAccount.id)).where(
-            SellerAccount.authorized.is_(True), SellerAccount.active.is_(True)
+    # "Connected" is authorised; "active" is a separate, deliberate pause. Distinguish the
+    # two so a paused account is never reported as "not connected" — and point both at the
+    # page that fixes them, Profile, not Settings (the seller half moved there in §48).
+    authorized_sellers = (
+        session.scalar(
+            select(func.count(SellerAccount.id)).where(SellerAccount.authorized.is_(True))
         )
-    ):
+        or 0
+    )
+    active_sellers = (
+        session.scalar(
+            select(func.count(SellerAccount.id)).where(
+                SellerAccount.authorized.is_(True), SellerAccount.active.is_(True)
+            )
+        )
+        or 0
+    )
+    if not authorized_sellers:
         out.append(
             Notice(
                 key="no_seller",
                 severity="warning",
                 title="No Telegram account is connected",
                 detail="Prices cannot be pulled and nothing can be offered until one is.",
-                to="/settings",
+                to="/profile",
                 count=1,
+            )
+        )
+    elif not active_sellers:
+        out.append(
+            Notice(
+                key="sellers_all_paused",
+                severity="warning",
+                title="Every connected account is paused",
+                detail=(
+                    "Accounts are connected but all paused, so no prices are being pulled "
+                    "and nothing can be offered. Resume one to start."
+                ),
+                to="/profile",
+                count=authorized_sellers,
             )
         )
 

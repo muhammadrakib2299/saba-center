@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import io
 import re
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -25,6 +26,8 @@ from .gateway import (
     AccountSnapshot,
     DialogMeta,
     Identity,
+    LoginOutcome,
+    LoginStep,
     Message,
     PinnedPeer,
     ProxySpec,
@@ -143,6 +146,56 @@ def _dialog_to_meta(dialog) -> DialogMeta:
     )
 
 
+async def _snapshot(client) -> AccountSnapshot:
+    """The face and the chat counts of whatever account ``client`` is signed in as.
+
+    Deliberately total: every step is guarded, and a failure returns whatever was gathered
+    so far. It is shared by the inventory account and the operator's own seller account —
+    the picture and the counts are the same fact for both, and neither may be turned into a
+    failure by a profile photo that will not download.
+    """
+    photo: bytes | None = None
+    try:
+        buffer = io.BytesIO()
+        if await client.download_profile_photo("me", file=buffer) is not None:
+            photo = buffer.getvalue() or None
+    except Exception as exc:  # pragma: no cover - live network only
+        log.info("telegram.photo_unavailable", detail=str(exc)[:120])
+
+    counts = dict.fromkeys(
+        ("private", "bots", "groups", "channels", "archived", "unread", "total"), 0
+    )
+    scanned = False
+    try:
+        async for dialog in client.iter_dialogs(limit=DIALOG_SCAN_LIMIT):
+            counts["total"] += 1
+            if getattr(dialog, "archived", False):
+                counts["archived"] += 1
+            if getattr(dialog, "unread_count", 0):
+                counts["unread"] += 1
+            # Order matters: a megagroup answers yes to both `is_group` and `is_channel`,
+            # and it is a group.
+            if dialog.is_user:
+                counts["bots" if getattr(dialog.entity, "bot", False) else "private"] += 1
+            elif dialog.is_group:
+                counts["groups"] += 1
+            elif dialog.is_channel:
+                counts["channels"] += 1
+        scanned = True
+    except Exception as exc:  # pragma: no cover - live network only
+        log.info("telegram.dialogs_unavailable", detail=str(exc)[:120])
+
+    return AccountSnapshot(photo=photo, dialogs=counts, scanned=scanned)
+
+
+async def _iter_dialog_meta(client, limit: int) -> list[DialogMeta]:
+    """Every conversation as adapter-neutral, content-free metadata."""
+    metas: list[DialogMeta] = []
+    async for dialog in client.iter_dialogs(limit=limit):
+        metas.append(_dialog_to_meta(dialog))
+    return metas
+
+
 class TelethonAccountSession:
     def __init__(self, client, credential: AccountCredential) -> None:
         self._client = client
@@ -154,10 +207,7 @@ class TelethonAccountSession:
         Read-only, and bounded by the same limit the snapshot uses. A live-network failure
         raises — the scan service records it, it does not fabricate a completed scan.
         """
-        metas: list[DialogMeta] = []
-        async for dialog in self._client.iter_dialogs(limit=limit):
-            metas.append(_dialog_to_meta(dialog))
-        return metas
+        return await _iter_dialog_meta(self._client, limit)
 
     async def whoami(self) -> VerifyResult:
         from telethon import errors
@@ -251,43 +301,11 @@ class TelethonAccountSession:
     async def snapshot(self) -> AccountSnapshot:
         """The face and the chat counts, read while the client is already connected.
 
-        Deliberately total: every step is guarded, and a failure returns whatever was
-        gathered so far. This runs inside verification, and verification decides whether a
-        credential is sellable — a profile photo that will not download must never be able
-        to turn that answer into "unreachable".
+        This runs inside verification, and verification decides whether a credential is
+        sellable — a profile photo that will not download must never be able to turn that
+        answer into "unreachable", which is why the shared helper never raises.
         """
-        photo: bytes | None = None
-        try:
-            buffer = io.BytesIO()
-            if await self._client.download_profile_photo("me", file=buffer) is not None:
-                photo = buffer.getvalue() or None
-        except Exception as exc:  # pragma: no cover - live network only
-            log.info("telegram.photo_unavailable", detail=str(exc)[:120])
-
-        counts = dict.fromkeys(
-            ("private", "bots", "groups", "channels", "archived", "unread", "total"), 0
-        )
-        scanned = False
-        try:
-            async for dialog in self._client.iter_dialogs(limit=DIALOG_SCAN_LIMIT):
-                counts["total"] += 1
-                if getattr(dialog, "archived", False):
-                    counts["archived"] += 1
-                if getattr(dialog, "unread_count", 0):
-                    counts["unread"] += 1
-                # Order matters: a megagroup answers yes to both `is_group` and
-                # `is_channel`, and it is a group.
-                if dialog.is_user:
-                    counts["bots" if getattr(dialog.entity, "bot", False) else "private"] += 1
-                elif dialog.is_group:
-                    counts["groups"] += 1
-                elif dialog.is_channel:
-                    counts["channels"] += 1
-            scanned = True
-        except Exception as exc:  # pragma: no cover - live network only
-            log.info("telegram.dialogs_unavailable", detail=str(exc)[:120])
-
-        return AccountSnapshot(photo=photo, dialogs=counts, scanned=scanned)
+        return await _snapshot(self._client)
 
     async def authorizations(self) -> list[str]:
         """Other live sessions. TG GET refuses to pay while one exists (**B7b**)."""
@@ -319,13 +337,61 @@ class TelethonSellerSession:
     def __init__(self, client) -> None:
         self._client = client
 
+    async def whoami(self) -> VerifyResult:
+        """Is this account still signed in, and as whom — the 15-minute health check."""
+        from telethon import errors
+
+        try:
+            if not await self._client.is_user_authorized():
+                return VerifyResult(VerifyOutcome.DEAD, detail="Telegram holds no authorisation")
+            me = await self._client.get_me()
+            if me is None:
+                return VerifyResult(VerifyOutcome.DEAD, detail="no identity returned")
+            return VerifyResult(
+                VerifyOutcome.ALIVE,
+                identity=Identity(
+                    user_id=int(me.id),
+                    first_name=me.first_name or "",
+                    last_name=me.last_name or "",
+                    username=me.username or "",
+                    phone=me.phone or "",
+                ),
+            )
+        except (errors.AuthKeyUnregisteredError, errors.AuthKeyDuplicatedError):
+            return VerifyResult(VerifyOutcome.DEAD, detail="auth key revoked or used elsewhere")
+        except (errors.UserDeactivatedBanError, errors.PhoneNumberBannedError):
+            return VerifyResult(VerifyOutcome.BANNED, detail="account is banned")
+        except errors.FloodWaitError as exc:
+            return VerifyResult(
+                VerifyOutcome.UNREACHABLE,
+                detail=f"flood wait {exc.seconds}s",
+                retry_after_s=int(exc.seconds),
+            )
+        except (OSError, ConnectionError, TimeoutError) as exc:
+            return VerifyResult(VerifyOutcome.UNREACHABLE, detail=f"connection failed: {exc}")
+
+    async def snapshot(self) -> AccountSnapshot:
+        """The photo and the chat counts. Read-only, and never raises."""
+        return await _snapshot(self._client)
+
+    async def dialogs(self, limit: int = DIALOG_SCAN_LIMIT) -> list[DialogMeta]:
+        """This account's conversations as metadata — the conversation scan's input."""
+        return await _iter_dialog_meta(self._client, limit)
+
     async def send(self, peer: PinnedPeer, text: str) -> Message:
         sent = await self._client.send_message(peer.peer_id, text)
         return _to_message(sent, peer.peer_id, outgoing=True)
 
-    async def history(self, peer: PinnedPeer, limit: int = 100) -> list[Message]:
+    async def history(
+        self, peer: PinnedPeer, limit: int = 100, since: datetime | None = None
+    ) -> list[Message]:
         messages = await self._client.get_messages(peer.peer_id, limit=limit)
-        return [_to_message(m, peer.peer_id, outgoing=bool(m.out)) for m in reversed(messages)]
+        out = [_to_message(m, peer.peer_id, outgoing=bool(m.out)) for m in reversed(messages)]
+        if since is not None:
+            # Bound by time rather than by count: a channel posting sixty times a day is read
+            # as the last three days, not the last forty posts. An unstamped message is kept.
+            out = [m for m in out if (stamp := _message_time(m)) is None or stamp >= since]
+        return out
 
     async def await_reply(self, peer: PinnedPeer, after_id: int, timeout_s: int) -> list[Message]:
         from telethon import events
@@ -437,6 +503,106 @@ class TelethonSellerSession:
             await self._client.disconnect()
 
 
+def _message_time(message: Message) -> datetime | None:
+    """Parse a message's ISO-ish timestamp, tolerating the ``str(date)`` the adapter stores."""
+    if not message.at:
+        return None
+    try:
+        return datetime.fromisoformat(message.at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+class TelethonLoginSession:
+    """A sign-in of one of the operator's own accounts, held open across two requests.
+
+    Telegram's exceptions are mapped to :class:`LoginStep` outcomes here, at the edge, so the
+    seller service never handles a Telethon error type — the same boundary the account path
+    already keeps. Nothing typed into it (the code, the cloud password) is stored by the
+    adapter.
+    """
+
+    def __init__(self, client, phone: str) -> None:
+        self._client = client
+        self._phone = phone
+        self._phone_code_hash: str | None = None
+
+    async def is_authorized(self) -> bool:
+        return bool(await self._client.is_user_authorized())
+
+    async def request_code(self) -> LoginStep:
+        from telethon import errors as tg_errors
+
+        try:
+            sent = await self._client.send_code_request("+" + self._phone)
+        except tg_errors.PhoneNumberInvalidError:
+            return LoginStep(LoginOutcome.PHONE_INVALID, detail="Telegram does not know that number")
+        except tg_errors.FloodWaitError as exc:
+            return LoginStep(
+                LoginOutcome.FLOOD_WAIT,
+                detail=f"Telegram is rate-limiting sign-ins; try again in {exc.seconds}s",
+                retry_after_s=int(exc.seconds),
+            )
+        except Exception as exc:  # pragma: no cover - live network only
+            return LoginStep(LoginOutcome.REFUSED, detail=f"Telegram refused to send a code: {exc}")
+        self._phone_code_hash = sent.phone_code_hash
+        return LoginStep(LoginOutcome.CODE_SENT)
+
+    async def submit_code(self, code: str) -> LoginStep:
+        from telethon import errors as tg_errors
+        from telethon.tl import functions
+
+        try:
+            await self._client.sign_in(
+                phone="+" + self._phone, code=code, phone_code_hash=self._phone_code_hash
+            )
+        except tg_errors.SessionPasswordNeededError:
+            hint = ""
+            with contextlib.suppress(Exception):
+                hint = (await self._client(functions.account.GetPasswordRequest())).hint or ""
+            return LoginStep(LoginOutcome.PASSWORD_NEEDED, hint=hint)
+        except tg_errors.PhoneCodeInvalidError:
+            return LoginStep(LoginOutcome.CODE_INVALID, detail="that code is not right")
+        except tg_errors.PhoneCodeExpiredError:
+            return LoginStep(LoginOutcome.CODE_EXPIRED, detail="that code has expired")
+        except Exception as exc:  # pragma: no cover - live network only
+            return LoginStep(LoginOutcome.REFUSED, detail=f"Telegram refused the code: {exc}")
+        return LoginStep(LoginOutcome.SIGNED_IN)
+
+    async def submit_password(self, password: str) -> LoginStep:
+        from telethon import errors as tg_errors
+
+        try:
+            await self._client.sign_in(password=password)
+        except tg_errors.PasswordHashInvalidError:
+            return LoginStep(LoginOutcome.PASSWORD_INVALID, detail="that password is not right")
+        except Exception as exc:  # pragma: no cover - live network only
+            return LoginStep(LoginOutcome.REFUSED, detail=f"Telegram refused the password: {exc}")
+        return LoginStep(LoginOutcome.SIGNED_IN)
+
+    async def whoami(self) -> VerifyResult:
+        me = await self._client.get_me()
+        if me is None:
+            return VerifyResult(VerifyOutcome.DEAD, detail="no identity returned")
+        return VerifyResult(
+            VerifyOutcome.ALIVE,
+            identity=Identity(
+                user_id=int(me.id),
+                first_name=me.first_name or "",
+                last_name=me.last_name or "",
+                username=me.username or "",
+                phone=me.phone or "",
+            ),
+        )
+
+    async def dialogs(self, limit: int = DIALOG_SCAN_LIMIT) -> list[DialogMeta]:
+        return await _iter_dialog_meta(self._client, limit)
+
+    async def close(self) -> None:
+        with contextlib.suppress(Exception):
+            await self._client.disconnect()
+
+
 def _to_message(raw, peer_id: int, *, outgoing: bool = False) -> Message:
     buttons: list[str] = []
     markup = getattr(raw, "reply_markup", None)
@@ -477,6 +643,12 @@ class TelethonGateway:
         return TelethonAccountSession(client, credential)
 
     async def seller_session(self, phone: str, session_path: Path) -> TelethonSellerSession:
+        return TelethonSellerSession(await self._connect_seller(phone, session_path))
+
+    async def login_session(self, phone: str, session_path: Path) -> TelethonLoginSession:
+        return TelethonLoginSession(await self._connect_seller(phone, session_path), phone)
+
+    async def _connect_seller(self, phone: str, session_path: Path):
         from telethon import TelegramClient
 
         settings = get_settings()
@@ -489,4 +661,4 @@ class TelethonGateway:
             await client.connect()
         except (OSError, ConnectionError) as exc:
             raise TelegramError(f"Could not connect as the seller {phone}: {exc}") from exc
-        return TelethonSellerSession(client)
+        return client

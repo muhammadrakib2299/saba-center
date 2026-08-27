@@ -8,26 +8,31 @@ Two things make this different from everything else in the system:
 * **A seller account is not inventory.** Its session lives in its own directory, so no
   import, verification, offer, purge or sign-out can ever reach it (**D19**).
 
-A login is a conversation, so the half-finished client is held in memory between the two
-requests. Nothing about a pending login survives a restart, which is the behaviour you
-want for something holding a live auth attempt.
+A login is a conversation, so the half-finished sign-in is held in memory between the two
+requests — as a :class:`~app.server.infra.telegram.gateway.LoginSession`, not a raw Telethon
+client. That is the boundary this module used to leak through: it imported ``telethon``
+directly, so ``TGSELL_TELEGRAM_FAKE=1`` did nothing for the seller path and the tests had to
+monkeypatch Telethon itself. Now every Telegram call goes through the gateway, so the fake
+drives this path like every other. Nothing about a pending login survives a restart, which is
+the behaviour you want for something holding a live auth attempt.
 """
 
 from __future__ import annotations
 
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
 from ..domain.errors import AppError, ConflictError, NotFoundError
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import SellerAccount
+from ..infra.telegram import LoginOutcome, VerifyOutcome, get_gateway
+from ..infra.telegram.gateway import DialogMeta, Identity
 from . import audit
 
 log = get_logger("sellers")
@@ -51,13 +56,13 @@ class LoginExpired(AppError):
 class PendingLogin:
     login_id: str
     phone: str
-    client: Any
-    phone_code_hash: str
+    session: Any
+    """A :class:`~app.server.infra.telegram.gateway.LoginSession`, held open between the
+    ``code_sent`` reply and the operator typing the code."""
     started_at: Any
     needs_password: bool = False
     hint: str = ""
     attempts: int = 0
-    detail: dict = field(default_factory=dict)
 
 
 #: In memory only. A restart cancels every half-finished login, deliberately.
@@ -65,6 +70,8 @@ _pending: dict[str, PendingLogin] = {}
 
 
 def seller_session_dir():
+    from ..config import get_settings
+
     directory = get_settings().vault_dir / "sellers"
     directory.mkdir(parents=True, exist_ok=True)
     return directory
@@ -74,8 +81,14 @@ def seller_session_path(phone: str):
     return seller_session_dir() / f"{phone}.session"
 
 
+def seller_photo_path(phone: str):
+    """The account's own profile photo, cached beside its session — a picture belongs in a
+    file, not in a column every list query reads. Deleting it costs one health check."""
+    return seller_session_dir() / f"{phone}.photo.jpg"
+
+
 #: What people actually type into a phone field, and what none of it means.
-_PUNCTUATION = " \t-–—(). /"
+_PUNCTUATION = " \t-–—(). /"
 
 
 def normalise_phone(raw: str) -> str:
@@ -93,6 +106,63 @@ def normalise_phone(raw: str) -> str:
     return cleaned
 
 
+# --------------------------------------------------------------- dialog mapping
+
+
+def _dialog_kind(meta: DialogMeta) -> str | None:
+    """Map a classified dialog to what the picker offers: ``bot`` · ``channel`` · ``group``.
+
+    A private conversation returns ``None`` — those are the operator's own business and are
+    never listed. A supergroup is a group (it is where sellers gather); a broadcast channel
+    is where prices are posted.
+    """
+    if meta.is_bot:
+        return "bot"
+    if meta.is_channel:
+        return "channel"
+    if meta.is_group or meta.is_supergroup:
+        return "group"
+    return None
+
+
+def _dialogs_out(metas: list[DialogMeta]) -> list[dict]:
+    """The chat list a connected account can already reach, as the API's ``DialogOut`` shape.
+
+    This is how a new buyer gets added without anyone hunting for a peer id — the account is
+    already in the chat, so the id is already known (**B13**).
+    """
+    out: list[dict] = []
+    for meta in metas:
+        kind = _dialog_kind(meta)
+        if kind is None or meta.peer_id is None:
+            continue
+        out.append(
+            {
+                "peer_id": int(meta.peer_id),
+                "kind": kind,
+                "title": (meta.title or "").strip(),
+                "username": meta.username or None,
+                "participants": meta.participants,
+                "verified": bool(meta.verified),
+            }
+        )
+    order = {"bot": 0, "channel": 1, "group": 2}
+    out.sort(key=lambda d: (order.get(d["kind"], 9), -(d["participants"] or 0), d["title"]))
+    return out
+
+
+def _connected_payload(status: str, phone: str, identity: Identity | None, metas) -> dict:
+    identity = identity or Identity(user_id=0)
+    return {
+        "status": status,
+        "phone": phone,
+        "username": identity.username or "",
+        "name": identity.display_name,
+        "telegram_user_id": identity.user_id or None,
+        "dialogs": _dialogs_out(metas),
+    }
+
+
 def _expire_stale() -> None:
     cutoff = utcnow() - LOGIN_TTL
     for login_id, pending in list(_pending.items()):
@@ -100,56 +170,46 @@ def _expire_stale() -> None:
             _pending.pop(login_id, None)
 
 
+# --------------------------------------------------------------- the login flow
+
+
 async def start_login(phone: str, *, actor: str = "operator") -> dict:
     """Ask Telegram to send the login code to the operator's own phone."""
-    from telethon import TelegramClient
-    from telethon import errors as tg_errors
-
     _expire_stale()
-    settings = get_settings()
 
     digits = normalise_phone(phone)
-    phone = "+" + digits
 
     with session_scope() as session:
         existing = session.scalar(select(SellerAccount).where(SellerAccount.phone == digits))
         if existing is not None and existing.authorized:
-            raise ConflictError(f"{phone} is already connected.")
+            raise ConflictError(f"+{digits} is already connected.")
 
-    client = TelegramClient(
-        str(seller_session_path(digits)),
-        settings.seller_api_id,
-        settings.seller_api_hash,
-    )
-    await client.connect()
+    login = await get_gateway().login_session(digits, seller_session_path(digits))
 
-    if await client.is_user_authorized():
-        me = await client.get_me()
-        await _persist(digits, me, actor=actor)
-        await client.disconnect()
-        return {"status": "already_authorized", "phone": digits}
+    # A session file already on disk that still signs in needs no code at all.
+    if await login.is_authorized():
+        who = await login.whoami()
+        metas = await login.dialogs()
+        await _persist(digits, who.identity, actor=actor)
+        await login.close()
+        log.info("seller.already_authorized", phone=digits)
+        return _connected_payload("already_authorized", digits, who.identity, metas)
 
-    try:
-        sent = await client.send_code_request(phone)
-    except tg_errors.PhoneNumberInvalidError as exc:
-        await client.disconnect()
-        raise LoginError("Telegram does not recognise that number.") from exc
-    except tg_errors.FloodWaitError as exc:
-        await client.disconnect()
-        raise LoginError(
-            f"Telegram is rate-limiting sign-ins for this number. Try again in {exc.seconds}s."
-        ) from exc
-    except Exception as exc:
-        await client.disconnect()
-        raise LoginError(f"Telegram refused to send a code: {exc}") from exc
+    step = await login.request_code()
+    if step.outcome is not LoginOutcome.CODE_SENT:
+        await login.close()
+        detail = {
+            LoginOutcome.PHONE_INVALID: "Telegram does not recognise that number.",
+            LoginOutcome.FLOOD_WAIT: (
+                "Telegram is rate-limiting sign-ins for this number."
+                + (f" Try again in {step.retry_after_s}s." if step.retry_after_s else "")
+            ),
+        }.get(step.outcome, step.detail or "Telegram refused to send a code.")
+        raise LoginError(detail)
 
     login_id = secrets.token_urlsafe(16)
     _pending[login_id] = PendingLogin(
-        login_id=login_id,
-        phone=digits,
-        client=client,
-        phone_code_hash=sent.phone_code_hash,
-        started_at=utcnow(),
+        login_id=login_id, phone=digits, session=login, started_at=utcnow()
     )
     log.info("seller.code_sent", phone=digits)
     return {
@@ -162,8 +222,6 @@ async def start_login(phone: str, *, actor: str = "operator") -> dict:
 
 async def submit_code(login_id: str, code: str, *, actor: str = "operator") -> dict:
     """The operator types the code Telegram sent them. It is used once and discarded."""
-    from telethon import errors as tg_errors
-
     _expire_stale()
     pending = _pending.get(login_id)
     if pending is None:
@@ -174,93 +232,63 @@ async def submit_code(login_id: str, code: str, *, actor: str = "operator") -> d
     if not code:
         raise LoginError("Enter the digits Telegram sent you.")
 
-    try:
-        await pending.client.sign_in(
-            phone="+" + pending.phone, code=code, phone_code_hash=pending.phone_code_hash
-        )
-    except tg_errors.SessionPasswordNeededError:
+    step = await pending.session.submit_code(code)
+    if step.outcome is LoginOutcome.PASSWORD_NEEDED:
         pending.needs_password = True
-        try:
-            hint = (await pending.client(_password_request())).hint or ""
-        except Exception:  # pragma: no cover - the hint is a nicety
-            hint = ""
-        pending.hint = hint
+        pending.hint = step.hint
         log.info("seller.needs_password", phone=pending.phone)
-        return {"status": "password_needed", "login_id": login_id, "hint": hint}
-    except tg_errors.PhoneCodeInvalidError as exc:
-        raise LoginError("That code is not right. Check it and try again.") from exc
-    except tg_errors.PhoneCodeExpiredError as exc:
+        return {"status": "password_needed", "login_id": login_id, "hint": step.hint}
+    if step.outcome is LoginOutcome.CODE_INVALID:
+        raise LoginError("That code is not right. Check it and try again.")
+    if step.outcome is LoginOutcome.CODE_EXPIRED:
         _pending.pop(login_id, None)
-        await pending.client.disconnect()
-        raise LoginExpired("That code has expired. Ask for a new one.") from exc
-    except Exception as exc:
-        raise LoginError(f"Telegram refused the code: {exc}") from exc
-
+        await pending.session.close()
+        raise LoginExpired("That code has expired. Ask for a new one.")
+    if step.outcome is LoginOutcome.REFUSED:
+        raise LoginError(step.detail or "Telegram refused the code.")
     return await _finish(pending, actor=actor)
 
 
 async def submit_password(login_id: str, password: str, *, actor: str = "operator") -> dict:
     """The cloud password, if the account has one. Also used once and discarded."""
-    from telethon import errors as tg_errors
-
     pending = _pending.get(login_id)
     if pending is None:
         raise LoginExpired("That sign-in has expired. Start again.")
 
-    try:
-        await pending.client.sign_in(password=password)
-    except tg_errors.PasswordHashInvalidError as exc:
-        raise LoginError("That password is not right.") from exc
-    except Exception as exc:
-        raise LoginError(f"Telegram refused the password: {exc}") from exc
-
+    step = await pending.session.submit_password(password)
+    if step.outcome is LoginOutcome.PASSWORD_INVALID:
+        raise LoginError("That password is not right.")
+    if step.outcome is LoginOutcome.REFUSED:
+        raise LoginError(step.detail or "Telegram refused the password.")
     return await _finish(pending, actor=actor)
 
 
-def _password_request():
-    from telethon.tl import functions
-
-    return functions.account.GetPasswordRequest()
-
-
 async def _finish(pending: PendingLogin, *, actor: str) -> dict:
-    me = await pending.client.get_me()
-    await _persist(pending.phone, me, actor=actor)
-    dialogs = await _read_dialogs(pending.client)
+    who = await pending.session.whoami()
+    metas = await pending.session.dialogs()
+    await _persist(pending.phone, who.identity, actor=actor)
 
     _pending.pop(pending.login_id, None)
-    await pending.client.disconnect()
+    await pending.session.close()
 
-    log.info("seller.connected", phone=pending.phone, dialogs=len(dialogs))
-    return {
-        "status": "connected",
-        "phone": pending.phone,
-        "username": getattr(me, "username", "") or "",
-        "name": " ".join(
-            part for part in (getattr(me, "first_name", ""), getattr(me, "last_name", "")) if part
-        ),
-        "telegram_user_id": int(me.id),
-        "dialogs": dialogs,
-    }
+    log.info("seller.connected", phone=pending.phone, dialogs=len(metas))
+    return _connected_payload("connected", pending.phone, who.identity, metas)
 
 
-async def _persist(phone: str, me, *, actor: str) -> None:
+async def _persist(phone: str, identity: Identity | None, *, actor: str) -> None:
+    identity = identity or Identity(user_id=0)
     with session_scope() as session:
         row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
         if row is None:
             row = SellerAccount(phone=phone)
             session.add(row)
-        row.telegram_user_id = int(me.id)
-        row.username = getattr(me, "username", "") or ""
-        row.label = row.label or (
-            " ".join(
-                part
-                for part in (getattr(me, "first_name", ""), getattr(me, "last_name", ""))
-                if part
-            )
-            or phone
-        )
+        row.telegram_user_id = identity.user_id or row.telegram_user_id
+        row.username = identity.username or ""
+        row.label = row.label or (identity.display_name or phone)
         row.authorized = True
+        # Reconnecting a previously-disconnected account makes it usable again — a disconnect
+        # set `active=False`, and leaving it there would connect it and never use it.
+        row.active = True
         row.session_path = str(seller_session_path(phone))
         row.last_check_at = utcnow()
         session.flush()
@@ -270,65 +298,29 @@ async def _persist(phone: str, me, *, actor: str) -> None:
             actor=actor,
             entity_type="seller",
             entity_id=phone,
-            after={"telegram_user_id": int(me.id), "username": row.username},
+            after={"telegram_user_id": identity.user_id, "username": row.username},
         )
-
-
-async def _read_dialogs(client, limit: int = 300) -> list[dict]:
-    """What this account can already reach: bots, channels and groups.
-
-    This is how a new buyer gets added without anyone hunting for a peer id — the account
-    is already in the chat, so the id is already known.
-    """
-    out: list[dict] = []
-    async for dialog in client.iter_dialogs(limit=limit):
-        entity = dialog.entity
-        if getattr(entity, "bot", False):
-            kind = "bot"
-        elif getattr(entity, "broadcast", False):
-            kind = "channel"
-        elif dialog.is_group:
-            kind = "group"
-        elif dialog.is_user:
-            continue  # private conversations are not our business
-        else:
-            kind = "other"
-
-        out.append(
-            {
-                "peer_id": int(entity.id),
-                "kind": kind,
-                "title": (dialog.name or "").strip(),
-                "username": getattr(entity, "username", None),
-                "participants": getattr(entity, "participants_count", None),
-                "verified": bool(getattr(entity, "verified", False)),
-            }
-        )
-    order = {"bot": 0, "channel": 1, "group": 2, "other": 3}
-    out.sort(key=lambda d: (order.get(d["kind"], 9), -(d["participants"] or 0), d["title"]))
-    return out
 
 
 async def list_dialogs(phone: str) -> list[dict]:
-    """Re-read what a connected account can reach, without signing in again."""
-    from telethon import TelegramClient
+    """Re-read what a connected account can reach, without signing in again.
 
-    settings = get_settings()
+    A ``409`` here — *no longer authorised* — is a real answer the picker draws: a seller
+    signed out from another device is a dead session, not an account with no chats.
+    """
     with session_scope() as session:
         row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
         if row is None or not row.authorized:
-            raise NotFoundError(f"{phone} is not connected.")
+            raise NotFoundError(f"+{phone} is not connected.")
 
-    client = TelegramClient(
-        str(seller_session_path(phone)), settings.seller_api_id, settings.seller_api_hash
-    )
-    await client.connect()
+    client = await get_gateway().seller_session(phone, seller_session_path(phone))
     try:
-        if not await client.is_user_authorized():
-            raise ConflictError(f"{phone} is no longer authorised. Connect it again.")
-        return await _read_dialogs(client)
+        who = await client.whoami()
+        if who.outcome is not VerifyOutcome.ALIVE:
+            raise ConflictError(f"+{phone} is no longer authorised. Connect it again.")
+        return _dialogs_out(await client.dialogs())
     finally:
-        await client.disconnect()
+        await client.close()
 
 
 def list_sellers(session: Session) -> list[SellerAccount]:

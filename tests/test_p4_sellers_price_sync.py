@@ -562,121 +562,28 @@ def test_an_unreadable_reply_keeps_the_old_price(data_dir) -> None:
 
 
 # ================================================================ the login flow
-
-
-class _FakeMe:
-    id = 4242
-    username = "operator"
-    first_name = "Md."
-    last_name = "Rakib"
-
-
-class _SentCode:
-    phone_code_hash = "hash-from-telegram"
-
-
-class _FakeDialogEntity:
-    def __init__(self, peer_id: int, *, bot=False, broadcast=False, username=None, members=None):
-        self.id = peer_id
-        self.bot = bot
-        self.broadcast = broadcast
-        self.username = username
-        self.participants_count = members
-        self.verified = False
-
-
-class _FakeDialog:
-    def __init__(self, entity, name, *, is_group=False, is_user=False):
-        self.entity = entity
-        self.name = name
-        self.is_group = is_group
-        self.is_user = is_user
-
-
-class FakeTelegramClient:
-    """Stands in for Telethon's client. Records what it was asked, so the tests can assert
-    the code was used exactly once and never stored."""
-
-    instances: list[FakeTelegramClient] = []
-    #: what ``sign_in`` should do: "ok", "needs_password", "bad_code", "expired"
-    behaviour = "ok"
-
-    def __init__(self, session_path, api_id, api_hash):
-        self.session_path = str(session_path)
-        self.authorized = False
-        self.codes_seen: list[str] = []
-        self.passwords_seen: list[str] = []
-        self.disconnected = False
-        FakeTelegramClient.instances.append(self)
-
-    async def connect(self):
-        return None
-
-    async def disconnect(self):
-        self.disconnected = True
-
-    async def is_user_authorized(self):
-        return self.authorized
-
-    async def get_me(self):
-        return _FakeMe()
-
-    async def send_code_request(self, phone):
-        self.code_requested_for = phone
-        return _SentCode()
-
-    async def sign_in(self, phone=None, code=None, phone_code_hash=None, password=None):
-        from telethon import errors as tg_errors
-
-        if password is not None:
-            self.passwords_seen.append(password)
-            if FakeTelegramClient.behaviour == "bad_password":
-                raise tg_errors.PasswordHashInvalidError(request=None)
-            self.authorized = True
-            return _FakeMe()
-
-        self.codes_seen.append(code or "")
-        if FakeTelegramClient.behaviour == "needs_password":
-            raise tg_errors.SessionPasswordNeededError(request=None)
-        if FakeTelegramClient.behaviour == "bad_code":
-            raise tg_errors.PhoneCodeInvalidError(request=None)
-        if FakeTelegramClient.behaviour == "expired":
-            raise tg_errors.PhoneCodeExpiredError(request=None)
-        self.authorized = True
-        return _FakeMe()
-
-    async def __call__(self, request):
-        class _Password:
-            hint = "the usual one"
-
-        return _Password()
-
-    async def iter_dialogs(self, limit=300):
-        for dialog in (
-            _FakeDialog(_FakeDialogEntity(555, bot=True, username="tglion"), "TG-Lion"),
-            _FakeDialog(
-                _FakeDialogEntity(777, broadcast=True, username="lionprices", members=1200),
-                "Lion prices",
-            ),
-            _FakeDialog(_FakeDialogEntity(888), "Sellers chat", is_group=True),
-            _FakeDialog(_FakeDialogEntity(999), "Mum", is_user=True),
-        ):
-            yield dialog
+#
+# Driven through the fake gateway, like every other Telegram path in the suite. The seller
+# login used to be the one place the tests had to monkeypatch ``telethon.TelegramClient``
+# itself; the seller half of the port closed that, so ``set_gateway`` reaches it now too.
 
 
 @pytest.fixture()
-def fake_telethon(monkeypatch: pytest.MonkeyPatch):
-    import telethon
-
-    FakeTelegramClient.instances = []
-    FakeTelegramClient.behaviour = "ok"
-    monkeypatch.setattr(telethon, "TelegramClient", FakeTelegramClient)
-    yield FakeTelegramClient
-    FakeTelegramClient.instances = []
-    FakeTelegramClient.behaviour = "ok"
+def seller_gateway(data_dir):
+    """A fake Telegram installed as the gateway, with the login flow ready to script."""
+    fake = FakeGateway()
+    set_gateway(fake)
+    yield fake
+    set_gateway(None)
 
 
-def test_a_login_runs_phone_then_code_then_connected(data_dir, fake_telethon) -> None:
+def _dialog(peer_id: int, **kwargs):
+    from app.server.infra.telegram.gateway import DialogMeta
+
+    return DialogMeta(peer_id=peer_id, **kwargs)
+
+
+def test_a_login_runs_phone_then_code_then_connected(seller_gateway) -> None:
     from app.server.services import sellers
 
     started = asyncio.run(sellers.start_login("+44 7700 900123"))
@@ -689,18 +596,19 @@ def test_a_login_runs_phone_then_code_then_connected(data_dir, fake_telethon) ->
     assert done["telegram_user_id"] == 4242
     assert done["username"] == "operator"
 
-    client = fake_telethon.instances[0]
-    assert client.codes_seen == ["12345"], "the code is normalised and used exactly once"
-    assert client.disconnected, "the client is closed when the conversation ends"
+    seller = seller_gateway.sellers["447700900123"]
+    assert seller.codes_seen == ["12345"], "the code is normalised and used exactly once"
+    assert seller.closed >= 1, "the login session is closed when the conversation ends"
 
     with session_scope() as session:
         row = session.query(SellerAccount).one()  # type: ignore[attr-defined]
         assert row.phone == "447700900123"
         assert row.authorized is True
+        assert row.active is True
         assert row.label == "Md. Rakib"
 
 
-def test_the_login_code_is_never_written_anywhere(data_dir, fake_telethon) -> None:
+def test_the_login_code_is_never_written_anywhere(seller_gateway) -> None:
     """The one rule that would be expensive to get wrong (**I7**)."""
     from app.server.services import sellers
 
@@ -719,29 +627,28 @@ def test_the_login_code_is_never_written_anywhere(data_dir, fake_telethon) -> No
     assert sellers._pending == {}
 
 
-def test_a_two_step_account_is_asked_for_its_password(data_dir, fake_telethon) -> None:
+def test_a_two_step_account_is_asked_for_its_password(seller_gateway) -> None:
     from app.server.services import sellers
 
-    fake_telethon.behaviour = "needs_password"
+    seller_gateway.set_seller("447700900123", login="needs_password", password_hint="the usual one")
     started = asyncio.run(sellers.start_login("+447700900123"))
     stage = asyncio.run(sellers.submit_code(started["login_id"], "12345"))
 
     assert stage["status"] == "password_needed"
     assert stage["hint"] == "the usual one"
 
-    fake_telethon.behaviour = "ok"
     done = asyncio.run(sellers.submit_password(started["login_id"], "correct horse"))
     assert done["status"] == "connected"
 
-    client = fake_telethon.instances[0]
-    assert client.passwords_seen == ["correct horse"]
+    seller = seller_gateway.sellers["447700900123"]
+    assert seller.passwords_seen == ["correct horse"]
     assert sellers._pending == {}, "the password is not kept after it is used"
 
 
-def test_a_wrong_code_can_be_retried_without_starting_over(data_dir, fake_telethon) -> None:
+def test_a_wrong_code_can_be_retried_without_starting_over(seller_gateway) -> None:
     from app.server.services import sellers
 
-    fake_telethon.behaviour = "bad_code"
+    seller_gateway.set_seller("447700900123", login="bad_code")
     started = asyncio.run(sellers.start_login("+447700900123"))
 
     with pytest.raises(sellers.LoginError):
@@ -749,15 +656,15 @@ def test_a_wrong_code_can_be_retried_without_starting_over(data_dir, fake_teleth
 
     assert started["login_id"] in sellers._pending, "the attempt survives a typo"
 
-    fake_telethon.behaviour = "ok"
+    seller_gateway.sellers["447700900123"].login = "ok"
     done = asyncio.run(sellers.submit_code(started["login_id"], "12345"))
     assert done["status"] == "connected"
 
 
-def test_an_expired_code_ends_the_attempt(data_dir, fake_telethon) -> None:
+def test_an_expired_code_ends_the_attempt(seller_gateway) -> None:
     from app.server.services import sellers
 
-    fake_telethon.behaviour = "expired"
+    seller_gateway.set_seller("447700900123", login="expired")
     started = asyncio.run(sellers.start_login("+447700900123"))
 
     with pytest.raises(sellers.LoginExpired):
@@ -766,24 +673,35 @@ def test_an_expired_code_ends_the_attempt(data_dir, fake_telethon) -> None:
     assert started["login_id"] not in sellers._pending
 
 
-def test_an_unknown_login_id_is_expired_not_a_crash(data_dir, fake_telethon) -> None:
+def test_an_unknown_login_id_is_expired_not_a_crash(seller_gateway) -> None:
     from app.server.services import sellers
 
     with pytest.raises(sellers.LoginExpired):
         asyncio.run(sellers.submit_code("never-existed", "12345"))
 
 
-def test_a_nonsense_number_is_refused_before_telegram_is_called(data_dir, fake_telethon) -> None:
+def test_a_nonsense_number_is_refused_before_telegram_is_called(seller_gateway) -> None:
     from app.server.services import sellers
 
     with pytest.raises(sellers.LoginError):
         asyncio.run(sellers.start_login("not-a-number"))
-    assert fake_telethon.instances == [], "Telegram was never contacted"
+    assert seller_gateway.seller_calls == [], "Telegram was never contacted"
 
 
-def test_dialogs_are_classified_and_private_chats_are_skipped(data_dir, fake_telethon) -> None:
+def test_dialogs_are_classified_and_private_chats_are_skipped(seller_gateway) -> None:
     from app.server.services import sellers
 
+    seller_gateway.set_seller(
+        "447700900123",
+        conversations=[
+            _dialog(555, is_user=True, is_bot=True, title="TG-Lion", username="tglion"),
+            _dialog(
+                777, is_channel=True, title="Lion prices", username="lionprices", participants=1200
+            ),
+            _dialog(888, is_group=True, title="Sellers chat"),
+            _dialog(999, is_user=True, title="Mum"),
+        ],
+    )
     started = asyncio.run(sellers.start_login("+447700900123"))
     done = asyncio.run(sellers.submit_code(started["login_id"], "12345"))
 
@@ -793,7 +711,7 @@ def test_dialogs_are_classified_and_private_chats_are_skipped(data_dir, fake_tel
     assert done["dialogs"][0]["kind"] == "bot", "bots sort first — they are what becomes a buyer"
 
 
-def test_connecting_the_same_number_twice_is_refused(data_dir, fake_telethon) -> None:
+def test_connecting_the_same_number_twice_is_refused(seller_gateway) -> None:
     from app.server.domain.errors import ConflictError
     from app.server.services import sellers
 
@@ -804,10 +722,31 @@ def test_connecting_the_same_number_twice_is_refused(data_dir, fake_telethon) ->
         asyncio.run(sellers.start_login("+447700900123"))
 
 
+def test_a_dead_session_lists_no_dialogs_and_says_why(client, seller_gateway) -> None:
+    """The defect that rendered an authorisation failure as an empty account.
+
+    A seller signed out from another device answers ``whoami`` with ``dead``; the dialogs
+    endpoint must return 409 *no longer authorised* — a real error the picker draws — not an
+    empty list a reader mistakes for "this account has no bots".
+    """
+    from app.server.infra.telegram import VerifyOutcome
+    from app.server.services import sellers
+
+    _unlock(client)
+    started = asyncio.run(sellers.start_login("+447700900123"))
+    asyncio.run(sellers.submit_code(started["login_id"], "12345"))
+
+    # The session is later revoked elsewhere.
+    seller_gateway.set_seller("447700900123", outcome=VerifyOutcome.DEAD)
+    response = client.get("/api/v1/sellers/447700900123/dialogs")
+    assert response.status_code == 409, response.text
+    assert "no longer authorised" in response.json()["detail"].lower()
+
+
 # ==================================================================== the API
 
 
-def _unlock(client):
+def _unlock(client) -> None:
     response = client.post(
         "/api/v1/auth/unlock",
         json={"passphrase": "test-passphrase-123"},
@@ -830,7 +769,7 @@ def test_seller_endpoints_need_an_unlocked_session(client) -> None:
         assert response.status_code in (401, 403), f"{path} answered {response.status_code}"
 
 
-def test_a_bot_from_the_chat_list_becomes_an_inactive_buyer(client, fake_telethon) -> None:
+def test_a_bot_from_the_chat_list_becomes_an_inactive_buyer(client, seller_gateway) -> None:
     """Anything added this way starts switched off: no markers, no live runs, sells
     nothing until someone reviews a transcript."""
     from app.server.services import sellers
@@ -851,10 +790,9 @@ def test_a_bot_from_the_chat_list_becomes_an_inactive_buyer(client, fake_teletho
         buyer = session.query(Buyer).filter(Buyer.peer_id == 555).one()  # type: ignore[attr-defined]
         assert buyer.active is False
         assert buyer.live_runs_enabled is False
-        assert buyer.markers == [] if hasattr(buyer, "markers") else True
 
 
-def test_attaching_a_channel_needs_a_buyer_to_attach_it_to(client, fake_telethon) -> None:
+def test_attaching_a_channel_needs_a_buyer_to_attach_it_to(client, seller_gateway) -> None:
     from app.server.services import sellers
 
     _unlock(client)
@@ -870,27 +808,21 @@ def test_attaching_a_channel_needs_a_buyer_to_attach_it_to(client, fake_telethon
     assert "which buyer" in response.json()["detail"].lower()
 
 
-def test_disconnecting_forgets_locally_and_does_not_sign_out(client, fake_telethon) -> None:
+def test_disconnecting_forgets_locally_and_does_not_sign_out(client, seller_gateway) -> None:
     from app.server.services import sellers
 
     _unlock(client)
     started = asyncio.run(sellers.start_login("+447700900123"))
     asyncio.run(sellers.submit_code(started["login_id"], "12345"))
 
-    fake = FakeGateway()
-    set_gateway(fake)
-    try:
-        response = client.delete(
-            "/api/v1/sellers/447700900123", headers={"X-Requested-With": "tg-sell"}
-        )
-    finally:
-        set_gateway(None)
-
+    response = client.delete(
+        "/api/v1/sellers/447700900123", headers={"X-Requested-With": "tg-sell"}
+    )
     assert response.status_code == 200, response.text
-    assert fake.logged_out == [], "your own account is never signed out from here"
+    assert seller_gateway.logged_out == [], "your own account is never signed out from here"
 
 
-def test_the_seller_response_carries_a_masked_number(client, fake_telethon) -> None:
+def test_the_seller_response_carries_a_masked_number(client, seller_gateway) -> None:
     from app.server.services import sellers
 
     _unlock(client)

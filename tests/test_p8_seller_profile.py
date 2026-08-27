@@ -1,0 +1,335 @@
+"""Profile as an account-management centre: seller health, roles, sync runs, seller scans.
+
+Every Telegram call goes through the fake gateway — the whole point of finishing the seller
+half of the port. Nothing here signs anything out, and a test asserts it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from sqlalchemy import select
+
+from app.server.domain.states import SellerRole, SyncRunStatus
+from app.server.infra.db import session_scope
+from app.server.infra.models import (
+    Buyer,
+    BuyerChannel,
+    SellerAccount,
+    SyncRun,
+)
+from app.server.infra.telegram import VerifyOutcome, set_gateway
+from app.server.infra.telegram.fake import FakeGateway
+from app.server.infra.telegram.gateway import DialogMeta
+from app.server.worker import run_once
+
+CSRF = {"X-Requested-With": "tg-sell"}
+
+
+@pytest.fixture()
+def fake_gateway(data_dir):
+    fake = FakeGateway()
+    set_gateway(fake)
+    yield fake
+    set_gateway(None)
+
+
+def _connect(phone: str, **kwargs) -> None:
+    """Insert an already-connected seller row directly — the login flow is tested in P4."""
+    with session_scope() as session:
+        session.add(SellerAccount(phone=phone, authorized=True, active=True, label="op", **kwargs))
+
+
+def _unlock(client) -> None:
+    assert (
+        client.post("/api/v1/auth/unlock", json={"passphrase": "test-passphrase-123"}, headers=CSRF)
+        .status_code
+        == 200
+    )
+
+
+def _drain_scan(client, phone: str) -> dict:
+    """Run the worker until the scan settles.
+
+    Polls the *status* rather than ``run_once()``'s return, because the ``client`` fixture's
+    own background worker may have leased the task — in which case ``run_once()`` returns False
+    (nothing claimable) while the scan is still running. Each ``client.get`` pumps that worker,
+    so the status reliably reaches a terminal state either way. Deterministic under the
+    full-suite ordering, where a fixed ``run_once`` count raced (TODO §48).
+    """
+    for _ in range(60):
+        run_once()
+        scan = client.get(f"/api/v1/sellers/{phone}/conversation-scan").json()
+        if scan["status"] in ("completed", "failed", "cancelled"):
+            return scan
+    return client.get(f"/api/v1/sellers/{phone}/conversation-scan").json()
+
+
+def _six() -> list[DialogMeta]:
+    return [
+        DialogMeta(peer_id=1, is_user=True),
+        DialogMeta(peer_id=2, is_user=True, is_bot=True),
+        DialogMeta(peer_id=3, is_group=True),
+        DialogMeta(peer_id=4, is_supergroup=True),
+        DialogMeta(peer_id=5, is_channel=True),
+        DialogMeta(peer_id=6),
+    ]
+
+
+# ------------------------------------------------------------------ health sweep
+
+
+def test_health_sweep_refreshes_a_live_account_and_writes_a_run(fake_gateway) -> None:
+    from app.server.services.seller_health import sweep
+
+    _connect("447700900123")
+    fake_gateway.set_seller("447700900123", dialogs={"total": 9, "bots": 3, "groups": 2, "channels": 1}, photo=b"jpeg-bytes")
+
+    result = asyncio.run(sweep())
+    assert result == {"checked": 1, "updated": 1, "failed": 0}
+
+    with session_scope() as session:
+        row = session.scalar(select(SellerAccount).where(SellerAccount.phone == "447700900123"))
+        assert row.authorized is True
+        assert row.last_error is None
+        assert row.last_check_at is not None
+        assert row.dialogs["total"] == 9
+        assert row.has_photo is True
+        run = session.scalar(select(SyncRun).where(SyncRun.kind == "seller_health"))
+        assert run.status is SyncRunStatus.COMPLETED
+        assert run.target_type == "all"
+        assert (run.discovered, run.processed, run.updated) == (1, 1, 1)
+        assert run.next_run_at is not None
+
+
+def test_health_sweep_deauthorises_a_dead_session_but_never_signs_out(fake_gateway) -> None:
+    from app.server.services.seller_health import sweep
+
+    _connect("447700900123")
+    fake_gateway.set_seller("447700900123", outcome=VerifyOutcome.DEAD, detail="auth key gone")
+
+    asyncio.run(sweep())
+
+    with session_scope() as session:
+        row = session.scalar(select(SellerAccount).where(SellerAccount.phone == "447700900123"))
+        assert row.authorized is False, "a dead session is no longer connected"
+        assert row.last_error and "reconnect" in row.last_error.lower()
+    assert fake_gateway.logged_out == [], "reading health never signs an account out"
+
+
+def test_the_recurring_sweep_is_whoami_only_after_the_first_snapshot(fake_gateway) -> None:
+    """A snapshot enumerates up to 500 dialogs; doing that every 15 minutes earns a flood
+    wait (§49 E). The face and counts are taken once, then the sweep is whoami only."""
+    from app.server.services.seller_health import sweep
+
+    _connect("447700900123")
+    fake_gateway.set_seller("447700900123", dialogs={"total": 9}, photo=b"jpeg")
+
+    asyncio.run(sweep())  # first pass: whoami + snapshot (dialogs_at was None)
+    assert ("snapshot", "447700900123") in fake_gateway.seller_calls
+
+    fake_gateway.seller_calls.clear()
+    asyncio.run(sweep())  # second pass: whoami only
+    kinds = {kind for kind, _ in fake_gateway.seller_calls}
+    assert "whoami" in kinds
+    assert "snapshot" not in kinds, "the recurring sweep must not re-enumerate dialogs"
+
+
+def test_health_sweep_never_demotes_on_an_unreachable_exit(fake_gateway) -> None:
+    """A proxy outage is not a sign-out — the account stays authorised, with the reason noted."""
+    from app.server.services.seller_health import sweep
+
+    _connect("447700900123")
+    fake_gateway.set_seller("447700900123", outcome=VerifyOutcome.UNREACHABLE, detail="proxy down")
+
+    asyncio.run(sweep())
+
+    with session_scope() as session:
+        row = session.scalar(select(SellerAccount).where(SellerAccount.phone == "447700900123"))
+        assert row.authorized is True, "unreachable never demotes"
+        assert row.last_error and "reach" in row.last_error.lower()
+
+
+# ------------------------------------------------------------------ roles / failover
+
+
+def test_sellers_for_filters_by_role_and_skips_paused_and_dead(fake_gateway) -> None:
+    from app.server.services.price_sync import sellers_for
+
+    _connect("111", role=SellerRole.PRICES)
+    _connect("222", role=SellerRole.OFFERS)
+    _connect("333", role=SellerRole.BOTH)
+    with session_scope() as session:
+        session.add(SellerAccount(phone="444", authorized=True, active=False, role=SellerRole.BOTH))
+        session.add(SellerAccount(phone="555", authorized=False, active=True, role=SellerRole.BOTH))
+
+    with session_scope() as session:
+        prices = {s.phone for s in sellers_for(session, SellerRole.PRICES)}
+        offers = {s.phone for s in sellers_for(session, SellerRole.OFFERS)}
+    assert prices == {"111", "333"}, "prices-capable = prices + both, not paused/dead"
+    assert offers == {"222", "333"}
+
+
+# ------------------------------------------------------------------ sync now + runs
+
+
+def test_sync_now_records_a_per_account_run_visible_in_history(client, fake_gateway) -> None:
+    _connect("447700900123")
+    fake_gateway.set_seller("447700900123", dialogs={"total": 4})
+    _unlock(client)
+
+    accepted = client.post("/api/v1/sellers/447700900123/sync", headers=CSRF)
+    assert accepted.status_code == 202
+    for _ in range(20):
+        if not run_once():
+            break
+
+    runs = client.get("/api/v1/sellers/447700900123/sync-runs").json()
+    assert runs["total"] >= 1
+    seller_runs = [r for r in runs["items"] if r["target_type"] == "seller"]
+    assert seller_runs and seller_runs[0]["kind"] == "seller_health"
+    assert seller_runs[0]["status"] == "completed"
+
+
+# ------------------------------------------------------------------ patch / state
+
+
+def test_patch_changes_label_role_and_pause(client, fake_gateway) -> None:
+    _connect("447700900123")
+    _unlock(client)
+
+    body = {"label": "TR desk", "role": "prices", "active": False}
+    updated = client.patch("/api/v1/sellers/447700900123", json=body, headers=CSRF).json()
+    assert updated["label"] == "TR desk"
+    assert updated["role"] == "prices"
+    assert updated["active"] is False
+    assert updated["state"] == "paused"
+
+
+def test_derived_state_reads_the_four_facts(client, fake_gateway) -> None:
+    _connect("111")  # authorized + active, never checked -> connected
+    with session_scope() as session:
+        session.add(SellerAccount(phone="222", authorized=True, active=False))
+        session.add(SellerAccount(phone="333", authorized=False, active=False))
+    _unlock(client)
+
+    states = {r["phone"]: r["state"] for r in client.get("/api/v1/sellers").json()}
+    assert states["111"] == "connected"
+    assert states["222"] == "paused"
+    assert states["333"] == "needs_reconnect"
+
+
+# ------------------------------------------------------------------ seller conversation scan
+
+
+def test_seller_conversation_scan_end_to_end(client, fake_gateway) -> None:
+    _connect("447700900123")
+    fake_gateway.set_seller("447700900123", conversations=_six())
+    _unlock(client)
+
+    accepted = client.post(
+        "/api/v1/sellers/447700900123/conversation-scan", json={"store_details": True}, headers=CSRF
+    )
+    assert accepted.status_code == 202
+    # Queued — a background worker may already be running it, so accept any non-terminal state.
+    assert client.get("/api/v1/sellers/447700900123/conversation-scan").json()["status"] in (
+        "pending",
+        "running",
+        "completed",
+    )
+
+    scan = _drain_scan(client, "447700900123")
+    assert scan["status"] == "completed"
+    assert scan["total_conversations"] == 6
+    assert scan["seller_account_id"] is not None
+    assert scan["account_id"] is None
+
+    convs = client.get("/api/v1/sellers/447700900123/conversations").json()
+    assert convs["total"] == 6
+    kinds = sorted(row["conversation_type"] for row in convs["items"])
+    assert kinds == ["bot", "channel", "group", "person", "supergroup", "unknown"]
+
+    # The scan also shows up as a sync run in the account's history.
+    runs = client.get("/api/v1/sellers/447700900123/sync-runs").json()
+    assert any(r["kind"] == "seller_conversations" and r["status"] == "completed" for r in runs["items"])
+
+
+def test_seller_conversation_scan_double_click_is_a_conflict(client, fake_gateway) -> None:
+    _connect("447700900123")
+    fake_gateway.set_seller("447700900123", conversations=_six())
+    _unlock(client)
+
+    first = client.post("/api/v1/sellers/447700900123/conversation-scan", json={}, headers=CSRF)
+    second = client.post("/api/v1/sellers/447700900123/conversation-scan", json={}, headers=CSRF)
+    assert first.status_code == 202
+    assert second.status_code == 409
+
+
+def test_seller_conversations_search_and_type_filter(client, fake_gateway) -> None:
+    _connect("447700900123")
+    fake_gateway.set_seller(
+        "447700900123",
+        conversations=[
+            DialogMeta(peer_id=1, is_user=True, is_bot=True, title="TG-Lion", username="tglion"),
+            DialogMeta(peer_id=2, is_channel=True, title="Lion prices", username="lionprices"),
+            DialogMeta(peer_id=3, is_group=True, title="Sellers chat"),
+        ],
+    )
+    _unlock(client)
+    client.post(
+        "/api/v1/sellers/447700900123/conversation-scan", json={"store_details": True}, headers=CSRF
+    )
+    assert _drain_scan(client, "447700900123")["status"] == "completed"
+
+    only_bots = client.get("/api/v1/sellers/447700900123/conversations", params={"type": "bot"}).json()
+    assert only_bots["total"] == 1 and only_bots["items"][0]["title"] == "TG-Lion"
+
+    found = client.get("/api/v1/sellers/447700900123/conversations", params={"q": "prices"}).json()
+    assert found["total"] == 1 and found["items"][0]["title"] == "Lion prices"
+
+
+# ------------------------------------------------------------------ photo
+
+
+def test_photo_is_a_real_404_when_there_is_none(client, fake_gateway) -> None:
+    _connect("447700900123")
+    _unlock(client)
+    assert client.get("/api/v1/sellers/447700900123/photo").status_code == 404
+
+
+# ------------------------------------------------------------------ price sync records a run
+
+
+def test_price_sync_records_a_run_and_reads_the_three_day_window(fake_gateway) -> None:
+    from app.server.infra.telegram import Message
+    from app.server.services.price_sync import sync_all
+
+    _connect("447700900123")
+    with session_scope() as session:
+        buyer = Buyer(
+            key="tglion",
+            display_name="TG-Lion",
+            bot_handle="@tglion",
+            peer_id=555,
+            commands={"prices": "/list"},
+            active=True,
+        )
+        session.add(buyer)
+        session.flush()
+        session.add(BuyerChannel(buyer_id=buyer.id, channel_peer_id=777, title="prices", active=True))
+
+    fake_gateway.add_chat(555, handle="@tglion", replies={"/list": ["🇺🇿+998–UZ: 0.40$"]})
+    channel = fake_gateway.add_chat(777, handle="@lionprices")
+    channel.history.append(Message(id=1, peer_id=777, text="🇷🇺+7–RU: 1.40$", at=""))
+
+    report = asyncio.run(sync_all(actor="test"))
+    assert report.parsed >= 1
+    assert fake_gateway.logged_out == []
+
+    with session_scope() as session:
+        run = session.scalar(select(SyncRun).where(SyncRun.kind == "price_sync"))
+        assert run is not None
+        assert run.status is SyncRunStatus.COMPLETED
+        assert run.target_type == "seller"
+        assert run.target_id == "447700900123"

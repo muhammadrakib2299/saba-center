@@ -33,10 +33,14 @@ imports ──< accounts >── proxies
                                     │  ├──< buyer_channels
                                     │  ├──< buyer_balances
                                     │  └──< country_capacity
-                            seller_accounts ──< buyer_seller_bindings
+                            seller_accounts ──< conversation_scans >── accounts
+                                                       └──< account_conversations
 
-tasks · audit_events · settings                 (no parents)
+tasks · audit_events · settings · sync_runs      (no parents)
 ```
+
+`conversation_scans` and `account_conversations` hang off **either** an inventory `account`
+or a `seller_account` — exactly one, by CHECK (§3.21).
 
 ## 2. State enums
 
@@ -284,9 +288,29 @@ reconciliation.
 ### 3.10 `seller_accounts`
 
 `id` · `phone` · `telegram_user_id` · `username` · `label` · `authorized` · `session_path` ·
-`last_check_at` · `active` · `created_at`. Several may be connected (**B28**);
-`buyer_seller_bindings(buyer_id, seller_account_id)` records which seller a buyer knows. The
-login code is typed by the operator and never stored.
+`last_check_at` · `active` · `role` · `has_photo` · `photo_at` · `dialogs` · `dialogs_at` ·
+`last_error` · `cooldown_until` · `created_at`. Several may be connected (**B28**). The login
+code is typed by the operator and never stored.
+
+The seven columns after `active` make a connected account managed like the inventory it sells,
+and mirror what `accounts` already carries so the two read the same way:
+
+- `role` — `prices` \| `offers` \| `both` (CHECK). Lets a second connected account be failover
+  or load-spreading rather than decoration; `both` is what a single account has always done.
+- `has_photo` / `photo_at` — the profile photo, on the same `looked-and-none` vs `never-looked`
+  rule as `accounts` (`has_photo=0` with a `photo_at` means we looked and there is none).
+- `dialogs` / `dialogs_at` — chat counts by kind, from the last health snapshot.
+- `last_error` — the most recent health failure, sanitised; cleared when it next answers.
+- `cooldown_until` — a flood wait defers the next check to here rather than hammering (**V5**).
+
+**State stays derived** from `authorized × active × last_error × cooldown_until`, never
+duplicated into a status column — two sources of truth for one fact is how the *3 connected /
+2 connected* split (**§48**) happened.
+
+There is **no `buyer_seller_bindings` table.** It was specified here and never built, and it
+does not need to be: `offers.seller_account_id` and `sell_runs.seller_account_id` already
+record which account acted. A binding table earns its place only when a buyer must be pinned
+to one seller, which nothing requires yet.
 
 ### 3.11 `sell_runs`
 
@@ -393,20 +417,43 @@ and its account set come from the request and the token, never from a settings r
 
 ### 3.21 `conversation_scans`
 
-One conversation-classification pass over one account — a workflow deliberately separate
-from import, so an import never fails because a scan fails. `id` · `account_id` (FK,
-CASCADE) · `status` (`pending · running · completed · failed · cancelled`, CHECK) ·
-`total_conversations` · `person_count` · `bot_count` · `group_count` · `supergroup_count` ·
-`channel_count` · `unknown_count` · `started_at` · `finished_at` · `error` · `created_at` ·
-`updated_at`. Index: `(account_id, started_at)`.
+One conversation-classification pass over one account **or one connected seller** — a workflow
+deliberately separate from import, so an import never fails because a scan fails. `id` ·
+`account_id` (FK, CASCADE, **nullable**) · `seller_account_id` (FK, CASCADE, **nullable**) ·
+`status` (`pending · running · completed · failed · cancelled`, CHECK) · `total_conversations` ·
+`person_count` · `bot_count` · `group_count` · `supergroup_count` · `channel_count` ·
+`unknown_count` · `started_at` · `finished_at` · `error` · `created_at` · `updated_at`.
+Indexes: `(account_id, started_at)`, `(seller_account_id, started_at)`.
+
+**Exactly one owner.** `CHECK ((account_id IS NOT NULL) + (seller_account_id IS NOT NULL) = 1)`.
+The seller reuses the whole classification pipeline — idempotent storage, soft-cancel, CSV
+export and its tests — rather than a parallel `seller_conversations` table, which would be the
+duplicate system the rules forbid (**Rule 5**). The cost of the polymorphic owner is one CHECK.
 
 ### 3.22 `account_conversations`
 
 Optional per-conversation metadata kept when a scan is asked to store details. **No message
-bodies or content — ever.** `id` · `account_id` (FK, CASCADE) · `scan_id` (FK, CASCADE) ·
+bodies or content — ever.** `id` · `account_id` (FK, CASCADE, **nullable**) ·
+`seller_account_id` (FK, CASCADE, **nullable**) · `scan_id` (FK, CASCADE) ·
 `external_conversation_id` (nullable 64-bit peer id) · `conversation_type`
 (`person · bot · group · supergroup · channel · unknown`, CHECK) · `title` · `username` ·
-`is_archived` · `is_pinned` · `last_activity_at` · `created_at` · `updated_at`.
+`is_archived` · `is_pinned` · `last_activity_at` · `created_at` · `updated_at`. Index:
+`(seller_account_id, conversation_type)`. Same one-owner CHECK as `conversation_scans`.
+
+### 3.23 `sync_runs`
+
+*Every background pass, made observable — the brief's §10/§11*
+
+`id` · `kind` (`seller_health` \| `price_sync` \| `seller_conversations` — a plain string, not
+a CHECK, because this is an observability log whose vocabulary will grow) · `target_type`
+(`seller` \| `account` \| `buyer` \| `all`) · `target_id` (the phone, id or key; null for an
+all-targets pass) · `status` (`running · completed · failed`, CHECK) · `started_at` ·
+`finished_at` · `duration_ms` · `discovered` · `processed` · `updated` · `skipped` · `failed` ·
+`error` · `next_run_at` · `task_id`. Index: `(target_type, target_id, started_at)`.
+
+This is what makes a scheduled pass retryable and auditable from a screen instead of from the
+log — the card's *Synced 2 min ago · next in 13 min · Healthy* and the detail page's full run
+history with a **Retry** both read from here. Pruned by the existing daily retention job.
 
 ## 4. The three queries that matter
 

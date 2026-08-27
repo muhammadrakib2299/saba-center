@@ -6,7 +6,7 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-27** (SESSION.md §47)
+Last updated: **2026-08-27** (SESSION.md §50 — Profile management centre built & verified)
 
 > **This file describes the workstation it was written on.** `data/` is git-ignored — correctly,
 > it holds live credentials — so the database does **not** travel between machines with the code.
@@ -168,6 +168,35 @@ stayed `completed`; no account's availability moved. → **[Q17]** below.
 ---
 
 ## 🟠 Next code work
+
+### ✅ Closed 2026-08-27 — Profile as an account-management centre (SESSION.md §50)
+
+The whole §49 design, built and verified in a browser. `434 passed / 5 skipped`.
+
+- [x] **The dead-session bug, the four Phase-0 defects.** `DialogPicker` draws the `409` error
+      and a **Reconnect** now; *Reconnect* prefills the number; `no_seller` and the onboarding
+      seller step point at `/profile`; "connected" is `authorized` in both places, with a
+      separate *"all paused"* notice. A password-reveal toggle on the cloud-password step.
+- [x] **The port has a seller half.** `SellerSession.whoami/snapshot/dialogs`, a `LoginSession`
+      protocol, real adapter + fake, and `services/sellers.py` off raw Telethon. The
+      `FakeTelegramClient` monkeypatch is deleted; the dead session is a real test.
+- [x] **A 15-minute health sweep** (`seller_health`) — a DEAD session flips to *reconnect*,
+      UNREACHABLE never demotes, a flood wait cools down, and a sign-out is never how it is
+      fixed. **Multi-account means it**: `sellers_for(role)` for prices and offers.
+- [x] **Three-day channel lookback** replaces `CHANNEL_LOOKBACK = 40`.
+- [x] **The schema** — `5f1a2c9d6e40`: seven seller columns, `sync_runs`, the nullable
+      conversation owner + one-owner CHECK. Verified on a copy of the real DB.
+- [x] **The Profile page and the `/profile/:phone` detail route** — card grid, health banner,
+      tiles, state-driven actions; Overview · Conversations (paged/searchable/type-filtered) ·
+      Bots & channels · Sync history. Every pass writes a `sync_runs` row.
+- [x] **`buyer_seller_bindings` doc corrected** — it is not, and need not be, a table.
+
+Still open from that area:
+
+- [ ] **The account-side conversations endpoint is still limit-only.** The seller side got the
+      paged/searchable/type-filtered `GET /sellers/{phone}/conversations`;
+      `GET /accounts/{phone}/conversations` should get the same `Page[T]` + `q` + `type`.
+
 
 - [ ] **[Q17] The seven "key not registered" scan failures.** The accounts answered `whoami`
       seconds earlier, through the same exit, in the same process. Concurrent use, or key

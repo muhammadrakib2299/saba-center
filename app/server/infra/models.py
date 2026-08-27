@@ -16,6 +16,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     Enum,
     ForeignKey,
     Index,
@@ -38,6 +39,8 @@ from ..domain.states import (
     OfferState,
     QuarantineReason,
     RunState,
+    SellerRole,
+    SyncRunStatus,
     TaskState,
     Transport,
     Verdict,
@@ -404,7 +407,14 @@ class Buyer(Base):
 
 
 class SellerAccount(Base):
-    """One of the operator\'s own accounts. Never inventory, never sold (**B28**, **D19**)."""
+    """One of the operator\'s own accounts. Never inventory, never sold (**B28**, **D19**).
+
+    The columns mirror what ``accounts`` already carries (photo, chat counts, last error,
+    cooldown) so the two are read the same way. State stays *derived* from
+    ``authorized × active × last_error × cooldown_until`` rather than duplicated into a status
+    column — two sources of truth for one fact is how the *3 connected / 2 connected* split
+    happened in the first place.
+    """
 
     __tablename__ = "seller_accounts"
 
@@ -417,6 +427,29 @@ class SellerAccount(Base):
     session_path: Mapped[str | None] = mapped_column(Text)
     last_check_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    role: Mapped[SellerRole] = mapped_column(
+        _enum(SellerRole, "seller_role"), default=SellerRole.BOTH
+    )
+    """Prices · offers · both. Lets a second connected account be failover or load-spreading
+    rather than decoration — nothing read it back before this."""
+
+    has_photo: Mapped[bool] = mapped_column(Boolean, default=False)
+    photo_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When the profile photo was last fetched. ``has_photo=0`` with a ``photo_at`` set means
+    we looked and there is none; both null means nobody has looked — same as ``accounts``."""
+
+    dialogs: Mapped[dict] = mapped_column(JSON, default=dict)
+    """Chat counts by kind, from the last health snapshot — the account's face and shape
+    without signing in by hand."""
+    dialogs_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    last_error: Mapped[str | None] = mapped_column(Text)
+    """The most recent health-check failure, sanitised. Cleared when it next answers."""
+    cooldown_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """A flood wait defers the next check to here rather than hammering (**V5** — every
+    account shares one api_id, so flood behaviour is a shared resource)."""
+
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
@@ -722,9 +755,16 @@ class ConversationScan(Base):
     __tablename__ = "conversation_scans"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    account_id: Mapped[int] = mapped_column(
+    account_id: Mapped[int | None] = mapped_column(
         ForeignKey("accounts.id", ondelete="CASCADE"), index=True
     )
+    seller_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("seller_accounts.id", ondelete="CASCADE"), index=True
+    )
+    """Exactly one of ``account_id`` / ``seller_account_id`` is set (CHECK below). The same
+    classification pipeline serves an inventory account and one of the operator's own — the
+    alternative, a parallel ``seller_conversations`` table, is the duplicate system the rules
+    forbid, and the cost of the polymorphic owner is one CHECK constraint."""
     status: Mapped[ConversationScanStatus] = mapped_column(
         _enum(ConversationScanStatus, "conversation_scan_status"),
         default=ConversationScanStatus.PENDING,
@@ -747,7 +787,14 @@ class ConversationScan(Base):
         back_populates="scan", cascade="all, delete-orphan"
     )
 
-    __table_args__ = (Index("ix_conversation_scans_account_started", "account_id", "started_at"),)
+    __table_args__ = (
+        Index("ix_conversation_scans_account_started", "account_id", "started_at"),
+        Index("ix_conversation_scans_seller_started", "seller_account_id", "started_at"),
+        CheckConstraint(
+            "(account_id IS NOT NULL) + (seller_account_id IS NOT NULL) = 1",
+            name="ck_conversation_scans_one_owner",
+        ),
+    )
 
 
 class AccountConversation(Base):
@@ -761,9 +808,13 @@ class AccountConversation(Base):
     __tablename__ = "account_conversations"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    account_id: Mapped[int] = mapped_column(
+    account_id: Mapped[int | None] = mapped_column(
         ForeignKey("accounts.id", ondelete="CASCADE"), index=True
     )
+    seller_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("seller_accounts.id", ondelete="CASCADE"), index=True
+    )
+    """Exactly one of ``account_id`` / ``seller_account_id`` is set (CHECK below)."""
     scan_id: Mapped[int] = mapped_column(
         ForeignKey("conversation_scans.id", ondelete="CASCADE"), index=True
     )
@@ -780,3 +831,58 @@ class AccountConversation(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
     scan: Mapped[ConversationScan] = relationship(back_populates="conversations")
+
+    __table_args__ = (
+        Index("ix_account_conversations_seller_type", "seller_account_id", "conversation_type"),
+        CheckConstraint(
+            "(account_id IS NOT NULL) + (seller_account_id IS NOT NULL) = 1",
+            name="ck_account_conversations_one_owner",
+        ),
+    )
+
+
+# --------------------------------------------------------------------------
+# Background synchronisation, made observable.
+#
+# Every scheduled or on-demand pass — a seller health check, an hourly price pull, a seller
+# conversation scan — writes one row here: what it found, what it changed, and what failed.
+# That is what makes a background pass retryable and auditable from a screen instead of from
+# the log. The brief's §10/§11, verbatim.
+# --------------------------------------------------------------------------
+
+
+class SyncRun(Base):
+    """One synchronisation pass over one target, with its counts and its outcome."""
+
+    __tablename__ = "sync_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32), index=True)
+    """``seller_health`` · ``price_sync`` · ``seller_conversations``. A plain string, not a
+    CHECK enum: this is an observability log and its vocabulary will grow."""
+    target_type: Mapped[str] = mapped_column(String(20), default="")
+    """``seller`` · ``account`` · ``buyer`` · ``all`` — what ``target_id`` points at."""
+    target_id: Mapped[str | None] = mapped_column(String(64))
+    """The phone, id or key the pass ran over. Null for an all-targets pass."""
+
+    status: Mapped[SyncRunStatus] = mapped_column(
+        _enum(SyncRunStatus, "sync_run_status"), default=SyncRunStatus.RUNNING, index=True
+    )
+    started_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+
+    discovered: Mapped[int] = mapped_column(Integer, default=0)
+    processed: Mapped[int] = mapped_column(Integer, default=0)
+    updated: Mapped[int] = mapped_column(Integer, default=0)
+    skipped: Mapped[int] = mapped_column(Integer, default=0)
+    failed: Mapped[int] = mapped_column(Integer, default=0)
+
+    error: Mapped[str | None] = mapped_column(Text)
+    next_run_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When the next pass of this kind is due — what the card's *next in 13 min* reads."""
+    task_id: Mapped[int | None] = mapped_column(Integer)
+
+    __table_args__ = (
+        Index("ix_sync_runs_target", "target_type", "target_id", "started_at"),
+    )

@@ -4772,3 +4772,507 @@ deliberately rather than noting again. Added to `TODO.md`.
 `app/web/src/features/settings/SettingsPage.tsx`, `app/web/src/App.tsx`,
 `app/web/src/components/icons.tsx`, `app/web/src/features/onboarding/tourSteps.tsx`,
 `docs/UI-UX.md`, `docs/ARCHITECTURE.md`, `README.md`, `docs/TODO.md`, `SESSION.md`.
+
+---
+
+## 49 · 2026-08-27 — Profile as an account-management centre: the exploration, and the design it produced
+
+**Asked for:** explore `/profile` and the architecture behind it end to end, explore twenty-two
+UI/UX reference pages, and then *design* — not build — a complete account-management centre:
+account cards, multi-account workflows, authorisation states, bots/groups/conversations, a
+synchronisation engine with a 15-minute and an hourly cadence and a three-day first migration,
+the database and backend to carry it, and an account-detail page. **Nothing was implemented.**
+This entry is the analysis and the plan.
+
+### How the running app was seen at all
+
+`/profile` on the operator's instance is behind the vault gate, and §22 established that this
+log does not type the operator's passphrase into a field. Same method as §32 and §12: a
+throwaway instance — own data directory under the scratchpad, own disposable passphrase,
+`TGSELL_TELEGRAM_FAKE=1`, four synthetic seller accounts across every state, 24 accounts, six
+conversation scans — with `scratchpad/serve_demo.py` handing the browser a token from
+`auth.issue_token_for_tests()`. Port 8766, so the real instance on 8765 was never touched.
+The operator's real vault was never opened.
+
+That method immediately paid for itself: it is how the 409 bug below was found.
+
+---
+
+### A · What is actually there
+
+**The page.** One `Panel`, one flat `<ul>`, one row per account: a state dot, label,
+`@username`, a pill, masked phone + Telegram id, *checked 4m ago*, one button
+(**Bots & channels** or **Reconnect**), and an unlabelled trash icon. Four rows occupy 300px
+of a 733px viewport; the rest is empty. Three overlays hang off it — the connect modal, the
+dialog picker, the disconnect confirmation.
+
+It is the least-developed screen in the app, and the gap is not subtle. `Inventory` on the
+same instance carries a search field, five counted filter chips, two toggles, a filters panel,
+an active-filter chip, a column picker, a sortable ten-column table with pinned number and
+actions, a totals row and full pagination. `Buyers` is a two-column card grid with per-card
+key/value matrices, state pills, warning chips and a pinned-peer footer. `Profile` is a list.
+
+**The data.** `seller_accounts` is ten columns: `phone`, `telegram_user_id`, `username`,
+`label`, `authorized`, `session_path`, `last_check_at`, `active`, `created_at`, `id`. There is
+no photo, no counts, no sync state, no error, no role. `SellerOut` returns nine of them.
+Every fact the brief asks a card to show is absent from the schema and from the API.
+
+**The backend.** `services/sellers.py` runs the login (phone -> code -> optional cloud password),
+persists on success, lists dialogs, and disconnects. Codes and passwords are held in memory for
+the moment Telegram takes to accept them and never written — asserted by a test that searches
+the row *and* the audit trail for the digits typed (**I7**). That part is right and stays.
+
+**What already exists that this design should reuse rather than rebuild:**
+
+| Already built | Where | Reused for |
+|---|---|---|
+| `ConversationScan` + `AccountConversation` | `services/conversations.py` | seller conversation lists — classification into person/bot/group/supergroup/channel, idempotent detail storage, soft-cancel, CSV export, all tested |
+| Six conversation endpoints | `routes/accounts.py:464-620` | the same six for sellers |
+| `ConversationScanSection` | `inventory/AccountDrawer.tsx:374` | the counts tiles + list, verbatim |
+| Readiness checklist (`READY TO SELL?`) | `AccountDrawer` | a connection-health checklist per seller |
+| Leased durable queue | `worker.py` | every sync job; already survives restarts and reclaims dead leases |
+| DB-timestamped scheduler | `jobs.py` | the 15-minute and hourly cadences; a dead job shows as an ageing timestamp, not an absence |
+| Hourly price pull through a seller | `services/price_sync.py` | *is* the hourly sync the brief describes |
+| `Modal` · `Drawer` · `Tabs` · `DataTable` · `Pagination` · `Toggle` (indeterminate) · `Pill` · `Stat` · `Steps` · `Progress` · `EmptyState` · `ErrorState` · skeletons | `components/ui.tsx`, `components/table.tsx` | every surface below |
+
+`Modal` already does what FlyonUI's docs prescribe — fixed header, `scroll-area min-h-0 flex-1`
+body, fixed footer, `max-h-[88vh]`, four widths. `Checkbox` already sets `indeterminate`.
+**Nothing in the reference list needs a library this app does not have.**
+
+---
+
+### B · What is wrong
+
+**Four defects, found by using it.**
+
+1. **An authorisation failure renders as an empty account.** Clicking *Bots & channels* on a
+   seller whose session is gone returns
+   `409 · "447700900123 is no longer authorised. Connect it again."` — and `DialogPicker`
+   draws **"Nothing matches · Only bots, channels and groups are listed"**. It handles
+   `isLoading` and never `isError`, so `dialogs.data` is `undefined`, `rows` is `[]`, and a dead
+   session is indistinguishable from an account with no chats. Verified against the running
+   app, network response quoted above.
+2. **Reconnect does not know which account it is reconnecting.** Both the row's *Reconnect* and
+   the page's *Connect* call the same `onConnect()` with no argument, so the operator retypes a
+   number the app is displaying two inches away.
+3. **Two definitions of "connected", 300px apart.** `/profile` counts `authorized` and says
+   *3 connected of 4 known*; `services/onboarding.py:26` counts `authorized AND active` and the
+   Dashboard checklist says *2 connected*. Both were true on the same instance at the same
+   moment.
+4. **Stale deep links after §48 moved the page.** `notifications.py:296` sends the
+   *No Telegram account is connected* notice to `/settings`, and `onboarding.status()` returns
+   `to: "/settings"` for the `seller` step. Both should be `/profile`. `WORKFLOWS.md` §10 still
+   opens *"Settings -> Connect account"*.
+
+**Three architectural gaps.**
+
+5. **The Telegram port has no seller half.** `AccountSession` declares `whoami`, `snapshot` and
+   `dialogs`; `SellerSession` declares `send`, `history`, `await_reply`, `click`, `resolve`,
+   `close` — and none of the three. So `sellers.py` imports `telethon.TelegramClient` directly
+   for login and for `list_dialogs`. Consequences: `TGSELL_TELEGRAM_FAKE=1` does nothing for the
+   seller path (which is how defect 1 surfaced), and the seller tests have to monkeypatch
+   `telethon.TelegramClient` with a hand-rolled `FakeTelegramClient` instead of using the fake
+   gateway every other test uses. `ARCHITECTURE.md` §117 calls the port "one hard boundary"; the
+   seller side leaks through it.
+6. **Multi-account is decoration.** `price_sync.active_seller()` takes the **first**
+   `authorized AND active` row by `created_at` and every hourly price pull goes through it.
+   `selling.py:465` can accept a `seller_phone`, but no UI passes one. Connecting a second
+   account changes nothing — no failover, no load spreading, no role. `DATABASE.md` §3.10
+   specifies `buyer_seller_bindings(buyer_id, seller_account_id)`; that table does not exist.
+   (`sell_runs.seller_account_id` and `offers.seller_account_id` *do*, so the schema already
+   records which seller acted — nothing reads it back.)
+7. **Nothing ever re-checks a seller.** `last_check_at` is written once, at connect. There is no
+   health job. An account signed out from another device reads *connected · checked 4m ago*
+   until the next hourly price pull fails, and then the failure is reported against the **buyer**
+   (`price_sync.errors`), not the account that caused it. This is the single biggest reason the
+   page needs a sync story at all.
+
+**Smaller things.** No avatar anywhere (the schema has `has_photo`/`photo_at` for inventory
+accounts and nothing for sellers). `active` is displayed as a `paused` pill with **no control to
+change it** — the state is reachable only by direct DB edit. The trash icon carries a `title` and
+no label. The header subtitle and the panel hint print the same sentence twice. No detail view,
+no sync information, no conversation counts, no bots/groups counts, no history.
+
+---
+
+### C · The reference pass, and what survived it
+
+All twenty-two URLs were opened. Honest scorecard, because most of them do not apply.
+
+| Source | Taken | Why |
+|---|---|---|
+| daisyUI **card** | `card-actions` as a *declared region*, and `card-side` (media left, body right) | An account card needs one actions area, not buttons scattered through the body. `card-side` is the avatar-left layout exactly |
+| daisyUI **alert** | *title + description + action*, and the `soft` fill | Becomes "Conversation sync failed — 4 conversations could not be synchronised. **[Retry]**". `alert-soft` is already this app's `bg-bad-soft` convention |
+| daisyUI **accordion** | the `<details>` form, and *one open at a time* | `<details>` content stays findable by the browser's own Ctrl+F while collapsed — the right container for "Technical details" under a sync error |
+| daisyUI **breadcrumbs** | overflow-scrolls rather than wrapping | The app has no breadcrumbs at all today; the detail route needs one |
+| daisyUI **OTP** | one input with `maxlength` + `pattern`, spans purely visual; an `error` colour on the boxes | The current `CodeInput` is five separate inputs. It handles paste, but a single input is what `autocomplete="one-time-code"` actually fills, and a rejected code should colour the boxes rather than only print a banner above them |
+| daisyUI **toggle** / **swap** | indeterminate; `swap-rotate` for a two-state icon | Already have `Checkbox` indeterminate. `swap` is the pause/resume affordance |
+| FlyonUI **join** | input + select + button as one welded control | The conversations search bar: *find…* + *type* + *selected* |
+| FlyonUI **modal** | scroll-inside-body, four dialog widths | Confirms the existing `Modal` is already correct — no change |
+| FlyonUI **toggle-password** | eye/eye-off swap, `aria-label`, works inside a dialog | The cloud-password step is typed blind today. This is the one form control worth adding |
+| daisyUI **countdown** | a `--value` digit transition | Rejected as a component; the *idea* (a live "next sync in 12:43") is served by the 1-second ticker `ConnectAccount.tsx` already runs |
+| **Rejected outright** | graygrids profiles/cards/lists/toggles; FlyonUI browser mockup; FlyonUI animation (`tailwindcss-motion`); daisyUI theme-controller, file-input | graygrids is a marketing catalogue whose previews are broken placeholders and whose profile styles are consumer social pages (cover banner, Follow button) — wrong genre for an operator console. The browser mockup frames content for documentation. `tailwindcss-motion` is a build dependency for decoration and contradicts this app's own Principle 1. Theme control and file upload already exist or have no use here |
+
+The single most useful reference was not in the list: **this app's own `Buyers` page and
+`AccountDrawer`**. Cards with a key/value matrix and a pinned footer, and a drawer with a
+readiness checklist over sectioned rows with a sticky action bar, are both already here, both
+already dark-mode correct, and both already what the brief describes.
+
+---
+
+### D · Proposed UI
+
+```text
+/profile — Account management
+├── PageHeader   "3 connected · 1 needs attention · prices 4 min old"
+│                 [Sync all]   [+ Connect an account]
+├── Banner       only when something is wrong, naming the account and the consequence:
+│                "Old number lost its authorisation 26 h ago. Prices have been read
+│                 through TR desk since."                            [Reconnect]
+├── Stat row     Connected · Reading prices · Conversations · Last sync
+├── Card grid    2-up >=1280px · 1-up below
+│   └── Account card
+│         avatar · label · @username · id · role chip · state pill
+│         Conversations   Bots   Groups   Channels          (four figures)
+│         Synced 2 min ago · next in 13 min · Healthy
+│         [View]  [Sync now]  [...]
+└── Footer       disconnect != sign out                     (kept verbatim — it is good)
+
+/profile/:phone — Account detail
+├── Breadcrumb   Profile › Rakib · main
+├── Identity     avatar · name · @username · id · masked phone · state · role
+│                [Sync now] [Reconnect] [...]
+└── Tabs
+    ├── Overview        connection checklist · statistics · which buyers read through it
+    ├── Conversations   paged table · search · type/selected/sync filters · row -> drawer
+    ├── Bots & channels the existing DialogPicker, promoted out of its modal
+    └── Sync history    table of sync runs: type · started · duration · status ·
+                        discovered/updated/failed · error · [Retry]
+```
+
+**Why a route and not a drawer.** Inventory uses a drawer because you are scanning 500 rows and
+want the filters and scroll position back when you close it. Here there are a handful of
+long-lived identities and the detail contains *two tables of its own*; a table inside a drawer
+inside a page is cramped. A route is also linkable, which is what lets the health notice
+deep-link to the account that broke. `/profile/:phone` rather than `/profile/accounts/:id`
+because the whole API is already keyed by phone (`/accounts/{phone}`, `/sellers/{phone}`) and
+`phone` is the unique key on the table — a second identifier would buy nothing.
+
+**Why cards and not a table.** `UI-UX.md` Principle 1 says *no card grids where a table belongs*.
+A table belongs where rows are homogeneous and numerous. Seller accounts are neither: there are
+realistically fewer than ten, and each carries heterogeneous state (role, auth, sync health,
+four counts, an error sentence) that a row cannot hold without becoming unreadable. `Buyers`
+made the same call for the same reason. If the count ever passes ~12 the same data goes into a
+`DataTable`; the card grid is not load-bearing.
+
+**Action placement, deliberately.** Primary is **View** — everything else lives inside it, so the
+card stays scannable. Secondary is **Sync now**, which becomes **Reconnect** (accent) when
+authorisation is gone, because at that moment nothing else on the card is worth doing. The
+overflow menu carries Rename · Set role · Pause/Resume · Scan conversations · Bots & channels ·
+Copy Telegram id · **Disconnect** (danger, separated by a divider). `Sync now` is disabled with a
+stated reason while an account is paused, rate-limited or already syncing — never silently
+absent, because a control that vanishes is a control nobody finds. Only **Disconnect** confirms;
+pause and sync are reversible and confirming them is noise.
+
+---
+
+### E · Proposed synchronisation — and where it departs from the brief
+
+The brief prescribes 15-minute incremental sync, an initial three-day migration of conversation
+history, and an hourly full conversation sync that also updates prices. Three of those four ideas
+are right for this codebase. One is not, and it is worth being explicit rather than quietly
+building it.
+
+**The hourly pass already exists.** `jobs.py` runs `sync_prices_all` every hour, through the
+connected seller, into `buyer_country_prices`. That *is* the brief's hourly sync. It needs one
+change, below.
+
+**The 15-minute pass should be health, not conversations.** What is actually broken today is that
+nothing re-checks authorisation. A cheap `whoami()` per authorized seller — one call, a few
+hundred bytes — every 15 minutes turns *"connected · checked 4m ago"* from a memory of the
+connect click into a fact. Re-reading a chat list every 15 minutes would cost a `dialogs()`
+enumeration per account per quarter-hour for data that changes weekly, and Telegram answers that
+with flood waits. The brief asks for the simplest architecture that is reliable; this is where
+the two requirements point in opposite directions, and health wins.
+
+**Three days of message history is the one thing that should not be built as written.**
+`AccountConversation`'s own docstring is *"Deliberately **not** message content: no bodies, no
+transcripts, no media"*, and `SECURITY.md` carries that as a decision. For a *seller* account
+those conversations are the operator's own private chats. Storing three days of every one of them
+would reverse a deliberate decision, grow the database by orders of magnitude, and put private
+message bodies on disk beside credentials.
+
+The intent behind the request — *don't lose history between passes, and keep prices current* — is
+real, and there is a precedent for how this codebase already satisfies it. Message content **is**
+stored, in `transcripts`, but only for buyer offer dialogues: **content is kept only where it is
+evidence for money.** So:
+
+> **Three days becomes a lookback window, not an archive.** `price_sync.CHANNEL_LOOKBACK = 40`
+> is replaced by a three-day time bound on the buyer price channels and buyer chats — the
+> conversations that already store content. A channel that posts sixty times a day currently
+> loses history between passes; a three-day window fixes a real bug the brief accidentally found.
+> Every other conversation syncs metadata only: title, type, username, pinned, archived,
+> last activity.
+
+Resulting cadence:
+
+```text
+connect  ──►  snapshot (photo + counts)  ──►  conversation scan  ──►  first sync_run row
+                                                     │
+      ┌──────────────────────────────────────────────┴────────────────────────────┐
+      │                                                                           │
+  every 15 min                     every hour                        every 6 h / on demand
+  seller_health                    sync_prices_all (exists)          seller_conversations
+  whoami() per account             ask each buyer · read each        dialogs() -> classify ->
+  -> authorized · last_check_at    channel, 3-day lookback           ConversationScan +
+  -> cooldown_until on FloodWait   -> buyer_country_prices           AccountConversation rows
+      │                                      │                                    │
+      └──────────────────────────────────────┴────────────────────────────────────┘
+                                             ▼
+                                  one sync_runs row per pass
+                      started · finished · duration · status · discovered ·
+                      processed · updated · skipped · failed · error · next_run_at
+                                             ▼
+                            card:  "Synced 2 min ago · next in 13 min · Healthy"
+                            tab :   the full run history, with [Retry]
+```
+
+Everything runs on the machinery that is already there: `worker.enqueue` for the work,
+`jobs.JOBS` for the cadence, the leased `tasks` table for restart-survival and retry, per-account
+task exclusivity (**B23**) so two passes never open one session at once, and `cooldown_until` so
+a flood wait defers rather than hammers. **No queue broker, no scheduler library, no new
+process.**
+
+---
+
+### F · Proposed database — three changes, one new table
+
+1. **`seller_accounts` gains seven columns**, chosen to mirror what `accounts` already carries so
+   the two are read the same way: `has_photo`, `photo_at`, `dialogs` (JSON), `dialogs_at`,
+   `last_error`, `cooldown_until`, `role` (`prices` · `offers` · `both`).
+   State stays derived from `authorized` × `active` × `last_error` × `cooldown_until` rather than
+   duplicated into a status column — two sources of truth for one fact is how the *3 connected /
+   2 connected* split happened in the first place.
+2. **`sync_runs` — the one new table.** `id` · `kind` · `target_type` · `target_id` · `status` ·
+   `started_at` · `finished_at` · `duration_ms` · `discovered` · `processed` · `updated` ·
+   `skipped` · `failed` · `error` · `next_run_at` · `task_id`. This is the brief's §10/§11
+   verbatim, and it is what makes every background pass observable and retryable from the UI
+   instead of from the log. Pruned by the existing daily retention job.
+3. **`conversation_scans` and `account_conversations` gain a nullable `seller_account_id`**, with
+   `account_id` made nullable and a CHECK that exactly one owner is set. That hands the seller
+   the entire conversation pipeline — classification, idempotent storage, cancel, CSV export and
+   its tests — without a second copy of it (Rule 5). The alternative, a parallel
+   `seller_conversations` table, is the duplicate system the rules forbid; the cost of the
+   polymorphic owner is one CHECK constraint, and this schema already expresses every enum as a
+   CHECK.
+
+Indexes: `sync_runs(target_type, target_id, started_at DESC)` and
+`account_conversations(seller_account_id, conversation_type)`. One Alembic revision.
+
+`buyer_seller_bindings`, specified in `DATABASE.md` §3.10 and never built, is **not** built here
+either — `offers.seller_account_id` and `sell_runs.seller_account_id` already record which
+account acted, and a binding table earns its place only when a buyer must be pinned to one
+seller. The doc should be corrected to say so.
+
+---
+
+### G · Proposed backend
+
+**The port first, because everything else depends on it.** `SellerSession` gains the three
+methods `AccountSession` already has — `whoami()`, `snapshot()`, `dialogs(limit)` — implemented
+in `telethon_gateway.py` and in `fake.py`. `sellers.list_dialogs` stops importing Telethon. That
+one change makes the seller path fakeable, makes defect 1 testable, and restores the boundary
+`ARCHITECTURE.md` claims. The login flow (`start_login`/`submit_code`/`submit_password`) follows
+as `begin_login`/`complete_login` on the gateway, after which the hand-rolled
+`FakeTelegramClient` monkeypatch in `test_p4` can be deleted.
+
+**Services.** A new `services/seller_health.py` (whoami sweep, snapshot refresh, error and
+cooldown recording) and a new `services/sync_runs.py` (open a run, close it with counts, list
+history, prune). `services/conversations.py` gains a seller-owner code path; nothing else about
+it changes. `price_sync.active_seller()` becomes `sellers_for(role)` returning an ordered list,
+so a second account is failover rather than decoration, and the run records which one it used in
+the column that already exists.
+
+**API**, following the existing conventions exactly:
+`GET /sellers/{phone}` · `PATCH /sellers/{phone}` (label, role, active) ·
+`POST /sellers/{phone}/sync` (202, returns a `TaskOut`) ·
+`GET /sellers/{phone}/sync-runs` (`Page[SyncRunOut]`) ·
+`POST /sellers/{phone}/conversation-scan` · `GET /sellers/{phone}/conversations`
+(`Page[...]`, with `q`, `type`, `page`, `page_size`) · `GET /sellers/{phone}/photo`.
+`SellerOut` grows the counts, the sync summary and the derived state.
+
+Note the paging gap this closes: `GET /accounts/{phone}/conversations` today takes a `limit` and
+offers **no offset, no search and no filter**, so a seller with 800 conversations would be a
+scroll. `Page[T]` and the `Pagination` component both already exist.
+
+Idempotency, retry, rate limiting and logging all come from the existing worker: one task per
+account per kind, `idempotency_key` for de-duplication, `attempts`/`max_attempts` with backoff,
+`LockedError` deferral for a locked vault, and `audit.record` in the same transaction as the
+change.
+
+---
+
+### H · Proposed frontend
+
+`features/profile/` grows to: `ProfilePage.tsx` (header, banner, tiles, grid),
+`AccountCard.tsx`, `AccountDetailPage.tsx` (breadcrumb, identity, tabs),
+`ConversationsTab.tsx`, `SyncHistoryTab.tsx`, `useSellers.ts` (the shared queries and
+mutations), plus the existing `ConnectAccount.tsx` — which changes only to accept an optional
+prefilled phone and to gain the password-reveal toggle. React Query keys `["sellers"]`,
+`["seller", phone]`, `["seller-conversations", phone, filters]`, `["seller-sync-runs", phone]`;
+a running sync is followed with the same `refetchInterval` pattern
+`ConversationScanSection` already uses (1.5 s while pending/running, off otherwise).
+
+Every new surface gets the four states the app already draws — skeleton, empty, error with a
+retry, and loaded — and `DialogPicker` gets the error state it is missing.
+
+---
+
+### I · Technology
+
+**Nothing new.** Every reference pattern is already expressible: `Modal` matches FlyonUI's
+scroll-inside-body anatomy and four widths; `Drawer`, `Tabs`, `DataTable` (pinned columns,
+striped rows, column visibility, server paging), `Pagination`, `Toggle`, `Checkbox`
+(indeterminate), `Pill`, `Stat`, `Steps`, `Progress`, `EmptyState`, `ErrorState` and the
+skeletons all exist. `react-router-dom` v7 makes the nested detail route free.
+
+Rejected, with reasons rather than silence: **tailwindcss-motion** (a build dependency for
+decoration, against Principle 1); **daisyUI or FlyonUI as libraries** (this app has a bespoke
+Tailwind v4 token system and its own components — adopting a second one means two design
+systems); **Celery/RQ/Redis** (the leased `tasks` table already survives restarts, and the load
+is a handful of I/O calls an hour); **APScheduler** (`jobs.py` keeps its timestamps in the
+database, so a dead job shows as an ageing timestamp rather than an absence — a property a
+library would take away).
+
+---
+
+### J · Order of work
+
+```text
+Phase 0  the four defects        DialogPicker error state · Reconnect prefills the phone ·
+                                 notices and onboarding point at /profile · one definition
+                                 of "connected".  No schema, no dependencies, independently
+                                 shippable.
+Phase 1  the port                SellerSession.whoami/snapshot/dialogs, real + fake;
+                                 sellers.py off raw Telethon; tests move to the fake gateway
+Phase 2  the schema              one Alembic revision: 7 columns, sync_runs, the nullable
+                                 conversation owner + CHECK
+Phase 3  the sync engine         seller_health (15 min) · seller conversation scan ·
+                                 sync_runs written by every pass · the new endpoints
+Phase 4  multi-account means it  sellers_for(role) replaces active_seller(); 3-day channel
+                                 lookback replaces CHANNEL_LOOKBACK = 40
+Phase 5  the Profile page        tiles · health banner · cards · state-driven actions
+Phase 6  the detail route        /profile/:phone with breadcrumb and tabs
+Phase 7  conversations           paged, searchable, filterable, row drawer
+Phase 8  tests                   every phase carries its own; the suite is the contract
+Phase 9  docs                    UI-UX §4.8 · WORKFLOWS §10 (still says "Settings ->") ·
+                                 DATABASE §3.10 (buyer_seller_bindings) · API.md · TODO.md
+Phase 10 polish                  responsive, both themes, every empty/loading/error surface
+```
+
+Phases 0 and 1 are worth doing whatever happens to the rest: 0 fixes bugs that are live now, and
+1 removes the reason the seller path cannot be tested.
+
+**Nothing in this entry was implemented.** No file under `app/` was modified; the only files
+touched are this log and `docs/TODO.md`.
+
+---
+
+## 50 · 2026-08-27 — Profile as an account-management centre: built, and verified in a browser
+
+**Asked for:** continue from §49 and *build* the design — the whole thing — then verify the UI
+and the workflows and report. This entry is what shipped. It follows §49's phasing exactly.
+
+### What was built, phase by phase
+
+**Phase 0 — the four live defects.** The `no_seller` notice and the onboarding *seller* step
+pointed at `/settings` (they now point at `/profile`, where the page moved in §48); onboarding
+counted `authorized AND active` while `/profile` counted `authorized`, so the Dashboard said
+*2 connected* and Profile said *3* from the same rows (now both are `authorized`, with a
+separate *"every connected account is paused"* notice for the `active` case); `DialogPicker`
+handled `isLoading` and never `isError`, so a dead session's `409` drew *"Nothing matches"* —
+it now draws the error and a **Reconnect** action; and `ConnectAccountModal` takes an optional
+`initialPhone`, so *Reconnect* no longer asks the operator to retype a number two inches away.
+A password-reveal toggle was added to the cloud-password step, which was typed blind.
+
+**Phase 1 — the port.** `SellerSession` gained `whoami` / `snapshot` / `dialogs`, a new
+`LoginSession` protocol carries a sign-in across the two requests, and `history` gained a
+`since` bound. The real Telethon adapter implements all of it (`_snapshot` and
+`_iter_dialog_meta` are now shared by the account and seller paths), and `services/sellers.py`
+stopped importing `telethon` — every seller Telegram call goes through the gateway. That made
+the whole path fakeable: `test_p4`'s hand-rolled `FakeTelegramClient` monkeypatch is gone,
+replaced by scripting `FakeSeller` through the fake gateway. The dead-session bug is now a real
+test (`test_a_dead_session_lists_no_dialogs_and_says_why`).
+
+**Phase 2 — the schema.** One Alembic revision `5f1a2c9d6e40`: seven columns on
+`seller_accounts` (`role`, `has_photo`, `photo_at`, `dialogs`, `dialogs_at`, `last_error`,
+`cooldown_until`), the new `sync_runs` table, and a nullable `seller_account_id` on
+`conversation_scans` / `account_conversations` with `account_id` made nullable and a CHECK that
+exactly one owner is set. Verified three ways: all migrations on a fresh DB with an
+autogenerate diff (only the pre-existing `dialogs` nullable convention, shared with
+`accounts.dialogs`); an upgrade over a **copy of the real database** with row counts preserved;
+and the CASCADE + one-owner CHECK exercised directly (both-owners and zero-owners raise
+`IntegrityError`).
+
+**Phases 3–4 — the sync engine, and multi-account made real.** `services/sync_runs.py`
+(open/close a run, page history, prune), `services/seller_health.py` (the 15-minute `whoami`
+sweep — a DEAD session flips `authorized=0` with a reconnect reason and **never** a sign-out,
+UNREACHABLE never demotes, a flood wait sets `cooldown_until`), a seller code path through
+`services/conversations.py` (`create_seller_scan`, `run_seller_scan`, `page_seller_conversations`
+— the same pipeline, one CHECK, no duplicate table), and `price_sync.sellers_for(role)` /
+`selling`'s `sellers_for(OFFERS)` replacing `active_seller()`, so a second connected account is
+failover rather than decoration. `CHANNEL_LOOKBACK = 40` became a three-day time bound. Every
+background pass writes a `sync_runs` row. Three worker handlers (`seller_health`, `seller_sync`,
+`seller_conversation_scan`) and a 15-minute `seller_health` job.
+
+**Phases 5–7 — the UI.** `ProfilePage` rebuilt as a card grid (header summary, health banner,
+stat tiles, state-driven cards with an edit modal); a new `/profile/:phone` route
+(`AccountDetailPage`) with Overview · Conversations (paged, searchable, type-filtered, with the
+scan control) · Bots & channels (the picker promoted out of its modal) · Sync history; the API
+client grew the eleven seller endpoints and the richer `SellerRow` shape. Nothing new was
+installed — every surface is the app's own components.
+
+### Files changed
+
+Backend: `infra/telegram/{gateway,telethon_gateway,fake,__init__}.py`,
+`services/{sellers,seller_health,sync_runs,conversations,price_sync,selling,onboarding,notifications}.py`,
+`infra/models.py`, `domain/states.py`, `worker.py`, `jobs.py`, `api/schemas.py`,
+`api/routes/sellers.py`, `migrations/versions/5f1a2c9d6e40_seller_profile_sync_runs.py`.
+Frontend: `features/profile/{ProfilePage,AccountDetailPage,ConnectAccount}.tsx`, `App.tsx`,
+`api/client.ts`, rebuilt `dist/`. Tests: `test_p4` (rewritten seller section),
+new `test_p8_seller_profile.py` (12 tests). Docs: `API.md`, `DATABASE.md`, `UI-UX.md`,
+`WORKFLOWS.md`, `ARCHITECTURE.md`.
+
+### What was verified — with real output
+
+- **The suite.** Baseline **426 passed / 5 skipped**; after the build **434 passed / 5 skipped
+  / 0 failed** in 273 s. (One intermittent flake surfaced and was fixed — see below.)
+- **The migration**, three ways, on a copy of the real DB — no data lost; the real
+  `data/app.db` is now at head `5f1a2c9d6e40` with all 31 accounts, 1 seller, 1 sale and 390
+  prices intact.
+- **The UI, in a real browser** against a throwaway instance on port 8766 (fake gateway, seeded
+  accounts across every state, the real vault never opened). Confirmed: the card grid with all
+  five states colour-coded, the health banner naming the broken account, the four stat tiles;
+  the detail Overview (identity, connection-health checklist, stats); Conversations with the
+  scan panel and a **server-side type filter tested live** (clicking *Bots* narrowed 8→3);
+  Bots & channels reading live dialogs through the gateway (the private *Mum* chat correctly
+  skipped); Sync history showing seeded runs **plus a live one**; and the full click→API→
+  worker→gateway→DB→UI loop — clicking **Sync now** produced a new *Health check · completed*
+  run in the history. No console errors.
+- **No harm to the live instance.** The operator's app on :8765 restarted onto this code and
+  ran two health sweeps and a price pull — all with `discovered=0`, because the real seller was
+  already disconnected. Zero real Telegram calls; nothing changed.
+
+### What it leaves open
+
+- **[Q17] joined the full-suite flake family.** `test_seller_conversation_scan_end_to_end`
+  failed once in a full run and passed the next with identical code — the §48 pattern: a test
+  that waits on the worker races the `client` fixture's own background worker. Fixed by polling
+  the scan *status* through `client.get` (which pumps that worker) instead of a fixed
+  `run_once` count. It is the same underlying worker-cleanup question as the two §48 flakes,
+  still worth a deliberate root-cause pass rather than per-test patches.
+- The account-side `GET /accounts/{phone}/conversations` still takes only a `limit` — the
+  seller side got the paged/searchable/filtered endpoint; giving the account side the same is a
+  small follow-up.
+- **[Q13] NewOne**, **[Q2] withdrawals**, the dead-stock report and the `.env` /
+  proxy-refresh operator tasks from §49's TODO are untouched — none was in this build's scope.

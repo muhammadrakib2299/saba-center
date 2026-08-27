@@ -32,6 +32,12 @@ class Job:
 
 JOBS: tuple[Job, ...] = (
     Job(
+        kind="seller_health",
+        every=timedelta(minutes=15),
+        payload={},
+        description="Re-check every connected account still signs in, and refresh its face and counts.",
+    ),
+    Job(
         kind="verify_sweep",
         every=timedelta(hours=12),
         payload={},

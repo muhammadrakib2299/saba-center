@@ -7,42 +7,53 @@ to accept it.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import mask
+from ...domain.states import SellerRole
 from ...infra.db import utcnow
 from ...infra.models import Buyer, BuyerChannel, SellerAccount
+from ...services import audit
 from ...services import buyers as buyers_service
+from ...services import conversations as conversations_service
 from ...services import sellers as sellers_service
+from ...services import sync_runs as sync_runs_service
+from ...worker import enqueue
 from ..deps import db_session, require_operator
 from ..schemas import (
+    AccountConversationOut,
     AddBuyerFromDialogRequest,
+    ConversationScanCancelOut,
+    ConversationScanOut,
+    ConversationScanRequest,
     DialogOut,
+    Page,
     SellerCodeRequest,
     SellerLoginOut,
     SellerOut,
     SellerPasswordRequest,
+    SellerPatch,
     SellerStartRequest,
+    SyncRunOut,
+    TaskOut,
 )
 
 router = APIRouter(prefix="/sellers", tags=["sellers"])
 
 
 def _to_out(row: SellerAccount) -> SellerOut:
-    return SellerOut(
-        phone=row.phone,
-        phone_masked=mask(row.phone),
-        label=row.label or "",
-        username=row.username or "",
-        telegram_user_id=row.telegram_user_id,
-        authorized=row.authorized,
-        active=row.active,
-        last_check_at=row.last_check_at,
-        created_at=row.created_at,
-    )
+    return SellerOut.from_row(row, now=utcnow())
+
+
+def _require(session: Session, phone: str) -> SellerAccount:
+    row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
+    if row is None:
+        raise NotFoundError(f"No connected account {mask(phone)}.")
+    return row
 
 
 @router.get("", response_model=list[SellerOut])
@@ -162,6 +173,262 @@ def attach(
     session.add(buyer)
     session.flush()
     return {"status": "buyer_added", "buyer": buyer.key, "peer_id": buyer.peer_id}
+
+
+# -- one account, managed --------------------------------------------------------
+
+
+@router.get("/{phone}", response_model=SellerOut)
+def get_seller(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> SellerOut:
+    return _to_out(_require(session, phone))
+
+
+@router.patch("/{phone}", response_model=SellerOut)
+def patch_seller(
+    phone: str,
+    payload: SellerPatch,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> SellerOut:
+    """Rename it, change its role, or pause/resume it — the three things the operator owns
+    about a connected account. `active` is the pause switch, which had no handle at all."""
+    row = _require(session, phone)
+    changed: dict = {}
+    if payload.label is not None:
+        row.label = payload.label
+        changed["label"] = payload.label
+    if payload.role is not None:
+        row.role = SellerRole(payload.role)
+        changed["role"] = payload.role
+    if payload.active is not None:
+        row.active = payload.active
+        changed["active"] = payload.active
+    if changed:
+        audit.record(
+            session,
+            action="seller.updated",
+            actor=actor,
+            entity_type="seller",
+            entity_id=phone,
+            after=changed,
+        )
+    session.flush()
+    return _to_out(row)
+
+
+@router.post("/{phone}/sync", response_model=TaskOut, status_code=202)
+def sync_seller_now(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> TaskOut:
+    """Re-check this account now — a health check that dials Telegram, so it is a task."""
+    _require(session, phone)
+    return TaskOut.model_validate(enqueue(session, "seller_sync", {"phone": phone}))
+
+
+@router.get("/{phone}/sync-runs", response_model=Page[SyncRunOut])
+def seller_sync_runs(
+    phone: str,
+    page: int = 1,
+    page_size: int = 50,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> Page[SyncRunOut]:
+    """This account's synchronisation history — health checks, price pulls and scans it fed."""
+    _require(session, phone)
+    rows, total = sync_runs_service.page(
+        session, target_type="seller", target_id=phone, page=page, page_size=page_size
+    )
+    return Page[SyncRunOut](
+        items=[SyncRunOut.model_validate(row) for row in rows],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+@router.get("/{phone}/photo")
+def seller_photo(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> FileResponse:
+    """The account's own profile photo, as the last health check saw it. 404 is a real
+    answer the card draws: plenty of accounts have none, and *no photo* differs from
+    *never looked*."""
+    row = _require(session, phone)
+    path = sellers_service.seller_photo_path(phone)
+    if not row.has_photo or not path.is_file():
+        raise NotFoundError(f"{mask(phone)} has no stored profile photo.")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+# -- the conversation scan, for a connected account -------------------------------
+
+
+@router.post("/{phone}/conversation-scan", response_model=TaskOut, status_code=202)
+def start_seller_conversation_scan(
+    phone: str,
+    payload: ConversationScanRequest,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> TaskOut:
+    """Classify what this account's chats are — metadata only, never message content. A
+    second request while one is running gets a 409, not a second task."""
+    row = _require(session, phone)
+    scan = conversations_service.create_seller_scan(session, row.id)
+    task = enqueue(
+        session,
+        "seller_conversation_scan",
+        {"scan_id": scan.id, "store_details": payload.store_details},
+    )
+    audit.record(
+        session,
+        action="seller_conversation_scan.requested",
+        entity_type="conversation_scan",
+        entity_id=scan.id,
+        after={"phone_masked": mask(phone), "store_details": payload.store_details},
+    )
+    return TaskOut.model_validate(task)
+
+
+@router.post("/{phone}/conversation-scan/rescan", response_model=TaskOut, status_code=202)
+def rescan_seller_conversations(
+    phone: str,
+    payload: ConversationScanRequest,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> TaskOut:
+    row = _require(session, phone)
+    scan = conversations_service.create_seller_scan(session, row.id)
+    task = enqueue(
+        session,
+        "seller_conversation_scan",
+        {"scan_id": scan.id, "store_details": payload.store_details},
+    )
+    audit.record(
+        session,
+        action="seller_conversation_scan.rescan",
+        entity_type="conversation_scan",
+        entity_id=scan.id,
+        after={"phone_masked": mask(phone), "store_details": payload.store_details},
+    )
+    return TaskOut.model_validate(task)
+
+
+@router.get("/{phone}/conversation-scan", response_model=ConversationScanOut)
+def latest_seller_conversation_scan(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ConversationScanOut:
+    row = _require(session, phone)
+    scan = conversations_service.latest_seller_scan(session, row.id)
+    if scan is None:
+        raise NotFoundError(f"No conversation scan for {mask(phone)} yet.")
+    return ConversationScanOut.model_validate(scan)
+
+
+@router.post("/{phone}/conversation-scan/cancel", response_model=ConversationScanCancelOut)
+def cancel_seller_conversation_scan(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ConversationScanCancelOut:
+    row = _require(session, phone)
+    scan, task_id = conversations_service.cancel_seller_scan(session, row.id)
+    audit.record(
+        session,
+        action="seller_conversation_scan.cancelled",
+        entity_type="conversation_scan",
+        entity_id=scan.id,
+        after={"phone_masked": mask(phone), "task_id": task_id},
+    )
+    return ConversationScanCancelOut(scan_id=scan.id, task_id=task_id, status=scan.status.value)
+
+
+@router.get("/{phone}/conversations", response_model=Page[AccountConversationOut])
+def seller_conversations(
+    phone: str,
+    q: str | None = None,
+    type: str | None = Query(default=None, alias="type"),
+    scan_id: int | None = None,
+    page: int = 1,
+    page_size: int = 50,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> Page[AccountConversationOut]:
+    """Paged, searchable, type-filterable — a connected account can hold hundreds of chats."""
+    row = _require(session, phone)
+    rows, total = conversations_service.page_seller_conversations(
+        session, row.id, scan_id=scan_id, q=q, ctype=type, page=page, page_size=page_size
+    )
+    return Page[AccountConversationOut](
+        items=[AccountConversationOut.model_validate(r) for r in rows],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+@router.get("/{phone}/conversations/export.csv")
+def export_seller_conversations_csv(
+    phone: str,
+    scan_id: int | None = None,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+):
+    """The classified conversations, as a spreadsheet — metadata only, never content."""
+    import csv
+    import io
+
+    from fastapi.responses import StreamingResponse
+
+    row = _require(session, phone)
+    rows, _total = conversations_service.page_seller_conversations(
+        session, row.id, scan_id=scan_id, page=1, page_size=200
+    )
+
+    def safe(value: object) -> str:
+        text = "" if value is None else str(value)
+        return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(
+        [
+            "conversation_type",
+            "title",
+            "username",
+            "external_conversation_id",
+            "is_archived",
+            "is_pinned",
+            "last_activity_at",
+        ]
+    )
+    for item in rows:
+        writer.writerow(
+            [
+                item.conversation_type.value,
+                safe(item.title),
+                safe(item.username),
+                item.external_conversation_id or "",
+                "yes" if item.is_archived else "",
+                "yes" if item.is_pinned else "",
+                item.last_activity_at.isoformat() if item.last_activity_at else "",
+            ]
+        )
+    buffer.seek(0)
+    return StreamingResponse(
+        iter([buffer.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="seller-conversations-{phone}.csv"'},
+    )
 
 
 @router.delete("/{phone}", response_model=dict)

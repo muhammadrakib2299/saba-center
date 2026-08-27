@@ -8,11 +8,16 @@ touching a live account.
 ``log_out`` here records the call and marks the account dead rather than deleting anything.
 A test that asserts "this must not sign out" is therefore a real assertion, not a mock's
 opinion.
+
+The operator's own accounts are scripted the same way (:class:`FakeSeller`): who they are,
+whether they still sign in, what they can reach, and how a sign-in should go. The seller
+path used to be the one place the suite had to monkeypatch Telethon itself.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from .gateway import (
@@ -20,6 +25,8 @@ from .gateway import (
     AccountSnapshot,
     DialogMeta,
     Identity,
+    LoginOutcome,
+    LoginStep,
     Message,
     PinnedPeer,
     VerifyOutcome,
@@ -47,6 +54,50 @@ class FakeAccount:
     every count is zero, and the drawer says so."""
     conversations: list[DialogMeta] = field(default_factory=list)
     """What ``dialogs()`` hands back — the classification scan's input."""
+
+
+@dataclass
+class FakeSeller:
+    """One of the operator's own accounts, scripted.
+
+    ``login`` decides how a sign-in goes: ``ok`` · ``needs_password`` · ``bad_code`` ·
+    ``expired`` · ``bad_password`` · ``phone_invalid`` · ``flood`` · ``refused``. It is
+    mutable, so a test can make the first code wrong and the second right.
+    """
+
+    outcome: VerifyOutcome = VerifyOutcome.ALIVE
+    user_id: int = 4242
+    username: str = "operator"
+    first_name: str = "Md."
+    last_name: str = "Rakib"
+    detail: str = ""
+    retry_after_s: int | None = None
+    photo: bytes | None = None
+    dialogs: dict[str, int] | None = None
+    conversations: list[DialogMeta] = field(default_factory=list)
+    login: str = "ok"
+    authorized: bool = False
+    """Whether the session file already signs in when a login starts."""
+    password_hint: str = "the usual one"
+    codes_seen: list[str] = field(default_factory=list)
+    passwords_seen: list[str] = field(default_factory=list)
+    closed: int = 0
+    """How many sessions on this account have been closed — the tests assert the client is
+    always put down when a conversation ends."""
+
+    def identity(self, phone: str) -> Identity:
+        return Identity(
+            user_id=self.user_id,
+            first_name=self.first_name,
+            last_name=self.last_name,
+            username=self.username,
+            phone=phone,
+        )
+
+    def whoami(self, phone: str) -> VerifyResult:
+        if self.outcome is VerifyOutcome.ALIVE:
+            return VerifyResult(VerifyOutcome.ALIVE, identity=self.identity(phone))
+        return VerifyResult(self.outcome, detail=self.detail, retry_after_s=self.retry_after_s)
 
 
 @dataclass
@@ -119,10 +170,42 @@ class FakeAccountSession:
         self._gateway.calls.append(("close", self._credential.phone))
 
 
+def _message_time(message: Message) -> datetime | None:
+    """The fake stamps nothing by default; a test that cares about time stamps its own."""
+    if not message.at:
+        return None
+    try:
+        return datetime.fromisoformat(message.at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
 class FakeSellerSession:
-    def __init__(self, gateway: FakeGateway) -> None:
+    def __init__(self, gateway: FakeGateway, phone: str = "") -> None:
         self._gateway = gateway
+        self._phone = phone
         self._next_id = 1
+
+    @property
+    def _seller(self) -> FakeSeller:
+        return self._gateway.sellers.setdefault(self._phone, FakeSeller())
+
+    async def whoami(self) -> VerifyResult:
+        self._gateway.seller_calls.append(("whoami", self._phone))
+        return self._seller.whoami(self._phone)
+
+    async def snapshot(self) -> AccountSnapshot:
+        self._gateway.seller_calls.append(("snapshot", self._phone))
+        seller = self._seller
+        return AccountSnapshot(
+            photo=seller.photo,
+            dialogs=dict(seller.dialogs or {}),
+            scanned=seller.dialogs is not None,
+        )
+
+    async def dialogs(self, limit: int = 500) -> list[DialogMeta]:
+        self._gateway.seller_calls.append(("dialogs", self._phone))
+        return list(self._seller.conversations[:limit])
 
     async def send(self, peer: PinnedPeer, text: str) -> Message:
         self._gateway.sent.append((peer.peer_id, text))
@@ -140,8 +223,17 @@ class FakeSellerSession:
                 self._gateway.pending.setdefault(peer.peer_id, []).extend(chat.default_reply)
         return message
 
-    async def history(self, peer: PinnedPeer, limit: int = 100) -> list[Message]:
-        return list(self._gateway.chat(peer.peer_id).history)[-limit:]
+    async def history(
+        self, peer: PinnedPeer, limit: int = 100, since: datetime | None = None
+    ) -> list[Message]:
+        messages = list(self._gateway.chat(peer.peer_id).history)
+        if since is not None:
+            # An unstamped message is kept: the bound is a floor on age, not a demand for
+            # a timestamp, and most scripted chats do not bother with one.
+            messages = [
+                m for m in messages if (stamp := _message_time(m)) is None or stamp >= since
+            ]
+        return messages[-limit:]
 
     async def await_reply(self, peer: PinnedPeer, after_id: int, timeout_s: int) -> list[Message]:
         chat = self._gateway.chat(peer.peer_id)
@@ -183,7 +275,65 @@ class FakeSellerSession:
         return PinnedPeer(peer_id=abs(hash(handle)) % 10_000_000, handle=handle)
 
     async def close(self) -> None:
-        return None
+        self._gateway.seller_calls.append(("close", self._phone))
+        self._seller.closed += 1
+
+
+class FakeLoginSession:
+    """A scripted sign-in. What the operator types is recorded on the :class:`FakeSeller`
+    so a test can assert the code was used exactly once — and that it went nowhere else."""
+
+    def __init__(self, gateway: FakeGateway, phone: str) -> None:
+        self._gateway = gateway
+        self._phone = phone
+        self._seller = gateway.sellers.setdefault(phone, FakeSeller())
+
+    async def is_authorized(self) -> bool:
+        return self._seller.authorized
+
+    async def request_code(self) -> LoginStep:
+        self._gateway.seller_calls.append(("request_code", self._phone))
+        script = self._seller.login
+        if script == "phone_invalid":
+            return LoginStep(LoginOutcome.PHONE_INVALID, detail="PHONE_NUMBER_INVALID")
+        if script == "flood":
+            return LoginStep(LoginOutcome.FLOOD_WAIT, detail="FLOOD_WAIT_30", retry_after_s=30)
+        if script == "refused":
+            return LoginStep(LoginOutcome.REFUSED, detail="the fake said no")
+        return LoginStep(LoginOutcome.CODE_SENT)
+
+    async def submit_code(self, code: str) -> LoginStep:
+        self._seller.codes_seen.append(code)
+        script = self._seller.login
+        if script == "needs_password":
+            return LoginStep(LoginOutcome.PASSWORD_NEEDED, hint=self._seller.password_hint)
+        if script == "bad_code":
+            return LoginStep(LoginOutcome.CODE_INVALID, detail="PHONE_CODE_INVALID")
+        if script == "expired":
+            return LoginStep(LoginOutcome.CODE_EXPIRED, detail="PHONE_CODE_EXPIRED")
+        if script == "refused":
+            return LoginStep(LoginOutcome.REFUSED, detail="the fake said no")
+        self._seller.authorized = True
+        return LoginStep(LoginOutcome.SIGNED_IN)
+
+    async def submit_password(self, password: str) -> LoginStep:
+        self._seller.passwords_seen.append(password)
+        if self._seller.login == "bad_password":
+            return LoginStep(LoginOutcome.PASSWORD_INVALID, detail="PASSWORD_HASH_INVALID")
+        self._seller.authorized = True
+        return LoginStep(LoginOutcome.SIGNED_IN)
+
+    async def whoami(self) -> VerifyResult:
+        self._gateway.seller_calls.append(("whoami", self._phone))
+        return self._seller.whoami(self._phone)
+
+    async def dialogs(self, limit: int = 500) -> list[DialogMeta]:
+        self._gateway.seller_calls.append(("dialogs", self._phone))
+        return list(self._seller.conversations[:limit])
+
+    async def close(self) -> None:
+        self._gateway.seller_calls.append(("close", self._phone))
+        self._seller.closed += 1
 
 
 class FakeGateway:
@@ -191,11 +341,15 @@ class FakeGateway:
 
     def __init__(self) -> None:
         self.accounts: dict[str, FakeAccount] = {}
+        self.sellers: dict[str, FakeSeller] = {}
         self.chats: dict[int, FakeChat] = {}
         self.pending: dict[int, list[str]] = {}
         self.sent: list[tuple[int, str]] = []
         self.logged_out: list[str] = []
         self.calls: list[tuple[str, str]] = []
+        #: What the operator's own accounts were asked to do — kept apart from ``calls``
+        #: so a test counting inventory dials is not confused by a seller health check.
+        self.seller_calls: list[tuple[str, str]] = []
         #: What pressing an inline button returns. ``(peer_id, button_label) -> replies``.
         self.button_responses: dict[tuple[int, str], list[str]] = {}
         #: Record of button clicks: ``(peer_id, message_id, button_label)``.
@@ -204,6 +358,12 @@ class FakeGateway:
     # -- scripting ---------------------------------------------------------
     def set_account(self, phone: str, **kwargs) -> FakeAccount:
         state = self.accounts.setdefault(phone, FakeAccount())
+        for key, value in kwargs.items():
+            setattr(state, key, value)
+        return state
+
+    def set_seller(self, phone: str, **kwargs) -> FakeSeller:
+        state = self.sellers.setdefault(phone, FakeSeller())
         for key, value in kwargs.items():
             setattr(state, key, value)
         return state
@@ -239,4 +399,7 @@ class FakeGateway:
         return FakeAccountSession(self, credential)
 
     async def seller_session(self, phone: str, session_path: Path) -> FakeSellerSession:
-        return FakeSellerSession(self)
+        return FakeSellerSession(self, phone)
+
+    async def login_session(self, phone: str, session_path: Path) -> FakeLoginSession:
+        return FakeLoginSession(self, phone)

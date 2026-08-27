@@ -47,7 +47,6 @@ from ..infra.models import (
     BuyerMarker,
     CountryCapacity,
     Offer,
-    SellerAccount,
     SellRun,
     Transcript,
 )
@@ -459,20 +458,23 @@ async def run_offers(
             token_hash = account_set_hash(selected)
 
         # The run talks to the buyer *through the operator's own connected account*. Pick
-        # the one named, or the single active authorised one, and refuse cleanly if there
-        # is none — otherwise the run connects as an unauthorised client and dies on the
-        # first Telegram call with a cryptic "key is not registered".
-        seller_query = select(SellerAccount).where(
-            SellerAccount.authorized.is_(True), SellerAccount.active.is_(True)
-        )
+        # the one named, or the first offers-capable one, and refuse cleanly if there is none
+        # — otherwise the run connects as an unauthorised client and dies on the first
+        # Telegram call with a cryptic "key is not registered". `sellers_for` is role- and
+        # cooldown-aware, so a second connected account is real failover here, not decoration.
+        from ..domain.states import SellerRole
+        from .price_sync import sellers_for
+
+        candidates = sellers_for(session, SellerRole.OFFERS)
         if seller_phone:
-            seller_query = seller_query.where(SellerAccount.phone == seller_phone)
-        seller = session.scalar(seller_query.order_by(SellerAccount.created_at))
+            seller = next((s for s in candidates if s.phone == seller_phone), None)
+        else:
+            seller = candidates[0] if candidates else None
         if seller is None:
             raise ConflictError(
-                "No connected Telegram account to sell through. Connect one in Settings first."
+                "No connected Telegram account to sell through. Connect one in Profile first."
                 if not seller_phone
-                else f"{seller_phone} is not a connected, active account.",
+                else f"{seller_phone} is not a connected, active account able to sell.",
                 code="run.no_seller",
             )
         seller_phone = seller.phone

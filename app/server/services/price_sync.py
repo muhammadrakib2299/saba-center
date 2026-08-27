@@ -26,16 +26,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..domain.errors import ConflictError
+from ..domain.states import SellerRole, SyncRunStatus
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Buyer, BuyerChannel, SellerAccount
-from ..infra.telegram import Message, PinnedPeer, get_gateway
-from . import pricing
+from ..infra.models import Buyer, BuyerChannel, SellerAccount, SyncRun
+from ..infra.telegram import Message, PinnedPeer, VerifyOutcome, get_gateway
+from . import pricing, sync_runs
 
 log = get_logger("price_sync")
 
@@ -43,9 +44,12 @@ log = get_logger("price_sync")
 #: wait just holds the worker.
 REPLY_TIMEOUT_S = 45
 
-#: How far back to read a channel on each pass. Enough to catch a burst of posts, small
-#: enough that a restart does not re-read a year of history.
-CHANNEL_LOOKBACK = 40
+#: How far back to read a channel on each pass — a **time** bound, not a message count.
+#: `CHANNEL_LOOKBACK = 40` lost history: a channel posting sixty times a day dropped posts
+#: between hourly passes. Three days is generous enough to survive a missed pass and small
+#: enough that a restart does not re-read a year. The limit is only an upper safety bound.
+CHANNEL_LOOKBACK_DAYS = 3
+CHANNEL_LOOKBACK_LIMIT = 500
 
 #: The payout list — "We buy from you" — is the *Sell* side of a buyer's price menu
 #: (TG-Lion: `/list` → "Select price list type: Sell | Buy"). We press it by label.
@@ -94,55 +98,97 @@ class SyncReport:
         }
 
 
-def active_seller(session: Session) -> SellerAccount | None:
-    return session.scalar(
-        select(SellerAccount)
-        .where(SellerAccount.authorized.is_(True), SellerAccount.active.is_(True))
-        .order_by(SellerAccount.created_at)
+def sellers_for(session: Session, role: SellerRole) -> list[SellerAccount]:
+    """Connected, active accounts whose role covers ``role``, oldest first, skipping any in a
+    flood-wait cooldown. An ordered list — so a second account is failover and load-spreading
+    rather than decoration, which is all ``active_seller`` (the first row) ever gave.
+    """
+    now = utcnow()
+    return list(
+        session.scalars(
+            select(SellerAccount)
+            .where(
+                SellerAccount.authorized.is_(True),
+                SellerAccount.active.is_(True),
+                or_(
+                    SellerAccount.cooldown_until.is_(None),
+                    SellerAccount.cooldown_until <= now,
+                ),
+                SellerAccount.role.in_([role, SellerRole.BOTH]),
+            )
+            .order_by(SellerAccount.created_at)
+        )
     )
 
 
+def active_seller(session: Session, role: SellerRole = SellerRole.PRICES) -> SellerAccount | None:
+    """The first account able to do ``role`` — what a single-account setup has always used."""
+    rows = sellers_for(session, role)
+    return rows[0] if rows else None
+
+
 async def sync_all(*, actor: str = "scheduler") -> SyncReport:
-    """One pass over every active buyer: ask the bots, read the channels."""
-    report = SyncReport()
+    """One pass over every active buyer: ask the bots, read the channels.
 
-    with session_scope() as session:
-        seller = active_seller(session)
-        if seller is None:
-            report.skipped.append(
-                "no Telegram account is connected — prices cannot be pulled without one"
-            )
-            return report
-        seller_phone, seller_path = seller.phone, seller.session_path
-
-        targets = []
-        for buyer in session.scalars(select(Buyer).where(Buyer.active.is_(True))):
-            command = (buyer.commands or {}).get("prices")
-            channels = list(
-                session.scalars(
-                    select(BuyerChannel).where(
-                        BuyerChannel.buyer_id == buyer.id, BuyerChannel.active.is_(True)
-                    )
-                )
-            )
-            targets.append(
-                {
-                    "key": buyer.key,
-                    "display": buyer.display_name,
-                    "peer_id": buyer.peer_id,
-                    "command": command,
-                    "channels": [
-                        {"peer_id": c.channel_peer_id, "title": c.title, "id": c.id}
-                        for c in channels
-                        if c.channel_peer_id
-                    ],
-                }
-            )
-
-    gateway = get_gateway()
+    Recorded as a ``sync_runs`` row, and resilient to a dead seller: the price-capable
+    accounts are tried in order until one answers ``whoami``, so a second connected account is
+    genuine failover. The run records which account it read through.
+    """
     from pathlib import Path
 
-    client = await gateway.seller_session(seller_phone, Path(seller_path or ""))
+    report = SyncReport()
+    next_run = utcnow() + timedelta(seconds=get_settings().price_refresh_seconds)
+
+    with session_scope() as session:
+        sellers = sellers_for(session, SellerRole.PRICES)
+        targets = _price_targets(session)
+        run_id = sync_runs.start(
+            session,
+            kind="price_sync",
+            target_type="seller" if sellers else "all",
+            target_id=sellers[0].phone if sellers else None,
+        ).id
+        seller_choices = [(s.phone, s.session_path) for s in sellers]
+
+    if not seller_choices:
+        report.skipped.append(
+            "no Telegram account is connected — prices cannot be pulled without one"
+        )
+        with session_scope() as session:
+            sync_runs.finish(
+                session, run_id, status=SyncRunStatus.COMPLETED, skipped=1, next_run_at=next_run
+            )
+        return report
+
+    gateway = get_gateway()
+    client = None
+    used_phone: str | None = None
+    for phone, path in seller_choices:
+        try:
+            candidate = await gateway.seller_session(phone, Path(path or ""))
+            who = await candidate.whoami()
+            if who.outcome is VerifyOutcome.ALIVE:
+                client, used_phone = candidate, phone
+                break
+            await candidate.close()
+            report.errors.append(f"seller {phone}: {who.detail or who.outcome.value}")
+        except Exception as exc:  # try the next account rather than failing the whole pass
+            report.errors.append(f"seller {phone}: {exc}")
+
+    if client is None:
+        report.skipped.append("no connected account could be reached to pull prices")
+        with session_scope() as session:
+            sync_runs.finish(
+                session,
+                run_id,
+                status=SyncRunStatus.FAILED,
+                discovered=len(seller_choices),
+                failed=len(seller_choices),
+                error="; ".join(report.errors) or "no seller reachable",
+                next_run_at=next_run,
+            )
+        log.warning("price_sync.no_seller_reachable", tried=len(seller_choices))
+        return report
 
     try:
         for target in targets:
@@ -158,8 +204,51 @@ async def sync_all(*, actor: str = "scheduler") -> SyncReport:
     finally:
         await client.close()
 
-    log.info("price_sync.done", **report.as_dict())
+    with session_scope() as session:
+        run = session.get(SyncRun, run_id)
+        if run is not None and used_phone:
+            run.target_id = used_phone
+        sync_runs.finish(
+            session,
+            run_id,
+            status=SyncRunStatus.FAILED if report.errors else SyncRunStatus.COMPLETED,
+            discovered=len(targets),
+            processed=len(report.asked) + len(report.listened),
+            updated=report.updated,
+            failed=len(report.errors),
+            error="; ".join(report.errors) if report.errors else None,
+            next_run_at=next_run,
+        )
+
+    log.info("price_sync.done", seller=used_phone, **report.as_dict())
     return report
+
+
+def _price_targets(session: Session) -> list[dict]:
+    """Every active buyer with its price command and its price channels."""
+    targets: list[dict] = []
+    for buyer in session.scalars(select(Buyer).where(Buyer.active.is_(True))):
+        channels = list(
+            session.scalars(
+                select(BuyerChannel).where(
+                    BuyerChannel.buyer_id == buyer.id, BuyerChannel.active.is_(True)
+                )
+            )
+        )
+        targets.append(
+            {
+                "key": buyer.key,
+                "display": buyer.display_name,
+                "peer_id": buyer.peer_id,
+                "command": (buyer.commands or {}).get("prices"),
+                "channels": [
+                    {"peer_id": c.channel_peer_id, "title": c.title, "id": c.id}
+                    for c in channels
+                    if c.channel_peer_id
+                ],
+            }
+        )
+    return targets
 
 
 async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
@@ -223,8 +312,9 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
 
 async def _listen(client, target: dict, channel: dict, report: SyncReport, *, actor: str) -> None:
     peer = PinnedPeer(peer_id=channel["peer_id"], handle="")
+    since = utcnow() - timedelta(days=CHANNEL_LOOKBACK_DAYS)
     try:
-        messages = await client.history(peer, limit=CHANNEL_LOOKBACK)
+        messages = await client.history(peer, limit=CHANNEL_LOOKBACK_LIMIT, since=since)
     except Exception as exc:
         report.errors.append(f"{target['key']} channel {channel['title']}: {exc}")
         return

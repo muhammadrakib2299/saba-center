@@ -48,6 +48,7 @@ import { AccountsLabPage } from "./features/lab/AccountsLabPage";
 import { HelpMenu, Shortcuts, WelcomeDialog } from "./features/onboarding/HelpMenu";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
 import { PricesPage } from "./features/prices/PricesPage";
+import { AccountDetailPage } from "./features/profile/AccountDetailPage";
 import { ProfilePage } from "./features/profile/ProfilePage";
 import { SalesPage } from "./features/sales/SalesPage";
 import { SellPage } from "./features/sell/SellPage";
@@ -355,6 +356,7 @@ function Shell() {
               <Route path="/imports" element={<ImportsPage />} />
               <Route path="/activity" element={<ActivityPage />} />
               <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/profile/:phone" element={<AccountDetailPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/lab" element={<AccountsLabPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />

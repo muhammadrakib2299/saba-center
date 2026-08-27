@@ -27,7 +27,7 @@ from ..domain.errors import ConflictError, NotFoundError
 from ..domain.states import ConversationScanStatus, ConversationType
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Account, AccountConversation, ConversationScan
+from ..infra.models import Account, AccountConversation, ConversationScan, SellerAccount
 from ..infra.telegram import get_gateway
 from ..infra.telegram.gateway import DialogMeta
 
@@ -80,6 +80,13 @@ def counts(classified: list[tuple[DialogMeta, ConversationType]]) -> dict[str, i
 # ------------------------------------------------------------ the scan workflow
 
 
+def _owner_clause(account_id: int | None, seller_account_id: int | None):
+    """Restrict a scan query to one owner — exactly one of the two is ever passed."""
+    if seller_account_id is not None:
+        return ConversationScan.seller_account_id == seller_account_id
+    return ConversationScan.account_id == account_id
+
+
 def latest_scan(session: Session, account_id: int) -> ConversationScan | None:
     return session.scalar(
         select(ConversationScan)
@@ -89,11 +96,22 @@ def latest_scan(session: Session, account_id: int) -> ConversationScan | None:
     )
 
 
-def _active_scan(session: Session, account_id: int) -> ConversationScan | None:
+def latest_seller_scan(session: Session, seller_account_id: int) -> ConversationScan | None:
+    return session.scalar(
+        select(ConversationScan)
+        .where(ConversationScan.seller_account_id == seller_account_id)
+        .order_by(ConversationScan.id.desc())
+        .limit(1)
+    )
+
+
+def _active_scan(
+    session: Session, *, account_id: int | None = None, seller_account_id: int | None = None
+) -> ConversationScan | None:
     return session.scalar(
         select(ConversationScan)
         .where(
-            ConversationScan.account_id == account_id,
+            _owner_clause(account_id, seller_account_id),
             ConversationScan.status.in_(
                 [ConversationScanStatus.PENDING, ConversationScanStatus.RUNNING]
             ),
@@ -104,12 +122,12 @@ def _active_scan(session: Session, account_id: int) -> ConversationScan | None:
 
 
 def create_scan(session: Session, account_id: int) -> ConversationScan:
-    """A new PENDING scan row. Refuses when one is already running for the account.
+    """A new PENDING scan row for an inventory account. Refuses when one is already running.
 
     This single-active-scan rule is the task-level idempotency: a double click gets a 409
     instead of a second task, and a worker retry reuses the same ``scan_id``.
     """
-    if _active_scan(session, account_id) is not None:
+    if _active_scan(session, account_id=account_id) is not None:
         raise ConflictError("A conversation scan is already running for this account.")
     scan = ConversationScan(account_id=account_id, status=ConversationScanStatus.PENDING)
     session.add(scan)
@@ -117,26 +135,38 @@ def create_scan(session: Session, account_id: int) -> ConversationScan:
     return scan
 
 
-def cancel_scan(session: Session, account_id: int) -> tuple[ConversationScan, int | None]:
-    """Soft-cancel the account's active scan and close its row.
+def create_seller_scan(session: Session, seller_account_id: int) -> ConversationScan:
+    """The same, for one of the operator's own connected accounts."""
+    if _active_scan(session, seller_account_id=seller_account_id) is not None:
+        raise ConflictError("A conversation scan is already running for this account.")
+    scan = ConversationScan(
+        seller_account_id=seller_account_id, status=ConversationScanStatus.PENDING
+    )
+    session.add(scan)
+    session.flush()
+    return scan
+
+
+def _cancel(
+    session: Session, scan: ConversationScan | None
+) -> tuple[ConversationScan, int | None]:
+    """Soft-cancel a scan and close its row.
 
     The same soft-cancel shape as the import path: a queued task is marked DEAD so the
     worker never starts it, and the scan row is closed so nothing reads "running" forever.
-    A worker already mid-scan holds its own lease and finishes the current call; the scan
-    row is still closed because its result is no longer wanted. Already-stored rows from an
-    earlier attempt are kept — cancellation never deletes data.
+    A worker already mid-scan finishes the current call; the row is still closed because its
+    result is no longer wanted. Already-stored rows are kept — cancellation never deletes data.
     """
     from ..domain.states import TaskState
     from ..infra.models import Task
 
-    scan = _active_scan(session, account_id)
     if scan is None:
         raise ConflictError("No conversation scan is running for this account.")
 
     task_id: int | None = None
     for task in session.scalars(
         select(Task).where(
-            Task.kind == "conversation_scan",
+            Task.kind.in_(["conversation_scan", "seller_conversation_scan"]),
             Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
         )
     ):
@@ -155,6 +185,16 @@ def cancel_scan(session: Session, account_id: int) -> tuple[ConversationScan, in
     return scan, task_id
 
 
+def cancel_scan(session: Session, account_id: int) -> tuple[ConversationScan, int | None]:
+    return _cancel(session, _active_scan(session, account_id=account_id))
+
+
+def cancel_seller_scan(
+    session: Session, seller_account_id: int
+) -> tuple[ConversationScan, int | None]:
+    return _cancel(session, _active_scan(session, seller_account_id=seller_account_id))
+
+
 def list_conversations(
     session: Session, account_id: int, *, scan_id: int | None = None, limit: int = 200
 ) -> list[AccountConversation]:
@@ -164,6 +204,48 @@ def list_conversations(
     return list(
         session.scalars(stmt.order_by(AccountConversation.id.desc()).limit(min(limit, 500)))
     )
+
+
+def page_seller_conversations(
+    session: Session,
+    seller_account_id: int,
+    *,
+    scan_id: int | None = None,
+    q: str | None = None,
+    ctype: str | None = None,
+    page: int = 1,
+    page_size: int = 50,
+) -> tuple[list[AccountConversation], int]:
+    """Paged, searchable, type-filterable — a connected account can hold hundreds of chats,
+    and the account endpoint's limit-only read would make that a scroll."""
+    from sqlalchemy import func, or_
+
+    base = select(AccountConversation).where(
+        AccountConversation.seller_account_id == seller_account_id
+    )
+    if scan_id is not None:
+        base = base.where(AccountConversation.scan_id == scan_id)
+    if ctype:
+        base = base.where(AccountConversation.conversation_type == ctype)
+    if q and q.strip():
+        needle = f"%{q.strip()}%"
+        base = base.where(
+            or_(
+                AccountConversation.title.like(needle),
+                AccountConversation.username.like(needle),
+            )
+        )
+    total = (
+        session.scalar(select(func.count()).select_from(base.order_by(None).subquery())) or 0
+    )
+    page = max(1, page)
+    page_size = max(1, min(page_size, 200))
+    rows = session.scalars(
+        base.order_by(AccountConversation.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    return list(rows), total
 
 
 def _safe_error(exc: Exception) -> str:
@@ -222,7 +304,10 @@ def _store_results(
             for meta, kind in classified:
                 session.add(
                     AccountConversation(
+                        # One of the two is set on the scan; the row inherits the same owner,
+                        # satisfying the one-owner CHECK for an account or a seller alike.
                         account_id=scan.account_id,
+                        seller_account_id=scan.seller_account_id,
                         scan_id=scan_id,
                         external_conversation_id=meta.peer_id,
                         conversation_type=kind,
@@ -278,3 +363,40 @@ async def run_scan(scan_id: int, *, store_details: bool = False, owner: str = "w
                 account = session.get(Account, account_id)
                 if account is not None:
                     _release_lease(account)
+
+
+async def run_seller_scan(scan_id: int, *, store_details: bool = False, owner: str = "worker") -> dict:
+    """Classify one connected account's conversations — the same pipeline as an inventory
+    account, opened through the seller session rather than an account credential.
+
+    There is no account lease here (a seller is not inventory): the single worker consumer is
+    what keeps two clients off one session file. The client is always closed in ``finally``.
+    """
+    from .sellers import seller_session_path
+
+    client = None
+    _mark_running(scan_id)
+    try:
+        with session_scope() as session:
+            scan = session.get(ConversationScan, scan_id)
+            if scan is None:
+                raise NotFoundError(f"No conversation scan with id {scan_id}.")
+            seller = session.get(SellerAccount, scan.seller_account_id)
+            if seller is None or not seller.authorized:
+                raise NotFoundError("The connected account for this scan is gone or signed out.")
+            phone = seller.phone
+
+        client = await get_gateway().seller_session(phone, seller_session_path(phone))
+        metas = await client.dialogs(limit=DIALOG_LIMIT)
+        classified = classify_many(metas)
+        _store_results(scan_id, classified, store_details=store_details)
+        tally = counts(classified)
+        log.info("seller_conversation_scan.done", scan_id=scan_id, **tally)
+        return {"scan_id": scan_id, "total": tally["total"], "counts": tally}
+    except Exception as exc:
+        _mark_failed(scan_id, exc)
+        raise
+    finally:
+        if client is not None:
+            with suppress(Exception):
+                await client.close()

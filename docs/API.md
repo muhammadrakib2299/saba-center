@@ -270,7 +270,19 @@ Each buyer's mirrored balance rides on `GET /buyers` (`their_balance_cents`,
 ```
 GET    /proxies                  + health, usage count
 POST   /proxies/check            {ids?} → 202
-GET    /sellers                  connected seller accounts                          (B28)
+GET    /sellers                  connected seller accounts, each with its derived state
+                                 (connected · paused · needs_reconnect · cooldown · error),
+                                 role, chat counts and sync health                   (B28)
+GET    /sellers/{phone}          one connected account, same shape as a row of the list
+PATCH  /sellers/{phone}          {label?, role?(prices|offers|both), active?} — rename,
+                                 re-role, or pause/resume. `active` is the pause switch,
+                                 which had no handle at all before
+POST   /sellers/{phone}/sync     → 202 task: re-check this account now (a whoami health
+                                 check), recorded as its own sync run
+GET    /sellers/{phone}/sync-runs  ?page=&page_size=  this account's synchronisation history:
+                                 health checks, price pulls and scans it fed. Page[SyncRun]
+GET    /sellers/{phone}/photo    the account's own profile photo as image/jpeg, no-store.
+                                 404 is a real answer the card draws (no photo ≠ never looked)
 POST   /sellers/login/start      {phone} → {login_id}
 POST   /sellers/login/code       {login_id, code}
 POST   /sellers/login/password   {login_id, password}
@@ -278,10 +290,30 @@ POST   /sellers/login/{id}/cancel  abandon a half-finished sign-in
 GET    /sellers/{phone}/dialogs  bots, channels and groups this account can already reach.
                                  How a new buyer is added without hunting for a peer id:
                                  the account is already in the chat, so the id is known
-                                 and can be pinned directly                          (B13)
+                                 and can be pinned directly. 409 when the session is no
+                                 longer authorised — a real error the picker draws, not an
+                                 empty list a reader mistakes for "no bots"           (B13)
 POST   /sellers/{phone}/attach   {peer_id, key, display_name, …} → create a buyer from one
                                  of those dialogs, with its identity pinned from the start
 DELETE /sellers/{phone}          forget it locally; the Telegram session is not revoked
+```
+
+**The conversation scan, for a connected account.** The same background workflow inventory uses
+(**API §4 Inventory**), reading what an account's chats *are* — never what they say. `account_id`
+and `seller_account_id` share the two tables under a one-owner CHECK (**DATABASE §3.21**).
+
+```
+POST   /sellers/{phone}/conversation-scan          {store_details=false} → 202 task. 409 while
+                                 one is already running for this account
+POST   /sellers/{phone}/conversation-scan/rescan   {store_details} → 202, same 409 guard
+POST   /sellers/{phone}/conversation-scan/cancel   soft-cancel: the queued task is marked dead
+                                 and the scan row closes as `cancelled`; stored rows are kept
+GET    /sellers/{phone}/conversation-scan          the latest scan: status, the six counts.
+                                 404 before the first one — "never scanned yet" is an answer
+GET    /sellers/{phone}/conversations              ?q=&type=&scan_id=&page=&page_size=  paged,
+                                 searchable, type-filterable per-conversation rows (metadata)
+GET    /sellers/{phone}/conversations/export.csv   ?scan_id=  the same rows as a spreadsheet,
+                                 phone masked, formula-injection guarded
 GET    /health                   version, safe mode, vault, worker, queue depth, accounts
 GET    /jobs                     every scheduled job with its age and whether it is due
 GET    /tasks/{id}               one task's state and result — what the UI polls

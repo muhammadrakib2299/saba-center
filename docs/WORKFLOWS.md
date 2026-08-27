@@ -16,7 +16,7 @@ Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
 | C | Country full → retarget | A buyer says a country is full | Yes |
 | D | Real-time prices | A channel post, a poll, or on demand | Yes |
 | E | Teach the classifier | An unknown transcript | Yes |
-| F | Connect a seller account | Setup, or authorisation lost | Yes |
+| F | Connect and manage a seller account | Setup, health sweep, or authorisation lost | Yes |
 | G | Verification sweep | Nightly, or before a run | Yes |
 | H | Reconciliation and balances | Nightly | Yes |
 | I | Classify an account's conversations | Operator, or an import opt-in | Yes |
@@ -408,22 +408,50 @@ and a dry run, exactly like code.
 
 ---
 
-## 10. Workflow F — connect a seller account
+## 10. Workflow F — connect and manage a seller account
 
-Several may be connected (**B28**); each run names the one it speaks through.
+Several may be connected (**B28**); each run names the one it speaks through. **Profile** — not
+Settings — is where this lives, because a connected account is the app's one precondition, not a
+piece of machinery (**UI-UX §4.8**).
 
 ```
-Settings → "Connect account" → phone + label
-  POST /sellers/login/start   → the gateway sends the code, returns a login_id
+Profile → "Connect an account" → phone → code → (cloud password) → connected
+  POST /sellers/login/start    → the gateway opens a LoginSession, sends the code, returns a login_id
   Telegram sends the code to the OPERATOR'S PHONE — the backend never reads it
   POST /sellers/login/code {login_id, code}
-       └─ SessionPasswordNeeded? → POST /sellers/login/password
-  → authorized=1; the session is stored OUTSIDE the account vault
+       └─ password_needed? → POST /sellers/login/password
+  → authorized=1, active=1; the session is stored OUTSIDE the account vault
 ```
 
-The login id is short-lived and in memory; codes are never logged (**I7**). A seller account is
-never inventory: no import, verification, offer or sign-out can reach it — which is why its
-session lives in a different directory.
+The login id is short-lived and in memory; codes are never logged (**I7**). The whole path goes
+through the **gateway port** now — `SellerSession.whoami/snapshot/dialogs` and a `LoginSession`
+that carries the sign-in across the two requests — so `TGSELL_TELEGRAM_FAKE` drives it like every
+other Telegram path (**ARCHITECTURE §5**). A seller account is never inventory: no import,
+verification, offer or sign-out can reach it — which is why its session lives in a different
+directory.
+
+**A connected account is then kept honest and managed:**
+
+```
+every 15 min   seller_health sweep: whoami ONLY per authorised account (a snapshot enumerates
+               up to 500 dialogs — doing that every quarter-hour earns a flood wait, §49 E) ·
+               a DEAD session flips authorized=0 with a reconnect reason (never a sign-out) ·
+               UNREACHABLE never demotes · a flood wait sets cooldown_until
+on demand      POST /sellers/{phone}/sync         one full check now (whoami + a fresh snapshot
+                                                  of the face and chat counts)
+first check    the face and counts are also taken once automatically, the first time an
+               account is swept (dialogs_at is null), then never on the routine cadence
+               POST /sellers/{phone}/conversation-scan   classify its chats (metadata only)
+               PATCH /sellers/{phone}             rename · set role (prices/offers/both) · pause
+every pass     one sync_runs row — health, price pull or scan — so the card reads
+               "Synced 2 min ago · next in 13 min · Healthy" and the detail page shows the
+               full history behind a Retry
+```
+
+Roles make a second account matter: `price_sync.sellers_for(PRICES)` and `selling`'s
+`sellers_for(OFFERS)` return an ordered, cooldown-aware list, so a second connected account is
+failover and load-spreading rather than decoration. Disconnecting forgets the account locally
+and never signs it out — that word is reserved for inventory settlement (**§6**).
 
 ---
 

@@ -92,22 +92,6 @@ export function InventoryPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
 
-  // Arriving here means "what can I sell?", so the page opens on Sellable rather than on
-  // All — where the first rows are whatever was imported last, most of it unverified and
-  // none of it sellable. Applied once per mount: clicking All afterwards clears it and it
-  // stays cleared, and coming back to the page starts from Sellable again.
-  const defaulted = useRef(false);
-  useEffect(() => {
-    if (defaulted.current) return;
-    defaulted.current = true;
-    if (params.getAll("availability").length === 0) {
-      const next = new URLSearchParams(params);
-      next.append("availability", "sellable");
-      setParams(next, { replace: true });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const page = Number(params.get("page") ?? 1);
   const pageSize = Number(params.get("size") ?? DEFAULT_PAGE_SIZE);
   const sortParam = params.get("sort") ?? "-imported_at";
@@ -150,6 +134,27 @@ export function InventoryPage() {
   const readySummary = useQuery({ queryKey: ["readiness-summary"], queryFn: api.readinessSummary, refetchInterval: 30_000 });
   const prices = useQuery({ queryKey: ["prices"], queryFn: () => api.prices() });
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+
+  // Arriving here asks "what can I sell?", so the page prefers to open on Sellable. But a
+  // fresh import has nothing sellable yet, and a blank "no accounts match" would hide the
+  // stock just brought in — so decide once the counts are in: default to Sellable only when
+  // there is some, and otherwise leave it on All. Applied once per mount; an explicit filter
+  // (e.g. a deep link) is left untouched, and clicking a filter afterwards sticks.
+  const defaulted = useRef(false);
+  useEffect(() => {
+    if (defaulted.current) return;
+    if (params.getAll("availability").length > 0) {
+      defaulted.current = true; // an explicit filter — leave it alone
+      return;
+    }
+    if (!stats.data) return; // wait for the counts before choosing
+    defaulted.current = true;
+    if ((stats.data.by_availability?.["sellable"] ?? 0) > 0) {
+      const next = new URLSearchParams(params);
+      next.append("availability", "sellable");
+      setParams(next, { replace: true });
+    }
+  }, [stats.data, params, setParams]);
 
   /** country → the best live price and who pays it. Recomputed as prices move. */
   const best = useMemo(() => {

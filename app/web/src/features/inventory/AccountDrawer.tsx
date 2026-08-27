@@ -141,7 +141,7 @@ export function AccountDrawer({
             <Row label="Result">{data.verify_result ?? "—"}</Row>
             <Row label="Exit">
               {data.proxy
-                ? `${data.proxy.kind} ${data.proxy.host}:${data.proxy.port}${data.proxy.has_credentials ? " (authenticated)" : ""} · ${data.proxy.health}`
+                ? `${data.proxy.kind} ${data.proxy.host}:${data.proxy.port}${data.proxy.has_credentials ? " (with credentials)" : ""} · ${data.proxy.health}`
                 : "—"}
             </Row>
           </Section>

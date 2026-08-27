@@ -5524,3 +5524,107 @@ different interpreter.
 - **The `.env` comment is now wrong in a small way.** Its header still reads "local environment
   (gitignored)" — true again after this session, but it was true before `3de426f` too, and saying
   so is what made the mistake invisible. A comment is not a guarantee.
+
+---
+
+## 54 · 2026-08-28 — The merge that did not fail, a suite racing its own worker, and a TODO three sessions behind
+
+**Asked:** `dev` was merged into `main` an hour ago and "the merge failed" — find out why, check
+the CI, fix it, and switch to `dev` for a fast run of changes. Then: read every line of
+`docs/TODO.md`, keep it consistent with this log, explore the project for work it never tracked,
+and update it.
+
+### The merge did not fail
+
+`dev` → `main` was a clean fast-forward. Both branches sat at the identical `4b062d6`,
+`git rev-list --left-right --count origin/main...origin/dev` returned `0 0`, and the reflog shows
+two fast-forwards and no conflict. §53 had already recorded the same thing.
+
+What was red was the **GitHub Actions run** — the `server` job; `web` was green. The distinction
+matters: nothing about the branches was wrong, so nothing about the branches needed fixing.
+
+### The suite was racing its own background worker
+
+One test, and it was not a merge artefact:
+
+```
+ERROR tests/test_selling_a_selection.py::test_a_sale_is_only_finished_when_the_buyer_confirms_payment
+AssertionError: 963970000002 did not import
+```
+
+`lifespan` created the durable worker task unconditionally, in **every test process**, while the
+`client` fixture's docstring has always read *"a TestClient with the worker loop disabled — tests
+drive tasks explicitly."* Nothing ever disabled it. Two workers then competed for one lease table.
+`_drain()` stops the moment `run_once` finds nothing claimable — so when the background loop
+claimed the import, `_drain` read an empty queue, returned, and the assertion that followed ran
+against a **half-finished import**. That is why `…0001` existed and `…0002` did not: the import
+commits per pair, and it was still in flight.
+
+The run's own log is the proof. `POST /api/v1/imports` answered `202`; no import task ever
+completed before the assert; and the seven scheduled jobs finished *between two fixture calls made
+back to back* — work the test thread never performed. It only loses the race where the machine is
+slow enough, which is CI and never a workstation. That is the same shape as §53's finding: a
+failure that appears only where the environment differs is the one least likely to be believed.
+
+**Done.**
+
+- `Settings.worker_enabled`, default **true** — production behaviour is unchanged, and the running
+  app was checked afterwards to confirm `/health` still reports `worker_running: true`.
+- `lifespan` creates the worker task only when it is set.
+- The `data_dir` fixture turns it off, which makes the `client` docstring true for the first time.
+- A regression test asserts `/health` reports `worker_running: false` under the suite. It was
+  **verified to fail with the loop turned back on** — a control, not a comment. Nothing had ever
+  tested the harness's own invariants, which is why a wrong docstring survived indefinitely.
+
+Also repaired: **23 tracked files were deleted in the working tree** — all of `docs/`, `Reports/`
+and one root `.md`, as unstaged deletions — breaking four doc-drift tests locally while CI was
+unaffected. Restored from `HEAD`.
+
+**Verified:** `ruff check` clean · `ruff format --check` 105 files · **443 passed, 5 skipped** ·
+`npm ci && npm run build` green. Commit `5de70f1`, pushed to `dev` and fast-forwarded onto `main`,
+so both branches are green.
+
+### The TODO was three sessions behind
+
+`docs/TODO.md` read *"Last updated: §50"*. §51, §52 and §53 had all landed since, so **nothing
+they left open had ever been written down.** Re-read line by line against the tree:
+
+- **The 🔴 order was backwards**, and §53 had said so without the file being changed. Re-verified
+  independently rather than inherited: `.env` was added in `3de426f` — an **ancestor of both
+  branches** — so the kookeey master password is reachable by hash on `main` and `dev`, and
+  `git log --all --diff-filter=A --name-only` returns **nothing** matching `.session`, `.db`,
+  `vault/` or `.enc` on any branch. The live credential now leads; the vault passphrase is kept
+  but demoted with the evidence that demotes it.
+- **`cryptg` is not in `requirements.txt`.** §47 closed "cryptg was missing" by installing it into
+  that machine's virtualenv; the manifest never learned, so this laptop has it missing again and
+  `tgsell doctor` flags it. The identical finding about `python-socks` *was* pinned and did
+  travel. **A fix applied to a venv is not a fix.**
+- **The machine block described a machine nobody is sitting at** — 31 accounts, where this laptop
+  holds 0 and the office desktop holds 8. Replaced with a three-machine table, each number stamped
+  with where it was read.
+- **Two items were simply stale**: `.env` with the kookeey master is placed on both machines
+  (§52), and the venv/CI Python mismatch is another machine's — this one runs 3.12.10 against
+  CI's 3.12.
+- **One item was solved by this session's fix.** *"Two full-suite-only failures … and they may be
+  one cause"* had guessed the cause as *"a worker loop not fully stopped between app fixtures."*
+  That is exactly what it was. Closed, but kept under observation: neither symptom was ever
+  reproducible on demand, so a recurrence is a second cause.
+- **New, from reading the CI file itself**: `pip-audit --strict || true` cannot fail, so a
+  security gate has been decorative since it was written; there is no `concurrency` group, so
+  superseded runs keep burning minutes; and `pytest-timeout` is still absent though the suite runs
+  5m01s and has wedged for ten minutes once.
+
+`docs/TODO.md` goes from 341 to 461 lines: **29 open, 7 blocked on the operator, 1 in progress.**
+
+### What it leaves open
+
+- **Nothing has been rotated.** The kookeey password is still live and still in history on both
+  branches. Rotation is the operator's act and the only one that makes the string worthless.
+- **`cryptg` is still unpinned** — flagged, not fixed, because pinning it is a `requirements.txt`
+  change that belongs with the next dependency pass rather than inside a CI fix.
+- **The observation items stay observations.** [Q17] — the seven "key not registered" scan
+  failures — is still the only unexplained runtime behaviour in the system, and this session
+  added nothing to it.
+- **This laptop has never imported anything.** 0 accounts, 0 proxies, 0 sellers, 4 seeded buyers,
+  schema at head. Every 🔴 item about 31 accounts belongs to a different machine, which is now
+  stated in the file rather than assumed by the reader.

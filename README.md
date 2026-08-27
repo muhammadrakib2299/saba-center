@@ -98,6 +98,26 @@ That creates the virtual environment if needed, starts the app on
 `http://127.0.0.1:8765` and opens it. On first run you choose a passphrase — it encrypts
 every stored secret and there is no recovery, so write it down.
 
+From a fresh clone:
+
+```bash
+# 1. Python virtual environment
+python -m venv .venv
+source .venv/Scripts/activate
+
+# 2. Python dependencies
+pip install -r requirements.txt
+
+# 3. Build the UI (dist/ is gitignored, so a fresh clone has none)
+cd app/web
+npm ci          # or: npm install
+npm run build
+cd ../..
+
+# 4. Run the app
+python -m app.server.cli serve
+```
+
 Or by hand:
 
 ```bash

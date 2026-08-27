@@ -10,46 +10,57 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-08-27 (evening)
+## Where this stands · 2026-08-28
 
 *Read from `data/app.db` (read-only), not from memory. Replace this block each session
 rather than appending to it; the dated entries below are the history.*
 
 > ⚠️ **This block describes ONE workstation.** `data/` is git-ignored, so the database does
-> not travel with the code. These numbers are from
-> `D:\projects\SB Pro\TG_Sell_Automations`. The machine that ran the end-to-end import
-> report further down held a *different* 22 accounts at a different path. Both were real.
-> Always re-read this block from the machine you are on.
+> not travel with the code. **This reading is from the laptop, `D:\Projects\TG_Sell_Automation`
+> — and it holds no stock.** The 31 accounts quoted below live on the office desktop at
+> `D:\projects\SB Pro\TG_Sell_Automations`; a third machine held a *different* 22. All were
+> real. Always re-read this block from the machine you are on.
+
+**The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `dev` (created this session, identical to `main` and `origin/main`) |
-| **Inventory** | **31 imported** — 9 alive/sellable, 21 dead/quarantined, 1 sold |
-| **Country mix** | es 7 · cu 5 · fj 5 · gb 3 · sy 3 · cv 2 · ba/de/fr/mx/sr/ua 1 |
-| **Exits** | **1 collapsed `legacy` row, dead** (`tcp_only`); all 31 accounts point at it. The fingerprint fix is in the code and has never been applied to *this* data |
-| **Readiness** | `ready: 0` — blocked on the exit |
-| **Prices** | 390 rows, all observed **2026-08-25** — two days stale, 0 delisted |
-| **Stock worth** | **$4.85** across the 9 alive, at today's best price per country |
-| **Sales** | 1 (manual, fj → TG-LioN, $0.50, 2026-08-26; not yet verified) |
-| **Seller account** | **none connected** — so nothing can ask a buyer anything |
-| **Buyers** | 3 active + 1 dormant; `live_runs_enabled = 0` on all |
-| **Schema** | `4d2b6f7c8e91` (head) |
-| **Safe mode** | on |
-| **Tests** | **421 passed, 5 skipped, 0 failed** (426 collected; Python 3.14.3, deps at manifest) |
-| **UI build** | current — rebuilt this session against today's four changed sources |
+| **Branch** | `main` **and** `dev` identical at `e4609a4`, both pushed. `dev` merged fast-forward; no divergence anywhere |
+| **CI** | all four gates green *with a real `.env` on disk*: `ruff check` · `ruff format` · `pytest` · `npm run build` |
+| **Tests** | **442 passed, 5 skipped, 0 failed** (447 collected; Python 3.12.10, deps at manifest) |
+| **Schema head in code** | `5f1a2c9d6e40` |
+| **Secrets** | `.env` and `run.logs` untracked and gitignored again. The kookeey password is still in history at `3de426f` — **rotation owed** |
 
-**The stock's real shape.** All 31 came from `durianrcs.com`, all registered **2026-08-19**.
-**21 were dead within about a week — 68%.** `cost_cents` is `NULL` on all 31 (**[Q1]**), so
-that loss cannot yet be stated in money. Nothing in the app shows this today.
+**This laptop's data — empty.**
+
+| | |
+|---|---|
+| **Inventory** | **0** — no accounts, no imports, no quarantine |
+| **Exits** | 0 proxies |
+| **Prices** | 0 rows · **Sales** 0 · **Offers** 0 · **Runs** 0 |
+| **Seller account** | none connected |
+| **Buyers** | 4 seeded; nothing else |
+| **Schema in this db** | `c1d7e4a90f56` — **four behind** the code's `5f1a2c9d6e40`; it upgrades on next start |
+| **Safe mode** | on |
+
+**The office desktop, as last read (2026-08-27, §52).** Not re-read here — that machine was not
+available. 31 imported from `durianrcs.com`, all registered **2026-08-19**: after §52's phase-2
+run, **5 sellable, 3 freshly dead**, against 21 dead/quarantined overall and 1 sold. **68% died
+within about a week.** `cost_cents` is `NULL` on all 31 (**[Q1]**), so that loss still cannot be
+stated in money, and nothing in the app shows it.
 
 **Next, in order.**
 
-1. **Rotate and purge the leaked vault passphrase** — `docs/TODO.md`, top. The only item
-   here that a command cannot undo.
-2. `.env` with `TGSELL_KOOKEEY_MASTER_PASSWORD`, then `proxy-refresh --apply` over the 31.
-3. Connect the seller account; refresh prices for `cu · fj · ba · de · gb · sr`.
-4. Reconcile the 21 dead accounts with the registrator.
-5. The first deliberate dry run.
+1. **Rotate the kookeey proxy password** at kookeey.net — it is in pushed history at `3de426f`
+   and in the CI log of every push before `e4609a4`. Then update `.env` on *both* machines by
+   hand. Rotation is what makes the leaked value worthless; the purge below is hygiene after it.
+2. **Purge both secrets from history** — `3de426f`'s `.env` and the vault passphrase in
+   `f3e3c49` — with `git filter-repo`, then force-push. Both machines must re-clone or
+   hard-reset afterwards or they will re-push the old commits.
+3. **A pre-commit secret scan**, `docs/TODO.md`. Nothing structural stopped any of this.
+4. On the office desktop: `proxy-refresh --apply` over the 31, then reconcile the dead with the
+   registrator.
+5. Connect the seller account; refresh prices. Then the first deliberate dry run.
 
 ---
 
@@ -5448,15 +5459,68 @@ place. `python-socks[asyncio]==3.0.0` was missing from this machine's `.venv` th
 **The credential in `.env` is correct.** `d74832cc10ic` matches the kookeey proxy password in
 `D:\Projects\Kookey\kookey.txt`. `kookeey_master_password` is the *only* kookeey setting the code
 reads; the developer id, token, api sign and proxy username in that file feed no code path here.
+Nothing was added to `.env` — it was already complete. That folder sits outside the repository
+deliberately and should stay there.
+
+**How far the exposure actually goes — checked, not assumed.**
+
+- The repository answers **404 unauthenticated**: it is private. This was never public.
+- **No `.session`, vault, `credential.enc` or `.db` file has ever been committed, on any branch,
+  in any commit** — `git log --all --diff-filter=A --name-only` over the whole history returns
+  nothing matching. So the vault passphrase leaked in `f3e3c49` unlocks files that never left the
+  workstation. It is still worth rotating, but it is **not** remotely exploitable, and
+  `docs/TODO.md` currently rates it higher than the evidence supports.
+- The kookeey password is the opposite case: a live credential, usable directly against
+  kookeey.net by anyone with repo access or a CI log. **It is the one that actually needs
+  rotating**, and it was the lower-billed of the two.
+
+**Merged and pushed.** With all four gates green the branch was taken across as the operator
+asked:
+
+```
+git push origin dev              3de426f..e4609a4
+git checkout main                (was 16 behind origin/main)
+git merge --ff-only origin/main  fast-forward
+git merge --ff-only dev          fast-forward, no conflicts
+git push origin main             d13e76f..e4609a4
+```
+
+`origin/main` and `origin/dev` are now **identical at `e4609a4`** —
+`git rev-list --left-right --count origin/main...origin/dev` returns `0  0`. The gates were re-run
+on `main` after the merge, not merely inherited from `dev`: `ruff check` clean, `ruff format`
+clean, `pytest` 0 failed, `npm run build` green. `.env` and `run.logs` survived the branch
+switching untracked and on disk, confirmed after the merge.
+
+**This machine is not the machine in the numbers above.** The laptop's `data/app.db` is empty —
+0 accounts, 0 proxies, 0 prices, 0 sales, no seller account, 4 seeded buyers — and its schema sits
+at `c1d7e4a90f56`, four migrations behind the code's `5f1a2c9d6e40`. It will upgrade itself on
+next start. The 31 accounts belong to the office desktop. Nothing in this session touched stock,
+and nothing could have: there is none here. The full suite is **442 passed, 5 skipped** (447
+collected) on Python 3.12.10 — the 421 in the previous block was a different machine on a
+different interpreter.
 
 ### What it leaves open
 
-- **The secret is in `origin/dev` history at `3de426f`, and untracking does not remove it.** The
-  repository answers 404 unauthenticated — it is private — so this is not public exposure. It is
-  still readable by every collaborator and by anyone reading a CI log. Rotate at kookeey, then
-  purge with `git filter-repo` and force-push; a later commit deleting the line leaves `3de426f`
-  reachable by hash. Merging `dev` into `main` carries that history across.
-- **The vault passphrase from `f3e3c49`** is still open at the top of `docs/TODO.md`, still on
-  `origin/main`. The same purge should take both.
-- **Nothing enforces this.** `.gitignore` is one careless edit from open again, and the drift test
-  does not read it. The pre-commit secret scan in `docs/TODO.md` is the structural fix.
+- **The kookeey password is still in pushed history, and now on both branches.** `3de426f` is an
+  ancestor of `main` as of this merge — that was the operator's call, made with the exposure
+  described: private repo, rotation to follow, no history rewrite tonight. **Untracking `.env`
+  does not remove it**; a later commit deleting the line leaves `3de426f` reachable by hash, and
+  it also sits in the Actions log of every push made before `e4609a4`. **Rotate at kookeey first**
+  — that is what makes the string worthless — then update `.env` by hand on the laptop *and* the
+  office desktop, since the file no longer travels.
+- **Then purge, if it is wanted.** `git filter-repo` over `.env` and the `f3e3c49` SESSION.md
+  line, then force-push. It rewrites shared history: both machines must re-clone or hard-reset
+  afterwards, or the next push from the office desktop restores the very commits removed. This is
+  hygiene *after* rotation, not a substitute for it.
+- **`docs/TODO.md` overstates the vault passphrase and understates this one.** It leads with the
+  passphrase as the item "a command cannot undo". The vault it opens has never been committed —
+  verified this session — so it is not reachable by anyone holding only the repository. The
+  kookeey password is the live, directly usable credential. The list should be reordered.
+- **Nothing enforces any of it.** `.gitignore` is one careless edit from open again — that is
+  precisely what `3de426f` was — and `test_docs_match_the_build.py` does not read it. The
+  conftest fixture now stops a configured machine from *leaking* through the suite, but nothing
+  stops the next commit adding `.env` back. The pre-commit secret scan in `docs/TODO.md` is the
+  structural fix and remains unbuilt.
+- **The `.env` comment is now wrong in a small way.** Its header still reads "local environment
+  (gitignored)" — true again after this session, but it was true before `3de426f` too, and saying
+  so is what made the mistake invisible. A comment is not a guarantee.

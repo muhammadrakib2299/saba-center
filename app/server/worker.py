@@ -135,6 +135,7 @@ def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
     source = validate_source(str(payload["source_path"]))
     verify = bool(payload.get("verify_after", True))
     proxies = bool(payload.get("check_proxies", True))
+    scan_conversations = bool(payload.get("scan_conversations", False))
     task_id = _current_task_id.get()
     last_write = 0.0
 
@@ -160,11 +161,17 @@ def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
     # Workflow A, step 8: copying the files is not the end of an import. Every new
     # account is asked whether it still signs in, and the exits are dialled once.
     scan = {"verify_queued": 0, "proxy_check": 0}
-    if (verify or proxies) and report.imported:
+    if (verify or proxies or scan_conversations) and report.imported:
         from .services.importing import schedule_scan
 
         with session_scope() as session:
-            scan = schedule_scan(session, report.import_id, verify=verify, proxies=proxies)
+            scan = schedule_scan(
+                session,
+                report.import_id,
+                verify=verify,
+                proxies=proxies,
+                scan_conversations=scan_conversations,
+            )
 
     return {
         "import_id": report.import_id,
@@ -202,6 +209,25 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
     from .services.verification import verify_account
 
     report = await verify_account(str(payload["phone"]), owner=worker_id())
+
+    # Phase 9: an import can ask that every account which *proves it signs in* also get a
+    # conversation-classification scan. The scan is a separate task — its failure is a scan
+    # failure, never a verification failure.
+    if payload.get("scan_conversations") and report.availability == "sellable":
+        from .domain.errors import ConflictError
+        from .services.conversations import create_scan
+
+        with contextlib.suppress(ConflictError), session_scope() as session:
+            account = session.scalar(select(Account).where(Account.phone == report.phone))
+            if account is not None:
+                scan = create_scan(session, account.id)
+                enqueue(
+                    session,
+                    "conversation_scan",
+                    {"scan_id": scan.id, "store_details": False},
+                    account_id=account.id,
+                )
+
     return {
         "phone": report.phone,
         "outcome": report.outcome,

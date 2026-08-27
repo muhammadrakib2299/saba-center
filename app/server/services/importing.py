@@ -385,12 +385,17 @@ def schedule_scan(
     verify: bool = True,
     proxies: bool = True,
     rerun: bool = False,
+    scan_conversations: bool = False,
 ) -> dict[str, int]:
     """Queue a proof-of-sign-in for every account this import created, and one exit check.
 
     This is step 8 of Workflow A: an import is not finished when the files are copied, it
     is finished when every account has been asked whether it still signs in. One task per
     account, so one flood-wait or one dead exit costs one account, not the batch.
+
+    ``scan_conversations`` piggybacks on the proof: the verify task carries the flag, and
+    only an account that then proves it signs in queues a classification scan — so a dead
+    account is never dialled twice.
     """
     from ..worker import enqueue
 
@@ -411,7 +416,11 @@ def schedule_scan(
             enqueue(
                 session,
                 "verify_account",
-                {"phone": account.phone, "import_id": import_id},
+                {
+                    "phone": account.phone,
+                    "import_id": import_id,
+                    "scan_conversations": scan_conversations,
+                },
                 account_id=account.id,
                 idempotency_key=None if rerun else f"verify:import:{import_id}:{account.phone}",
             )
@@ -429,7 +438,12 @@ def schedule_scan(
         action="import.scan_scheduled",
         entity_type="import",
         entity_id=import_id,
-        after={"verify_queued": queued, "proxy_check": bool(exits), "proxy_ids": proxy_ids},
+        after={
+            "verify_queued": queued,
+            "proxy_check": bool(exits),
+            "proxy_ids": proxy_ids,
+            "scan_conversations": scan_conversations,
+        },
     )
     return {"verify_queued": queued, "proxy_check": exits}
 

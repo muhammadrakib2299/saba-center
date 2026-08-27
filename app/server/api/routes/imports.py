@@ -95,6 +95,7 @@ def start_import(
             "note": payload.note,
             "verify_after": payload.verify_after,
             "check_proxies": payload.check_proxies,
+            "scan_conversations": payload.scan_conversations,
         },
     )
     audit.record(
@@ -107,6 +108,7 @@ def start_import(
             "note": payload.note,
             "verify_after": payload.verify_after,
             "check_proxies": payload.check_proxies,
+            "scan_conversations": payload.scan_conversations,
         },
     )
     return TaskOut.model_validate(task)

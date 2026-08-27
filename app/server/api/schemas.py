@@ -195,6 +195,9 @@ class ImportRequest(BaseModel):
     """Queue a proof-of-sign-in for every new account once the copy is done."""
     check_proxies: bool = True
     """Dial each exit the new accounts use."""
+    scan_conversations: bool = False
+    """After a new account proves it still signs in, queue a conversation-classification
+    scan for it. Off by default; a scan failure is a scan failure, never an import failure."""
 
 
 class ImportPreviewRequest(BaseModel):
@@ -202,6 +205,8 @@ class ImportPreviewRequest(BaseModel):
     check_proxies: bool = True
     """Probe each distinct exit now, synchronously. False makes the preview purely local
     (scan + classify + duplicate/orphan lookups) with no network round-trip."""
+    scan_conversations: bool = False
+    """The intent to scan after import; carried through to the start request if unchanged."""
 
 
 class ImportPreviewItemOut(BaseModel):

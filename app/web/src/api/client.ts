@@ -156,15 +156,15 @@ export const api = {
     }),
 
   // --- imports ---------------------------------------------------------------
-  importPreview: (source_path: string, check_proxies = true) =>
+  importPreview: (source_path: string, check_proxies = true, scan_conversations = false) =>
     request<ImportPreview>("/imports/preview", {
       method: "POST",
-      body: JSON.stringify({ source_path, check_proxies }),
+      body: JSON.stringify({ source_path, check_proxies, scan_conversations }),
     }),
   startImport: (
     source_path: string,
     note?: string,
-    options: { verify_after?: boolean; check_proxies?: boolean } = {},
+    options: { verify_after?: boolean; check_proxies?: boolean; scan_conversations?: boolean } = {},
   ) =>
     request<Task>("/imports", {
       method: "POST",

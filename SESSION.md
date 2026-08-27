@@ -3841,5 +3841,59 @@ bound the counts stop at the bound — the same bound verification has always us
 **Next:** Phase 9 — optional integration with import (queue a classification scan for newly
 imported/verified accounts; off by default). Waiting for approval.
 
+## 45 · 2026-08-27 — Conversation scan, Phase 9: optional import integration
+
+**Asked:** let an import opt in to conversation scanning — off by default, and gated so the
+scan happens only for accounts that *prove they still sign in*. A scan failure must never
+become an import or verification failure.
+
+**Current implementation / root cause:** the scan existed as a standalone workflow (Phases
+5–8) but import could not ask for it; there was no link between the two workflows.
+
+**Planned changes (and what was actually done):**
+
+1. `api/schemas.py` — `scan_conversations: bool = False` on both `ImportRequest` and
+   `ImportPreviewRequest` (documented as the intent carried through to the start request).
+2. `api/routes/imports.py` — the flag is copied into the `import_path` task payload and the
+   audit event.
+3. `services/importing.py` — `schedule_scan(..., scan_conversations=False)`: when set, the
+   per-account `verify_account` task carries `"scan_conversations": True`. The audit line
+   records the intent.
+4. `worker.py`:
+   - `_import_path` reads the flag and passes it to `schedule_scan`; the scheduling
+     condition becomes `(verify or proxies or scan_conversations) and report.imported`.
+   - `_verify_account` is the gate: after a verification whose report says
+     `availability == "sellable"`, it creates a scan row and enqueues a
+     `conversation_scan` task (`store_details=False`, one per account). A `ConflictError`
+     (scan already pending) is suppressed; everything else in the handler is unchanged.
+     A dead account never queues a scan, so it is never dialled twice.
+5. `client.ts` + `ImportsPage.tsx` — a third checkbox, "Classify conversations of accounts
+   that sign in", default off, passed to preview and start.
+
+**Tests added — `tests/test_import_scan_integration.py` (4 tests):** the start-import API
+persists the flag in the task payload; an ALIVE verification with the flag creates and
+completes a scan with the right counts; a DEAD account never gets a scan; verification
+without the flag queues none.
+
+**Verified:**
+
+- `python -m pytest tests/test_import_scan_integration.py` → **4 passed**.
+- `ruff check` + `ruff format --check` clean; `tsc -b` clean; `npm run build` clean
+  (build before the test suite).
+- Full suite → **398 passed, 5 skipped, 0 failed**.
+
+**Risks remaining:** a sellable account that already has a pending scan simply keeps the
+existing one (the `ConflictError` suppression) — deliberate; the import's opt-in never
+duplicates a scan. The import report/history deliberately does not show scan outcomes —
+those live on the account drawer.
+
+**Files changed:** `app/server/api/schemas.py`, `app/server/api/routes/imports.py`,
+`app/server/services/importing.py`, `app/server/worker.py`,
+`app/web/src/api/client.ts`, `app/web/src/features/imports/ImportsPage.tsx`,
+`tests/test_import_scan_integration.py` (new).
+
+**Next:** Phase 10 — cancel, retry, export (import task cancel/retry and conversation-scan
+export). Waiting for approval.
+
 **Next:** Phase 6 — Telegram conversation classification through the gateway abstraction
 (dialogs iteration + classification rules + fake-gateway tests). Waiting for approval.

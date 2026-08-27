@@ -90,6 +90,7 @@ export function ImportsPage() {
   const [note, setNote] = useState("");
   const [verifyAfter, setVerifyAfter] = useState(true);
   const [checkProxies, setCheckProxies] = useState(true);
+  const [scanConversations, setScanConversations] = useState(false);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [taskId, setTaskId] = useState<number | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
@@ -114,7 +115,7 @@ export function ImportsPage() {
   });
 
   const scan = useMutation({
-    mutationFn: () => api.importPreview(path, checkProxies),
+    mutationFn: () => api.importPreview(path, checkProxies, scanConversations),
     onSuccess: (result) => {
       setProblem(null);
       setPreview(result);
@@ -126,7 +127,12 @@ export function ImportsPage() {
   });
 
   const start = useMutation({
-    mutationFn: () => api.startImport(path, note || undefined, { verify_after: verifyAfter, check_proxies: checkProxies }),
+    mutationFn: () =>
+      api.startImport(path, note || undefined, {
+        verify_after: verifyAfter,
+        check_proxies: checkProxies,
+        scan_conversations: scanConversations,
+      }),
     onSuccess: (task) => {
       setProblem(null);
       setPreview(null);
@@ -368,6 +374,11 @@ export function ImportsPage() {
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <Checkbox checked={verifyAfter} onChange={setVerifyAfter} label="Verify each new account after import" />
               <Checkbox checked={checkProxies} onChange={setCheckProxies} label="Check the proxy exits" />
+              <Checkbox
+                checked={scanConversations}
+                onChange={setScanConversations}
+                label="Classify conversations of accounts that sign in"
+              />
               <span className="text-[11px] text-faint">Preview probes the exits now; the import re-checks the exits it uses in the worker.</span>
             </div>
 

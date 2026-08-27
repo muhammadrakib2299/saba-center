@@ -11,7 +11,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > **Status: P0–P6 built and tested; not yet run against live Telegram.** `safe_mode` is
 > on, so no code path can sign an account out until you turn it off deliberately. The
 > whole selling engine — pre-flight, dialogue, classifier, settlement, recovery — is
-> exercised by 337 tests against an in-memory Telegram. The first real run is yours.
+> exercised by 426 tests against an in-memory Telegram. The first real run is yours.
 
 ## On screen
 
@@ -125,7 +125,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 337 tests
+.venv/Scripts/python.exe -m pytest                    # 426 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 
@@ -143,7 +143,7 @@ The database and the vault live in `data/`, which is gitignored — one committe
 │   │   ├── services/         # importing, inventory, auth, audit
 │   │   └── migrations/       # alembic
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 337 tests, incl. acceptance against the real folders
+├── tests/                    # 426 tests, incl. acceptance against the real folders
 ├── docs/                     # the 14 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

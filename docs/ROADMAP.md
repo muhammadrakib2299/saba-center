@@ -3,7 +3,7 @@
 > **The live work list is [TODO.md](TODO.md).** This file records the phases and the
 > reasoning behind them; TODO records what is open right now, in order.
 
-Five phases. Each ends with something the operator can use and an acceptance test that can
+Eight phases (P0–P7). Each ends with something the operator can use and an acceptance test that can
 fail. Nothing is built before the phase that needs it.
 
 **Ordering principle: build the read-only truth first, the destructive step last.** Everything
@@ -30,7 +30,7 @@ already exists.
 **Acceptance — met.** `D:\SB Pro\TG AC - Session & Json` → **31 found, 31 imported, 0
 quarantined**, countries exactly ES 7 · CU 5 · FJ 5 · GB 3 · SY 3 · CV 2 · BA/DE/FR/MX/SR/UA 1.
 Then `Accounts files/` → **5 found, 0 imported, 3 duplicates skipped, 2 quarantined** (one
-orphan session, one orphan sidecar), reported in the modal. 67 tests passed at P0 (337
+orphan session, one orphan sidecar), reported in the modal. 67 tests passed at P0 (426
 now), including a
 redaction test that walks the generated OpenAPI document and asserts no response body can
 carry a secret. `cli doctor` clean.
@@ -147,7 +147,7 @@ fit a run has a first-class path.*
 - Country names/dial codes everywhere, CSV export, an `/onboarding` reading of progress, and a
   `TGSELL_TELEGRAM_FAKE` switch for driving the whole UI without a real account.
 
-**Acceptance.** 245 tests at the time (337 now), the whole UI driven in a browser in both themes, and a first real
+**Acceptance.** 245 tests at the time (426 now), the whole UI driven in a browser in both themes, and a first real
 dry run against the operator's own data — which is what surfaced the two items below.
 
 ## What the first live test found — before a real automated run works
@@ -245,12 +245,38 @@ driving the bot, and the transcript could not have shown either, because the ope
 pressed the button. A price command answered with nothing that looks like a price is now an
 **error**, which is the check that would have caught all three on day one.
 
-**No UI drives a buyer reconcile.** `POST /buyers/{key}/reconcile` and `…/reconcile:preview`
-exist and are tested, but nothing in `app/web` calls either: the Prices paste box ingests *price
-lists*, not the buyers' sale messages. Every runbook step that says "run a reconcile" (finalising
-a wait-time sale, mirroring `/settings` to `buyer_balances`) is therefore CLI-only today —
-`python -m app.server.cli reconcile --buyer tglion --file <messages.txt>`. A paste box on the
-Sales screen, mirroring the Prices one, is the smallest thing that closes it.
+**~~No UI drives a buyer reconcile.~~** Closed 2026-08-26. **Sales → Reconcile** takes a paste of
+the buyer's own messages, previews what it *would* change — by running the real ingest inside a
+savepoint and rolling it back, so the preview cannot drift from the commit — and then applies it.
+Every runbook step that says "run a reconcile" is reachable without the CLI.
+
+---
+
+## P7 — Import repair and the conversation scan · ✅ **shipped 2026-08-27**
+
+*Goal: make the import module tell the truth while it is running, and learn what an account is
+made of without reading what it says.*
+
+Ten gated phases, each stopping for approval, each with its own regression suite.
+
+- **Phases 0–4, import repair.** A Phase 0 audit confirmed seven defects against the tree
+  (`Reports/import_module.md`) before a line changed. Then: the operator's verify/proxy choices
+  became facts on the run row rather than a task payload that dies with its task; fatal failures
+  persist a status and an error instead of looking like an empty success; the post-import proxy
+  check stopped dialling every exit in the database and now names only the ones that import
+  used; live per-pair progress through the existing `progress` callback nobody had wired; and
+  `GET /imports/active`, so a browser refresh re-attaches to a running import instead of
+  orphaning it.
+- **Phases 5–10, conversation scan.** A separate workflow by design — *an import must never fail
+  because a scan failed*. Two tables that **cannot hold message content** (a test enforces it),
+  a six-way classification, a durable per-account task where a second click is a `409` and a
+  retry replaces its own rows, the drawer UI, an import opt-in gated on the account proving it
+  signs in, and cancel/retry/CSV.
+
+**Acceptance.** 426 tests. And three things that only running it for real could find: Telethon
+dialling **direct** without `python-socks`; per-account proxy passwords collapsing into two rows;
+and "sellable" being shown without "can actually be sold" beside it. All three fixed. See
+[`TODO.md`](TODO.md) for what those fixes left open.
 
 ---
 

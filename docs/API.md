@@ -30,6 +30,8 @@ these defeat classic CSRF and DNS rebinding, the realistic browser-borne attacks
 localhost service. The server binds to `127.0.0.1` only.
 
 ```
+POST /auth/setup   {passphrase}   → first run only: choose the passphrase that protects
+                                    the vault, then unlock in the same call
 POST /auth/unlock  {passphrase}   → cookie; unlocks the vault key for the process
 POST /auth/lock                    → clears the cookie; drops the key from memory
 GET  /auth/session                 → {unlocked, role, vault_ok, worker_ok, listener_ok}
@@ -77,6 +79,38 @@ POST   /accounts/{phone}/manual-sale/preview {buyer, sign_out} → entry hint, l
 POST   /accounts/{phone}/manual-sale         {buyer, price_cents, quoted_price_cents?, note?,
                                              sign_out, confirm_token?} → 201 {offer_id,
                                              sale_id, availability, sign_out_task_id}
+
+GET    /accounts/{phone}/readiness    could this account be sold right now, and if not,
+                                      what is the FIRST thing to fix? The six checks in
+                                      dependency order: credentials → exit → alive → 2FA
+                                      → country → buyer. `sellable` says "in the pool";
+                                      this says "can actually be offered"
+GET    /accounts/readiness:summary    the whole inventory in one line — {ready, blockers{}},
+                                      each account counted against its first blocker only
+```
+
+**Conversation classification scan.** A separate background workflow from import and from
+verification: it reads what an account's chats *are* (person, bot, group, supergroup,
+channel), never what they say. **No message content is stored** — the two tables carry
+title, `@username`, type, pinned, archived and last activity, and a test fails if a column
+named `content`, `body`, `text` or `transcript` ever appears on them.
+
+```
+POST   /accounts/{phone}/conversation-scan          {store_details=false} → 202 task.
+                                     409 while a scan is already pending or running for
+                                     this account, so a double click is never a second task
+GET    /accounts/{phone}/conversation-scan          the latest scan: status, the six counts,
+                                     started_at/finished_at, error. 404 before the first one
+                                     — "never scanned yet" is an answer, not a failure
+POST   /accounts/{phone}/conversation-scan/rescan   {store_details} → 202. A deliberate
+                                     fresh scan; same 409 guard
+POST   /accounts/{phone}/conversation-scan/cancel   soft-cancel: the queued task is marked
+                                     dead and the scan row closes as `cancelled`. A worker
+                                     already mid-scan finishes; stored rows are never deleted
+GET    /accounts/{phone}/conversations              ?scan_id=&limit=  per-conversation rows
+                                     (metadata only), when a scan stored details
+GET    /accounts/{phone}/conversations/export.csv   ?scan_id=  the same rows as a spreadsheet,
+                                     phone masked, formula-injection guarded
 ```
 
 Every account row carries `country_name`, `dial_code`, `proxy_health` and `register_time`
@@ -92,23 +126,58 @@ never a shortcut.
 ### Imports
 
 ```
-POST   /imports/preview          {source_path} → what the import WOULD do, without copying:
+POST   /imports/preview          {source_path, check_proxies=true, scan_conversations=false}
+                                 → what the import WOULD do, without copying:
                                  {found, new, duplicates, resolves_orphans, orphans,
                                   unreadable, legacy, by_country, items[{status, detail…}]}
-POST   /imports                  {source_path, note?, verify_after=true, check_proxies=true}
+                                 `check_proxies=false` skips the synchronous exit probe —
+                                 the probe is the slow part of a preview
+POST   /imports                  {source_path, note?(≤500), verify_after=true,
+                                  check_proxies=true, scan_conversations=false}
                                  → 202 task. When the copy finishes, one verify_account task
-                                 is queued per new account and one check_proxies for the exits
-GET    /imports                  history with counts
-GET    /imports/{id}/report      the modal payload: {found, imported, duplicates_skipped,
-                                 quarantined, orphans_resolved, by_country[], warnings[],
-                                 items[], duration_ms}
+                                 is queued per new account and one check_proxies naming
+                                 exactly the exits this import's accounts use — not every
+                                 exit in the database
+GET    /imports                  ?limit=(1..200)   history with counts and `status`
+                                 (running · completed · failed)
+GET    /imports/{id}/report      the modal payload: {status, error, found, imported,
+                                 duplicates_skipped, quarantined, orphans_resolved,
+                                 by_country[], warnings[], items[], duration_ms}
+GET    /imports/{id}/report.csv  ?errors_only=  one row per artefact as a spreadsheet, phone
+                                 masked, formula-injection guarded. `errors_only=true`
+                                 narrows it to the rows that need a person
 GET    /imports/{id}/scan        the health scan so far: {total, checked, pending, sellable,
                                  outcomes{alive,dead,banned,needs_2fa,unreachable,pending},
-                                 proxies[{host,port,health,accounts}], duplicates, done}
+                                 proxies[{host,port,health,accounts}], duplicates, done,
+                                 verification_skipped}
+                                 `verification_skipped` is the honest answer when the import
+                                 ran with `verify_after=false`: there is nothing to wait for,
+                                 so the screen says so instead of spinning
 POST   /imports/{id}/rescan      re-prove every account from this import and dial the exits
+GET    /imports/active           unfinished runs, newest first (≤5), each with its live
+                                 worker task when one exists — `task_id: null` for a run a
+                                 crashed process abandoned. This is the refresh-recovery
+                                 hook: the page reads it on mount and resumes polling
+                                 instead of depending on transient browser state
 GET    /quarantine               ?reason=          what was skipped and why   (F1, F2)
 GET    /onboarding               the six steps from an empty app to a live sale, each read
                                  from the tables: seller · import · verify · prices · dry_run · live
+```
+
+**Long-running work can be stopped and restarted.** Both endpoints accept only `import_path`
+and `conversation_scan` tasks — the two kinds that can run long enough to want stopping.
+
+```
+GET    /tasks/{id}               one task: state, attempts, last_error, result
+POST   /tasks/{id}/cancel        soft-cancel a PENDING/LEASED task. The worker never starts
+                                 a DEAD task, and any unfinished run or scan row the task
+                                 left behind is closed here so nothing reads "running"
+                                 forever. A task already done cannot be undone from here
+POST   /tasks/{id}/retry         re-queue a failed or dead task. An import starts a FRESH
+                                 run row and re-reads the folder — duplicates are skipped by
+                                 B1, which is what makes that safe. A scan reuses its own
+                                 `scan_id`, so a retry replaces its rows instead of doubling
+                                 them
 ```
 
 ### Buyers, dialogues and markers
@@ -116,7 +185,7 @@ GET    /onboarding               the six steps from an empty app to a live sale,
 ```
 GET    /buyers                       + offerable counts, price freshness, live_runs_enabled,
                                        peer status, transport
-PATCH  /buyers/{key}
+GET    /buyers/{key}                 one buyer, same shape as a row of the list
 PATCH  /buyers/{key}                 {active, live_runs_enabled, requires_sign_out, notes}
 POST   /buyers/{key}/pin-peer        resolves the handle once and pins the id       (B13)
 POST   /buyers/seed                  insert the four observed buyers; never overwrites
@@ -205,6 +274,13 @@ GET    /sellers                  connected seller accounts                      
 POST   /sellers/login/start      {phone} → {login_id}
 POST   /sellers/login/code       {login_id, code}
 POST   /sellers/login/password   {login_id, password}
+POST   /sellers/login/{id}/cancel  abandon a half-finished sign-in
+GET    /sellers/{phone}/dialogs  bots, channels and groups this account can already reach.
+                                 How a new buyer is added without hunting for a peer id:
+                                 the account is already in the chat, so the id is known
+                                 and can be pinned directly                          (B13)
+POST   /sellers/{phone}/attach   {peer_id, key, display_name, …} → create a buyer from one
+                                 of those dialogs, with its identity pinned from the start
 DELETE /sellers/{phone}          forget it locally; the Telegram session is not revoked
 GET    /health                   version, safe mode, vault, worker, queue depth, accounts
 GET    /jobs                     every scheduled job with its age and whether it is due

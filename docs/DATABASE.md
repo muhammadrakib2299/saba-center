@@ -64,11 +64,21 @@ task_state    : pending | leased | done | failed | dead
 
 `id` · `source_path` · `source_kind` (`folder`/`zip`/`inbox`) · `started_at` · `finished_at` ·
 `found_pairs` · `imported` · `duplicates_skipped` · `quarantined` · `orphans_resolved` ·
-`operator_note`.
+`operator_note` · `error` · `verify_after` · `check_proxies`.
 
 Counts must reconcile: `found = imported + duplicates_skipped + quarantined`. This table is
 what answers "where did this account come from, and what else arrived with it" — the question
 every data-quality finding in the audit ends at.
+
+`verify_after` and `check_proxies` record **what the operator asked for**, not what a task
+payload happened to carry. They exist because a payload dies with its task: with verification
+switched off there were no `verify_account` tasks to count, so the post-import scan could
+never reach "done" and the screen span forever. The run row can now be asked, so the answer
+is *"verification skipped"* rather than a spinner.
+
+`error` and the derived `status` (`running` · `completed` · `failed`) close the other half:
+a fatal import used to leave `error` unwritten — the column existed and nothing ever set it —
+so a failed import was indistinguishable from an empty one in history.
 
 ### 3.1b `import_items`
 
@@ -105,7 +115,20 @@ carries a phone: it can be matched against the ledger before anything is called 
 
 `id` · `kind` (`socks5`/`socks4`/`http`, from the sidecar's numeric type — **C4**) · `host` ·
 `port` · `username` · `password_enc` · `rdns` · `health` (`unknown`/`ok`/`degraded`/`dead`) ·
-`last_check_at` · `fail_count` · `success_count`. Unique `(kind, host, port, username)`.
+`last_check_at` · `fail_count` · `success_count` · `last_code` · `last_detail` ·
+`credential_fingerprint`. Unique `uq_proxy_identity_v2 (kind, host, port, username,
+credential_fingerprint)`.
+
+**The fingerprint is the identity, and it had to be.** Until 2026-08-27 a proxy row was
+`(kind, host, port, username)` — the password deliberately excluded, on the assumption that
+one endpoint plus one username means one credential. The real stock falsified it: 22 sidecars
+sharing a hostname, a port and a username, each carrying a **different password**. They
+collapsed into 2 rows, and 20 accounts were pointed at a credential that was not theirs.
+
+`credential_fingerprint` is SHA-256 of `username\0password`, hex. The password itself never
+enters an index, a log, the UI or an export. A rotated credential becomes a **new row**;
+nothing is overwritten in place, so an account can never silently inherit another account's
+exit. Rows migrated from before the change carry the literal fingerprint `legacy`.
 
 ### 3.3 `accounts`
 

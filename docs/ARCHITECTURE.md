@@ -131,6 +131,7 @@ class SellerSession(Protocol):
 class AccountSession(Protocol):
     async def whoami(self) -> Identity | None            # the proof-of-login check (B3)
     async def snapshot(self) -> AccountSnapshot          # the photo and the chat counts
+    async def dialogs(self, limit: int) -> list[DialogMeta]   # metadata only, no content
     async def wait_for_login_code(self, timeout_s: int) -> str | None
     async def authorizations(self) -> list[Authorization]
     async def log_out(self) -> None                      # DESTRUCTIVE — one call site
@@ -155,6 +156,12 @@ class AccountSession(Protocol):
   `SellerSession.click` reads the `start` parameter out and sends the `/start <payload>` the
   button stands for. Without that, a press silently did nothing and the caller read the menu
   as the answer.
+- **`dialogs()` returns `DialogMeta`, which is adapter-neutral and content-free.** It carries
+  `peer_id`, the five shape flags, `title`, `username`, `is_archived`, `is_pinned` and
+  `last_activity_at` — and nothing that could hold a message. Mapping a Telethon `Dialog` to
+  it is a pure function, so classification is testable without importing Telethon. The
+  ordering matters: a megagroup answers yes to both `is_group` and `is_channel`, so supergroup
+  is decided before broadcast channel — the same order `snapshot()` already counted in.
 - **`log_out()` has exactly one call site**, inside settlement, behind the confirmation token.
   A test asserts it.
 - **`--safe-mode`** makes `log_out` raise unconditionally.
@@ -269,7 +276,21 @@ becomes `unknown` while accounts and OTPs are spent (**R5**).
 
 - Proxies are extracted at import into a registry, deduplicated, secrets encrypted, and stuck
   to their account so the exit does not change between verification and sale.
-- A health check dials the exit before a run starts.
+- **Deduplication is on `(kind, host, port, username, credential_fingerprint)`** — the
+  fingerprint being SHA-256 of `username\0password`. Excluding the password, as this design
+  originally did, collapsed 22 per-account credentials into 2 rows and pointed 20 accounts at
+  an exit that was not theirs. A rotated credential is a **new row**, never an overwrite.
+- Some registrators write a *template* rather than a password (`KOOKEEY_AUTHPWD-…`).
+  `proxies.resolve_password` expands it from the operator's master password, supplied through
+  `TGSELL_KOOKEEY_MASTER_PASSWORD` in the environment — never stored in the database, never
+  logged, never in an export. Absent that variable, the template stays unresolved and the exit
+  honestly reports `auth_failed`.
+- A health check dials the exit before a run starts. It is a **real SOCKS5 handshake**, not a
+  TCP connect: port 1000 accepts a socket even while rejecting every credential, which is how
+  a total exit outage read as healthy for a week (**R5**).
+- **The transport must exist.** `_require_proxy_support()` raises when a proxy is configured
+  and `python-socks` is not installed, because Telethon's response to that condition is to
+  warn and dial direct — see [`TECHNOLOGY.md §2`](TECHNOLOGY.md#2-backend).
 - **Breaker:** *N* consecutive connection failures or *M* consecutive `unknown` verdicts
   (defaults 3 and 3) **pause the run** and raise an alert.
 - Each offer records the proxy used, so "everything failed after 14:20" is a query.
@@ -323,51 +344,66 @@ class AppError(Exception):
 
 ```
 app/server/
-├── main.py                  # FastAPI app + lifespan (db, vault, worker, listener, scheduler)
+├── main.py                  # FastAPI app + lifespan (db, vault, worker, scheduler)
 ├── config.py                # pydantic-settings
+├── worker.py                # one asyncio consumer + one @handler per task kind (14)
+├── jobs.py                  # scheduled work; each job's last run is a row in `settings`
+├── schema.py                # ensure_schema() — what every test builds against
+├── cli.py                   # doctor import accounts stats proxy-refresh verify
+│                            # buyers reconcile sales backup serve
 ├── api/
-│   ├── deps.py  errors.py  schemas/
-│   └── routes/  accounts imports buyers prices sell sales proxies sellers
-│                settings health events(WS)
+│   ├── deps.py  errors.py  schemas.py
+│   └── routes/  accounts.py  auth.py  buyers.py  health.py  imports.py
+│                ops.py  sales.py  sellers.py  selling.py
 ├── services/
-│   ├── inventory.py  importing.py  selling.py  buyers.py  pricing.py
-│   ├── sales.py  proxies.py  sellers.py  reconciliation.py  reporting.py  audit.py
-├── domain/                  # PURE
+│   ├── inventory.py  importing.py  selling.py  buyers.py  pricing.py  price_sync.py
+│   ├── manual_sales.py  settlement.py  verification.py  conversations.py
+│   ├── readiness.py  proxies.py  proxy_refresh.py  sellers.py  reconciliation.py
+│   ├── reporting.py  notifications.py  onboarding.py  safety.py  retention.py
+│   └── backup.py  auth.py  audit.py
+├── domain/                  # PURE — no I/O, no session, no Telethon
 │   ├── classifier.py        # markers → verdict, fixed kind order (B10)
-│   ├── offer_machine.py     # states and legal transitions
+│   ├── states.py            # every StrEnum: availability, liveness, verdicts, scan states
 │   ├── price_parsers.py     # the three observed formats → cents (B26, B29)
 │   ├── routing.py           # best buyer + reason (B30)
-│   ├── sellability.py  phones.py  money.py  verdicts.py  policies.py  errors.py
+│   ├── sidecar.py           # the 37-key sidecar → Proxy/credential (C4, V3)
+│   ├── credential.py  buyer_messages.py  phones.py  money.py  errors.py
 ├── infra/
-│   ├── db/                  # engine, models, repositories
-│   ├── telegram/            # gateway port + telethon adapter + peers + otp   ← only telethon
-│   ├── buyers/              # bot_chat.py  mini_app.py  channel.py  dialogue.py
-│   ├── vault/  secrets/  proxy/  queue/  events/  logging/
-├── worker/                  # consumer + one handler per task kind
-├── listener/                # channel subscriber
-├── jobs/                    # scheduled work
-├── migrations/              # alembic
-└── cli.py                   # import, verify, prices, reconcile, backup, export, doctor
+│   ├── db.py  models.py     # engine, session, ORM — one module each
+│   ├── telegram/            # gateway.py (port) · telethon_gateway.py · fake.py
+│   │                        #   ← the ONLY place Telethon is imported
+│   ├── vault.py  secrets.py  logging.py
+└── migrations/              # alembic — 14 revisions, head 4d2b6f7c8e91
 ```
+
+**There is no `listener/` and no `events/`.** The channel listener is part of `price_sync`,
+and there is no event bus — see §9. **There is no `offer_machine.py`**: legal transitions are
+enforced in `services/selling.py` against `domain/states.py`. This tree is the real one; an
+earlier version of this file described a structure that was never built.
 
 ### Frontend — `app/web/`
 
 ```
 app/web/src/
-├── main.tsx  router.tsx
-├── api/                     # generated OpenAPI types + fetch client + zod schemas
-├── features/
-│   ├── inventory/  sell/  prices/  sales/  buyers/  imports/  dashboard/  settings/
-├── components/ui.tsx        # hand-rolled primitives (owned, auditable)
-├── components/              # DataTable StatusPill MoneyCell PhoneCell PriceCell
-│                            # EmptyState ErrorState ConfirmDestructive Skeletons
-├── hooks/                   # useEvents (WS) useRunProgress useTableState
-├── lib/                     # format money/phone, verdict colours, cn
-└── styles/tokens.css
+├── main.tsx  App.tsx        # App.tsx holds the rail, the routes and the command palette
+├── styles.css               # tokens + Tailwind layer
+├── api/client.ts            # ONE hand-written typed client; every path in it is pinned
+│                            # by tests/test_the_ui_reaches_the_backend.py
+├── components/              # ui.tsx (primitives) table.tsx charts.tsx command.tsx
+│                            # theme.tsx toast.tsx tour.tsx notifications.tsx
+│                            # boundary.tsx flag.tsx icons.tsx countries.ts cx.ts
+└── features/                # one folder per screen
+    ├── dashboard/  inventory/  sell/  prices/  sales/  buyers/
+    ├── imports/  activity/  settings/  onboarding/  lab/
 ```
 
 Layers are directories, so an illegal import shows up in a diff. The frontend is
 feature-sliced, so a change to selling touches one folder.
+
+**The client is hand-written, not generated**, and that is the one place drift could hide —
+so `test_the_ui_reaches_the_backend.py` extracts every path and verb from `client.ts` and
+asserts each one exists in the OpenAPI document. A renamed route fails the build rather than
+404-ing in front of the operator.
 
 ## 12. MVP versus scale
 

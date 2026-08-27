@@ -19,6 +19,7 @@ Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
 | F | Connect a seller account | Setup, or authorisation lost | Yes |
 | G | Verification sweep | Nightly, or before a run | Yes |
 | H | Reconciliation and balances | Nightly | Yes |
+| I | Classify an account's conversations | Operator, or an import opt-in | Yes |
 | — | Crash recovery | Process restart | n/a |
 
 ## 2. Ground rules for every flow
@@ -55,10 +56,36 @@ POST /api/v1/imports {source_path}  → 202, import row created
  6. insert   accounts row: liveness=unknown, availability=unverified
  7. resolve  does this pair complete an earlier quarantined orphan?
              → release the quarantine entry, note it in the report       [B2]
- 8. enqueue  verify_account (concurrency 4–8)
+ 8. enqueue  verify_account (concurrency 4–8) · check_proxies naming ONLY the exits
+             these accounts use · optionally one conversation_scan per account
+             that verification then proves sellable                    (Workflow I)
         ▼   events: import.progress per pair
    IMPORT REPORT MODAL, then verification lands in the background
 ```
+
+**Three things the operator chooses before it starts**, all carried on the run row rather
+than only in a task payload — a payload dies with its task, and a screen that cannot ask
+what was requested cannot tell the truth later:
+
+| Flag | Default | What it does |
+|------|---------|--------------|
+| `verify_after` | on | Dial every new account. Off → the report says **"Verification skipped"** instead of waiting for tasks that were never created |
+| `check_proxies` | on | Probe the exits. Scoped to the exits *this import's accounts use*, not every exit in the database |
+| `scan_conversations` | **off** | Classify chats, but only for accounts that prove they sign in (Workflow I) |
+
+**While it runs**, the worker writes a throttled progress snapshot (at most one per 0.8 s,
+always the final one) onto the task row: `status, total, processed, imported, duplicate,
+quarantined, failed, percentage`. The screen shows *"Importing 14 of 22 · 64%"* with live
+counts, and offers **Cancel**. A failed or dead task offers **Retry**.
+
+**A browser refresh does not lose the import.** `GET /imports/active` returns unfinished runs
+with their live task, so the page re-attaches on mount instead of trusting transient browser
+state. A run abandoned by a hard process crash comes back with `task_id: null` — visible as
+running with no progress, rather than invisible.
+
+**A fatal failure is recorded, not silent.** The run row gets `status=failed` plus a
+sanitized one-line `error` and a `finished_at`; per-pair commits already made are kept. The
+report modal titles it *"Import failed"* and shows the error.
 
 **Duplicates are a normal outcome, never an error.** Re-running an import over the same folder
 after adding files is the intended way to work.
@@ -440,6 +467,55 @@ report both directions:
 ```
 
 This is the first independent check this operation has ever had on its own numbers.
+
+---
+
+## 12b. Workflow I — classify an account's conversations
+
+*Goal: know what an account is made of — how many real people, bots, groups and channels it
+carries — without ever reading what was said in them.*
+
+Deliberately a **separate workflow** from import and from verification. An import that
+succeeded must never be turned into a failure because a scan failed, and a scan is not
+allowed to be a second reason to dial an account that has already been proven dead.
+
+```
+POST /accounts/{phone}/conversation-scan  {store_details}   → 202 task
+   or: an import with `scan_conversations=true`, which queues one scan per account
+       AFTER that account's verification comes back `sellable` — never before
+        ▼   worker: conversation_scan   (ONE ACCOUNT PER TASK)
+ 1. guard    a PENDING/RUNNING scan already exists for this account?
+             → 409 ConflictError, not a second task. A double click is not two dials
+ 2. open     verification lease (120 s) · credential built in the service layer ·
+             dial through this account's own exit                        [B23, R5]
+ 3. read     dialogs(limit=500) → DialogMeta rows, metadata only
+ 4. classify bot → BOT · user → PERSON · megagroup → SUPERGROUP ·
+             broadcast → CHANNEL · basic group → GROUP · anything else → UNKNOWN
+             (a megagroup answers yes to both is_group and is_channel, so the
+              order matters and is the same order the snapshot counter uses)
+ 5. store    the six counts always; per-conversation rows only when store_details.
+             Those rows are DELETED AND REINSERTED wholesale, so a retried task
+             can never duplicate them                                      [idempotency]
+ 6. close    completed + finished_at · or failed + a sanitized one-line error,
+             re-raised so the worker's own retry/dead accounting still runs
+        ▼   client always closed, lease always released, in `finally`
+   Account drawer → Conversation scan: status, six counts, per-chat rows, CSV
+```
+
+**No message content is ever stored.** `account_conversations` carries `title`, `username`,
+type, `is_pinned`, `is_archived` and `last_activity_at` — nothing else. A test fails if a
+column named `content`, `body`, `text` or `transcript` ever appears on either table.
+
+**Cancelling is soft.** `POST …/conversation-scan/cancel` marks the queued task dead and
+closes the scan row as `cancelled`; a worker already mid-scan finishes its one bounded pass,
+and rows already stored are never deleted.
+
+**A failure is per-account and stays there.** Observed live on 2026-08-27: of 17 scans queued
+by an import opt-in, 10 completed with real counts and 7 failed with *"the key is not
+registered"* — accounts that had answered `whoami` seconds earlier. The scan rows recorded
+`failed` with the error, the import stayed `completed`, and no account's availability moved.
+That is the isolation working. **[Q17]** — why those seven failed is still unexplained and
+wants a root-cause pass.
 
 ---
 

@@ -10,35 +10,46 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-08-27
+## Where this stands · 2026-08-27 (evening)
 
 *Read from `data/app.db` (read-only), not from memory. Replace this block each session
 rather than appending to it; the dated entries below are the history.*
 
+> ⚠️ **This block describes ONE workstation.** `data/` is git-ignored, so the database does
+> not travel with the code. These numbers are from
+> `D:\projects\SB Pro\TG_Sell_Automations`. The machine that ran the end-to-end import
+> report further down held a *different* 22 accounts at a different path. Both were real.
+> Always re-read this block from the machine you are on.
+
 | | |
 |---|---|
-| **Inventory** | **22 imported** — 10 alive/sellable, 12 dead/quarantined (re-verified through their own exits) |
-| **Exits** | `gate.kookeey.info:1000` — **22 per-account configs, all `ok/reachable`** (2 legacy rows orphaned) |
-| **Readiness** | `ready: 0` — blockers `{buyer: 10, alive: 12}`; the exit blocker is gone |
-| **Sales** | none |
-| **Seller account** | none connected |
-| **Buyers** | 3 active, seeded; `live_runs_enabled = 0` on all three |
-| **Schema** | `4d2b6f7c8e91` (head) — proxy credential fingerprint identity |
+| **Branch** | `dev` (created this session, identical to `main` and `origin/main`) |
+| **Inventory** | **31 imported** — 9 alive/sellable, 21 dead/quarantined, 1 sold |
+| **Country mix** | es 7 · cu 5 · fj 5 · gb 3 · sy 3 · cv 2 · ba/de/fr/mx/sr/ua 1 |
+| **Exits** | **1 collapsed `legacy` row, dead** (`tcp_only`); all 31 accounts point at it. The fingerprint fix is in the code and has never been applied to *this* data |
+| **Readiness** | `ready: 0` — blocked on the exit |
+| **Prices** | 390 rows, all observed **2026-08-25** — two days stale, 0 delisted |
+| **Stock worth** | **$4.85** across the 9 alive, at today's best price per country |
+| **Sales** | 1 (manual, fj → TG-LioN, $0.50, 2026-08-26; not yet verified) |
+| **Seller account** | **none connected** — so nothing can ask a buyer anything |
+| **Buyers** | 3 active + 1 dormant; `live_runs_enabled = 0` on all |
+| **Schema** | `4d2b6f7c8e91` (head) |
 | **Safe mode** | on |
-| **Tests** | **421 passed, 5 skipped** |
+| **Tests** | **421 passed, 5 skipped, 0 failed** (426 collected; Python 3.14.3, deps at manifest) |
+| **UI build** | current — rebuilt this session against today's four changed sources |
 
-**Proxy identity fixed this session:** dedup is now `(kind, host, port, username,
-credential_fingerprint)` — one row per account credential, never collapsed. The kookeey
-sidecar template (`KOOKEEY_AUTHPWD-…`) is resolved with the operator's master password
-from `.env` (`TGSELL_KOOKEEY_MASTER_PASSWORD`, git-ignored). A `proxy-refresh` CLI
-(dry-run first, then `--apply`) re-associated all 22 accounts; verification through the
-exact assigned exits gives **10 alive, 12 dead**.
+**The stock's real shape.** All 31 came from `durianrcs.com`, all registered **2026-08-19**.
+**21 were dead within about a week — 68%.** `cost_cents` is `NULL` on all 31 (**[Q1]**), so
+that loss cannot yet be stated in money. Nothing in the app shows this today.
 
 **Next, in order.**
 
-1. **Refresh buyer prices** for pt/sy/es/fr so the 10 alive accounts can turn `ready`.
-2. Reconcile the 12 dead accounts with the registrator.
-3. Connect the seller account and run the first dry-run sale.
+1. **Rotate and purge the leaked vault passphrase** — `docs/TODO.md`, top. The only item
+   here that a command cannot undo.
+2. `.env` with `TGSELL_KOOKEEY_MASTER_PASSWORD`, then `proxy-refresh --apply` over the 31.
+3. Connect the seller account; refresh prices for `cu · fj · ba · de · gb · sr`.
+4. Reconcile the 21 dead accounts with the registrator.
+5. The first deliberate dry run.
 
 ---
 
@@ -3999,9 +4010,18 @@ deliberate first dry run.
 
 # Import Module Real End-to-End Test Report
 
-> **Vault passphrase, stored per the operator's explicit instruction (2026-08-27):**
-> `MyTelegramVault!2026`. WARNING: `SESSION.md` is git-tracked. The operator accepted
-> keeping it here for this local-only phase; do NOT push this entry to a public remote.
+> **[REDACTED 2026-08-27 — a vault passphrase was recorded here in clear text.]**
+>
+> It was written at the operator's explicit instruction, under a warning that `SESSION.md` is
+> git-tracked and that the entry must not reach a public remote. **It reached one**: commit
+> `f3e3c49`, pushed to `origin/main`. The warning was prose, and prose is not a control.
+>
+> Removing the value here stops it travelling any further, and stops it appearing in a fresh
+> clone's working tree — but it does **not** remove it from history: the old commit is still
+> reachable by hash. Rotating that vault's passphrase and purging the line from history are
+> operator actions, tracked at the top of [`docs/TODO.md`](docs/TODO.md).
+>
+> Nothing that unlocks a vault belongs in a tracked file, whatever the phase.
 
 ## 1. Test Environment
 
@@ -4569,3 +4589,108 @@ alive:12}`. API and UI agree; the Ready column shows the honest reason.
 
 The running server was restarted with the new schema and code; the vault is locked
 again as designed.
+
+---
+
+## 47 · 2026-08-27 — The pull, verified: a `dev` branch, six environment findings, and the documents caught up
+
+**Asked:** create a `dev` branch and put today's work on it; read `SESSION.md` and verify what
+is actually complete; explore the whole project; report status and workflows; suggest features.
+Then, on the findings: fix the environment, bring `docs/` current, and verify.
+
+**The branch.** `dev` created at `d13e76f` — **identical to `main` and `origin/main`**. All 16
+commits dated 2026-08-27 were already committed and pushed from the other workstation, so the
+branch carries every one of them and nothing needed moving. Working tree clean; `dev` is local
+only, deliberately not pushed until the passphrase below is dealt with.
+
+### Verified against the artefacts, not the log
+
+Everything below was checked against the working tree, a read-only copy of `data/app.db`, and a
+full test run — because the session log is a record of what happened *somewhere*, and this
+machine is not that somewhere.
+
+| # | Finding | How it was established |
+|---|---|---|
+| 1 | **A vault passphrase is in the pushed history** | `git log origin/main -S` → `f3e3c49`, on `origin/main`. The entry carried its own "do NOT push" warning |
+| 2 | **`python-socks` not installed here** | 2 failing tests; pinned in `requirements.txt` since `f3e3c49`, venv never updated after the pull |
+| 3 | **The status block described another machine** | `data/` is git-ignored; local DB holds 31 accounts, the block claimed 22 |
+| 4 | **No `.env`** | `TGSELL_KOOKEEY_MASTER_PASSWORD` unset, so `proxy-refresh` cannot resolve the kookeey template here |
+| 5 | **`dist/` older than `src/`** | built 26 Aug 20:50; four frontend sources changed 27 Aug 12:39 |
+| 6 | **The drift test was blind in one direction** | 90 real endpoints, `API.md` documented 73 — **17 undocumented, 0 phantom**, and green |
+
+**Finding 6 is the one worth keeping.** `test_every_endpoint_api_md_lists_as_real_exists`
+asserted `listed − real` and never `real − listed`. It could catch a documented endpoint that
+did not exist and could not catch an endpoint that existed and was written down nowhere — so it
+stayed green over every route of two whole features. The table check beside it had always run
+both ways, which is exactly why `DATABASE.md` was the single document that stayed current on its
+own. A one-directional check on a two-directional problem reads as coverage and is not.
+
+### Fixed
+
+1. **Environment.** `pip install -r requirements.txt` → `python-socks 3.0.0` (and
+   `python-multipart` back to its 0.0.20 pin); `pip install cryptg` → 0.6.0. Both failing tests
+   pass. The guard had behaved correctly throughout: it refuses to dial rather than dialling
+   direct, so the missing dependency cost verification, not an IP leak.
+2. **UI rebuilt** — `tsc -b --noEmit` clean, `npm run build` clean (9.09 s), run *before* the
+   test suite per the §39 note.
+3. **The drift test learned its second direction**, and `API.md` was brought to **90/90 both
+   ways** — the 17 were: readiness (2), the conversation scan (6), `/imports/active`,
+   `/imports/{id}/report.csv`, task cancel/retry, `/auth/setup`, `GET /buyers/{key}`, and three
+   seller routes. A duplicate `PATCH /buyers/{key}` line was removed while there.
+4. **`SESSION.md`** — the passphrase redacted from the working tree (history still needs
+   purging, and the redaction says so), and the status block rewritten from this machine's
+   database with an explicit warning that it describes one workstation.
+5. **`docs/` caught up**, and not only with today's features:
+   - `WORKFLOWS.md` — Workflow **I** (conversation scan) added in full; Workflow A gained the
+     three operator flags, live progress, refresh recovery and failure recording.
+   - `DATABASE.md` — `proxies.credential_fingerprint` and the `uq_proxy_identity_v2` constraint,
+     with *why* the old identity was wrong; `imports.verify_after`/`check_proxies`/`error`.
+   - `TECHNOLOGY.md` — `python-socks` and `cryptg` as rows of their own, since "not installed"
+     is a silent behaviour change in both cases rather than a missing feature.
+   - `ARCHITECTURE.md` — `dialogs()` on the `AccountSession` port; the proxy section rewritten
+     around the fingerprint; **and both folder trees replaced with the real ones.** The backend
+     tree named `offer_machine.py`, `sellability.py`, `verdicts.py`, `policies.py`,
+     `infra/buyers/`, `worker/`, `listener/` and `events/` — none of which exist. The frontend
+     tree named `router.tsx`, `hooks/`, `lib/` and `styles/tokens.css` — likewise. The path
+     checker only inspects paths in backticks, so a fenced ASCII tree drifts unchecked.
+   - `ROADMAP.md` — **P7** added for today's ten phases; the "no UI drives a buyer reconcile"
+     paragraph corrected (closed 2026-08-26); "five phases" → eight; stale test counts fixed
+     here and in `README.md`.
+   - `TODO.md` — rewritten. It had been stale since §30 while the log ran to §46.
+   - `.env.example` — `TGSELL_KOOKEEY_MASTER_PASSWORD` documented, so the next fresh clone
+     learns it exists from the file that exists to teach it.
+
+### Verified
+
+```text
+$ pytest                            421 passed, 5 skipped, 0 failed   (was 419 passed + 2 failed)
+$ ruff check app/ tests/            All checks passed!
+$ ruff format --check app/ tests/   all files already formatted
+$ npx tsc -b --noEmit               clean
+$ npm run build                     clean, 9.09s
+$ API.md vs OpenAPI                 90 real / 90 documented, 0 either way
+```
+
+**One flake, recorded rather than buried.** The first full run after the fixes failed
+`test_the_whole_flow::test_import_verify_price_sell_sign_out_and_get_paid` on the D29
+assertion — *"signed out on the receipt, not on the credit"* — expecting one signed-out phone
+and getting none. The same test passes alone, and the next full run was clean end to end
+(421 passed, 0 failed). So: **not reproduced, not explained, and not fixed.** It belongs with
+the two Windows P6 flakes already open in `TODO.md` — a suite-order or timing sensitivity in
+the sign-out path, which is the one path where a wrong answer costs an account. A test that
+fails once and passes twice has not been cleared; it has been un-observed.
+
+### What this leaves open
+
+**Nothing in code.** Everything remaining is an operator action, and they are listed in order at
+the top of `docs/TODO.md`. The first — rotating and purging the leaked passphrase — is the only
+one a command cannot undo, and `dev` stays unpushed until it is done.
+
+Two things this session did **not** do, deliberately: it did not run `proxy-refresh` on this
+machine's 31 accounts (blocked on `.env`, which holds a secret that is the operator's to
+supply), and it did not touch the live database at all — every read was against a copy.
+
+**Files changed:** `docs/API.md`, `docs/ARCHITECTURE.md`, `docs/DATABASE.md`, `docs/ROADMAP.md`,
+`docs/TECHNOLOGY.md`, `docs/TODO.md`, `docs/WORKFLOWS.md`, `README.md`, `.env.example`,
+`SESSION.md` (this entry, the redaction, the status block),
+`tests/test_docs_match_the_build.py`, `app/web/dist/**` (rebuilt).

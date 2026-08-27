@@ -57,6 +57,17 @@ def test_every_endpoint_api_md_lists_as_real_exists() -> None:
         "Either build them, or move them to the 'Specified elsewhere, not built' table in §7b."
     )
 
+    #: The other direction, which this check was blind to until 2026-08-27. It had gone
+    #: green over 17 real endpoints — every route of two whole features — because it only
+    #: ever asked "is what we wrote down real?" and never "is what is real written down?".
+    #: The table check below has always asked both, which is why DATABASE.md was the one
+    #: document that stayed current on its own.
+    undocumented = sorted(real - listed)
+    assert not undocumented, (
+        f"{len(undocumented)} endpoint(s) exist and API.md does not list them: {undocumented}. "
+        "An endpoint nobody wrote down is one nobody can review — document it in §4."
+    )
+
 
 def test_every_table_database_md_documents_exists() -> None:
     """DATABASE.md's `### 3.x \\`table\\`` headings against the real schema.

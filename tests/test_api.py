@@ -266,6 +266,18 @@ class TestHealth:
         assert body["safe_mode"] is True
         assert body["vault_unlocked"] is False
 
+    def test_the_suite_runs_without_a_background_worker(self, client: TestClient) -> None:
+        """The `client` fixture drives tasks explicitly; no loop may compete with it.
+
+        This is a harness invariant, not a feature. When the loop *is* running it claims
+        leases the test meant to claim, so a `_drain()` that stops because the queue looks
+        empty returns while an import is still in flight — and the assertion that follows
+        reads a half-built world. It fails only where the machine is slow enough to lose
+        the race, which is CI, never a workstation. Nothing enforced this before: the
+        fixture's docstring promised the loop was off and no code turned it off.
+        """
+        assert client.get("/api/v1/health").json()["worker_running"] is False
+
 
 class TestPassphraseHandling:
     """A copied passphrase almost always carries a trailing space."""

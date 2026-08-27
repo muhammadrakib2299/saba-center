@@ -35,6 +35,15 @@ class Settings(BaseSettings):
     allow_remote: bool = False
     """Refuse to bind anywhere but loopback unless explicitly overridden."""
 
+    worker_enabled: bool = True
+    """Run the durable worker inside this process. Only the suite turns it off.
+
+    Tests drive tasks explicitly through ``worker.run_once``. A background loop polling the
+    same lease table turns that into a race: whichever worker claims the import first runs
+    it, and a test that then stops draining because the queue *looks* empty asserts against
+    a half-finished import. That is exactly how CI failed on a slow runner while every
+    workstation stayed green."""
+
     # --- safety ------------------------------------------------------------
     safe_mode: bool = True
     """When true, any destructive Telegram call raises. P0 has none; it stays on."""

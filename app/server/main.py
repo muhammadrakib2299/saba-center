@@ -71,7 +71,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             log.info("startup.buyers_seeded", keys=",".join(seeded))
 
     _stop_event = asyncio.Event()
-    _worker_task = asyncio.create_task(worker.loop(_stop_event), name="tgsell-worker")
+    _worker_task = (
+        asyncio.create_task(worker.loop(_stop_event), name="tgsell-worker")
+        if settings.worker_enabled
+        else None
+    )
     log.info(
         "startup.ready",
         version=__version__,

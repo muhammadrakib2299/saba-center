@@ -44,6 +44,7 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     target = tmp_path / "data"
     monkeypatch.setenv("TGSELL_DATA_DIR", str(target))
     monkeypatch.setenv("TGSELL_PASSPHRASE", TEST_PASSPHRASE)
+    monkeypatch.setenv("TGSELL_WORKER_ENABLED", "false")
     monkeypatch.delenv("TGSELL_IMPORT_ALLOWED_ROOTS", raising=False)
 
     from app.server import config

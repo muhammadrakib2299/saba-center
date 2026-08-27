@@ -34,7 +34,12 @@ POST /auth/setup   {passphrase}   → first run only: choose the passphrase that
                                     the vault, then unlock in the same call
 POST /auth/unlock  {passphrase}   → cookie; unlocks the vault key for the process
 POST /auth/lock                    → clears the cookie; drops the key from memory
-GET  /auth/session                 → {unlocked, role, vault_ok, worker_ok, listener_ok}
+GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,
+                                   client_ip, client_label, device} — the last three are
+                                   real facts about this connection for the footer:
+                                   `client_label` is "Local" for a loopback/private address
+                                   (never an invented city), `device` is a coarse
+                                   "Chrome on Windows" from the User-Agent
 ```
 
 The passphrase also unlocks the secret key ([`SECURITY.md`](SECURITY.md#3-secrets-at-rest)),

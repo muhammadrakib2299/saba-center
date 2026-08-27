@@ -21,7 +21,7 @@ import { ErrorBoundary } from "./components/boundary";
 import { CommandPalette, useCommandHotkey, type Command } from "./components/command";
 import * as Icon from "./components/icons";
 import { ICON } from "./components/icons";
-import { NotificationBell, useNotifications } from "./components/notifications";
+import { NotificationBell } from "./components/notifications";
 import { ThemeProvider, useTheme } from "./components/theme";
 import { ToastProvider } from "./components/toast";
 import { TourProvider, useTour } from "./components/tour";
@@ -699,59 +699,48 @@ function ThemeButton() {
 /* =================================================================== status bar */
 
 /** The strip along the bottom of the window. */
+/**
+ * The footer, reduced to what is *true about this connection*.
+ *
+ * It used to carry Worker / Safe mode / tasks / notifications / Ctrl-K / version — a row of
+ * app telemetry in a strip nobody reads for it. The two facts that matter are surfaced where
+ * they belong: safe-mode-off already raises the banner across the top (`SystemBanner`), and
+ * notifications live in the bell. What is left here is the session: who is connected, from
+ * where, on what — real request data, never invented. A loopback address has no city, so its
+ * honest label is "Local"; the same fields carry a real client if this is ever put behind a
+ * proxy.
+ */
 function StatusBar() {
-  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
-  const { unread, critical } = useNotifications();
-  const data = health.data;
+  const session = useQuery({ queryKey: ["session"], queryFn: api.session, refetchInterval: 60_000 });
+  const data = session.data;
+  const parts = [
+    data?.device,
+    data?.client_label && `${data.client_label === "Local" ? "Local session" : data.client_label}`,
+  ].filter(Boolean);
 
   return (
     <Footer
       left={
-        <>
-          <Dot
-            ok={!!data?.worker_running}
-            label={!data ? "Checking…" : data.worker_running ? "Worker running" : "Worker stopped"}
-          />
-          {data && (
-            <Dot
-              ok={data.safe_mode}
-              label={data.safe_mode ? "Safe mode on" : "Safe mode OFF — sales are irreversible"}
-              tone={data.safe_mode ? "good" : "bad"}
-            />
-          )}
-          {!!data?.pending_tasks && (
-            <span className="flex items-center gap-1.5 tabular-nums">
-              <Icon.Spinner size={11} {...ICON} className="animate-spin text-faint" />
-              {data.pending_tasks} task{data.pending_tasks === 1 ? "" : "s"} queued
-            </span>
-          )}
-        </>
+        <span className="flex items-center gap-1.5" title="This session is private to your machine.">
+          <Icon.Secure size={11} {...ICON} className="text-good" />
+          <span className="text-muted">Private session</span>
+        </span>
       }
       right={
-        <>
-          {unread.length > 0 && (
-            <span className={critical ? "font-medium text-bad" : "text-warn"}>
-              {unread.length} notification{unread.length === 1 ? "" : "s"}
-            </span>
-          )}
-          <span className="hidden items-center gap-1 md:flex">
-            <Kbd>Ctrl K</Kbd>
-            <span className="text-faint">jump</span>
+        parts.length > 0 ? (
+          <span className="flex items-center gap-1.5 text-faint">
+            {data?.device && <span>{data.device}</span>}
+            {data?.device && data?.client_label && <span className="text-line-strong">·</span>}
+            {data?.client_label && (
+              <span className="inline-flex items-center gap-1">
+                <Icon.Globe size={10} {...ICON} />
+                {data.client_label === "Local" ? "Local (127.0.0.1)" : data.client_label}
+              </span>
+            )}
           </span>
-          <span className="text-faint">v{data?.version ?? "—"}</span>
-        </>
+        ) : null
       }
     />
-  );
-}
-
-function Dot({ ok, label, tone }: { ok: boolean; label: string; tone?: "good" | "bad" }) {
-  const good = tone ? tone === "good" : ok;
-  return (
-    <span className="flex min-w-0 items-center gap-1.5" title={label}>
-      <span className={cx("h-[6px] w-[6px] shrink-0 rounded-full", good ? "bg-good" : "bg-bad")} />
-      <span className="truncate">{label}</span>
-    </span>
   );
 }
 

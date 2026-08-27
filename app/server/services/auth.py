@@ -110,7 +110,75 @@ def touch(token: str | None) -> bool:
     return True
 
 
-def status(session: Session, *, token: str | None = None) -> dict:
+def _classify_ip(ip: str) -> tuple[str, bool]:
+    """Loopback and private addresses read as "Local"; anything else shows verbatim.
+
+    This is the honest version of a "login location": a 127.0.0.1 has no city, and saying
+    so plainly beats inventing one. Returns ``(label, is_local)``.
+    """
+    import ipaddress
+
+    if not ip:
+        return "", True
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip, False
+    local = address.is_loopback or address.is_private or address.is_link_local
+    return ("Local" if local else ip), local
+
+
+def _describe_device(user_agent: str) -> str:
+    """A short "Chrome on Windows" from a User-Agent, or "" when it is not worth guessing.
+
+    Deliberately coarse: the footer wants the gist, not a fingerprint, and a wrong-but-
+    confident parse of an exotic UA is worse than a blank.
+    """
+    if not user_agent:
+        return ""
+    ua = user_agent
+    browser = next(
+        (
+            name
+            for token, name in (
+                ("Edg/", "Edge"),
+                ("OPR/", "Opera"),
+                ("Chrome/", "Chrome"),
+                ("Firefox/", "Firefox"),
+                ("Safari/", "Safari"),
+            )
+            if token in ua
+        ),
+        "",
+    )
+    system = next(
+        (
+            name
+            for token, name in (
+                ("Windows", "Windows"),
+                ("Mac OS", "macOS"),
+                ("Macintosh", "macOS"),
+                ("Android", "Android"),
+                ("iPhone", "iOS"),
+                ("iPad", "iOS"),
+                ("Linux", "Linux"),
+            )
+            if token in ua
+        ),
+        "",
+    )
+    if browser and system:
+        return f"{browser} on {system}"
+    return browser or system or ""
+
+
+def status(
+    session: Session,
+    *,
+    token: str | None = None,
+    client_ip: str = "",
+    user_agent: str = "",
+) -> dict:
     """Two different facts, deliberately separate.
 
     ``unlocked`` — this *process* holds the data key, so it can decrypt.
@@ -119,12 +187,16 @@ def status(session: Session, *, token: str | None = None) -> dict:
     Autounlock (development) makes the first true without the second, and the UI must
     follow the second: otherwise it renders a working app in which every call 401s.
     """
+    label, _local = _classify_ip(client_ip)
     return {
         "initialised": is_initialised(session),
         "unlocked": secret_box.unlocked,
         "authenticated": touch(token),
         "role": "operator",
         "sessions": len(_tokens),
+        "client_ip": client_ip,
+        "client_label": label,
+        "device": _describe_device(user_agent),
     }
 
 

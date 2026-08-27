@@ -32,7 +32,14 @@ def _guard_csrf(request: Request) -> None:
 
 @router.get("/session", response_model=SessionOut)
 def session_state(request: Request, session: Session = Depends(db_session)) -> SessionOut:
-    return SessionOut(**auth.status(session, token=request.cookies.get(SESSION_COOKIE)))
+    return SessionOut(
+        **auth.status(
+            session,
+            token=request.cookies.get(SESSION_COOKIE),
+            client_ip=request.client.host if request.client else "",
+            user_agent=request.headers.get("user-agent", ""),
+        )
+    )
 
 
 @router.post("/setup", response_model=SessionOut)

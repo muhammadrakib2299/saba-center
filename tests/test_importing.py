@@ -77,6 +77,41 @@ def test_duplicates_are_skipped_not_errors(data_dir: Path, tmp_path: Path) -> No
         assert len(session.scalars(select(Account)).all()) == 1
 
 
+def test_reimporting_a_soft_deleted_number_is_a_clean_duplicate_not_a_crash(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    """A deleted account still owns the UNIQUE phone and its vault directory.
+
+    Before the fix the duplicate check filtered ``deleted_at IS NULL``, so a soft-deleted
+    row fell through to ``store_pair`` (overwriting its vault dir) and then to an INSERT that
+    trips the unique constraint — whose cleanup deletes the dir it just overwrote. Delete is
+    not yet exposed in the product, so this guards a latent data-loss path rather than a
+    reachable one; the assertion is that re-import is reported, never a raw IntegrityError.
+    """
+    from datetime import UTC, datetime
+
+    source = tmp_path / "delivery"
+    make_pair(source, PHONE_A)
+    Importer().run(source)
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE_A))
+        assert account is not None
+        vault_dir = Path(account.vault_path)
+        account.deleted_at = datetime.now(UTC)
+    assert vault_dir.is_dir(), "the deleted account still has its vault directory"
+
+    report = Importer().run(source)
+
+    assert (report.imported, report.duplicates_skipped, report.quarantined) == (0, 1, 0)
+    assert report.reconciles
+    assert "deleted" in (report.items[0].detail or "")
+    # The soft-deleted account's vault directory was neither overwritten nor removed.
+    assert vault_dir.is_dir(), "the deleted account's vault files survived the re-import"
+    with session_scope() as session:
+        assert len(session.scalars(select(Account)).all()) == 1
+
+
 def test_duplicate_check_happens_before_any_copy(data_dir: Path, tmp_path: Path) -> None:
     source = tmp_path / "delivery"
     make_pair(source, PHONE_A)

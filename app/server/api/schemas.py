@@ -485,6 +485,15 @@ class SessionOut(BaseModel):
     authenticated: bool
     role: str
     sessions: int
+    # Real facts about *this* connection, shown in the footer. For the loopback build they
+    # say "you are connected locally"; deployed behind a proxy some day, the same fields
+    # carry the real client. Never geo-invented — a loopback address has no city, and the
+    # honest label for one is "Local".
+    client_ip: str = ""
+    client_label: str = ""
+    """`Local` for loopback/private, otherwise the bare address."""
+    device: str = ""
+    """Browser and OS, parsed from the User-Agent. Best-effort, never required."""
 
 
 class HealthOut(BaseModel):

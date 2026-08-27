@@ -454,6 +454,10 @@ export type Session = {
   authenticated: boolean;
   role: string;
   sessions: number;
+  /** real facts about this connection — "Local" for loopback, never invented geo */
+  client_ip: string;
+  client_label: string;
+  device: string;
 };
 
 export type Health = {

@@ -83,6 +83,8 @@ def build_credential(session: Session, account: Account) -> AccountCredential:
     if account.proxy_id:
         row = session.get(Proxy, account.proxy_id)
         if row is not None:
+            from .proxies import resolve_password
+
             password = secret_box.decrypt(
                 row.password_enc, table="proxies", column="password", row=f"{row.host}:{row.port}"
             )
@@ -91,7 +93,13 @@ def build_credential(session: Session, account: Account) -> AccountCredential:
                 host=row.host,
                 port=row.port,
                 username=row.username,
-                password=password.decode() if password else None,
+                # Resolve a KOOKEEY_AUTHPWD-… template at *dial* time, not only at import.
+                # The stored password is the sidecar's; for kookeey exits it is a template
+                # that needs the operator's master password. Without this, an account imported
+                # before the master was set would keep failing on a re-verify — the dial used
+                # the raw template, so proxy-refresh was the only way through. `resolve_password`
+                # is idempotent: a non-template value (or one already resolved) is returned as-is.
+                password=(resolve_password(password.decode()) if password else None),
                 rdns=bool(row.rdns),
             )
 

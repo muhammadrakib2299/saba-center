@@ -6,8 +6,8 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-28** (SESSION.md §55 — the account page rebuilt around reading messages
-live; §54 fixed the CI race and re-read this file against §51–§53)
+Last updated: **2026-08-28** (SESSION.md §56 — the import gate audited, an honest session
+footer, and passphrase-sealed TOTP 2FA; §55 rebuilt the account page around reading messages)
 
 > **This file describes the workstation it was written on.** `data/` is git-ignored — correctly,
 > it holds live credentials — so the database does **not** travel between machines with the code.

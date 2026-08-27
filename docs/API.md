@@ -34,6 +34,17 @@ POST /auth/setup   {passphrase}   → first run only: choose the passphrase that
                                     the vault, then unlock in the same call
 POST /auth/unlock  {passphrase}   → cookie; unlocks the vault key for the process
 POST /auth/lock                    → clears the cookie; drops the key from memory
+POST /auth/2fa/verify              {code} → the second step after an unlock when 2FA is
+                                   enrolled. A TOTP code or a one-time recovery code. Issues
+                                   the session on success; five wrong codes re-lock the vault
+GET  /auth/2fa                     → {enrolled, recovery_codes_left} — the Settings panel state
+POST /auth/2fa/setup               → {pending_id, secret, uri, qr_svg, recovery_codes} — begins
+                                   enrolment; nothing is sealed until /confirm. Recovery codes
+                                   are shown once, here
+POST /auth/2fa/confirm             {pending_id, code} → seals the secret once the authenticator
+                                   is proven. The TOTP secret and recovery-code hashes are sealed
+                                   with the passphrase-derived key — never stored in the clear
+POST /auth/2fa/disable             → removes the second factor; unlock returns to passphrase-only
 GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,
                                    client_ip, client_label, device} — the last three are
                                    real facts about this connection for the footer:

@@ -5707,3 +5707,97 @@ carry a sentinel (`xq7731`) that cannot exist anywhere honestly.
 - **The vault locks on every backend restart** — `.env` carries no `TGSELL_PASSPHRASE`, by
   design. Each restart is an unlock in the browser.
 - **Existing conversation rows have null counts** until the next rescan fills them.
+
+---
+
+## 56 · 2026-08-28 — The gate audited, an honest footer, and a real second factor sealed with the passphrase
+
+**Asked:** a technology review with advanced-tech suggestions; a footer cleanup (drop Worker /
+Safe mode / notifications / Ctrl-K / version, show login/session context instead); TOTP 2FA
+after the passphrase; and — the priority — a deep, zero-tolerance audit of the Imports page,
+"the main gate."
+
+### The gate (`6815830`)
+
+Read end to end. It is a genuinely well-built page, so the honest finding was *few* real
+issues, not a page riddled with them. Three, fixed:
+
+- **Preview went "stale" for a path the operator never changed.** `pathChanged` compared the
+  raw input box to the server's *resolved* path, so a trailing backslash flipped the preview
+  to stale and reset "Import N new" the instant after a successful preview. Now it compares the
+  input to the exact text that produced the preview.
+- **A queued import span "Importing" forever when the worker was down.** Now it detects
+  worker-down + pending and says so, with a cancel.
+- **Re-importing a soft-deleted number would corrupt the vault.** The duplicate check filtered
+  `deleted_at IS NULL`, so a soft-deleted row fell through to `store_pair` (overwriting its
+  vault dir) and then to an INSERT that trips the UNIQUE phone constraint — whose cleanup
+  deletes the dir it just overwrote. Delete is not yet exposed, so this guarded a *latent*
+  data-loss path; the check now sees every row by phone. A regression test proves the deleted
+  account's files survive.
+
+### The footer, made honest (`6815830`)
+
+It carried app telemetry in a strip nobody reads for it, and every fact already lives where it
+belongs (safe-mode-off raises the top banner; notifications are the bell). Removed. In its
+place, the *session*: "Private session" and the device + address from the real request. For the
+loopback build that is `127.0.0.1` labelled **Local** — never an invented city, because a
+loopback address has no location and saying so is the honest answer. `/auth/session` gained
+`client_ip`, `client_label`, `device`; the same fields carry a real client if this is ever put
+behind a proxy. **This is the honest answer to "show login IP / location / device": those are
+constants for a loopback app, so I show what is true rather than fabricate geo.**
+
+### The second factor (this entry's build)
+
+Passphrase-sealed TOTP, the operator's chosen design. The security core:
+
+- **`services/twofa.py`** implements RFC 6238 on the standard library — no crypto dependency —
+  and `test_twofa.py` pins it to the RFC's own published test vectors. That is the only
+  assurance that matters for a security primitive, and it is the first thing that passed.
+- **The secret is sealed with the passphrase-derived key** and stored in the existing
+  `settings` table, so **no migration**. Unlocking with the passphrase makes the secret
+  *readable*; a live code is still required before a session is granted. The passphrase alone
+  yields a decryptable secret and no way in — that split is the whole value.
+- **Unlock is now two steps.** `unlock()` returns a token, or `None` when 2FA is enrolled — the
+  vault opens, the browser waits. `verify_2fa` checks a TOTP or a one-time recovery code and
+  issues the session. Five wrong codes **re-lock the vault**, dropping the key so the brute
+  window closes the instant it is exhausted. Ten recovery codes, shown once, stored as SHA-256
+  hashes (high entropy — nothing to slow-hash).
+- **`twofa_required` is derived, not stored:** enrolled ∧ unlocked ∧ ¬authenticated. A refresh
+  mid-login resumes at the code step on its own.
+- **QR** is a self-contained SVG from `segno` (pure-Python, pinned) — the secret never becomes
+  a file on disk. Enrolment lives in a new Settings → Security tab; the two-step lock screen
+  handles the code and recovery entry.
+
+`test_twofa_flow.py` proves the flow end to end: enrolling gates the next unlock, a good code
+lets you in and a bad one does not, a recovery code is single-use, the cap re-locks, disable
+returns to passphrase-only, and the secret and codes appear in **no table**.
+
+### The technology review
+
+Delivered in the terminal. The short of it: this is a single-operator, single-node, loopback
+desktop app, and most of the requested list (load balancer, NGINX, autoscaling, sharding,
+replication, CDN, message queues, CAP, consistent hashing, API keys, CORS, IP allowlisting) is
+the vocabulary of distributed multi-tenant systems — adding it here buys nothing and costs
+moving parts. What it *already* has, well: argon2 auth with lockout, append-only audit,
+59 indexes, `lru_cache`, a durable lease-based task queue (its "event-driven" and "message
+queue" both). Worth adding for a local app: this 2FA, the pre-commit secret scan (long in
+TODO), a reproducible Docker dev image (the cure for "cryptg missing on the other machine"),
+`pytest-timeout`. The buzzwords become real only if it is ever hosted for multiple users over
+the internet — a deliberate fork, not a default.
+
+**Verified:** `ruff` clean · `tsc` clean first pass · `vite build` green · the full suite green
+(exit 0), with 30 new tests across `test_twofa.py`, `test_twofa_flow.py` and the import guard ·
+the doc-drift test green after `API.md` learned the five `/auth/2fa/*` endpoints and the
+`/auth/session` fields.
+
+### What it leaves open
+
+- **The 2FA UI has not been clicked in a real browser** — Chrome refuses localhost in this
+  environment. The fake-free flow tests exercise every endpoint; enrolment, the QR, and the
+  code screen want one human pass.
+- **The recovery codes are shown once and never again** by design. If the operator neither saves
+  them nor keeps their phone, the only way back is deleting the `twofa` settings row on disk —
+  worth a documented "break glass" note later.
+- **`serve --reload` and repeated force-kills** left this session fighting stale locks and
+  orphaned children repeatedly. The lock is liveness-checked and self-heals, but the operational
+  answer stands: run a plain `serve`, restart by hand after Python changes.

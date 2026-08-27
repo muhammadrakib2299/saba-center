@@ -464,6 +464,32 @@ class TaskOut(BaseModel):
     updated_at: datetime
 
 
+class TwoFactorRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+    """A 6-digit TOTP code, or a recovery code."""
+
+
+class TwoFactorSetupOut(BaseModel):
+    """A fresh, unconfirmed enrolment. The recovery codes are shown once, here."""
+
+    pending_id: str
+    secret: str
+    """For manual entry when a QR cannot be scanned."""
+    uri: str
+    qr_svg: str
+    recovery_codes: list[str]
+
+
+class TwoFactorConfirmRequest(BaseModel):
+    pending_id: str = Field(min_length=1, max_length=64)
+    code: str = Field(min_length=1, max_length=16)
+
+
+class TwoFactorStatusOut(BaseModel):
+    enrolled: bool
+    recovery_codes_left: int | None = None
+
+
 class UnlockRequest(BaseModel):
     passphrase: str = Field(min_length=8, max_length=256)
 
@@ -485,6 +511,10 @@ class SessionOut(BaseModel):
     authenticated: bool
     role: str
     sessions: int
+    twofa_enrolled: bool = False
+    """A second factor is set up; a fresh unlock will require a code."""
+    twofa_required: bool = False
+    """The vault is open but this browser has not passed the code step yet."""
     # Real facts about *this* connection, shown in the footer. For the loopback build they
     # say "you are connected locally"; deployed behind a proxy some day, the same fields
     # carry the real client. Never geo-invented — a loopback address has no city, and the

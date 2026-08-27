@@ -156,7 +156,12 @@ function Gate() {
     );
   }
   if (!session.data.authenticated) {
-    return <LockScreen initialised={session.data.initialised} />;
+    return (
+      <LockScreen
+        initialised={session.data.initialised}
+        twoFactorRequired={session.data.twofa_required}
+      />
+    );
   }
   return <Shell />;
 }
@@ -746,19 +751,116 @@ function StatusBar() {
 
 /* ================================================================= lock screen */
 
-function LockScreen({ initialised }: { initialised: boolean }) {
+function LockScreen({
+  initialised,
+  twoFactorRequired,
+}: {
+  initialised: boolean;
+  twoFactorRequired: boolean;
+}) {
   const queryClient = useQueryClient();
   const [passphrase, setPassphrase] = useState("");
+  const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const submit = useMutation({
     mutationFn: () => (initialised ? api.unlock(passphrase) : api.setup(passphrase)),
+    onSuccess: (result) => {
+      setError(null);
+      // Passphrase accepted. If a second factor is now required, stay on this screen — the
+      // session refetch flips it to the code step; otherwise we are in.
+      if (!result.twofa_required) queryClient.invalidateQueries();
+      else queryClient.setQueryData(["session"], result);
+    },
+    onError: (err) => setError((err as ApiError).problem?.detail ?? "That did not work."),
+  });
+
+  const verify = useMutation({
+    mutationFn: () => api.verify2fa(code.trim()),
     onSuccess: () => {
       setError(null);
       queryClient.invalidateQueries();
     },
-    onError: (err) => setError((err as ApiError).problem?.detail ?? "That did not work."),
+    onError: (err) => {
+      setCode("");
+      setError((err as ApiError).problem?.detail ?? "That code did not work.");
+    },
   });
+
+  if (twoFactorRequired) {
+    return (
+      <div className="flex h-full items-center justify-center bg-app p-6">
+        <div className="w-full max-w-[400px]">
+          <div className="mb-5 flex items-center gap-3">
+            <span className="flex h-11 w-11 items-center justify-center rounded-[12px] bg-accent text-accent-ink shadow-sm">
+              <Icon.Sell size={20} {...ICON} />
+            </span>
+            <div>
+              <p className="text-[16px] font-semibold leading-tight text-ink">TG Sell Automations</p>
+              <p className="text-[11.5px] text-muted">Two-factor authentication</p>
+            </div>
+          </div>
+          <div className="panel dialog-in p-6">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-accent-soft text-accent">
+                <Icon.Secure size={16} {...ICON} />
+              </span>
+              <h1 className="text-[15px] font-semibold leading-tight text-ink">Enter your code</h1>
+            </div>
+            <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
+              Open your authenticator app and enter the 6-digit code. Lost your phone? Enter one of
+              your recovery codes instead.
+            </p>
+            <form
+              className="mt-4 space-y-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (code.trim()) verify.mutate();
+              }}
+            >
+              <Field label="Authentication code">
+                <input
+                  autoFocus
+                  inputMode="text"
+                  autoComplete="one-time-code"
+                  placeholder="123456"
+                  className={cx(inputClass, "h-[38px] text-center font-mono text-[16px] tracking-[0.3em]")}
+                  value={code}
+                  onChange={(event) => {
+                    setError(null);
+                    setCode(event.target.value);
+                  }}
+                />
+              </Field>
+              {error && (
+                <p className="flex items-start gap-2 rounded-[8px] bg-bad-soft px-2.5 py-2 text-[11.5px] text-bad">
+                  <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
+                  {error}
+                </p>
+              )}
+              <Button
+                variant="primary"
+                size="lg"
+                className="w-full"
+                type="submit"
+                loading={verify.isPending}
+                disabled={code.trim().length < 6}
+              >
+                Verify
+              </Button>
+              <button
+                type="button"
+                className="press w-full text-center text-[11.5px] text-muted hover:text-ink"
+                onClick={() => api.lock().finally(() => queryClient.invalidateQueries())}
+              >
+                Start over
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full items-center justify-center bg-app p-6">

@@ -16,7 +16,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
 import { api } from "../../api/client";
-import type { JobRow, ProxyRow } from "../../api/client";
+import type { JobRow, ProxyRow, TwoFactorSetup } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
@@ -24,6 +24,7 @@ import { useToast } from "../../components/toast";
 import {
   Age,
   Button,
+  Checkbox,
   ConfirmDialog,
   EmptyState,
   Grid,
@@ -38,6 +39,7 @@ import {
   Stat,
   Tabs,
   cx,
+  inputClass,
   problemOf,
   useTicker,
 } from "../../components/ui";
@@ -52,8 +54,8 @@ const EXIT_REASON: Record<string, string> = {
   unsupported: "unsupported type",
 };
 
-type Tab = "safety" | "exits" | "schedule" | "backup";
-const TABS: Tab[] = ["safety", "exits", "schedule", "backup"];
+type Tab = "safety" | "security" | "exits" | "schedule" | "backup";
+const TABS: Tab[] = ["safety", "security", "exits", "schedule", "backup"];
 
 export function SettingsPage() {
   useTicker(30_000);
@@ -118,6 +120,7 @@ export function SettingsPage() {
             onChange={setTab}
             tabs={[
               { value: "safety", label: "Safety", icon: <Icon.Secure size={12} {...ICON} /> },
+              { value: "security", label: "Security", icon: <Icon.Lock size={12} {...ICON} /> },
               {
                 value: "exits",
                 label: "Exits",
@@ -142,6 +145,8 @@ export function SettingsPage() {
                 reconciliation={reconciliation.data}
               />
             )}
+
+            {tab === "security" && <SecurityTab />}
 
             {tab === "exits" && (
               <ExitsTab
@@ -669,3 +674,214 @@ function BackupTab({
 }
 
 export { Stat };
+
+/* ============================================================ security (2FA) */
+
+function SecurityTab() {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const status = useQuery({ queryKey: ["twofa"], queryFn: api.twofaStatus });
+  const [setup, setSetup] = useState<TwoFactorSetup | null>(null);
+  const [code, setCode] = useState("");
+  const [confirmDisable, setConfirmDisable] = useState(false);
+
+  const begin = useMutation({
+    mutationFn: () => api.twofaSetup(),
+    onSuccess: (result) => {
+      setCode("");
+      setSetup(result);
+    },
+    onError: (error) => toast.error("Could not start setup", problemOf(error)?.detail),
+  });
+  const confirm = useMutation({
+    mutationFn: () => api.twofaConfirm(setup!.pending_id, code.trim()),
+    onSuccess: () => {
+      toast.success("Two-factor is on", "You will be asked for a code the next time you unlock.");
+      setSetup(null);
+      setCode("");
+      queryClient.invalidateQueries({ queryKey: ["twofa"] });
+      queryClient.invalidateQueries({ queryKey: ["session"] });
+    },
+    onError: (error) => toast.error("That code did not match", problemOf(error)?.detail),
+  });
+  const disable = useMutation({
+    mutationFn: () => api.twofaDisable(),
+    onSuccess: () => {
+      toast.success("Two-factor is off", "Unlock is back to the passphrase alone.");
+      setConfirmDisable(false);
+      queryClient.invalidateQueries({ queryKey: ["twofa"] });
+      queryClient.invalidateQueries({ queryKey: ["session"] });
+    },
+    onError: (error) => toast.error("Could not turn it off", problemOf(error)?.detail),
+  });
+
+  const enrolled = status.data?.enrolled;
+
+  return (
+    <Panel title="Two-factor authentication" icon={<Icon.Lock size={13} {...ICON} />} rise={1}>
+      <p className="text-[12.5px] leading-relaxed text-muted">
+        Adds a second step after your passphrase: a 6-digit code from an authenticator app
+        (Google Authenticator, Authy, 1Password). Someone who learns your passphrase still cannot
+        open the app without your phone.
+      </p>
+
+      {status.isLoading ? (
+        <SkeletonText lines={3} />
+      ) : enrolled && !setup ? (
+        <div className="mt-4 flex items-center gap-2.5 rounded-[9px] bg-good-soft px-3.5 py-3">
+          <Icon.Check size={16} {...ICON} className="shrink-0 text-good" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-semibold text-good">On</p>
+            <p className="text-[11.5px] text-muted">
+              {status.data?.recovery_codes_left ?? "\u2014"} recovery code
+              {status.data?.recovery_codes_left === 1 ? "" : "s"} left.
+            </p>
+          </div>
+          <Button variant="ghost" onClick={() => setConfirmDisable(true)}>
+            Turn off
+          </Button>
+        </div>
+      ) : setup ? (
+        <Enrolling
+          setup={setup}
+          code={code}
+          onCode={setCode}
+          confirming={confirm.isPending}
+          onConfirm={() => confirm.mutate()}
+          onCancel={() => setSetup(null)}
+        />
+      ) : (
+        <div className="mt-4">
+          <Button variant="primary" loading={begin.isPending} onClick={() => begin.mutate()}>
+            <Icon.Lock size={13} {...ICON} />
+            Set up two-factor
+          </Button>
+        </div>
+      )}
+
+      {confirmDisable && (
+        <ConfirmDialog
+          title="Turn off two-factor?"
+          tone="danger"
+          icon={<Icon.Lock size={16} {...ICON} />}
+          body="Unlocking will go back to the passphrase alone. You can set it up again at any time."
+          confirmLabel="Turn off"
+          cancelLabel="Keep it on"
+          loading={disable.isPending}
+          onConfirm={() => disable.mutate()}
+          onCancel={() => setConfirmDisable(false)}
+        />
+      )}
+    </Panel>
+  );
+}
+
+function Enrolling({
+  setup,
+  code,
+  onCode,
+  confirming,
+  onConfirm,
+  onCancel,
+}: {
+  setup: TwoFactorSetup;
+  code: string;
+  onCode: (next: string) => void;
+  confirming: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const [savedCodes, setSavedCodes] = useState(false);
+  return (
+    <div className="mt-4 space-y-4">
+      <ol className="space-y-4">
+        <li>
+          <p className="text-[12.5px] font-semibold text-ink">
+            1 &middot; Scan this in your authenticator app
+          </p>
+          <div className="mt-2 flex flex-wrap items-start gap-4">
+            <div
+              className="shrink-0 rounded-[10px] border border-line bg-white p-2"
+              // The QR is a self-contained SVG string from the server \u2014 no external fetch.
+              dangerouslySetInnerHTML={{ __html: setup.qr_svg }}
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-[11.5px] text-muted">Can't scan? Enter this key by hand:</p>
+              <code className="mt-1 block break-all rounded bg-sunken px-2 py-1.5 font-mono text-[12px] text-ink">
+                {setup.secret}
+              </code>
+            </div>
+          </div>
+        </li>
+
+        <li>
+          <p className="text-[12.5px] font-semibold text-ink">2 &middot; Save your recovery codes</p>
+          <p className="text-[11.5px] text-muted">
+            Use one of these to get in if you lose your phone. Each works once. This is the only
+            time they are shown.
+          </p>
+          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 rounded-[9px] border border-line bg-sunken px-3 py-2.5 font-mono text-[12.5px] text-ink">
+            {setup.recovery_codes.map((rc: string) => (
+              <span key={rc} className="tabular-nums">
+                {rc}
+              </span>
+            ))}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                void navigator.clipboard
+                  ?.writeText(setup.recovery_codes.join("\n"))
+                  .catch(() => undefined)
+              }
+            >
+              <Icon.Copy size={11} {...ICON} />
+              Copy
+            </Button>
+            <Checkbox checked={savedCodes} onChange={setSavedCodes} label="I have saved these codes" />
+          </div>
+        </li>
+
+        <li>
+          <p className="text-[12.5px] font-semibold text-ink">3 &middot; Enter the code to confirm</p>
+          <form
+            className="mt-2 flex flex-wrap items-end gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (savedCodes && code.trim().length >= 6) onConfirm();
+            }}
+          >
+            <input
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder="123456"
+              className={cx(
+                inputClass,
+                "h-[38px] w-[140px] text-center font-mono text-[15px] tracking-[0.3em]",
+              )}
+              value={code}
+              onChange={(event) => onCode(event.target.value)}
+            />
+            <Button
+              variant="primary"
+              type="submit"
+              loading={confirming}
+              disabled={!savedCodes || code.trim().length < 6}
+            >
+              Turn on
+            </Button>
+            <Button variant="ghost" type="button" onClick={onCancel}>
+              Cancel
+            </Button>
+          </form>
+          {!savedCodes && (
+            <p className="mt-1.5 text-[11px] text-warn">Save your recovery codes first.</p>
+          )}
+        </li>
+      </ol>
+    </div>
+  );
+}
+

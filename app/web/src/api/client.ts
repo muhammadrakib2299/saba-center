@@ -77,6 +77,17 @@ export const qs = (params: Record<string, unknown>) => {
 
 export const api = {
   session: () => request<Session>("/auth/session"),
+  /** The code step after a passphrase unlock, when 2FA is enrolled. */
+  verify2fa: (code: string) =>
+    request<Session>("/auth/2fa/verify", { method: "POST", body: JSON.stringify({ code }) }),
+  twofaStatus: () => request<TwoFactorStatus>("/auth/2fa"),
+  twofaSetup: () => request<TwoFactorSetup>("/auth/2fa/setup", { method: "POST" }),
+  twofaConfirm: (pending_id: string, code: string) =>
+    request<TwoFactorStatus>("/auth/2fa/confirm", {
+      method: "POST",
+      body: JSON.stringify({ pending_id, code }),
+    }),
+  twofaDisable: () => request<TwoFactorStatus>("/auth/2fa/disable", { method: "POST" }),
   unlock: (passphrase: string) =>
     request<Session>("/auth/unlock", { method: "POST", body: JSON.stringify({ passphrase }) }),
   setup: (passphrase: string) =>
@@ -454,11 +465,25 @@ export type Session = {
   authenticated: boolean;
   role: string;
   sessions: number;
+  /** a second factor is set up; a fresh unlock will require a code */
+  twofa_enrolled: boolean;
+  /** the vault is open but this browser has not passed the code step yet */
+  twofa_required: boolean;
   /** real facts about this connection — "Local" for loopback, never invented geo */
   client_ip: string;
   client_label: string;
   device: string;
 };
+
+export type TwoFactorSetup = {
+  pending_id: string;
+  secret: string;
+  uri: string;
+  qr_svg: string;
+  recovery_codes: string[];
+};
+
+export type TwoFactorStatus = { enrolled: boolean; recovery_codes_left: number | null };
 
 export type Health = {
   status: string;

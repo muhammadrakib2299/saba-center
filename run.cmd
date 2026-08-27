@@ -31,3 +31,12 @@ if not exist "app\web\dist\index.html" (
 )
 start "" http://127.0.0.1:8765
 .venv\Scripts\python.exe -m app.server.cli serve
+REM If serve exits with an error — most often "another instance is already running", which
+REM would otherwise close this window before the message can be read — keep it open.
+if errorlevel 1 (
+  echo.
+  echo TG Sell stopped. If the message above says another instance is already running,
+  echo close that window ^(or stop that process^) first, then run this again.
+  echo.
+  pause
+)

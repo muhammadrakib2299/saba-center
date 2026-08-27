@@ -7,7 +7,15 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ...domain.money import format_cents
-from ...infra.models import BuyerBalanceRow, Offer, Sale
+from ...domain.phones import mask
+from ...infra.models import (
+    AccountConversation,
+    BuyerBalanceRow,
+    BuyerCountryPrice,
+    Offer,
+    Sale,
+    SellerAccount,
+)
 from ...services import buyers as buyers_service
 from ...services import reconciliation
 from ...worker import enqueue
@@ -15,6 +23,7 @@ from ..deps import db_session, require_operator
 from ..schemas import (
     BuyerOut,
     BuyerPatch,
+    BuyerSourceOut,
     PinPeerRequest,
     ReconcileRequest,
     ReconcileResultOut,
@@ -38,6 +47,55 @@ def reconcile_result_out(report: reconciliation.ReconcileReport) -> ReconcileRes
     )
 
 
+def _sources_for(session: Session, buyer) -> list[BuyerSourceOut]:
+    """Which connected accounts have actually seen this buyer's chat.
+
+    The join is the whole point: a buyer is pinned by ``peer_id``, and a seller's conversation
+    scan stores the peer ids that account can see. Their intersection is an *observed* route,
+    so the Buyers screen can say where its data came from instead of implying that every buyer
+    is reachable from every account. With no `peer_id` there is nothing to match on and the
+    honest answer is an empty list, not a guess.
+    """
+    if not buyer.peer_id:
+        return []
+    rows = session.execute(
+        select(SellerAccount, func.max(AccountConversation.updated_at))
+        .join(AccountConversation, AccountConversation.seller_account_id == SellerAccount.id)
+        .where(AccountConversation.external_conversation_id == buyer.peer_id)
+        .group_by(SellerAccount.id)
+        .order_by(SellerAccount.id)
+    ).all()
+    return [
+        BuyerSourceOut(
+            phone=seller.phone,
+            phone_masked=mask(seller.phone),
+            label=seller.label or mask(seller.phone),
+            username=seller.username or None,
+            has_photo=bool(seller.has_photo),
+            photo_at=seller.photo_at,
+            authorized=bool(seller.authorized),
+            active=bool(seller.active),
+            seen_at=seen,
+        )
+        for seller, seen in rows
+    ]
+
+
+def _price_summary(session: Session, buyer) -> tuple[int, int | None, object | None]:
+    """Live countries, the best price among them, and when they were last observed."""
+    row = session.execute(
+        select(
+            func.count(BuyerCountryPrice.country_iso),
+            func.max(BuyerCountryPrice.price_cents),
+            func.max(BuyerCountryPrice.observed_at),
+        ).where(
+            BuyerCountryPrice.buyer_id == buyer.id,
+            BuyerCountryPrice.delisted_at.is_(None),
+        )
+    ).one()
+    return int(row[0] or 0), (int(row[1]) if row[1] is not None else None), row[2]
+
+
 def _to_out(session: Session, buyer) -> BuyerOut:
     sales = session.execute(
         select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
@@ -50,6 +108,7 @@ def _to_out(session: Session, buyer) -> BuyerOut:
         .where(BuyerBalanceRow.buyer_id == buyer.id)
         .order_by(BuyerBalanceRow.fetched_at.desc())
     )
+    countries, best, observed = _price_summary(session, buyer)
     return BuyerOut(
         key=buyer.key,
         display_name=buyer.display_name,
@@ -72,6 +131,10 @@ def _to_out(session: Session, buyer) -> BuyerOut:
         their_balance_cents=balance.balance_cents if balance else None,
         their_sold_count=balance.sold_count if balance else None,
         their_balance_at=balance.fetched_at if balance else None,
+        sources=_sources_for(session, buyer),
+        price_countries=countries,
+        best_price_cents=best,
+        prices_observed_at=observed,
     )
 
 

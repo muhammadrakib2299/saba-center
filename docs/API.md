@@ -281,6 +281,16 @@ POST   /sellers/{phone}/sync     → 202 task: re-check this account now (a whoa
                                  check), recorded as its own sync run
 GET    /sellers/{phone}/sync-runs  ?page=&page_size=  this account's synchronisation history:
                                  health checks, price pulls and scans it fed. Page[SyncRun]
+POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error}]}. Everything a freshly
+                                 connected account needs, queued in one go: `seller_sync`,
+                                 `seller_conversation_scan`, `sync_prices_all`. The connect
+                                 flow calls it itself — an account that is authorised but
+                                 never synced knows none of its chats and none of its
+                                 buyers' prices
+GET    /sellers/{phone}/first-sync ?tasks=1,2,3  where those exact tasks got to. Correlated by
+                                 the ids POST returned, never by "the most recent of that
+                                 kind" — which would report the hourly price pull as this
+                                 account's first sync. No ids answers `{tasks: []}`
 GET    /sellers/{phone}/photo    the account's own profile photo as image/jpeg, no-store.
                                  404 is a real answer the card draws (no photo ≠ never looked)
 POST   /sellers/login/start      {phone} → {login_id}

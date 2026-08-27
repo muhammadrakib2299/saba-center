@@ -1,10 +1,15 @@
 /**
  * Connecting one of the operator's own Telegram accounts.
  *
- * Four phases, one screen at a time, because a login that shows you every field at once is
- * a login you get wrong:
+ * One screen at a time, because a login that shows you every field at once is a login you
+ * get wrong:
  *
- *   phone → code → (cloud password, only if the account has one) → connected
+ *   phone → code → (cloud password, only if the account has one) → first sync → connected
+ *
+ * The sync phase is not decoration. Signing in leaves an account that knows none of its own
+ * chats and none of its buyers' prices, and the old flow ended there — the operator had to
+ * find a Sync button to make the account useful. Now the three tasks that do that are queued
+ * automatically and reported by id as they run.
  *
  * The code arrives in the operator's own Telegram app, is typed here, and is used once.
  * It is not stored, not logged and never written to the database — the backend holds it
@@ -38,7 +43,7 @@ import {
   selectClass,
 } from "../../components/ui";
 
-type Phase = "phone" | "code" | "password" | "done";
+type Phase = "phone" | "code" | "password" | "syncing" | "done";
 
 const CODE_LENGTH = 5; // what Telegram sends
 
@@ -52,7 +57,6 @@ export function ConnectAccountModal({
   initialPhone?: string;
 }) {
   const queryClient = useQueryClient();
-  const toast = useToast();
 
   const [phase, setPhase] = useState<Phase>("phone");
   const [phone, setPhone] = useState(initialPhone ?? "");
@@ -65,17 +69,14 @@ export function ConnectAccountModal({
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [connected, setConnected] = useState<SellerLogin | null>(null);
 
+  // Signing in is not the end of the job. An account that is authorised but never synced
+  // knows none of its chats and none of its buyers' prices — so the flow goes on to do that
+  // itself rather than leaving a Sync button for the operator to discover.
   const finish = (result: SellerLogin) => {
     setConnected(result);
-    setPhase("done");
     setError(null);
     queryClient.invalidateQueries({ queryKey: ["sellers"] });
-    toast.success(
-      "Account connected",
-      result.name
-        ? `${result.name}${result.username ? ` (@${result.username})` : ""} is ready to sell from.`
-        : `${result.phone ?? phone} is ready to sell from.`,
-    );
+    setPhase("syncing");
   };
 
   const fail = (err: unknown) => {
@@ -135,22 +136,27 @@ export function ConnectAccountModal({
   const titles: Record<Phase, { title: string; subtitle: string; icon: React.ReactNode }> = {
     phone: {
       title: "Connect a Telegram account",
-      subtitle: "The account you sell from. Telegram will send a login code to its own app.",
+      subtitle: "Sign in with the Telegram account you sell from.",
       icon: <Icon.Phone size={17} />,
     },
     code: {
-      title: "Enter the login code",
-      subtitle: `Telegram sent a ${CODE_LENGTH}-digit code to ${phone} — check the Telegram app on that number, not SMS.`,
+      title: "Enter your code",
+      subtitle: `Telegram sent a ${CODE_LENGTH}-digit code to ${phone}.`,
       icon: <Icon.Vault size={17} />,
     },
     password: {
       title: "Two-step verification",
-      subtitle: "This account has a cloud password. It is used once to sign in and never stored.",
+      subtitle: "This account has a password. Enter it to finish signing in.",
       icon: <Icon.Secure size={17} />,
     },
+    syncing: {
+      title: "Setting up your account",
+      subtitle: "Finding your buyers and getting their latest prices.",
+      icon: <Icon.Refresh size={17} />,
+    },
     done: {
-      title: "Connected",
-      subtitle: "Pick out the bots and channels this account should work with.",
+      title: "Account connected",
+      subtitle: "Choose which bots and channels this account should work with.",
       icon: <Icon.Check size={17} />,
     },
   };
@@ -206,6 +212,12 @@ export function ConnectAccountModal({
               Sign in
             </Button>
           </>
+        ) : phase === "syncing" ? (
+          // No cancel: the tasks are already queued and the worker owns them. Closing here
+          // would only hide honest progress, and the sync would finish anyway.
+          <Button variant="primary" disabled loading>
+            Setting up
+          </Button>
         ) : (
           <Button variant="primary" onClick={onClose}>
             Done
@@ -251,18 +263,18 @@ export function ConnectAccountModal({
             <li className="flex gap-2">
               <Icon.Info size={13} className="mt-0.5 shrink-0 text-faint" />
               <span>
-                The code arrives{" "}
-                <strong className="font-semibold text-ink">inside Telegram</strong>, on a device
-                already signed in to this number — not by SMS.
+                Telegram sends the code to the{" "}
+                <strong className="font-semibold text-ink">Telegram app</strong>, not by SMS. You
+                may need another device where you are already signed in.
               </span>
             </li>
             <li className="flex gap-2">
               <Icon.Secure size={13} className="mt-0.5 shrink-0 text-faint" />
-              <span>The code and any cloud password are used once and never stored.</span>
+              <span>Your code and password are used to sign in once. Neither is saved.</span>
             </li>
             <li className="flex gap-2">
               <Icon.Prices size={13} className="mt-0.5 shrink-0 text-faint" />
-              <span>This account is what the app reads live prices through, every hour.</span>
+              <span>This account is used to find your buyers and keep their prices up to date.</span>
             </li>
           </ul>
         </form>
@@ -321,16 +333,208 @@ export function ConnectAccountModal({
         </form>
       )}
 
+      {phase === "syncing" && (
+        <FirstSyncProgress
+          phone={connected?.phone ?? phone}
+          name={connected?.name || connected?.username || connected?.phone || phone}
+          onFinished={() => setPhase("done")}
+        />
+      )}
+
       {phase === "done" && connected && <ConnectedSummary login={connected} phone={phone} />}
     </Modal>
   );
 }
 
+/* ================================================================== first sync */
+
+/** The three tasks a first sync is made of, in the order they are shown. */
+const SYNC_STAGES = [
+  { kind: "seller_sync", label: "Checking the account" },
+  { kind: "seller_conversation_scan", label: "Reading bots and channels" },
+  { kind: "sync_prices_all", label: "Getting buyer prices" },
+] as const;
+
+type StageStatus = "waiting" | "running" | "done" | "failed";
+
+const TERMINAL = new Set(["done", "dead", "failed"]);
+
+/**
+ * The first synchronisation, run for the operator instead of left as a button to find.
+ *
+ * Every line here is a real task in the worker's queue, polled by id. Nothing advances on a
+ * timer: a stage that says "done" has a task row that says done, and a stage that fails says
+ * so rather than completing quietly — which matters, because the whole point of the screen is
+ * to be believed.
+ */
+function FirstSyncProgress({
+  phone,
+  name,
+  onFinished,
+}: {
+  phone: string;
+  name: string;
+  onFinished: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [ids, setIds] = useState<number[] | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
+  const kicked = useRef(false);
+  const announced = useRef(false);
+
+  useEffect(() => {
+    if (kicked.current) return; // StrictMode double-invokes effects; two syncs is not a retry
+    kicked.current = true;
+    api
+      .startFirstSync(phone)
+      .then((result) => setIds(result.tasks.map((task) => task.id)))
+      .catch((error) => {
+        setStartError(problemOf(error)?.detail ?? "The sync could not be started.");
+        setIds([]);
+      });
+  }, [phone]);
+
+  const status = useQuery({
+    queryKey: ["first-sync", phone, ids],
+    queryFn: () => api.firstSyncStatus(phone, ids ?? []),
+    enabled: !!ids && ids.length > 0,
+    refetchInterval: (query) => {
+      const tasks = query.state.data?.tasks ?? [];
+      const settled = tasks.length > 0 && tasks.every((task) => TERMINAL.has(task.state));
+      return settled ? false : 1000;
+    },
+  });
+
+  const tasks = status.data?.tasks ?? [];
+  const byKind = new Map(tasks.map((task) => [task.kind, task]));
+  const settled = (!!ids && ids.length === 0) || (tasks.length > 0 && tasks.every((t) => TERMINAL.has(t.state)));
+  const failures = tasks.filter((task) => task.state !== "done" && TERMINAL.has(task.state));
+
+  useEffect(() => {
+    if (!settled || announced.current) return;
+    announced.current = true;
+
+    // Everything the sync could have changed, refreshed at once. Prices and Buyers are the
+    // two screens the operator is most likely to open next, and a page that still shows the
+    // pre-sync world is worse than one that says it is loading.
+    for (const key of [
+      ["sellers"],
+      ["buyers"],
+      ["prices"],
+      ["price-alerts"],
+      ["sell-overview"],
+      ["dashboard"],
+      ["onboarding"],
+      ["notifications"],
+    ]) {
+      queryClient.invalidateQueries({ queryKey: key });
+    }
+
+    if (failures.length) {
+      toast.error(
+        "Connected, with one step incomplete",
+        `${name} is connected. ${failures[0].error ?? "A sync step did not finish"} — you can retry it from the account's card.`,
+      );
+    } else {
+      toast.success("Account connected successfully", `${name} is connected. Your buyers and their latest prices are up to date.`);
+    }
+    const timer = setTimeout(onFinished, 650); // let the last tick land before the screen changes
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settled]);
+
+  const statusOf = (kind: string): StageStatus => {
+    if (startError) return "failed";
+    const task = byKind.get(kind);
+    if (!task) return "waiting";
+    if (task.state === "done") return "done";
+    if (TERMINAL.has(task.state)) return "failed";
+    return task.state === "leased" ? "running" : "waiting";
+  };
+
+  const complete = SYNC_STAGES.filter((stage) => statusOf(stage.kind) === "done").length;
+  const percentage = Math.round((complete / SYNC_STAGES.length) * 100);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-3 rounded-[8px] bg-sunken px-4 py-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-white">
+          {settled && !failures.length ? <Icon.Check size={18} /> : <Icon.Refresh size={17} className="animate-spin" />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13px] font-semibold text-ink">{name}</p>
+          <p className="text-[12px] text-muted">
+            {settled ? "Setup complete." : "Signed in. Setting the account up now."}
+          </p>
+        </div>
+      </div>
+
+      {/* One bar, moving in thirds, so "how much longer" has an answer at a glance. */}
+      <div className="h-[5px] w-full overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100}>
+        <div
+          className="h-full rounded-full bg-accent transition-[width] duration-500 ease-out motion-reduce:transition-none"
+          style={{ width: `${Math.max(percentage, 4)}%` }}
+        />
+      </div>
+
+      <ul className="space-y-px overflow-hidden rounded-[8px] border border-line">
+        {SYNC_STAGES.map((stage) => {
+          const state = statusOf(stage.kind);
+          return (
+            <li key={stage.kind} className="flex items-center gap-2.5 border-b border-line bg-surface px-3.5 py-2.5 last:border-0">
+              <StageMark state={state} />
+              <span className={cx("flex-1 text-[12.5px]", state === "waiting" ? "text-faint" : "text-ink")}>
+                {stage.label}
+              </span>
+              <span className={cx("text-[11.5px]", state === "failed" ? "text-bad" : "text-faint")}>
+                {state === "done" ? "Done" : state === "running" ? "Working…" : state === "failed" ? "Failed" : "Waiting"}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+
+      {startError && (
+        <Callout tone="bad" icon={<Icon.Alert size={14} />}>
+          {startError} The account is connected — you can start the sync from its card.
+        </Callout>
+      )}
+    </div>
+  );
+}
+
+function StageMark({ state }: { state: StageStatus }) {
+  if (state === "done") {
+    return (
+      <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-good text-white">
+        <Icon.Check size={11} />
+      </span>
+    );
+  }
+  if (state === "failed") {
+    return (
+      <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-bad text-white">
+        <Icon.Alert size={11} />
+      </span>
+    );
+  }
+  if (state === "running") {
+    return <Icon.Spinner size={16} className="shrink-0 animate-spin text-accent" />;
+  }
+  return <span className="h-[18px] w-[18px] shrink-0 rounded-full border border-dashed border-line-strong" />;
+}
+
 /* ======================================================================= steps */
 
 function Steps({ phase }: { phase: Phase }) {
-  const order: Phase[] = ["phone", "code", "done"];
-  const labels: Record<string, string> = { phone: "Number", code: "Code", done: "Connected" };
+  const order: Phase[] = ["phone", "code", "syncing", "done"];
+  const labels: Record<string, string> = {
+    phone: "Number",
+    code: "Code",
+    syncing: "Sync",
+    done: "Done",
+  };
   // The password phase is not a step of its own: most accounts skip it, and a step list
   // that changes length halfway through is worse than one that stays put.
   const index = phase === "password" ? 1 : order.indexOf(phase);

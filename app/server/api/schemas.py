@@ -568,6 +568,27 @@ class VerifyResultOut(BaseModel):
     detail: str = ""
 
 
+class BuyerSourceOut(BaseModel):
+    """A connected Telegram account that can actually reach this buyer.
+
+    Derived, never stored: a buyer is pinned by ``peer_id``, and a seller's conversation scan
+    records the peer ids that account can see. Where the two meet is a real, observed route to
+    that buyer — not a configuration someone typed. A buyer with no sources is configured but
+    unreachable, which is a thing the operator needs to be told rather than left to infer.
+    """
+
+    phone: str
+    phone_masked: str
+    label: str
+    username: str | None = None
+    has_photo: bool = False
+    photo_at: datetime | None = None
+    authorized: bool = True
+    active: bool = True
+    seen_at: datetime | None = None
+    """When that account's scan last saw this chat."""
+
+
 class BuyerOut(BaseModel):
     key: str
     display_name: str
@@ -591,6 +612,33 @@ class BuyerOut(BaseModel):
     """What the buyer says it owes us. Never authoritative for our books (D24)."""
     their_sold_count: int | None = None
     their_balance_at: datetime | None = None
+
+    sources: list[BuyerSourceOut] = []
+    """Which connected accounts can reach this buyer. Empty means no scan has proved a route."""
+    price_countries: int = 0
+    """Countries this buyer is currently quoting, delisted ones excluded."""
+    best_price_cents: int | None = None
+    prices_observed_at: datetime | None = None
+
+
+class TaskStateOut(BaseModel):
+    """Just enough of a task to animate a stage: what it is and where it got to."""
+
+    id: int
+    kind: str
+    state: str
+    error: str | None = None
+
+
+class FirstSyncOut(BaseModel):
+    """The tasks a first synchronisation is made of, in the order they are shown.
+
+    The ids are returned rather than looked up later so progress is *correlated*, not
+    guessed: polling "the most recent task of this kind" would happily report a scheduled
+    hourly price pull as this account's first sync.
+    """
+
+    tasks: list[TaskStateOut]
 
 
 class PinPeerRequest(BaseModel):

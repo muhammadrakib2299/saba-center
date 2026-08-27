@@ -19,6 +19,7 @@
 import type { ReactNode } from "react";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -26,6 +27,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { countryName, isoLabel } from "./countries";
 import { cx } from "./cx";
@@ -1586,11 +1588,22 @@ export function Checkbox({
  */
 const overlayStack: Array<() => void> = [];
 
-function useDismissable(open: boolean, close: () => void, box: React.RefObject<HTMLElement | null>) {
+function useDismissable(
+  open: boolean,
+  close: () => void,
+  box: React.RefObject<HTMLElement | null>,
+  /** A second element that also counts as "inside" — a menu rendered through a portal is
+   *  not a DOM descendant of its trigger, so without this every click on a menu item reads
+   *  as an outside click and closes the menu before it can act. */
+  also?: React.RefObject<HTMLElement | null>,
+) {
   useEffect(() => {
     if (!open) return;
     const onDown = (event: MouseEvent) => {
-      if (box.current && !box.current.contains(event.target as Node)) close();
+      const target = event.target as Node;
+      const inside =
+        (box.current?.contains(target) ?? false) || (also?.current?.contains(target) ?? false);
+      if (!inside) close();
     };
     const layer = () => close();
     overlayStack.push(layer);
@@ -1608,7 +1621,7 @@ function useDismissable(open: boolean, close: () => void, box: React.RefObject<H
       const at = overlayStack.lastIndexOf(layer);
       if (at !== -1) overlayStack.splice(at, 1);
     };
-  }, [open, close, box]);
+  }, [open, close, box, also]);
 }
 
 /**
@@ -1633,24 +1646,80 @@ export function Dropdown({
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const close = () => setOpen(false);
-  useDismissable(open, close, box);
+  const menu = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismissable(open, close, box, menu);
+
+  // Fixed coordinates rather than `absolute`, because the menu is portalled to <body>.
+  //
+  // This is the whole fix. The menu used to be an absolutely-positioned child of its
+  // trigger, so any ancestor with `overflow-hidden` clipped it — and the account cards on
+  // the Telegram accounts page carry exactly that, to keep the stat strip inside their
+  // rounded corners. The menu was rendering correctly and being cut to nothing. Portalling
+  // it puts it outside every one of those clipping contexts, and positioning it against the
+  // trigger's own rect lets it flip and clamp instead of opening off-screen.
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setAt(null);
+      return;
+    }
+    const place = () => {
+      const anchor = box.current?.getBoundingClientRect();
+      if (!anchor) return;
+      const height = menu.current?.offsetHeight ?? 0;
+      const GAP = 6;
+      const EDGE = 8;
+      const below = window.innerHeight - anchor.bottom;
+      const above = anchor.top;
+
+      // Honour `side`, but never open into a space that is not there.
+      let placement = side;
+      if (side === "bottom" && height && below < height + GAP + EDGE && above > below) {
+        placement = "top";
+      } else if (side === "top" && height && above < height + GAP + EDGE && below > above) {
+        placement = "bottom";
+      }
+
+      const top =
+        placement === "top"
+          ? Math.max(EDGE, anchor.top - height - GAP)
+          : Math.min(anchor.bottom + GAP, window.innerHeight - height - EDGE);
+      const wanted = align === "right" ? anchor.right - width : anchor.left;
+      const left = Math.min(Math.max(EDGE, wanted), Math.max(EDGE, window.innerWidth - width - EDGE));
+      setAt({ top, left });
+    };
+
+    place();
+    // `true` for capture: the rail, the page body and every table scroll in their own boxes,
+    // and a menu pinned to the viewport must follow its trigger through all of them.
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [open, align, side, width]);
 
   return (
     <div ref={box} className="relative">
       {trigger({ open, toggle: () => setOpen((value) => !value) })}
-      {open && (
-        <div
-          className={cx(
-            "pop pop-in absolute z-50 overflow-hidden",
-            align === "right" ? "right-0" : "left-0",
-            side === "top" ? "bottom-full mb-1.5 origin-bottom" : "top-full mt-1.5",
-          )}
-          style={{ width }}
-        >
-          {children(close)}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div
+            ref={menu}
+            role="menu"
+            className={cx("pop pop-in fixed z-[100] overflow-hidden")}
+            // Rendered before it is measured, so the first paint would otherwise flash at the
+            // wrong corner. Hidden for that one frame, never display:none — a menu with no box
+            // has no height to measure.
+            style={{ width, top: at?.top ?? 0, left: at?.left ?? 0, visibility: at ? "visible" : "hidden" }}
+          >
+            {children(close)}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

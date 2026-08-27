@@ -229,6 +229,14 @@ export const api = {
   /** Re-check one account now — a task that dials Telegram. */
   syncSeller: (phone: string) =>
     request<Task>(`/sellers/${encodeURIComponent(phone)}/sync`, { method: "POST" }),
+  /** Everything a freshly connected account needs: health, its chats, and buyer prices.
+   *  Returns the three task ids so progress can be correlated rather than guessed. */
+  startFirstSync: (phone: string) =>
+    request<FirstSync>(`/sellers/${encodeURIComponent(phone)}/first-sync`, { method: "POST" }),
+  firstSyncStatus: (phone: string, taskIds: number[]) =>
+    request<FirstSync>(
+      `/sellers/${encodeURIComponent(phone)}/first-sync${qs({ tasks: taskIds.join(",") })}`,
+    ),
   sellerSyncRuns: (phone: string, page = 1, page_size = 50) =>
     request<Page<SyncRun>>(`/sellers/${encodeURIComponent(phone)}/sync-runs${qs({ page, page_size })}`),
   /** A URL, because the browser fetches the image itself. 404 when there is none. */
@@ -813,7 +821,28 @@ export type BuyerSummary = {
   their_balance_cents: number | null;
   their_sold_count: number | null;
   their_balance_at: string | null;
+  /** Connected accounts proven to reach this buyer. Empty means no scan has proved a route. */
+  sources: BuyerSource[];
+  price_countries: number;
+  best_price_cents: number | null;
+  prices_observed_at: string | null;
 };
+
+/** One connected Telegram account that can reach a buyer — derived from a real scan. */
+export type BuyerSource = {
+  phone: string;
+  phone_masked: string;
+  label: string;
+  username: string | null;
+  has_photo: boolean;
+  photo_at: string | null;
+  authorized: boolean;
+  active: boolean;
+  seen_at: string | null;
+};
+
+export type TaskState = { id: number; kind: string; state: string; error: string | null };
+export type FirstSync = { tasks: TaskState[] };
 
 export type PriceRow = {
   buyer: string;

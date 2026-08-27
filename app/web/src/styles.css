@@ -305,12 +305,18 @@
   /* --------------------------------------------------------------- scrolling
      Every long region scrolls inside itself. The gutter is reserved so content
      does not shift by ten pixels the moment a list grows past its box. */
-  .scroll-area {
-    overflow: auto;
-    scrollbar-gutter: stable;
+  :root {
     scrollbar-width: thin;
     scrollbar-color: var(--c-line-strong) transparent;
   }
+
+  .scroll-area {
+    overflow: auto;
+    /* Reserve the gutter so a list growing past its box does not shift the content under
+       the cursor by ten pixels. */
+    scrollbar-gutter: stable;
+  }
+
 
   /* A strip that scrolls only when it has to, and never shows a bar for it. */
   .scroll-x {
@@ -321,6 +327,11 @@
     display: none;
   }
 
+  /* One scrollbar, everywhere, in both themes.
+     Every long region in this app scrolls inside its own panel or table rather than moving
+     the window, so these bars are the only ones a person ever sees — and the platform
+     default is a grey slab that belongs to no design. Firefox is told once on :root and
+     inherits; WebKit needs the pseudo-elements. */
   *::-webkit-scrollbar {
     width: 10px;
     height: 10px;
@@ -331,11 +342,20 @@
   *::-webkit-scrollbar-thumb {
     background: var(--c-line-strong);
     border-radius: 999px;
+    /* The border is the padding: it keeps the thumb clear of the track edge without a
+       second element, and `content-box` is what stops the border painting solid. */
     border: 3px solid transparent;
     background-clip: content-box;
+    /* A 20k-row table would otherwise give a thumb a few pixels tall — technically correct
+       and impossible to grab. */
+    min-height: 42px;
   }
   *::-webkit-scrollbar-thumb:hover {
     background: var(--c-faint);
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:active {
+    background: var(--c-muted);
     background-clip: content-box;
   }
   *::-webkit-scrollbar-corner {

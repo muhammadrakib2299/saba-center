@@ -344,3 +344,86 @@ def test_price_sync_records_a_run_and_reads_the_three_day_window(fake_gateway) -
         assert run.status is SyncRunStatus.COMPLETED
         assert run.target_type == "seller"
         assert run.target_id == "447700900123"
+
+
+def test_a_buyer_names_the_connected_accounts_that_can_reach_it(client, fake_gateway) -> None:
+    """The Buyers screen's source line is observed, not configured.
+
+    A buyer is pinned by ``peer_id``; a connected account's scan records the peer ids that
+    account can see. Their intersection is the only honest answer to "where did this buyer's
+    data come from" — and with several accounts connected it is the difference between one
+    buyer card and three duplicates.
+    """
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == "tg_get2"))
+        peer_id, buyer_key = buyer.peer_id, buyer.key
+    assert peer_id, "the seeded buyer is pinned by peer id"
+
+    _connect("447700900123")
+    fake_gateway.set_seller(
+        "447700900123",
+        conversations=[
+            DialogMeta(
+                peer_id=peer_id, is_user=True, is_bot=True, title="TG GET", username="tg_get2_bot"
+            ),
+            DialogMeta(peer_id=peer_id + 1000, is_channel=True, title="Something else"),
+        ],
+    )
+    _unlock(client)
+
+    # Before any scan the honest answer is "no proven route", not "every account".
+    before = client.get("/api/v1/buyers").json()
+    assert next(b for b in before if b["key"] == buyer_key)["sources"] == []
+
+    client.post(
+        "/api/v1/sellers/447700900123/conversation-scan", json={"store_details": True}, headers=CSRF
+    )
+    assert _drain_scan(client, "447700900123")["status"] == "completed"
+
+    after = client.get("/api/v1/buyers").json()
+    reached = next(b for b in after if b["key"] == buyer_key)
+    assert [source["phone"] for source in reached["sources"]] == ["447700900123"]
+    assert reached["sources"][0]["label"] == "op"
+    # The channel it also saw is not a buyer, so it adds no source anywhere.
+    assert all(not b["sources"] for b in after if b["key"] != buyer_key), (
+        "only the buyer whose peer id was seen gains a source"
+    )
+
+
+def test_first_sync_queues_the_three_tasks_that_make_an_account_useful(
+    client, fake_gateway
+) -> None:
+    """Connecting an account used to leave it inert until someone found the Sync button."""
+    _connect("447700900123")
+    fake_gateway.set_seller("447700900123", conversations=_six())
+    _unlock(client)
+
+    started = client.post("/api/v1/sellers/447700900123/first-sync", headers=CSRF)
+    assert started.status_code == 202
+    tasks = started.json()["tasks"]
+    assert [task["kind"] for task in tasks] == [
+        "seller_sync",
+        "seller_conversation_scan",
+        "sync_prices_all",
+    ]
+
+    # Status is correlated by the ids POST handed back — never by "the most recent of that
+    # kind", which would happily report the hourly price pull as this account's first sync.
+    ids = ",".join(str(task["id"]) for task in tasks)
+    live = client.get("/api/v1/sellers/447700900123/first-sync", params={"tasks": ids}).json()
+    assert [task["id"] for task in live["tasks"]] == [task["id"] for task in tasks]
+
+    for _ in range(30):
+        if not run_once(owner="first-sync-test"):
+            break
+    done = client.get("/api/v1/sellers/447700900123/first-sync", params={"tasks": ids}).json()
+    assert [task["state"] for task in done["tasks"]] == ["done", "done", "done"]
+
+    # And the account is genuinely no longer inert: its chats are known.
+    assert client.get("/api/v1/sellers/447700900123/conversations").json()["total"] == 6
+
+
+def test_first_sync_status_without_ids_is_empty_rather_than_a_guess(client) -> None:
+    _connect("447700900123")
+    _unlock(client)
+    assert client.get("/api/v1/sellers/447700900123/first-sync").json()["tasks"] == []

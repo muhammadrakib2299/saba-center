@@ -88,11 +88,16 @@ const NAV: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "System",
+    // Order asked for by the operator, and it happens to be the order of the work: bring
+    // stock in, connect the accounts that sell it, configure, then read what happened.
     items: [
       { to: "/imports", label: "Imports", icon: Icon.Imports, badge: "quarantine", key: "t" },
-      { to: "/activity", label: "Activity log", icon: Icon.ActivityLog, key: "a" },
-      { to: "/profile", label: "Profile", icon: Icon.Profile, key: "u" },
+      // "Profile" described a person; this page is a list of connected Telegram accounts and
+      // always was. `Icon.Phone` over `Icon.Profile` for the same reason — the avatar glyph
+      // said "your account here", when the page is about several accounts elsewhere.
+      { to: "/profile", label: "Telegram accounts", icon: Icon.Phone, key: "u" },
       { to: "/settings", label: "Settings", icon: Icon.Settings, key: "," },
+      { to: "/activity", label: "Activity log", icon: Icon.ActivityLog, key: "a" },
     ],
   },
   {
@@ -329,10 +334,9 @@ function Shell() {
         </button>
         <HelpMenu />
         <NotificationBell />
-        <ThemeButton />
-        <IconButton label="Lock the vault" onClick={() => setConfirmLock(true)} tone="danger">
-          <Icon.Lock size={15} {...ICON} />
-        </IconButton>
+        {/* The theme and the lock used to sit here as well as nowhere else. They are
+            machine-level controls, not page tools, so they now live once — at the foot of
+            the rail, beside the frame they belong to. */}
       </>
     ),
     [],
@@ -341,7 +345,12 @@ function Shell() {
   return (
     <HeaderToolsContext.Provider value={tools}>
       <div className="flex h-full overflow-hidden bg-app text-ink">
-        <Sidebar collapsed={railCollapsed} onToggle={toggle} canToggle={!cramped} />
+        <Sidebar
+            collapsed={railCollapsed}
+            onToggle={toggle}
+            canToggle={!cramped}
+            onLock={() => setConfirmLock(true)}
+          />
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <SystemBanner />
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -442,11 +451,14 @@ function Sidebar({
   collapsed,
   onToggle,
   canToggle = true,
+  onLock,
 }: {
   collapsed: boolean;
   onToggle: () => void;
   /** False while the window is too narrow to expand into — the control would do nothing. */
   canToggle?: boolean;
+  /** Raises the shell's own confirm dialog, so the rail and the command palette share one. */
+  onLock: () => void;
 }) {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
   const dashboard = useQuery({
@@ -523,7 +535,7 @@ function Sidebar({
         ))}
       </div>
 
-      <RailStatus collapsed={collapsed} onToggle={canToggle ? onToggle : undefined} />
+      <RailFoot collapsed={collapsed} onToggle={canToggle ? onToggle : undefined} onLock={onLock} />
     </nav>
   );
 }
@@ -589,85 +601,63 @@ function NavRow({
   );
 }
 
-/** The bottom of the rail: worker · vault · safe mode, and the collapse control when the
- *  rail is narrow. Always visible, because a stopped worker should never be something you
- *  find out by navigating somewhere. */
-function RailStatus({
+/**
+ * The foot of the rail: lock, theme, collapse. Three controls, nothing to read.
+ *
+ * It used to print worker · vault · safe mode · account count · version — five lines of
+ * telemetry in the one place a person looks to *navigate*. None of it was actionable there:
+ * a stopped worker or safe mode off already raises the banner across the top of the page
+ * (`SystemBanner`), which is where an alarm belongs, and the account count is the Inventory
+ * page's own headline. What is left is the two machine-level controls that had no home of
+ * their own — they were duplicated into the topbar of every page — plus the collapse toggle.
+ *
+ * The vault state stays, but as the lock button's own appearance rather than as a sentence:
+ * a locked vault shows a closed padlock and stops offering to lock again.
+ */
+function RailFoot({
   collapsed,
   onToggle,
+  onLock,
 }: {
   collapsed: boolean;
   /** Absent while the window is too narrow to expand into: no control rather than a dead one. */
   onToggle?: () => void;
+  onLock: () => void;
 }) {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
-  const data = health.data;
-  // Until `/health` answers we do not know any of this. Saying "Worker stopped" and
-  // "Safe mode OFF" as a *loading* state is alarming and untrue, and it appeared on every
-  // cold start.
-  const unknown = !data;
-  const rows = [
-    {
-      label: "Worker",
-      ok: !!data?.worker_running,
-      text: unknown ? "checking…" : data?.worker_running ? "running" : "stopped",
-    },
-    {
-      label: "Vault",
-      ok: !!data?.vault_unlocked,
-      text: unknown ? "checking…" : data?.vault_unlocked ? "unlocked" : "locked",
-    },
-    {
-      label: "Safe mode",
-      ok: !!data?.safe_mode,
-      text: unknown ? "checking…" : data?.safe_mode ? "on" : "OFF",
-      bad: data ? !data.safe_mode : false,
-    },
-  ];
+  const unlocked = health.data?.vault_unlocked ?? false;
 
-  if (collapsed) {
-    return (
-      <div className="flex shrink-0 flex-col items-center gap-2 border-t border-rail-line px-2 py-2.5">
-        <div className="flex items-center gap-1" title={rows.map((r) => `${r.label}: ${r.text}`).join(" · ")}>
-          {rows.map((row) => (
-            <span
-              key={row.label}
-              className={cx("h-[6px] w-[6px] rounded-full", row.ok ? "bg-good" : "bg-bad", row.bad && "live-dot")}
-            />
-          ))}
-        </div>
-        {onToggle && (
-          <button
-            type="button"
-            onClick={onToggle}
-            title="Expand sidebar (Ctrl+B)"
-            aria-label="Expand sidebar"
-            className="press flex h-7 w-7 items-center justify-center rounded-[7px] text-rail-muted hover:bg-rail-raised hover:text-rail-ink"
-          >
-            <Icon.ExpandSidebar size={15} {...ICON} />
-          </button>
-        )}
-      </div>
-    );
-  }
+  const lockButton = (
+    <IconButton
+      label={unlocked ? "Lock the vault" : "The vault is already locked"}
+      disabled={!unlocked}
+      tone={unlocked ? "danger" : undefined}
+      onClick={onLock}
+    >
+      {unlocked ? <Icon.Unlock size={15} {...ICON} /> : <Icon.Lock size={15} {...ICON} />}
+    </IconButton>
+  );
+
+  const collapseButton = onToggle ? (
+    <IconButton
+      label={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
+      onClick={onToggle}
+    >
+      {collapsed ? <Icon.ExpandSidebar size={15} {...ICON} /> : <Icon.CollapseSidebar size={15} {...ICON} />}
+    </IconButton>
+  ) : null;
 
   return (
-    <div className="shrink-0 border-t border-rail-line p-2.5" data-tour="rail-status">
-      <div className="rounded-[9px] bg-rail-raised px-2.5 py-2 ring-1 ring-rail-line">
-        {rows.map((row) => (
-          <div key={row.label} className="flex items-center justify-between py-[2px] text-[11px]">
-            <span className="text-rail-muted">{row.label}</span>
-            <span className={cx("flex items-center gap-1.5 font-medium", row.bad ? "text-bad" : "text-rail-ink")}>
-              <span className={cx("h-[6px] w-[6px] rounded-full", row.ok ? "bg-good" : "bg-bad", row.bad && "live-dot")} />
-              {row.text}
-            </span>
-          </div>
-        ))}
-        <div className="mt-1 flex items-center justify-between border-t border-rail-line pt-1.5 text-[10.5px] text-rail-muted">
-          <span className="tabular-nums">{data?.accounts ?? 0} accounts</span>
-          <span>v{data?.version ?? "—"}</span>
-        </div>
-      </div>
+    <div
+      data-tour="rail-status"
+      className={cx(
+        "flex shrink-0 items-center gap-1 border-t border-rail-line py-2",
+        collapsed ? "flex-col px-2" : "justify-center px-2.5",
+      )}
+    >
+      {lockButton}
+      <ThemeButton />
+      {collapseButton}
     </div>
   );
 }

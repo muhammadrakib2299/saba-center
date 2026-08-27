@@ -78,6 +78,7 @@ import {
   ListFilter,
   LoaderCircle,
   Lock,
+  LockOpen,
   LogOut,
   Megaphone,
   MessageSquare,
@@ -139,6 +140,8 @@ export const Profile = CircleUserRound;
 export const CollapseSidebar = PanelLeftClose;
 export const ExpandSidebar = PanelLeftOpen;
 export { Sun, Moon, Monitor, Lock, LogOut, Bell, Command, Compass, Keyboard, BookOpen };
+/** The open padlock, for a vault that is currently unlocked. */
+export const Unlock = LockOpen;
 export const Vault = KeyRound;
 export const Help = CircleHelp;
 export const Tour = Compass;

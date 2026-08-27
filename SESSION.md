@@ -5395,3 +5395,68 @@ real `serve` writes one banner and its run. It is a second, persistent, gitignor
   an operator step outside this app; if fresh `.session` files arrive, a re-import verifies them.
 - **`.env` now holds a real secret on this machine.** Gitignored and scrubbed from logs, but it is
   the operator's to guard; nothing here writes it anywhere else.
+
+---
+
+## 53 · 2026-08-27 — `dev` did not build: a gutted `.gitignore`, a committed secret, and a suite that only failed where it was configured
+
+**Asked:** before merging `dev` into `main`, check the pushed branch for deployment errors, and
+verify the kookeey credential in `.env`.
+
+**Found.** `origin/dev` was 7 commits ahead of `origin/main`, zero behind — a clean fast-forward.
+Three of the four CI gates failed. All three traced to the last commit, `3de426f "workable logics"`.
+
+That commit deleted the *Secrets and config* block from `.gitignore` — `.env`, `.env.*`,
+`!.env.example`, `*.pem`, `*.key` — and the log block, `logs/ *.log *.jsonl`. Then it committed the
+two files those rules existed to stop: `.env`, carrying the real
+`TGSELL_KOOKEEY_MASTER_PASSWORD`, and `run.logs`. §51 records both as "gitignored" and
+§52 closes on "`.env` now holds a real secret on this machine. Gitignored and scrubbed from logs."
+Both statements were true when written and false when committed; nothing checked.
+
+**The failure that mattered was the third one.** `Settings` declares `env_file=".env"`, so a dotenv
+value outranks anything a test does to the process environment.
+`test_a_template_stays_unresolved_without_a_master_password` calls
+`monkeypatch.delenv("TGSELL_KOOKEEY_MASTER_PASSWORD")`, the file supplied it again, and the
+assertion that a template is *left unresolved* compared the resolved password against the template
+— **printing the real master password in clear text into the pytest diff**. Committed `.env` means
+CI checks it out too: the same assertion, the same plaintext, in the Actions log of every push.
+
+A test that fails only where the app is configured fails on the one machine least able to doubt it.
+
+**Done.**
+
+- `.gitignore` — both deleted blocks restored, `*.logs` added so `run.logs` is covered by name.
+- `git rm --cached .env run.logs` — untracked, left on disk. Neither belongs to the repository.
+- `tests/conftest.py` — new session-scoped autouse `_ignore_operator_env_file`, setting
+  `Settings.model_config["env_file"] = None`. The suite no longer reads the operator's machine.
+  This is the fix; the deletion above only stops it recurring in CI.
+- `ruff check --fix` (3, incl. `UP017` in `infra/logging.py`) and `ruff format` (11 files).
+
+**Verified**, on this workstation, `.env` present on disk throughout:
+
+```
+ruff check app/ tests/          All checks passed!
+ruff format --check app/ tests/ 105 files already formatted
+pytest -q                       0 failed          (was 1)
+npm ci && npm run build         built in 8.9s     (was already green)
+```
+
+Before the conftest fix the suite passed only with `.env` moved aside; it now passes with it in
+place. `python-socks[asyncio]==3.0.0` was missing from this machine's `.venv` though pinned in
+`requirements.txt` — two further failures, local only, installed rather than fixed.
+
+**The credential in `.env` is correct.** `d74832cc10ic` matches the kookeey proxy password in
+`D:\Projects\Kookey\kookey.txt`. `kookeey_master_password` is the *only* kookeey setting the code
+reads; the developer id, token, api sign and proxy username in that file feed no code path here.
+
+### What it leaves open
+
+- **The secret is in `origin/dev` history at `3de426f`, and untracking does not remove it.** The
+  repository answers 404 unauthenticated — it is private — so this is not public exposure. It is
+  still readable by every collaborator and by anyone reading a CI log. Rotate at kookeey, then
+  purge with `git filter-repo` and force-push; a later commit deleting the line leaves `3de426f`
+  reachable by hash. Merging `dev` into `main` carries that history across.
+- **The vault passphrase from `f3e3c49`** is still open at the top of `docs/TODO.md`, still on
+  `origin/main`. The same purge should take both.
+- **Nothing enforces this.** `.gitignore` is one careless edit from open again, and the drift test
+  does not read it. The pre-commit secret scan in `docs/TODO.md` is the structural fix.

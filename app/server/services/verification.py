@@ -268,9 +268,7 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
                 "detail": result.detail,
             },
         )
-        log.info(
-            "verify.done", phone=phone, outcome=result.outcome.value, detail=result.detail
-        )
+        log.info("verify.done", phone=phone, outcome=result.outcome.value, detail=result.detail)
         return VerificationReport(
             phone, result.outcome.value, liveness.value, availability.value, result.detail
         )

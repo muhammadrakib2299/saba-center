@@ -15,7 +15,9 @@ from app.server.infra.secrets import secret_box
 from app.server.services.verification import build_credential
 
 
-def _account_with_proxy_password(session, *, phone: str, host: str, port: int, password: str) -> Account:
+def _account_with_proxy_password(
+    session, *, phone: str, host: str, port: int, password: str
+) -> Account:
     proxy = Proxy(
         kind="socks5",
         host=host,

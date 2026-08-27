@@ -179,7 +179,7 @@ async def sweep(*, actor: str = "scheduler") -> dict:
 
 
 async def sync_one_seller(phone: str, *, actor: str = "operator") -> dict:
-    """"Sync now" for one card: a health check recorded as a per-account ``sync_runs`` row, so
+    """ "Sync now" for one card: a health check recorded as a per-account ``sync_runs`` row, so
     the account's own Sync history shows it (the 15-minute sweep records one aggregate run)."""
     with session_scope() as session:
         run_id = sync_runs.start(
@@ -194,7 +194,9 @@ async def sync_one_seller(phone: str, *, actor: str = "operator") -> dict:
             session,
             run_id,
             # An unreachable exit is transient, not a failure of the account.
-            status=SyncRunStatus.COMPLETED if outcome in ("alive", "unreachable") else SyncRunStatus.FAILED,
+            status=SyncRunStatus.COMPLETED
+            if outcome in ("alive", "unreachable")
+            else SyncRunStatus.FAILED,
             discovered=1,
             processed=1,
             updated=1 if alive else 0,

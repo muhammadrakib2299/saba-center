@@ -883,6 +883,4 @@ class SyncRun(Base):
     """When the next pass of this kind is due — what the card's *next in 13 min* reads."""
     task_id: Mapped[int | None] = mapped_column(Integer)
 
-    __table_args__ = (
-        Index("ix_sync_runs_target", "target_type", "target_id", "started_at"),
-    )
+    __table_args__ = (Index("ix_sync_runs_target", "target_type", "target_id", "started_at"),)

@@ -43,8 +43,9 @@ def _connect(phone: str, **kwargs) -> None:
 
 def _unlock(client) -> None:
     assert (
-        client.post("/api/v1/auth/unlock", json={"passphrase": "test-passphrase-123"}, headers=CSRF)
-        .status_code
+        client.post(
+            "/api/v1/auth/unlock", json={"passphrase": "test-passphrase-123"}, headers=CSRF
+        ).status_code
         == 200
     )
 
@@ -84,7 +85,11 @@ def test_health_sweep_refreshes_a_live_account_and_writes_a_run(fake_gateway) ->
     from app.server.services.seller_health import sweep
 
     _connect("447700900123")
-    fake_gateway.set_seller("447700900123", dialogs={"total": 9, "bots": 3, "groups": 2, "channels": 1}, photo=b"jpeg-bytes")
+    fake_gateway.set_seller(
+        "447700900123",
+        dialogs={"total": 9, "bots": 3, "groups": 2, "channels": 1},
+        photo=b"jpeg-bytes",
+    )
 
     result = asyncio.run(sweep())
     assert result == {"checked": 1, "updated": 1, "failed": 0}
@@ -252,7 +257,9 @@ def test_seller_conversation_scan_end_to_end(client, fake_gateway) -> None:
 
     # The scan also shows up as a sync run in the account's history.
     runs = client.get("/api/v1/sellers/447700900123/sync-runs").json()
-    assert any(r["kind"] == "seller_conversations" and r["status"] == "completed" for r in runs["items"])
+    assert any(
+        r["kind"] == "seller_conversations" and r["status"] == "completed" for r in runs["items"]
+    )
 
 
 def test_seller_conversation_scan_double_click_is_a_conflict(client, fake_gateway) -> None:
@@ -282,7 +289,9 @@ def test_seller_conversations_search_and_type_filter(client, fake_gateway) -> No
     )
     assert _drain_scan(client, "447700900123")["status"] == "completed"
 
-    only_bots = client.get("/api/v1/sellers/447700900123/conversations", params={"type": "bot"}).json()
+    only_bots = client.get(
+        "/api/v1/sellers/447700900123/conversations", params={"type": "bot"}
+    ).json()
     assert only_bots["total"] == 1 and only_bots["items"][0]["title"] == "TG-Lion"
 
     found = client.get("/api/v1/sellers/447700900123/conversations", params={"q": "prices"}).json()
@@ -317,7 +326,9 @@ def test_price_sync_records_a_run_and_reads_the_three_day_window(fake_gateway) -
         )
         session.add(buyer)
         session.flush()
-        session.add(BuyerChannel(buyer_id=buyer.id, channel_peer_id=777, title="prices", active=True))
+        session.add(
+            BuyerChannel(buyer_id=buyer.id, channel_peer_id=777, title="prices", active=True)
+        )
 
     fake_gateway.add_chat(555, handle="@tglion", replies={"/list": ["🇺🇿+998–UZ: 0.40$"]})
     channel = fake_gateway.add_chat(777, handle="@lionprices")

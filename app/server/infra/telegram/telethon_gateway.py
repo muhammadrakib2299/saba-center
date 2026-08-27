@@ -536,7 +536,9 @@ class TelethonLoginSession:
         try:
             sent = await self._client.send_code_request("+" + self._phone)
         except tg_errors.PhoneNumberInvalidError:
-            return LoginStep(LoginOutcome.PHONE_INVALID, detail="Telegram does not know that number")
+            return LoginStep(
+                LoginOutcome.PHONE_INVALID, detail="Telegram does not know that number"
+            )
         except tg_errors.FloodWaitError as exc:
             return LoginStep(
                 LoginOutcome.FLOOD_WAIT,

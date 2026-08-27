@@ -22,6 +22,22 @@ REAL_FIXTURE = REPO_ROOT / "Accounts files"
 TEST_PASSPHRASE = "test-passphrase-123"
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _ignore_operator_env_file() -> None:
+    """Keep the operator's real `.env` out of the suite.
+
+    `Settings` reads `.env` by default, and that file is machine-local truth — a real
+    kookeey master password, a real passphrase. A dotenv value outranks nothing a test
+    can do with the process environment: `monkeypatch.delenv` unsets the variable, the
+    file supplies it again, and a test asserting behaviour *without* a setting silently
+    asserts the operator's value instead. It fails only on the machine that is
+    configured, which is the machine least able to trust the result.
+    """
+    from app.server.config import Settings
+
+    Settings.model_config["env_file"] = None
+
+
 @pytest.fixture()
 def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the whole app at a temporary directory and rebuild its schema."""

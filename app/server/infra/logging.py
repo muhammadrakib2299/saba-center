@@ -11,7 +11,7 @@ import contextlib
 import logging
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -73,7 +73,9 @@ def configure_logging(settings: Settings | None = None) -> None:
         with contextlib.suppress(OSError):
             run_log = Path(__file__).resolve().parents[3] / "run.logs"
             with open(run_log, "a", encoding="utf-8") as banner:
-                banner.write(f"\n===== run started {datetime.now(timezone.utc).isoformat(timespec='seconds')} =====\n")
+                banner.write(
+                    f"\n===== run started {datetime.now(UTC).isoformat(timespec='seconds')} =====\n"
+                )
             handlers.append(logging.FileHandler(run_log, encoding="utf-8"))
 
     logging.basicConfig(format="%(message)s", level=level, handlers=handlers, force=True)

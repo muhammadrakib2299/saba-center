@@ -96,9 +96,7 @@ def page(
     base = select(SyncRun).where(
         SyncRun.target_type == target_type, SyncRun.target_id == str(target_id)
     )
-    total = (
-        session.scalar(select(func.count()).select_from(base.order_by(None).subquery())) or 0
-    )
+    total = session.scalar(select(func.count()).select_from(base.order_by(None).subquery())) or 0
     page = max(1, page)
     page_size = max(1, min(page_size, 200))
     rows = session.scalars(

@@ -930,7 +930,9 @@ class SellerOut(BaseModel):
     created_at: datetime
 
     @classmethod
-    def from_row(cls, row: Any, *, now: datetime, conversations_total: int | None = None) -> SellerOut:
+    def from_row(
+        cls, row: Any, *, now: datetime, conversations_total: int | None = None
+    ) -> SellerOut:
         dialogs = dict(row.dialogs or {})
         if not row.authorized:
             state, detail, health = (
@@ -973,7 +975,9 @@ class SellerOut(BaseModel):
             state=state,
             state_detail=detail,
             last_check_at=row.last_check_at,
-            next_sync_at=(row.last_check_at + _SELLER_HEALTH_INTERVAL) if row.last_check_at else None,
+            next_sync_at=(row.last_check_at + _SELLER_HEALTH_INTERVAL)
+            if row.last_check_at
+            else None,
             sync_health=health,
             last_error=row.last_error,
             cooldown_until=row.cooldown_until,

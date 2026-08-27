@@ -147,9 +147,7 @@ def create_seller_scan(session: Session, seller_account_id: int) -> Conversation
     return scan
 
 
-def _cancel(
-    session: Session, scan: ConversationScan | None
-) -> tuple[ConversationScan, int | None]:
+def _cancel(session: Session, scan: ConversationScan | None) -> tuple[ConversationScan, int | None]:
     """Soft-cancel a scan and close its row.
 
     The same soft-cancel shape as the import path: a queued task is marked DEAD so the
@@ -235,15 +233,11 @@ def page_seller_conversations(
                 AccountConversation.username.like(needle),
             )
         )
-    total = (
-        session.scalar(select(func.count()).select_from(base.order_by(None).subquery())) or 0
-    )
+    total = session.scalar(select(func.count()).select_from(base.order_by(None).subquery())) or 0
     page = max(1, page)
     page_size = max(1, min(page_size, 200))
     rows = session.scalars(
-        base.order_by(AccountConversation.id.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
+        base.order_by(AccountConversation.id.desc()).offset((page - 1) * page_size).limit(page_size)
     )
     return list(rows), total
 
@@ -365,7 +359,9 @@ async def run_scan(scan_id: int, *, store_details: bool = False, owner: str = "w
                     _release_lease(account)
 
 
-async def run_seller_scan(scan_id: int, *, store_details: bool = False, owner: str = "worker") -> dict:
+async def run_seller_scan(
+    scan_id: int, *, store_details: bool = False, owner: str = "worker"
+) -> dict:
     """Classify one connected account's conversations — the same pipeline as an inventory
     account, opened through the seller session rather than an account credential.
 

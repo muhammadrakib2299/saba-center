@@ -340,7 +340,7 @@ async def _seller_health(_payload: dict[str, Any]) -> dict[str, Any]:
 
 @handler("seller_sync")
 async def _seller_sync(payload: dict[str, Any]) -> dict[str, Any]:
-    """"Sync now" for one connected account: a health check recorded as its own sync run."""
+    """ "Sync now" for one connected account: a health check recorded as its own sync run."""
     from .services.seller_health import sync_one_seller
 
     return await sync_one_seller(str(payload["phone"]))
@@ -371,9 +371,7 @@ async def _seller_conversation_scan(payload: dict[str, Any]) -> dict[str, Any]:
         )
     except Exception as exc:
         with session_scope() as session:
-            sync_runs.finish(
-                session, run_id, status=SyncRunStatus.FAILED, failed=1, error=str(exc)
-            )
+            sync_runs.finish(session, run_id, status=SyncRunStatus.FAILED, failed=1, error=str(exc))
         raise
 
     with session_scope() as session:

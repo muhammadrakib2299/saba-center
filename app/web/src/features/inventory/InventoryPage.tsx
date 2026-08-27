@@ -60,6 +60,16 @@ const AVAILABILITIES = ["sellable", "unverified", "held", "locked_2fa", "offered
 const LIVENESS = ["alive", "unknown", "dead", "banned"];
 const DEFAULT_PAGE_SIZE = 50;
 
+/** The six readiness checks, in plain words — the same vocabulary as the imports report. */
+const BLOCKER_LABEL: Record<string, string> = {
+  credentials: "no API credentials",
+  exit: "exit not working",
+  alive: "not verified yet",
+  twofa: "2FA password missing",
+  country: "country unresolved",
+  buyer: "no buyer wants it",
+};
+
 /** Server sort keys, and the table columns that map to them. */
 const SERVER_SORT: Record<string, string> = {
   phone: "phone",
@@ -137,6 +147,7 @@ export function InventoryPage() {
     refetchInterval: 20_000,
   });
   const stats = useQuery({ queryKey: ["account-stats"], queryFn: api.accountStats, refetchInterval: 30_000 });
+  const readySummary = useQuery({ queryKey: ["readiness-summary"], queryFn: api.readinessSummary, refetchInterval: 30_000 });
   const prices = useQuery({ queryKey: ["prices"], queryFn: () => api.prices() });
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
 
@@ -280,6 +291,7 @@ export function InventoryPage() {
         : 0),
     0,
   );
+  const readyOnPage = rows.filter((row) => row.ready).length;
 
   /* ---- columns --------------------------------------------------------------- */
   const columns: Column<AccountSummary>[] = [
@@ -328,9 +340,9 @@ export function InventoryPage() {
     },
     {
       key: "availability",
-      header: "State",
+      header: "Status",
       title: "May we sell it? Only sellable accounts enter a run.",
-      width: "118px",
+      width: "112px",
       sortable: true,
       filter: "multi",
       options: AVAILABILITIES,
@@ -341,6 +353,28 @@ export function InventoryPage() {
           {row.held_reason && <span className="max-w-[110px] truncate text-[10px] text-faint">{row.held_reason}</span>}
         </span>
       ),
+    },
+    {
+      key: "ready",
+      header: "Ready",
+      title:
+        "Can it be sold right now? A sellable account can still be blocked — a dead exit, a missing buyer, a 2FA gap. Checked server-side, never guessed.",
+      width: "112px",
+      value: (row) => (row.ready ? "ready" : row.blocker ?? ""),
+      render: (row) =>
+        row.availability !== "sellable" ? (
+          <span className="text-[11px] text-faint">—</span>
+        ) : row.ready ? (
+          <Pill value="ready" kind="plain" size="sm" tone="good" />
+        ) : (
+          <Pill
+            value="blocked"
+            kind="plain"
+            size="sm"
+            tone="warn"
+            title={row.blocker ? BLOCKER_LABEL[row.blocker] ?? row.blocker : undefined}
+          />
+        ),
     },
     {
       key: "health",
@@ -403,22 +437,6 @@ export function InventoryPage() {
         ),
     },
     {
-      key: "verified",
-      header: "Verified",
-      width: "118px",
-      sortable: true,
-      value: (row) => row.last_verified_at ?? "",
-      render: (row) => (
-        <span className="text-muted">
-          <RelativeTime value={row.last_verified_at} />
-          {row.is_stale && row.last_verified_at && (
-            <span className="ml-1.5 rounded bg-warn-soft px-1 py-px text-[9.5px] font-semibold text-warn">stale</span>
-          )}
-        </span>
-      ),
-      hideBelow: "md",
-    },
-    {
       key: "registered",
       header: "Registered",
       width: "110px",
@@ -452,19 +470,6 @@ export function InventoryPage() {
       value: (row) => row.username,
       render: (row) => (row.username ? <span className="text-muted">@{row.username}</span> : <span className="text-faint">—</span>),
     },
-    {
-      key: "proxy",
-      header: "Exit",
-      width: "90px",
-      defaultHidden: true,
-      value: (row) => row.proxy_health ?? "",
-      render: (row) =>
-        row.proxy_health ? (
-          <Pill value={row.proxy_health} kind="plain" size="sm" tone={row.proxy_health === "ok" ? "good" : row.proxy_health === "dead" ? "bad" : row.proxy_health === "degraded" ? "warn" : "neutral"} />
-        ) : (
-          <span className="text-faint">none</span>
-        ),
-    },
   ];
 
   const canSellByHand = (row: AccountSummary) =>
@@ -481,6 +486,7 @@ export function InventoryPage() {
             <>
               <strong className="font-semibold text-ink">{stats.data.total}</strong> accounts
               {(mix.sellable ?? 0) > 0 && <> · {mix.sellable} sellable</>}
+              {readySummary.data !== undefined && <> · {readySummary.data.ready} ready to sell</>}
               {stats.data.twofa_gap > 0 && <> · {stats.data.twofa_gap} with a 2FA gap</>}
               {stats.data.stale > 0 && <> · {stats.data.stale} not verified recently</>}
             </>
@@ -553,7 +559,7 @@ export function InventoryPage() {
             slStart={(page - 1) * pageSize}
             totals
             keyboard
-            title={`${total.toLocaleString()} account${total === 1 ? "" : "s"} · ${money(worthOnPage)} sellable on this page`}
+            title={`${total.toLocaleString()} account${total === 1 ? "" : "s"} · ${money(worthOnPage)} sellable on this page · ${readyOnPage} ready to sell`}
             search={params.get("q") ?? ""}
             onSearchChange={(value) => patch("q", value || null)}
             searchPlaceholder="Number or username"
@@ -808,6 +814,9 @@ function HealthCell({ row }: { row: AccountSummary }) {
           ) : row.last_verified_at ? (
             <>
               proved <RelativeTime value={row.last_verified_at} />
+              {row.is_stale && (
+                <span className="ml-1.5 rounded bg-warn-soft px-1 py-px text-[9.5px] font-semibold text-warn">stale</span>
+              )}
             </>
           ) : (
             "never proved"

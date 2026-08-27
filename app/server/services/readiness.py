@@ -203,6 +203,28 @@ class ReadinessSummary:
     """What the ready ones would fetch at today's best price."""
 
 
+def evaluate(session: Session, accounts: list[Account]) -> dict[int, tuple[bool, str | None]]:
+    """Per-account ``(ready, first_blocker_key)`` for one page of inventory.
+
+    One price index and one capacity pass for the whole batch — never one per row. Only
+    ``sellable`` accounts can be ready; every other availability reports ``(False, None)``
+    so the UI can render "not applicable" instead of a misleading blocked reason.
+    """
+    from ..infra.db import utcnow
+
+    now = utcnow()
+    prices = _price_index(session)
+    full = _full_pairs(session, now)
+    out: dict[int, tuple[bool, str | None]] = {}
+    for account in accounts:
+        if account.availability is not Availability.SELLABLE:
+            out[account.id] = (False, None)
+            continue
+        report = for_account(session, account, prices=prices, full=full, now=now)
+        out[account.id] = (report.ready, report.blocker.key if report.blocker else None)
+    return out
+
+
 def summarise(session: Session, accounts: list[Account] | None = None) -> ReadinessSummary:
     """The same six checks across a set of accounts, counting only the first failure.
 

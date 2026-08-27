@@ -74,10 +74,22 @@ class AccountSummary(BaseModel):
     verify_result: str | None
     held_reason: str | None
     is_stale: bool
+    ready: bool = False
+    """Derived server-side from the six readiness checks. ``sellable`` says the account is
+    in the pool; ``ready`` says it can actually be sold right now. They are different
+    facts and the UI must never present one as the other."""
+    blocker: str | None = None
+    """The first readiness check that fails, when ``ready`` is False on a sellable account."""
 
     @classmethod
     def from_account(
-        cls, account: Any, *, stale_before: datetime, proxy_health: str | None = None
+        cls,
+        account: Any,
+        *,
+        stale_before: datetime,
+        proxy_health: str | None = None,
+        ready: bool = False,
+        blocker: str | None = None,
     ) -> AccountSummary:
         return cls(
             phone=account.phone,
@@ -102,6 +114,8 @@ class AccountSummary(BaseModel):
             verify_result=account.verify_result,
             held_reason=account.held_reason,
             is_stale=(account.last_verified_at is None or account.last_verified_at < stale_before),
+            ready=ready,
+            blocker=blocker,
         )
 
 

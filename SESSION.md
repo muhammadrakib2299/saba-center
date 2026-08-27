@@ -4248,3 +4248,174 @@ deliberately not built, per entry 23.)
 **Test suite after the P0 fix:** `411 passed, 5 skipped, 0 failed` (added
 `tests/test_proxy_support_guard.py`). The running server was restarted with the fixed
 code; vault is locked again as designed.
+
+---
+
+# Inventory Page Deep Audit and Improvement Report
+
+## 1. Page Purpose
+
+`/inventory` is the working surface: filter the account pool, see each account's state
+and worth, sell by hand, verify, hold/release, and export. It opens on the
+`availability=sellable` filter because "what can I sell?" is the question the operator
+comes with.
+
+## 2. Current Architecture
+
+`InventoryPage.tsx` (React) → `api.accounts(query)` → `GET /api/v1/accounts` →
+`routes/accounts.py` → `services/inventory.py` (`AccountFilter`, `list_accounts`) →
+`Account` model. Readiness is computed separately by `services/readiness.py`; proxy
+health comes from the `Proxy` table. Table = shared `DataTable`; drawer = `AccountDrawer`.
+
+## 3. Data Flow
+
+```
+Account rows (SQL) → inventory.list_accounts (filter/sort/page)
+   → routes/accounts.py adds proxy_health + (NEW) readiness.evaluate per page
+   → AccountSummary (API) → client.ts → InventoryPage → DataTable → AccountDrawer
+```
+
+## 4. Why 17 Accounts Are Shown
+
+`GET /accounts?availability=sellable` filters `Account.availability == sellable` — the
+pool state set by verification when a sign-in succeeded. 17 accounts were marked sellable
+by the E2E verification. **Nothing else is required** to appear under this filter: not a
+working exit, not a buyer price, not a conversation scan.
+
+## 5. Sellable vs Ready Analysis
+
+| Status/Condition | Required for "Sellable" now? | Required for actual readiness? | Correct? |
+|---|---|---|---|
+| Imported | yes (an account exists) | yes | ✅ |
+| Verification passed (alive) | yes (verification sets it) | yes | ✅ |
+| Session alive | indirectly (verify_result) | yes | ✅ |
+| Not quarantined/sold/held | yes | yes | ✅ |
+| Has a proxy | no | yes | ✅ |
+| Proxy healthy | **no** | yes | ❌ misleading |
+| Buyer price fresh for country | no | yes | ❌ |
+| 2FA gap clear | no | yes | ❌ |
+| Conversation scan succeeded | no | no | ✅ |
+
+The UI showed "17 sellable" with no "ready" distinction — misleading.
+
+## 6. Backend Logic
+
+`Availability.SELLABLE` = "in the pool, may be offered". `readiness` = the six ordered
+checks (credentials → exit → alive → 2FA → country → buyer). They were two separate
+sources of truth and the list API carried only the first.
+
+## 7. API Analysis
+
+`AccountSummary` now carries `ready: bool` and `blocker: str | null`, computed
+server-side by `readiness.evaluate()` — one price index and one capacity pass per page,
+never one query per row. `ready` is only meaningful for `sellable` rows; other
+availabilities return `(False, None)` and the UI renders "—".
+
+## 8. Table Column Audit
+
+| # | Current Column | Verdict |
+|---|---|---|
+| 1 | Number (pinned) | keep |
+| 2 | Country | keep |
+| 3 | State | keep, renamed **Status** |
+| 4 | Health | keep; now also carries the stale badge |
+| 5 | Worth | keep |
+| 6 | 2FA | keep (hidden below lg) |
+| 7 | Verified | **removed** — duplicated Health's "proved …" line |
+| 8 | Exit (proxy) | **removed** — duplicated Health's exit dot |
+| 9 | Registered / Imported / Username | keep, hidden by default (drawer shows them) |
+| — | **Ready** | **new** — ready/blocked pill with a plain-English tooltip |
+
+## 9. Final Table Design
+
+`Number · Country · Status · Ready · Health · Worth · 2FA` (+ hidden Registered /
+Imported / Username). The table title now reads `"N accounts · $X sellable on this page
+· Y ready to sell"`, and the page header adds `"· N ready to sell"` from the readiness
+summary endpoint.
+
+## 10. Filters and Functions
+
+| Feature | Status |
+|---|---|
+| Availability filter + Sellable quick tab | 🟢 working; now honest because Ready is visible |
+| Country filter / search / sort / pagination / refresh | 🟢 working |
+| Row selection + Verify/Sell bulk actions | 🟢 working |
+| Export (masked/full CSV) | 🟢 working |
+| Row actions (copy, sell by hand, verify, hold/release) | 🟢 working |
+| Ready filter | ⚪ not implemented (readiness is derived, not a column — Ready column + tooltip instead) |
+
+## 11. Side Drawer Audit
+
+Sections were: Identity card, Ready to sell, Identity, Health, Provenance, Notes,
+Conversations, Classification, Device, History. Duplication: name/username/telegram id
+appeared twice (card + Identity section); "Conversations" vs "Classification" were
+confusing; "Provenance" and "History" were technical.
+
+## 12. Final Side Drawer Design
+
+`Identity card · Ready to sell · Account (country + 2FA) · Health · Where it came from ·
+Your notes · Chat counts · Conversation scan · Device · Activity`. Duplicated rows
+removed, section titles simplified, "History" → "Activity".
+
+## 13. Text and Simple English Improvements
+
+"State" → "Status" · "Provenance" → "Where it came from" · "History" → "Activity" ·
+"Conversations" → "Chat counts" · "Classification" → "Conversation scan". Added
+plain-English blocker labels (`exit not working`, `no buyer wants it`, `2FA password
+missing`, …).
+
+## 14. Bugs Found
+
+1. **Sellable ≠ ready** — 17 sellable rows shown with no indication that 0 could
+   actually be sold (fixed).
+2. "Verified" column duplicated the Health column's proof line (fixed).
+3. "Exit" column duplicated Health's exit dot (fixed).
+4. Drawer repeated name/username/telegram id (fixed).
+
+## 15. Data Accuracy Issues
+
+Runtime verification after the change: API returns `sellable=17`, every row
+`ready=false, blocker=exit, proxy_health=dead`; readiness summary `ready=0,
+blockers={exit:22}`. Backend, API and UI now agree.
+
+## 16. Fixes Applied
+
+`services/readiness.py` + `evaluate()` · `api/schemas.py` ready/blocker on
+`AccountSummary` · `routes/accounts.py` computes readiness per page · `client.ts`
+types · `InventoryPage.tsx` Ready column, removed duplicate columns, header/title ready
+counts, Health stale badge, simple-English labels · `AccountDrawer.tsx` section
+reorganisation and dedup.
+
+## 17. Files Changed
+
+`app/server/services/readiness.py`, `app/server/api/schemas.py`,
+`app/server/api/routes/accounts.py`, `app/web/src/api/client.ts`,
+`app/web/src/features/inventory/InventoryPage.tsx`,
+`app/web/src/features/inventory/AccountDrawer.tsx`,
+`tests/test_inventory_ready.py` (new).
+
+## 18. Tests Added/Updated
+
+`tests/test_inventory_ready.py` — 3 tests: dead proxy → sellable but not ready
+(blocker=exit); healthy proxy + live price → ready; non-sellable rows carry no ready
+signal. Full suite **414 passed, 5 skipped**.
+
+## 19. Real Runtime Test Results
+
+`GET /accounts?availability=sellable` → 17 rows, all `ready=false, blocker=exit`;
+`GET /accounts/readiness:summary` → `ready=0, blockers={exit:22}`; header will show
+"17 sellable · 0 ready to sell". `tsc` clean, build clean.
+
+## 20. Remaining Issues
+
+- P1: proxy dedup by username (per-account passwords) — still open from the E2E report.
+- P0: renew the kookeey exit credentials — all 22 still blocked on the exit.
+- P3: a `ready=true` filter would require storing/deriving readiness in SQL; deliberately
+  deferred in favour of the Ready column.
+
+## 21. Recommended Next Steps
+
+1. Renew the proxy credentials (P0).
+2. Fix proxy identity to include the password fingerprint + migration (P1).
+3. Re-verify all 22 through the real exit; the Ready column will then turn green for
+   the accounts that genuinely can be sold.

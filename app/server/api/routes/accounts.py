@@ -100,10 +100,17 @@ def list_accounts(
     rows, total = inventory.list_accounts(session, flt, page=page, page_size=page_size, sort=sort)
     cutoff: datetime = stale_before()  # type: ignore[assignment]
     health = _proxy_health(session)
+    # One source of truth for "ready to sell": the readiness service, evaluated once for
+    # the whole page (one price index, one capacity pass — never one query per row).
+    ready_map = readiness.evaluate(session, rows)
     return Page[AccountSummary](
         items=[
             AccountSummary.from_account(
-                a, stale_before=cutoff, proxy_health=health.get(a.proxy_id) if a.proxy_id else None
+                a,
+                stale_before=cutoff,
+                proxy_health=health.get(a.proxy_id) if a.proxy_id else None,
+                ready=ready_map[a.id][0],
+                blocker=ready_map[a.id][1],
             )
             for a in rows
         ],

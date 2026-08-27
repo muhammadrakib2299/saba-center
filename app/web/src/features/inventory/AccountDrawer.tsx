@@ -118,10 +118,7 @@ export function AccountDrawer({
 
           <ReadinessSection phone={phone} />
 
-          <Section title="Identity" icon={<Icon.Users size={13} {...ICON} />}>
-            <Row label="Name">{[data.first_name, data.last_name].filter(Boolean).join(" ") || "—"}</Row>
-            <Row label="Username">{data.username ? `@${data.username}` : "—"}</Row>
-            <Row label="Telegram id">{data.telegram_user_id ?? "—"}</Row>
+          <Section title="Account" icon={<Icon.Users size={13} {...ICON} />}>
             <Row label="Country">
               {data.country_name ?? "unknown"}
               {data.dial_code && <span className="ml-2 text-faint">{data.dial_code}</span>}
@@ -149,7 +146,7 @@ export function AccountDrawer({
             </Row>
           </Section>
 
-          <Section title="Provenance" icon={<Icon.Upload size={13} {...ICON} />}>
+          <Section title="Where it came from" icon={<Icon.Upload size={13} {...ICON} />}>
             <Row label="Imported">
               <RelativeTime value={data.imported_at} />
               {data.import_id && <span className="ml-2 text-faint">#{data.import_id}</span>}
@@ -199,7 +196,7 @@ export function AccountDrawer({
             )}
           </Section>
 
-          <Section title="History" icon={<Icon.Clock size={13} {...ICON} />}>
+          <Section title="Activity" icon={<Icon.Clock size={13} {...ICON} />}>
             {data.events.length === 0 ? (
               <p className="py-2 text-[12.5px] text-faint">No events yet.</p>
             ) : (
@@ -337,7 +334,7 @@ function ConversationsSection({ account }: { account: AccountDetail }) {
   ];
 
   return (
-    <Section title="Conversations" icon={<Icon.MessageSquare size={13} {...ICON} />}>
+    <Section title="Chat counts" icon={<Icon.MessageSquare size={13} {...ICON} />}>
       {!account.dialogs_at ? (
         <p className="py-2 text-[12.5px] text-faint">
           Not counted yet. Verifying the account looks inside and counts what is there.
@@ -451,7 +448,7 @@ function ConversationScanSection({ phone }: { phone: string }) {
   ];
 
   return (
-    <Section title="Classification" icon={<Icon.Megaphone size={13} {...ICON} />}>
+    <Section title="Conversation scan" icon={<Icon.Megaphone size={13} {...ICON} />}>
       <div className="flex flex-wrap items-center gap-2 py-1">
         <Button
           size="sm"

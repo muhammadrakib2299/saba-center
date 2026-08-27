@@ -458,6 +458,9 @@ export type AccountSummary = {
   verify_result: string | null;
   held_reason: string | null;
   is_stale: boolean;
+  /** Server-derived: the six readiness checks. sellable = in the pool; ready = sellable now. */
+  ready: boolean;
+  blocker: string | null;
 };
 
 export type AccountEvent = {

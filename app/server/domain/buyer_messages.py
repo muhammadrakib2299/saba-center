@@ -37,6 +37,26 @@ class EventKind(StrEnum):
     ``-Send Password [two-step]``. The run stops here rather than improvising (**R2**) —
     observed 2026-08-25 on +491717460714, where a login code was sent in reply to this and
     the sale simply never completed."""
+    FROZEN = "frozen"
+    """The buyer will not take this account: TG GET answers ``❄️ - The account +… is frozen
+    by the company.``
+
+    A refusal, but not the same one as :attr:`REJECTED`. It arrives *instead of* the receipt,
+    before any price is quoted and before the account has been handed over — so nothing has
+    been spent and, critically, **the account must not be signed out**. Observed on three of
+    five numbers in the operator's run of 2026-08-28; until then it parsed as nothing at all,
+    and a run would have waited out its timeout with no idea it had already been refused."""
+
+    CODE_REQUESTED = "code_requested"
+    """The buyer is signing in and wants the login code: TG GET answers
+    ``🇨🇺 The code sent to number +… /cancel``.
+
+    The TG GET rulebook has waited on this since it was written
+    (``{"step": "await", "kind": "code_requested"}``) — and nothing has ever produced it,
+    because the kind did not exist and no pattern matched the message. That step could only
+    ever time out. It is the moment the OTP becomes worth reading, so it is also what a
+    "waiting for the buyer" screen has to key off."""
+
     BALANCE = "balance"
     """A status/mirror message rather than an event about one account."""
 
@@ -115,6 +135,23 @@ _TGGET_CANNOT_VERIFY = re.compile(
 
 _ACTIVE_SESSION = re.compile(r"active\s+session", re.I)
 
+#: ❄️ - The account +5978219717 is frozen by the company.
+#:
+#: TG GET refusing the number outright. It comes *before* any receipt, so no price was
+#: quoted and the account was never handed over — which is exactly why it must not lead to a
+#: sign-out. Three of five numbers came back this way on 2026-08-28.
+_TGGET_FROZEN = re.compile(
+    r"account\s*\+?(?P<phone>\d{6,15})\s+is\s+frozen\s+by\s+the\s+company", re.I
+)
+
+#: 🇨🇺 The code sent to number +5356621217 /cancel
+#:
+#: The buyer has started the sign-in and wants the login code. The country flag in front and
+#: the ``/cancel`` behind are noise; the sentence is the event.
+_TGGET_CODE_SENT = re.compile(
+    r"code\s+sent\s+to\s+(?:the\s+)?number\s*\+?(?P<phone>\d{6,15})", re.I
+)
+
 
 def parse_event(text: str) -> BuyerEvent | None:
     """Read one buyer message. Returns ``None`` when it says nothing about an account.
@@ -179,6 +216,24 @@ def parse_event(text: str) -> BuyerEvent | None:
             price_cents=bare_to_cents(m.group("amount")),
             verification_seconds=int(window.group("hours")) * 3600 if window else None,
             detail="quoted at receipt, not yet credited",
+            raw=raw,
+        )
+
+    # Both of these are answers to a number we just sent, so they are tried before the
+    # receipt: a frozen account never gets one, and the code request arrives alongside it.
+    if (m := _TGGET_FROZEN.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.FROZEN,
+            normalise_phone(m.group("phone")),
+            detail="the buyer froze the account; it was never handed over",
+            raw=raw,
+        )
+
+    if (m := _TGGET_CODE_SENT.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.CODE_REQUESTED,
+            normalise_phone(m.group("phone")),
+            detail="the buyer is signing in and wants the login code",
             raw=raw,
         )
 

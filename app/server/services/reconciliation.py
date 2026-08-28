@@ -38,6 +38,10 @@ EVENT_VERDICT: dict[EventKind, Verdict] = {
     EventKind.REJECTED: Verdict.REJECTED,
     EventKind.BLOCKED: Verdict.BLOCKED,
     EventKind.RECEIVED: Verdict.UNKNOWN,
+    # TG GET's "❄️ … is frozen by the company" — a refusal that arrives *before* any
+    # receipt, so no price was quoted and the account was never handed over. Same verdict as
+    # a rejection, and the same consequence: no sale, no sign-out.
+    EventKind.FROZEN: Verdict.REJECTED,
 }
 
 
@@ -261,7 +265,17 @@ def _apply(
         offer.state = OfferState.CLASSIFIED
         return
 
-    offer.verdict = EVENT_VERDICT[event.kind]
+    # A progress signal, not an outcome: the buyer has started signing in and wants the
+    # login code. It says nothing about whether the sale completed, so it must not reach the
+    # verdict below — and least of all fall through to the sold branch.
+    if event.kind is EventKind.CODE_REQUESTED:
+        offer.state = OfferState.AWAITING_REPLY
+        return
+
+    # `.get`, not `[...]`. Every branch below returns except the last, so an unmapped kind
+    # fell through to **sold** and wrote a Sale row for a message nobody had classified.
+    # Failing closed on UNKNOWN is the only safe direction for a value that reaches money.
+    offer.verdict = EVENT_VERDICT.get(event.kind, Verdict.UNKNOWN)
     offer.error_detail = event.detail or None
 
     if event.kind is EventKind.BLOCKED:
@@ -269,9 +283,15 @@ def _apply(
         offer.sign_out_required = True
         return
 
-    if event.kind is EventKind.REJECTED:
+    if event.kind in (EventKind.REJECTED, EventKind.FROZEN):
         report.accounts_rejected.append(event.phone)
         offer.price_cents = 0
+        return
+
+    if event.kind is not EventKind.SOLD:
+        # Not a refusal, not a receipt, and not money. Record it and stop rather than
+        # guessing — the branch below creates a Sale, and nothing should arrive there by
+        # default.
         return
 
     # --- sold -------------------------------------------------------------

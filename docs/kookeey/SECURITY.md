@@ -90,13 +90,35 @@ If the API is ever wired in, it becomes the highest-value secret in the system: 
 the security identity and the whitelist. Give it the same treatment as the vault passphrase,
 and keep any client **read-only**.
 
+## The scanner
+
+`scripts/scan_secrets.py` is the structural check that was missing when `3de426f` happened. It
+refuses forbidden paths (`.env`, `.session`, `.db`, `.enc`, private keys, anything under
+`vault/`) and a short list of unambiguous content patterns, and it **never prints a matched
+value** — only where it is.
+
+```bash
+python scripts/scan_secrets.py --staged     # what is about to be committed
+python scripts/scan_secrets.py --tracked    # everything tracked at HEAD
+python scripts/scan_secrets.py --rev <sha>  # audit any commit
+```
+
+Enable the hook once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+The hook is a convenience — it can be skipped with `--no-verify` and does not exist on a fresh
+clone until that line is run. **The guarantee is the `secrets` job in CI**, which runs on every
+push, needs no dependencies, and cannot be skipped.
+
+Verified against the commit it exists for: `--rev 3de426f` reports two findings and exits 1.
+
 ## Checklist before committing
 
 ```bash
-git status --porcelain          # .env must not appear
-git check-ignore -v .env        # must print a .gitignore rule
-git diff --cached | grep -iE "kookeey|password|token|secret"
+python scripts/scan_secrets.py --staged   # the real check
+git status --porcelain                    # .env must not appear
+git check-ignore -v .env                  # must print a .gitignore rule
 ```
-
-`docs/TODO.md` carries a pre-commit secret scan as an open item. Nothing structural prevents a
-repeat of `3de426f` today.

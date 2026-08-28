@@ -2,7 +2,20 @@
 # Types and strictness where the money and the destruction live; pragmatism elsewhere.
 line-length = 100
 target-version = "py312"
-exclude = ["app/server/migrations/versions", ".venv", "app/web"]
+exclude = [
+  "app/server/migrations/versions",
+  ".venv",
+  "app/web",
+  # ruff formats Python fenced in Markdown, and CI checks only `app/ tests/` — so a
+  # developer running `ruff format --check .` got a different answer from the gate, on
+  # files the gate would never look at. Excluding them makes the two agree.
+  #
+  # It is also the better answer for the docs themselves: the snippets are illustrative
+  # prose, wrapped and aligned by hand to read in a narrow column. Formatting them
+  # expanded a compact generator across five lines in a historical SESSION.md entry and
+  # broke the aligned comment column in ARCHITECTURE.md. Neither is an improvement.
+  "*.md",
+]
 
 [lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "C4", "RUF"]

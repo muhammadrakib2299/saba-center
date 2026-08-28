@@ -64,7 +64,8 @@ at import **and** at dial. Documented in [`docs/kookeey/`](docs/kookeey/README.m
    `3de426f` and in the CI log of every push before `e4609a4`. Then update `.env` **by hand on
    every machine** (`TGSELL_KOOKEEY_MASTER_PASSWORD`, `TGSELL_KOOKEEY_SECURITY_NAME`), restart,
    re-verify. Procedure: [`docs/kookeey/SECURITY.md`](docs/kookeey/SECURITY.md).
-3. **A pre-commit secret scan.** Nothing structural stopped `3de426f`, and nothing stops it today.
+3. ~~A pre-commit secret scan.~~ **Done** — `scripts/scan_secrets.py`, a `secrets` job in CI,
+   and `.githooks/pre-commit`. Verified against `3de426f`, the commit it exists for.
 4. **Purge both secrets from history** — `3de426f`'s `.env` and the vault passphrase in
    `f3e3c49` — with `git filter-repo`, then force-push. Hygiene *after* rotation, never instead.
    Every machine must re-clone or hard-reset afterwards.

@@ -461,10 +461,23 @@ written down here.** Three more came from reading the tree itself.
       and was wrong for a day — describing another machine's data. A status block that can drift
       is worse than none, because it is trusted.
 
-- [ ] **A secret scan before every commit.** A pre-commit hook or CI step that refuses a commit
-      containing something shaped like a passphrase or key, with `SESSION.md` in scope. The
-      entry that leaked one *carried its own warning not to push it*. A warning in prose is not
-      a control.
+- [x] **A secret scan before every commit — done 2026-08-28.** `scripts/scan_secrets.py`
+      (stdlib only, so it runs with no virtualenv), a `secrets` job in CI that runs first and
+      needs no dependencies, and `.githooks/pre-commit` — enable with
+      `git config core.hooksPath .githooks`.
+
+      Two rule sets: paths that are never safe to track (`.env`, `.session`, `.db`, `.enc`,
+      private keys, `vault/`) and a short list of unambiguous content patterns. `SESSION.md` is
+      in scope. It never prints a matched value, only where it is.
+
+      **Verified against the commit it exists for:** `--rev 3de426f` reports the tracked `.env`
+      and its populated assignment, and exits 1. The false positives its first run produced —
+      prose wrapping a variable *name* in backticks, and `TEST_PASSPHRASE` — are now regression
+      tests in `tests/test_secret_scan.py` (32 tests), because a scanner that cries wolf gets
+      disabled, and that is worse than none.
+
+      The hook can still be skipped with `--no-verify` and is absent on a fresh clone until the
+      config line is run; **CI is the control**, the hook is the convenience.
 
 - [ ] **Price staleness that cannot be missed.** Readiness already knows. Surface it: a banner
       on Dashboard and Prices — *"prices last seen 2 days ago · 9 accounts waiting"* — one

@@ -526,6 +526,29 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _speak_utf8() -> None:
+    """Make the console able to hear what this CLI says.
+
+    A Windows console defaults to cp1252, and this file prints em-dashes, ellipses, middots
+    and an arrow across a dozen lines. cp1252 happens to carry the first three; it has no code
+    point for ``→``, so printing one raises ``UnicodeEncodeError`` — not a mangled character,
+    a **traceback**, mid-command. On a narrower codepage the rest go the same way.
+
+    That is not theoretical: `verify` died exactly here on the first real run against this
+    stock. It had already dialled Telegram, decided the account was dead and committed that
+    to the database; then it tried to print the verdict, crashed on ``→``, and the two
+    accounts behind it in the queue were never verified at all. A cosmetic character stopped
+    an operation the operator had every reason to think ran.
+
+    Reconfiguring is better than removing the typography: the output stays readable where the
+    console can render it, and ``errors="replace"`` keeps a stubborn terminal to a `?` rather
+    than a stack trace. Called once, at the entry point, so it also covers `serve`.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(Exception):  # a redirected or exotic stream may not support it
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tgsell", description="TG Sell Automations")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -590,6 +613,7 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
 
+    _speak_utf8()
     configure_logging()
     get_settings().ensure_dirs()
     ensure_schema()

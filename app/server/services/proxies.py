@@ -278,6 +278,35 @@ def _as_value(proxy: Proxy) -> ProxyValue:
     )
 
 
+def record_dial_success(session: Session, proxy_id: int | None) -> None:
+    """An account reached Telegram through this exit, so the exit works. Write that down.
+
+    ``check_one`` is not the only thing that learns whether an exit is good — it is just the
+    only thing that *recorded* it. A verification that comes back with any verdict at all,
+    even ``dead``, has completed a SOCKS5 handshake and carried MTProto to Telegram and back;
+    that is strictly stronger evidence than the probe's own test, and it was being discarded.
+
+    Left unrecorded, an exit that had just carried a real sign-in still read ``unknown``, and
+    the operator was told **"no exit has ever been tested with its credentials"** — critical,
+    and false. A notice that cries wolf is one nobody reads.
+
+    One direction only. A failed dial is *not* recorded as a failure here: an account can be
+    unreachable because Telegram is refusing it, and demoting a working exit on that evidence
+    is how a proxy outage gets invented. Failure stays ``check_one``'s judgement to make.
+    """
+    if proxy_id is None:
+        return
+    proxy = session.get(Proxy, proxy_id)
+    if proxy is None:
+        return
+    proxy.health = "ok"
+    proxy.last_code = "reachable"
+    proxy.last_detail = "an account signed in to Telegram through this exit"
+    proxy.last_check_at = utcnow()
+    proxy.success_count += 1
+    proxy.fail_count = 0
+
+
 def check_all(session: Session) -> list[ProxyHealth]:
     return [check_one(session, proxy) for proxy in session.scalars(select(Proxy))]
 

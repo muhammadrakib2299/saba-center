@@ -239,6 +239,13 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
                 result.retry_after_s,
             )
 
+        # Anything but UNREACHABLE means the exit carried MTProto to Telegram and back —
+        # `dead` is Telegram's answer, which it could only give if the dial arrived. That is
+        # better evidence than a probe, and it used to be thrown away.
+        from .proxies import record_dial_success
+
+        record_dial_success(session, account.proxy_id)
+
         liveness, availability = OUTCOME_MAP[result.outcome]
 
         # A held account that proves alive stays held: holding is a decision, not a state

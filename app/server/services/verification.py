@@ -15,6 +15,7 @@ Three rules live here and each one is a mistake somebody has already made:
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -184,15 +185,23 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
     result: VerifyResult
     snapshot: AccountSnapshot | None = None
     client = None
+    # Every network step is bounded by `verify_timeout_s`. A hung exit becomes UNREACHABLE
+    # (which never demotes and retries later) instead of blocking the worker on this one
+    # account — the failure that stalled a whole import until the queue never moved.
+    timeout = get_settings().verify_timeout_s
     try:
-        client = await gateway.account_session(credential)
-        result = await client.whoami()
+        client = await gateway.account_session(credential)  # bounded connect, above
+        result = await asyncio.wait_for(client.whoami(), timeout=timeout)
         # Only for an account that actually answered. Taking the picture is the cheap part
         # of a connection that has already been paid for, and it is the only moment the
         # account is open: an operator otherwise has to sign in by hand to see whose face
         # is on the number they are about to sell.
         if result.outcome in (VerifyOutcome.ALIVE, VerifyOutcome.NEEDS_2FA):
-            snapshot = await client.snapshot()
+            snapshot = await asyncio.wait_for(client.snapshot(), timeout=timeout)
+    except TimeoutError:
+        result = VerifyResult(
+            VerifyOutcome.UNREACHABLE, detail=f"the exit did not answer within {timeout}s"
+        )
     except Exception as exc:
         result = VerifyResult(VerifyOutcome.UNREACHABLE, detail=str(exc))
     finally:

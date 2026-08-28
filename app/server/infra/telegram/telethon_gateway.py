@@ -755,9 +755,22 @@ class TelethonGateway:
             proxy=_proxy_tuple(credential.proxy),
             **_fingerprint(credential.device_fingerprint),
         )
+        # A timeout, because an exit that accepts TCP but never completes the MTProto
+        # handshake would otherwise hang this call — and the worker behind it — forever. One
+        # such account stalled a 55-account import indefinitely. On timeout the half-open
+        # client is disconnected and the account is reported UNREACHABLE, never dead.
+        timeout = get_settings().verify_timeout_s
         try:
-            await client.connect()
+            await asyncio.wait_for(client.connect(), timeout=timeout)
+        except TimeoutError as exc:
+            with contextlib.suppress(Exception):
+                await client.disconnect()
+            raise TelegramError(
+                f"{credential.phone}: its exit did not answer within {timeout}s"
+            ) from exc
         except (OSError, ConnectionError) as exc:
+            with contextlib.suppress(Exception):
+                await client.disconnect()
             raise TelegramError(f"Could not connect as {credential.phone}: {exc}") from exc
         return TelethonAccountSession(client, credential)
 

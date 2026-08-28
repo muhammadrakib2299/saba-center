@@ -59,19 +59,22 @@ at import **and** at dial. Documented in [`docs/kookeey/`](docs/kookeey/README.m
 
 **Next, in order.**
 
-1. **Merge `dev` → `main`.** 16 commits, clean fast-forward.
-2. **Rotate the kookeey security identity** at kookeey.net — the pass is in pushed history at
+1. **The frozen numbers.** Three of five came back *"frozen by the company"*. The reply now
+   parses; what the workflow should *do* about it — retry, offer elsewhere, hold — is undecided.
+2. **The Sales page redesign**, and the manual-sale window bug behind it (a manual sale records
+   the buyer's default window, not the one the buyer stated for that number).
+3. **Rotate the kookeey security identity** at kookeey.net — the pass is in pushed history at
    `3de426f` and in the CI log of every push before `e4609a4`. Then update `.env` **by hand on
    every machine** (`TGSELL_KOOKEEY_MASTER_PASSWORD`, `TGSELL_KOOKEEY_SECURITY_NAME`), restart,
    re-verify. Procedure: [`docs/kookeey/SECURITY.md`](docs/kookeey/SECURITY.md).
-3. ~~A pre-commit secret scan.~~ **Done** — `scripts/scan_secrets.py`, a `secrets` job in CI,
+4. ~~A pre-commit secret scan.~~ **Done** — `scripts/scan_secrets.py`, a `secrets` job in CI,
    and `.githooks/pre-commit`. Verified against `3de426f`, the commit it exists for.
-4. **Purge both secrets from history** — `3de426f`'s `.env` and the vault passphrase in
+5. **Purge both secrets from history** — `3de426f`'s `.env` and the vault passphrase in
    `f3e3c49` — with `git filter-repo`, then force-push. Hygiene *after* rotation, never instead.
    Every machine must re-clone or hard-reset afterwards.
-5. **Import a folder and verify it**, now that the exits work. Then refresh prices for those
+6. **Import a folder and verify it**, now that the exits work. Then refresh prices for those
    countries, then the first deliberate dry run.
-6. **Decide the Python version**: add 3.14 to the CI matrix, or bring this venv to 3.12.
+7. **Decide the Python version**: add 3.14 to the CI matrix, or bring this venv to 3.12.
 
 ---
 
@@ -6310,3 +6313,153 @@ regression guards that must pass in both states.
 - The kookeey HTTP API was documented but never called — an in-browser signed request was
   blocked by tooling policy. `/resauth` and `/security` would let the app detect this failure
   class itself instead of reporting `auth_failed` on every account.
+
+---
+
+## 65 · 2026-08-28 (evening) — The first real sale, and everything the real files found
+
+**Asked:** fix the remaining audit issues one by one with real verification; then test against
+the operator's own account folders rather than the fake; then improve the selling workflow.
+Ended with the operator selling five numbers by hand and pasting back what the buyers said.
+
+### The first completed sale
+
++447415175318 (GB) → TG-Lion, **$0.35**, sold 14:08:03. The whole chain is in the audit trail:
+
+```
+account.verified.alive → account.login code read (source: recent, waited_s: 6)
+→ account.sold manually → sale.recorded manually → settlement.intent sign out
+→ settlement.signed out
+```
+
+The login code arrived in **6 seconds**, and the trail records *that* a code was read, never
+what it was. This is the first end-to-end sale through this application.
+
+### What the real account files found that the suite could not
+
+Every one of these was invisible to 477 green tests, and every one came from running the thing.
+
+- **The CLI crashed on its own output.** `verify` printed one verdict, hit the arrow on a
+  cp1252 console, and died — after committing that account's result and before touching the
+  two behind it in the queue. Exactly: cp1252 carries the em-dash, ellipsis and middot this CLI
+  also prints; U+2192 is the only one it has no code point for, which is why `verify` died and
+  `import` did not. `_speak_utf8()` reconfigures both streams once at the entry point.
+- **A successful dial proved nothing.** Two exits that had just carried twelve real sign-ins
+  still read `unknown`, and the operator was told *"no exit has ever been tested with its
+  credentials"* — critical, and false, from a notice added two commits earlier.
+  `record_dial_success` records it, one direction only: a failed dial is still `check_one`'s
+  judgement, because an account can be unreachable because Telegram refused it.
+- **A timeout blamed the exit with no evidence.** Three accounts reported *"its exit did not
+  answer within 45s"*. Every word after "its exit" was false — the exit answered in ~350 ms,
+  DC1 (`149.154.175.53`) accepted a connection through it, and 150s changed nothing. Telegram
+  never finishes the handshake for those three auth keys. `_who_stalled` now probes before
+  accusing: *"the exit is fine (gate.kookeey.info:1000 answered in 486 ms) — Telegram did not
+  finish the sign-in within 45s"*.
+- **One verify pass under-reports the sellable inventory.** A pass over 31 left six
+  `unreachable`; three returned a real `dead` on the next pass, and a good account marked
+  unreachable came back `alive` on both retries. One bounded retry, only for UNREACHABLE. The
+  lease had to grow with it — two clients on one `.session` corrupt it (**B23**, **I6**), and
+  the flat 120s was already close to one attempt's worst case.
+- **A sale recorded no quote.** TG-Lion's GB rate of 35c had been read eight minutes earlier
+  and the Inventory row was displaying it; the sale stored `quoted_price_cents = NULL`. The
+  Sales page reads that as *"every sale paid what was quoted"* — a clean bill from comparing
+  nothing, and a buyer underpaying its own advertised rate looks identical.
+- **`doctor` called the first sale damage.** A sold account has no session file *by design*:
+  `log_out()` deletes it and the auth key inside it is the account. It would have said so once
+  per sold account forever.
+
+### Verdicts against the operator's own labelled folders
+
+`Mine\AC session & json\` sorts accounts into `Active`, `2FA`, `Deleted`, `_building`. Verified
+all 31 in `Active` against real Telegram:
+
+| | |
+|---|---|
+| **7 alive → sellable** | BA, CU×3, DE, GB, SR |
+| **21 dead → quarantined** | `Telegram holds no authorisation` — the session is revoked |
+| **3 unverified** | Telegram will not finish the handshake; exit proven healthy |
+
+The operator independently said "only 7", and the app found the same 7. The `Active` label was
+**stale for 21 of 31** — which is the failure this application exists to prevent, and the first
+time it has been demonstrated on real stock.
+
+Earlier the same evening: 14 from `D:\projects\AC Files` → 12 alive, 1 dead, 1 unreachable.
+
+### The five numbers the operator then sold by hand
+
+Two sold. Three refused. All five replies are kept verbatim in
+`tests/test_the_replies_a_real_run_got.py`.
+
+| Number | Buyer | Result |
+|---|---|---|
+| +5356621217 | TG GET | received, **0.30**, verified after **21600s** (6h) |
+| +38761965316 | TG-Lion | received, **0.60 USD**, country wait time **18 hrs** |
+| +5978219717 | TG GET | frozen by the company |
+| +5358447214 | TG GET | frozen by the company |
+| +5356417517 | TG GET | frozen by the company |
+
+**Three of the five replies did not parse at all**, and one of them had never been reachable:
+
+- *"The account +… is frozen by the company."* — an outright refusal, arriving *before* any
+  receipt, so nothing was spent and the account must not be signed out. Now `EventKind.FROZEN`,
+  mapping to `REJECTED`.
+- *"The code sent to number +… /cancel"* — the buyer signing in and asking for the code. TG
+  GET's rulebook has waited on `{"step": "await", "kind": "code_requested"}` since it was
+  written, no pattern produced it and no such kind existed, so **TG GET's automated flow could
+  never have completed**. Now `EventKind.CODE_REQUESTED`, and a progress signal rather than a
+  verdict.
+
+And the hazard those two walked into: `EVENT_VERDICT[kind]` was a bare index and every branch
+after it returns except the last — an unmapped kind raised `KeyError`, and a mapped-but-
+unhandled one **fell through to the sold branch and wrote a Sale row**. Now `.get(…, UNKNOWN)`
+with an explicit `is not SOLD` guard.
+
+### The verification window is per buyer, not one number
+
+Confirmed from three directions, and worth stating plainly because a single global window would
+be wrong for all three:
+
+| Buyer | Window | Where it comes from |
+|---|---|---|
+| **TG-Lion** | 18h | *"Country wait time: 18 hrs"* on the receipt, captured per sale |
+| **TG GET** | stated per number | *"automatically verified after 21600 seconds"* — 6h for this Cuban number against a 3600s default |
+| **NewOne** | 24h flat | the operator, 2026-08-28. Was **null**, which is not "unknown" — it means no deadline, so a NewOne sale could never be late and nothing chased it |
+| BOT-STAR | none | dormant; a window would be invented rather than observed |
+
+### The import workflow, as it now stands
+
+```
+source folder (.session + .json pairs)
+  → preview: parse sidecars, probe every distinct exit, report duplicates/orphans
+  → import: copy into the vault (files never move), seal secrets, create/reuse Proxy rows
+  → verify: resolve both credential halves at dial time, dial through the exit,
+            whoami → alive / dead / banned / unreachable
+  → readiness: six checks — credentials, exit, signs in, 2FA, country, a buyer wants it
+```
+
+Both halves of a kookeey credential now resolve at import **and** at dial, so an account
+imported before a security-identity change recovers on a plain re-verify. Orphans (a `.session`
+with no `.json`, or the reverse) are quarantined, never imported. `run.cmd` now checks the
+dependency manifest and rebuilds a stale UI, which is what let 14 commits of drift reach a
+workstation twice.
+
+### Verified
+
+`604 collected, exit 0` (was 477 at the start of the day). Both CI gates clean, secret scan
+clean, UI typechecks and builds. Every behavioural change has tests confirmed to fail against
+the pre-fix code — checked by stashing the source and re-running, not by assertion.
+
+### Open, and first thing tomorrow
+
+1. **What the workflow does with a frozen number.** Parsing it is done; deciding is not.
+   Retry, offer to another buyer, or hold? Three of five is not a rare path.
+2. **The Sales page redesign.** Column order, the live countdown off the real
+   `verification_deadline_at`, and the sold → verification-ready → verified distinction.
+3. **A manual sale uses the buyer's *default* window, not the one the buyer stated for that
+   number.** The automated `capture verification_deadline` step reads TG GET's 21600s; a manual
+   sale never sees the reply and used 3600s. For +5356621217 that is 1h recorded against 6h
+   actual — a countdown that goes green five hours early.
+4. **The sign-out confirmation.** The operator wants one click; the confirm token is what
+   guarantees a sign-out runs only for accounts named in a server-issued token after a
+   hash-verified archive. One click without losing the guard, not the guard removed.
+5. **Rotate the kookeey security pass** — still in pushed history at `3de426f`.

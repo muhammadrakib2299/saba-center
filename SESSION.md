@@ -10,57 +10,67 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-08-28
+## Where this stands · 2026-08-28 (evening)
 
 *Read from `data/app.db` (read-only), not from memory. Replace this block each session
 rather than appending to it; the dated entries below are the history.*
 
-> ⚠️ **This block describes ONE workstation.** `data/` is git-ignored, so the database does
-> not travel with the code. **This reading is from the laptop, `D:\Projects\TG_Sell_Automation`
-> — and it holds no stock.** The 31 accounts quoted below live on the office desktop at
-> `D:\projects\SB Pro\TG_Sell_Automations`; a third machine held a *different* 22. All were
-> real. Always re-read this block from the machine you are on.
+> ⚠️ **This block describes ONE workstation.** `data/` is git-ignored, so the database does not
+> travel with the code. **This reading is from the office desktop, `D:\projects\SB Pro\TG_Sell_Automations`
+> (`DESKTOP-1USL5GS`).** Earlier blocks in this file were written on the laptop
+> `D:\Projects\TG_Sell_Automation` and described a different machine's numbers. Always re-read
+> this block from the machine you are on.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `main` **and** `dev` identical at `e4609a4`, both pushed. `dev` merged fast-forward; no divergence anywhere |
-| **CI** | all four gates green *with a real `.env` on disk*: `ruff check` · `ruff format` · `pytest` · `npm run build` |
-| **Tests** | **442 passed, 5 skipped, 0 failed** (447 collected; Python 3.12.10, deps at manifest) |
-| **Schema head in code** | `5f1a2c9d6e40` |
-| **Secrets** | `.env` and `run.logs` untracked and gitignored again. The kookeey password is still in history at `3de426f` — **rotation owed** |
+| **Branch** | `dev` at `4c3a573`, pushed. **`main` is at `5de70f1`, 16 commits behind** — the merge is owed |
+| **Tests** | **501 passed, 5 skipped, 0 failed** |
+| **Gates** | `ruff check` and `ruff format --check app/ tests/` clean; the UI builds |
+| **Schema head in code** | `b5e2a1c8f3d7` |
+| **Runtime here** | **Python 3.14.3** — CI pins 3.12 and `TECHNOLOGY.md` specifies 3.12. Undocumented drift; the suite passes on both |
+| **Secrets** | `.env` and `run.logs` untracked and gitignored. The kookeey **security pass** is still in history at `3de426f` — **rotation owed**, and it now costs a re-verify of the whole stock |
 
-**This laptop's data — empty.**
+**This desktop's data — deliberately empty.**
 
 | | |
 |---|---|
-| **Inventory** | **0** — no accounts, no imports, no quarantine |
+| **Inventory** | **0** — the operator asked for a clean slate on 2026-08-28; the 8 imported accounts were cleared |
 | **Exits** | 0 proxies |
-| **Prices** | 0 rows · **Sales** 0 · **Offers** 0 · **Runs** 0 |
-| **Seller account** | none connected |
-| **Buyers** | 4 seeded; nothing else |
-| **Schema in this db** | `c1d7e4a90f56` — **four behind** the code's `5f1a2c9d6e40`; it upgrades on next start |
+| **Prices** | 369 rows, freshly synced · **Sales** 0 · **Offers** 0 · **Runs** 0 |
+| **Seller account** | **1 connected** — `@Mdrakib5561` (Md. Rakib), authorised, active, role `both`. Kept through the reset |
+| **Buyers** | 4 seeded, 10 markers |
+| **Schema in this db** | `b5e2a1c8f3d7` — at head |
 | **Safe mode** | on |
 
-**The office desktop, as last read (2026-08-27, §52).** Not re-read here — that machine was not
-available. 31 imported from `durianrcs.com`, all registered **2026-08-19**: after §52's phase-2
-run, **5 sellable, 3 freshly dead**, against 21 dead/quarantined overall and 1 sold. **68% died
-within about a week.** `cost_cents` is `NULL` on all 31 (**[Q1]**), so that loss still cannot be
-stated in money, and nothing in the app shows it.
+Backups of what was cleared: `D:\projects\SB Pro\TGSell_data_backup_20260828_161435` holds the
+full `data/` tree as it stood. The previous 31-account stock is at
+`TGSell_data_backup_20260827_194628`. Source `.session` + `.json` pairs are at
+`D:\projects\All Accounts Files\` — moved there from `SB Pro\` during this session.
+
+**kookeey — fixed, and understood for the first time.**
+
+The exits work: **9 of 9 real sidecars reach Telegram through their own country exit**. The
+credential is composed from `<developer id>-<security name>` and
+`<security pass>-<iso>-<session>`, and the two *security* halves are one account-wide setting.
+It had changed, and the code could only ever rewrite the password half. Both halves now resolve,
+at import **and** at dial. Documented in [`docs/kookeey/`](docs/kookeey/README.md).
 
 **Next, in order.**
 
-1. **Rotate the kookeey proxy password** at kookeey.net — it is in pushed history at `3de426f`
-   and in the CI log of every push before `e4609a4`. Then update `.env` on *both* machines by
-   hand. Rotation is what makes the leaked value worthless; the purge below is hygiene after it.
-2. **Purge both secrets from history** — `3de426f`'s `.env` and the vault passphrase in
-   `f3e3c49` — with `git filter-repo`, then force-push. Both machines must re-clone or
-   hard-reset afterwards or they will re-push the old commits.
-3. **A pre-commit secret scan**, `docs/TODO.md`. Nothing structural stopped any of this.
-4. On the office desktop: `proxy-refresh --apply` over the 31, then reconcile the dead with the
-   registrator.
-5. Connect the seller account; refresh prices. Then the first deliberate dry run.
+1. **Merge `dev` → `main`.** 16 commits, clean fast-forward.
+2. **Rotate the kookeey security identity** at kookeey.net — the pass is in pushed history at
+   `3de426f` and in the CI log of every push before `e4609a4`. Then update `.env` **by hand on
+   every machine** (`TGSELL_KOOKEEY_MASTER_PASSWORD`, `TGSELL_KOOKEEY_SECURITY_NAME`), restart,
+   re-verify. Procedure: [`docs/kookeey/SECURITY.md`](docs/kookeey/SECURITY.md).
+3. **A pre-commit secret scan.** Nothing structural stopped `3de426f`, and nothing stops it today.
+4. **Purge both secrets from history** — `3de426f`'s `.env` and the vault passphrase in
+   `f3e3c49` — with `git filter-repo`, then force-push. Hygiene *after* rotation, never instead.
+   Every machine must re-clone or hard-reset afterwards.
+5. **Import a folder and verify it**, now that the exits work. Then refresh prices for those
+   countries, then the first deliberate dry run.
+6. **Decide the Python version**: add 3.14 to the CI matrix, or bring this venv to 3.12.
 
 ---
 
@@ -6164,3 +6174,138 @@ they came through, and an account with no route is not asked. First-sync now que
 - The browser automation here can't reach the loopback server (a different Chrome context), so the
   live UI was diagnosed from code + the database, not seen. The operator restarts to pick up the
   new sync + migration.
+
+---
+
+## 64 · 2026-08-28 — Two days away, and the exits that were rejecting a correct password
+
+**Asked:** the project stopped working after a two-day absence. Audit it whole — state, git,
+docs, `data/`, why it broke — then, separately: clear the data for a fresh start; then fix the
+bugs; then investigate kookeey properly and document it.
+
+### The recovery audit
+
+`dev` was 14 behind `origin/dev` and `main` 10 behind `origin/main`. Before pulling: `.env` was
+**tracked** at the local `3de426f` and removed upstream in `e4609a4`, so a plain `git pull`
+would have **deleted the operator's kookeey secret from disk**. Backed up, stashed, pulled
+`--ff-only`, restored.
+
+The app was never broken. It started, served, migrated and synced prices throughout. Three
+pieces of *environment drift* made it look otherwise, and one real outage sat underneath:
+
+- `segno` was pinned by `78f0509` and never installed here. It is imported lazily, so it would
+  have surfaced only as a crash at 2FA enrolment.
+- `dist/` was built 14 commits before the source it served — the whole UI rework. `run.cmd`
+  only built when `dist\index.html` was *absent*, so it would never have rebuilt. The same
+  defect is recorded in TODO for 2026-08-27; only the symptom was fixed then.
+- `ruff format --check app/ tests/` was red on `dev` from `2658638`. Lint and test were green,
+  so it read as passing.
+
+### The bug that hid the outage
+
+Readiness reported **three accounts fully ready to sell, at 100c, 100c and 130c, while every
+dial was failing.** Computed against the live database, not inferred:
+
+```
+34643…816  liveness=alive  avail=sellable  verify_result=unreachable
+      [OK ] Exit      gate.kookeey.info:1000 reachable      <- false
+      [OK ] Signs in  verified                              <- stale
+```
+
+Four defects, one shape: work that needs the vault is attempted while the vault is locked, the
+attempt proves nothing, and nothing downstream can tell that apart from proof.
+
+- `check_one` left the previous verdict standing on a `tcp_only` result. The previous verdict is
+  almost always `ok`, and the scheduled check fires at **startup** — the one moment the vault is
+  certainly locked. One stale `ok` outlived a total outage. Now records `unknown`.
+- `readiness` read that `ok` as "Exit: reachable", and read `liveness` alone as "Signs in:
+  verified". Not demoting an unreachable account is right (**R5**); the verdict it leaves behind
+  is stale, and `verify_result` recorded exactly that and was surfaced nowhere. Both now show it.
+- `breaker_open` counted only `dead`, so exits never tested at all sailed past the one guard
+  meant to catch a total outage.
+- `jobs.py` moves a job's clock on *enqueue*. So `backup` correctly refused to write plaintext,
+  returned skipped, logged `task.done`, and was not due again for a day — which is why
+  `data/backups/` was empty while four backups sat in the 08-25 archive. Vault-dependent jobs
+  are now declared `needs_vault` and re-armed on unlock.
+
+`run.cmd` gained the two checks whose absence let drift reach a workstation twice: the venv is
+compared against every pin (it tested `import telethon`, which cannot see a dependency a pull
+*added*), and the UI rebuilds when the source is newer than the build.
+
+### The fresh start
+
+The operator asked for a clean slate keeping their own Telegram account. Before deleting: the
+vault sessions differ byte-for-byte from the source copies — Telethon rewrites session state on
+every connect — so the **auth keys** were compared instead, which is what actually *is* the
+account: **8/8 identical** to `D:\projects\All Accounts Files\AC`. Backed up the whole `data/`
+tree, then cleared inventory, imports, proxies, prices, audit and tasks; kept `seller_accounts`,
+the buyers, and `settings.vault.key` so the existing passphrase still works.
+
+### kookeey, finally understood
+
+The audit's C1 said the change was provider-side and concluded *"no code change can fix it —
+renew or rotate."* The evidence was right; **the inference was wrong**, and it was wrong because
+the investigation stopped at the password.
+
+kookeey composes a gateway credential from **two** account-wide values:
+
+```
+username = <developer id>-<security name>
+password = <security pass>-<iso code>-<session>[-<rotate time>]
+```
+
+Read from the live client area: Developer ID `8851089` — which is the prefix of every sidecar
+username, so these exits are certainly this account's. Plan Starter, 1.58 GB left, expires
+2026-09-23. Dedicated ports **0/30** and an empty proxy list: there is nothing to provision,
+**the credential is the proxy**.
+
+The account's **security name** had changed. Sidecars still carried the old one, and
+`resolve_password` had no counterpart for the username — so no value of
+`TGSELL_KOOKEEY_MASTER_PASSWORD` could ever have fixed it. Proved before changing anything, by
+generating a credential in kookeey's own Proxy Generator and dialling five combinations:
+
+```
+fresh username + fresh password                  -> reachable 401 ms
+fresh username + the sidecar's own CV-40343079   -> reachable 380 ms
+STALE username + that same fresh password        -> auth_failed
+```
+
+Row 3 is the whole finding: a known-good password fails under the stale username. That is why
+this read as a password fault for three sessions.
+
+Fixed with `resolve_username()` and `TGSELL_KOOKEEY_SECURITY_NAME`, resolved at import **and**
+at dial, scoped to kookeey hosts, idempotent, and replacing only the segment after the developer
+id — the country and session in the tail are per account and regenerating them would silently
+move an account to another country and another IP. The changed username is a new credential
+identity, so `get_or_create` moves accounts to fresh rows and leaves the failing ones alone.
+
+**9 of 9 real sidecars now reach Telegram through their own country exit**, 335–522 ms.
+
+### Verified
+
+`501 passed, 5 skipped, 0 failed` (was 477). Both CI gates clean. App starts, `/health` ok,
+schema at head. Of the 11 tests written for the locked-vault defects, **8 were confirmed to fail
+against the pre-fix code** by stashing the source changes and re-running; the other 3 are
+regression guards that must pass in both states.
+
+### Files
+
+- `app/server/services/proxies.py` — `resolve_username`, `is_kookeey`, `tcp_only` → `unknown`,
+  breaker counts unproven exits.
+- `app/server/services/readiness.py` — the Exit and Signs-in checks read the truth.
+- `app/server/jobs.py` — `Job.needs_vault`, `rearm_vault_jobs`; `services/auth.py` calls it.
+- `app/server/worker.py` — a skipped handler logs `task.skipped`, not `task.done`.
+- `app/server/preflight.py` (new) + `run.cmd` — dependency and UI-staleness gates.
+- `app/server/config.py`, `.env.example` — `kookeey_security_name`.
+- `tests/test_locked_vault_gaps.py`, `tests/test_kookeey_security_name.py` (new, 24 tests).
+- `docs/kookeey/` (new, 8 documents), `Reports/2026-08-28-recovery-audit.md`.
+
+### What it leaves open
+
+- **The kookeey security pass is still in pushed history at `3de426f`.** Rotation is owed, and
+  now costs a re-verify of the whole stock. Nothing structural prevents a repeat.
+- `main` is 16 behind `dev`.
+- This venv runs Python 3.14.3 against a 3.12 pin set and a 3.12 CI. Undecided.
+- The kookeey HTTP API was documented but never called — an in-browser signed request was
+  blocked by tooling policy. `/resauth` and `/security` would let the app detect this failure
+  class itself instead of reporting `auth_failed` on every account.

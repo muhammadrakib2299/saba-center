@@ -260,9 +260,7 @@ async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
     gateway = get_gateway()
 
     with session_scope() as session:
-        sellers = [
-            (s.id, s.phone, s.session_path) for s in sellers_for(session, SellerRole.PRICES)
-        ]
+        sellers = [(s.id, s.phone, s.session_path) for s in sellers_for(session, SellerRole.PRICES)]
         targets = [
             t for t in _price_targets(session) if t.get("balance_command") and t.get("peer_id")
         ]

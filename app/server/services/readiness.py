@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from ..domain.states import Availability, Capacity, Liveness
 from ..infra.models import Account, Buyer, BuyerCountryPrice, CountryCapacity, Proxy
+from ..infra.telegram import VerifyOutcome
 
 #: The same window `domain.routing` refuses a price beyond. The two used to disagree, so a
 #: drawer could say "ready — TG-Lion pays 100c" about a price a run would then reject as
@@ -118,26 +119,38 @@ def for_account(
         exit_ok, exit_detail = False, "no exit configured — it would dial from your own IP"
     elif proxy.health == "ok":
         exit_ok, exit_detail = True, f"{proxy.host}:{proxy.port} reachable"
+    elif proxy.health == "unknown":
+        # Never tested with its credentials — the check ran against a locked vault. Saying
+        # "reachable" here is what let a total outage read as a green dashboard.
+        exit_ok = False
+        exit_detail = (
+            f"{proxy.host}:{proxy.port} — not tested with its credentials; "
+            "unlock the app and check the exits"
+        )
     else:
         exit_ok = False
         exit_detail = f"{proxy.host}:{proxy.port} — {proxy.last_detail or proxy.health}"
     report.checks.append(Check("exit", "Exit", exit_ok, exit_detail))
 
     # 3. Does it still sign in?
-    alive = account.liveness is Liveness.ALIVE
-    report.checks.append(
-        Check(
-            "alive",
-            "Signs in",
-            alive,
-            {
-                Liveness.ALIVE: "verified",
-                Liveness.DEAD: "Telegram holds no authorisation",
-                Liveness.BANNED: "banned by Telegram",
-                Liveness.UNKNOWN: "never verified — run a check",
-            }[account.liveness],
-        )
-    )
+    #
+    # `liveness` is deliberately *not* demoted by an unreachable verify — a proxy outage must
+    # not turn the whole stock dead in one sweep (R5). But that leaves `alive` standing on a
+    # dial that never arrived, and this check used to read only `liveness`: five accounts
+    # reported "Signs in: verified" while every dial was failing. The verdict is kept; the
+    # staleness is now shown.
+    unreachable = (account.verify_result or "") == VerifyOutcome.UNREACHABLE.value
+    alive = account.liveness is Liveness.ALIVE and not unreachable
+    if account.liveness is Liveness.ALIVE and unreachable:
+        alive_detail = "the last dial never reached Telegram — fix the exit, then re-verify"
+    else:
+        alive_detail = {
+            Liveness.ALIVE: "verified",
+            Liveness.DEAD: "Telegram holds no authorisation",
+            Liveness.BANNED: "banned by Telegram",
+            Liveness.UNKNOWN: "never verified — run a check",
+        }[account.liveness]
+    report.checks.append(Check("alive", "Signs in", alive, alive_detail))
 
     # 4. R2: a cloud password we do not hold means the buyer cannot finish the sale.
     gap = bool(account.twofa_present) and account.twofa_password_enc is None

@@ -47,6 +47,39 @@ kookeey proxy provider. It is the third one that failed.
 
 The engineering is in good shape. The blocker is commercial and external.
 
+### Fix status
+
+Everything below was found by this audit. The code defects are now fixed; the two that live
+outside this repository are not, and cannot be from here.
+
+| # | Finding | Status |
+|---|---|---|
+| **C1** | kookeey exits reject their credentials | **OPEN — needs you at kookeey.net.** No code change can fix it |
+| **C2** | Master password in pushed git history | **OPEN — needs rotation at the provider**, then optionally a history purge |
+| **C3a** | Locked-vault proxy check left a stale `health="ok"` | **FIXED** — now records `unknown` |
+| **C3b** | Readiness reported "Signs in: verified" on a failed dial | **FIXED** — reads `verify_result` |
+| **C3c** | `breaker_open` counted only `dead`, so it never tripped | **FIXED** — unproven exits now warn |
+| **C4** | Vault-dependent jobs scheduled only at startup, clock advanced anyway | **FIXED** — re-armed on unlock |
+| **M1** | `segno` missing from the virtualenv | **FIXED** — installed, and G1 stops it recurring |
+| **M2** | UI build 14 commits stale | **FIXED** — rebuilt, and G2 stops it recurring |
+| **M3** | CI Format gate red on `dev` | **FIXED** — `35c4b8f` |
+| **M4** | Local Python 3.14.3 vs CI 3.12 | **OPEN — your decision.** Tests pass on both |
+| **M5** | Telethon SSL log line | Not a defect; documented so it stops causing alarm |
+| **M6** | Docs describe another machine | **OPEN** — a docs refresh, not a code change |
+| **G1** | No dependency drift check | **FIXED** — `preflight deps`, wired into `run.cmd` |
+| **G2** | No UI staleness check | **FIXED** — `preflight ui`, wired into `run.cmd` |
+| **G3** | `verify_result` recorded and never surfaced | **FIXED** — same change as C3b |
+| **G4** | Backups configured but never written | **FIXED** — was C4; backups now run after unlock |
+| **G5** | No secret scanning | **OPEN** — recommended, see Priority 3 |
+| **G6** | No health monitoring | **PARTLY** — C3a/C3b/C3c make the failure visible; alerting is still open |
+| **G7** | CI does not test the local runtime | **OPEN** — see M4 |
+| **G8** | `ruff format` scope mismatch local vs CI | **OPEN** — cosmetic |
+
+Verified after the fixes: **488 passed, 5 skipped, 0 failed** (was 477 — the 11 new tests are in
+`tests/test_locked_vault_gaps.py`), `ruff check` and `ruff format --check` both clean, app starts
+and serves. Eight of the eleven new tests were confirmed to **fail against the pre-fix code**;
+the other three are deliberate regression guards that must pass in both states.
+
 ---
 
 ## 2. Critical problems

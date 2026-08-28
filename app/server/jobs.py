@@ -28,6 +28,18 @@ class Job:
     every: timedelta
     payload: dict
     description: str
+    needs_vault: bool = False
+    """This job can do nothing at all while the vault is locked.
+
+    The tick that schedules jobs fires at **startup**, which is the one moment the vault is
+    guaranteed locked — the operator has not typed the passphrase yet. Such a job then runs,
+    correctly declines to do anything, and ``mark_ran`` moves its clock on regardless; a daily
+    job is then not due again for a day. That is why ``data/backups/`` sat empty while the
+    backup task reported ``task.done``, and why proxy health was never authenticated.
+
+    :func:`rearm_vault_jobs` clears these clocks the moment the vault opens, so the next tick
+    schedules them for real. See ``services/auth.unlock``.
+    """
 
 
 JOBS: tuple[Job, ...] = (
@@ -74,6 +86,7 @@ JOBS: tuple[Job, ...] = (
         kind="check_proxies",
         every=timedelta(hours=1),
         payload={},
+        needs_vault=True,
         description="Dial each exit. One provider for the whole stock is a total outage (R5).",
     ),
     Job(
@@ -86,6 +99,7 @@ JOBS: tuple[Job, ...] = (
         kind="backup",
         every=timedelta(days=1),
         payload={},
+        needs_vault=True,
         description="Encrypted database and vault snapshot.",
     ),
 )
@@ -115,6 +129,29 @@ def mark_ran(session: Session, kind: str) -> None:
         session.add(SettingRow(key=key, value=stamp, updated_by="scheduler"))
     else:
         row.value = stamp
+
+
+def rearm_vault_jobs(session: Session) -> list[str]:
+    """Make every vault-dependent job due again, because the vault just opened.
+
+    Called from ``services/auth.unlock``. Clearing the clock is the whole mechanism: the next
+    scheduler tick sees no ``last_run``, treats the job as due, and enqueues it — this time
+    into a process that can actually decrypt something.
+
+    Without this, the startup tick is the only one these jobs ever get, and it is the one tick
+    guaranteed to find the vault locked. Idempotent, and safe to call on every unlock.
+    """
+    cleared: list[str] = []
+    for job in JOBS:
+        if not job.needs_vault:
+            continue
+        row = session.get(SettingRow, last_run_key(job.kind))
+        if row is not None:
+            session.delete(row)
+            cleared.append(job.kind)
+    if cleared:
+        log.info("jobs.rearmed_after_unlock", kinds=",".join(cleared))
+    return cleared
 
 
 def due(session: Session) -> list[Job]:

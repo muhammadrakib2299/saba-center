@@ -131,6 +131,13 @@ def unlock(session: Session, passphrase: str) -> str | None:
     _failed_attempts = 0
     secret_box.unlock(dek)
 
+    # The vault is open from here, whether or not a second factor is still owed — the process
+    # holds the key. Jobs that could do nothing while it was locked become due again now; this
+    # is the only moment they can be scheduled into a process able to decrypt anything.
+    from ..jobs import rearm_vault_jobs
+
+    rearm_vault_jobs(session)
+
     if twofa_enrolled(session):
         _failed_2fa = 0
         audit.record(

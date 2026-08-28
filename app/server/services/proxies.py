@@ -214,9 +214,9 @@ def check_one(session: Session, proxy: Proxy) -> ProxyHealth:
 
     Testing credentials means decrypting them, which needs an unlocked vault — and this runs
     as a *scheduled* job, so most of the time it is not. Rather than fail, it falls back to
-    bare reachability and says so, and in that case it never touches ``health``: claiming an
-    exit is healthy on a test that cannot see authentication is how the silent outage
-    happened in the first place.
+    bare reachability, says so, and records ``health="unknown"``: claiming an exit is healthy
+    on a test that cannot see authentication is how the silent outage happened in the first
+    place, and so is letting an older claim stand unchallenged.
     """
     authenticated = secret_box.unlocked or proxy.password_enc is None
     result = (
@@ -228,7 +228,15 @@ def check_one(session: Session, proxy: Proxy) -> ProxyHealth:
     proxy.last_code = result.code
     proxy.last_detail = detail[:300]
     if result.code == "tcp_only":
-        # Nothing was proved either way. Leave the last real verdict standing.
+        # Nothing was proved either way, so say exactly that.
+        #
+        # This used to leave the previous verdict standing, which sounds conservative and is
+        # the opposite: the previous verdict is almost always `ok`, and the scheduled check
+        # runs at *startup*, when the vault is always still locked. One stale `ok` then
+        # outlived a total outage — readiness read it as "Exit: reachable" and called three
+        # unreachable accounts sellable, while `breaker_open` (which counts only `dead`)
+        # stayed shut. An honest `unknown` is worth more than a confident stale answer.
+        proxy.health = "unknown"
         log.info("proxy.checked_unauthenticated", host=proxy.host, port=proxy.port)
         return ProxyHealth(
             proxy.id,
@@ -296,6 +304,18 @@ def breaker_open(session: Session) -> tuple[bool, str]:
     dead = session.scalar(select(func.count(Proxy.id)).where(Proxy.health == "dead")) or 0
     if dead == total:
         return True, f"every configured proxy ({total}) is failing"
+
+    # Not proof of failure, but not proof of health either. An exit is `unknown` when the only
+    # check that could run did so against a locked vault, so it never saw authentication. A run
+    # started on that evidence is exactly R5: offers come back `unknown` while accounts and OTPs
+    # are spent. Warn rather than block — the operator may have just imported and not yet
+    # unlocked — but never let silence read as consent.
+    unproven = session.scalar(select(func.count(Proxy.id)).where(Proxy.health == "unknown")) or 0
+    if unproven and unproven + dead == total:
+        return False, (
+            f"no exit has been tested with its credentials ({unproven} of {total} unproven) — "
+            "unlock the app and check the exits before starting a run"
+        )
 
     stale = (
         session.scalar(

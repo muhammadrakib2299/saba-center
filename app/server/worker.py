@@ -626,7 +626,14 @@ def run_once(owner: str | None = None) -> bool:
         done.lease_owner = None
         done.lease_until = None
         done.last_error = None
-    log.info("task.done", task_id=task_id, kind=kind)
+    # A handler that declined the work finished cleanly, but it did not do the thing. Logging
+    # both as `task.done` is how an empty `data/backups/` sat behind a green log for days.
+    if isinstance(result, dict) and result.get("skipped"):
+        log.warning(
+            "task.skipped", task_id=task_id, kind=kind, reason=str(result.get("reason", ""))[:200]
+        )
+    else:
+        log.info("task.done", task_id=task_id, kind=kind)
     _current_task_id.reset(token)
     return True
 

@@ -6,8 +6,10 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-28** (SESSION.md §59 — price parser reads the emoji-prefixed line,
-Prices alerts panel dropped, 7-day lookback, modern sidebar; §58 forced the import pipeline on)
+Last updated: **2026-08-28** (price sync split into a 60s channel poll + hourly bot ask; buyer
+books now per connected account; a Prices/Inventory/Buyers/profile-drawer UI pass — see the
+closed block below. Earlier the same day: SESSION.md §59 — price parser reads the emoji-prefixed
+line, Prices alerts panel dropped, 7-day lookback, modern sidebar; §58 forced the import pipeline on)
 
 > **This file describes the workstation it was written on.** `data/` is git-ignored — correctly,
 > it holds live credentials — so the database does **not** travel between machines with the code.
@@ -98,6 +100,34 @@ action here — the next action here is *connect a Telegram account and import s
       neither of which moves by accident.
 
 ---
+
+## ✅ Closed 2026-08-28 — price sync split, per-account buyer books, and a UI pass
+
+Reasoning in ROADMAP ("Since the phases") and DECISIONS (**D32–D37**). Tests: **477 passed,
+5 skipped**.
+
+- [x] **Price sync split by source.** Channels are now a 60-second *incremental* poll
+      (`sync_price_channels`: only posts newer than the last parsed one, 180s overlap, 120-msg
+      page); the bot ask stays hourly (`sync_prices_all`). `SCHEDULER_EVERY_TICKS` 120 → 40 so
+      the minute job is actually reached (**D32**, **D33**).
+- [x] **Buyer books are per connected account.** New hourly `sync_buyer_books` reads each
+      connected account's own balance/id/counts/rank with every buyer it has an observed route
+      to; `buyer_balances` gained `account_id` and `seller_account_id` (migrations
+      `a4f1c7e9d2b6`, `b5e2a1c8f3d7`). Buyers cards show **Their account** and **Their balance**
+      with a **by account** selector (**D35**, **D36**).
+- [x] **`seller_health` 15m → 5m**, still only the operator's own durable accounts, never stock
+      (**D34**).
+- [x] **The channel parser reads TG-Lion's "no-plus" line** `62 | 🇮🇩 | Indonesia | 0.20$` — a
+      dial code printed without a `+`.
+- [x] **Verify bounds the dial with a timeout** so one hung exit can't stall a whole import; and
+      a conversation scan on a **revoked** session now returns terminally instead of retrying
+      three times — the symptom side of **[Q17]** below.
+- [x] **UI pass.** Prices dropped the **Held**/**Wanted** columns and the *Held only* toggle (the
+      grid is the price matrix again); Inventory gained a **Dead** tab (quarantined + banned)
+      after Sold; the profile conversation drawer got a readable `.txt` download, a wider panel,
+      a jump-to-newest button, a per-chat meta strip and softer bubbles; the connect picker
+      auto-recognises and pre-selects the operator's own buyers (**D37**). See
+      [`UI-UX.md`](UI-UX.md).
 
 ## ✅ Closed 2026-08-28 — the CI race, and what it says about the harness
 
@@ -239,6 +269,16 @@ stayed `completed`; no account's availability moved. → **[Q17]** below.
 ---
 
 ## 🟠 Next code work
+
+### Opened 2026-08-28 — reconciliation is still balance-only
+
+- [ ] **`reconcile_all` is a placeholder for sale-EVENT reconciliation.** It runs on its 6-hour
+      schedule and mirrors each buyer's *balances and counts* (**D24**), but it does not yet
+      match a buyer's own per-account confirmations back to individual **offers** — the check
+      that catches a sold account we never recorded, or a recorded sale the buyer never
+      acknowledged. The deferred-credit path (TG-Lion's `🎉 Congrats +<phone> Add $` finalising a
+      pending sale, ROADMAP P5–P6) is the first concrete case that needs it, and the per-account
+      books (**D35**) are now the raw material for it.
 
 ### Opened 2026-08-28 — the Sell page removal left two things without a UI (SESSION §57)
 
@@ -385,7 +425,9 @@ written down here.** Three more came from reading the tree itself.
 - [ ] **[Q17] The seven "key not registered" scan failures.** The accounts answered `whoami`
       seconds earlier, through the same exit, in the same process. Concurrent use, or key
       revocation between calls? Unexplained, and it is the only unexplained runtime behaviour
-      currently in the system.
+      currently in the system. *(2026-08-28: the scan now returns terminally on a revoked session
+      instead of retrying three times, so the symptom no longer wastes three dials — but the root
+      cause is still open.)*
 
 - [ ] **[Q15] NewOne's channel status words.** Posts quote a price and add `Open`, `Open again`
       or `Risk control active for this country`. The price is read; the status is not — so a

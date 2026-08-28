@@ -8,48 +8,198 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 `eel/bottle/gevent` on `127.0.0.1:7777`), audited 2026-08-23. That audit is preserved in
 [`docs/audit/2026-08-23/`](docs/audit/2026-08-23/).
 
-> **Status: P0–P6 built and tested; not yet run against live Telegram.** `safe_mode` is
-> on, so no code path can sign an account out until you turn it off deliberately. The
-> whole selling engine — pre-flight, dialogue, classifier, settlement, recovery — is
-> exercised by 426 tests against an in-memory Telegram. The first real run is yours.
+> **Status (2026-08-28): connected to live Telegram.** Real operator accounts sign in;
+> prices and each buyer's own books are read live — **near-real-time from buyer channels
+> (every minute), hourly from the bots**. The selling engine — pre-flight, dialogue,
+> classifier, settlement, recovery — is exercised by **482 tests (477 pass, 5 skipped)**
+> against an in-memory Telegram. `safe_mode` still gates the one destructive step
+> (signing an account out) until you turn it off deliberately.
 
-## On screen
+---
 
-Eleven screens behind one rail: **Dashboard** (a six-step getting-started checklist until the
-first live sale), **Inventory** (the working table: country with flag, name and dial code;
-state; health; worth at today's best price; a pinned actions column), **Sell**, **Prices**,
-**Sales**, **Buyers**, **Imports**, **Activity log**, **Profile** (the Telegram accounts you
-sell *from* — connect one before anything else), **Settings**, and the **Accounts Lab**
-placeholder. `Help` in the topbar starts a spotlight tour of the whole flow; `Ctrl+K` jumps
-anywhere or finds a number.
+## Purpose & goal
 
-Two things you can do by hand, without a run:
+**Purpose.** Sell an inventory of ready-made Telegram accounts to a handful of untrusted
+buyer bots and channels, and keep an honest ledger of every offer, price and payout — without
+ever signing an account out except for a sale that a buyer has confirmed.
 
-* **Preview an import** — the folder is scanned for numbers already held, half-pairs and
-  unreadable files *before* anything is copied. After an import every new account is dialled
-  to prove it still signs in, and its proxy exit is checked; the report fills in live.
-* **Sell one account yourself** — from a row's actions: copy the number, paste it to the
-  buyer's bot or app, then *Get the login code* — the app reads the code Telegram sends to
-  the account being sold and shows it once — and record the sale. If the buyer needs the
-  account signed out to pay (TG GET does), the sign-out runs through the same confirmation,
-  archive and single `log_out` call site as an automated run.
+**Goal.** Beat the inherited tool on the only two axes that move money and risk:
+
+1. **Route each account to the buyer that pays most for its country.** Buyers pay **$0.40–$1.40**
+   per account by country; the historical average sale was **$0.63**. Best-price routing is
+   worth more than every other optimisation combined.
+2. **Make the destructive step impossible to trigger by accident**, and record every fact as a
+   typed database row in integer cents rather than a regex over a chat message.
+
+**Non-goal.** Registration — numbers, SMS activation, captcha, device fingerprints — stays in
+the existing registrator. This app starts at a finished `.session` + `.json` pair.
 
 ---
 
 ## The three things this app does that the old one could not
 
 1. **It knows what buyers pay.** Every buyer publishes a country price list — in chat
-   (`/list`, `/cap`), in a 210K-subscriber channel, or in a mini app. Prices range from
-   **$0.40 to $1.40** per account depending on country and buyer, while the historical
-   average sale was **$0.63**. Routing each account to the buyer that pays most for its
-   country is worth more than every other optimisation in this document combined.
+   (`/list`, `/cap`), in a 210K-subscriber channel, or in a mini app. The app reads all of
+   them, in four formats, and routes each account to the best payer for its country.
 2. **It cannot destroy an account by accident.** The sign-out that deletes a credential runs
    only for a confirmed sale, only for accounts named in a server-issued confirmation token,
    only after a hash-verified archive, and only when the reply came from a pinned buyer
    identity. An unrecognised reply changes nothing.
-3. **It keeps the books.** Every offer, transcript, verdict and price is a database row in
-   integer cents — not a regex over a chat message, which is how 20 of 62 historical sales
-   currently store their price.
+3. **It keeps the books.** Every offer, transcript, verdict, price and buyer balance is a
+   database row in integer cents — not a regex over a chat message, which is how 20 of 62
+   historical sales currently store their price.
+
+---
+
+## Features checklist
+
+**Imports**
+- [x] Preview gate — numbers already held, half-pairs and unreadable files flagged *before* anything is copied
+- [x] Forced full pipeline — every imported account is dialled to prove it still signs in, and its proxy exit is checked
+- [x] Verify bounded by a timeout, so one hung exit/proxy can't stall the whole import
+
+**Inventory**
+- [x] Working table: country (flag · name · dial code), state, health, worth at today's best price, pinned actions
+- [x] Tabs: All · Sellable · Unverified · Held · Sold · **Dead** (quarantined + banned)
+- [x] Sell one account by hand from a row (copy number → get login code → record sale)
+
+**Prices & routing**
+- [x] Best-price routing per country, in integer cents
+- [x] Four price formats parsed, incl. TG-Lion's channel "no-plus" line `62 | 🇮🇩 | Indonesia | 0.20$`
+- [x] **Near-real-time channel prices** — buyer price channels re-read every **60 s** (incremental)
+- [x] Bots asked hourly; account status refreshed every 5 min
+
+**Buyers**
+- [x] Buyers are **data, not code** — two transports, four price formats, four rulebooks
+- [x] **Per-account buyer books** — each buyer's own `account id · balance · counts · rank`, read via `/account` (TG GET) and `/settings` (TG-Lion), **per connected account**
+- [x] "By account" selector on the Buyers screen switches each card to that account's books
+
+**Profile / the accounts you sell *from***
+- [x] Connect an operator account by login (code, and cloud-password branch)
+- [x] **Auto-recognise** the operator's own buyers/channels among reachable chats and pre-select them ("Add all recognised")
+- [x] Conversation drawer — reads live from Telegram, nothing stored; readable **.txt chat download**, jump-to-newest, richer per-chat info
+- [x] First-sync on connect queues the four tasks that make an account useful
+
+**Security**
+- [x] Passphrase-sealed vault for every stored secret (no recovery — write it down)
+- [x] Passphrase-sealed **TOTP two-factor**
+- [x] `safe_mode` blocks any sign-out until deliberately disabled
+- [x] Full audit trail; **no message content is ever stored**
+
+---
+
+## Technology
+
+**Backend**
+
+| Layer | Choice | Why |
+|-------|--------|-----|
+| Language | **Python 3.12** | Telethon is the mature Telegram MTProto client; the registrator is already Python. |
+| API | **FastAPI** | Typed request/response, loopback-only, async where it counts. |
+| ORM / schema | **SQLAlchemy 2.0** + **Alembic** | Typed models; migrations run at startup (desktop tool, no DBA). |
+| Database | **SQLite (WAL)** | Single operator, file-local, one writer + concurrent readers. |
+| Telegram | **Telethon 1.43** + **cryptg** | MTProto sign-in, chat reads, sends; fast crypto. |
+| Proxies | **python-socks** | Each account dials through its own SOCKS exit. |
+| Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
+| 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
+| Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
+| Tests | **pytest** — 482 (477 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+
+**Frontend**
+
+| Layer | Choice | Why |
+|-------|--------|-----|
+| UI | **React 18** | Component model for eleven data-dense screens. |
+| Build | **Vite 6** | Fast build to `app/web/dist/` (gitignored; served by the app). |
+| Language | **TypeScript** | The API's types, end to end. |
+| Server state | **TanStack Query v5** | Caching, refetch-on-focus, live tickers. |
+| Styling | **Tailwind** (v4 tokens) | Theme-aware, dense, consistent. |
+
+Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
+
+---
+
+## The buyers
+
+| Buyer | Handle | How you sell | How prices arrive | Own books |
+|-------|--------|--------------|-------------------|-----------|
+| **TG-LioN \| API** | `@TGLionAPI_bot` | Bot chat (`/sell`) | `/list` in chat · channel [@TGLion_API](https://t.me/TGLion_API) (210K subs), read every minute | `/settings` |
+| **TG GET** | `@tg_get2_bot` | Bot chat | `/cap` in chat | `/account` |
+| **NewOne Receiver** | `@Virtual_Nuumberr_bot` | **Telegram mini app** | mini app + its channel (read every minute) | — |
+| *BOT - STAR* | `@STTAR1_BOT` | *dormant — configured, never used* | — | — |
+
+Two transports, four price formats, four rulebooks — so buyers are **data, not code**. Full
+specification: [`docs/BUYERS.md`](docs/BUYERS.md).
+
+---
+
+## Workflows
+
+### Backend workflows
+
+Everything side-effectful runs through the durable worker; the scheduler only enqueues.
+
+* **Connect an account** — login (code → optional cloud password) → **first sync** queues four
+  tasks in order: `seller_sync` → `seller_conversation_scan` → `sync_prices_all` →
+  `sync_buyer_books` (books last, so the scan's routes to the buyers already exist).
+* **Import** — preview gate → copy pairs → per-account verify (bounded by a timeout) + proxy
+  dial → the report fills in live.
+* **Price refresh (two cadences)** — buyer **bots asked hourly** (`sync_prices_all`); buyer
+  price **channels read every 60 s** (`sync_price_channels`), **incrementally** — only posts
+  newer than the last one parsed, so a per-minute poll costs one small request, not a
+  7-day/500-message replay. A parsed price never overwrites a good one with a failed read.
+* **Buyer books** — `sync_buyer_books` reads each buyer's own account page (`/account`,
+  `/settings`) **through each connected account** it has an observed route to, and mirrors
+  `account id · balance · counts · rank`, tagged with the account it came through. Hourly, and
+  once on connect. Never cold-messages a buyer from an account that hasn't seen it.
+* **A sale** — pre-flight → buyer dialogue → classify the reply against the buyer's markers →
+  archive (hash-verified) → the single `log_out` call site → settle in cents → reconcile.
+* **Account status** — a cheap `whoami` every 5 min, on the operator's own durable accounts
+  only. Fragile stock is never polled in real time (Telegram would revoke it); its status is
+  event-driven.
+
+### Frontend workflows
+
+Every screen is a thin, typed view over the API; nothing side-effectful happens in the
+browser.
+
+* **Data flow** — UI (TanStack Query) → API (FastAPI) → worker/services → Telegram / database
+  → back to the UI, which refetches on focus and on a live ticker. Screens render server state;
+  they never hold the truth.
+* **Inventory** — the working table; select rows to verify or sell; the Dead tab collects
+  quarantined and banned accounts.
+* **Prices** — the country × buyer matrix, best price highlighted, age shown; routing refuses a
+  price older than its window.
+* **Buyers** — one card per buyer with its markers, prices, sources and **own books**; the
+  "by account" selector switches the books to the connected account you pick.
+* **Profile** — connect an account; browse its reachable chats with recognised buyers/channels
+  pre-selected; open the read-only conversation drawer (live, nothing stored) and download a
+  chat as text.
+
+Every flow, end to end: [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md).
+
+---
+
+## On screen
+
+Ten screens behind one rail: **Dashboard** (a getting-started checklist until the first live
+sale), **Inventory** (the working table: country with flag, name and dial code; state; health;
+worth at today's best price; a pinned actions column, with a **Dead** tab), **Prices**,
+**Sales**, **Buyers**, **Imports**, **Activity log**, **Profile** (the Telegram accounts you
+sell *from* — connect one before anything else), **Settings**, and the **Accounts Lab**
+placeholder. `Help` in the topbar starts a spotlight tour; `Ctrl+K` jumps anywhere or finds a
+number.
+
+Two things you can do by hand, without a run:
+
+* **Preview an import** — the folder is scanned for numbers already held, half-pairs and
+  unreadable files *before* anything is copied. After an import every new account is dialled to
+  prove it still signs in, and its proxy exit is checked; the report fills in live.
+* **Sell one account yourself** — from a row's actions: copy the number, paste it to the
+  buyer's bot or app, then *Get the login code* — the app reads the code Telegram sends to the
+  account being sold and shows it once — and record the sale. If the buyer needs the account
+  signed out to pay (TG GET does), the sign-out runs through the same confirmation, archive and
+  single `log_out` call site as an automated run.
 
 ## What it does not do
 
@@ -57,25 +207,12 @@ Registration. Numbers, SMS activation, captcha solving and device fingerprints s
 existing registrator; this app starts at a finished `.session` + `.json` pair. See
 [`docs/ROADMAP.md`](docs/ROADMAP.md#what-should-not-be-built).
 
----
-
-## The buyers
-
-| Buyer | Handle | How you sell | How prices arrive |
-|-------|--------|--------------|-------------------|
-| **TG-LioN \| API** | `@TGLionAPI_bot` | Bot chat (`/sell`) | `/list` in chat · channel [@TGLion_API](https://t.me/TGLion_API) (210K subs) |
-| **TG GET** | `@tg_get2_bot` | Bot chat | `/cap` in chat |
-| **NewOne Receiver** | `@Virtual_Nuumberr_bot` | **Telegram mini app** (Payment · Accounts · Orders) | mini app + its channel |
-| *BOT - STAR* | `@STTAR1_BOT` | *dormant — configured, never used* | — |
-
-Two transports, three price formats, three rulebooks — so buyers are **data, not code**. Full specification: [`docs/BUYERS.md`](docs/BUYERS.md).
-
 ## Documentation map
 
 | # | Document | What it answers |
 |---|----------|-----------------|
 | 1 | [`docs/PRODUCT.md`](docs/PRODUCT.md) | The product, the users, the vocabulary, the business rules, the invariants. |
-| 2 | [`docs/BUYERS.md`](docs/BUYERS.md) | The three buyers in detail, the transports, the price engine, best-price routing. |
+| 2 | [`docs/BUYERS.md`](docs/BUYERS.md) | The buyers in detail, the transports, the price engine, per-account books, best-price routing. |
 | 3 | [`docs/ANALYSIS.md`](docs/ANALYSIS.md) | What the inherited docs got right and wrong, what is verified, what is still open. |
 | 4 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Every locked decision with its reason and what would overturn it. |
 | 5 | [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md) | The stack, justified per choice, with the alternative that would win elsewhere. |
@@ -88,6 +225,7 @@ Two transports, three price formats, three rulebooks — so buyers are **data, n
 | 12 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | The runbook: rituals, incidents, jobs, backups. |
 | 13 | [`docs/MIGRATION.md`](docs/MIGRATION.md) | Legacy folders and ledgers → this database, with acceptance numbers. |
 | 14 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Five phases, and what must not be built. |
+| 15 | [`docs/TODO.md`](docs/TODO.md) | The live worklist: what's done, what's next. |
 
 ## Running it
 
@@ -95,9 +233,9 @@ Two transports, three price formats, three rulebooks — so buyers are **data, n
 run.cmd
 ```
 
-That creates the virtual environment if needed, starts the app on
-`http://127.0.0.1:8765` and opens it. On first run you choose a passphrase — it encrypts
-every stored secret and there is no recovery, so write it down.
+That creates the virtual environment if needed, starts the app on `http://127.0.0.1:8765` and
+opens it. On first run you choose a passphrase — it encrypts every stored secret and there is
+no recovery, so write it down. Restarting applies any pending database migrations at startup.
 
 From a fresh clone:
 
@@ -126,12 +264,12 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 426 tests
+.venv/Scripts/python.exe -m pytest                    # 482 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 
-The database and the vault live in `data/`, which is gitignored — one committed
-`.session` file would publish a live account.
+The database and the vault live in `data/`, which is gitignored — one committed `.session`
+file would publish a live account.
 
 ## Repository layout
 
@@ -139,33 +277,32 @@ The database and the vault live in `data/`, which is gitignored — one committe
 .
 ├── app/
 │   ├── server/               # FastAPI + worker: api · services · domain · infra
-│   │   ├── domain/           # PURE: phones, sidecars, credentials, states
-│   │   ├── infra/            # db, models, vault, secrets, logging
-│   │   ├── services/         # importing, inventory, auth, audit
-│   │   └── migrations/       # alembic
+│   │   ├── domain/           # PURE: phones, sidecars, price parsers, buyer messages, states
+│   │   ├── infra/            # db, models, vault, secrets, telegram gateway, logging
+│   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, audit
+│   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 426 tests, incl. acceptance against the real folders
-├── docs/                     # the 14 documents above
+├── tests/                    # 482 tests, incl. acceptance against the real folders
+├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)
-├── Accounts files/           # importer fixture: 3 pairs + 2 orphans, all duplicates
-├── ref image.PNG             # buyer evidence: the NewOne mini app and the bot list
 ├── run.cmd  requirements.txt  alembic.ini  ruff.toml  pytest.ini
+├── SESSION.md                # the running build log, newest section last
 └── README.md
 ```
 
 ## The one rule
 
 Telethon's `log_out()` **deletes the `.session` file**, and the auth key inside it *is* the
-account. Every decision in these documents exists so that step happens exactly when a buyer
-has confirmed a sale, exactly once, and never because a program misread a sentence.
+account. Every decision in these documents exists so that step happens exactly when a buyer has
+confirmed a sale, exactly once, and never because a program misread a sentence.
 
 ---
 
 ## Compliance note
 
 Trading Telegram accounts is against Telegram's Terms of Service, and buyer platforms can
-disappear, ban, or refuse payment with no recourse — one of the three buyers is publicly
-threatening to shut down a rival. This is not a legal opinion; it is an engineering
-constraint, and the architecture treats it as one: inventory is perishable, counterparties
-are untrusted, and the record-keeping is built to outlive both.
+disappear, ban, or refuse payment with no recourse — one of the buyers is publicly threatening
+to shut down a rival. This is not a legal opinion; it is an engineering constraint, and the
+architecture treats it as one: inventory is perishable, counterparties are untrusted, and the
+record-keeping is built to outlive both.

@@ -14,11 +14,11 @@ Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
 | A | Import and verify | Operator gives a local path | Yes |
 | B | Sell a batch (dry or live) | Operator confirms a run | **Settlement is not** |
 | C | Country full → retarget | A buyer says a country is full | Yes |
-| D | Real-time prices | A channel post, a poll, or on demand | Yes |
+| D | Real-time prices | Channels every 60s, bots hourly, or on demand | Yes |
 | E | Teach the classifier | An unknown transcript | Yes |
 | F | Connect and manage a seller account | Setup, health sweep, or authorisation lost | Yes |
 | G | Verification sweep | Nightly, or before a run | Yes |
-| H | Reconciliation and balances | Nightly | Yes |
+| H | Reconciliation and balances | Books hourly + on connect; reconcile every 6h | Yes |
 | I | Classify an account's conversations | Operator, or an import opt-in | Yes |
 | — | Crash recovery | Process restart | n/a |
 
@@ -330,12 +330,17 @@ The operator's requirement: *sell at the highest price.* Three intake paths, one
 result.
 
 ```
-(a) CHANNEL LISTENER — always on, seconds of latency
-    new post in a pinned price channel  ──► parser (pure, per format)
-    the lookback window is parsed as ONE list: both real channels post a
-    single country per message, and replaying them separately walks each
-    country through its own price history                          (D26)
-(b) SCHEDULED POLL — hourly and before every run
+(a) PRICE CHANNELS — read every 60s, near-real-time
+    the sync_price_channels job → sync_all(channels_only=True) each minute
+    new posts in a pinned price channel  ──► parser (pure, per format)
+    the window is parsed as ONE list: both real channels post a single
+    country per message, and replaying them separately walks each country
+    through its own price history                                  (D26)
+    INCREMENTAL after the first full read: each minute reads only posts
+    newer than the channel's last parsed one (180s overlap, 120-msg page),
+    not the 7-day/500-msg window — so a per-minute cadence stays cheap
+(b) BUYER BOTS — asked HOURLY, and before every run
+    the sync_prices_all job
     bot_chat: send /list or /cap to the pinned peer, read the reply.
               TG-Lion's /list answers with a Sell|Buy menu, and Sell is a
               DEEP LINK, so pressing it means sending /start <payload>
@@ -344,6 +349,8 @@ result.
 
     (a) runs BEFORE (b) for each buyer, so the buyer's own complete list
     has the last word over an announcement from six weeks ago       (D26)
+    all reads go through the operator's durable connected account,
+    never the fragile stock
                          │
                          ▼
          normalise → (buyer, country_iso, dial_code, price_cents, qty, source,
@@ -425,6 +432,9 @@ Profile → "Connect an account" → phone → code → (cloud password) → con
   POST /sellers/login/code {login_id, code}
        └─ password_needed? → POST /sellers/login/password
   → authorized=1, active=1; the session is stored OUTSIDE the account vault
+  on connect a first-sync chain is queued (FIRST_SYNC_KINDS): seller_sync →
+    seller_conversation_scan → sync_prices_all → sync_buyer_books — books LAST,
+    so the scan's observed routes exist before the books are asked along them
 ```
 
 The login id is short-lived and in memory; codes are never logged (**I7**). The whole path goes
@@ -437,10 +447,11 @@ directory.
 **A connected account is then kept honest and managed:**
 
 ```
-every 15 min   seller_health sweep: whoami ONLY per authorised account (a snapshot enumerates
-               up to 500 dialogs — doing that every quarter-hour earns a flood wait, §49 E) ·
-               a DEAD session flips authorized=0 with a reconnect reason (never a sign-out) ·
-               UNREACHABLE never demotes · a flood wait sets cooldown_until
+every 5 min    seller_health sweep: a cheap whoami ONLY per authorised account, never stock (a
+               snapshot enumerates up to 500 dialogs — doing THAT every few minutes earns a flood
+               wait, §49 E — so the routine sweep is whoami only) · a DEAD session flips
+               authorized=0 with a reconnect reason (never a sign-out) · UNREACHABLE never
+               demotes · a flood wait sets cooldown_until
 on demand      POST /sellers/{phone}/sync         one full check now (whoami + a fresh snapshot
                                                   of the face and chat counts)
 first check    the face and counts are also taken once automatically, the first time an
@@ -484,19 +495,26 @@ decisions.
 ## 12. Workflow H — reconciliation and balances
 
 ```
-jobs.reconcile (nightly)
+jobs.reconcile_all (every 6h) — a PLACEHOLDER that reports rather than pretends
   ① internal   sales without an archive manifest · archives without a sale ·
                offers stuck non-terminal · quarantine age                  (F5, C7)
-  ② buyer-side balances: NewOne (mini app)
-               → mirror balance / pending / income                          (B31)
-  ③ buyer-side counts: parse TG GET's status messages
-               "ID: 1425822773 ✅ Verified accounts: 27 ❌ Un…"              (N12)
+  ② sale events: match a buyer's "Congrats +phone Add $X" receipts to our
+               sales and finalise the pending ones. Waits on the seller client
+               reading buyer history itself (P2); reconcile_buyer /
+               reconciliation.ingest already parses those lines            (N12)
   ▼
 report both directions:
   • sales we recorded that the buyer does not acknowledge
   • buyer income we cannot attribute to a sale
   • pending money older than the buyer's stated verification window        (Q14)
 ```
+
+**Balances moved to their own faster job.** The buyer's-books mirror is no longer part of
+reconciliation. `jobs.sync_buyer_books` runs hourly and on connect, reading each buyer's own
+account page — TG GET's `/account`, TG-Lion's `/settings` — through **every** connected account
+that has an observed route to that buyer, and tagging each row with the account it came through,
+because a buyer keeps a separate account (id, balance, sold/verified and unverified counts, rank)
+per operator Telegram (**B31**, **D24**). NewOne's mini-app Payments overview stays read + assist.
 
 This is the first independent check this operation has ever had on its own numbers.
 

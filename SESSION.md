@@ -5996,3 +5996,171 @@ the operator's call, and a fuzzy title match is exactly the kind of magic that m
   design. Once attached, the parser and the 7-day window do the rest.
 - **A sighted UI pass** still outstanding (spacing/type): I fixed the structural scroll and the
   scrollbar look, but Chrome refuses localhost here, so the fine polish wants your eyes.
+
+## 60 · 2026-08-28 — The price sync splits by source: channels live, bots hourly; and a screen-by-screen batch
+
+**Asked:** a batch — on Prices, drop the Held and Wanted columns and the "Held only" toggle, and
+fix NewOne's country prices; on Inventory, add a Dead tab after Sold; on the conversation drawer,
+give the CSV an alternative that carries the actual chat, and make the read-only drawer wider with
+better message styling, jump-to-newest and more per-chat info; sync prices in **real time** while
+running and catch up from last-off on startup — but buyer *bots* only hourly, only *channels*
+live; and after connecting an account, pre-select the recognised bots and channels.
+
+### Prices, Inventory, the drawer
+
+- **Prices** lost the Held and Wanted columns and the "Held only" toggle and its filter — the
+  matrix is prices now, not stock.
+- **Inventory** gained a **Dead** tab (quarantined + banned) after Sold, so a dead-on-import
+  account has a home instead of vanishing from every tab.
+- **The conversation drawer** got a readable **.txt download** of the loaded chat (the CSV carries
+  metadata only, by the no-stored-content rule, so it never held the words); a wider panel
+  (`max-w-3xl`); a **jump-to-newest** button that appears once you scroll up and re-pins to the
+  bottom when you return; a per-chat meta strip (type, members, unread, last active,
+  pinned/archived); and softer, defined bubbles.
+
+### The sync splits by source
+
+The old single 15-minute pass became two, because a channel post and a bot answer are not the
+same kind of thing:
+
+- **Bots stay hourly** (`sync_prices_all`). A `/list` or `/cap` is a heavier round-trip and a
+  bot's prices barely move within the hour; pinging every minute is a flood-wait risk for nothing.
+- **Channels go near-real-time** — a new `sync_price_channels` job every **60 seconds**, running
+  `sync_all(channels_only=True)`, which reads each buyer's price channel and skips the bot ask.
+- **Account status** (`seller_health`) tightened 15m → **5m** — a cheap `whoami`, on the
+  operator's *own* connected accounts only. Stock is never in this loop: those are fragile
+  official-api_id sessions, and polling them in real time is how Telegram revokes them. Their
+  status stays event-driven.
+- The scheduler had to keep up: `SCHEDULER_EVERY_TICKS` 120 → 40 (~20s idle) so a 60-second job
+  fires on the minute.
+
+All of this reads through the operator's connected account, which signs in with
+`seller_api_id=2040` (Telegram Desktop) — durable, unlike the Android api_id=6 the stock carries.
+
+### Auto-recognise on connect
+
+The connect picker now knows the operator's own buyers. A reachable **bot** is matched *exactly* —
+same pinned peer id or same `@handle`; a **channel** is matched *strictly* — the buyer's whole
+display name, or its handle stripped of punctuation, inside the chat title. Recognised chats sort
+to the top with a badge, a channel's buyer is pre-filled in its dropdown, and an **"Add all
+recognised"** banner attaches them in one click. Deliberately a pre-select, not a silent
+auto-attach: a wrong channel-to-buyer link would feed the wrong prices, so the operator confirms.
+
+### NewOne, attached
+
+NewOne's channel — the §59 data gap — is attached for the running instance (`buyer_channels` row),
+and its 26 countries parse. The near-real-time job now keeps it fresh by the minute.
+
+**Verified:** full suite green; `tsc`/`vite build` clean; a `channels_only` test asserts the
+channel is read and the bot is *not* asked.
+
+### What it leaves open
+- The near-real-time cadence (60s) is a tunable, not a law; true push would want a persistent
+  listener, which the single-session model can't hold without lock contention.
+
+## 61 · 2026-08-28 — Incremental channel reads, and the TG-Lion line the parser threw away
+
+**Asked:** make the channel sync "always live," and — mid-turn, with the format pasted — attach
+TG-Lion's own price channel, which has *both* a bot country list and a live update channel.
+
+### The parser was silently dropping it
+
+TG-Lion's channel posts one country a line: `62 | 🇮🇩 | Indonesia | 0.20$`. That is the pipe
+format — but with the dial code written **without a `+`** (the bot `/list` writes
+`+7 | 🇷🇺 | Russia | 1.4$`). Two things dropped it, and dropped it *silently* — not even filed as
+unreadable:
+
+- `_CHANNEL_DIAL` required a leading `+`. Now optional: `^\+?(?P<dial>\d{1,4})$`. The
+  ISO-agreement check (a dial and its flag must name the same country) is what keeps a bare
+  number honest.
+- The leading-junk trim ate the dial. A bare `62` starts with a digit, and the shared trim treats
+  a digit as junk (so a numbered `1. …` line loses its `1.`). A pipe-specific trim,
+  `_strip_pipe_leading`, preserves a leading digit; the ISO/arrow paths keep the stricter one.
+
+Verified against the operator's exact line (`62 | 🇮🇩 | … | 0.20$` → id/+62/20¢), a no-flag line
+resolved by its unique dial (`977 | Nepal | 0.35$` → np), and the dash-rule the channel pads posts
+with (ignored, not flagged). Pinned by a fixture line and a test.
+
+### Incremental, so a minute-cadence poll is cheap
+
+Re-reading a 7-day, 500-message window every 60 seconds would draw flood-waits on the one account
+that reads *all* prices. So the near-real-time pass reads **incrementally**: only posts newer than
+the channel's last parsed one (a 180-second overlap so a boundary post is never missed, a
+120-message page). The first read of a channel, and the hourly full pass, still take the whole
+window. `_listen(..., incremental=True)` on the `channels_only` path; the persisted `last_post_at`
+is the bound. A test seeds an 8-day-old post and a 10-second-old post and asserts only the fresh
+one is read.
+
+**Verified:** pricing + price-sync suites green, incl. the two new tests.
+
+### What it leaves open
+- Recognition misses TG-Lion's channel title (`TG-Liои We buy from you` — Cyrillic homoglyphs),
+  so that one is attached by hand. A miss, not a mis-match: the safe direction.
+
+## 62 · 2026-08-28 — Buyer books: the buyer's own account page, on the Buyers card
+
+**Asked:** the operator pasted TG GET's `/account` and TG-Lion's `/settings` replies (id,
+verified/sold counts, balance, rank) and wanted the Buyers cards to show that — account id,
+balance, the full picture — after a connect-time sync.
+
+### The feature was half-built
+
+The parser (`domain/buyer_messages.parse_balance`) already read both replies, and `buyer_balances`
+already stored a mirror. Two gaps: **nothing ever sent the commands** — `reconcile_all` was a
+placeholder that read nothing — and the buyer's **account id was parsed and dropped** (no column).
+
+- The read rides the hourly bot pass: alongside `/list`/`/cap`, the sync asks the buyer's
+  *account* command (`/settings`, `/account`) and mirrors what comes back via a new
+  `reconciliation.record_balance`.
+- `buyer_balances.account_id` added (migration `a4f1c7e9d2b6`), so the buyer's id for us — TG GET's
+  `8852742852`, TG-Lion's `8852742852` — is kept next to the balance, not only in the raw text.
+- The API grew `their_account_id`, `their_unverified_count`, `their_rank`; the Buyers card shows
+  **Their account** (`#id · rank`) and **Their balance** (`$ · N accts · unverified · age`).
+
+**Verified:** an end-to-end test drives a fake `/settings` reply and asserts id `8852742852`,
+`$2.30`, 17 accts, `VIP1` are stored and surfaced. Full suite green.
+
+### What it leaves open
+- The count conflates TG-Lion's "total sell" and TG GET's "verified accounts" into one field,
+  shown neutrally as "accts".
+- `reconcile_all` is still a placeholder for the *event* side (the "Congrats +phone Add" verdicts).
+
+## 63 · 2026-08-28 — The books are per account: diagnosing "it shows the old account" from the database
+
+**Asked:** the operator connected a *second* account, synced — and the Buyers page still showed
+the first account's info; the "by account" menu wouldn't switch it.
+
+### The database told the story
+
+Two connected accounts (`…1680`, older; `…3115`, the new one), both proven to reach both buyers.
+But **every** `buyer_balances` row showed the same buyer-side id, read through the *oldest* account
+— because `sync_all` picks the first reachable seller. The books weren't stored *per account*, and
+the "by account" selector only filtered which buyers were *listed* (by who can reach them); it
+never switched the account *info*. So the new account's books were never read, and never shown.
+
+### Per-account, or nothing
+
+A buyer keeps a **separate account per operator Telegram** — TG GET calls one of them `8852742852`
+and would call the other something else. So the books have to be per account:
+
+- **`sync_buyer_books`** — a new service and hourly job that connects **each** account in turn and
+  asks only the buyers that account has an **observed route** to (its own scan saw the bot), never
+  cold-opening a chat. Queued **last** on connect, after the scan, so the routes exist.
+- **`buyer_balances.seller_account_id`** (migration `b5e2a1c8f3d7`) tags each mirror with the
+  account it was read through. The balance read moved out of `sync_all` (one account) into this
+  per-account loop.
+- The API returns **`their_books`** — one entry per connected account — and the Buyers card's
+  **"by account"** selector now switches to that account's own books (or "not read here" if that
+  account has no relationship with the buyer yet).
+
+The read only touches the operator's durable accounts; a newly connected one will now message the
+buyer bots to learn its own books, which is why it was connected.
+
+**Verified:** full suite **477 passed, 5 skipped**. New tests: books stored tagged with the account
+they came through, and an account with no route is not asked. First-sync now queues four tasks
+(test updated). The FastAPI app builds; the migration chain applies None → `b5e2a1c8f3d7`.
+
+### What it leaves open
+- The browser automation here can't reach the loopback server (a different Chrome context), so the
+  live UI was diagnosed from code + the database, not seen. The operator restarts to pick up the
+  new sync + migration.

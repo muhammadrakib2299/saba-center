@@ -104,6 +104,10 @@ Availability · Liveness · **Best price now** (buyer + $, from the matrix) · L
 Row actions: open drawer · verify · hold/release · quarantine · copy phone.
 Bulk: verify · hold · release · **Sell selected →**.
 
+State quick-tabs sit above the table with live counts; a **Dead** tab after Sold (added
+2026-08-28) gathers what failed to sign in — `quarantined` + `banned` — so stock that arrived
+dead has one place to be found instead of hiding inside the availability filter.
+
 Drawer, top to bottom: the **face** — profile photo, name, username, Telegram id — then
 readiness, identity, **conversations**, provenance (import, provider, register time), the
 **whole** device fingerprint, proxy (host and port only), and the event timeline.
@@ -185,6 +189,11 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
   tolerance — the underpayment detector.
 - Refresh per buyer, and a visible timestamp for each source. Channel-fed buyers show *live*.
 
+The grid is the price matrix and nothing else. The **Held** and **Wanted** demand columns and
+the *Held only* toggle were removed 2026-08-28: inventory demand is Inventory's job, and folding
+it into a live-price screen made a current-price surface read as half a stock report. A single
+*"N accounts wanted"* still rides in the header, where a summary belongs.
+
 ### 4.5 Sales
 
 - A date range that is **always visible and always applied** (**C8**), defaulting to 30 days
@@ -201,6 +210,14 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
 
 One card per buyer — three active, one dormant — showing transport, pinned status,
 live-runs status, offerable count, average payout, and price freshness.
+
+**Their side of the books** (2026-08-28). Each card also shows the buyer's *own* view of us:
+**Their account** (`#id · rank`) and **Their balance** (`$ · N accounts · unverified · age`),
+read through our connected accounts rather than from our ledger. Because a buyer keeps a
+**separate** account per connected Telegram (**D35**), the page's existing **by account**
+selector now switches the card to that account's books; *every account* shows the newest reading
+across them. Our figure beside theirs is the reconciliation signal (**B31**) — read only along a
+route the account has actually observed (**D36**), never a cold message.
 
 Per buyer: identity (handle **and pinned peer id**, with a warning banner if the handle now
 resolves elsewhere — **N1**), the command set (they differ: `/sell` vs `/accounts`, `/list` vs
@@ -296,6 +313,24 @@ leaves the Telegram session alone. Signing out destroys a credential and belongs
 where it completes a sale — the same word for both operations is exactly the confusion this
 separation exists to prevent. A dead session that fails a `whoami` flips to *reconnect* with a
 plain reason; it is never signed out to fix it.
+
+**Reading a conversation** (2026-08-28). Opening a chat from the Conversations tab slides out a
+wider drawer (`max-w-3xl`) that lays the messages oldest-to-newest — the order a person reads a
+chat in — with a floating **Jump to newest** button that tracks how far the reader has scrolled
+and re-pins to the foot the moment a new page lands. A per-chat meta strip states what the chat
+*is*: type, members, unread, last active, pinned/archived; the bubbles are softened. A
+**download** saves the loaded chat as a readable `.txt`, built from what is on screen — the CSV
+export still carries only metadata, because the no-stored-content rule (P7) forbids a message
+body from ever being persisted.
+
+**Connecting** (2026-08-28). The Bots & channels picker now recognises the operator's own buyers
+among the reachable chats and **pre-selects** them: an **exact** match for a bot (peer id or
+`@handle`), a stricter **likely** match for a channel (the buyer's display-name or handle sitting
+inside the chat title, with its buyer pre-filled in the dropdown). Recognised chats sort to the
+top with a *recognised*/*suggested* badge, and an **Add all recognised** banner attaches them in
+one click — all inactive, live runs off. It is a pre-select, not a silent auto-attach: the
+operator still confirms, because a wrong channel-to-buyer link would feed the wrong prices
+(**D37**, and cf. **D22**).
 
 ### 4.9 Settings
 

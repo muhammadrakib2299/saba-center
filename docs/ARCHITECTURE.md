@@ -109,8 +109,8 @@ tasks(id, kind, payload, state, attempts, max_attempts, next_run_at,
   `sign_out` are the latter — on ambiguity they stop and ask, because a double-send burns an
   account and a double-logout hides a failure.
 
-Task kinds: `import_path`, `verify_account`, `run_offer`, `settle_offer`, `sync_prices`,
-`sync_balances`, `purge_session`, `check_proxy`, `reconcile`, `backup`.
+Task kinds: `import_path`, `verify_account`, `run_offer`, `settle_offer`, `sync_prices_all`,
+`sync_price_channels`, `sync_buyer_books`, `purge_session`, `check_proxy`, `reconcile`, `backup`.
 
 ## 5. The Telegram gateway
 
@@ -123,7 +123,7 @@ class TelegramGateway(Protocol):
     async def account_client(self, cred: Credential) -> AccountSession: ...
 
 class SellerSession(Protocol):
-    async def whoami(self) -> VerifyResult                # the 15-min health check
+    async def whoami(self) -> VerifyResult                # the 5-min health check
     async def snapshot(self) -> AccountSnapshot           # its face and chat counts
     async def dialogs(self, limit: int) -> list[DialogMeta]  # the conversation scan's input
     async def send(self, peer: PinnedPeer, text: str) -> MessageRef: ...
@@ -205,9 +205,18 @@ itself a way to lose an account.
 
 ### 6.2 The channel listener
 
-The only always-on subscriber in the system. It joins each configured price channel with the
-seller client and receives posts as Telegram updates, so a price change reaches the matrix in
-seconds rather than at the next poll.
+Prices arrive on **two cadences**, both read through the operator's durable connected account
+(never the fragile stock). The buyers' price **channels** are read near-real-time — the
+`sync_price_channels` job runs every **60 seconds** and calls `sync_all(channels_only=True)`, so
+a channel change reaches the matrix in about a minute — while the buyer **bots** are asked once
+an **hour** (`sync_prices_all`): a channel post is live the moment it lands, but pinging a bot
+every minute is a rate-limit risk for a price that barely moves within the hour.
+
+**Channel reads are incremental.** The first read of a channel, and the hourly full pass, take
+the whole window (`CHANNEL_LOOKBACK_DAYS=7`, up to `CHANNEL_LOOKBACK_LIMIT=500` messages); every
+near-real-time pass after that reads only what is newer than the channel's last parsed post — a
+180-second overlap (`CHANNEL_INCREMENTAL_OVERLAP_S`) and a small 120-message page
+(`CHANNEL_INCREMENTAL_LIMIT`) — so a per-minute cadence never replays the 7-day history.
 
 ```
 channel post ──► parser (pure, per format) ──► normalised quotes
@@ -355,7 +364,7 @@ class AppError(Exception):
 app/server/
 ├── main.py                  # FastAPI app + lifespan (db, vault, worker, scheduler)
 ├── config.py                # pydantic-settings
-├── worker.py                # one asyncio consumer + one @handler per task kind (14)
+├── worker.py                # one asyncio consumer + one @handler per task kind (19)
 ├── jobs.py                  # scheduled work; each job's last run is a row in `settings`
 ├── schema.py                # ensure_schema() — what every test builds against
 ├── cli.py                   # doctor import accounts stats proxy-refresh verify
@@ -382,7 +391,7 @@ app/server/
 │   ├── telegram/            # gateway.py (port) · telethon_gateway.py · fake.py
 │   │                        #   ← the ONLY place Telethon is imported
 │   ├── vault.py  secrets.py  logging.py
-└── migrations/              # alembic — 14 revisions, head 4d2b6f7c8e91
+└── migrations/              # alembic — 18 revisions, head b5e2a1c8f3d7
 ```
 
 **There is no `listener/` and no `events/`.** The channel listener is part of `price_sync`,

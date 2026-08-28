@@ -448,10 +448,17 @@ expensive mistake rather than choosing slowly.
 
 | Priority | Source | Latency | Notes |
 |:--:|--------|---------|-------|
-| 1 | **Channel post** | seconds — a Telegram update | `@TGLion_API` (`2335370166`); *NewOne Receiver News* (`3962208686`) |
-| 2 | **Chat command** | on demand, and before every run | `/list → Sell`, `/cap`. NewOne has none |
+| 1 | **Channel post** | read every 60 s, incrementally | `@TGLion_API` (`2335370166`); *NewOne Receiver News* (`3962208686`) |
+| 2 | **Chat command** | asked hourly, and before every run | `/list → Sell`, `/cap`. NewOne has none |
 | 3 | **Mini app** | on refresh | NewOne's own list — not read yet |
 | 4 | **Manual** | never expires | Operator override, visibly flagged |
+
+**Two cadences, on purpose (2026-08-28).** A **channel is listened to every 60 s** — an
+incremental read of only what is new since the last parsed post — while the **bots are asked
+hourly** and before every run. Pinging a bot each minute is a rate-limit risk for a price that
+barely moves within the hour; a channel post, by contrast, is a live update worth catching at
+once (**N17**). The first read of a channel, and every hourly pass, still replays the whole
+window.
 
 Both channels post **one country per message**, so the reader replays the whole lookback window
 oldest-first rather than stopping at the newest post that parsed. Stopping there recorded a

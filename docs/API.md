@@ -203,7 +203,8 @@ POST   /tasks/{id}/retry         re-queue a failed or dead task. An import start
 
 ```
 GET    /buyers                       + offerable counts, price freshness, live_runs_enabled,
-                                       peer status, transport
+                                       peer status, transport, each buyer's own books per
+                                       connected account
 GET    /buyers/{key}                 one buyer, same shape as a row of the list
 PATCH  /buyers/{key}                 {active, live_runs_enabled, requires_sign_out, notes}
 POST   /buyers/{key}/pin-peer        resolves the handle once and pins the id       (B13)
@@ -281,8 +282,15 @@ GET    /reports/decay            dead-rate over time, per country               
 GET    /reports/otp              login-code success per country                     (R3)
 ```
 
-Each buyer's mirrored balance rides on `GET /buyers` (`their_balance_cents`,
-`their_sold_count`, `their_balance_at`); it is written by a reconcile, not fetched on its own.
+Each buyer's own books ride on `GET /buyers`, read from the buyer's own account page — TG GET's
+`/account`, TG-Lion's `/settings` — never from our ledger (**D24**). The flattened `their_*`
+fields (`their_balance_cents`, `their_account_id`, `their_sold_count`, `their_unverified_count`,
+`their_rank`, `their_balance_at`) are the newest reading across every connected account;
+`their_books[]` breaks them out one per account (`BuyerBookOut` = `seller_phone`, `seller_label`,
+`account_id`, `balance_cents`, `sold_count`, `unverified_count`, `rank`, `fetched_at`), because a
+buyer keeps a separate account — and a separate balance — for each operator Telegram it has met.
+Written by the `sync_buyer_books` sync (hourly, and once on connect), not fetched on its own
+request.
 
 ### Operations
 
@@ -302,10 +310,10 @@ GET    /sellers/{phone}/sync-runs  ?page=&page_size=  this account's synchronisa
                                  health checks, price pulls and scans it fed. Page[SyncRun]
 POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error}]}. Everything a freshly
                                  connected account needs, queued in one go: `seller_sync`,
-                                 `seller_conversation_scan`, `sync_prices_all`. The connect
-                                 flow calls it itself — an account that is authorised but
-                                 never synced knows none of its chats and none of its
-                                 buyers' prices
+                                 `seller_conversation_scan`, `sync_prices_all`, `sync_buyer_books`
+                                 (FIRST_SYNC_KINDS). The connect flow calls it itself — an account
+                                 that is authorised but never synced knows none of its chats, none
+                                 of its buyers' prices, and none of its own books with them
 GET    /sellers/{phone}/first-sync ?tasks=1,2,3  where those exact tasks got to. Correlated by
                                  the ids POST returned, never by "the most recent of that
                                  kind" — which would report the hourly price pull as this

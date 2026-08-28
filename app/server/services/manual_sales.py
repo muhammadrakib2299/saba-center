@@ -211,6 +211,21 @@ def record(
         )
     )
 
+    # What the buyer was advertising for this country at the moment of sale. The preview
+    # already reads exactly this row and shows it as the suggested price, so the operator
+    # sold against a number the app was displaying — and then the sale recorded no quote at
+    # all, because the screen never sent one back.
+    #
+    # An empty `quoted_price_cents` is not neutral: the Sales page reads it as "nothing was
+    # underpaid" and reports *every sale paid what was quoted*, having compared nothing. A
+    # buyer paying under its own advertised rate would be invisible, and noticing that is
+    # most of why prices are collected. Recorded here so the comparison is real.
+    if quoted_price_cents is None and account.country_iso:
+        listed = session.get(BuyerCountryPrice, (buyer.id, account.country_iso))
+        # A delisted country is not on offer at any price, so it is not a quote either.
+        if listed is not None and listed.delisted_at is None:
+            quoted_price_cents = listed.price_cents
+
     sale = Sale(
         offer_id=offer.id,
         buyer_id=buyer.id,

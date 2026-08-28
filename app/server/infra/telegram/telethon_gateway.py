@@ -24,6 +24,7 @@ from ...services import safety
 from .gateway import (
     AccountCredential,
     AccountSnapshot,
+    ChatMessage,
     DialogMeta,
     Identity,
     LoginOutcome,
@@ -143,6 +144,8 @@ def _dialog_to_meta(dialog) -> DialogMeta:
         is_archived=bool(getattr(dialog, "archived", False)),
         is_pinned=bool(getattr(dialog, "pinned", False)),
         last_activity_at=getattr(dialog, "date", None),
+        participants=getattr(entity, "participants_count", None),
+        unread_count=getattr(dialog, "unread_count", None),
     )
 
 
@@ -196,6 +199,50 @@ async def _iter_dialog_meta(client, limit: int) -> list[DialogMeta]:
     return metas
 
 
+def _who_stalled(credential, timeout: int) -> str:
+    """Name what actually failed, instead of blaming the exit on no evidence.
+
+    A dial that never completes used to report *"its exit did not answer"*. For three real
+    accounts that sentence was simply false: the exit answered in about 350 ms, the MTProto
+    DC in the session file accepted a connection through it, and Telegram still never
+    finished the handshake. An operator reading that message goes hunting a proxy fault that
+    does not exist — which is the exact trap that cost three sessions of this project.
+
+    So ask the exit before accusing it. The probe is one short connection and only runs on a
+    path that has already spent the full timeout, so it costs nothing that matters.
+    """
+    from ...services.proxies import probe
+
+    if credential.proxy is None:
+        return f"Telegram did not answer within {timeout}s (no exit configured; dialled direct)"
+    spec = credential.proxy
+    from ...domain.sidecar import Proxy as ProxyValue
+
+    verdict = probe(
+        ProxyValue(
+            kind=spec.kind,
+            host=spec.host,
+            port=spec.port,
+            rdns=spec.rdns,
+            username=spec.username,
+            password=spec.password,
+        )
+    )
+    if verdict.ok:
+        return (
+            f"the exit is fine ({spec.host}:{spec.port} answered in {verdict.ms} ms) — "
+            f"Telegram did not finish the sign-in within {timeout}s"
+        )
+    return f"its exit did not answer within {timeout}s ({verdict.code})"
+
+
+def _restriction_text(user) -> str:
+    """Telegram's own words for why an account is limited, flattened to one line."""
+    reasons = getattr(user, "restriction_reason", None) or []
+    parts = [getattr(r, "text", "") or getattr(r, "reason", "") for r in reasons]
+    return "; ".join(p for p in parts if p)
+
+
 class TelethonAccountSession:
     def __init__(self, client, credential: AccountCredential) -> None:
         self._client = client
@@ -218,16 +265,28 @@ class TelethonAccountSession:
             me = await self._client.get_me()
             if me is None:
                 return VerifyResult(VerifyOutcome.DEAD, detail="no identity returned")
-            return VerifyResult(
-                VerifyOutcome.ALIVE,
-                identity=Identity(
-                    user_id=int(me.id),
-                    first_name=me.first_name or "",
-                    last_name=me.last_name or "",
-                    username=me.username or "",
-                    phone=me.phone or "",
-                ),
+            identity = Identity(
+                user_id=int(me.id),
+                first_name=me.first_name or "",
+                last_name=me.last_name or "",
+                username=me.username or "",
+                phone=me.phone or "",
+                deleted=bool(getattr(me, "deleted", False)),
+                restricted=bool(getattr(me, "restricted", False)),
+                restriction_reason=_restriction_text(me),
+                scam=bool(getattr(me, "scam", False)),
+                fake=bool(getattr(me, "fake", False)),
             )
+            # `is_user_authorized()` and a successful `get_me()` prove the *session* works.
+            # They do not prove the *number* does, and the number is what is sold: a buyer
+            # types it in, Telegram sends a login code, our session reads it. Telegram returns
+            # these flags on this very call, and an account carrying one of them answers the
+            # health check perfectly while never delivering that code -- which is how an
+            # inventory fills up with numbers that read `sellable` and no buyer can sign in to.
+            blocked = identity.unsellable_reason
+            if blocked:
+                return VerifyResult(VerifyOutcome.BANNED, identity=identity, detail=blocked)
+            return VerifyResult(VerifyOutcome.ALIVE, identity=identity)
         except errors.AuthKeyUnregisteredError:
             return VerifyResult(VerifyOutcome.DEAD, detail="auth key is not registered")
         except errors.AuthKeyDuplicatedError:
@@ -377,6 +436,34 @@ class TelethonSellerSession:
     async def dialogs(self, limit: int = DIALOG_SCAN_LIMIT) -> list[DialogMeta]:
         """This account's conversations as metadata — the conversation scan's input."""
         return await _iter_dialog_meta(self._client, limit)
+
+    async def read(
+        self,
+        peer_id: int,
+        kind: str,
+        *,
+        limit: int = 50,
+        before_id: int | None = None,
+        query: str = "",
+    ) -> list[ChatMessage]:
+        from telethon import errors
+
+        peer = _peer_for(kind, peer_id)
+        try:
+            # One request. getHistory / search return the senders alongside the messages,
+            # so `sender` below resolves from the response — no per-message round trip.
+            raw = await self._client.get_messages(
+                peer, limit=limit, offset_id=before_id or 0, search=query or None
+            )
+        except (errors.ChannelPrivateError, errors.ChatForbiddenError) as exc:
+            raise TelegramError("This account no longer has access to that chat.") from exc
+        except (errors.PeerIdInvalidError, ValueError) as exc:
+            # Telethon raises ValueError for "could not find the input entity": an older
+            # scan saw the chat and its access hash is gone. A rescan puts it back.
+            raise TelegramError(
+                "Telegram cannot find that chat from this account any more. Rescan, then retry."
+            ) from exc
+        return [_to_chat_message(m) for m in raw]
 
     async def send(self, peer: PinnedPeer, text: str) -> Message:
         sent = await self._client.send_message(peer.peer_id, text)
@@ -605,6 +692,92 @@ class TelethonLoginSession:
             await self._client.disconnect()
 
 
+def _peer_for(kind: str, peer_id: int):
+    """The scan stores an *unmarked* id and the kind separately; Telethon wants a Peer."""
+    from telethon.tl.types import PeerChannel, PeerChat, PeerUser
+
+    if kind in ("channel", "supergroup"):
+        return PeerChannel(peer_id)
+    if kind == "group":
+        return PeerChat(peer_id)
+    return PeerUser(peer_id)
+
+
+def _sender_name(raw) -> str:
+    sender = getattr(raw, "sender", None)
+    if sender is None:
+        return ""
+    title = getattr(sender, "title", None)
+    if title:
+        return str(title)
+    parts = [getattr(sender, "first_name", None), getattr(sender, "last_name", None)]
+    name = " ".join(str(part) for part in parts if part)
+    username = getattr(sender, "username", None)
+    return name or (f"@{username}" if username else "")
+
+
+def _media_of(raw) -> tuple[str, str]:
+    """What kind of attachment, and the one short thing worth showing for it."""
+    from telethon.tl import types as t
+
+    media = getattr(raw, "media", None)
+    if media is None or isinstance(media, t.MessageMediaWebPage):
+        return "", ""
+    if isinstance(media, t.MessageMediaPhoto):
+        return "photo", ""
+    if isinstance(media, t.MessageMediaContact):
+        return "contact", " ".join(p for p in (media.first_name, media.last_name) if p)
+    if isinstance(media, (t.MessageMediaGeo, t.MessageMediaGeoLive, t.MessageMediaVenue)):
+        return "location", getattr(media, "title", "") or ""
+    if isinstance(media, t.MessageMediaPoll):
+        question = getattr(media.poll, "question", "")
+        return "poll", getattr(question, "text", None) or str(question or "")
+    if isinstance(media, t.MessageMediaDocument):
+        document = media.document
+        filename = ""
+        for attribute in getattr(document, "attributes", None) or []:
+            if isinstance(attribute, t.DocumentAttributeSticker):
+                return "sticker", attribute.alt or ""
+            if isinstance(attribute, t.DocumentAttributeAudio):
+                return ("voice", "") if attribute.voice else ("audio", attribute.title or "")
+            if isinstance(attribute, t.DocumentAttributeVideo):
+                return ("video_note", "") if attribute.round_message else ("video", "")
+            if isinstance(attribute, t.DocumentAttributeFilename):
+                filename = attribute.file_name
+        mime = getattr(document, "mime_type", "") or ""
+        return ("photo" if mime.startswith("image/") else "file"), filename
+    return "other", ""
+
+
+def _service_label(raw) -> str:
+    """`MessageActionChatAddUser` → `chat add user`: readable, never a guess at content."""
+    action = getattr(raw, "action", None)
+    if action is None:
+        return ""
+    name = type(action).__name__.removeprefix("MessageAction")
+    words = "".join(f" {c.lower()}" if c.isupper() else c for c in name).strip()
+    return words or "system message"
+
+
+def _to_chat_message(raw) -> ChatMessage:
+    service = getattr(raw, "action", None) is not None
+    media, label = ("", "") if service else _media_of(raw)
+    reply = getattr(raw, "reply_to", None)
+    outgoing = bool(getattr(raw, "out", False))
+    return ChatMessage(
+        id=int(getattr(raw, "id", 0)),
+        at=str(getattr(raw, "date", "") or ""),
+        outgoing=outgoing,
+        sender="" if outgoing else _sender_name(raw),
+        text=_service_label(raw) if service else (getattr(raw, "message", None) or ""),
+        media=media,
+        media_label=label,
+        service=service,
+        reply_to=getattr(reply, "reply_to_msg_id", None) if reply is not None else None,
+        edited=getattr(raw, "edit_date", None) is not None,
+    )
+
+
 def _to_message(raw, peer_id: int, *, outgoing: bool = False) -> Message:
     buttons: list[str] = []
     markup = getattr(raw, "reply_markup", None)
@@ -638,9 +811,20 @@ class TelethonGateway:
             proxy=_proxy_tuple(credential.proxy),
             **_fingerprint(credential.device_fingerprint),
         )
+        # A timeout, because an exit that accepts TCP but never completes the MTProto
+        # handshake would otherwise hang this call — and the worker behind it — forever. One
+        # such account stalled a 55-account import indefinitely. On timeout the half-open
+        # client is disconnected and the account is reported UNREACHABLE, never dead.
+        timeout = get_settings().verify_timeout_s
         try:
-            await client.connect()
+            await asyncio.wait_for(client.connect(), timeout=timeout)
+        except TimeoutError as exc:
+            with contextlib.suppress(Exception):
+                await client.disconnect()
+            raise TelegramError(f"{credential.phone}: {_who_stalled(credential, timeout)}") from exc
         except (OSError, ConnectionError) as exc:
+            with contextlib.suppress(Exception):
+                await client.disconnect()
             raise TelegramError(f"Could not connect as {credential.phone}: {exc}") from exc
         return TelethonAccountSession(client, credential)
 

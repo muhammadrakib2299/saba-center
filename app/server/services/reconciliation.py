@@ -38,6 +38,10 @@ EVENT_VERDICT: dict[EventKind, Verdict] = {
     EventKind.REJECTED: Verdict.REJECTED,
     EventKind.BLOCKED: Verdict.BLOCKED,
     EventKind.RECEIVED: Verdict.UNKNOWN,
+    # TG GET's "❄️ … is frozen by the company" — a refusal that arrives *before* any
+    # receipt, so no price was quoted and the account was never handed over. Same verdict as
+    # a rejection, and the same consequence: no sale, no sign-out.
+    EventKind.FROZEN: Verdict.REJECTED,
 }
 
 
@@ -83,6 +87,47 @@ def _find_offer(session: Session, buyer_id: int, phone: str) -> Offer | None:
     )
 
 
+def record_balance(
+    session: Session,
+    buyer: Buyer,
+    text: str,
+    *,
+    source: str,
+    seller_account_id: int | None = None,
+) -> dict | None:
+    """Mirror a buyer's account page — TG GET's ``/account``, TG-Lion's ``/settings`` — tagged
+    with the connected account it was read through.
+
+    A buyer keeps a separate account per operator Telegram, so the same buyer answers with a
+    different id and balance depending on who asks; ``seller_account_id`` is what lets the Buyers
+    card show the account the operator selected. Returns the mirrored figures, or ``None`` when
+    the text carried no balance. The buyer's word, never authoritative for our ledger (**D24**).
+    """
+    parsed = parse_balance(text)
+    if parsed is None or parsed.balance_cents is None:
+        return None
+    session.add(
+        BuyerBalanceRow(
+            buyer_id=buyer.id,
+            seller_account_id=seller_account_id,
+            account_id=parsed.account_id,
+            balance_cents=parsed.balance_cents,
+            sold_count=parsed.sold_count,
+            unverified_count=parsed.unverified_count,
+            rank=parsed.rank,
+            source=source,
+            raw=parsed.raw[:2000],
+        )
+    )
+    return {
+        "account_id": parsed.account_id,
+        "balance_cents": parsed.balance_cents,
+        "sold_count": parsed.sold_count,
+        "unverified_count": parsed.unverified_count,
+        "rank": parsed.rank,
+    }
+
+
 def ingest(
     session: Session,
     buyer: Buyer,
@@ -90,6 +135,7 @@ def ingest(
     *,
     source: str = "buyer_history",
     actor: str = "operator",
+    seller_account_id: int | None = None,
 ) -> ReconcileReport:
     """Read a buyer's messages and make our books agree with them.
 
@@ -99,25 +145,11 @@ def ingest(
     report = ReconcileReport(buyer_key=buyer.key, messages_read=len(messages))
 
     for text in messages:
-        parsed = parse_balance(text)
-        if parsed is not None and parsed.balance_cents is not None:
-            session.add(
-                BuyerBalanceRow(
-                    buyer_id=buyer.id,
-                    balance_cents=parsed.balance_cents,
-                    sold_count=parsed.sold_count,
-                    unverified_count=parsed.unverified_count,
-                    rank=parsed.rank,
-                    source=source,
-                    raw=parsed.raw[:2000],
-                )
-            )
-            report.balance = {
-                "balance_cents": parsed.balance_cents,
-                "sold_count": parsed.sold_count,
-                "unverified_count": parsed.unverified_count,
-                "rank": parsed.rank,
-            }
+        mirrored = record_balance(
+            session, buyer, text, source=source, seller_account_id=seller_account_id
+        )
+        if mirrored is not None:
+            report.balance = mirrored
 
     events = parse_events(messages)
     report.events_parsed = len(events)
@@ -233,7 +265,17 @@ def _apply(
         offer.state = OfferState.CLASSIFIED
         return
 
-    offer.verdict = EVENT_VERDICT[event.kind]
+    # A progress signal, not an outcome: the buyer has started signing in and wants the
+    # login code. It says nothing about whether the sale completed, so it must not reach the
+    # verdict below — and least of all fall through to the sold branch.
+    if event.kind is EventKind.CODE_REQUESTED:
+        offer.state = OfferState.AWAITING_REPLY
+        return
+
+    # `.get`, not `[...]`. Every branch below returns except the last, so an unmapped kind
+    # fell through to **sold** and wrote a Sale row for a message nobody had classified.
+    # Failing closed on UNKNOWN is the only safe direction for a value that reaches money.
+    offer.verdict = EVENT_VERDICT.get(event.kind, Verdict.UNKNOWN)
     offer.error_detail = event.detail or None
 
     if event.kind is EventKind.BLOCKED:
@@ -241,9 +283,15 @@ def _apply(
         offer.sign_out_required = True
         return
 
-    if event.kind is EventKind.REJECTED:
+    if event.kind in (EventKind.REJECTED, EventKind.FROZEN):
         report.accounts_rejected.append(event.phone)
         offer.price_cents = 0
+        return
+
+    if event.kind is not EventKind.SOLD:
+        # Not a refusal, not a receipt, and not money. Record it and stop rather than
+        # guessing — the branch below creates a Sale, and nothing should arrive there by
+        # default.
         return
 
     # --- sold -------------------------------------------------------------

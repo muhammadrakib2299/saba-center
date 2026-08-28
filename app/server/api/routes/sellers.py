@@ -7,7 +7,7 @@ to accept it.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,7 +16,7 @@ from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import mask
 from ...domain.states import SellerRole
 from ...infra.db import utcnow
-from ...infra.models import Buyer, BuyerChannel, SellerAccount
+from ...infra.models import Buyer, BuyerChannel, SellerAccount, Task
 from ...services import audit
 from ...services import buyers as buyers_service
 from ...services import conversations as conversations_service
@@ -27,10 +27,12 @@ from ..deps import db_session, require_operator
 from ..schemas import (
     AccountConversationOut,
     AddBuyerFromDialogRequest,
+    ConversationReadOut,
     ConversationScanCancelOut,
     ConversationScanOut,
     ConversationScanRequest,
     DialogOut,
+    FirstSyncOut,
     Page,
     SellerCodeRequest,
     SellerLoginOut,
@@ -40,6 +42,7 @@ from ..schemas import (
     SellerStartRequest,
     SyncRunOut,
     TaskOut,
+    TaskStateOut,
 )
 
 router = APIRouter(prefix="/sellers", tags=["sellers"])
@@ -176,6 +179,91 @@ def attach(
 
 
 # -- one account, managed --------------------------------------------------------
+
+
+#: What a first synchronisation does, in the order the operator is shown it. Three real
+#: tasks — nothing here is a decorative step that waits on a timer.
+FIRST_SYNC_KINDS = (
+    "seller_sync",
+    "seller_conversation_scan",
+    "sync_prices_all",
+    "sync_buyer_books",
+)
+
+
+def _task_states(session: Session, ids: list[int]) -> list[TaskStateOut]:
+    rows = {row.id: row for row in session.scalars(select(Task).where(Task.id.in_(ids))).all()}
+    out: list[TaskStateOut] = []
+    for task_id in ids:
+        row = rows.get(task_id)
+        if row is None:
+            continue
+        out.append(
+            TaskStateOut(
+                id=row.id,
+                kind=row.kind,
+                state=str(row.state),
+                error=row.last_error,
+            )
+        )
+    return out
+
+
+@router.post("/{phone}/first-sync", response_model=FirstSyncOut, status_code=202)
+def start_first_sync(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> FirstSyncOut:
+    """Everything a freshly connected account needs, queued in one go.
+
+    Connecting an account and then leaving it inert until someone finds the Sync button was
+    the gap: the account was authorised, and the app still knew none of its chats and none of
+    its buyers' prices. These are the three things that make it useful, and they are the same
+    three tasks the scheduler runs on its own clock — this only brings them forward.
+    """
+    row = _require(session, phone)
+    tasks = [enqueue(session, "seller_sync", {"phone": phone})]
+
+    # A scan may already be running if the operator got there first; that task is as good as
+    # one queued here, so reuse it rather than refusing the whole first sync.
+    try:
+        scan = conversations_service.create_seller_scan(session, row.id)
+        tasks.append(
+            enqueue(
+                session, "seller_conversation_scan", {"scan_id": scan.id, "store_details": True}
+            )
+        )
+    except ConflictError:
+        pass
+
+    tasks.append(enqueue(session, "sync_prices_all", {}))
+    # Last, so the conversation scan above has stored this account's routes to the buyers before
+    # we try to read its books through them.
+    tasks.append(enqueue(session, "sync_buyer_books", {}))
+    session.flush()
+
+    audit.record(
+        session,
+        action="seller.first_sync_requested",
+        entity_type="seller_account",
+        entity_id=row.id,
+        after={"phone_masked": mask(phone), "tasks": [task.id for task in tasks]},
+    )
+    return FirstSyncOut(tasks=_task_states(session, [task.id for task in tasks]))
+
+
+@router.get("/{phone}/first-sync", response_model=FirstSyncOut)
+def first_sync_status(
+    phone: str,
+    tasks: str = "",
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> FirstSyncOut:
+    """Where those exact tasks got to. `tasks` is the comma-separated list POST returned."""
+    _require(session, phone)
+    ids = [int(part) for part in tasks.split(",") if part.strip().isdigit()]
+    return FirstSyncOut(tasks=_task_states(session, ids) if ids else [])
 
 
 @router.get("/{phone}", response_model=SellerOut)
@@ -374,6 +462,29 @@ def seller_conversations(
         page_size=page_size,
         total=total,
     )
+
+
+@router.get("/{phone}/conversations/{conversation_id}/messages", response_model=ConversationReadOut)
+async def read_seller_conversation(
+    phone: str,
+    conversation_id: int,
+    response: Response,
+    limit: int = Query(50, ge=1, le=100),
+    before: int | None = Query(None, ge=1),
+    q: str = Query("", max_length=200),
+    _: str = Depends(require_operator),
+) -> ConversationReadOut:
+    """One page of that chat, read live from Telegram and shown — never stored.
+
+    The only place message content passes through the API. `no-store` so no cache keeps
+    what the database deliberately does not; `before` pages older by message id; `q` is
+    Telegram's own search, not ours.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    result = await sellers_service.read_conversation(
+        phone, conversation_id, limit=limit, before_id=before, query=q
+    )
+    return ConversationReadOut(**result)
 
 
 @router.get("/{phone}/conversations/export.csv")

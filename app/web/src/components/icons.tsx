@@ -7,7 +7,7 @@
  *
  * Everything is re-exported under a *semantic* name: the app asks for `Inventory`, not
  * `Boxes`. That way the picture can be reconsidered without touching eight screens, and a
- * reader of `SellPage.tsx` sees what the icon means rather than what it looks like.
+ * reader of `InventoryPage.tsx` sees what the icon means rather than what it looks like.
  *
  * One import site, so the bundle only carries the icons actually used.
  */
@@ -78,6 +78,7 @@ import {
   ListFilter,
   LoaderCircle,
   Lock,
+  LockOpen,
   LogOut,
   Megaphone,
   MessageSquare,
@@ -117,6 +118,16 @@ import {
   Wand2,
   X,
   Zap,
+  Archive,
+  Contact,
+  FileText,
+  Film,
+  Image,
+  MapPin,
+  Mic,
+  Paperclip,
+  Reply,
+  Sticker,
 } from "lucide-react";
 
 /* --------------------------------------------------------------- navigation */
@@ -139,6 +150,8 @@ export const Profile = CircleUserRound;
 export const CollapseSidebar = PanelLeftClose;
 export const ExpandSidebar = PanelLeftOpen;
 export { Sun, Moon, Monitor, Lock, LogOut, Bell, Command, Compass, Keyboard, BookOpen };
+/** The open padlock, for a vault that is currently unlocked. */
+export const Unlock = LockOpen;
 export const Vault = KeyRound;
 export const Help = CircleHelp;
 export const Tour = Compass;
@@ -251,3 +264,13 @@ export const Spinner = LoaderCircle;
  * 1.5 goes muddy on a low-DPI monitor, which is what this runs on.
  */
 export const ICON = { strokeWidth: 1.75, absoluteStrokeWidth: true } as const;
+
+/* ----------------------------------------------------------------- messages */
+/** What a message carried, for the live conversation reader. One glyph per kind. */
+export const Photo = Image;
+export const File = Paperclip;
+export const Voice = Mic;
+export const Video = Film;
+export const Location = MapPin;
+export const Document = FileText;
+export { Sticker, Contact, Reply, Archive };

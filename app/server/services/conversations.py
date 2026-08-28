@@ -310,8 +310,32 @@ def _store_results(
                         is_archived=meta.is_archived,
                         is_pinned=meta.is_pinned,
                         last_activity_at=meta.last_activity_at,
+                        member_count=meta.participants,
+                        unread_count=meta.unread_count,
                     )
                 )
+
+
+#: Substrings that mark a *revoked* session — the account's auth key is gone, and no retry
+#: will bring it back. Seen in the real import test as **[Q17]**: an account that answered
+#: `whoami` during verification is already dead by the time the separate conversation-scan
+#: task opens its second connection (these fragile, official-api_id sessions do not survive a
+#: reconnect). Retrying re-dials and re-stresses a corpse, so it is treated as terminal.
+_DEAD_SESSION_MARKERS = (
+    "key is not registered",
+    "auth key",
+    "unregistered",
+    "user_deactivated",
+    "userdeactivated",
+    "session revoked",
+    "session_revoked",
+    "session_password_needed",
+)
+
+
+def _is_dead_session(exc: Exception) -> bool:
+    text = f"{type(exc).__name__} {exc}".lower()
+    return any(marker in text for marker in _DEAD_SESSION_MARKERS)
 
 
 async def run_scan(scan_id: int, *, store_details: bool = False, owner: str = "worker") -> dict:
@@ -347,6 +371,11 @@ async def run_scan(scan_id: int, *, store_details: bool = False, owner: str = "w
         return {"scan_id": scan_id, "total": tally["total"], "counts": tally}
     except Exception as exc:
         _mark_failed(scan_id, exc)
+        if _is_dead_session(exc):
+            # Terminal: the session is revoked. Fail once, clearly, and let the worker mark the
+            # task done rather than retry a dead account two more times ([Q17]).
+            log.info("conversation_scan.session_dead", scan_id=scan_id, detail=str(exc)[:120])
+            return {"scan_id": scan_id, "total": 0, "counts": {}, "session_dead": True}
         raise
     finally:
         if client is not None:
@@ -391,6 +420,11 @@ async def run_seller_scan(
         return {"scan_id": scan_id, "total": tally["total"], "counts": tally}
     except Exception as exc:
         _mark_failed(scan_id, exc)
+        if _is_dead_session(exc):
+            log.info(
+                "seller_conversation_scan.session_dead", scan_id=scan_id, detail=str(exc)[:120]
+            )
+            return {"scan_id": scan_id, "total": 0, "counts": {}, "session_dead": True}
         raise
     finally:
         if client is not None:

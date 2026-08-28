@@ -126,6 +126,13 @@ Limits exist to protect *us*:
   accounts share official `api_id` 6/4 (**V5**), so flood behaviour is a shared resource.
 - Circuit breaker on proxy failures and consecutive `unknown` verdicts (**R5**).
 - Per-buyer HTTP timeouts and no retry on non-idempotent calls.
+- **Real-time polling is restricted to durable accounts.** The near-real-time price loop and
+  the 5-minute status check read only through the operator's *own* connected accounts (Telegram
+  Desktop `api_id` 2040). Fragile stock sessions (official `api_id` 6) are **never** polled on a
+  clock — Telegram would revoke them and destroy sellable inventory — so their status stays
+  event-driven, refreshed only when a run or scan already has them open (**D34**).
+- Channel reads are incremental (only posts newer than the last one parsed), so a per-minute
+  cadence is one small request, not a full-history replay each time (**D33**).
 - `/auth/unlock` limited to 5 attempts then exponential backoff, so the passphrase is not
   brute-forceable by another local process.
 

@@ -65,11 +65,42 @@ class TestParsers:
         quote = parse_line("+964 | Iraq | 2.00$ | 🇮🇶")
         assert (quote.country_iso, quote.dial_code, quote.price_cents) == ("iq", "+964", 200)
 
+    def test_channel_prints_the_dial_code_without_a_plus(self) -> None:
+        """TG-Lion's price channel drops the ``+``: ``62 | 🇮🇩 | Indonesia | 0.20$``. The pipe
+        reader must still find the dial code, and the leading-junk trim must not eat it (a bare
+        digit is not junk here). Without this, every channel line was silently discarded — not
+        even filed as unreadable — so the channel published nothing at all."""
+        quote = parse_line("62 | 🇮🇩 | Indonesia | 0.20$")
+        assert quote is not None
+        assert (quote.country_iso, quote.dial_code, quote.price_cents) == ("id", "+62", 20)
+        # No flag either, but a code that belongs to exactly one country still resolves.
+        bare = parse_line("977 | Nepal | 0.35$")
+        assert bare is not None and (bare.country_iso, bare.price_cents) == ("np", 35)
+        # The rule of dashes the channel pads posts with is not a price and is not flagged.
+        result = parse_price_list("62 | 🇮🇩 | Indonesia | 0.20$\n+----------+----------+---------|")
+        assert [q.country_iso for q in result.quotes] == ["id"]
+        assert result.unparsed == []
+
     def test_a_dial_code_that_disagrees_with_its_iso_is_rejected(self) -> None:
         """A misread price routes stock to the wrong buyer, so disagreement fails closed."""
         assert parse_line("[🇪🇸]+998–ES: 1$") is None
         assert parse_line("ES +998 → $1") is None
         assert parse_line("+998 | Spain | 1$ | 🇪🇸") is None
+
+    def test_a_stray_leading_glyph_does_not_sink_the_line(self) -> None:
+        """TG GET posts ``💩IL +972 → $0.20`` — a bare emoji before the ISO letters.
+
+        The glyph is not a flag (which would be stripped) and not a country code; before the
+        fix it broke the ``^ISO`` anchor and the line, a clear $0.20 for Israel, was filed as
+        *unreadable* and shown three times on the Prices screen. Leading non-letter, non-\``+``
+        junk is now trimmed, so the price reads.
+        """
+        quote = parse_line("💩IL +972 → $0.20")
+        assert quote is not None
+        assert (quote.country_iso, quote.dial_code, quote.price_cents) == ("il", "+972", 20)
+        # A pipe line with a leading bullet reads too.
+        pipe = parse_line("• +370 | Lithuania | 0.85$ | 🇱🇹")
+        assert pipe is not None and (pipe.country_iso, pipe.price_cents) == ("lt", 85)
 
     def test_zero_is_a_price_and_not_a_missing_one(self) -> None:
         quote = parse_line("🇪🇬EG +20 → $0.0")

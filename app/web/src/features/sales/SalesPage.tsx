@@ -131,6 +131,13 @@ export function SalesPage() {
   }, [all, days]);
 
   const shortfalls = useMemo(() => all.filter(delta), [all]);
+  // No shortfall and no quote are different facts. Reporting "every sale paid what was
+  // quoted" over a window where nothing carried a quote states a comparison that never
+  // happened — and a buyer paying under its own advertised rate would look identical.
+  const quotedCount = useMemo(
+    () => all.filter((sale) => sale.quoted_price_cents != null).length,
+    [all],
+  );
   const shortfallCents = shortfalls.reduce(
     (sum, sale) => sum + ((sale.quoted_price_cents ?? 0) - sale.net_cents),
     0,
@@ -366,7 +373,9 @@ export function SalesPage() {
               sub={
                 shortfalls.length
                   ? `${shortfalls.length} sale${shortfalls.length === 1 ? "" : "s"} credited less than quoted`
-                  : "every sale paid what was quoted"
+                  : quotedCount === 0
+                    ? "no sale in this window carried a quote to compare"
+                    : `every sale paid what was quoted (${quotedCount} compared)`
               }
             />
             <Stat

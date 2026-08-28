@@ -1,0 +1,16 @@
+#!/bin/sh
+# Refuse to commit a secret.
+#
+# Enable once per clone:   git config core.hooksPath .githooks
+#
+# This is a convenience, not the guarantee -- a hook can be skipped with --no-verify and does
+# not exist on a fresh clone until the line above is run. The guarantee is the `secrets` job in
+# CI, which runs on every push and cannot be skipped.
+
+python scripts/scan_secrets.py --staged || {
+  echo
+  echo "Commit refused: a secret would have been committed."
+  echo "Fix it, or -- only if you are certain it is a false positive -- narrow the rule in"
+  echo "scripts/scan_secrets.py. Do not reach for --no-verify."
+  exit 1
+}

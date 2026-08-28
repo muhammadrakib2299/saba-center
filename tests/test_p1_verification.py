@@ -107,6 +107,44 @@ async def test_a_dead_account_is_never_photographed(imported) -> None:
         assert account.dialogs == {}
 
 
+async def test_a_hung_dial_times_out_as_unreachable_and_never_blocks(imported, monkeypatch) -> None:
+    """One account whose exit accepts TCP but never answers must not stall the worker.
+
+    This is the failure that hung a 55-account import: `whoami` had no timeout, so a
+    dead-handshake proxy blocked the queue forever — the lease expired with the worker still
+    inside the network call, and the remaining accounts never ran. The dial is now bounded by
+    `verify_timeout_s`; a hang becomes UNREACHABLE, which never demotes and lets the next
+    account run.
+    """
+    import asyncio
+
+    from app.server.config import get_settings
+    from app.server.infra.telegram.fake import FakeAccountSession
+
+    monkeypatch.setenv("TGSELL_VERIFY_TIMEOUT_S", "1")
+    from app.server import config as config_module
+
+    config_module.reset_settings_cache()
+    assert get_settings().verify_timeout_s == 1
+
+    imported.set_account(PHONE, outcome=VerifyOutcome.ALIVE)
+
+    async def hang(self):
+        await asyncio.sleep(10)  # longer than the 1s timeout
+
+    monkeypatch.setattr(FakeAccountSession, "whoami", hang)
+
+    report = await asyncio.wait_for(
+        verify_account(PHONE), timeout=5
+    )  # the test itself must not hang
+
+    assert report.outcome == VerifyOutcome.UNREACHABLE.value
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        # UNREACHABLE never demotes: the account is left as it was, not marked dead.
+        assert account.liveness != Liveness.DEAD
+
+
 async def test_a_snapshot_that_fails_never_changes_the_verdict(imported, monkeypatch) -> None:
     """A profile photo that will not download must not be able to turn a sellable account
     into an unreachable one."""

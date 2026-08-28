@@ -210,11 +210,13 @@ class ImportRequest(BaseModel):
     """A short operator note shown beside the path in history. Bounded so a paste gone
     wrong cannot wedge a book-length string into the report."""
     verify_after: bool = True
-    """Queue a proof-of-sign-in for every new account once the copy is done."""
+    """Ignored — the import route always verifies. Kept for request compatibility."""
     check_proxies: bool = True
-    """Dial each exit the new accounts use."""
-    scan_conversations: bool = False
-    """After a new account proves it still signs in, queue a conversation-classification
+    """Ignored — the import route always dials the exits. Kept for request compatibility."""
+    scan_conversations: bool = True
+    """Ignored — the import route always classifies conversations once an account signs in.
+    Kept for request compatibility. Historic note: after a new account proves it still signs in,
+    a conversation-classification
     scan for it. Off by default; a scan failure is a scan failure, never an import failure."""
 
 
@@ -447,6 +449,8 @@ class AccountConversationOut(BaseModel):
     is_archived: bool
     is_pinned: bool
     last_activity_at: datetime | None
+    member_count: int | None = None
+    unread_count: int | None = None
 
 
 class TaskOut(BaseModel):
@@ -460,6 +464,32 @@ class TaskOut(BaseModel):
     result: dict | None
     created_at: datetime
     updated_at: datetime
+
+
+class TwoFactorRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+    """A 6-digit TOTP code, or a recovery code."""
+
+
+class TwoFactorSetupOut(BaseModel):
+    """A fresh, unconfirmed enrolment. The recovery codes are shown once, here."""
+
+    pending_id: str
+    secret: str
+    """For manual entry when a QR cannot be scanned."""
+    uri: str
+    qr_svg: str
+    recovery_codes: list[str]
+
+
+class TwoFactorConfirmRequest(BaseModel):
+    pending_id: str = Field(min_length=1, max_length=64)
+    code: str = Field(min_length=1, max_length=16)
+
+
+class TwoFactorStatusOut(BaseModel):
+    enrolled: bool
+    recovery_codes_left: int | None = None
 
 
 class UnlockRequest(BaseModel):
@@ -483,6 +513,19 @@ class SessionOut(BaseModel):
     authenticated: bool
     role: str
     sessions: int
+    twofa_enrolled: bool = False
+    """A second factor is set up; a fresh unlock will require a code."""
+    twofa_required: bool = False
+    """The vault is open but this browser has not passed the code step yet."""
+    # Real facts about *this* connection, shown in the footer. For the loopback build they
+    # say "you are connected locally"; deployed behind a proxy some day, the same fields
+    # carry the real client. Never geo-invented — a loopback address has no city, and the
+    # honest label for one is "Local".
+    client_ip: str = ""
+    client_label: str = ""
+    """`Local` for loopback/private, otherwise the bare address."""
+    device: str = ""
+    """Browser and OS, parsed from the User-Agent. Best-effort, never required."""
 
 
 class HealthOut(BaseModel):
@@ -568,6 +611,47 @@ class VerifyResultOut(BaseModel):
     detail: str = ""
 
 
+class BuyerBookOut(BaseModel):
+    """The buyer's own books for one connected account.
+
+    A buyer keeps a separate account per operator Telegram, so the same buyer answers ``/account``
+    with a different id and balance depending on which account asked. One of these per connected
+    account that has read the buyer, so the Buyers card can show the account the operator picked
+    from the "by account" menu rather than only the first account ever read. The buyer's word,
+    never our ledger (D24).
+    """
+
+    seller_phone: str | None = None
+    seller_label: str | None = None
+    account_id: int | None = None
+    balance_cents: int | None = None
+    sold_count: int | None = None
+    unverified_count: int | None = None
+    rank: str | None = None
+    fetched_at: datetime | None = None
+
+
+class BuyerSourceOut(BaseModel):
+    """A connected Telegram account that can actually reach this buyer.
+
+    Derived, never stored: a buyer is pinned by ``peer_id``, and a seller's conversation scan
+    records the peer ids that account can see. Where the two meet is a real, observed route to
+    that buyer — not a configuration someone typed. A buyer with no sources is configured but
+    unreachable, which is a thing the operator needs to be told rather than left to infer.
+    """
+
+    phone: str
+    phone_masked: str
+    label: str
+    username: str | None = None
+    has_photo: bool = False
+    photo_at: datetime | None = None
+    authorized: bool = True
+    active: bool = True
+    seen_at: datetime | None = None
+    """When that account's scan last saw this chat."""
+
+
 class BuyerOut(BaseModel):
     key: str
     display_name: str
@@ -589,8 +673,64 @@ class BuyerOut(BaseModel):
     offers_count: int
     their_balance_cents: int | None = None
     """What the buyer says it owes us. Never authoritative for our books (D24)."""
+    their_account_id: int | None = None
+    """The buyer's own account number for us — TG GET's ID, TG-Lion's Account ID."""
     their_sold_count: int | None = None
+    their_unverified_count: int | None = None
+    their_rank: str | None = None
     their_balance_at: datetime | None = None
+    their_books: list[BuyerBookOut] = []
+    """The buyer's books per connected account — one entry per account that has read it. The
+    ``their_*`` fields above are the most recent across all accounts, for the 'every account' view."""
+
+    sources: list[BuyerSourceOut] = []
+    """Which connected accounts can reach this buyer. Empty means no scan has proved a route."""
+    price_countries: int = 0
+    """Countries this buyer is currently quoting, delisted ones excluded."""
+    best_price_cents: int | None = None
+    prices_observed_at: datetime | None = None
+
+
+class TaskStateOut(BaseModel):
+    """Just enough of a task to animate a stage: what it is and where it got to."""
+
+    id: int
+    kind: str
+    state: str
+    error: str | None = None
+
+
+class FirstSyncOut(BaseModel):
+    """The tasks a first synchronisation is made of, in the order they are shown.
+
+    The ids are returned rather than looked up later so progress is *correlated*, not
+    guessed: polling "the most recent task of this kind" would happily report a scheduled
+    hourly price pull as this account's first sync.
+    """
+
+    tasks: list[TaskStateOut]
+
+
+class ChatMessageOut(BaseModel):
+    id: int
+    at: str
+    outgoing: bool
+    sender: str
+    text: str
+    media: str
+    media_label: str
+    service: bool
+    reply_to: int | None
+    edited: bool
+
+
+class ConversationReadOut(BaseModel):
+    """One page of one chat, read live. Not from the database, and never written to it."""
+
+    conversation_id: int
+    title: str
+    items: list[ChatMessageOut]
+    has_more: bool
 
 
 class PinPeerRequest(BaseModel):

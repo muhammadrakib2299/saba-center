@@ -214,9 +214,9 @@ def check_one(session: Session, proxy: Proxy) -> ProxyHealth:
 
     Testing credentials means decrypting them, which needs an unlocked vault — and this runs
     as a *scheduled* job, so most of the time it is not. Rather than fail, it falls back to
-    bare reachability and says so, and in that case it never touches ``health``: claiming an
-    exit is healthy on a test that cannot see authentication is how the silent outage
-    happened in the first place.
+    bare reachability, says so, and records ``health="unknown"``: claiming an exit is healthy
+    on a test that cannot see authentication is how the silent outage happened in the first
+    place, and so is letting an older claim stand unchallenged.
     """
     authenticated = secret_box.unlocked or proxy.password_enc is None
     result = (
@@ -228,7 +228,15 @@ def check_one(session: Session, proxy: Proxy) -> ProxyHealth:
     proxy.last_code = result.code
     proxy.last_detail = detail[:300]
     if result.code == "tcp_only":
-        # Nothing was proved either way. Leave the last real verdict standing.
+        # Nothing was proved either way, so say exactly that.
+        #
+        # This used to leave the previous verdict standing, which sounds conservative and is
+        # the opposite: the previous verdict is almost always `ok`, and the scheduled check
+        # runs at *startup*, when the vault is always still locked. One stale `ok` then
+        # outlived a total outage — readiness read it as "Exit: reachable" and called three
+        # unreachable accounts sellable, while `breaker_open` (which counts only `dead`)
+        # stayed shut. An honest `unknown` is worth more than a confident stale answer.
+        proxy.health = "unknown"
         log.info("proxy.checked_unauthenticated", host=proxy.host, port=proxy.port)
         return ProxyHealth(
             proxy.id,
@@ -270,6 +278,35 @@ def _as_value(proxy: Proxy) -> ProxyValue:
     )
 
 
+def record_dial_success(session: Session, proxy_id: int | None) -> None:
+    """An account reached Telegram through this exit, so the exit works. Write that down.
+
+    ``check_one`` is not the only thing that learns whether an exit is good — it is just the
+    only thing that *recorded* it. A verification that comes back with any verdict at all,
+    even ``dead``, has completed a SOCKS5 handshake and carried MTProto to Telegram and back;
+    that is strictly stronger evidence than the probe's own test, and it was being discarded.
+
+    Left unrecorded, an exit that had just carried a real sign-in still read ``unknown``, and
+    the operator was told **"no exit has ever been tested with its credentials"** — critical,
+    and false. A notice that cries wolf is one nobody reads.
+
+    One direction only. A failed dial is *not* recorded as a failure here: an account can be
+    unreachable because Telegram is refusing it, and demoting a working exit on that evidence
+    is how a proxy outage gets invented. Failure stays ``check_one``'s judgement to make.
+    """
+    if proxy_id is None:
+        return
+    proxy = session.get(Proxy, proxy_id)
+    if proxy is None:
+        return
+    proxy.health = "ok"
+    proxy.last_code = "reachable"
+    proxy.last_detail = "an account signed in to Telegram through this exit"
+    proxy.last_check_at = utcnow()
+    proxy.success_count += 1
+    proxy.fail_count = 0
+
+
 def check_all(session: Session) -> list[ProxyHealth]:
     return [check_one(session, proxy) for proxy in session.scalars(select(Proxy))]
 
@@ -296,6 +333,18 @@ def breaker_open(session: Session) -> tuple[bool, str]:
     dead = session.scalar(select(func.count(Proxy.id)).where(Proxy.health == "dead")) or 0
     if dead == total:
         return True, f"every configured proxy ({total}) is failing"
+
+    # Not proof of failure, but not proof of health either. An exit is `unknown` when the only
+    # check that could run did so against a locked vault, so it never saw authentication. A run
+    # started on that evidence is exactly R5: offers come back `unknown` while accounts and OTPs
+    # are spent. Warn rather than block — the operator may have just imported and not yet
+    # unlocked — but never let silence read as consent.
+    unproven = session.scalar(select(func.count(Proxy.id)).where(Proxy.health == "unknown")) or 0
+    if unproven and unproven + dead == total:
+        return False, (
+            f"no exit has been tested with its credentials ({unproven} of {total} unproven) — "
+            "unlock the app and check the exits before starting a run"
+        )
 
     stale = (
         session.scalar(
@@ -367,8 +416,42 @@ def resolve_password(raw: str | None) -> str | None:
     return master + raw[len(_KOOKEEY_PASSWORD_TEMPLATE) :]
 
 
+#: kookeey's gateway hostname carries the provider's name. Used to scope the username
+#: rewrite below to kookeey exits only — no other provider composes a username this way.
+_KOOKEEY_HOST_MARKER = "kookeey"
+
+
+def is_kookeey(host: str | None) -> bool:
+    return _KOOKEEY_HOST_MARKER in (host or "").lower()
+
+
+def resolve_username(raw: str | None, *, host: str | None = None) -> str | None:
+    """Put the account's *current* security name into a kookeey gateway username.
+
+    kookeey composes the username as ``<developer id>-<security name>``. The security name
+    is one account-wide setting (Residential → Proxy Generator → Security), so changing it
+    invalidates every username ever written into a sidecar — and a sidecar is a snapshot
+    taken by the registrator, which never hears about the change.
+
+    That is precisely the outage of 2026-08-27→28. It presented as a password problem and
+    was not one: a password generated *that minute* by kookeey's own Proxy Generator still
+    failed under the sidecar's stale username, while the sidecar's own country and session
+    worked perfectly under the current one. Only this segment was wrong.
+
+    Idempotent, scoped to kookeey hosts, and inert unless a security name is configured —
+    the developer id in front is the account's own and is always kept.
+    """
+    name = get_settings().kookeey_security_name
+    if not raw or not name or not is_kookeey(host):
+        return raw
+    developer_id, separator, _stale_name = raw.partition("-")
+    if not separator or not developer_id:
+        return raw
+    return f"{developer_id}-{name}"
+
+
 def resolved_value(proxy: ProxyValue | None) -> ProxyValue | None:
-    """The sidecar's proxy with its password resolved to what the exit expects."""
+    """The sidecar's proxy with both credential halves resolved to what the exit expects."""
     if proxy is None:
         return None
     return ProxyValue(
@@ -376,7 +459,7 @@ def resolved_value(proxy: ProxyValue | None) -> ProxyValue | None:
         host=proxy.host,
         port=proxy.port,
         rdns=proxy.rdns,
-        username=proxy.username,
+        username=resolve_username(proxy.username, host=proxy.host),
         password=resolve_password(proxy.password),
     )
 

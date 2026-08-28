@@ -77,6 +77,17 @@ export const qs = (params: Record<string, unknown>) => {
 
 export const api = {
   session: () => request<Session>("/auth/session"),
+  /** The code step after a passphrase unlock, when 2FA is enrolled. */
+  verify2fa: (code: string) =>
+    request<Session>("/auth/2fa/verify", { method: "POST", body: JSON.stringify({ code }) }),
+  twofaStatus: () => request<TwoFactorStatus>("/auth/2fa"),
+  twofaSetup: () => request<TwoFactorSetup>("/auth/2fa/setup", { method: "POST" }),
+  twofaConfirm: (pending_id: string, code: string) =>
+    request<TwoFactorStatus>("/auth/2fa/confirm", {
+      method: "POST",
+      body: JSON.stringify({ pending_id, code }),
+    }),
+  twofaDisable: () => request<TwoFactorStatus>("/auth/2fa/disable", { method: "POST" }),
   unlock: (passphrase: string) =>
     request<Session>("/auth/unlock", { method: "POST", body: JSON.stringify({ passphrase }) }),
   setup: (passphrase: string) =>
@@ -229,6 +240,14 @@ export const api = {
   /** Re-check one account now — a task that dials Telegram. */
   syncSeller: (phone: string) =>
     request<Task>(`/sellers/${encodeURIComponent(phone)}/sync`, { method: "POST" }),
+  /** Everything a freshly connected account needs: health, its chats, and buyer prices.
+   *  Returns the three task ids so progress can be correlated rather than guessed. */
+  startFirstSync: (phone: string) =>
+    request<FirstSync>(`/sellers/${encodeURIComponent(phone)}/first-sync`, { method: "POST" }),
+  firstSyncStatus: (phone: string, taskIds: number[]) =>
+    request<FirstSync>(
+      `/sellers/${encodeURIComponent(phone)}/first-sync${qs({ tasks: taskIds.join(",") })}`,
+    ),
   sellerSyncRuns: (phone: string, page = 1, page_size = 50) =>
     request<Page<SyncRun>>(`/sellers/${encodeURIComponent(phone)}/sync-runs${qs({ page, page_size })}`),
   /** A URL, because the browser fetches the image itself. 404 when there is none. */
@@ -258,6 +277,16 @@ export const api = {
   ) =>
     request<Page<AccountConversation>>(
       `/sellers/${encodeURIComponent(phone)}/conversations${qs(params)}`,
+    ),
+  /** One page of one chat, straight from Telegram. Nothing is stored — not by the server,
+   *  and the caller should not cache it either. Newest first; `before` pages older. */
+  sellerConversationMessages: (
+    phone: string,
+    conversationId: number,
+    params: { limit?: number; before?: number; q?: string } = {},
+  ) =>
+    request<ConversationRead>(
+      `/sellers/${encodeURIComponent(phone)}/conversations/${conversationId}/messages${qs(params)}`,
     ),
   sellerConversationsExportUrl: (phone: string, scanId?: number) =>
     `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/export.csv${qs({ scan_id: scanId })}`,
@@ -436,7 +465,25 @@ export type Session = {
   authenticated: boolean;
   role: string;
   sessions: number;
+  /** a second factor is set up; a fresh unlock will require a code */
+  twofa_enrolled: boolean;
+  /** the vault is open but this browser has not passed the code step yet */
+  twofa_required: boolean;
+  /** real facts about this connection — "Local" for loopback, never invented geo */
+  client_ip: string;
+  client_label: string;
+  device: string;
 };
+
+export type TwoFactorSetup = {
+  pending_id: string;
+  secret: string;
+  uri: string;
+  qr_svg: string;
+  recovery_codes: string[];
+};
+
+export type TwoFactorStatus = { enrolled: boolean; recovery_codes_left: number | null };
 
 export type Health = {
   status: string;
@@ -732,6 +779,32 @@ export type AccountConversation = {
   is_archived: boolean;
   is_pinned: boolean;
   last_activity_at: string | null;
+  /** Groups and channels; null for people and bots. */
+  member_count: number | null;
+  /** At scan time. */
+  unread_count: number | null;
+};
+
+/** One message, read live from Telegram. Never stored — see `sellerConversationMessages`. */
+export type ChatMessage = {
+  id: number;
+  at: string;
+  outgoing: boolean;
+  sender: string;
+  text: string;
+  media: "" | "photo" | "video" | "video_note" | "voice" | "audio" | "sticker" | "file" | "contact" | "location" | "poll" | "other";
+  media_label: string;
+  service: boolean;
+  reply_to: number | null;
+  edited: boolean;
+};
+
+export type ConversationRead = {
+  conversation_id: number;
+  title: string;
+  /** Newest first. */
+  items: ChatMessage[];
+  has_more: boolean;
 };
 
 export type ActiveImport = {
@@ -811,9 +884,49 @@ export type BuyerSummary = {
   revenue_display: string;
   offers_count: number;
   their_balance_cents: number | null;
+  their_account_id: number | null;
   their_sold_count: number | null;
+  their_unverified_count: number | null;
+  their_rank: string | null;
   their_balance_at: string | null;
+  /** The buyer's books per connected account — one per account that has read it. The `their_*`
+   *  fields above are the newest across all accounts (the "every account" view). */
+  their_books: BuyerBook[];
+  /** Connected accounts proven to reach this buyer. Empty means no scan has proved a route. */
+  sources: BuyerSource[];
+  price_countries: number;
+  best_price_cents: number | null;
+  prices_observed_at: string | null;
 };
+
+/** The buyer's own books for one connected account. A buyer keeps a separate account per
+ *  operator Telegram, so id and balance differ by which account asked. */
+export type BuyerBook = {
+  seller_phone: string | null;
+  seller_label: string | null;
+  account_id: number | null;
+  balance_cents: number | null;
+  sold_count: number | null;
+  unverified_count: number | null;
+  rank: string | null;
+  fetched_at: string | null;
+};
+
+/** One connected Telegram account that can reach a buyer — derived from a real scan. */
+export type BuyerSource = {
+  phone: string;
+  phone_masked: string;
+  label: string;
+  username: string | null;
+  has_photo: boolean;
+  photo_at: string | null;
+  authorized: boolean;
+  active: boolean;
+  seen_at: string | null;
+};
+
+export type TaskState = { id: number; kind: string; state: string; error: string | null };
+export type FirstSync = { tasks: TaskState[] };
 
 export type PriceRow = {
   buyer: string;

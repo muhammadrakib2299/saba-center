@@ -14,14 +14,22 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type BuyerSummary, type MarkerRow, type MarkerTestResult } from "../../api/client";
+import {
+  api,
+  type BuyerSource,
+  type BuyerSummary,
+  type MarkerRow,
+  type MarkerTestResult,
+} from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
 import { useToast } from "../../components/toast";
 import {
   Button,
+  Callout,
   Checkbox,
+  Dropdown,
   EmptyState,
   Field,
   Grid,
@@ -36,6 +44,7 @@ import {
   Row,
   SearchInput,
   SkeletonText,
+  Stat,
   cx,
   inputClass,
   money,
@@ -49,24 +58,36 @@ const KINDS = ["sold", "duplicate", "failed", "rejected", "blocked", "needs_2fa"
 export function BuyersPage() {
   useTicker(60_000);
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  // Only to know how many accounts exist: with one connected account a "by account" filter
+  // is a control that can never change anything, so it is not drawn.
+  const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
   const [open, setOpen] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [onlyActive, setOnlyActive] = useState(false);
+  const [fromAccount, setFromAccount] = useState("");
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return (buyers.data ?? []).filter(
       (buyer) =>
         (!onlyActive || buyer.active) &&
+        (!fromAccount || buyer.sources.some((source) => source.phone === fromAccount)) &&
         (!needle ||
           buyer.display_name.toLowerCase().includes(needle) ||
           buyer.key.toLowerCase().includes(needle) ||
           buyer.bot_handle.toLowerCase().includes(needle)),
     );
-  }, [buyers.data, query, onlyActive]);
+  }, [buyers.data, query, onlyActive, fromAccount]);
 
-  const live = (buyers.data ?? []).filter((buyer) => buyer.live_runs_enabled).length;
-  const active = (buyers.data ?? []).filter((buyer) => buyer.active).length;
+  const all = buyers.data ?? [];
+  const live = all.filter((buyer) => buyer.live_runs_enabled).length;
+  const active = all.filter((buyer) => buyer.active).length;
+  // "Reachable" is the number that actually answers *can I sell to this?* — a buyer no
+  // connected account can see is configuration, not a route to money.
+  const reachable = all.filter((buyer) => buyer.sources.length > 0).length;
+  const shared = all.filter((buyer) => buyer.sources.length > 1).length;
+  const quoting = all.filter((buyer) => buyer.price_countries > 0).length;
+  const connectedAccounts = (sellers.data ?? []).filter((row) => row.authorized);
 
   return (
     <Page>
@@ -93,9 +114,22 @@ export function BuyersPage() {
               placeholder="Name or handle"
             />
             <Checkbox checked={onlyActive} onChange={setOnlyActive} label="active only" />
+            {connectedAccounts.length > 1 && (
+              <select
+                className={cx(selectClass, "w-[190px]")}
+                value={fromAccount}
+                onChange={(event) => setFromAccount(event.target.value)}
+              >
+                <option value="">Every connected account</option>
+                {connectedAccounts.map((row) => (
+                  <option key={row.phone} value={row.phone}>
+                    {row.label || row.phone_masked}
+                  </option>
+                ))}
+              </select>
+            )}
             <span className="ml-auto text-[11px] text-faint">
-              Configuration, not code — each is pinned by peer id, because a handle is not an
-              identity
+              Each buyer is pinned by peer id, because a handle is not an identity
             </span>
           </>
         }
@@ -129,12 +163,48 @@ export function BuyersPage() {
             icon={<Icon.Buyers size={18} {...ICON} />}
           />
         ) : (
-          <div data-tour="buyers-grid">
+          <div data-tour="buyers-grid" className="flex flex-col gap-3">
+            <Grid cols={4}>
+              <Stat label="Buyers" value={all.length} icon={<Icon.Buyers size={14} {...ICON} />} />
+              <Stat
+                label="Reachable"
+                value={`${reachable} of ${all.length}`}
+                icon={<Icon.Link size={14} {...ICON} />}
+                tone={reachable ? "good" : "warn"}
+              />
+              <Stat
+                label="Quoting prices"
+                value={quoting}
+                icon={<Icon.Prices size={14} {...ICON} />}
+                tone={quoting ? "accent" : "neutral"}
+              />
+              <Stat
+                label="Allowed to sell live"
+                value={live}
+                icon={<Icon.Sell size={14} {...ICON} />}
+                tone={live ? "good" : "neutral"}
+              />
+            </Grid>
+
+            {all.length > 0 && reachable === 0 && (
+              <Callout tone="warn" icon={<Icon.Alert size={14} {...ICON} />}>
+                No connected account has been scanned yet, so nothing here is proven reachable.
+                Connect a Telegram account, or run a sync on one, and its buyers appear below.
+              </Callout>
+            )}
+            {shared > 0 && (
+              <p className="px-1 text-[11px] text-faint">
+                {shared} {shared === 1 ? "buyer is" : "buyers are"} reachable from more than one
+                account — shown once, with every route listed on the card.
+              </p>
+            )}
+
             <Grid cols={2}>
               {rows.map((buyer, index) => (
                 <BuyerCard
                   key={buyer.key}
                   buyer={buyer}
+                  selectedAccount={fromAccount}
                   rise={((index % 4) + 1) as 1 | 2 | 3 | 4}
                   onMarkers={() => setOpen(buyer.key)}
                 />
@@ -151,13 +221,31 @@ export function BuyersPage() {
 
 function BuyerCard({
   buyer,
+  selectedAccount,
   onMarkers,
   rise,
 }: {
   buyer: BuyerSummary;
+  /** The phone chosen in the "by account" filter, or "" for every account. Picks which
+   *  account's books the card shows, because a buyer keeps separate books per account. */
+  selectedAccount: string;
   onMarkers: () => void;
   rise: 1 | 2 | 3 | 4;
 }) {
+  // With an account chosen, show that account's books; with "every account", the newest across
+  // all of them (the flattened `their_*` fields the API already sends).
+  const book = selectedAccount
+    ? ((buyer.their_books ?? []).find((row) => row.seller_phone === selectedAccount) ?? null)
+    : {
+        seller_phone: null,
+        seller_label: null,
+        account_id: buyer.their_account_id,
+        balance_cents: buyer.their_balance_cents,
+        sold_count: buyer.their_sold_count,
+        unverified_count: buyer.their_unverified_count,
+        rank: buyer.their_rank,
+        fetched_at: buyer.their_balance_at,
+      };
   return (
     <Panel
       title={buyer.display_name}
@@ -196,21 +284,56 @@ function BuyerCard({
             <span className="text-faint">none</span>
           )}
         </Row>
-        <Row label="Their books">
-          {buyer.their_balance_cents !== null ? (
+        <Row label="Prices">
+          {buyer.price_countries > 0 ? (
             <>
-              {money(buyer.their_balance_cents)}
-              {buyer.their_balance_at && (
+              {buyer.price_countries} {buyer.price_countries === 1 ? "country" : "countries"}
+              {buyer.best_price_cents !== null && (
+                <span className="ml-1 text-faint">up to {money(buyer.best_price_cents)}</span>
+              )}
+              {buyer.prices_observed_at && (
                 <span className="ml-1 text-[10.5px] text-faint">
-                  <RelativeTime value={buyer.their_balance_at} />
+                  <RelativeTime value={buyer.prices_observed_at} />
                 </span>
               )}
             </>
           ) : (
-            <span className="text-faint">not read</span>
+            <span className="text-faint">none read yet</span>
+          )}
+        </Row>
+        <Row label="Their account">
+          {book?.account_id != null ? (
+            <span className="tabular-nums">
+              #{book.account_id}
+              {book.rank && <span className="ml-1 text-faint">{book.rank}</span>}
+            </span>
+          ) : (
+            <span className="text-faint">{selectedAccount ? "not read here" : "not read"}</span>
+          )}
+        </Row>
+        <Row label="Their balance">
+          {book?.balance_cents != null ? (
+            <span className="tabular-nums">
+              {money(book.balance_cents)}
+              {book.sold_count !== null && (
+                <span className="ml-1 text-faint">· {book.sold_count} accts</span>
+              )}
+              {book.unverified_count ? (
+                <span className="ml-1 text-faint">· {book.unverified_count} unverified</span>
+              ) : null}
+              {book.fetched_at && (
+                <span className="ml-1 text-[10.5px] text-faint">
+                  <RelativeTime value={book.fetched_at} />
+                </span>
+              )}
+            </span>
+          ) : (
+            <span className="text-faint">{selectedAccount ? "not read here" : "not read"}</span>
           )}
         </Row>
       </div>
+
+      <SourceStrip sources={buyer.sources} />
 
       <div className="mt-2.5 flex flex-wrap gap-1">
         {buyer.requires_sign_out && (
@@ -231,6 +354,117 @@ function BuyerCard({
         Markers
       </Button>
     </Panel>
+  );
+}
+
+/**
+ * Where this buyer's data comes from — the connected accounts that can actually reach it.
+ *
+ * This is the one thing a single-account build never had to answer and a multi-account one
+ * cannot avoid. The alternative designs were worse: one card per account duplicates a buyer
+ * that is genuinely one buyer, and a bare count ("2 accounts") tells you the number without
+ * telling you *which*, which is exactly what you want to know when one of them is failing.
+ * So: faces inline, names on demand. Progressive disclosure, and no card grows a list.
+ *
+ * An empty list is drawn, not skipped. "No account can reach this" is information — it is why
+ * a configured buyer never receives anything — and hiding it makes the buyer look fine.
+ */
+function SourceStrip({ sources }: { sources: BuyerSource[] }) {
+  if (sources.length === 0) {
+    return (
+      <p className="mt-2.5 flex items-center gap-1.5 rounded-[7px] bg-sunken px-2.5 py-1.5 text-[11px] text-muted">
+        <Icon.Alert size={12} {...ICON} className="shrink-0 text-warn" />
+        No connected account has this chat yet
+      </p>
+    );
+  }
+
+  const shown = sources.slice(0, 3);
+  return (
+    <div className="mt-2.5">
+      <Dropdown
+        width={260}
+        align="left"
+        trigger={({ open, toggle }) => (
+          <button
+            type="button"
+            onClick={toggle}
+            aria-expanded={open}
+            className={cx(
+              "press flex w-full items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-left text-[11px] ring-1 transition-colors",
+              open ? "bg-accent-soft text-accent ring-accent" : "bg-sunken text-muted ring-line hover:text-ink",
+            )}
+          >
+            <span className="flex -space-x-1.5">
+              {shown.map((source) => (
+                <SourceAvatar key={source.phone} source={source} />
+              ))}
+            </span>
+            <span className="truncate">
+              {sources.length === 1
+                ? `Through ${sources[0].label}`
+                : `Available through ${sources.length} accounts`}
+            </span>
+            <Icon.ChevronDown size={12} {...ICON} className="ml-auto shrink-0" />
+          </button>
+        )}
+      >
+        {() => (
+          <ul className="py-1">
+            {sources.map((source) => (
+              <li key={source.phone} className="flex items-center gap-2.5 px-3 py-1.5">
+                <SourceAvatar source={source} size={22} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12px] font-medium text-ink">{source.label}</p>
+                  <p className="truncate text-[10.5px] text-faint">
+                    {source.username ? `@${source.username}` : source.phone_masked}
+                    {source.seen_at && (
+                      <>
+                        {" · seen "}
+                        <RelativeTime value={source.seen_at} />
+                      </>
+                    )}
+                  </p>
+                </div>
+                {!source.active && <Pill size="sm" kind="plain" tone="neutral" value="paused" />}
+                {!source.authorized && <Pill size="sm" kind="plain" tone="bad" value="reconnect" />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Dropdown>
+    </div>
+  );
+}
+
+function SourceAvatar({ source, size = 18 }: { source: BuyerSource; size?: number }) {
+  const [broken, setBroken] = useState(false);
+  if (source.has_photo && !broken) {
+    return (
+      <img
+        src={api.sellerPhotoUrl(source.phone, source.photo_at)}
+        alt=""
+        onError={() => setBroken(true)}
+        className="shrink-0 rounded-full object-cover ring-1 ring-surface"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+  // Same hue-from-phone stand-in the accounts page uses, so one account looks like itself
+  // wherever it appears.
+  const hue = [...source.phone].reduce((total, char) => total + char.charCodeAt(0), 0) % 360;
+  return (
+    <span
+      className="flex shrink-0 items-center justify-center rounded-full text-[9px] font-semibold ring-1 ring-surface"
+      style={{
+        width: size,
+        height: size,
+        backgroundColor: `hsl(${hue} 45% 86%)`,
+        color: `hsl(${hue} 55% 30%)`,
+      }}
+    >
+      {(source.label || source.phone_masked).trim().charAt(0).toUpperCase()}
+    </span>
   );
 }
 

@@ -9,8 +9,8 @@ recommendation 5 inside a findings report, which is where good practice goes to 
 
 | When | Do | Why |
 |------|----|-----|
-| Start of session | Unlock; read the Dashboard alerts | Prices, proxy, seller, listener, stale verifications, backup age |
-| After **any** restart | Unlock again, then **Refresh all** on Prices | The vault key lives in process memory and dies with the process — a restarted app reads nothing sensitive and pulls no prices until someone unlocks it. Prices are not re-pulled on start |
+| Start of session | Unlock; read the Dashboard alerts | Prices, proxy, seller, channel sync, stale verifications, backup age |
+| After **any** restart | Unlock again | The vault key lives in process memory and dies with the process — a restarted app reads nothing sensitive and starts no run until someone unlocks it. Startup applies any pending DB migrations first (`schema.ensure_schema`); once unlocked, the due price jobs run within a scheduler tick, so prices refresh on their own — **Refresh all** on Prices only forces it sooner |
 | New delivery | Import → read the report modal → verify | Bad stock is found before it is offered, not during |
 | Before selling | Check price freshness and the matrix; re-verify anything stale | Sell where the payout is highest, with proof that is not a week old |
 | First run after **any** change | **Dry run, read the transcripts** | Wording changes; the classifier is only as good as its last review |
@@ -54,8 +54,10 @@ different problem from a stale number. Then hit its own refresh and check the lo
   command is wrong for that buyer, or the button label changed. Read the reply quoted in the
   error; it is usually a menu.
 - `parsed: 0, unreadable: 0` with no error — the buyer answered with prose. Same cause.
-- `unreadable: N` — the format moved. The lines are on the Prices screen under *Needs a look*,
-  verbatim; they belong in `tests/fixtures/prices/` before the parser is touched.
+- `unreadable: N` — the format moved. The raw lines are in the sync log and the audit trail,
+  verbatim; they belong in `tests/fixtures/prices/` before the parser is touched. (The
+  *Needs a look* panel that used to show them on the Prices screen was removed 2026-08-28 —
+  it repeated a line the parser now reads, e.g. `💩IL +972 → $0.20`, once per pass.)
 - `skipped: ["<buyer>: no price command configured"]` — expected for NewOne, which has only a
   channel.
 
@@ -106,16 +108,23 @@ one buyer publicly threatens rivals (**V9**); treat sudden silence as a risk eve
 
 ## 4. Scheduled jobs
 
-| Job | Cadence | Output |
+Each job's last run is a timestamp in `settings`, so the schedule survives a restart. The
+worker ticks the scheduler roughly every 20s while idle (`SCHEDULER_EVERY_TICKS = 40` at
+`POLL_SECONDS = 0.5`) — tight enough that the 60-second channel job fires on time. A job with
+no last run is due immediately, so after a restart the due jobs run promptly rather than
+waiting out a full period.
+
+| Job (`jobs.py`) | Cadence | Output |
 |-----|---------|--------|
-| `price_sync` | Hourly, and before every run | Prices and capacity per buyer; alerts on drops, disappearances, parse failures |
-| *(channel listener)* | Continuous | Live price posts; backfills on reconnect |
-| `verify_sweep` | Nightly | Liveness refresh, dead rate per country, the decay curve (**M9**) |
-| `reconcile` | Nightly | Internal integrity **and** the buyers' own balances and counts, both directions (**D24**) |
-| `proxy_health` | Hourly when idle, before every run | Health transitions, breaker state |
+| `sync_price_channels` | Every 60s | Near-real-time channel prices — reads only what is *new* since the last parsed post (incremental). A channel post is live; a bot ask is not |
+| `seller_health` | Every 5 min | A cheap `whoami` per connected account, so a sign-out shows within minutes. The operator's own durable accounts only — never stock |
+| `sync_prices_all` | Hourly, and before every run | Buyer-bot prices and capacity per buyer, plus a full channel re-read; alerts on drops, disappearances, parse failures |
+| `sync_buyer_books` | Hourly, and once on connect | Each connected account's own books at every buyer it has an observed route to — balance, buyer-side account id, verified/unverified counts, rank. Per account, since a buyer keeps separate books for each; the buyer's word, never our ledger (**D24**) |
+| `check_proxies` | Hourly when idle, before every run | Health transitions, breaker state |
+| `reconcile_all` | Every 6 h | Internal integrity **and**, once the seller client reads buyer history (P2), the buyers' own figures both directions (**D24**). A placeholder today — it reports it has nothing to pull rather than pretending |
+| `verify_sweep` | Every 12 h | Liveness refresh, dead rate per country, the decay curve (**M9**) |
 | `purge_sessions` | Daily | Shreds revoked `.session` copies past retention; sidecars kept (**B22**) |
-| `backup` | Nightly | Encrypted DB + vault archive, retention applied |
-| `capacity_expiry` | Hourly | Reopens country capacity after its window (**B11**) |
+| `backup` | Daily | Encrypted DB + vault archive, retention applied |
 
 Every job writes a row the Dashboard reads, so a silently dead job shows as an ageing
 timestamp rather than an absence.
@@ -153,7 +162,7 @@ Fifteen minutes, quarterly. A backup that has never been restored is a hypothesi
 
 | Metric | Healthy | Act when |
 |--------|---------|----------|
-| Price freshness per buyer | < 1 h | > 6 h, or the listener is disconnected |
+| Price freshness per buyer | < 1 h | > 6 h, or `sync_price_channels` has stopped advancing |
 | Quoted vs paid gap | < 5% | > 15% on a buyer — you are being underpaid |
 | OTP success rate per country | > 85% | < 70% over 10 offers — the activation route or proxy is broken (**R3**) |
 | `unknown` rate per buyer | < 10% | > 20% — wording changed; dry-run and re-tune |

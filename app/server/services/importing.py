@@ -847,17 +847,27 @@ class Importer:
             )
 
         # B1 — duplicate check happens before a single byte is copied.
-        existing = session.scalar(
-            select(Account).where(Account.phone == cand.phone, Account.deleted_at.is_(None))
-        )
+        #
+        # Deliberately *not* filtered by ``deleted_at``: the phone is UNIQUE across every row,
+        # live or soft-deleted, and it owns a vault directory keyed by that phone. Skipping a
+        # soft-deleted row here would let the code fall through to ``store_pair`` (overwriting
+        # that directory) and then to an INSERT that trips the unique constraint — whose
+        # cleanup, ``remove_account_dir(phone)``, would delete the directory it just overwrote.
+        # A number we already hold in any form is a duplicate, reported as one, not a crash.
+        existing = session.scalar(select(Account).where(Account.phone == cand.phone))
         if existing is not None:
+            detail = (
+                "already in inventory"
+                if existing.deleted_at is None
+                else "previously deleted — restore it from inventory rather than re-importing"
+            )
             return self._record_item(
                 session,
                 import_id,
                 ImportItemResult(
                     cand.phone,
                     ImportItemOutcome.DUPLICATE,
-                    "already in inventory",
+                    detail,
                     country_iso=existing.country_iso,
                 ),
             )

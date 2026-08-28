@@ -577,6 +577,10 @@ export function InventoryPage() {
                 { value: "unverified", label: "Unverified", count: mix.unverified ?? 0 },
                 { value: "held", label: "Held", count: (mix.held ?? 0) + (mix.locked_2fa ?? 0) },
                 { value: "sold", label: "Sold", count: mix.sold ?? 0 },
+                // Dead: an account that failed to sign in (quarantined + banned). Every account
+                // an import verifies as dead lands here, and this is where the operator looks for
+                // the stock that came in dead.
+                { value: "quarantined", label: "Dead", count: (mix.quarantined ?? 0) + (mix.banned ?? 0) },
                 ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
               ],
             }}

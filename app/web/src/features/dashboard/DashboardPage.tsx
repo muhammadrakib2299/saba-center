@@ -159,7 +159,7 @@ export function DashboardPage() {
               <Icon.Prices size={12} {...ICON} />
               Prices
             </Button>
-            <Button variant="primary" onClick={() => navigate("/sell")}>
+            <Button variant="primary" onClick={() => navigate("/inventory")}>
               <Icon.Sell size={12} {...ICON} />
               Plan a run
             </Button>
@@ -167,14 +167,12 @@ export function DashboardPage() {
         }
       />
 
-      <PageFill className={showChecklist ? "scroll-area" : undefined}>
-        <div
-          className={cx(
-            "grid min-h-0 gap-3",
-            showChecklist ? "grid-rows-[auto_auto_minmax(0,1fr)]" : "h-full grid-rows-[auto_minmax(0,1fr)]",
-          )}
-          style={showChecklist ? { minHeight: "100%" } : undefined}
-        >
+      <PageFill className="scroll-area">
+        {/* Flow, then scroll — not fit-to-viewport. The dashboard used to be `h-full` with the
+            panels squeezed into whatever the screen had left, so a short laptop screen hid the
+            bottom with no way to reach it. It now grows to its natural height and the page
+            scrolls when that exceeds the viewport. */}
+        <div className="flex min-h-full flex-col gap-3">
           {showChecklist && onboarding.data && (
             <GettingStarted
               data={onboarding.data}
@@ -218,7 +216,7 @@ export function DashboardPage() {
                 icon={<Icon.Money size={13} {...ICON} />}
                 sub="each country routed to whoever pays most"
                 loading={overview.isLoading}
-                onClick={() => navigate("/sell")}
+                onClick={() => navigate("/inventory")}
               />
               <Stat
                 label="Earned today"
@@ -284,7 +282,7 @@ export function DashboardPage() {
                     value: money(dashboard.data?.unverified_money_cents),
                   },
                 ]}
-                onClick={() => navigate("/sell")}
+                onClick={() => navigate("/inventory")}
               />
             </Grid>
           )}
@@ -292,7 +290,7 @@ export function DashboardPage() {
           {/* ------------------------------------------------ the two columns */}
           <div
             className="grid min-h-0 grid-cols-1 gap-3 lg:grid-cols-[1.45fr_1fr]"
-            style={showChecklist ? { minHeight: 520 } : undefined}
+            style={{ minHeight: 480 }}
           >
             {/* left */}
             <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
@@ -332,7 +330,7 @@ export function DashboardPage() {
                 error={overview.error}
                 onRetry={() => overview.refetch()}
                 actions={
-                  <Button variant="ghost" size="sm" onClick={() => navigate("/sell")}>
+                  <Button variant="ghost" size="sm" onClick={() => navigate("/inventory")}>
                     Plan a run
                     <Icon.ArrowRight size={12} {...ICON} />
                   </Button>

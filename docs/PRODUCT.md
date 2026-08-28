@@ -194,7 +194,10 @@ Numbered so code and tests can cite them.
 - **B26** Prices are pulled per buyer per country from a channel, an API, a chat command or
   manual entry, stored with source, raw line and timestamp. They **rank** buyers; the
   recorded sale price always comes from the buyer's own confirmation (**B12**). A gap beyond
-  tolerance is an alert, not a silent loss. **[O → R]**
+  tolerance is an alert, not a silent loss. Two cadences: a buyer's **price channel** is read
+  **near-real-time** — every minute, incrementally — while a **bot command** is asked hourly,
+  because a channel post is live and cheap to poll and a bot ask is a heavier round-trip for a
+  price that barely moves within the hour (**D32**). **[O → R]**
 - **B27** Where a buyer reports capacity, a country with none is not offerable — no message
   sent, no verdict spent. Otherwise `country_full` remains the mechanism. **[R]**
 - **B28** Several seller accounts may be connected; each run names the one it speaks
@@ -223,8 +226,13 @@ Numbered so code and tests can cite them.
 - **B18** A sale carries the buyer's verification/pending deadline and a verified flag.
   Money in a buyer's *pending* column is not yet money. **[O]**
 - **B19** Sales are never edited; corrections are signed adjustment rows. **[R]**
-- **B31** Each buyer's own figures — balance, pending, income, verified counts — are mirrored
-  and reconciled against our sales in both directions. **[O → R]**
+- **B31** Each buyer's own figures — **account id**, balance, pending, income, verified/sold
+  counts, rank — are mirrored **per connected account** and reconciled against our sales in
+  both directions. A buyer keeps a separate account for each of the operator's Telegrams, so
+  its books are read through **each** connected account (via the buyer's account command —
+  `/account`, `/settings`) and tagged with the one they came through, and only along an
+  **observed route** — an account is never cold-messaged about a buyer its scan never saw
+  (**D35**, **D36**). The buyer's word is never authoritative for our ledger (**D24**). **[O → R]**
 
 ### Credentials
 

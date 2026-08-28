@@ -14,6 +14,8 @@ from sqlalchemy import select
 from app.server.domain.states import SellerRole, SyncRunStatus
 from app.server.infra.db import session_scope
 from app.server.infra.models import (
+    AuditEvent,
+    Base,
     Buyer,
     BuyerChannel,
     SellerAccount,
@@ -21,7 +23,7 @@ from app.server.infra.models import (
 )
 from app.server.infra.telegram import VerifyOutcome, set_gateway
 from app.server.infra.telegram.fake import FakeGateway
-from app.server.infra.telegram.gateway import DialogMeta
+from app.server.infra.telegram.gateway import ChatMessage, DialogMeta
 from app.server.worker import run_once
 
 CSRF = {"X-Requested-With": "tg-sell"}
@@ -344,3 +346,179 @@ def test_price_sync_records_a_run_and_reads_the_three_day_window(fake_gateway) -
         assert run.status is SyncRunStatus.COMPLETED
         assert run.target_type == "seller"
         assert run.target_id == "447700900123"
+
+
+def test_a_buyer_names_the_connected_accounts_that_can_reach_it(client, fake_gateway) -> None:
+    """The Buyers screen's source line is observed, not configured.
+
+    A buyer is pinned by ``peer_id``; a connected account's scan records the peer ids that
+    account can see. Their intersection is the only honest answer to "where did this buyer's
+    data come from" — and with several accounts connected it is the difference between one
+    buyer card and three duplicates.
+    """
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == "tg_get2"))
+        peer_id, buyer_key = buyer.peer_id, buyer.key
+    assert peer_id, "the seeded buyer is pinned by peer id"
+
+    _connect("447700900123")
+    fake_gateway.set_seller(
+        "447700900123",
+        conversations=[
+            DialogMeta(
+                peer_id=peer_id, is_user=True, is_bot=True, title="TG GET", username="tg_get2_bot"
+            ),
+            DialogMeta(peer_id=peer_id + 1000, is_channel=True, title="Something else"),
+        ],
+    )
+    _unlock(client)
+
+    # Before any scan the honest answer is "no proven route", not "every account".
+    before = client.get("/api/v1/buyers").json()
+    assert next(b for b in before if b["key"] == buyer_key)["sources"] == []
+
+    client.post(
+        "/api/v1/sellers/447700900123/conversation-scan", json={"store_details": True}, headers=CSRF
+    )
+    assert _drain_scan(client, "447700900123")["status"] == "completed"
+
+    after = client.get("/api/v1/buyers").json()
+    reached = next(b for b in after if b["key"] == buyer_key)
+    assert [source["phone"] for source in reached["sources"]] == ["447700900123"]
+    assert reached["sources"][0]["label"] == "op"
+    # The channel it also saw is not a buyer, so it adds no source anywhere.
+    assert all(not b["sources"] for b in after if b["key"] != buyer_key), (
+        "only the buyer whose peer id was seen gains a source"
+    )
+
+
+def test_first_sync_queues_the_tasks_that_make_an_account_useful(client, fake_gateway) -> None:
+    """Connecting an account used to leave it inert until someone found the Sync button. The
+    books pull comes last, so the scan above has recorded this account's routes to the buyers
+    before we try to read its books through them."""
+    _connect("447700900123")
+    fake_gateway.set_seller("447700900123", conversations=_six())
+    _unlock(client)
+
+    started = client.post("/api/v1/sellers/447700900123/first-sync", headers=CSRF)
+    assert started.status_code == 202
+    tasks = started.json()["tasks"]
+    assert [task["kind"] for task in tasks] == [
+        "seller_sync",
+        "seller_conversation_scan",
+        "sync_prices_all",
+        "sync_buyer_books",
+    ]
+
+    # Status is correlated by the ids POST handed back — never by "the most recent of that
+    # kind", which would happily report the hourly price pull as this account's first sync.
+    ids = ",".join(str(task["id"]) for task in tasks)
+    live = client.get("/api/v1/sellers/447700900123/first-sync", params={"tasks": ids}).json()
+    assert [task["id"] for task in live["tasks"]] == [task["id"] for task in tasks]
+
+    for _ in range(30):
+        if not run_once(owner="first-sync-test"):
+            break
+    done = client.get("/api/v1/sellers/447700900123/first-sync", params={"tasks": ids}).json()
+    assert [task["state"] for task in done["tasks"]] == ["done", "done", "done", "done"]
+
+    # And the account is genuinely no longer inert: its chats are known.
+    assert client.get("/api/v1/sellers/447700900123/conversations").json()["total"] == 6
+
+
+def test_first_sync_status_without_ids_is_empty_rather_than_a_guess(client) -> None:
+    _connect("447700900123")
+    _unlock(client)
+    assert client.get("/api/v1/sellers/447700900123/first-sync").json()["tasks"] == []
+
+
+def _scan_one_bot(client, fake_gateway, phone: str = "447700900123") -> dict:
+    """Connect, scan one bot chat with real-looking counts, and return its stored row."""
+    _connect(phone)
+    fake_gateway.set_seller(
+        phone,
+        conversations=[
+            DialogMeta(
+                peer_id=77,
+                is_user=True,
+                is_bot=True,
+                title="TG GET",
+                username="tg_get2_bot",
+                unread_count=2,
+            ),
+            DialogMeta(
+                peer_id=78, is_supergroup=True, title="Sellers", participants=1200, unread_count=0
+            ),
+        ],
+    )
+    _unlock(client)
+    client.post(
+        f"/api/v1/sellers/{phone}/conversation-scan", json={"store_details": True}, headers=CSRF
+    )
+    assert _drain_scan(client, phone)["status"] == "completed"
+    rows = client.get(f"/api/v1/sellers/{phone}/conversations").json()["items"]
+    return next(row for row in rows if row["title"] == "TG GET")
+
+
+def test_the_scan_keeps_member_and_unread_counts(client, fake_gateway) -> None:
+    """Telethon reported both on every dialog; the scan had been throwing them away."""
+    bot = _scan_one_bot(client, fake_gateway)
+    assert bot["unread_count"] == 2 and bot["member_count"] is None
+    rows = client.get("/api/v1/sellers/447700900123/conversations").json()["items"]
+    group = next(row for row in rows if row["title"] == "Sellers")
+    assert group["member_count"] == 1200 and group["unread_count"] == 0
+
+
+def test_reading_a_conversation_is_live_and_stores_nothing(client, fake_gateway) -> None:
+    """The one place message content crosses the API — and it must not land anywhere."""
+    bot = _scan_one_bot(client, fake_gateway)
+    fake_gateway.chat(77).messages = [
+        ChatMessage(id=1, at="2026-08-27T10:00:00Z", outgoing=True, text="/cap xq7731"),
+        ChatMessage(
+            id=2, at="2026-08-27T10:00:05Z", sender="TG GET", text="🇸🇾SY +963 → $0.55 xq7731"
+        ),
+        ChatMessage(
+            id=3, at="2026-08-27T10:01:00Z", sender="TG GET", media="photo", text="receipt"
+        ),
+    ]
+    base = f"/api/v1/sellers/447700900123/conversations/{bot['id']}/messages"
+
+    page = client.get(base)
+    assert page.status_code == 200
+    assert page.headers["cache-control"] == "no-store"
+    body = page.json()
+    assert body["title"] == "TG GET"
+    assert [m["id"] for m in body["items"]] == [3, 2, 1], "newest first"
+    assert body["items"][1]["text"] == "🇸🇾SY +963 → $0.55 xq7731"
+    assert body["items"][0]["media"] == "photo"
+    assert body["items"][2]["outgoing"] is True
+    assert body["has_more"] is False
+
+    # Search is Telegram's, and older pages are addressed by message id.
+    assert [m["id"] for m in client.get(base, params={"q": "CAP"}).json()["items"]] == [1]
+    older = client.get(base, params={"before": 3, "limit": 1}).json()
+    assert [m["id"] for m in older["items"]] == [2] and older["has_more"] is True
+
+    with session_scope() as session:
+        # Three reads, on the record — as counts, never as text.
+        reads = session.scalars(
+            select(AuditEvent).where(AuditEvent.action == "seller.conversation_read")
+        ).all()
+        assert len(reads) == 3
+        assert all("xq7731" not in repr(event.after) for event in reads)
+        # And nothing, in any table, carries what the messages said.
+        for table in Base.metadata.sorted_tables:
+            for row in session.execute(table.select()).all():
+                # A sentinel, not a real-looking value: `/cap` is TG GET's configured
+                # price command and lives in `buyers` legitimately.
+                assert "xq7731" not in repr(row), f"message text found in {table.name}"
+
+
+def test_a_conversation_cannot_be_read_through_another_account(client, fake_gateway) -> None:
+    bot = _scan_one_bot(client, fake_gateway)
+    _connect("447700900999")
+    fake_gateway.set_seller("447700900999")
+    other = client.get(f"/api/v1/sellers/447700900999/conversations/{bot['id']}/messages")
+    assert other.status_code == 404
+    # And the read never reached Telegram.
+    assert not any(call[0] == "read" and call[1] == "447700900999" for call in fake_gateway.calls)

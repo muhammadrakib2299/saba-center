@@ -366,3 +366,89 @@ forever. Neither observed buyer does; if one appears, the check is per-buyer and
 where that switch would go.
 **Reconsider if:** never. The alternative is a system that can be made to destroy any
 account by a message about a different one.
+
+---
+
+### D32 — Price sync is split by source: channels near-real-time, bots hourly
+
+The two price sources do not move at the same speed and do not cost the same to read, so one
+cadence for both was wrong in both directions. A buyer's price **channel** is a live broadcast —
+a new post *is* the new price the moment it lands, and reading only what is new is one small
+request — so channels are polled every **60s** (`sync_price_channels`). A buyer **bot** has to be
+asked (`/list`, `/cap`): a heavier conversational round-trip for a number that barely moves
+inside an hour, so bots stay on the **hourly** `sync_prices_all`. This is how the near-real-time
+intent of **D21** is delivered in practice — a per-minute incremental poll, not an always-on
+subscriber.
+**Cost:** two jobs and two cadences; `SCHEDULER_EVERY_TICKS` dropped 120 → 40 so a minute job is
+actually reached.
+**Reconsider if:** a bot starts pushing prices, or a channel becomes as slow or costly to read as
+a bot ask.
+
+---
+
+### D33 — Channel reads are incremental, never a replay
+
+A 60-second poll (**D32**) is only affordable if each tick reads almost nothing. So a channel sync
+reads **only what is new** since the last parsed post, with a **180s overlap** to cover clock skew
+and late edits and a **120-message page** cap — one small request per minute, not a 7-day /
+500-message replay sixty times an hour. Parsing the fetched window as one list also keeps a burst
+of historical posts from firing a *"fell 38%"* alert on their way past (**D26**).
+**Cost:** a high-water mark to maintain per channel; a downtime gap longer than the overlap needs
+a wider backfill.
+**Reconsider if:** never.
+
+---
+
+### D34 — Account status is polled every 5 min, but only the operator's own accounts — never stock
+
+`seller_health` was tightened 15m → 5m so a sign-out or flood-wait on a **connected** account
+shows within minutes rather than a quarter-hour. It polls **only** the operator's own durable
+accounts — the ones signed in as Telegram Desktop (api_id 2040) — and **never** touches stock.
+Stock sessions are the fragile Android-app kind (api_id 6); polling them in real time is exactly
+how Telegram decides a session is a bot and revokes it, which would destroy sellable stock to
+learn something a verify already tells us. So stock status stays **event-driven** — updated on
+verify, sell and scan — and only the durable accounts get a heartbeat.
+**Cost:** a stock account's health is only as fresh as its last verify/sell/scan.
+**Reconsider if:** never, while stock sessions are the fragile api_id-6 kind.
+
+---
+
+### D35 — Buyer books are per connected account
+
+A buyer does not keep one balance for the operator; it keeps a **separate account — id and
+balance — per operator Telegram** it has dealt with. So the books are read **through each
+connected account** and tagged with it (`buyer_balances.account_id` and `.seller_account_id`,
+migrations `a4f1c7e9d2b6` and `b5e2a1c8f3d7`), and the Buyers **by account** selector switches
+which account's books the card shows. A single collapsed "buyer balance" would have summed or
+overwritten figures that belong to different accounts — the same *two-sources-of-truth-for-one-
+fact* mistake **D28**/the profile design exists to avoid.
+**Cost:** a balance row per (buyer × connected account); *every account* must pick a
+representative to show — the newest reading.
+**Reconsider if:** a buyer ever unifies balances across the operator's accounts.
+
+---
+
+### D36 — Buyer books are read only along an observed route
+
+Books are read **only where the account's own conversation scan has already seen that buyer's
+bot** — the app never cold-messages a buyer from an account that has no history with it. The
+discipline is the one that runs through **D5**, **D9** and **D16**: this system does not originate
+contact the operator never made. A cold message is an unsolicited signal to the counterparty, it
+can attach a fresh account to a buyer that never knew it, and it is exactly the kind of automated
+reach-out that gets an account flagged.
+**Cost:** a buyer the operator has messaged from only one account has books for only that account.
+**Reconsider if:** never.
+
+---
+
+### D37 — Auto-recognise on connect is a pre-select, not a silent auto-attach
+
+When an account connects, the picker matches the reachable chats against the operator's own
+buyers and **pre-selects** the matches — **exact** for a bot (peer id or `@handle`), a strict
+**likely** for a channel (the buyer's display-name or handle inside the chat title) — sorts them
+to the top with a badge, and offers *Add all recognised* in one click. But it stops there: the
+operator confirms every attach. The reason is **D22**'s reason — the channel once supplied for
+NewOne was TG-Lion's (**C10**) — and a fuzzy title match that silently linked the wrong channel
+to a buyer would feed the wrong prices into routing. Convenience up to the confirm; never past it.
+**Cost:** the operator still clicks confirm on chats the app is already sure of.
+**Reconsider if:** never — the failure it guards has happened once already.

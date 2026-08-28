@@ -34,7 +34,23 @@ POST /auth/setup   {passphrase}   → first run only: choose the passphrase that
                                     the vault, then unlock in the same call
 POST /auth/unlock  {passphrase}   → cookie; unlocks the vault key for the process
 POST /auth/lock                    → clears the cookie; drops the key from memory
-GET  /auth/session                 → {unlocked, role, vault_ok, worker_ok, listener_ok}
+POST /auth/2fa/verify              {code} → the second step after an unlock when 2FA is
+                                   enrolled. A TOTP code or a one-time recovery code. Issues
+                                   the session on success; five wrong codes re-lock the vault
+GET  /auth/2fa                     → {enrolled, recovery_codes_left} — the Settings panel state
+POST /auth/2fa/setup               → {pending_id, secret, uri, qr_svg, recovery_codes} — begins
+                                   enrolment; nothing is sealed until /confirm. Recovery codes
+                                   are shown once, here
+POST /auth/2fa/confirm             {pending_id, code} → seals the secret once the authenticator
+                                   is proven. The TOTP secret and recovery-code hashes are sealed
+                                   with the passphrase-derived key — never stored in the clear
+POST /auth/2fa/disable             → removes the second factor; unlock returns to passphrase-only
+GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,
+                                   client_ip, client_label, device} — the last three are
+                                   real facts about this connection for the footer:
+                                   `client_label` is "Local" for a loopback/private address
+                                   (never an invented city), `device` is a coarse
+                                   "Chrome on Windows" from the User-Agent
 ```
 
 The passphrase also unlocks the secret key ([`SECURITY.md`](SECURITY.md#3-secrets-at-rest)),
@@ -91,9 +107,12 @@ GET    /accounts/readiness:summary    the whole inventory in one line — {ready
 
 **Conversation classification scan.** A separate background workflow from import and from
 verification: it reads what an account's chats *are* (person, bot, group, supergroup,
-channel), never what they say. **No message content is stored** — the two tables carry
-title, `@username`, type, pinned, archived and last activity, and a test fails if a column
-named `content`, `body`, `text` or `transcript` ever appears on them.
+channel). **No message content is stored** — the two tables carry title, `@username`,
+type, pinned, archived, last activity, member and unread counts, and a test fails if a
+column named `content`, `body`, `text` or `transcript` ever appears on them. What a chat
+*says* can be **read live**, on request, through the connected account
+(`GET /sellers/{phone}/conversations/{id}/messages` below): one page comes back to the
+browser and nothing is written anywhere.
 
 ```
 POST   /accounts/{phone}/conversation-scan          {store_details=false} → 202 task.
@@ -184,7 +203,8 @@ POST   /tasks/{id}/retry         re-queue a failed or dead task. An import start
 
 ```
 GET    /buyers                       + offerable counts, price freshness, live_runs_enabled,
-                                       peer status, transport
+                                       peer status, transport, each buyer's own books per
+                                       connected account
 GET    /buyers/{key}                 one buyer, same shape as a row of the list
 PATCH  /buyers/{key}                 {active, live_runs_enabled, requires_sign_out, notes}
 POST   /buyers/{key}/pin-peer        resolves the handle once and pins the id       (B13)
@@ -262,8 +282,15 @@ GET    /reports/decay            dead-rate over time, per country               
 GET    /reports/otp              login-code success per country                     (R3)
 ```
 
-Each buyer's mirrored balance rides on `GET /buyers` (`their_balance_cents`,
-`their_sold_count`, `their_balance_at`); it is written by a reconcile, not fetched on its own.
+Each buyer's own books ride on `GET /buyers`, read from the buyer's own account page — TG GET's
+`/account`, TG-Lion's `/settings` — never from our ledger (**D24**). The flattened `their_*`
+fields (`their_balance_cents`, `their_account_id`, `their_sold_count`, `their_unverified_count`,
+`their_rank`, `their_balance_at`) are the newest reading across every connected account;
+`their_books[]` breaks them out one per account (`BuyerBookOut` = `seller_phone`, `seller_label`,
+`account_id`, `balance_cents`, `sold_count`, `unverified_count`, `rank`, `fetched_at`), because a
+buyer keeps a separate account — and a separate balance — for each operator Telegram it has met.
+Written by the `sync_buyer_books` sync (hourly, and once on connect), not fetched on its own
+request.
 
 ### Operations
 
@@ -281,6 +308,16 @@ POST   /sellers/{phone}/sync     → 202 task: re-check this account now (a whoa
                                  check), recorded as its own sync run
 GET    /sellers/{phone}/sync-runs  ?page=&page_size=  this account's synchronisation history:
                                  health checks, price pulls and scans it fed. Page[SyncRun]
+POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error}]}. Everything a freshly
+                                 connected account needs, queued in one go: `seller_sync`,
+                                 `seller_conversation_scan`, `sync_prices_all`, `sync_buyer_books`
+                                 (FIRST_SYNC_KINDS). The connect flow calls it itself — an account
+                                 that is authorised but never synced knows none of its chats, none
+                                 of its buyers' prices, and none of its own books with them
+GET    /sellers/{phone}/first-sync ?tasks=1,2,3  where those exact tasks got to. Correlated by
+                                 the ids POST returned, never by "the most recent of that
+                                 kind" — which would report the hourly price pull as this
+                                 account's first sync. No ids answers `{tasks: []}`
 GET    /sellers/{phone}/photo    the account's own profile photo as image/jpeg, no-store.
                                  404 is a real answer the card draws (no photo ≠ never looked)
 POST   /sellers/login/start      {phone} → {login_id}
@@ -312,6 +349,16 @@ GET    /sellers/{phone}/conversation-scan          the latest scan: status, the 
                                  404 before the first one — "never scanned yet" is an answer
 GET    /sellers/{phone}/conversations              ?q=&type=&scan_id=&page=&page_size=  paged,
                                  searchable, type-filterable per-conversation rows (metadata)
+GET    /sellers/{phone}/conversations/{id}/messages  ?limit=50&before=&q=  one page of that
+                                     chat, **read live from Telegram**, newest first:
+                                     {conversation_id, title, items:[{id, at, outgoing,
+                                     sender, text, media, media_label, service, reply_to,
+                                     edited}], has_more}. `before` pages older by message
+                                     id; `q` is Telegram's own search. `Cache-Control:
+                                     no-store`; nothing lands in a table; the audit log
+                                     records that a read happened and how many, never
+                                     the text. 404 unless the row belongs to that
+                                     account; 409 when the session is no longer live
 GET    /sellers/{phone}/conversations/export.csv   ?scan_id=  the same rows as a spreadsheet,
                                  phone masked, formula-injection guarded
 GET    /health                   version, safe mode, vault, worker, queue depth, accounts

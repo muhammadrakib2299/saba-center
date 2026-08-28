@@ -35,7 +35,6 @@ import { useToast } from "../../components/toast";
 import {
   Button,
   Callout,
-  Checkbox,
   EmptyState,
   Field,
   problemOf,
@@ -88,10 +87,12 @@ export function ImportsPage() {
 
   const [path, setPath] = useState("");
   const [note, setNote] = useState("");
-  const [verifyAfter, setVerifyAfter] = useState(true);
-  const [checkProxies, setCheckProxies] = useState(true);
-  const [scanConversations, setScanConversations] = useState(false);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
+  // The exact text in the folder box when the preview was taken. `pathChanged` compares
+  // against *this*, not against the server's resolved path — resolving turns "D:\x\\" into
+  // "D:\x", which is not a change the operator made, and flipping the preview to "stale"
+  // for a trailing slash on the main gate reads as a glitch.
+  const [previewedInput, setPreviewedInput] = useState("");
   const [taskId, setTaskId] = useState<number | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [problem, setProblem] = useState<unknown>(null);
@@ -115,10 +116,11 @@ export function ImportsPage() {
   });
 
   const scan = useMutation({
-    mutationFn: () => api.importPreview(path, checkProxies, scanConversations),
-    onSuccess: (result) => {
+    mutationFn: (input: string) => api.importPreview(input),
+    onSuccess: (result, input) => {
       setProblem(null);
       setPreview(result);
+      setPreviewedInput(input.trim());
     },
     onError: (error) => {
       setPreview(null);
@@ -128,11 +130,7 @@ export function ImportsPage() {
 
   const start = useMutation({
     mutationFn: () =>
-      api.startImport(path, note || undefined, {
-        verify_after: verifyAfter,
-        check_proxies: checkProxies,
-        scan_conversations: scanConversations,
-      }),
+      api.startImport(path, note || undefined),
     onSuccess: (task) => {
       setProblem(null);
       setPreview(null);
@@ -212,7 +210,12 @@ export function ImportsPage() {
   }, [task.data, queryClient, toast]);
 
   const running = taskId !== null && task.data?.state !== "done";
-  const pathChanged = preview !== null && preview.source_path !== path.trim() && preview.source_path.toLowerCase() !== path.trim().toLowerCase();
+  // A queued import with the worker down would otherwise spin "Importing" forever with no
+  // explanation. The worker is normally on; when it is not, say so instead of lying.
+  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
+  const stalledNoWorker =
+    running && health.data?.worker_running === false && task.data?.state === "pending";
+  const pathChanged = preview !== null && path.trim() !== previewedInput;
 
   const historyColumns: Column<ImportSummary>[] = [
     {
@@ -369,7 +372,7 @@ export function ImportsPage() {
                     value={path}
                     placeholder="D:\…"
                     onChange={(event) => setPath(event.target.value)}
-                    onKeyDown={(event) => event.key === "Enter" && path && !running && !scan.isPending && scan.mutate()}
+                    onKeyDown={(event) => event.key === "Enter" && path && !running && !scan.isPending && scan.mutate(path)}
                   />
                 </Field>
               </div>
@@ -378,7 +381,7 @@ export function ImportsPage() {
                   <input className={inputClass} value={note} placeholder="delivery 19 Aug" onChange={(event) => setNote(event.target.value)} />
                 </Field>
               </div>
-              <Button loading={scan.isPending} disabled={!path || running} onClick={() => scan.mutate()}>
+              <Button loading={scan.isPending} disabled={!path || running} onClick={() => scan.mutate(path)}>
                 <Icon.Scan size={12} {...ICON} />
                 Preview
               </Button>
@@ -394,22 +397,18 @@ export function ImportsPage() {
               </Button>
             </div>
 
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              <Checkbox checked={verifyAfter} onChange={setVerifyAfter} label="Verify each new account after import" />
-              <Checkbox checked={checkProxies} onChange={setCheckProxies} label="Check the proxy exits" />
-              <Checkbox
-                checked={scanConversations}
-                onChange={setScanConversations}
-                label="Classify conversations of accounts that sign in"
-              />
-              <span className="text-[11px] text-faint">Preview probes the exits now; the import re-checks the exits it uses in the worker.</span>
-            </div>
+            <p className="mt-2.5 flex items-center gap-1.5 text-[11.5px] text-muted">
+              <Icon.Verify size={12} {...ICON} className="shrink-0 text-good" />
+              Every new account is checked automatically — its exit dialled, its sign-in proved,
+              and its conversations classified.
+            </p>
 
             {running && (
               <ImportRunning
                 progress={task.data?.result?.progress}
                 onCancel={() => cancel.mutate()}
                 cancelPending={cancel.isPending}
+                stalledNoWorker={stalledNoWorker}
               />
             )}
 
@@ -610,10 +609,12 @@ function ImportRunning({
   progress,
   onCancel,
   cancelPending,
+  stalledNoWorker,
 }: {
   progress?: ImportProgress;
   onCancel: () => void;
   cancelPending: boolean;
+  stalledNoWorker?: boolean;
 }) {
   const cancelButton = (
     <Button size="sm" variant="ghost" loading={cancelPending} onClick={onCancel}>
@@ -621,6 +622,20 @@ function ImportRunning({
       Cancel
     </Button>
   );
+
+  if (stalledNoWorker) {
+    return (
+      <Callout tone="warn" compact className="mt-3" icon={<Icon.Alert size={13} {...ICON} />}>
+        <span className="flex flex-1 items-center gap-3">
+          <span>
+            This import is queued, but the background worker is not running, so it cannot start.
+            Restart the app, then it will begin on its own — or cancel it.
+          </span>
+          {cancelButton}
+        </span>
+      </Callout>
+    );
+  }
 
   if (!progress) {
     return (

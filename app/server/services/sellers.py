@@ -323,6 +323,75 @@ async def list_dialogs(phone: str) -> list[dict]:
         await client.close()
 
 
+async def read_conversation(
+    phone: str,
+    conversation_id: int,
+    *,
+    limit: int = 50,
+    before_id: int | None = None,
+    query: str = "",
+) -> dict:
+    """One page of one chat, straight from Telegram, for a person to read.
+
+    The row is looked up *through* the account — a conversation id from another account's
+    scan is a 404 here, not a read. The stored ``conversation_type`` travels with the peer
+    id because Telegram's unmarked id does not say whether it names a user or a channel.
+    Nothing that comes back is stored; the audit row says a read happened and how many
+    messages it returned, and no more than that.
+    """
+    from dataclasses import asdict
+
+    from ..domain.phones import mask
+    from ..infra.models import AccountConversation
+
+    with session_scope() as session:
+        row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
+        if row is None or not row.authorized:
+            raise NotFoundError(f"+{phone} is not connected.")
+        conversation = session.scalar(
+            select(AccountConversation).where(
+                AccountConversation.id == conversation_id,
+                AccountConversation.seller_account_id == row.id,
+            )
+        )
+        if conversation is None:
+            raise NotFoundError("No such conversation for this account.")
+        if conversation.external_conversation_id is None:
+            raise ConflictError("Telegram gave this chat no id to read from.")
+        peer_id = int(conversation.external_conversation_id)
+        kind = str(getattr(conversation.conversation_type, "value", conversation.conversation_type))
+        title = conversation.title or (f"@{conversation.username}" if conversation.username else "")
+
+    client = await get_gateway().seller_session(phone, seller_session_path(phone))
+    try:
+        who = await client.whoami()
+        if who.outcome is not VerifyOutcome.ALIVE:
+            raise ConflictError(f"+{phone} is no longer authorised. Connect it again.")
+        messages = await client.read(peer_id, kind, limit=limit, before_id=before_id, query=query)
+    finally:
+        await client.close()
+
+    with session_scope() as session:
+        audit.record(
+            session,
+            action="seller.conversation_read",
+            entity_type="seller_account",
+            entity_id=phone,
+            after={
+                "phone_masked": mask(phone),
+                "conversation_id": conversation_id,
+                "messages": len(messages),
+                "searched": bool(query),
+            },
+        )
+    return {
+        "conversation_id": conversation_id,
+        "title": title,
+        "items": [asdict(message) for message in messages],
+        "has_more": len(messages) >= limit,
+    }
+
+
 def list_sellers(session: Session) -> list[SellerAccount]:
     return list(session.scalars(select(SellerAccount).order_by(SellerAccount.created_at)))
 

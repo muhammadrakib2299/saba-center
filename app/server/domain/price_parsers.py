@@ -7,6 +7,7 @@ kept as fixtures in ``tests/fixtures/prices/``:
     [🇰🇬]+996–KG: 0.80$ → Full   TG-Lion  — capacity is published *inside* the price list
     🇽🇰XK +383 → $1              TG GET   /cap
     +7 | 🇷🇺 | Russia | 1.4$     TG-Lion  channel post — the amount is last
+    62 | 🇮🇩 | Indonesia | 0.20$  TG-Lion  channel post — same shape, dial code with no ``+``
     +964 | Iraq | 2.00$ | 🇮🇶     NewOne   channel post — the *flag* is last
 
 The two channel shapes are the same idea with the columns swapped, so the pipe format is
@@ -55,8 +56,10 @@ _TGGET_CAP = re.compile(
     r"^(?P<iso>[A-Z]{2})\s*\+(?P<dial>\d{1,4})\s*(?:→|->)\s*\$?(?P<amount>[\d.,]+)\s*\$?"
 )
 
-#: ``+7 | 🇷🇺 | Russia | 1.4$`` — pipe-separated, with a variable number of fields.
-_CHANNEL_DIAL = re.compile(r"^\+(?P<dial>\d{1,4})$")
+#: ``+7 | 🇷🇺 | Russia | 1.4$`` — pipe-separated, with a variable number of fields. The dial
+#: code's ``+`` is optional: TG-Lion's channel prints ``62 | 🇮🇩 | Indonesia | 0.20$`` with the
+#: bare code. The ISO-agreement check downstream is what keeps a bare number honest.
+_CHANNEL_DIAL = re.compile(r"^\+?(?P<dial>\d{1,4})$")
 _CHANNEL_AMOUNT = re.compile(r"^(?P<amount>[\d.,]+)\s*\$$")
 
 _FULL = re.compile(r"(?:→|->)\s*full\b", re.I)
@@ -118,6 +121,29 @@ def _quantity(text: str, *, after: str = "") -> int | None:
     return None
 
 
+#: A price line begins with a country's ISO letters (arrow/bracket formats) or a ``+dial``
+#: (pipe format). Some buyers prepend a stray glyph — TG GET posts ``💩IL +972 → $0.20`` — and
+#: a bare emoji or bullet before the first real token used to sink the whole line. Trim any run
+#: of leading non-letter, non-``+`` characters (a flag is removed first, separately) so the
+#: matchers see the token they expect.
+_LEADING_JUNK = re.compile(r"^[^A-Za-z+]+")
+
+
+def _strip_leading_junk(line: str) -> str:
+    return _LEADING_JUNK.sub("", line)
+
+
+#: The pipe format's first column can be the dial code itself, and TG-Lion's channel prints it
+#: without a ``+`` (``62 | 🇮🇩 | Indonesia | 0.20$``). Trimming a leading digit as junk would eat
+#: that code, so the pipe path keeps digits and strips only a leading bullet or stray glyph. The
+#: ISO/arrow formats keep the stricter strip — a numbered ``1. +998–UZ`` line must lose its ``1.``.
+_PIPE_LEADING_JUNK = re.compile(r"^[^A-Za-z+\d]+")
+
+
+def _strip_pipe_leading(line: str) -> str:
+    return _PIPE_LEADING_JUNK.sub("", line)
+
+
 def _strip_flags(line: str) -> str:
     return _EMPTY_BRACKETS.sub("", _FLAG.sub("", line)).strip()
 
@@ -174,7 +200,7 @@ def parse_line(line: str) -> PriceQuote | None:
     if not line or not line.strip():
         return None
     raw = line.strip()
-    text = _strip_flags(raw)
+    text = _strip_leading_junk(_strip_flags(raw))
     capacity = Capacity.FULL if _FULL.search(text) else Capacity.UNKNOWN
 
     if (m := _TGLION_LIST.match(text)) is not None:
@@ -202,7 +228,10 @@ def parse_line(line: str) -> PriceQuote | None:
         return PriceQuote(iso, code, cents, Capacity.FULL if qty == 0 else capacity, qty, raw)
 
     if "|" in raw:
-        return _parse_pipe_line(raw, capacity)
+        # Keep the trailing flag the pipe format needs, and drop a leading bullet or glyph off
+        # the first column (`• +370 | …`) — but not a leading digit, which may be the bare dial
+        # code itself (`62 | 🇮🇩 | Indonesia | 0.20$`).
+        return _parse_pipe_line(_strip_pipe_leading(raw), capacity)
 
     return None
 

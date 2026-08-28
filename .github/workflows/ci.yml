@@ -5,13 +5,39 @@ on:
   pull_request:
 
 jobs:
-  server:
+  # `3de426f` committed .env, carrying the live kookeey security pass, to a branch that is an
+  # ancestor of both main and dev — and into the log of every push that followed. Untracking it
+  # later does not remove it. This gate is the thing that was missing; it needs no dependencies,
+  # so it runs first and fails fast.
+  secrets:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Secret scan
+        run: python scripts/scan_secrets.py --tracked
+
+  server:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.12 is what the pins were chosen and verified against, and what TECHNOLOGY.md
+        # specifies. 3.14 is what the office desktop actually runs — 3.12 is not installed
+        # there — and until this matrix existed, nothing anywhere tested it. A version-specific
+        # failure would have reached the operator before it reached CI.
+        #
+        # `fail-fast: false` so a break on one version still reports the other: "3.14 broke" and
+        # "everything broke" need different responses.
+        python-version: ["3.12", "3.14"]
+    name: server (py${{ matrix.python-version }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
       - run: pip install -r requirements.txt
       - name: Lint
         run: ruff check app/ tests/

@@ -62,6 +62,31 @@ class Identity:
     username: str = ""
     phone: str = ""
 
+    # Telegram returns these on the same `get_me()` the health check already makes, and they
+    # were being thrown away. They matter more than anything else here: a valid auth key
+    # proves the *session* works, not that the **number still receives a login code** — and a
+    # login code is the entire product. A restricted or deleted account answers `whoami`
+    # perfectly and cannot be sold, which is exactly the "alive but nobody can sign in"
+    # inventory an operator ends up holding.
+    deleted: bool = False
+    restricted: bool = False
+    restriction_reason: str = ""
+    scam: bool = False
+    fake: bool = False
+
+    @property
+    def unsellable_reason(self) -> str:
+        """Why Telegram itself would stop this number completing a sale, or ``""``."""
+        if self.deleted:
+            return "the account has been deleted"
+        if self.scam:
+            return "Telegram has flagged the account as a scam"
+        if self.fake:
+            return "Telegram has flagged the account as fake"
+        if self.restricted:
+            return f"Telegram has restricted the account: {self.restriction_reason}".rstrip(": ")
+        return ""
+
     @property
     def display_name(self) -> str:
         return " ".join(part for part in (self.first_name, self.last_name) if part)
@@ -144,6 +169,34 @@ class DialogMeta:
     """Member count, when Telegram reports one. Still metadata, never content."""
     verified: bool = False
     """Telegram's own verified badge on the entity."""
+    unread_count: int | None = None
+    """Unread messages in this chat at scan time. A number, not what they say."""
+
+
+@dataclass(frozen=True, slots=True)
+class ChatMessage:
+    """One message, read live from Telegram for a person to look at.
+
+    This is the one place message content crosses the port, and it is deliberately not a
+    model: nothing here is ever written to the database. The read is on request, the
+    result goes to the browser, and the row that pointed at the chat stays as it was.
+    """
+
+    id: int
+    at: str
+    outgoing: bool = False
+    sender: str = ""
+    """Who sent it, for a group or channel. Empty for the account's own messages."""
+    text: str = ""
+    media: str = ""
+    """`photo` · `video` · `video_note` · `voice` · `audio` · `sticker` · `file` · `contact`
+    · `location` · `poll` · `other`, or empty for a plain text message."""
+    media_label: str = ""
+    """A file name, a sticker's emoji, a poll's question — the short thing to show."""
+    service: bool = False
+    """A system line — someone joined, a message was pinned — rather than a message."""
+    reply_to: int | None = None
+    edited: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,6 +291,24 @@ class SellerSession(Protocol):
 
     async def dialogs(self, limit: int = 500) -> list[DialogMeta]:
         """This account's conversations as metadata — the conversation scan's input."""
+
+    async def read(
+        self,
+        peer_id: int,
+        kind: str,
+        *,
+        limit: int = 50,
+        before_id: int | None = None,
+        query: str = "",
+    ) -> list[ChatMessage]:
+        """The newest ``limit`` messages of one chat, newest first, for a person to read.
+
+        ``kind`` is the scan's own classification (``person`` · ``bot`` · ``group`` ·
+        ``supergroup`` · ``channel``): the scan stores Telegram's *unmarked* entity id, which
+        on its own does not say whether it names a user or a channel. ``before_id`` pages
+        older; ``query`` is Telegram's own search. Read-only, and nothing is stored.
+        """
+        ...
 
     async def send(self, peer: PinnedPeer, text: str) -> Message: ...
 

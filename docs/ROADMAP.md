@@ -280,6 +280,37 @@ and "sellable" being shown without "can actually be sold" beside it. All three f
 
 ---
 
+## Since the phases — refinements · 2026-08-28
+
+*Shipped work that tunes P2–P6 rather than opening a new phase.*
+
+- **Price sync split by source** (**D32**, **D33**): the near-real-time half of the price engine
+  is now a 60-second *incremental* channel poll (`sync_price_channels`) — only posts newer than
+  the last parsed one, a 180s overlap, a 120-message page — while the bot ask stays hourly
+  (`sync_prices_all`). `SCHEDULER_EVERY_TICKS` dropped 120 → 40 so a minute-cadence job is
+  actually reached.
+- **Buyer books per connected account** (**D35**, **D36**): a new hourly `sync_buyer_books`
+  mirrors each connected account's own balance, id, counts and rank with every buyer it has an
+  *observed* route to; `buyer_balances` gained `account_id` and `seller_account_id` (migrations
+  `a4f1c7e9d2b6`, `b5e2a1c8f3d7`). The Buyers screen reads them per account.
+- **Account status every 5 minutes** (**D34**): `seller_health` tightened 15m → 5m, still only
+  the operator's own durable accounts, never stock.
+- **The channel parser reads TG-Lion's "no-plus" line** `62 | 🇮🇩 | Indonesia | 0.20$` — a dial
+  code printed without a `+` — alongside the bracketed and leading-junk shapes already handled.
+- **Two robustness fixes on the real exits:** verify now bounds the dial with a timeout so one
+  hung exit cannot stall a whole import, and a conversation scan on a **revoked** session returns
+  terminally instead of retrying three times (the `key is not registered` case, **[Q17]**).
+- **UI simplifications:** Prices dropped the Held/Wanted demand columns and the *Held only*
+  toggle; Inventory gained a **Dead** tab (quarantined + banned); the profile conversation drawer
+  and the connect picker were reworked (**D37**). See [`UI-UX.md`](UI-UX.md).
+
+**Still a placeholder:** `reconcile_all` runs on its 6-hour schedule and mirrors each buyer's
+*balances and counts* (**D24**), but it is not yet sale-**event** reconciliation — matching a
+buyer's own per-account confirmations back to individual offers. Tracked in
+[`TODO.md`](TODO.md).
+
+---
+
 ## Later, only when a real need appears
 
 | Trigger | Then build |

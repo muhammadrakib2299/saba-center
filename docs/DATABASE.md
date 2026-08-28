@@ -279,11 +279,22 @@ TG-Lion's `@TGLion_API` is configured here; NewOne's channel once **[Q5]** is an
 
 *The buyer's own books · rules: B31*
 
-`id` · `buyer_id` · `balance_cents` · `pending_cents` · `income_cents` · `sold_count` ·
-`unverified_count` · `rank` · `source` · `raw` · `fetched_at`.
+`id` · `buyer_id` · `seller_account_id` (FK `seller_accounts`, `ON DELETE SET NULL`, nullable,
+indexed `ix_buyer_balances_seller_account_id`) · `account_id` · `balance_cents` · `pending_cents` ·
+`income_cents` · `sold_count` · `unverified_count` · `rank` · `source` · `raw` · `fetched_at`.
 
-Mirrors the NewOne mini app's Payments overview and TG GET's status messages (**N12**). Never authoritative for our accounting — it is the *other* side of the
-reconciliation.
+`account_id` is the buyer's **own** id for us — TG GET's `ID`, TG-Lion's `Account ID` — never
+ours, and the number the operator quotes in a support chat. `seller_account_id` records **which
+connected account** the books were read through: a buyer keeps a separate account per operator
+Telegram, so the mirror is read through *each* connected account and tagged with the one it came
+from (null on rows that predate per-account tracking — added 2026-08-28).
+
+Filled hourly and on connect by the `sync_buyer_books` job, which reads each buyer's own account
+page — TG GET's `/account`, TG-Lion's `/settings` — through every connected account that has an
+**observed route** to that buyer (its conversation scan saw that bot), never cold-messaging; plus
+NewOne's mini-app Payments overview (read + assist). Parsed by `domain/buyer_messages.parse_balance`,
+stored via `reconciliation.record_balance`. Never authoritative for our accounting — it is the
+*other* side of the reconciliation (**N12**, **D24**).
 
 ### 3.10 `seller_accounts`
 
@@ -437,8 +448,11 @@ bodies or content — ever.** `id` · `account_id` (FK, CASCADE, **nullable**) �
 `seller_account_id` (FK, CASCADE, **nullable**) · `scan_id` (FK, CASCADE) ·
 `external_conversation_id` (nullable 64-bit peer id) · `conversation_type`
 (`person · bot · group · supergroup · channel · unknown`, CHECK) · `title` · `username` ·
-`is_archived` · `is_pinned` · `last_activity_at` · `created_at` · `updated_at`. Index:
+`is_archived` · `is_pinned` · `last_activity_at` · `member_count` (nullable; groups and
+channels) · `unread_count` (nullable; at scan time) · `created_at` · `updated_at`. Index:
 `(seller_account_id, conversation_type)`. Same one-owner CHECK as `conversation_scans`.
+The two counts arrived in `7b2e4c9f1a35`: Telethon reports both on every dialog, and the
+scan had been reading them and throwing them away.
 
 ### 3.23 `sync_runs`
 
@@ -505,7 +519,10 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
 
 ## 5. Migrations and transactions
 
-- Alembic from the first commit; never `create_all` outside tests.
+- Alembic from the first commit; never `create_all` outside tests. `schema.ensure_schema()`
+  upgrades to head on every startup — a desktop tool has no separate migrate step — so a new
+  column ships and applies in one boot. Head is `b5e2a1c8f3d7` as of 2026-08-28 (the two
+  `buyer_balances` additions: `account_id`, then `seller_account_id`).
 - Any migration that changes data ships with a reversible path or an explicit refusal, and is
   exercised against a **copy of the real database** first. This data cannot be regenerated.
 - **One use case, one transaction** — except settlement, which is deliberately split because

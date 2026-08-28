@@ -141,8 +141,8 @@ export function ProfilePage() {
   return (
     <Page>
       <PageHeader
-        title="Profile"
-        icon={<Icon.Profile size={17} {...ICON} />}
+        title="Telegram accounts"
+        icon={<Icon.Phone size={17} {...ICON} />}
         subtitle={
           sellers.isLoading
             ? "Reading your accounts"
@@ -437,6 +437,13 @@ function AccountCard({
           </Button>
         )}
 
+        {/* Promoted out of the overflow menu: "which buyers can this account reach" is the
+            question this page exists to answer, and it was two clicks behind a ⋯ . */}
+        <Button size="sm" disabled={!seller.authorized} onClick={onBrowse}>
+          <Icon.Link size={11} {...ICON} />
+          Buyers
+        </Button>
+
         <div className="ml-auto">
           <Dropdown
             width={220}
@@ -461,8 +468,15 @@ function AccountCard({
                 <MenuItem icon={<Icon.Scan size={13} {...ICON} />} disabled={!seller.authorized} onClick={() => { close(); scan.mutate(); }}>
                   Scan conversations
                 </MenuItem>
-                <MenuItem icon={<Icon.Link size={13} {...ICON} />} disabled={!seller.authorized} onClick={() => { close(); onBrowse(); }}>
-                  Bots &amp; channels
+                <MenuItem
+                  icon={<Icon.Copy size={13} {...ICON} />}
+                  onClick={() => {
+                    close();
+                    navigator.clipboard?.writeText(seller.phone).catch(() => undefined);
+                    toast.success("Copied", "Phone number on the clipboard.");
+                  }}
+                >
+                  Copy phone number
                 </MenuItem>
                 {seller.telegram_user_id ? (
                   <MenuItem

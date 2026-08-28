@@ -15,6 +15,7 @@ Three rules live here and each one is a mistake somebody has already made:
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -43,6 +44,30 @@ from . import audit, inventory
 log = get_logger("verify")
 
 LEASE_SECONDS = 120
+
+#: Extra attempts for an UNREACHABLE dial, and only for that outcome. One, deliberately:
+#: the transient hang clears on the next try, and a genuinely unreachable account should not
+#: cost the worker two full timeouts every sweep.
+UNREACHABLE_RETRIES = 1
+
+#: Bounded network steps inside one attempt: connect, whoami, snapshot.
+_STEPS_PER_ATTEMPT = 3
+
+
+def verify_lease_seconds() -> int:
+    """A lease that outlives the work it protects.
+
+    The flat 120s was already close with one attempt (connect + whoami + snapshot, each
+    bounded by ``verify_timeout_s``), and a retry can double it. A lease that expires mid-dial
+    lets a second worker claim the same account, and two Telethon clients on one ``.session``
+    corrupt it (**B23**, **I6**) — an account destroyed to save a few seconds of lock.
+
+    So it is derived rather than guessed, and it moves with the timeout instead of silently
+    falling behind it.
+    """
+    budget = get_settings().verify_timeout_s * _STEPS_PER_ATTEMPT * (1 + UNREACHABLE_RETRIES)
+    return max(LEASE_SECONDS, budget + 30)
+
 
 #: Outcome → (liveness, availability). ``UNREACHABLE`` is absent on purpose: it changes
 #: nothing but the timestamp and the recorded reason.
@@ -83,7 +108,7 @@ def build_credential(session: Session, account: Account) -> AccountCredential:
     if account.proxy_id:
         row = session.get(Proxy, account.proxy_id)
         if row is not None:
-            from .proxies import resolve_password
+            from .proxies import resolve_password, resolve_username
 
             password = secret_box.decrypt(
                 row.password_enc, table="proxies", column="password", row=f"{row.host}:{row.port}"
@@ -92,7 +117,11 @@ def build_credential(session: Session, account: Account) -> AccountCredential:
                 kind=row.kind,
                 host=row.host,
                 port=row.port,
-                username=row.username,
+                # The username carries the account's security name, and that is an
+                # account-wide setting the sidecar cannot know has changed. Resolving it
+                # here — like the password below — is what lets a re-verify recover an
+                # account imported before the change, with no re-import.
+                username=resolve_username(row.username, host=row.host),
                 # Resolve a KOOKEEY_AUTHPWD-… template at *dial* time, not only at import.
                 # The stored password is the sidecar's; for kookeey exits it is a template
                 # that needs the operator's master password. Without this, an account imported
@@ -176,28 +205,56 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             raise NotFoundError(f"No account with the number {phone}.")
         if account.availability is Availability.SOLD:
             raise ConflictError("A sold account is terminal and is never re-verified.")
-        if not _acquire_lease(session, account, owner):
+        if not _acquire_lease(session, account, owner, seconds=verify_lease_seconds()):
             raise ConflictError(f"{phone} is already leased by {account.lease_owner}.")
         credential = build_credential(session, account)
 
     gateway = get_gateway()
     result: VerifyResult
     snapshot: AccountSnapshot | None = None
-    client = None
-    try:
-        client = await gateway.account_session(credential)
-        result = await client.whoami()
-        # Only for an account that actually answered. Taking the picture is the cheap part
-        # of a connection that has already been paid for, and it is the only moment the
-        # account is open: an operator otherwise has to sign in by hand to see whose face
-        # is on the number they are about to sell.
-        if result.outcome in (VerifyOutcome.ALIVE, VerifyOutcome.NEEDS_2FA):
-            snapshot = await client.snapshot()
-    except Exception as exc:
-        result = VerifyResult(VerifyOutcome.UNREACHABLE, detail=str(exc))
-    finally:
-        if client is not None:
-            await client.close()
+    # Every network step is bounded by `verify_timeout_s`. A hung exit becomes UNREACHABLE
+    # (which never demotes and retries later) instead of blocking the worker on this one
+    # account — the failure that stalled a whole import until the queue never moved.
+    timeout = get_settings().verify_timeout_s
+
+    # A hang is not a verdict, and on this stock it is often not even repeatable: Telegram
+    # sometimes accepts the connection and never finishes the handshake, while the exit
+    # answers in under half a second. Measured on the operator's own accounts — one pass over
+    # 31 left six "unreachable"; three of those verified `dead` on the next pass, and a good
+    # account marked unreachable in one run came back `alive` on both retries.
+    #
+    # So one pass under-reports the sellable inventory, and the operator has no way to tell a
+    # transient hang from a real one by looking. Retry once, and only for UNREACHABLE — every
+    # other outcome is Telegram's answer and re-asking would just cost a dial.
+    for attempt in range(1 + UNREACHABLE_RETRIES):
+        client = None
+        try:
+            client = await gateway.account_session(credential)  # bounded connect, above
+            result = await asyncio.wait_for(client.whoami(), timeout=timeout)
+            # Only for an account that actually answered. Taking the picture is the cheap
+            # part of a connection that has already been paid for, and it is the only moment
+            # the account is open: an operator otherwise has to sign in by hand to see whose
+            # face is on the number they are about to sell.
+            if result.outcome in (VerifyOutcome.ALIVE, VerifyOutcome.NEEDS_2FA):
+                snapshot = await asyncio.wait_for(client.snapshot(), timeout=timeout)
+        except TimeoutError:
+            # Same correction as the connect path: this timeout covers `whoami` and
+            # `snapshot`, both of which happen *after* the exit has already carried a
+            # connection. Blaming the exit here was never justified by anything.
+            result = VerifyResult(
+                VerifyOutcome.UNREACHABLE,
+                detail=f"Telegram did not answer within {timeout}s after the exit connected",
+            )
+        except Exception as exc:
+            result = VerifyResult(VerifyOutcome.UNREACHABLE, detail=str(exc))
+        finally:
+            if client is not None:
+                await client.close()
+
+        if result.outcome is not VerifyOutcome.UNREACHABLE:
+            break
+        if attempt < UNREACHABLE_RETRIES:
+            log.info("verify.retrying", phone=phone, after=result.detail[:120])
 
     with session_scope() as session:
         account = session.scalar(select(Account).where(Account.phone == phone))
@@ -225,6 +282,13 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
                 result.detail,
                 result.retry_after_s,
             )
+
+        # Anything but UNREACHABLE means the exit carried MTProto to Telegram and back —
+        # `dead` is Telegram's answer, which it could only give if the dial arrived. That is
+        # better evidence than a probe, and it used to be thrown away.
+        from .proxies import record_dial_success
+
+        record_dial_success(session, account.proxy_id)
 
         liveness, availability = OUTCOME_MAP[result.outcome]
 

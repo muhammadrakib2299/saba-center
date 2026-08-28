@@ -6,64 +6,165 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-27** (SESSION.md §50 — Profile management centre built & verified)
+Last updated: **2026-08-28** (price sync split into a 60s channel poll + hourly bot ask; buyer
+books now per connected account; a Prices/Inventory/Buyers/profile-drawer UI pass — see the
+closed block below. Earlier the same day: SESSION.md §59 — price parser reads the emoji-prefixed
+line, Prices alerts panel dropped, 7-day lookback, modern sidebar; §58 forced the import pipeline on)
 
 > **This file describes the workstation it was written on.** `data/` is git-ignored — correctly,
 > it holds live credentials — so the database does **not** travel between machines with the code.
-> Numbers below are read from `data/app.db` on the machine at
-> `D:\projects\SB Pro\TG_Sell_Automations`: **31 accounts, 9 alive/sellable, 21 dead/quarantined,
-> 1 sold.** The other workstation's database holds a different 22. Both are real; neither is the
-> other's truth.
+> **Three machines now exist and no two agree**, which is why every number below is stamped with
+> the machine it came from:
+>
+> | Machine | Stock | Schema |
+> |---|---|---|
+> | **This laptop**, `D:\Projects\TG_Sell_Automation` | **0 accounts, 0 proxies, 0 sellers, 4 buyers** — nothing has ever been imported here | `5f1a2c9d6e40` (head) |
+> | Office desktop, after §52 | 8 imported → **5 sellable** (DE 1, ES 2, SY 2), **3 dead** (`auth key is not registered`) | head |
+> | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold | as of §47 |
+>
+> Read the machine name before acting on a number. Most of the 🔴 list below was written against
+> the third machine and **does not describe the one you are probably sitting at.**
 
 ---
 
-## 🔴 Do this first — one of them cannot be undone by running a command
+## 🔴 Do this first — the order below was wrong until 2026-08-28
 
-- [!] **A vault passphrase is in the pushed git history.** `SESSION.md` records one in clear
-      text, in an entry that carries its own warning not to push it — and it went to
-      `origin/main` in commit `f3e3c49`. It unlocks a vault of live `.session` files; each one
-      is a whole account, not a password that can be reset.
+**Re-ordered on evidence, not on alarm.** The two secrets in this project are not equally
+dangerous, and this list led with the *less* exploitable one for three sessions. Both claims
+below were re-verified against `git log --all` on 2026-08-28, not inherited from the log.
 
-      **In order:** check whether the GitHub repository is public · rotate that vault's
-      passphrase regardless · purge the line from history (`git filter-repo`, or a fresh
-      squashed history) and force-push. **Deleting the line in a new commit does not remove
-      it** — the old commit stays reachable by hash. Do this before pushing any branch.
+- [!] **Rotate the kookeey master password. This is the live one.** It was committed in
+      `3de426f "workable logics"` inside `.env`, and `3de426f` is an **ancestor of both `main`
+      and `dev`** — so it is reachable by hash on both branches, and it also sits in the Actions
+      log of every push made before `e4609a4`. Anyone with repository access can use it directly
+      against kookeey.net.
 
-      Then make it structural, not a note: see *a secret scan before every commit*, below.
+      `e4609a4` untracked the file; **that does not remove it**. Rotation at kookeey is the only
+      act that makes the string worthless. Then update `.env` **by hand on both machines** — the
+      file no longer travels with the code.
 
-- [!] **Create `.env` with `TGSELL_KOOKEEY_MASTER_PASSWORD`.** The proxy fix resolves the
-      registrator's `KOOKEEY_AUTHPWD-…` template with your kookeey master password. `.env` is
-      git-ignored, so it did not travel; `.env.example` now names the variable as a comment.
-      Without it every exit on this machine reports `auth_failed`, honestly.
+- [!] **Rotate the vault passphrase too — but it is not the emergency this list claimed.**
+      `SESSION.md` carries one in clear text, pushed in `f3e3c49`. What changed is the measured
+      blast radius:
 
-- [!] **Re-associate this machine's 31 accounts to their own exits.** The per-account proxy
-      identity fix is in the code here and has never been applied to *this* data: all 31 rows
-      still point at a single collapsed `legacy` proxy row, which is dead
-      (`last_code=tcp_only`). Blocked on `.env` above.
+      - The repository answers **404 unauthenticated** — it is private, and always has been.
+      - **No `.session`, `.db`, `vault/`, `credential.enc` or `.enc` file has ever been added
+        in any commit on any branch.** Verified again on 2026-08-28 with
+        `git log --all --diff-filter=A --name-only` — the result is empty.
+
+      So the passphrase unlocks a vault that has never left the workstation. Still rotate it;
+      it is **not** remotely exploitable, and it should never have outranked the credential
+      above.
+
+- [ ] **Then purge history, if it is wanted.** `git filter-repo` over `.env` and the `f3e3c49`
+      `SESSION.md` line, then force-push. This is hygiene **after** rotation, never instead of
+      it. It rewrites shared history: both machines must re-clone or hard-reset afterwards, or
+      the next push from the other machine restores the very commits removed.
+
+- [x] **`.env` with `TGSELL_KOOKEEY_MASTER_PASSWORD` — done, per machine.** Placed on the
+      office desktop in §52 and present on this laptop. It is machine-local by design, so this
+      item returns as `[!]` on every new clone rather than staying closed forever. Without it
+      every kookeey exit reports `auth_failed`, honestly.
+
+---
+
+**The five items below belong to the `SB Pro\TG_Sell_Automations` machine and its 31 accounts.**
+They are still open *there*. On this laptop there are **0 accounts**, so none of them is a next
+action here — the next action here is *connect a Telegram account and import something*.
+
+- [!] **Re-associate that machine's 31 accounts to their own exits.** All 31 rows still point at
+      a single collapsed `legacy` proxy row, which is dead (`last_code=tcp_only`).
 
       ```
       python -m app.server.cli proxy-refresh <source-folder>            # dry run first
       python -m app.server.cli proxy-refresh <source-folder> --apply
       ```
 
-- [!] **Connect the seller Telegram account.** Settings → Connected accounts. Nothing asks a
-      buyer anything without it: no price refresh, no run, no reconcile. Prices on this machine
-      were last observed **2026-08-25**.
+      Note: since §51's dial-time fix, a plain re-verify resolves the `KOOKEEY_AUTHPWD-…`
+      template on its own. `proxy-refresh` is now only for repairing a *wrong association*, not
+      for making a template resolve.
 
-- [!] **Refresh buyer prices** for the six countries the 9 alive accounts live in —
-      `cu ×3 · fj ×2 · ba · de · gb · sr`. Until then readiness reports `blocker=buyer` and
-      nothing turns `ready`. Blocked on the seller account above.
+- [!] **Connect the seller Telegram account.** Settings → Connected accounts, or `/profile`.
+      Nothing asks a buyer anything without it: no price refresh, no run, no reconcile.
 
-- [!] **Reconcile 21 dead accounts with the registrator.** All 31 came from `durianrcs.com`,
-      all registered **2026-08-19**; 21 were dead within about a week — **68%**. Nothing in the
-      app currently shows this, and `cost_cents` is `NULL` on all 31 (**[Q1]**, open since day
-      one), so the loss cannot even be stated in dollars. See *a dead-stock report*, below.
+- [!] **Refresh buyer prices** for the countries the alive accounts live in. Until then
+      readiness reports `blocker=buyer` and nothing turns `ready`. Blocked on the seller account.
+
+- [!] **Reconcile the 21 dead accounts with the registrator.** All 31 came from `durianrcs.com`,
+      registered **2026-08-19**; 21 dead within about a week — **68%**. Nothing in the app shows
+      this, and `cost_cents` is `NULL` on all of them (**[Q1]**, open since day one), so the loss
+      cannot be stated in dollars. See *a dead-stock report*, below.
 
 - [!] **Then, and only then: the first deliberate dry run**, and after it the first live one.
-      Safe mode is on and `live_runs_enabled = 0` on all three buyers — two independent
-      switches, neither of which moves by accident.
+      Safe mode is on and `live_runs_enabled = 0` on all buyers — two independent switches,
+      neither of which moves by accident.
 
 ---
+
+## ✅ Closed 2026-08-28 — price sync split, per-account buyer books, and a UI pass
+
+Reasoning in ROADMAP ("Since the phases") and DECISIONS (**D32–D37**). Tests: **477 passed,
+5 skipped**.
+
+- [x] **Price sync split by source.** Channels are now a 60-second *incremental* poll
+      (`sync_price_channels`: only posts newer than the last parsed one, 180s overlap, 120-msg
+      page); the bot ask stays hourly (`sync_prices_all`). `SCHEDULER_EVERY_TICKS` 120 → 40 so
+      the minute job is actually reached (**D32**, **D33**).
+- [x] **Buyer books are per connected account.** New hourly `sync_buyer_books` reads each
+      connected account's own balance/id/counts/rank with every buyer it has an observed route
+      to; `buyer_balances` gained `account_id` and `seller_account_id` (migrations
+      `a4f1c7e9d2b6`, `b5e2a1c8f3d7`). Buyers cards show **Their account** and **Their balance**
+      with a **by account** selector (**D35**, **D36**).
+- [x] **`seller_health` 15m → 5m**, still only the operator's own durable accounts, never stock
+      (**D34**).
+- [x] **The channel parser reads TG-Lion's "no-plus" line** `62 | 🇮🇩 | Indonesia | 0.20$` — a
+      dial code printed without a `+`.
+- [x] **Verify bounds the dial with a timeout** so one hung exit can't stall a whole import; and
+      a conversation scan on a **revoked** session now returns terminally instead of retrying
+      three times — the symptom side of **[Q17]** below.
+- [x] **UI pass.** Prices dropped the **Held**/**Wanted** columns and the *Held only* toggle (the
+      grid is the price matrix again); Inventory gained a **Dead** tab (quarantined + banned)
+      after Sold; the profile conversation drawer got a readable `.txt` download, a wider panel,
+      a jump-to-newest button, a per-chat meta strip and softer bubbles; the connect picker
+      auto-recognises and pre-selects the operator's own buyers (**D37**). See
+      [`UI-UX.md`](UI-UX.md).
+
+## ✅ Closed 2026-08-28 — the CI race, and what it says about the harness
+
+Recorded in full in SESSION.md §54. `dev` → `main` had merged cleanly; what was red was the
+`server` job on GitHub, and it had nothing to do with the merge.
+
+- [x] **The suite raced its own background worker, and only lost on CI.** `lifespan` started the
+      durable worker in **every test process**, while the `client` fixture's docstring had always
+      claimed the loop was off. Nothing turned it off. Two workers then competed for one lease
+      table: when the background loop claimed the import, the test's `_drain()` found nothing
+      claimable, returned, and the assertion that followed read a **half-finished import**.
+
+      Seen as `test_selling_a_selection.py::test_a_sale_is_only_finished_when_the_buyer_confirms_payment`
+      erroring in setup with `963970000002 did not import`. The proof is in the run's own log:
+      `POST /api/v1/imports` answered `202` and no import task ever completed before the assert,
+      while the seven scheduled jobs finished between two fixture calls made back to back.
+
+      Fixed by `Settings.worker_enabled` (default **true** — production is untouched), a
+      `lifespan` that honours it, and the `data_dir` fixture turning it off. `443 passed,
+      5 skipped`.
+
+- [x] **This also closes "two full-suite-only failures … and they may be one cause."** That entry
+      guessed the shared cause as *"a task the previous module left leased, a worker loop not
+      fully stopped between app fixtures."* That is exactly what this was. Both symptoms sat on
+      paths that wait on the worker — the sign-out door and the login-code reader — which is
+      precisely where a competing claimant does its damage. **Kept under observation rather than
+      declared dead:** neither original symptom was reproduced on demand, so if either returns,
+      it is a *second* cause and not this one.
+
+- [x] **Nothing tested the harness's own invariants.** The docstring was wrong for as long as it
+      existed and no test could notice. A regression test now asserts `/health` reports
+      `worker_running: false` under the suite — verified to fail with the loop turned back on, so
+      it is a control and not a comment.
+
+- [x] **23 tracked files were deleted in the working tree** — all of `docs/`, `Reports/` and one
+      root `.md`, as unstaged deletions, which broke four doc-drift tests locally while CI stayed
+      unaffected. Restored from `HEAD`.
 
 ## ✅ Closed 2026-08-27 — the environment this machine came back with
 
@@ -169,6 +270,31 @@ stayed `completed`; no account's availability moved. → **[Q17]** below.
 
 ## 🟠 Next code work
 
+### Opened 2026-08-28 — reconciliation is still balance-only
+
+- [ ] **`reconcile_all` is a placeholder for sale-EVENT reconciliation.** It runs on its 6-hour
+      schedule and mirrors each buyer's *balances and counts* (**D24**), but it does not yet
+      match a buyer's own per-account confirmations back to individual **offers** — the check
+      that catches a sold account we never recorded, or a recorded sale the buyer never
+      acknowledged. The deferred-credit path (TG-Lion's `🎉 Congrats +<phone> Add $` finalising a
+      pending sale, ROADMAP P5–P6) is the first concrete case that needs it, and the per-account
+      books (**D35**) are now the raw material for it.
+
+### Opened 2026-08-28 — the Sell page removal left two things without a UI (SESSION §57)
+
+- [ ] **Run monitoring has no home.** Removing the Sell page retired the streaming per-account
+      run console and the only control that called `POST /sell/runs/{id}/stop`. The backend
+      still runs and still stops on request; nothing on screen watches or halts a run. A small
+      **Runs** panel — on the Dashboard, or an Inventory drawer keyed to the active run — is the
+      natural place. Until then a run in flight is invisible and can only be stopped by hand.
+
+- [ ] **The transcript-review gate has no home, and it should land before any live run.** The
+      *Needs reading* tab was where a dry run's transcripts are read before `live_runs_enabled`
+      is turned on for a buyer — the safety step the whole selling workflow assumes. The offers
+      and transcripts are still recorded (`offers`, `transcripts`); the review surface is gone.
+      Re-home it (an Inventory or Buyers drawer) **before** anyone enables a buyer's live runs.
+
+
 ### ✅ Closed 2026-08-27 — Profile as an account-management centre (SESSION.md §50)
 
 The whole §49 design, built and verified in a browser. `434 passed / 5 skipped`.
@@ -198,10 +324,110 @@ Still open from that area:
       `GET /accounts/{phone}/conversations` should get the same `Page[T]` + `q` + `type`.
 
 
+### Open from 2026-08-28 — the account page (SESSION.md §55)
+
+- [!] **Click one conversation row on the real account.** The live reader
+      (`GET /sellers/{phone}/conversations/{id}/messages`) is proven through the fake gateway
+      end to end; the Telethon `read()` itself has not yet met real Telegram. It uses the same
+      `get_messages` call the price sync makes, but the peer construction from an unmarked id
+      plus the stored type (`_peer_for`) is new. One click settles it; a failure there is a
+      mapping bug, not a design one.
+
+- [ ] **`serve --reload` orphans its child on Windows.** Uvicorn's reloader runs the server as
+      a multiprocessing child; kill the parent and the child keeps the port with the *old*
+      code, while `netstat` still names the dead parent. Found serving a schema one migration
+      behind. Either drop `--reload` from every launcher and the docs, or make the CLI's
+      single-instance check kill a stale child instead of refusing to start.
+
+- [ ] **Rescan once so `member_count` / `unread_count` fill in.** Rows from before
+      `7b2e4c9f1a35` carry null in both; the table shows "—" for them until a rescan.
+
+- [ ] **The inventory-side conversations table has the same two new columns and no UI for
+      them.** `AccountConversation` is shared; the inventory drawer still draws the old row.
+
+### Opened 2026-08-28 — from reading the UI screenshots (SESSION §58)
+
+- [x] **The price parser marks a clear line unreadable — fixed 2026-08-28 (SESSION §59).** The
+      culprit was a leading glyph (`💩IL +972 → $0.20`): not a flag, not a code, and it broke the
+      `^ISO` anchor. A leading-junk trim now handles it, pinned by a test.
+
+- [ ] **Attach NewOne's price channel.** NewOne publishes prices in its channel
+      ("NewOne Receiver News"), the parser reads the format, but `buyer_channels` is empty so the
+      sync never opens it — hence "no prices yet". One operator action fixes it for good: the
+      connected account's *Bots & channels* → attach that channel to NewOne. Not auto-attached on
+      purpose (which channel is a buyer's price source is a decision, and a fuzzy title match
+      mis-prices stock).
+
+- [ ] **Frozen-account detection — still awaiting one real observation.** `banned` is caught;
+      Telegram's frozen-but-not-banned state reads as `ALIVE`. The standing decision holds: do not
+      guess the Telethon error class until a frozen account is seen, because a wrong guess
+      mislabels healthy stock. Kept here so it is not forgotten, not so it is rushed.
+
+- [ ] **A sighted UI polish pass.** Spacing, type scale and section rhythm want a browser. The
+      structural scroll/overflow fixes are in (SESSION §58); the fine tuning is a real-browser job
+      that could not be done from screenshots.
+
+### Never tracked until now — found 2026-08-28 by reading §51–§53 against the tree
+
+**§51, §52 and §53 all landed after this file's last update, so nothing they left open was ever
+written down here.** Three more came from reading the tree itself.
+
+- [ ] **`cryptg` is not in `requirements.txt`, so the §47 fix never travelled.** §47 closed
+      *"cryptg was missing"* by installing 0.6.0 into that machine's virtualenv — the manifest
+      never learned. This laptop therefore has it missing again, and `tgsell doctor` says so:
+      Telethon is doing AES in pure Python for every account, *"slower still through a SOCKS5
+      exit."* Pin it. This is the identical shape to the `python-socks` finding, which **was**
+      pinned and consequently **did** travel. A fix applied to a venv is not a fix.
+
+- [ ] **Telethon logs `Failed to load SSL library: no library called "ssl" found`** on every
+      start here, and `doctor` never mentions it — it reports only the `cryptg` half. Two
+      half-signals for one condition; fold the second into the doctor check.
+
+- [ ] **The DEAD *reason* is not persisted (§52).** `verify.done` records the outcome, not the
+      detail — so `run.logs` reads `dead` where the gateway actually said *"auth key is not
+      registered"*. The distinction is commercial, not cosmetic: a revoked `.session` is **not**
+      a dead phone number, and nothing on any screen or in any log lets the operator tell them
+      apart. Surface it as a log field and in the account drawer.
+
+- [ ] **Three dead sessions may still be good numbers (§52).** CV 1, FR 1, SY 1 returned
+      `auth key is not registered`. Those numbers may still take an OTP on a fresh sign-in;
+      re-registering is an operator step outside this app, and a re-import verifies whatever
+      arrives. Today they are indistinguishable from genuinely dead stock.
+
+- [ ] **Two orphan halves sit in quarantine (§51)** — `34643850914.session` and
+      `34696370814.json`, each waiting for its partner. Working as designed; recorded so it is
+      not rediscovered as a bug.
+
+- [ ] **`run.logs` is JSON (§51).** It mirrors `app.jsonl` line for line — right for machines,
+      wrong for the person the file exists for. A formatter, not a second pipeline.
+
+### The CI file itself, read 2026-08-28
+
+- [ ] **The dependency audit cannot fail.** `.github/workflows/ci.yml` runs
+      `pip install pip-audit && pip-audit --strict || true`. The `|| true` swallows every
+      finding, so the step is green whatever it discovers and nobody has ever read its output.
+      A security gate that cannot fail is decoration — either let it fail, or make it honestly a
+      reporting step that surfaces what it found.
+
+- [ ] **No `concurrency` group, so superseded runs keep going.** Every push on every branch
+      starts a full `server` + `web` run and nothing cancels the one it replaced. With rapid
+      pushes to `dev` planned, add:
+
+      ```yaml
+      concurrency:
+        group: ${{ github.workflow }}-${{ github.ref }}
+        cancel-in-progress: true
+      ```
+
+- [ ] **CI installs no `pytest-timeout` and sets no `timeout-minutes`.** See the item in
+      *Smaller* below — the suite runs 5m01s and has wedged for ten minutes once already.
+
 - [ ] **[Q17] The seven "key not registered" scan failures.** The accounts answered `whoami`
       seconds earlier, through the same exit, in the same process. Concurrent use, or key
       revocation between calls? Unexplained, and it is the only unexplained runtime behaviour
-      currently in the system.
+      currently in the system. *(2026-08-28: the scan now returns terminally on a revoked session
+      instead of retrying three times, so the symptom no longer wastes three dials — but the root
+      cause is still open.)*
 
 - [ ] **[Q15] NewOne's channel status words.** Posts quote a price and add `Open`, `Open again`
       or `Risk control active for this country`. The price is read; the status is not — so a
@@ -235,10 +461,23 @@ Still open from that area:
       and was wrong for a day — describing another machine's data. A status block that can drift
       is worse than none, because it is trusted.
 
-- [ ] **A secret scan before every commit.** A pre-commit hook or CI step that refuses a commit
-      containing something shaped like a passphrase or key, with `SESSION.md` in scope. The
-      entry that leaked one *carried its own warning not to push it*. A warning in prose is not
-      a control.
+- [x] **A secret scan before every commit — done 2026-08-28.** `scripts/scan_secrets.py`
+      (stdlib only, so it runs with no virtualenv), a `secrets` job in CI that runs first and
+      needs no dependencies, and `.githooks/pre-commit` — enable with
+      `git config core.hooksPath .githooks`.
+
+      Two rule sets: paths that are never safe to track (`.env`, `.session`, `.db`, `.enc`,
+      private keys, `vault/`) and a short list of unambiguous content patterns. `SESSION.md` is
+      in scope. It never prints a matched value, only where it is.
+
+      **Verified against the commit it exists for:** `--rev 3de426f` reports the tracked `.env`
+      and its populated assignment, and exits 1. The false positives its first run produced —
+      prose wrapping a variable *name* in backticks, and `TEST_PASSPHRASE` — are now regression
+      tests in `tests/test_secret_scan.py` (32 tests), because a scanner that cries wolf gets
+      disabled, and that is worse than none.
+
+      The hook can still be skipped with `--no-verify` and is absent on a fresh clone until the
+      config line is run; **CI is the control**, the hook is the convenience.
 
 - [ ] **Price staleness that cannot be missed.** Readiness already knows. Surface it: a banner
       on Dashboard and Prices — *"prices last seen 2 days ago · 9 accounts waiting"* — one
@@ -267,9 +506,11 @@ Still open from that area:
       UNREACHABLE`; Telegram's frozen-but-not-banned state has no representation and currently
       reads as `ALIVE`. Needs one real observation before the error class is guessed at.
 
-- [ ] **Align the venv with CI.** Local Python **3.14.3** against CI's **3.12** (ruff targets
-      `py312`). Decide which way it moves; running the suite on a version CI never sees is how
-      a green local run becomes a red pipeline.
+- [x] **Align the venv with CI — already aligned on this laptop.** This item recorded local
+      Python **3.14.3** against CI's **3.12**; this machine runs **3.12.10**, which is the same
+      minor CI uses and what `ruff` targets (`py312`). The 3.14 venv is the other machine's.
+      Re-open per machine if a clone lands on a different interpreter — running the suite on a
+      version CI never sees is still how a green local run becomes a red pipeline.
 
 - [ ] **The Telethon adapter's `dialogs()` is exercised against stub dialogs only.** Like the
       rest of the adapter it awaits real-Telegram verification — which the 27 Aug run partly
@@ -280,24 +521,16 @@ Still open from that area:
       fixed:** consecutive clean runs rule one cause out; they are not the same as a clean run
       seen *after* a failure. Leave open.
 
-- [ ] **Two full-suite-only failures on 2026-08-27, and they may be one cause.** Both green in
-      isolation, both only in a whole-suite run, neither reproduced on a re-run:
+- [x] **Two full-suite-only failures on 2026-08-27 — cause found 2026-08-28.** Both sat on paths
+      that wait on the worker, and the guess recorded here (*"a worker loop not fully stopped
+      between app fixtures"*) was right. See *Closed 2026-08-28* above. Left under observation:
+      neither was reproducible on demand, so a recurrence means a second cause, not this one.
 
-      1. §47 — `test_the_whole_flow::test_import_verify_price_sell_sign_out_and_get_paid` failed
-         the D29 assertion (expected one signed-out phone, got none).
-      2. §48 — the suite **wedged** at ~86%, inside the login-code tests of
-         `test_p6_manual_sales_and_scan.py`, and had to be killed at ten minutes. That module
-         runs alone in seconds.
-
-      Different tests, but the same shape: order- or timing-sensitive, and **both on paths that
-      wait on the worker** — the sign-out door and the login-code reader. One shared cause (a
-      task the previous module left leased, a worker loop not fully stopped between app
-      fixtures) explains both better than two coincidences.
-
-      Worth chasing deliberately rather than noting a third time: run with fixed ordering, run
-      `test_p6` immediately after `test_the_whole_flow`, and add `pytest-timeout` so a wedge
-      fails in ninety seconds with a traceback instead of hanging the run. It sits on the
-      sign-out path, which is the one place a wrong answer costs an account rather than a retry.
+- [ ] **`pytest-timeout` is still not installed, and CI still has no wall.** This was buried
+      inside the entry above and outlived it. The suite takes **5m01s** on CI and a wedge has
+      already cost a ten-minute kill once. A wedge should fail in ninety seconds **with a
+      traceback**, not hang the runner. `pytest-timeout` in `requirements.txt`, a
+      `timeout = 90` in `pytest.ini`, and a `timeout-minutes:` on the CI job.
 
 - [ ] **Probe duplicates too.** Preview skips the exit probe for pairs already in inventory, so
       a folder of known numbers reports nothing about their exits. Arguably it should.

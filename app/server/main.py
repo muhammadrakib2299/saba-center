@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -29,6 +32,37 @@ from .services import settlement
 from .services.buyers import seed_buyers
 
 log = get_logger("app")
+
+
+def _iso_milliseconds(value: datetime) -> str:
+    """One width for every timestamp this API emits: ``2026-08-28T15:31:21.002Z``.
+
+    Pydantic drops a zero fraction, so a moment landing exactly on a whole second went out
+    as ``…T15:31:21Z`` while its neighbours carried ``…T15:31:21.002000Z``. The strings then
+    stop sorting chronologically — ``'.' < 'Z'`` puts the *later* value first — and the audit
+    log's "newest first" ordering silently inverted for that pair. It cost a CI failure to
+    notice, and only because a timestamp happened to land on a round second: the database
+    stores fixed-width milliseconds already (``UtcDateTime``), so the ordering was only ever
+    wrong on the way out.
+
+    Any consumer that sorts, compares or de-duplicates these strings depends on this.
+    """
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+class FixedWidthJSONResponse(JSONResponse):
+    """The app's default response, so no endpoint has to remember the rule above."""
+
+    def render(self, content: object) -> bytes:
+        return json.dumps(
+            jsonable_encoder(content, custom_encoder={datetime: _iso_milliseconds}),
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+
 
 _worker_task: asyncio.Task | None = None
 _stop_event: asyncio.Event | None = None
@@ -105,6 +139,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
+        default_response_class=FixedWidthJSONResponse,
     )
 
     errors.install(app)

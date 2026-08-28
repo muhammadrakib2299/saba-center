@@ -175,9 +175,12 @@ def test_an_import_queues_a_verification_per_account_and_one_exit_check(
     assert scan["proxies"][0]["accounts"] == 2
 
 
-def test_the_scan_can_be_switched_off_per_import(
+def test_the_import_route_always_queues_verification(
     gateway: FakeGateway, client: TestClient, tmp_path: Path
 ) -> None:
+    """The scan is no longer switchable per import. The three switches were removed from the
+    screen and forced on in the backend (SESSION §58): a request that asks to skip verification
+    is honoured by ignoring it, so a proof-of-sign-in is queued regardless."""
     make_pair(tmp_path / "d", PHONE_A)
     _unlock(client)
     client.post(
@@ -185,8 +188,8 @@ def test_the_scan_can_be_switched_off_per_import(
         json={"source_path": str(tmp_path / "d"), "verify_after": False, "check_proxies": False},
         headers=CSRF,
     )
-    assert run_once() is True
-    assert run_once() is False  # nothing else was queued
+    assert run_once() is True  # the import itself
+    assert run_once() is True  # a verify task was queued despite verify_after=False
 
 
 def test_a_retried_import_does_not_queue_the_same_proof_twice(

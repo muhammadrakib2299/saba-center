@@ -203,9 +203,17 @@ def test_a_fatal_failure_does_not_erase_committed_per_item_results(
 # --------------------------------------------------------------- API end to end
 
 
-def test_scan_endpoint_reports_skipped_for_a_verify_disabled_import(
+def test_the_import_route_verifies_even_when_asked_not_to(
     gateway: FakeGateway, client, tmp_path: Path
 ) -> None:
+    """The full pipeline is not optional any more.
+
+    The three switches were removed from the screen and forced on in the backend: a
+    half-checked import is a half-trusted account. So a request that *asks* to skip
+    verification is honoured by ignoring it — a verify task is queued regardless, and the
+    scan never reports ``verification_skipped``. (``schedule_scan(verify=False)`` still exists
+    for the internal callers that need it; the operator's import route is simply not one.)
+    """
     source = tmp_path / "delivery"
     make_pair(source, PHONE_A)
     _unlock(client)
@@ -217,12 +225,11 @@ def test_scan_endpoint_reports_skipped_for_a_verify_disabled_import(
     )
     assert accepted.status_code == 202
     assert run_once() is True  # the import itself
-    assert run_once() is False  # nothing was queued afterwards
+    assert run_once() is True  # a verify task was queued despite verify_after=False
 
     import_id = client.get(f"/api/v1/tasks/{accepted.json()['id']}").json()["result"]["import_id"]
     scan = client.get(f"/api/v1/imports/{import_id}/scan").json()
-    assert scan["verification_skipped"] is True
-    assert scan["done"] is True
+    assert scan["verification_skipped"] is False, "the route forces verification on"
 
     report = client.get(f"/api/v1/imports/{import_id}/report").json()
     assert report["status"] == "completed"

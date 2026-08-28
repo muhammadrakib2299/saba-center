@@ -117,8 +117,16 @@ export function PageBody({ children, className }: { children: ReactNode; classNa
 
 /** A region that fills the window exactly. Whatever is inside scrolls, not the page. */
 export function PageFill({ children, className }: { children: ReactNode; className?: string }) {
+  // Vertical scroll is the default now, not opt-in. A page whose content grows past the
+  // viewport — a tall preview, a long form on a short laptop screen — scrolls rather than
+  // clipping silently, which is exactly the "content I cannot reach" the fixed `overflow-hidden`
+  // caused. The page body never scrolls *horizontally*: anything genuinely too wide (a table, a
+  // matrix) carries its own `scroll-x`. Pages that fill and scroll internally still pass
+  // `scroll-area` to keep their reserved gutter.
   return (
-    <div className={cx("min-h-0 flex-1 overflow-hidden bg-app p-3", className)}>{children}</div>
+    <div className={cx("min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-app p-3", className)}>
+      {children}
+    </div>
   );
 }
 

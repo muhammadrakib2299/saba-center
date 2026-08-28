@@ -63,15 +63,19 @@ POST /api/v1/imports {source_path}  → 202, import row created
    IMPORT REPORT MODAL, then verification lands in the background
 ```
 
-**Three things the operator chooses before it starts**, all carried on the run row rather
-than only in a task payload — a payload dies with its task, and a screen that cannot ask
-what was requested cannot tell the truth later:
+**The full pipeline is not optional.** These were three operator switches; they were removed
+from the screen and forced on in the backend (SESSION §58). A half-checked import is a
+half-trusted account, and the switches only ever invited someone to skip the checks that catch
+a dead exit or a revoked session. The `POST /imports` request fields are accepted for
+compatibility and **ignored** — every import runs all three. (`schedule_scan(verify=…,
+proxies=…)` keeps its parameters for the internal callers — the hourly job, a manual rescan —
+that legitimately need them; the operator's import route is simply not one of them.)
 
-| Flag | Default | What it does |
-|------|---------|--------------|
-| `verify_after` | on | Dial every new account. Off → the report says **"Verification skipped"** instead of waiting for tasks that were never created |
-| `check_proxies` | on | Probe the exits. Scoped to the exits *this import's accounts use*, not every exit in the database |
-| `scan_conversations` | **off** | Classify chats, but only for accounts that prove they sign in (Workflow I) |
+| Stage | Always runs | What it does |
+|-------|-------------|--------------|
+| `verify_after` | yes | Dial every new account through its exit and prove it still signs in |
+| `check_proxies` | yes | Probe the exits, scoped to the ones *this import's accounts use* |
+| `scan_conversations` | yes | Classify each account's chats once it proves it signs in (Workflow I) |
 
 **While it runs**, the worker writes a throttled progress snapshot (at most one per 0.8 s,
 always the final one) onto the task row: `status, total, processed, imported, duplicate,

@@ -35,7 +35,6 @@ import { useToast } from "../../components/toast";
 import {
   Button,
   Callout,
-  Checkbox,
   EmptyState,
   Field,
   problemOf,
@@ -88,9 +87,6 @@ export function ImportsPage() {
 
   const [path, setPath] = useState("");
   const [note, setNote] = useState("");
-  const [verifyAfter, setVerifyAfter] = useState(true);
-  const [checkProxies, setCheckProxies] = useState(true);
-  const [scanConversations, setScanConversations] = useState(false);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   // The exact text in the folder box when the preview was taken. `pathChanged` compares
   // against *this*, not against the server's resolved path — resolving turns "D:\x\\" into
@@ -120,7 +116,7 @@ export function ImportsPage() {
   });
 
   const scan = useMutation({
-    mutationFn: (input: string) => api.importPreview(input, checkProxies, scanConversations),
+    mutationFn: (input: string) => api.importPreview(input),
     onSuccess: (result, input) => {
       setProblem(null);
       setPreview(result);
@@ -134,11 +130,7 @@ export function ImportsPage() {
 
   const start = useMutation({
     mutationFn: () =>
-      api.startImport(path, note || undefined, {
-        verify_after: verifyAfter,
-        check_proxies: checkProxies,
-        scan_conversations: scanConversations,
-      }),
+      api.startImport(path, note || undefined),
     onSuccess: (task) => {
       setProblem(null);
       setPreview(null);
@@ -405,16 +397,11 @@ export function ImportsPage() {
               </Button>
             </div>
 
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              <Checkbox checked={verifyAfter} onChange={setVerifyAfter} label="Verify each new account after import" />
-              <Checkbox checked={checkProxies} onChange={setCheckProxies} label="Check the proxy exits" />
-              <Checkbox
-                checked={scanConversations}
-                onChange={setScanConversations}
-                label="Classify conversations of accounts that sign in"
-              />
-              <span className="text-[11px] text-faint">Preview probes the exits now; the import re-checks the exits it uses in the worker.</span>
-            </div>
+            <p className="mt-2.5 flex items-center gap-1.5 text-[11.5px] text-muted">
+              <Icon.Verify size={12} {...ICON} className="shrink-0 text-good" />
+              Every new account is checked automatically — its exit dialled, its sign-in proved,
+              and its conversations classified.
+            </p>
 
             {running && (
               <ImportRunning

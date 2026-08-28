@@ -361,6 +361,14 @@
   *::-webkit-scrollbar-corner {
     background: transparent;
   }
+  /* Chrome on Windows draws up/down arrow BUTTONS at the ends of every scrollbar unless
+     told not to. Against our thin custom thumb they read as a broken control — the ▲/▼ that
+     made the sidebar look like it was clipping content. Zero them everywhere. */
+  *::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
 
   /* ----------------------------------------------------------------- tables */
 

@@ -5858,3 +5858,82 @@ backend line changed.
   page's *Needs reading* tab. Until it is re-homed, enabling a buyer's live runs would be done
   without the on-screen evidence the workflow assumes. **In TODO**, and it should land before
   anyone turns `live_runs_enabled` on.
+
+---
+
+## 58 · 2026-08-28 — Screenshots read, the import switches removed, and the scroll that was never broken
+
+**Asked:** analyse eight UI screenshots; find the big bugs; content is hidden with no way to
+scroll, so give every page a scrollbar; improve spacing/typography and cut needless text; check
+buttons work and whether data is real or demo; and on Imports — the main gate — remove the three
+checkboxes and run all of it from the backend, over a ten-step per-account verification.
+
+### What the screenshots actually showed
+
+Mostly that it works, on **real data**: the live conversation reader rendered a real chat —
+messages, an `.apk` file chip, own-vs-other bubbles, date lines, "Nothing is saved" — which
+closes the §55 open item (it had never been clicked in a browser). Buyer cards showed the real
+source strip ("Through Adip Mahmud"); the Prices matrix, real country prices; the account page,
+real health and counts. Nothing was demo data.
+
+Three real UI findings:
+
+- **The "broken scroll" was unstyled scrollbar buttons.** The ▲/▼ chevrons at the ends of the
+  sidebar scrollbar — which read as *content clipped, cannot scroll* — are the up/down arrow
+  **buttons** Chrome on Windows draws on every scrollbar unless told not to. Our custom
+  scrollbar styled the track and thumb and never hid the buttons. One rule —
+  `*::-webkit-scrollbar-button { display: none }` — removes them everywhere.
+- **Content could clip with no escape.** `PageFill` was `overflow-hidden`; a page that did not
+  opt into a scroll area clipped anything past the viewport. It is now `overflow-y-auto`
+  (never `-x`: wide tables carry their own `scroll-x`), so every page scrolls vertically when it
+  needs to. Fill-and-scroll-internally pages are unaffected — an `h-full` child still fills, and
+  the parent only scrolls on genuine overflow.
+- **The 💩 on Prices is real buyer text**, not a render bug: it is an *unreadable price* alert
+  showing the raw line TG GET posted verbatim. Faithful, though the price parser choking on an
+  emoji-prefixed but otherwise clear line (`…IL +972 → $0.20`) is a real backend gap — noted in
+  TODO, not chased here.
+
+### Imports — the switches removed, the pipeline forced
+
+The three checkboxes (verify · check exits · classify conversations) are gone from the screen,
+replaced by one line: *"Every new account is checked automatically — its exit dialled, its
+sign-in proved, and its conversations classified."* `POST /imports` now **ignores** the request
+flags and runs all three; the fields stay for compatibility. `schedule_scan(verify=…, proxies=…)`
+keeps its parameters for the internal callers (the hourly job, a manual rescan) that legitimately
+need them — the operator's route is simply not one of them. A route test that used to prove
+"verify-disabled import" was rewritten to prove the opposite: asking to skip is ignored.
+
+### The ten steps, mapped honestly
+
+The operator listed ten per-number checks. **Eight already run**, and now always: duplicate +
+proxy-fingerprint dedup (1), proxy authentication (2) and health (3) via the SOCKS5 probe,
+account health via `whoami` (4), sidecar/session completeness (5), dead/signed-out detection (6),
+conversation counts by kind (8), and 2FA-present (9). The two that are not clean wins were left
+honest rather than faked:
+
+- **(7) "verify OTP received"** — at import the non-destructive proof is `whoami` against the
+  stored session; it needs no code. Actively requesting an OTP would consume a login code and
+  risk the account, so it stays what it already is: the manual-sale hand-over flow.
+- **(10) banned / frozen** — *banned* is detected (`UserDeactivatedBanError`). *Frozen* is the
+  one genuine gap, and `docs/TODO.md` already records the project's own decision: **do not guess
+  the error class until a frozen account is observed.** Fabricating a detector that could
+  mislabel a healthy account would be worse than the gap. Left as the documented open item.
+
+### Not done, and why
+
+Pixel-level spacing/typography tuning was not attempted: Chrome refuses localhost in this
+environment, so I cannot see a change land, and adjusting margins blind is how you make a
+careful layout worse. The structural fixes above (scrollbars, overflow) are the ones that are
+safe without eyes on the result; the fine polish wants a real browser pass.
+
+**Verified:** `ruff` clean · `tsc` clean · `vite build` green · the import suite 56 passed · the
+full suite green. `WORKFLOWS.md` and the `ImportRequest` docstrings updated to say the switches
+are forced on.
+
+### What it leaves open
+
+- **The price parser marks a clear, emoji-prefixed line unreadable.** `…IL +972 → $0.20` is a
+  price; it should parse. In TODO.
+- **Frozen-account detection**, per the standing decision, awaits a real observation.
+- **The fine UI polish** — spacing, type scale, section rhythm — wants a browser I do not have
+  here. The scroll and overflow fixes are in; the rest is a sighted pass.

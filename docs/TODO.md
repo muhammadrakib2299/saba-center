@@ -6,8 +6,8 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-28** (SESSION.md §57 — the Sell page removed and selling folded into
-Inventory; §56 audited the import gate and added passphrase-sealed TOTP 2FA)
+Last updated: **2026-08-28** (SESSION.md §58 — import switches removed and the pipeline forced
+on, scrollbars fixed; §57 removed the Sell page)
 
 > **This file describes the workstation it was written on.** `data/` is git-ignored — correctly,
 > it holds live credentials — so the database does **not** travel between machines with the code.
@@ -304,6 +304,23 @@ Still open from that area:
 
 - [ ] **The inventory-side conversations table has the same two new columns and no UI for
       them.** `AccountConversation` is shared; the inventory drawer still draws the old row.
+
+### Opened 2026-08-28 — from reading the UI screenshots (SESSION §58)
+
+- [ ] **The price parser marks a clear line unreadable.** TG GET posts `…IL +972 → $0.20` and the
+      sync files it as an *unreadable* alert (shown verbatim on Prices, emoji and all). The line
+      carries a country, a dial code and a price — it should parse. Likely an emoji/leading-junk
+      prefix the country matcher does not strip. Real money hides behind it: an unreadable line is
+      a country that never gets a price and never gets routed stock.
+
+- [ ] **Frozen-account detection — still awaiting one real observation.** `banned` is caught;
+      Telegram's frozen-but-not-banned state reads as `ALIVE`. The standing decision holds: do not
+      guess the Telethon error class until a frozen account is seen, because a wrong guess
+      mislabels healthy stock. Kept here so it is not forgotten, not so it is rushed.
+
+- [ ] **A sighted UI polish pass.** Spacing, type scale and section rhythm want a browser. The
+      structural scroll/overflow fixes are in (SESSION §58); the fine tuning is a real-browser job
+      that could not be done from screenshots.
 
 ### Never tracked until now — found 2026-08-28 by reading §51–§53 against the tree
 

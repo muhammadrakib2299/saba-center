@@ -88,15 +88,19 @@ def start_import(
     _: str = Depends(require_operator),
 ) -> TaskOut:
     source = validate_source(payload.source_path)  # fails fast, before a task exists
+    # Every import runs the full pipeline. Verification, the exit check and the conversation
+    # scan are no longer operator choices — a half-checked import is a half-trusted account,
+    # and the three switches only ever invited someone to skip the checks that catch a dead
+    # exit or a revoked session. The request fields are accepted for compatibility and ignored.
     task = enqueue(
         session,
         "import_path",
         {
             "source_path": str(source),
             "note": payload.note,
-            "verify_after": payload.verify_after,
-            "check_proxies": payload.check_proxies,
-            "scan_conversations": payload.scan_conversations,
+            "verify_after": True,
+            "check_proxies": True,
+            "scan_conversations": True,
         },
     )
     audit.record(
@@ -107,9 +111,9 @@ def start_import(
         after={
             "source_path": str(source),
             "note": payload.note,
-            "verify_after": payload.verify_after,
-            "check_proxies": payload.check_proxies,
-            "scan_conversations": payload.scan_conversations,
+            "verify_after": True,
+            "check_proxies": True,
+            "scan_conversations": True,
         },
     )
     return TaskOut.model_validate(task)

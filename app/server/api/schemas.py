@@ -210,11 +210,13 @@ class ImportRequest(BaseModel):
     """A short operator note shown beside the path in history. Bounded so a paste gone
     wrong cannot wedge a book-length string into the report."""
     verify_after: bool = True
-    """Queue a proof-of-sign-in for every new account once the copy is done."""
+    """Ignored — the import route always verifies. Kept for request compatibility."""
     check_proxies: bool = True
-    """Dial each exit the new accounts use."""
-    scan_conversations: bool = False
-    """After a new account proves it still signs in, queue a conversation-classification
+    """Ignored — the import route always dials the exits. Kept for request compatibility."""
+    scan_conversations: bool = True
+    """Ignored — the import route always classifies conversations once an account signs in.
+    Kept for request compatibility. Historic note: after a new account proves it still signs in,
+    a conversation-classification
     scan for it. Off by default; a scan failure is a scan failure, never an import failure."""
 
 

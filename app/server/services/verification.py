@@ -203,8 +203,12 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         if result.outcome in (VerifyOutcome.ALIVE, VerifyOutcome.NEEDS_2FA):
             snapshot = await asyncio.wait_for(client.snapshot(), timeout=timeout)
     except TimeoutError:
+        # Same correction as the connect path: this timeout covers `whoami` and `snapshot`,
+        # both of which happen *after* the exit has already carried a connection. Blaming the
+        # exit here was never justified by anything.
         result = VerifyResult(
-            VerifyOutcome.UNREACHABLE, detail=f"the exit did not answer within {timeout}s"
+            VerifyOutcome.UNREACHABLE,
+            detail=f"Telegram did not answer within {timeout}s after the exit connected",
         )
     except Exception as exc:
         result = VerifyResult(VerifyOutcome.UNREACHABLE, detail=str(exc))

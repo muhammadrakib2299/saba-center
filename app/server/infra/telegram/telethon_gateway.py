@@ -199,6 +199,43 @@ async def _iter_dialog_meta(client, limit: int) -> list[DialogMeta]:
     return metas
 
 
+def _who_stalled(credential, timeout: int) -> str:
+    """Name what actually failed, instead of blaming the exit on no evidence.
+
+    A dial that never completes used to report *"its exit did not answer"*. For three real
+    accounts that sentence was simply false: the exit answered in about 350 ms, the MTProto
+    DC in the session file accepted a connection through it, and Telegram still never
+    finished the handshake. An operator reading that message goes hunting a proxy fault that
+    does not exist — which is the exact trap that cost three sessions of this project.
+
+    So ask the exit before accusing it. The probe is one short connection and only runs on a
+    path that has already spent the full timeout, so it costs nothing that matters.
+    """
+    from ...services.proxies import probe
+
+    if credential.proxy is None:
+        return f"Telegram did not answer within {timeout}s (no exit configured; dialled direct)"
+    spec = credential.proxy
+    from ...domain.sidecar import Proxy as ProxyValue
+
+    verdict = probe(
+        ProxyValue(
+            kind=spec.kind,
+            host=spec.host,
+            port=spec.port,
+            rdns=spec.rdns,
+            username=spec.username,
+            password=spec.password,
+        )
+    )
+    if verdict.ok:
+        return (
+            f"the exit is fine ({spec.host}:{spec.port} answered in {verdict.ms} ms) — "
+            f"Telegram did not finish the sign-in within {timeout}s"
+        )
+    return f"its exit did not answer within {timeout}s ({verdict.code})"
+
+
 def _restriction_text(user) -> str:
     """Telegram's own words for why an account is limited, flattened to one line."""
     reasons = getattr(user, "restriction_reason", None) or []
@@ -784,9 +821,7 @@ class TelethonGateway:
         except TimeoutError as exc:
             with contextlib.suppress(Exception):
                 await client.disconnect()
-            raise TelegramError(
-                f"{credential.phone}: its exit did not answer within {timeout}s"
-            ) from exc
+            raise TelegramError(f"{credential.phone}: {_who_stalled(credential, timeout)}") from exc
         except (OSError, ConnectionError) as exc:
             with contextlib.suppress(Exception):
                 await client.disconnect()

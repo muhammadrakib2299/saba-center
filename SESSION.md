@@ -5937,3 +5937,62 @@ are forced on.
 - **Frozen-account detection**, per the standing decision, awaits a real observation.
 - **The fine UI polish** — spacing, type scale, section rhythm — wants a browser I do not have
   here. The scroll and overflow fixes are in; the rest is a sighted pass.
+
+---
+
+## 59 · 2026-08-28 — The price parser reads the poop line, and the sidebar stops looking cheap
+
+**Asked:** Dashboard has no scrollbar; drop the "Needs a look" panel from the top of Prices;
+make NewOne's channel prices readable (the operator pasted the `+370 | Lithuania | 0.85$ | 🇱🇹`
+format from the drawer); set the connect-time sync/migration window to seven days; and — added
+mid-turn — the sidebar scrollbar looks cheap, and the collapse toggle is duplicated top and
+bottom.
+
+### The price parser — the 💩 was ours after all
+
+Tracing it settled the §58 open item. The NewOne pipe format already parses
+(`+370 | Lithuania | 0.85$ | 🇱🇹` → LT/85). What failed was TG GET's `💩IL +972 → $0.20`: the
+poop glyph is not a flag (so `_strip_flags` left it) and not a country code, and it broke the
+`^ISO` anchor, so a clear $0.20 for Israel was filed *unreadable* and shown three times on
+Prices. The fix is a leading-junk trim — drop any run of non-letter, non-`+` characters before
+the first real token — applied to both the arrow/bracket path and, separately, the first column
+of the pipe path (which keeps its trailing flag). Verified against the RFC-style samples and
+pinned by a test.
+
+**NewOne's prices, though, are a *data* gap, not a parser one.** The channel publishes the
+prices; `buyer_channels` is empty, so `price_sync` never reads it. The parser is ready and the
+attach flow exists (`POST /sellers/{phone}/attach` with a `buyer_key`) — the operator points
+the connected account's *Bots & channels* at "NewOne Receiver News" once, and the hourly sync
+reads it from then on. Not auto-attached: which channel is authoritative for a buyer's prices is
+the operator's call, and a fuzzy title match is exactly the kind of magic that mis-prices stock.
+
+### The window, the panel, the dashboard
+
+- **Seven-day channel lookback.** `CHANNEL_LOOKBACK_DAYS` 3 → 7 — the week a freshly connected
+  account migrates on its first sync, and enough channel history to survive a missed pass.
+- **The "Needs a look" panel is gone from Prices**, with its `alerts`/`ack` hooks and
+  `ALERT_LABEL`. It sat between the header and the matrix repeating the raw unreadable line the
+  parser now reads; removing it also removes the three identical 💩 rows the operator saw.
+- **The Dashboard flows and scrolls.** It was `h-full` fit-to-viewport, so a short laptop screen
+  squeezed the panels and hid the bottom with no page scroll. It now grows to its natural height
+  (the two-column area keeps a 480px floor) and the page scrolls when it overflows.
+
+### The sidebar
+
+- **A modern rail scrollbar.** The dark rail wore the default grey slab. `.rail-scroll` is an
+  overlay bar — narrow, fully rounded, tinted to the rail line, invisible until the pointer is
+  over the rail, reserving no gutter so the nav never shifts.
+- **One collapse toggle, not two.** The brand-area (top) button and the rail-foot (bottom)
+  button did the same job; the top one is removed. The foot toggle already swaps
+  `PanelLeftClose`/`PanelLeftOpen` (modern lucide) between collapse and expand, and it groups
+  with the lock and theme controls where machine-level controls belong.
+
+**Verified:** `ruff` clean · `tsc` clean · `vite build` green · pricing suites 76 passed
+(one new parser test) · full suite green. `OPERATIONS.md` updated for the panel removal.
+
+### What it leaves open
+
+- **NewOne still shows no prices until its channel is attached** — one operator action, by
+  design. Once attached, the parser and the 7-day window do the rest.
+- **A sighted UI pass** still outstanding (spacing/type): I fixed the structural scroll and the
+  scrollbar look, but Chrome refuses localhost here, so the fine polish wants your eyes.

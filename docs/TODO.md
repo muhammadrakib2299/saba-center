@@ -6,8 +6,8 @@ changed the code and left this stale has not finished.
 
 Status: `[ ]` open · `[~]` in progress · `[x]` done this session · `[!]` blocked on the operator
 
-Last updated: **2026-08-28** (SESSION.md §58 — import switches removed and the pipeline forced
-on, scrollbars fixed; §57 removed the Sell page)
+Last updated: **2026-08-28** (SESSION.md §59 — price parser reads the emoji-prefixed line,
+Prices alerts panel dropped, 7-day lookback, modern sidebar; §58 forced the import pipeline on)
 
 > **This file describes the workstation it was written on.** `data/` is git-ignored — correctly,
 > it holds live credentials — so the database does **not** travel between machines with the code.
@@ -307,11 +307,16 @@ Still open from that area:
 
 ### Opened 2026-08-28 — from reading the UI screenshots (SESSION §58)
 
-- [ ] **The price parser marks a clear line unreadable.** TG GET posts `…IL +972 → $0.20` and the
-      sync files it as an *unreadable* alert (shown verbatim on Prices, emoji and all). The line
-      carries a country, a dial code and a price — it should parse. Likely an emoji/leading-junk
-      prefix the country matcher does not strip. Real money hides behind it: an unreadable line is
-      a country that never gets a price and never gets routed stock.
+- [x] **The price parser marks a clear line unreadable — fixed 2026-08-28 (SESSION §59).** The
+      culprit was a leading glyph (`💩IL +972 → $0.20`): not a flag, not a code, and it broke the
+      `^ISO` anchor. A leading-junk trim now handles it, pinned by a test.
+
+- [ ] **Attach NewOne's price channel.** NewOne publishes prices in its channel
+      ("NewOne Receiver News"), the parser reads the format, but `buyer_channels` is empty so the
+      sync never opens it — hence "no prices yet". One operator action fixes it for good: the
+      connected account's *Bots & channels* → attach that channel to NewOne. Not auto-attached on
+      purpose (which channel is a buyer's price source is a decision, and a fuzzy title match
+      mis-prices stock).
 
 - [ ] **Frozen-account detection — still awaiting one real observation.** `banned` is caught;
       Telegram's frozen-but-not-banned state reads as `ALIVE`. The standing decision holds: do not

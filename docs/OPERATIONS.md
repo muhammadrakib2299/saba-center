@@ -54,8 +54,10 @@ different problem from a stale number. Then hit its own refresh and check the lo
   command is wrong for that buyer, or the button label changed. Read the reply quoted in the
   error; it is usually a menu.
 - `parsed: 0, unreadable: 0` with no error — the buyer answered with prose. Same cause.
-- `unreadable: N` — the format moved. The lines are on the Prices screen under *Needs a look*,
-  verbatim; they belong in `tests/fixtures/prices/` before the parser is touched.
+- `unreadable: N` — the format moved. The raw lines are in the sync log and the audit trail,
+  verbatim; they belong in `tests/fixtures/prices/` before the parser is touched. (The
+  *Needs a look* panel that used to show them on the Prices screen was removed 2026-08-28 —
+  it repeated a line the parser now reads, e.g. `💩IL +972 → $0.20`, once per pass.)
 - `skipped: ["<buyer>: no price command configured"]` — expected for NewOne, which has only a
   channel.
 

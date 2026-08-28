@@ -35,7 +35,6 @@ import {
   PageFill,
   PageHeader,
   Panel,
-  Pill,
   cx,
   inputClass,
   money,
@@ -58,12 +57,6 @@ type MatrixRow = {
  *  Everything except `price_drop` was labelled "unreadable" before, so a country the buyer
  *  had *delisted* — read perfectly well, and a reason to stop routing stock there — was
  *  reported to the operator as a parse failure. */
-const ALERT_LABEL: Record<string, { label: string; tone: "warn" | "bad" | "neutral" }> = {
-  price_drop: { label: "drop", tone: "warn" },
-  delisted: { label: "delisted", tone: "bad" },
-  parse_failed: { label: "unreadable", tone: "neutral" },
-};
-
 export function PricesPage() {
   useTicker(60_000);
   const queryClient = useQueryClient();
@@ -82,7 +75,6 @@ export function PricesPage() {
     queryFn: () => api.prices(),
     refetchInterval: 120_000,
   });
-  const alerts = useQuery({ queryKey: ["price-alerts"], queryFn: api.priceAlerts });
   const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
   const overview = useQuery({ queryKey: ["sell-overview"], queryFn: () => api.sellOverview({}) });
 
@@ -91,19 +83,9 @@ export function PricesPage() {
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["prices"] });
-    queryClient.invalidateQueries({ queryKey: ["price-alerts"] });
     queryClient.invalidateQueries({ queryKey: ["sell-overview"] });
     queryClient.invalidateQueries({ queryKey: ["notifications"] });
   };
-
-  // `acknowledged_at` is filtered on by the endpoint that lists these and was written by
-  // nothing, so this panel could only ever grow. A counter that cannot go down stops being
-  // read, which is the failure mode an alert panel has to avoid above all others.
-  const ack = useMutation({
-    mutationFn: (alertId: number) => api.ackAlert(alertId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["price-alerts"] }),
-    onError: (error) => toast.error("Could not dismiss that", problemOf(error)?.detail),
-  });
 
   const ingest = useMutation({
     mutationFn: () => api.ingestPrices(pasting as string, text),
@@ -394,56 +376,6 @@ export function PricesPage() {
                 and the refresh button work. Until one is connected they can only be pasted in
                 by hand.
               </p>
-            </Panel>
-          )}
-
-          {!!alerts.data?.length && (
-            <Panel
-              title="Needs a look"
-              icon={<Icon.Alert size={13} {...ICON} />}
-              hint={`${alerts.data.length} alert(s)`}
-              bodyClassName="p-0"
-              rise={1}
-            >
-              <ul className="scroll-area max-h-[104px]">
-                {alerts.data.slice(0, 20).map((alert) => (
-                  <li
-                    key={alert.id}
-                    className="flex items-center gap-2 border-b border-line px-3 py-1 text-[12px] last:border-0"
-                  >
-                    <Pill
-                      value={ALERT_LABEL[alert.code]?.label ?? alert.code}
-                      kind="plain"
-                      tone={ALERT_LABEL[alert.code]?.tone ?? "neutral"}
-                    />
-                    <span className="font-medium text-ink">{alert.buyer}</span>
-                    {alert.code === "price_drop" ? (
-                      <span className="text-muted">
-                        {alert.country?.toUpperCase()} fell from {money(alert.from_cents)} to{" "}
-                        {money(alert.to_cents)}
-                      </span>
-                    ) : alert.code === "delisted" ? (
-                      <span className="text-muted">
-                        {alert.country?.toUpperCase()} is no longer on {alert.buyer}'s list — it
-                        was {money(alert.from_cents)}
-                      </span>
-                    ) : (
-                      <span className="min-w-0 truncate font-mono text-[11px] text-muted">
-                        {alert.detail}
-                      </span>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="ml-auto shrink-0"
-                      loading={ack.isPending && ack.variables === alert.id}
-                      onClick={() => ack.mutate(alert.id)}
-                    >
-                      Dismiss
-                    </Button>
-                  </li>
-                ))}
-              </ul>
             </Panel>
           )}
 

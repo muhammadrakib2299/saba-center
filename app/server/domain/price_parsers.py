@@ -118,6 +118,18 @@ def _quantity(text: str, *, after: str = "") -> int | None:
     return None
 
 
+#: A price line begins with a country's ISO letters (arrow/bracket formats) or a ``+dial``
+#: (pipe format). Some buyers prepend a stray glyph — TG GET posts ``💩IL +972 → $0.20`` — and
+#: a bare emoji or bullet before the first real token used to sink the whole line. Trim any run
+#: of leading non-letter, non-``+`` characters (a flag is removed first, separately) so the
+#: matchers see the token they expect.
+_LEADING_JUNK = re.compile(r"^[^A-Za-z+]+")
+
+
+def _strip_leading_junk(line: str) -> str:
+    return _LEADING_JUNK.sub("", line)
+
+
 def _strip_flags(line: str) -> str:
     return _EMPTY_BRACKETS.sub("", _FLAG.sub("", line)).strip()
 
@@ -174,7 +186,7 @@ def parse_line(line: str) -> PriceQuote | None:
     if not line or not line.strip():
         return None
     raw = line.strip()
-    text = _strip_flags(raw)
+    text = _strip_leading_junk(_strip_flags(raw))
     capacity = Capacity.FULL if _FULL.search(text) else Capacity.UNKNOWN
 
     if (m := _TGLION_LIST.match(text)) is not None:
@@ -202,7 +214,9 @@ def parse_line(line: str) -> PriceQuote | None:
         return PriceQuote(iso, code, cents, Capacity.FULL if qty == 0 else capacity, qty, raw)
 
     if "|" in raw:
-        return _parse_pipe_line(raw, capacity)
+        # Keep the trailing flag the pipe format needs, but drop any leading glyph off the
+        # first column (`• +370 | …`) so the dial code is found.
+        return _parse_pipe_line(_strip_leading_junk(raw), capacity)
 
     return None
 

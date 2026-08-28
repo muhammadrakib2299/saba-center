@@ -501,20 +501,9 @@ function Sidebar({
             </div>
           )}
         </div>
-        {!collapsed && (
-          <button
-            type="button"
-            onClick={onToggle}
-            title="Collapse sidebar (Ctrl+B)"
-            aria-label="Collapse sidebar"
-            className="press flex h-7 w-7 items-center justify-center rounded-[7px] text-rail-muted hover:bg-rail-raised hover:text-rail-ink"
-          >
-            <Icon.CollapseSidebar size={15} {...ICON} />
-          </button>
-        )}
       </div>
 
-      <div className={cx("scroll-area flex-1 py-3", collapsed ? "px-2" : "px-2.5")}>
+      <div className={cx("rail-scroll flex-1 py-3", collapsed ? "px-2" : "px-2.5")}>
         {NAV.map((group, index) => (
           <div key={group.label} className={index > 0 ? "mt-4" : undefined}>
             {collapsed ? (

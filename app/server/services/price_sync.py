@@ -46,9 +46,10 @@ REPLY_TIMEOUT_S = 45
 
 #: How far back to read a channel on each pass — a **time** bound, not a message count.
 #: `CHANNEL_LOOKBACK = 40` lost history: a channel posting sixty times a day dropped posts
-#: between hourly passes. Three days is generous enough to survive a missed pass and small
-#: enough that a restart does not re-read a year. The limit is only an upper safety bound.
-CHANNEL_LOOKBACK_DAYS = 3
+#: between hourly passes. **Seven days** — the window a freshly connected account migrates on
+#: its first sync — is generous enough to survive a missed pass and small enough that a restart
+#: does not re-read a year. The limit is only an upper safety bound.
+CHANNEL_LOOKBACK_DAYS = 7
 CHANNEL_LOOKBACK_LIMIT = 500
 
 #: The payout list — "We buy from you" — is the *Sell* side of a buyer's price menu

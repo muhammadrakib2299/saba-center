@@ -71,6 +71,21 @@ class TestParsers:
         assert parse_line("ES +998 → $1") is None
         assert parse_line("+998 | Spain | 1$ | 🇪🇸") is None
 
+    def test_a_stray_leading_glyph_does_not_sink_the_line(self) -> None:
+        """TG GET posts ``💩IL +972 → $0.20`` — a bare emoji before the ISO letters.
+
+        The glyph is not a flag (which would be stripped) and not a country code; before the
+        fix it broke the ``^ISO`` anchor and the line, a clear $0.20 for Israel, was filed as
+        *unreadable* and shown three times on the Prices screen. Leading non-letter, non-\``+``
+        junk is now trimmed, so the price reads.
+        """
+        quote = parse_line("💩IL +972 → $0.20")
+        assert quote is not None
+        assert (quote.country_iso, quote.dial_code, quote.price_cents) == ("il", "+972", 20)
+        # A pipe line with a leading bullet reads too.
+        pipe = parse_line("• +370 | Lithuania | 0.85$ | 🇱🇹")
+        assert pipe is not None and (pipe.country_iso, pipe.price_cents) == ("lt", 85)
+
     def test_zero_is_a_price_and_not_a_missing_one(self) -> None:
         quote = parse_line("🇪🇬EG +20 → $0.0")
         assert quote is not None and quote.price_cents == 0

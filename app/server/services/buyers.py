@@ -141,6 +141,14 @@ SEEDS: tuple[BuyerSeed, ...] = (
         commands={"start": "/start"},
         active=True,
         supports_automated_settlement=False,
+        # 24 hours, flat, counted from the moment of sale — stated by the operator on
+        # 2026-08-28: "NewOne always takes 24 hours for number verification, it is fixed from
+        # selling time". Unlike TG GET this does not vary by country, and unlike TG-Lion it is
+        # not printed on a receipt we can capture, so it is seeded rather than parsed.
+        #
+        # It was null before, which is not "unknown" to the rest of the app — it means no
+        # deadline, so a NewOne sale could never be late and nothing chased it.
+        verification_seconds=24 * 3600,
         entry="＋ Sell account, inside the mini app",
         price_source="in-app, plus its own channel",
         channel="https://t.me/+MiVkVkSFEgxiZjlk",

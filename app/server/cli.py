@@ -21,6 +21,7 @@ from sqlalchemy import func, select
 
 from .config import get_settings
 from .domain.errors import AppError
+from .domain.states import Availability
 from .infra.db import session_scope
 from .infra.logging import configure_logging
 from .infra.models import Account, ImportRun, QuarantineItem
@@ -132,6 +133,12 @@ def cmd_doctor(_: argparse.Namespace) -> int:
         imports = session.scalar(select(func.count(ImportRun.id))) or 0
 
         for account in accounts:
+            # A sold account has no session file *by design*: `log_out()` deletes it, and the
+            # auth key inside it is the account — that deletion is the sale. Reporting it as a
+            # problem told the operator their first completed sale had broken something, and
+            # would go on saying so once per sold account forever.
+            if account.availability is Availability.SOLD:
+                continue
             if not vault.session_path(account.phone).is_file():
                 problems.append(f"{account.phone}: session file missing from the vault")
             if not vault.sidecar_path(account.phone).is_file():

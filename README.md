@@ -94,7 +94,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 
 | Layer | Choice | Why |
 |-------|--------|-----|
-| Language | **Python 3.12** | Telethon is the mature Telegram MTProto client; the registrator is already Python. |
+| Language | **Python 3.12 / 3.14** | Telethon is the mature Telegram MTProto client; the registrator is already Python. CI runs the suite on both. |
 | API | **FastAPI** | Typed request/response, loopback-only, async where it counts. |
 | ORM / schema | **SQLAlchemy 2.0** + **Alembic** | Typed models; migrations run at startup (desktop tool, no DBA). |
 | Database | **SQLite (WAL)** | Single operator, file-local, one writer + concurrent readers. |

@@ -63,7 +63,7 @@ the `/start <payload>` message the client would have sent, and logs
 
 | Concern | Choice | Why | Alternative that would win |
 |---------|--------|-----|----------------------------|
-| Language | **Python 3.12** | Telethon is Python; one language for domain and Telegram work; `asyncio.TaskGroup`. | 3.13 once every pinned dependency ships wheels. |
+| Language | **Python 3.12 and 3.14** | Telethon is Python; one language for domain and Telegram work; `asyncio.TaskGroup`. The pins were chosen against **3.12**, and `ruff` still targets `py312` syntax so nothing 3.13+-only creeps in. But the office desktop runs **3.14** (3.12 is not installed there), so CI runs the suite on both — untested drift between the machine and the gate is how a version-specific failure reaches the operator first. | Dropping to 3.12 alone, once every machine has it. |
 | Web framework | **FastAPI + Uvicorn** | Async-native, so Telethon, the channel listener and HTTP share one loop; Pydantic v2 is both the API contract and the redaction boundary; first-class WebSocket *if one is ever built* — none is, and the screens poll; OpenAPI generates the frontend client. | Litestar (comparable, smaller ecosystem). Django is the wrong shape. Flask/bottle loses async — the `gevent`+Telethon pairing is exactly the hazard being avoided (**N7**). |
 | Validation | **Pydantic v2** | One schema layer for request, response and config; `SecretStr` for anything that must never serialise (**I7**). | — |
 | ORM | **SQLAlchemy 2.0 (typed) + Alembic** | Typed models, real migrations, and a genuine path to Postgres. Migrations matter because this schema will change while holding data that cannot be recreated. | Raw SQL for 5 tables; painful at 18. |

@@ -9,6 +9,17 @@ row, or a log line quoted in place.
 
 ---
 
+> ### ⚠️ Read this first — the answer below was half wrong
+>
+> This report concluded that the outage was purely provider-side and that **"no code change can
+> fix it"**. The evidence was right; that inference was not, and it sent the reader to kookeey to
+> renew a subscription that never needed renewing.
+>
+> The credential has **two** account-wide halves, and the code could only rewrite one. **Fixed in
+> code — 9 of 9 exits now reachable.** See [the amendment](#amendment-2026-08-28--c1-was-half-wrong-and-is-now-fixed)
+> and [`docs/kookeey/`](../docs/kookeey/README.md). The rest of the report stands as written, so
+> the reasoning — and its mistake — stays legible.
+
 ## 1. Executive summary
 
 ### The one-line answer
@@ -17,6 +28,8 @@ row, or a log line quoted in place.
 the exact credentials that worked sixteen hours earlier. Nothing in the code, the database, the
 configuration, or the environment changed to cause it — and the fix is at kookeey.net, not in
 this repository.
+
+*(Amended: the second sentence is right, the third is not. See the box above.)*
 
 ### There is no VPS
 
@@ -63,17 +76,17 @@ outside this repository are not, and cannot be from here.
 | **M1** | `segno` missing from the virtualenv | **FIXED** — installed, and G1 stops it recurring |
 | **M2** | UI build 14 commits stale | **FIXED** — rebuilt, and G2 stops it recurring |
 | **M3** | CI Format gate red on `dev` | **FIXED** — `35c4b8f` |
-| **M4** | Local Python 3.14.3 vs CI 3.12 | **OPEN — your decision.** Tests pass on both |
+| **M4** | Local Python 3.14.3 vs CI 3.12 | **FIXED** — CI now runs a 3.12/3.14 matrix; docs state reality |
 | **M5** | Telethon SSL log line | Not a defect; documented so it stops causing alarm |
-| **M6** | Docs describe another machine | **OPEN** — a docs refresh, not a code change |
+| **M6** | Docs describe another machine | **FIXED** — SESSION.md state block re-read from this machine |
 | **G1** | No dependency drift check | **FIXED** — `preflight deps`, wired into `run.cmd` |
 | **G2** | No UI staleness check | **FIXED** — `preflight ui`, wired into `run.cmd` |
 | **G3** | `verify_result` recorded and never surfaced | **FIXED** — same change as C3b |
 | **G4** | Backups configured but never written | **FIXED** — was C4; backups now run after unlock |
-| **G5** | No secret scanning | **OPEN** — recommended, see Priority 3 |
-| **G6** | No health monitoring | **PARTLY** — C3a/C3b/C3c make the failure visible; alerting is still open |
-| **G7** | CI does not test the local runtime | **OPEN** — see M4 |
-| **G8** | `ruff format` scope mismatch local vs CI | **OPEN** — cosmetic |
+| **G5** | No secret scanning | **FIXED** — `scripts/scan_secrets.py`, a CI gate, and a pre-commit hook. Verified against `3de426f` |
+| **G6** | No health monitoring | **FIXED** — `unproven_exits` and `verification_stale` notices, both critical when total |
+| **G7** | CI does not test the local runtime | **FIXED** — see M4 |
+| **G8** | `ruff format` scope mismatch local vs CI | **FIXED** — Markdown excluded, so both scopes agree |
 
 Verified after the fixes: **488 passed, 5 skipped, 0 failed** (was 477 — the 11 new tests are in
 `tests/test_locked_vault_gaps.py`), `ruff check` and `ruff format --check` both clean, app starts

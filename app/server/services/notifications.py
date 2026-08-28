@@ -25,7 +25,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..domain.states import Availability, OfferState, Verdict
+from ..domain.states import Availability, Liveness, OfferState, Verdict
 from ..infra.db import utcnow
 from ..infra.models import (
     Account,
@@ -325,9 +325,10 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
+    total_exits = session.scalar(select(func.count(Proxy.id))) or 0
+
     dead_exits = list(session.scalars(select(Proxy).where(Proxy.health == "dead")))
     if dead_exits:
-        total_exits = session.scalar(select(func.count(Proxy.id))) or 0
         out.append(
             Notice(
                 key="dead_exits",
@@ -339,6 +340,59 @@ def collect(session: Session) -> list[dict]:
                 ),
                 to="/settings",
                 count=len(dead_exits),
+            )
+        )
+
+    # An exit nobody has been able to test is not a working exit, and it used to be silent:
+    # the scheduled check runs at startup, when the vault is always locked, so it could only
+    # manage a bare TCP probe and recorded `unknown`. Nothing looked for that, and a total
+    # outage sat behind a green dashboard for sixteen hours (**R5**).
+    unproven_exits = list(session.scalars(select(Proxy).where(Proxy.health == "unknown")))
+    if unproven_exits:
+        everything = len(unproven_exits) + len(dead_exits) == total_exits
+        out.append(
+            Notice(
+                key="unproven_exits",
+                severity="critical" if everything else "warning",
+                title="An exit has never been tested with its credentials",
+                detail=(
+                    f"{len(unproven_exits)} of {total_exits} exit(s) were only checked for a "
+                    "connection, not a sign-in — the vault was locked when the check ran. "
+                    "Unlock the app and check the exits; until then their health is unknown, "
+                    "not good."
+                ),
+                to="/settings",
+                count=len(unproven_exits),
+            )
+        )
+
+    # The counterpart in the inventory. An unreachable verify deliberately never demotes an
+    # account — a proxy outage must not turn the whole stock dead in one sweep — so `alive`
+    # stands on a dial that never arrived. Readiness shows that per account; this says it once,
+    # loudly, because the operator's question is "can I sell today", not "what is account 7".
+    stale_verifications = (
+        session.scalar(
+            select(func.count(Account.id)).where(
+                Account.deleted_at.is_(None),
+                Account.verify_result == "unreachable",
+                Account.liveness == Liveness.ALIVE,
+            )
+        )
+        or 0
+    )
+    if stale_verifications:
+        out.append(
+            Notice(
+                key="verification_stale",
+                severity="critical",
+                title="Accounts look alive but the last dial never arrived",
+                detail=(
+                    f"{stale_verifications} account(s) still read as alive from an earlier "
+                    "check, and their most recent verification could not reach Telegram. They "
+                    "are not sellable until a dial succeeds — fix the exit, then re-verify."
+                ),
+                to="/inventory",
+                count=stale_verifications,
             )
         )
 

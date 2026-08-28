@@ -55,6 +55,35 @@ class FakeAccount:
     every count is zero, and the drawer says so."""
     conversations: list[DialogMeta] = field(default_factory=list)
     """What ``dialogs()`` hands back — the classification scan's input."""
+    deleted: bool = False
+    restricted: bool = False
+    restriction_reason: str = ""
+    scam: bool = False
+    fake: bool = False
+    """Telegram's own flags on the account. An account carrying one of these answers the
+    health check perfectly and will never deliver a login code, which is the whole product."""
+
+    def identity(self, phone: str) -> Identity:
+        return Identity(
+            user_id=self.user_id,
+            username=self.username,
+            phone=phone,
+            deleted=self.deleted,
+            restricted=self.restricted,
+            restriction_reason=self.restriction_reason,
+            scam=self.scam,
+            fake=self.fake,
+        )
+
+    def whoami(self, phone: str) -> VerifyResult:
+        if self.outcome is not VerifyOutcome.ALIVE:
+            return VerifyResult(self.outcome, detail=self.detail, retry_after_s=self.retry_after_s)
+        identity = self.identity(phone)
+        # Mirror the real gateway: a flagged account is authorised and still unsellable.
+        blocked = identity.unsellable_reason
+        if blocked:
+            return VerifyResult(VerifyOutcome.BANNED, identity=identity, detail=blocked)
+        return VerifyResult(VerifyOutcome.ALIVE, identity=identity)
 
 
 @dataclass
@@ -128,17 +157,11 @@ class FakeAccountSession:
 
     async def whoami(self) -> VerifyResult:
         self._gateway.calls.append(("whoami", self._credential.phone))
-        state = self._state
-        if state.outcome is VerifyOutcome.ALIVE:
-            return VerifyResult(
-                VerifyOutcome.ALIVE,
-                identity=Identity(
-                    user_id=state.user_id,
-                    username=state.username,
-                    phone=self._credential.phone,
-                ),
-            )
-        return VerifyResult(state.outcome, detail=state.detail, retry_after_s=state.retry_after_s)
+        # One implementation, on the state object. This used to build its own VerifyResult and
+        # so quietly drifted from `FakeAccount.whoami` — it dropped the first and last name,
+        # and then the restriction flags, which meant a test could set `restricted=True` and
+        # the fake would cheerfully answer ALIVE.
+        return self._state.whoami(self._credential.phone)
 
     async def snapshot(self) -> AccountSnapshot:
         self._gateway.calls.append(("snapshot", self._credential.phone))

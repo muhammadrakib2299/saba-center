@@ -62,6 +62,31 @@ class Identity:
     username: str = ""
     phone: str = ""
 
+    # Telegram returns these on the same `get_me()` the health check already makes, and they
+    # were being thrown away. They matter more than anything else here: a valid auth key
+    # proves the *session* works, not that the **number still receives a login code** — and a
+    # login code is the entire product. A restricted or deleted account answers `whoami`
+    # perfectly and cannot be sold, which is exactly the "alive but nobody can sign in"
+    # inventory an operator ends up holding.
+    deleted: bool = False
+    restricted: bool = False
+    restriction_reason: str = ""
+    scam: bool = False
+    fake: bool = False
+
+    @property
+    def unsellable_reason(self) -> str:
+        """Why Telegram itself would stop this number completing a sale, or ``""``."""
+        if self.deleted:
+            return "the account has been deleted"
+        if self.scam:
+            return "Telegram has flagged the account as a scam"
+        if self.fake:
+            return "Telegram has flagged the account as fake"
+        if self.restricted:
+            return f"Telegram has restricted the account: {self.restriction_reason}".rstrip(": ")
+        return ""
+
     @property
     def display_name(self) -> str:
         return " ".join(part for part in (self.first_name, self.last_name) if part)

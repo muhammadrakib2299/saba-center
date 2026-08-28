@@ -199,6 +199,13 @@ async def _iter_dialog_meta(client, limit: int) -> list[DialogMeta]:
     return metas
 
 
+def _restriction_text(user) -> str:
+    """Telegram's own words for why an account is limited, flattened to one line."""
+    reasons = getattr(user, "restriction_reason", None) or []
+    parts = [getattr(r, "text", "") or getattr(r, "reason", "") for r in reasons]
+    return "; ".join(p for p in parts if p)
+
+
 class TelethonAccountSession:
     def __init__(self, client, credential: AccountCredential) -> None:
         self._client = client
@@ -221,16 +228,28 @@ class TelethonAccountSession:
             me = await self._client.get_me()
             if me is None:
                 return VerifyResult(VerifyOutcome.DEAD, detail="no identity returned")
-            return VerifyResult(
-                VerifyOutcome.ALIVE,
-                identity=Identity(
-                    user_id=int(me.id),
-                    first_name=me.first_name or "",
-                    last_name=me.last_name or "",
-                    username=me.username or "",
-                    phone=me.phone or "",
-                ),
+            identity = Identity(
+                user_id=int(me.id),
+                first_name=me.first_name or "",
+                last_name=me.last_name or "",
+                username=me.username or "",
+                phone=me.phone or "",
+                deleted=bool(getattr(me, "deleted", False)),
+                restricted=bool(getattr(me, "restricted", False)),
+                restriction_reason=_restriction_text(me),
+                scam=bool(getattr(me, "scam", False)),
+                fake=bool(getattr(me, "fake", False)),
             )
+            # `is_user_authorized()` and a successful `get_me()` prove the *session* works.
+            # They do not prove the *number* does, and the number is what is sold: a buyer
+            # types it in, Telegram sends a login code, our session reads it. Telegram returns
+            # these flags on this very call, and an account carrying one of them answers the
+            # health check perfectly while never delivering that code -- which is how an
+            # inventory fills up with numbers that read `sellable` and no buyer can sign in to.
+            blocked = identity.unsellable_reason
+            if blocked:
+                return VerifyResult(VerifyOutcome.BANNED, identity=identity, detail=blocked)
+            return VerifyResult(VerifyOutcome.ALIVE, identity=identity)
         except errors.AuthKeyUnregisteredError:
             return VerifyResult(VerifyOutcome.DEAD, detail="auth key is not registered")
         except errors.AuthKeyDuplicatedError:

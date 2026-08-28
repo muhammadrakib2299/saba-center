@@ -245,6 +245,51 @@ proxy outage is disarmed by the stale field.
 
 ---
 
+### C4 — Every job that needs an unlocked vault is scheduled at the one moment it is guaranteed locked
+
+| | |
+|---|---|
+| **Issue** | Vault-dependent jobs run at startup, skip because the vault is locked, and their clock advances anyway — so they may never do their work |
+| **Path** | `app/server/jobs.py:131`, `app/server/services/backup.py:73`, `app/server/services/proxies.py:221` |
+| **Impact** | **Backups are effectively never written**, and proxy health is never authentically tested |
+| **Severity** | High — this is the shared root cause behind C3a and G4 |
+
+Found while verifying the fresh start, and it explains two symptoms that looked unrelated.
+
+`jobs.py:131` documents the scheduling contract: *"Idempotent within a period: the timestamp
+moves on **enqueue**"* — not on success. A job that runs and accomplishes nothing still advances
+its own clock.
+
+Now combine that with startup ordering. The worker schedules every due job the moment the
+process starts, and **at startup the vault is always locked** — the operator has not signed in
+yet. Two jobs need an unlocked vault to do anything at all:
+
+- **`backup`** (daily). `backup.py:73` refuses to write a plaintext backup when locked — *"Never
+  downgrade to plaintext to keep a schedule. Say so instead."* **That reasoning is correct.** It
+  logs `backup.skipped_locked` and returns `{"skipped": True}`. The worker records `task.done`,
+  the clock advances, and the job is not due again for 24 hours.
+- **`check_proxies`** (hourly). Falls back to `tcp_only` and leaves `health` stale — C3a.
+
+**Evidence, reproduced live on the clean database during this session:**
+
+```
+{"task_id": 9, "kind": "backup", "event": "task.done", ...}     <- reported success
+$ ls data/backups/
+total 4                                                          <- wrote nothing
+```
+
+`data/backups/` has been empty this whole time, while the data directory archived on 2026-08-25
+contains four dated backups — those were written back when the schedule happened to line up with
+an unlocked vault. **This is why G4 exists**, and it is not a configuration oversight: it is this
+bug.
+
+**Recommended fix.** Do not advance a job's clock when its handler reports `skipped`; re-queue it
+instead. Then run the vault-dependent jobs on the **unlock** event as well as on the tick, so
+there is a moment when they can actually succeed. Both changes are small and they close C3a, C4
+and G4 together.
+
+---
+
 ## 3. Medium and low priority problems
 
 ### M1 — A new dependency was missing from the virtualenv *(fixed)*
@@ -422,7 +467,7 @@ passphrase and a DPAPI machine pepper. None of it is in git — verified: no `.s
 | **G1** | **No environment drift check.** Nothing verifies the venv matches `requirements.txt`. `run.cmd` tests only that `telethon` imports, which cannot detect a *new* pin | Caused M1 here, and `python-socks`/`cryptg`/`python-multipart` on 2026-08-27. It will recur on every pull that adds a dependency |
 | **G2** | **No UI staleness check.** `run.cmd` tests only for the *existence* of `dist/index.html` | Caused M2 here and on 2026-08-27. Serves an old UI against a new API, silently |
 | **G3** | **A recorded failure that is never surfaced.** `verify_result` is written, and read by nothing in readiness | The engine behind C3. A failure you cannot see is worse than one you cannot fix |
-| **G4** | **Backups are configured but empty.** `data/backups/` holds no files, while the archived data dir holds four. A `backup.py` service exists | No automatic recovery point. The only reason your 31 accounts survived is that you copied the folder by hand |
+| **G4** | **Backups are configured but empty.** `data/backups/` holds no files, while the archived data dir holds four. **Root cause found — see C4**, this is a bug, not an oversight | No automatic recovery point. The only reason your 31 accounts survived is that you copied the folder by hand |
 | **G5** | **No secret scanning.** Nothing structurally prevented `.env` being committed; `docs/TODO.md` lists a pre-commit hook as an open item | C2 happened because nothing checked. It can happen again tomorrow |
 | **G6** | **No health monitoring or alerting.** A total proxy outage produces log lines and a green dashboard | You discovered a 16-hour-old total outage by opening VS Code |
 | **G7** | **CI does not test the runtime this machine uses.** CI pins 3.12; the desktop runs 3.14.3 | M4. A version-specific failure would reach you before it reaches CI |
@@ -475,8 +520,9 @@ repository and the machine, which is exactly where this incident lived.
 7. **C3b** — make readiness read `verify_result`, so an account whose last dial failed cannot
    report "Signs in: verified".
 8. **Arm the breaker** — `breaker_open` should count unproven exits, not only `dead` ones.
-9. **Re-check proxies on vault unlock**, not only on the startup tick, so an authenticated verdict
-   is reachable in a normal session.
+9. **C4 — stop advancing a job's clock when its handler reports `skipped`**, and run
+   vault-dependent jobs on the *unlock* event as well as on the tick. This one change closes
+   C3a, C4 and G4 together, and it is what restores automatic backups.
 10. **G1** — make `run.cmd` verify the manifest (a `pip install -r requirements.txt` when the pin
     set changes, or a fast `importlib.metadata` check) instead of testing one import.
 11. **G2** — make `run.cmd` rebuild when any file under `app/web/src` is newer than
@@ -542,6 +588,58 @@ drift gaps in `run.cmd` (G1, G2) so the next pull cannot repeat this.
 6. `python -m app.server.cli doctor` → "no problems found".
 7. `python -m app.server.cli stats` matches what Inventory shows on screen.
 8. Confirm the rotated password is **not** the one committed in `3de426f`.
+
+---
+
+## 11. The fresh start (performed 2026-08-28 16:14)
+
+Requested after the audit: *"delete all the numbers, imports history, just keep my own telegram
+account connected, rest of whole previous data delete."*
+
+**Verified recoverable before deleting anything.** The eight vault sessions differ byte-for-byte
+from the source copies — expected, because Telethon rewrites session state on every connect — so
+I compared what actually matters, the **auth key**, which *is* the account:
+
+```
+2385912118      vault(dc4 6255933ca4450ea9)  source(dc4 6255933ca4450ea9)  -> SAME ACCOUNT
+…
+  auth keys matching: 8/8
+```
+
+Sources live at `D:\projects\All Accounts Files\AC` (they were moved out of `SB Pro\` at some
+point during the session — briefly alarming, not lost). A re-import restores all eight.
+
+**Backup taken first:** `D:\projects\SB Pro\TGSell_data_backup_20260828_161435` — the complete
+`data/` tree, 4 MB, 12 session files, plus a copy of `.env`.
+
+**Cleared:** accounts (8), proxies (8), imports (1) and import_items (10), quarantine_items (2),
+account_conversations (85), conversation_scans (6), account_events (16), audit_events (74),
+tasks (27), sync_runs (14), buyer_country_prices (368), buyer_price_history (1104),
+price_alerts (4), country_capacity (19), all `job.last_run.*` clocks (7). On disk: the 8 vault
+account folders, `quarantine/`, `logs/`, the `app.db.preimport-bak*` trio, a stale `serve.lock`,
+and `run.logs`. Autoincrement counters reset, then `VACUUM` (643 KB → 416 KB).
+
+**Kept deliberately:** `seller_accounts` (your `@Mdrakib5561` connection), `data/vault/sellers/`,
+`settings.vault.key` (so your existing passphrase still works — a fresh database would have
+forced a new one), `settings.settlement.token_secret`, and the 4 buyer profiles with their 10
+markers, which is exactly what a fresh install seeds.
+
+**Verified afterwards** — `doctor` → *"no problems found"*, 0 accounts / 0 imports / 0
+quarantine; app starts, `/health` → `status: ok`; and on the first run of the clean database:
+
+```
+{"checked": 1, "updated": 1, "failed": 0, "event": "seller_health.swept"}     <- you are still connected
+{"buyer": "tglion",  "summary": "184 prices · 184 changed · 19 full · 0 unreadable"}
+{"buyer": "tg_get2", "summary": "185 prices · 185 changed ·  0 full · 0 unreadable"}
+{"parsed": 369, "updated": 369, "unreadable": 0, "errors": [], "event": "price_sync.done"}
+```
+
+All nine scheduled jobs completed, task ids restarted at 1. **C4 was discovered here**, because
+the `backup` job reported `task.done` on this clean run and still wrote nothing.
+
+> **The fresh start does not fix C1.** The kookeey exits reject their credentials for reasons
+> outside this machine. Re-importing into the clean database will produce `auth_failed` on every
+> account until the provider side is resolved.
 
 ---
 

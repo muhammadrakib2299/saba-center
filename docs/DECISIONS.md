@@ -452,3 +452,41 @@ NewOne was TG-Lion's (**C10**) — and a fuzzy title match that silently linked 
 to a buyer would feed the wrong prices into routing. Convenience up to the confirm; never past it.
 **Cost:** the operator still clicks confirm on chats the app is already sure of.
 **Reconsider if:** never — the failure it guards has happened once already.
+
+*2026-08-29:* narrowed by **D38** — a match on a **pinned id** is not a guess and no longer waits
+for a click. Title matches still do.
+
+### D38 — A price channel the app already knows is attached by its pinned id, without a click
+
+D37 stands for anything the app has to *guess*. What it never covered is a match that is not a
+guess: the seeds carry each buyer's price channel by its **bare channel id** (TG-Lion's
+`2335370166`, NewOne's `3962208686`), and a channel attached by hand on one connected account is
+known by the same id on every other. When a connected account's scan finds one of those ids in
+its chat list, the feed is attached to its buyer on the spot and audited
+(`buyer.channel_auto_attached`). A bot the app knows is noted as reached; a buyer that was never
+pinned gains its id from an exact `@handle` — an existing pin is never moved (**B13**). A title,
+however much it resembles a buyer's name, still only earns a *suggested* badge in the picker.
+Asked for by the operator on 2026-08-29: a fresh account should not need the same clicks again.
+**Cost:** a wrong id in the seeds would attach a wrong channel everywhere — which is why both ids
+were read off the operator's own account, and why every auto-attach is audited.
+**Reconsider if:** a buyer starts publishing on more than one channel at once.
+
+### D39 — The buyer record: bot conversations and price-channel posts are stored, ninety days deep
+
+The no-stored-content rule protects *people*: a person's chat, a group, an inventory account's
+dialogs are metadata only, and reading them is live and never persisted. A buyer's bot and a
+buyer's price channel are not people; they are the counterparties the business runs on, and what
+they said — a receipt, a verdict, a price — is business record. On the operator's instruction of
+2026-08-29 the last ninety days of both are read on connect (`TGSELL_BUYER_HISTORY_DAYS`) into
+`buyer_messages` and `buyer_channel_posts`, with the real dates, and topped up every six hours;
+every channel pass of the price sync leaves the posts it read behind as well. Each message is
+annotated with what it was read as (`sold`, `received`, `frozen` …), each post with the prices it
+carried, and those prices also run back into `buyer_price_history` under their *posted* date.
+Nothing decides on the record yet: reconciliation, pricing and routing read what they read
+before. It is the evidence the next features are built on.
+**Cost:** two tables that grow — 6,389 messages and 633 posts on the first live read, and a chat
+that fills the 3,000-message first read is paged back a hundred at a time until the floor; a
+`(seller, peer, message id)` key keeps a re-read from doubling them. History is read only along
+an observed route (**D36**), never by opening a chat.
+**Reconsider if:** never for the scope — buyers' bots and price channels, nothing else — which is
+itself the decision.

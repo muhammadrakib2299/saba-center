@@ -291,14 +291,18 @@ count ever passes ~12 the same data goes into a `DataTable`; the grid is not loa
 ├── Banner      only when something is wrong, naming the account and the consequence
 ├── Stat row    Connected · Reading prices · Conversations · Last checked
 └── Card grid   2-up ≥1280px · 1-up below — avatar · label · @username · id · role chip ·
-                state pill · Chats/Bots/Groups/Channels · "Checked 2m ago · next in 13m" ·
-                [View] [Sync now→Reconnect when auth is gone] [⋯]
+                state pill · Chats/Bots/Groups/Channels · buyers reached (a chip per buyer,
+                a megaphone when a price feed is read through it) · buyer history on record
+                (messages · posts · synced) · "Checked 2m ago · next in 13m" ·
+                [View] [Sync now→Reconnect when auth is gone] [Buyers] [⋯]
 
 /profile/:phone
 ├── Breadcrumb  Profile › Rakib · main
 ├── Identity    avatar · name · @username · id · state · [Sync now] [⋯]
-└── Tabs        Overview (checklist · stats) · Conversations (paged · search · type filter ·
-                scan) · Bots & channels (the picker, promoted out of its modal) · Sync history
+└── Tabs        Overview (identity · stats · health · buyers it reaches · buyer history on
+                record · sync history) · Conversations (paged · search · type filter · scan) ·
+                Buyer history (messages | channel posts · by buyer · by meaning · search) ·
+                Bots & channels (the picker, promoted out of its modal)
 ```
 
 **State is one word, computed from four facts** — `authorized × active × last_error ×
@@ -331,6 +335,17 @@ top with a *recognised*/*suggested* badge, and an **Add all recognised** banner 
 one click — all inactive, live runs off. It is a pre-select, not a silent auto-attach: the
 operator still confirms, because a wrong channel-to-buyer link would feed the wrong prices
 (**D37**, and cf. **D22**).
+
+**Linking and the record** (2026-08-29). The scan now attaches on its own the price channels the
+account already follows — by the channel id the seeds know, never by title (**D38**); the picker
+shows such a channel as *prices for NewOne* rather than offering to attach it again — and the
+first sync goes on to read ninety days of the buyers' bot conversations and channel posts into
+the buyer record (**D39**). The card says which buyers the account reaches and how much is on
+record, with an *Import 90 days* / *Update* action; the detail page gains a **Buyer history**
+tab — messages and channel posts, by buyer, searchable, and filterable by what a message *meant*
+(sold · received · refused · frozen · code asked · balance) — and Overview a *Buyer history on
+record* panel summarising it per buyer and per channel. No gradients anywhere; the card grew two
+rows and no new colour.
 
 ### 4.9 Settings
 

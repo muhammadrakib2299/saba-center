@@ -8,12 +8,14 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 `eel/bottle/gevent` on `127.0.0.1:7777`), audited 2026-08-23. That audit is preserved in
 [`docs/audit/2026-08-23/`](docs/audit/2026-08-23/).
 
-> **Status (2026-08-28): connected to live Telegram.** Real operator accounts sign in;
-> prices and each buyer's own books are read live — **near-real-time from buyer channels
-> (every minute), hourly from the bots**. The selling engine — pre-flight, dialogue,
-> classifier, settlement, recovery — is exercised by **482 tests (477 pass, 5 skipped)**
-> against an in-memory Telegram. `safe_mode` still gates the one destructive step
-> (signing an account out) until you turn it off deliberately.
+> **Status (2026-08-29): connected to live Telegram, selling by hand, keeping the record.** Real
+> operator accounts sign in; prices and each buyer's own books are read live — **near-real-time
+> from buyer channels (every minute), hourly from the bots** — and **ninety days of every
+> buyer's bot conversation and channel posts are kept per connected account**, topped up every
+> six hours. The selling engine — pre-flight, dialogue, classifier, settlement, recovery — is
+> exercised by **630 tests (625 pass, 5 skipped)** against an in-memory Telegram. `safe_mode`
+> still gates the one destructive step (signing an account out) until you turn it off
+> deliberately.
 
 ---
 
@@ -103,7 +105,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
 | Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 482 (477 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 630 (625 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
@@ -139,8 +141,10 @@ specification: [`docs/BUYERS.md`](docs/BUYERS.md).
 
 Everything side-effectful runs through the durable worker; the scheduler only enqueues.
 
-* **Connect an account** — login (code → optional cloud password) → **first sync** queues four
-  tasks in order: `seller_sync` → `seller_conversation_scan` → `sync_prices_all` →
+* **Connect an account** — login (code → optional cloud password) → **first sync** queues five
+  tasks in order: `seller_sync` → `seller_conversation_scan` (which also attaches the price
+  channels the account already follows, by pinned id) → `seller_history_sync` (90 days of the
+  buyers' bot conversations and channel posts, on record) → `sync_prices_all` →
   `sync_buyer_books` (books last, so the scan's routes to the buyers already exist).
 * **Import** — preview gate → copy pairs → per-account verify (bounded by a timeout) + proxy
   dial → the report fills in live.
@@ -264,7 +268,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 482 tests
+.venv/Scripts/python.exe -m pytest                    # 630 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 

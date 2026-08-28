@@ -32,7 +32,7 @@ and whether an account is destroyed.
 | Balance | `/settings` → `Balance sell \| 14.90 USD` | `/account` → `Total balance: 16.93$` | app: Balance / Pending / Income | — |
 | Tier | **VIP1** | — | Level 0 | — |
 | Channel | [@TGLion_API](https://t.me/TGLion_API) · peer `2335370166` (210K) | — | *NewOne Receiver News* · peer `3962208686` (22.6K) | `t.me/+WvuURnelU2kzM2Rk` |
-| Status | **active** — 26 sold, $17.65 held | **active** — 27 verified, $16.93 held | connected, unused | connected, unused |
+| Status | **active** — 26 sold, $17.65 held | **active** — 27 verified, $16.93 held | connected, unused | seeded **inactive** — but the second connected account holds **1,500 messages** with it since 10 Aug 2026 (found in the buyer record, 2026-08-29); not dormant, just unread |
 
 **Three corrections, and the last one was self-inflicted.** TG GET really does receive an
 account with no command at all. TG-Lion, however, *does* have `/sell` — it is the second entry
@@ -464,6 +464,15 @@ Both channels post **one country per message**, so the reader replays the whole 
 oldest-first rather than stopping at the newest post that parsed. Stopping there recorded a
 single country and reported the channel as read — NewOne had 25 countries on offer and one row
 in the table.
+
+**And a record, ninety days deep (2026-08-29).** Both channels' posts, and both bots'
+conversations with each connected account, are kept — `buyer_channel_posts` and
+`buyer_messages` — read on connect and topped up six-hourly (**D39**). The channels are attached
+to their buyers by the ids above the moment a connected account's scan sees them (**D38**):
+TG-Lion's shows in a chat list as *TG-Liои We buy frом you*, Cyrillic look-alikes included, which
+is why it is matched by id and never by title. NewOne, meanwhile, has started bundling several
+countries in one post, separated by a rule of dashes, and now and then drops the `$` (`+964 |
+Iraq | 3.10 | 🇮🇶`); the parser reads a bare decimal as an amount, a bare integer never.
 
 All normalise to `(buyer, country_iso, dial_code, price_cents, capacity, source, raw_line,
 observed_at)`.

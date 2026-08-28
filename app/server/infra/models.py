@@ -450,6 +450,11 @@ class SellerAccount(Base):
     """A flood wait defers the next check to here rather than hammering (**V5** — every
     account shares one api_id, so flood behaviour is a shared resource)."""
 
+    history_synced_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When this account's buyer conversations and price-channel posts were last put on
+    record (``buyer_messages`` / ``buyer_channel_posts``). Null means never — the first sync
+    does it, then the six-hourly top-up."""
+
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
@@ -712,6 +717,87 @@ class BuyerChannel(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_post_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     last_parsed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+# --------------------------------------------------------------------------
+# The buyer record: what a buyer's bot said to a connected account, and what its price
+# channel posted — kept, post by post, with the real dates.
+#
+# This is the one deliberate exception to the no-stored-content rule, and it is scoped to
+# the two counterparties the business runs on: a *buyer's bot* (a receipt, a verdict, a
+# price list) and a buyer's *price channel* (a public feed). Never a person, never a group,
+# never an inventory account's chats — those stay metadata-only in `account_conversations`.
+# Asked for by the operator on 2026-08-29: "take the previous 90 days ... and store it as a
+# record or history". Ninety days on connect, topped up every six hours (**D39**).
+# --------------------------------------------------------------------------
+
+
+class BuyerMessage(Base):
+    """One message between a connected account and a buyer's bot, on record."""
+
+    __tablename__ = "buyer_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    buyer_id: Mapped[int] = mapped_column(ForeignKey("buyers.id", ondelete="CASCADE"), index=True)
+    seller_account_id: Mapped[int] = mapped_column(
+        ForeignKey("seller_accounts.id", ondelete="CASCADE"), index=True
+    )
+    """The connected account the conversation belongs to. A buyer keeps a separate chat with
+    each of the operator's accounts, so the same receipt is never shared between two."""
+    peer_id: Mapped[int] = mapped_column(BigInteger)
+    message_id: Mapped[int] = mapped_column(BigInteger)
+    """Telegram's own id inside that chat — with ``seller_account_id`` and ``peer_id`` it is
+    the natural key, which is what makes a re-read store nothing twice."""
+    sent_at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
+    outgoing: Mapped[bool] = mapped_column(Boolean, default=False)
+    text: Mapped[str] = mapped_column(Text, default="")
+    event_kind: Mapped[str | None] = mapped_column(String(24))
+    """What the message *is*, read by ``domain/buyer_messages.parse_event`` at storage time:
+    ``sold`` · ``received`` · ``rejected`` · ``blocked`` · ``frozen`` · ``full`` ·
+    ``secret_required`` · ``code_requested`` · ``balance``, or null for anything else."""
+    event_phone: Mapped[str | None] = mapped_column(String(20))
+    price_cents: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "seller_account_id",
+            "peer_id",
+            "message_id",
+            name="uq_buyer_messages_seller_peer_message",
+        ),
+        Index("ix_buyer_messages_buyer_sent", "buyer_id", "sent_at"),
+    )
+
+
+class BuyerChannelPost(Base):
+    """One post in a buyer's price channel, kept as it was read."""
+
+    __tablename__ = "buyer_channel_posts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    channel_id: Mapped[int] = mapped_column(
+        ForeignKey("buyer_channels.id", ondelete="CASCADE"), index=True
+    )
+    buyer_id: Mapped[int] = mapped_column(ForeignKey("buyers.id", ondelete="CASCADE"), index=True)
+    seller_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("seller_accounts.id", ondelete="SET NULL"), index=True
+    )
+    """Which connected account read it. A channel is one feed however many accounts follow
+    it, so the post is stored once and this only says who happened to fetch it."""
+    message_id: Mapped[int] = mapped_column(BigInteger)
+    posted_at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    quotes: Mapped[list] = mapped_column(JSON, default=list)
+    """The prices the post carried, parsed once at storage time —
+    ``[{country_iso, dial_code, price_cents, capacity, qty_wanted}]``. Empty for an
+    announcement, a payout notice or a gift post."""
+    quote_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("channel_id", "message_id", name="uq_buyer_channel_posts_channel_message"),
+    )
 
 
 class CountryCapacity(Base):

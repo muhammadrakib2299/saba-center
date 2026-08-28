@@ -218,6 +218,13 @@ near-real-time pass after that reads only what is newer than the channel's last 
 180-second overlap (`CHANNEL_INCREMENTAL_OVERLAP_S`) and a small 120-message page
 (`CHANNEL_INCREMENTAL_LIMIT`) — so a per-minute cadence never replays the 7-day history.
 
+**Every channel pass leaves a record.** The posts a pass reads — full window or incremental — are
+kept in `buyer_channel_posts` with the prices each carried, and those prices run back into
+`buyer_price_history` under their *posted* date (`source = channel_post`). The table stays one
+price per country stamped when read; the record is the line behind it. The same
+`services/buyer_history.py` reads ninety days of it, and of the buyers' bot conversations, when
+an account connects, and tops both up every six hours (**D39**).
+
 ```
 channel post ──► parser (pure, per format) ──► normalised quotes
                       │ parse failure                    │

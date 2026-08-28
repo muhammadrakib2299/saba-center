@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     verify_concurrency: int = 4
     verify_timeout_s: int = 45
 
+    buyer_history_days: int = 90
+    """How far back a freshly connected account's buyer conversations and price-channel posts
+    are read and kept on record, and the cap every later top-up keeps to. The operator asked
+    for ninety days on 2026-08-29. Set via ``TGSELL_BUYER_HISTORY_DAYS``."""
+
     # --- proxy provider ------------------------------------------------------
     #
     # kookeey's residential gateway takes the whole proxy in the credential itself:

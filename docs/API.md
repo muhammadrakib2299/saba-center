@@ -310,16 +310,31 @@ GET    /sellers/{phone}/sync-runs  ?page=&page_size=  this account's synchronisa
                                  health checks, price pulls and scans it fed. Page[SyncRun]
 POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error}]}. Everything a freshly
                                  connected account needs, queued in one go: `seller_sync`,
-                                 `seller_conversation_scan`, `sync_prices_all`, `sync_buyer_books`
-                                 (FIRST_SYNC_KINDS). The connect flow calls it itself — an account
-                                 that is authorised but never synced knows none of its chats, none
-                                 of its buyers' prices, and none of its own books with them
+                                 `seller_conversation_scan` (which also attaches the price
+                                 channels the account already follows, by pinned id — D38),
+                                 `seller_history_sync` (ninety days of buyer history — D39),
+                                 `sync_prices_all`, `sync_buyer_books` (FIRST_SYNC_KINDS). The
+                                 connect flow calls it itself — an account that is authorised
+                                 but never synced knows none of its chats, none of its buyers'
+                                 prices, and none of its own books with them
 GET    /sellers/{phone}/first-sync ?tasks=1,2,3  where those exact tasks got to. Correlated by
                                  the ids POST returned, never by "the most recent of that
                                  kind" — which would report the hourly price pull as this
                                  account's first sync. No ids answers `{tasks: []}`
 GET    /sellers/{phone}/photo    the account's own profile photo as image/jpeg, no-store.
                                  404 is a real answer the card draws (no photo ≠ never looked)
+GET    /sellers/{phone}/history  what is on record for this account (D39): its buyer-bot
+                                 conversations and the posts of the price channels it follows —
+                                 how many, from whom, how far back, and when last synced
+GET    /sellers/{phone}/history/messages  ?buyer=&q=&kind=&page=&page_size=  the buyer-bot
+                                 messages on record, newest first. `kind` filters on what a
+                                 message was read as: sold · received · rejected · frozen ·
+                                 blocked · full · secret_required · code_requested · balance
+GET    /sellers/{phone}/history/posts     ?buyer=&q=&page=&page_size=  the price-channel posts
+                                 on record, newest first, each with the prices it carried
+POST   /sellers/{phone}/history-sync      {days?} → 202 task: read the window now — ninety days
+                                 (TGSELL_BUYER_HISTORY_DAYS) the first time, only what is new
+                                 after. The first sync queues it itself; a job tops up 6-hourly
 POST   /sellers/login/start      {phone} → {login_id}
 POST   /sellers/login/code       {login_id, code}
 POST   /sellers/login/password   {login_id, password}

@@ -19,7 +19,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api } from "../../api/client";
-import type { SellerHealth, SellerRole, SellerRow, SellerState } from "../../api/client";
+import type { SellerHealth, SellerReach, SellerRole, SellerRow, SellerState } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -346,9 +346,19 @@ function AccountCard({
     onSuccess: () => toast.success("Scan queued", "Classifying this account's conversations."),
     onError: (error) => toast.error("Could not scan", problemOf(error)?.detail),
   });
+  const history = useMutation({
+    mutationFn: () => api.startSellerHistorySync(seller.phone),
+    onSuccess: () =>
+      toast.success(
+        "Importing buyer history",
+        "Reading what the buyers said to this account — 90 days the first time, only what is new after.",
+      ),
+    onError: (error) => toast.error("Could not import", problemOf(error)?.detail),
+  });
 
   const needsReconnect = seller.state === "needs_reconnect";
   const busy = seller.state === "cooldown";
+  const onRecord = seller.history_messages + seller.history_posts;
 
   return (
     <section className={cx("panel flex min-w-0 flex-col overflow-hidden", `rise rise-${rise}`)}>
@@ -387,6 +397,55 @@ function AccountCard({
         <Figure label="Bots" value={seller.bots} />
         <Figure label="Groups" value={seller.groups} />
         <Figure label="Channels" value={seller.channels} />
+      </div>
+
+      {/* The question this page exists to answer, on the card itself: which buyers this
+          account can reach, and whether their price feeds are being read through it. */}
+      <div className="flex items-start gap-2 border-b border-line px-3.5 py-2 text-[11.5px]">
+        <Icon.Buyers size={13} {...ICON} className="mt-0.5 shrink-0 text-faint" />
+        {seller.buyers_reached.length ? (
+          <div className="flex min-w-0 flex-wrap gap-1">
+            {seller.buyers_reached.map((buyer) => (
+              <ReachChip key={buyer.key} buyer={buyer} />
+            ))}
+          </div>
+        ) : (
+          <span className="text-faint">
+            {seller.authorized
+              ? "No buyer found in its chats yet — scan its conversations."
+              : "Reconnect it to see which buyers it reaches."}
+          </span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-2 border-b border-line px-3.5 py-2 text-[11.5px] text-muted">
+        <Icon.History size={13} {...ICON} className="shrink-0 text-faint" />
+        {onRecord > 0 ? (
+          <span className="min-w-0 truncate">
+            <span className="font-medium text-ink">{seller.history_messages.toLocaleString()}</span>{" "}
+            buyer messages ·{" "}
+            <span className="font-medium text-ink">{seller.history_posts.toLocaleString()}</span>{" "}
+            channel posts on record
+            {seller.history_synced_at && (
+              <>
+                {" · synced "}
+                <RelativeTime value={seller.history_synced_at} />
+              </>
+            )}
+          </span>
+        ) : (
+          <span className="text-faint">No buyer history on record yet.</span>
+        )}
+        {seller.authorized && (
+          <button
+            type="button"
+            className="ml-auto shrink-0 font-medium text-accent hover:underline disabled:opacity-50"
+            disabled={history.isPending}
+            onClick={() => history.mutate()}
+          >
+            {onRecord > 0 ? "Update" : "Import 90 days"}
+          </button>
+        )}
       </div>
 
       <div className="flex items-center gap-1.5 px-3.5 py-2 text-[11.5px] text-muted">
@@ -469,6 +528,13 @@ function AccountCard({
                   Scan conversations
                 </MenuItem>
                 <MenuItem
+                  icon={<Icon.History size={13} {...ICON} />}
+                  disabled={!seller.authorized || history.isPending}
+                  onClick={() => { close(); history.mutate(); }}
+                >
+                  Import buyer history (90 days)
+                </MenuItem>
+                <MenuItem
                   icon={<Icon.Copy size={13} {...ICON} />}
                   onClick={() => {
                     close();
@@ -510,6 +576,21 @@ const HEALTH_DOT: Record<SellerHealth, string> = {
   failing: "bg-bad",
   never: "bg-line-strong",
 };
+
+/** One buyer this account reaches: a dot for whether the buyer is switched on, and whether a
+ *  price feed is read through this account. */
+function ReachChip({ buyer }: { buyer: SellerReach }) {
+  return (
+    <span
+      title={`${buyer.bot_handle}${buyer.price_feeds ? ` · ${buyer.price_feeds} price feed${buyer.price_feeds === 1 ? "" : "s"}` : ""}`}
+      className="inline-flex max-w-full items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-[10.5px] font-medium text-ink ring-1 ring-line"
+    >
+      <span className={cx("h-[6px] w-[6px] shrink-0 rounded-full", buyer.active ? "bg-good" : "bg-line-strong")} />
+      <span className="truncate">{buyer.display_name}</span>
+      {buyer.price_feeds > 0 && <Icon.Megaphone size={10} {...ICON} className="shrink-0 text-accent" />}
+    </span>
+  );
+}
 
 function Figure({ label, value }: { label: string; value: number }) {
   return (

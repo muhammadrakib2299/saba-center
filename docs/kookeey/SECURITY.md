@@ -53,6 +53,13 @@ from history.**
 The repository is private (returns 404 unauthenticated), which bounds this — but the value
 should be considered compromised.
 
+**Rotated on 2026-08-29.** The operator changed both halves of the security identity at
+kookeey.net; the committed string is now worthless against the account. The new values live in
+`.env` on the laptop (verified by dialling every sidecar exit: 5/5 reachable) and must be placed
+by hand on the desktop. Two things remain: the history purge below, and the fact that the new
+name and pass were set to the **same** string — it works, but one half reveals the other, so the
+next rotation should use two. `D:\Projects\Kookey\kookey.txt` still carries the old identity.
+
 ### Rotating it
 
 Rotation invalidates **every credential in every sidecar at once**, so do it deliberately:

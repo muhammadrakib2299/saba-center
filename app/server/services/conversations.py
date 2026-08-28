@@ -388,6 +388,30 @@ async def run_scan(scan_id: int, *, store_details: bool = False, owner: str = "w
                     _release_lease(account)
 
 
+def _link_known_chats(scan_id: int, metas: list[DialogMeta]) -> dict:
+    """Link what the account can reach to the buyers the app knows (**D38**).
+
+    Runs after the results are stored, in its own transaction, and never turns a finished scan
+    into a failed one: the counts are the deliverable, the links are the bonus.
+    """
+    from . import buyer_links
+
+    try:
+        with session_scope() as session:
+            scan = session.get(ConversationScan, scan_id)
+            seller = (
+                session.get(SellerAccount, scan.seller_account_id)
+                if scan is not None and scan.seller_account_id is not None
+                else None
+            )
+            if seller is None:
+                return {}
+            return buyer_links.link_known_chats(session, seller, metas, actor="scan").as_dict()
+    except Exception as exc:  # pragma: no cover - defensive; the scan itself is already stored
+        log.warning("seller_conversation_scan.link_failed", scan_id=scan_id, error=_safe_error(exc))
+        return {"error": _safe_error(exc)}
+
+
 async def run_seller_scan(
     scan_id: int, *, store_details: bool = False, owner: str = "worker"
 ) -> dict:
@@ -415,9 +439,10 @@ async def run_seller_scan(
         metas = await client.dialogs(limit=DIALOG_LIMIT)
         classified = classify_many(metas)
         _store_results(scan_id, classified, store_details=store_details)
+        linked = _link_known_chats(scan_id, metas)
         tally = counts(classified)
         log.info("seller_conversation_scan.done", scan_id=scan_id, **tally)
-        return {"scan_id": scan_id, "total": tally["total"], "counts": tally}
+        return {"scan_id": scan_id, "total": tally["total"], "counts": tally, "linked": linked}
     except Exception as exc:
         _mark_failed(scan_id, exc)
         if _is_dead_session(exc):

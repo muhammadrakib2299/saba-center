@@ -30,14 +30,19 @@ imports ──< accounts >── proxies
              sell_runs ─┘        buyers ──< buyer_markers
                                     │  ├──< buyer_country_prices
                                     │  ├──< buyer_price_history
-                                    │  ├──< buyer_channels
+                                    │  ├──< buyer_channels ──< buyer_channel_posts
                                     │  ├──< buyer_balances
+                                    │  ├──< buyer_messages >── seller_accounts
                                     │  └──< country_capacity
                             seller_accounts ──< conversation_scans >── accounts
                                                        └──< account_conversations
 
 tasks · audit_events · settings · sync_runs      (no parents)
 ```
+
+`buyer_messages` and `buyer_channel_posts` are **the buyer record** (§3.24, §3.25): the one
+deliberate exception to the no-stored-content rule, scoped to a buyer's own bot and a buyer's
+price channel — never a person, a group, or an inventory account's chats (**D39**).
 
 `conversation_scans` and `account_conversations` hang off **either** an inventory `account`
 or a `seller_account` — exactly one, by CHECK (§3.21).
@@ -300,8 +305,10 @@ stored via `reconciliation.record_balance`. Never authoritative for our accounti
 
 `id` · `phone` · `telegram_user_id` · `username` · `label` · `authorized` · `session_path` ·
 `last_check_at` · `active` · `role` · `has_photo` · `photo_at` · `dialogs` · `dialogs_at` ·
-`last_error` · `cooldown_until` · `created_at`. Several may be connected (**B28**). The login
-code is typed by the operator and never stored.
+`last_error` · `cooldown_until` · `history_synced_at` · `created_at`. Several may be connected
+(**B28**). The login code is typed by the operator and never stored. `history_synced_at` is
+when the account's buyer record (§3.24, §3.25) was last brought up to date — null until the
+first sync has read it (added in `d9a4c2e7b1f3`).
 
 The seven columns after `active` make a connected account managed like the inventory it sells,
 and mirror what `accounts` already carries so the two read the same way:
@@ -468,6 +475,45 @@ all-targets pass) · `status` (`running · completed · failed`, CHECK) · `star
 This is what makes a scheduled pass retryable and auditable from a screen instead of from the
 log — the card's *Synced 2 min ago · next in 13 min · Healthy* and the detail page's full run
 history with a **Retry** both read from here. Pruned by the existing daily retention job.
+`buyer_history` joined the vocabulary on 2026-08-29 (§3.24).
+
+### 3.24 `buyer_messages`
+
+*The buyer record, half one: what a buyer's bot said to a connected account · rules: D39*
+
+`id` · `buyer_id` (FK, CASCADE) · `seller_account_id` (FK `seller_accounts`, CASCADE) ·
+`peer_id` · `message_id` · `sent_at` · `outgoing` · `text` · `event_kind` · `event_phone` ·
+`price_cents` · `created_at`. **Unique** `(seller_account_id, peer_id, message_id)` — Telegram's
+own id inside the chat is the natural key, so a re-read stores nothing twice. Indexes:
+`(buyer_id, sent_at)`, `sent_at`.
+
+Filled by the `seller_history_sync` task — queued by the first sync, on demand from the card,
+and by the six-hourly `sync_buyer_history` job — which reads the last ninety days
+(`TGSELL_BUYER_HISTORY_DAYS`) the first time and only what is new after, **only along an
+observed route** (the account's scan saw the bot; the same rule the books follow, **D36**). A
+chat busier than one read (the second account's TG-Lion chat: 3,000 messages in eighteen days)
+is paged *back* from the oldest stored message, a hundred at a time, until the window floor —
+resumable, because each page lands before the next is asked for.
+`event_kind` is what the message was read as at storage time by
+`domain/buyer_messages.parse_event` — `sold` · `received` · `rejected` · `frozen` · `blocked` ·
+`full` · `secret_required` · `code_requested` · `balance` — so the record can be searched by
+meaning. Nothing downstream decides on it yet: reconciliation keeps reading what it reads today.
+
+### 3.25 `buyer_channel_posts`
+
+*The buyer record, half two: what a buyer's price channel posted · rules: D26, D39*
+
+`id` · `channel_id` (FK `buyer_channels`, CASCADE) · `buyer_id` (FK, CASCADE) ·
+`seller_account_id` (FK, `SET NULL` — who happened to read it; a channel is one feed however
+many accounts follow it) · `message_id` · `posted_at` · `text` · `quotes` (JSON:
+`[{country_iso, dial_code, price_cents, capacity, qty_wanted}]`, parsed once at storage time)
+· `quote_count` · `created_at`. **Unique** `(channel_id, message_id)`. Index: `posted_at`.
+
+Written by the same history task and by every channel pass of the price sync (the minute poll
+leaves the posts it read behind as the record), so it keeps growing between top-ups. The prices
+a post carries also land in `buyer_price_history` under the post's **own** date with
+`source = channel_post` — the price table flattens a channel to one price per country stamped
+when it was *read* (**D26**); this is the line behind it.
 
 ## 4. The three queries that matter
 

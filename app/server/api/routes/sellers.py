@@ -16,8 +16,9 @@ from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import mask
 from ...domain.states import SellerRole
 from ...infra.db import utcnow
-from ...infra.models import Buyer, BuyerChannel, SellerAccount, Task
+from ...infra.models import AccountConversation, Buyer, BuyerChannel, SellerAccount, Task
 from ...services import audit
+from ...services import buyer_history as history_service
 from ...services import buyers as buyers_service
 from ...services import conversations as conversations_service
 from ...services import sellers as sellers_service
@@ -27,18 +28,23 @@ from ..deps import db_session, require_operator
 from ..schemas import (
     AccountConversationOut,
     AddBuyerFromDialogRequest,
+    BuyerChannelPostOut,
+    BuyerMessageOut,
     ConversationReadOut,
     ConversationScanCancelOut,
     ConversationScanOut,
     ConversationScanRequest,
     DialogOut,
     FirstSyncOut,
+    HistorySyncRequest,
     Page,
     SellerCodeRequest,
+    SellerHistoryOut,
     SellerLoginOut,
     SellerOut,
     SellerPasswordRequest,
     SellerPatch,
+    SellerReachOut,
     SellerStartRequest,
     SyncRunOut,
     TaskOut,
@@ -48,8 +54,46 @@ from ..schemas import (
 router = APIRouter(prefix="/sellers", tags=["sellers"])
 
 
-def _to_out(row: SellerAccount) -> SellerOut:
-    return SellerOut.from_row(row, now=utcnow())
+def _reaches(session: Session, row: SellerAccount) -> list[SellerReachOut]:
+    """The buyers this account has an observed route to — its scan saw the buyer's bot — and
+    how many of each buyer's price feeds it follows. Observed, never assumed."""
+    seen = {
+        int(peer)
+        for peer in session.scalars(
+            select(AccountConversation.external_conversation_id)
+            .where(
+                AccountConversation.seller_account_id == row.id,
+                AccountConversation.external_conversation_id.is_not(None),
+            )
+            .distinct()
+        )
+    }
+    if not seen:
+        return []
+    feeds: dict[int, int] = {}
+    for channel in session.scalars(select(BuyerChannel).where(BuyerChannel.active.is_(True))):
+        if channel.channel_peer_id and int(channel.channel_peer_id) in seen:
+            feeds[channel.buyer_id] = feeds.get(channel.buyer_id, 0) + 1
+    return [
+        SellerReachOut(
+            key=buyer.key,
+            display_name=buyer.display_name,
+            bot_handle=buyer.bot_handle,
+            active=bool(buyer.active),
+            price_feeds=feeds.get(buyer.id, 0),
+        )
+        for buyer in buyers_service.list_buyers(session)
+        if buyer.peer_id and int(buyer.peer_id) in seen
+    ]
+
+
+def _to_out(session: Session, row: SellerAccount) -> SellerOut:
+    return SellerOut.from_row(
+        row,
+        now=utcnow(),
+        buyers_reached=_reaches(session, row),
+        history=history_service.counts_for(session, row),
+    )
 
 
 def _require(session: Session, phone: str) -> SellerAccount:
@@ -63,7 +107,7 @@ def _require(session: Session, phone: str) -> SellerAccount:
 def list_sellers(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
 ) -> list[SellerOut]:
-    return [_to_out(row) for row in sellers_service.list_sellers(session)]
+    return [_to_out(session, row) for row in sellers_service.list_sellers(session)]
 
 
 @router.post("/login/start", response_model=SellerLoginOut)
@@ -181,11 +225,14 @@ def attach(
 # -- one account, managed --------------------------------------------------------
 
 
-#: What a first synchronisation does, in the order the operator is shown it. Three real
-#: tasks — nothing here is a decorative step that waits on a timer.
+#: What a first synchronisation does, in the order the operator is shown it. Real tasks, every
+#: one — nothing here is a decorative step that waits on a timer. The history read sits
+#: after the scan because the scan is what records the account's routes to the buyers and
+#: attaches the price feeds it already follows (**D38**); the history is read along those.
 FIRST_SYNC_KINDS = (
     "seller_sync",
     "seller_conversation_scan",
+    "seller_history_sync",
     "sync_prices_all",
     "sync_buyer_books",
 )
@@ -237,6 +284,10 @@ def start_first_sync(
     except ConflictError:
         pass
 
+    # The buyer record: ninety days of bot conversations and price-channel posts, read after
+    # the scan so the account's routes to the buyers — and the feeds it follows — exist.
+    tasks.append(enqueue(session, "seller_history_sync", {"phone": phone}))
+
     tasks.append(enqueue(session, "sync_prices_all", {}))
     # Last, so the conversation scan above has stored this account's routes to the buyers before
     # we try to read its books through them.
@@ -272,7 +323,7 @@ def get_seller(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> SellerOut:
-    return _to_out(_require(session, phone))
+    return _to_out(session, _require(session, phone))
 
 
 @router.patch("/{phone}", response_model=SellerOut)
@@ -305,7 +356,7 @@ def patch_seller(
             after=changed,
         )
     session.flush()
-    return _to_out(row)
+    return _to_out(session, row)
 
 
 @router.post("/{phone}/sync", response_model=TaskOut, status_code=202)
@@ -338,6 +389,123 @@ def seller_sync_runs(
         page_size=page_size,
         total=total,
     )
+
+
+# -- the buyer record, per connected account (D39) --------------------------------
+
+
+@router.get("/{phone}/history", response_model=SellerHistoryOut)
+def seller_history(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> SellerHistoryOut:
+    """What is on record for this account: its buyer conversations and the posts of the price
+    channels it follows — how many, from whom, and how far back."""
+    row = _require(session, phone)
+    return SellerHistoryOut(**history_service.summary(session, row))
+
+
+@router.get("/{phone}/history/messages", response_model=Page[BuyerMessageOut])
+def seller_history_messages(
+    phone: str,
+    buyer: str | None = None,
+    q: str | None = None,
+    kind: str | None = None,
+    page: int = 1,
+    page_size: int = 50,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> Page[BuyerMessageOut]:
+    """The buyer-bot conversations on record for this account, newest first. `kind` filters
+    on what a message was read as — `sold`, `received`, `frozen` …"""
+    row = _require(session, phone)
+    rows, total = history_service.page_messages(
+        session, row.id, buyer_key=buyer, q=q, kind=kind, page=page, page_size=page_size
+    )
+    return Page[BuyerMessageOut](
+        items=[
+            BuyerMessageOut(
+                id=message.id,
+                buyer_key=owner.key,
+                buyer_name=owner.display_name,
+                peer_id=message.peer_id,
+                message_id=message.message_id,
+                sent_at=message.sent_at,
+                outgoing=message.outgoing,
+                text=message.text,
+                event_kind=message.event_kind,
+                event_phone=message.event_phone,
+                price_cents=message.price_cents,
+            )
+            for message, owner in rows
+        ],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+@router.get("/{phone}/history/posts", response_model=Page[BuyerChannelPostOut])
+def seller_history_posts(
+    phone: str,
+    buyer: str | None = None,
+    q: str | None = None,
+    page: int = 1,
+    page_size: int = 50,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> Page[BuyerChannelPostOut]:
+    """The price-channel posts on record from the channels this account follows, newest
+    first, each with the prices it carried."""
+    row = _require(session, phone)
+    rows, total = history_service.page_posts(
+        session, row.id, buyer_key=buyer, q=q, page=page, page_size=page_size
+    )
+    return Page[BuyerChannelPostOut](
+        items=[
+            BuyerChannelPostOut(
+                id=post.id,
+                channel_id=post.channel_id,
+                buyer_key=owner.key,
+                buyer_name=owner.display_name,
+                channel_title=channel.title or "",
+                message_id=post.message_id,
+                posted_at=post.posted_at,
+                text=post.text,
+                quotes=list(post.quotes or []),
+                quote_count=post.quote_count,
+            )
+            for post, channel, owner in rows
+        ],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+@router.post("/{phone}/history-sync", response_model=TaskOut, status_code=202)
+def start_history_sync(
+    phone: str,
+    payload: HistorySyncRequest | None = None,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> TaskOut:
+    """Read this account's buyer conversations and price-channel posts now — the configured
+    window (90 days) the first time, only what is new after. A task, because it dials."""
+    _require(session, phone)
+    body: dict = {"phone": phone}
+    if payload is not None and payload.days:
+        body["days"] = payload.days
+    task = enqueue(session, "seller_history_sync", body)
+    audit.record(
+        session,
+        action="seller.history_sync_requested",
+        entity_type="seller_account",
+        entity_id=phone,
+        after={"phone_masked": mask(phone), "days": body.get("days"), "task": task.id},
+    )
+    return TaskOut.model_validate(task)
 
 
 @router.get("/{phone}/photo")

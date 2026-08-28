@@ -250,6 +250,31 @@ export const api = {
     ),
   sellerSyncRuns: (phone: string, page = 1, page_size = 50) =>
     request<Page<SyncRun>>(`/sellers/${encodeURIComponent(phone)}/sync-runs${qs({ page, page_size })}`),
+  /** The buyer record for one account: its buyer-bot conversations and the posts of the price
+   *  channels it follows — how much is on record, from whom, and how far back. */
+  sellerHistory: (phone: string) =>
+    request<SellerHistory>(`/sellers/${encodeURIComponent(phone)}/history`),
+  sellerHistoryMessages: (
+    phone: string,
+    params: { buyer?: string; q?: string; kind?: string; page?: number; page_size?: number } = {},
+  ) =>
+    request<Page<BuyerMessageRow>>(
+      `/sellers/${encodeURIComponent(phone)}/history/messages${qs(params)}`,
+    ),
+  sellerHistoryPosts: (
+    phone: string,
+    params: { buyer?: string; q?: string; page?: number; page_size?: number } = {},
+  ) =>
+    request<Page<BuyerChannelPostRow>>(
+      `/sellers/${encodeURIComponent(phone)}/history/posts${qs(params)}`,
+    ),
+  /** Read the buyer record now — the configured window (90 days) the first time, only what
+   *  is new after. A task, because it dials Telegram. */
+  startSellerHistorySync: (phone: string, days?: number) =>
+    request<Task>(`/sellers/${encodeURIComponent(phone)}/history-sync`, {
+      method: "POST",
+      body: JSON.stringify(days ? { days } : {}),
+    }),
   /** A URL, because the browser fetches the image itself. 404 when there is none. */
   sellerPhotoUrl: (phone: string, at: string | null) =>
     `${BASE}/sellers/${encodeURIComponent(phone)}/photo${at ? `?v=${encodeURIComponent(at)}` : ""}`,
@@ -897,6 +922,9 @@ export type BuyerSummary = {
   price_countries: number;
   best_price_cents: number | null;
   prices_observed_at: string | null;
+  /** The buyer's price feeds. A followed channel that is already here is shown as attached
+   *  by the picker rather than offered again. */
+  channels: BuyerChannel[];
 };
 
 /** The buyer's own books for one connected account. A buyer keeps a separate account per
@@ -923,6 +951,18 @@ export type BuyerSource = {
   authorized: boolean;
   active: boolean;
   seen_at: string | null;
+};
+
+/** One of a buyer's price feeds — a channel pinned by id, never by link. */
+export type BuyerChannel = {
+  id: number;
+  peer_id: number | null;
+  title: string;
+  username: string | null;
+  active: boolean;
+  last_post_at: string | null;
+  /** Posts on record for this channel. */
+  posts: number;
 };
 
 export type TaskState = { id: number; kind: string; state: string; error: string | null };
@@ -984,6 +1024,88 @@ export type SellerRow = {
   groups: number;
   channels: number;
   created_at: string;
+  /** The buyers this account has an observed route to — its scan saw the buyer's bot. */
+  buyers_reached: SellerReach[];
+  /** Buyer-bot messages on record for this account. */
+  history_messages: number;
+  /** Price-channel posts on record from the channels this account follows. */
+  history_posts: number;
+  history_synced_at: string | null;
+};
+
+/** A buyer one connected account can reach, and how many of its price feeds it follows. */
+export type SellerReach = {
+  key: string;
+  display_name: string;
+  bot_handle: string;
+  active: boolean;
+  price_feeds: number;
+};
+
+/** One message between a connected account and a buyer's bot, on record. */
+export type BuyerMessageRow = {
+  id: number;
+  buyer_key: string;
+  buyer_name: string;
+  peer_id: number;
+  message_id: number;
+  sent_at: string;
+  outgoing: boolean;
+  text: string;
+  /** What the message was read as: sold · received · rejected · frozen · blocked · full ·
+   *  secret_required · code_requested · balance — or null. */
+  event_kind: string | null;
+  event_phone: string | null;
+  price_cents: number | null;
+};
+
+/** One post of a buyer's price channel, with the prices it carried. */
+export type BuyerChannelPostRow = {
+  id: number;
+  channel_id: number;
+  buyer_key: string;
+  buyer_name: string;
+  channel_title: string;
+  message_id: number;
+  posted_at: string;
+  text: string;
+  quotes: {
+    country_iso: string;
+    dial_code: string | null;
+    price_cents: number;
+    capacity: string;
+    qty_wanted: number | null;
+  }[];
+  quote_count: number;
+};
+
+/** What is on record for one connected account: how much, from whom, how far back. */
+export type SellerHistory = {
+  phone: string;
+  days: number;
+  synced_at: string | null;
+  messages: number;
+  posts: number;
+  buyers: {
+    key: string;
+    display_name: string;
+    messages: number;
+    sold: number;
+    received: number;
+    rejected: number;
+    oldest_at: string | null;
+    newest_at: string | null;
+  }[];
+  channels: {
+    id: number;
+    buyer_key: string;
+    buyer_name: string;
+    title: string;
+    posts: number;
+    prices: number;
+    oldest_at: string | null;
+    newest_at: string | null;
+  }[];
 };
 
 /** One background synchronisation pass — health check, price pull or conversation scan. */

@@ -433,8 +433,11 @@ Profile → "Connect an account" → phone → code → (cloud password) → con
        └─ password_needed? → POST /sellers/login/password
   → authorized=1, active=1; the session is stored OUTSIDE the account vault
   on connect a first-sync chain is queued (FIRST_SYNC_KINDS): seller_sync →
-    seller_conversation_scan → sync_prices_all → sync_buyer_books — books LAST,
-    so the scan's observed routes exist before the books are asked along them
+    seller_conversation_scan (which also attaches the price channels the account
+    already follows, by pinned id — D38) → seller_history_sync (ninety days of the
+    buyers' bot conversations and channel posts, on record — D39) → sync_prices_all →
+    sync_buyer_books — books LAST, so the scan's observed routes exist before the
+    books are asked along them
 ```
 
 The login id is short-lived and in memory; codes are never logged (**I7**). The whole path goes
@@ -458,6 +461,9 @@ first check    the face and counts are also taken once automatically, the first 
                account is swept (dialogs_at is null), then never on the routine cadence
                POST /sellers/{phone}/conversation-scan   classify its chats (metadata only)
                PATCH /sellers/{phone}             rename · set role (prices/offers/both) · pause
+every 6 h      sync_buyer_history: top up each connected account's buyer record — only what
+               is new since; the ninety-day read happens once, on connect (D39)
+on demand      POST /sellers/{phone}/history-sync    read it now
 every pass     one sync_runs row — health, price pull or scan — so the card reads
                "Synced 2 min ago · next in 13 min · Healthy" and the detail page shows the
                full history behind a Retry

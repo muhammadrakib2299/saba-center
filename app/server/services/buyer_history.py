@@ -1,0 +1,743 @@
+"""The buyer record: ninety days of what the buyers said, kept with the real dates.
+
+A freshly connected account arrives with months of history the app used to ignore: every
+receipt, verdict and price list a buyer's bot ever sent it, and every post in the buyers'
+price channels. The operator asked for that history to be *migrated* — read once, stored as
+a record, and kept topped up — so the first sync reads the last ninety days
+(``TGSELL_BUYER_HISTORY_DAYS``) and a six-hourly job reads what is new since.
+
+What is stored, and what is not:
+
+* **Bot conversations** — only with a buyer's own bot, only along an **observed route** (the
+  account's conversation scan saw that bot), never by cold-opening a chat. Each message is
+  annotated with what it *is* (``parse_event``: sold, received, frozen …) so the record can
+  be searched by meaning, not just by text.
+* **Channel posts** — each post of a buyer's price channel the account follows, with the
+  prices it carried parsed alongside; those prices also land in ``buyer_price_history`` under
+  their **posted** date, so a country's price line runs back ninety days instead of starting
+  the day the app first read the channel.
+* Nothing else. Not a person, not a group, not an inventory account's chats (**D39**).
+
+Nothing here decides anything: reconciliation, prices and routing keep reading what they read
+today. This is the record they can be pointed at next.
+"""
+
+from __future__ import annotations
+
+from contextlib import suppress
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..domain.buyer_messages import parse_balance, parse_event
+from ..domain.price_parsers import parse_price_list
+from ..domain.states import SyncRunStatus
+from ..infra.db import session_scope, utcnow
+from ..infra.logging import get_logger
+from ..infra.models import (
+    AccountConversation,
+    Buyer,
+    BuyerChannel,
+    BuyerChannelPost,
+    BuyerMessage,
+    BuyerPriceHistory,
+    SellerAccount,
+)
+from ..infra.telegram import Message, PinnedPeer, VerifyOutcome, get_gateway
+from . import buyers as buyers_service
+from . import sync_runs
+
+log = get_logger("buyer_history")
+
+#: Upper safety bounds on one read. Telethon pages a hundred at a time and only starts
+#: pausing between pages past three thousand, so this is the largest read that stays quick.
+HISTORY_MESSAGE_LIMIT = 3000
+HISTORY_POST_LIMIT = 3000
+#: A top-up re-reads a little before the last stored message, so a late edit or a message
+#: that landed while the previous read was in flight is never missed.
+INCREMENTAL_OVERLAP = timedelta(minutes=30)
+INCREMENTAL_LIMIT = 500
+#: Prices read off a channel post carry this source in ``buyer_price_history``: they are
+#: stamped with the post's own date, unlike the pass-time ``channel`` rows the price table
+#: writes.
+POST_PRICE_SOURCE = "channel_post"
+#: A chat busier than one read is paged *back* from the oldest stored message, a page at a
+#: time, until the window floor. Found on the first live import (2026-08-29): the second
+#: account's TG-Lion chat filled the 3,000-message read in eighteen days, not ninety. Every
+#: page lands before the next is asked for, so an interrupted read carries on from where it
+#: stopped; the cap is a hard stop against a runaway, never a target.
+BACKFILL_PAGE = 100
+BACKFILL_MAX_PAGES = 400
+
+
+@dataclass
+class HistoryReport:
+    phone: str
+    days: int
+    buyers: list[str] = field(default_factory=list)
+    channels: list[str] = field(default_factory=list)
+    messages_stored: int = 0
+    posts_stored: int = 0
+    prices_recorded: int = 0
+    pages: int = 0
+    """Older pages fetched to reach the window floor, beyond the first read of each chat."""
+    skipped: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+
+    def as_dict(self) -> dict:
+        return {
+            "phone": self.phone,
+            "days": self.days,
+            "buyers": self.buyers,
+            "channels": self.channels,
+            "messages_stored": self.messages_stored,
+            "posts_stored": self.posts_stored,
+            "prices_recorded": self.prices_recorded,
+            "pages": self.pages,
+            "skipped": self.skipped,
+            "errors": self.errors,
+        }
+
+
+# ----------------------------------------------------------------- the pieces
+
+
+def message_time(message: Message) -> datetime | None:
+    """A message's timestamp as an aware UTC datetime, tolerating the adapter's ``str(date)``
+    (``2026-08-28 19:11:03+00:00``) and an ISO string alike. ``None`` when unstamped."""
+    if not message.at:
+        return None
+    try:
+        stamp = datetime.fromisoformat(message.at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo is not None else stamp.replace(tzinfo=UTC)
+
+
+def _annotate(text: str) -> tuple[str | None, str | None, int | None]:
+    """What a buyer's message *is*, from the pure parsers — never a guess."""
+    event = parse_event(text)
+    if event is not None:
+        return event.kind.value, event.phone or None, event.price_cents
+    if parse_balance(text) is not None:
+        return "balance", None, None
+    return None, None, None
+
+
+def store_buyer_messages(
+    session: Session,
+    *,
+    buyer: Buyer,
+    seller_id: int,
+    peer_id: int,
+    messages: list[Message],
+    floor: datetime | None = None,
+) -> int:
+    """Keep the messages of one buyer chat. Returns how many were new.
+
+    Idempotent on ``(seller, peer, message id)``; a message older than ``floor`` is left out.
+    An unstamped message (the in-memory fake sends those) is dated now rather than dropped.
+    """
+    if not messages:
+        return 0
+    ids = [int(m.id) for m in messages]
+    already = set(
+        session.scalars(
+            select(BuyerMessage.message_id).where(
+                BuyerMessage.seller_account_id == seller_id,
+                BuyerMessage.peer_id == peer_id,
+                BuyerMessage.message_id.in_(ids),
+            )
+        )
+    )
+    stored = 0
+    now = utcnow()
+    for message in messages:
+        if int(message.id) in already:
+            continue
+        when = message_time(message) or now
+        if floor is not None and when < floor:
+            continue
+        kind, phone, cents = (None, None, None)
+        if not message.outgoing and message.text:
+            kind, phone, cents = _annotate(message.text)
+        session.add(
+            BuyerMessage(
+                buyer_id=buyer.id,
+                seller_account_id=seller_id,
+                peer_id=peer_id,
+                message_id=int(message.id),
+                sent_at=when,
+                outgoing=bool(message.outgoing),
+                text=(message.text or "")[:4000],
+                event_kind=kind,
+                event_phone=phone,
+                price_cents=cents,
+            )
+        )
+        already.add(int(message.id))
+        stored += 1
+    return stored
+
+
+def store_channel_posts(
+    session: Session,
+    *,
+    channel: BuyerChannel,
+    seller_id: int | None,
+    messages: list[Message],
+    floor: datetime | None = None,
+) -> tuple[int, int]:
+    """Keep the posts of one price channel, each with the prices it carried.
+
+    Returns ``(posts stored, prices recorded)``. Idempotent on ``(channel, message id)``. The
+    prices go to ``buyer_price_history`` under the post's own date — the record of what the
+    buyer paid *when*, which the price table (one price per country, stamped when read) does
+    not keep.
+    """
+    if not messages:
+        return 0, 0
+    ids = [int(m.id) for m in messages]
+    already = set(
+        session.scalars(
+            select(BuyerChannelPost.message_id).where(
+                BuyerChannelPost.channel_id == channel.id,
+                BuyerChannelPost.message_id.in_(ids),
+            )
+        )
+    )
+    posts = prices = 0
+    now = utcnow()
+    for message in messages:
+        if int(message.id) in already:
+            continue
+        when = message_time(message) or now
+        if floor is not None and when < floor:
+            continue
+        quotes = parse_price_list(message.text or "").quotes if message.text else []
+        session.add(
+            BuyerChannelPost(
+                channel_id=channel.id,
+                buyer_id=channel.buyer_id,
+                seller_account_id=seller_id,
+                message_id=int(message.id),
+                posted_at=when,
+                text=(message.text or "")[:4000],
+                quotes=[
+                    {
+                        "country_iso": q.country_iso,
+                        "dial_code": q.dial_code,
+                        "price_cents": q.price_cents,
+                        "capacity": q.capacity.value,
+                        "qty_wanted": q.qty_wanted,
+                    }
+                    for q in quotes
+                ],
+                quote_count=len(quotes),
+            )
+        )
+        for quote in quotes:
+            session.add(
+                BuyerPriceHistory(
+                    buyer_id=channel.buyer_id,
+                    country_iso=quote.country_iso,
+                    price_cents=quote.price_cents,
+                    capacity=quote.capacity.value,
+                    qty_wanted=quote.qty_wanted,
+                    source=POST_PRICE_SOURCE,
+                    seen_at=when,
+                )
+            )
+            prices += 1
+        already.add(int(message.id))
+        posts += 1
+    return posts, prices
+
+
+# ------------------------------------------------------------------ one account
+
+
+def _seen_peers(session: Session, seller_id: int) -> set[int]:
+    """The peer ids this account's conversation scan has recorded — its observed routes."""
+    return {
+        int(peer)
+        for peer in session.scalars(
+            select(AccountConversation.external_conversation_id)
+            .where(
+                AccountConversation.seller_account_id == seller_id,
+                AccountConversation.external_conversation_id.is_not(None),
+            )
+            .distinct()
+        )
+    }
+
+
+def _reachable(session: Session, seller_id: int) -> tuple[list[tuple], list[tuple]]:
+    """The buyer bots and price channels this account has an observed route to."""
+    seen = _seen_peers(session, seller_id)
+    buyers = [
+        (b.id, b.key, int(b.peer_id))
+        for b in buyers_service.list_buyers(session)
+        if b.peer_id and int(b.peer_id) in seen
+    ]
+    channels = [
+        (c.id, c.buyer_id, key, int(c.channel_peer_id), c.title)
+        for c, key in session.execute(
+            select(BuyerChannel, Buyer.key)
+            .join(Buyer, Buyer.id == BuyerChannel.buyer_id)
+            .where(BuyerChannel.active.is_(True), BuyerChannel.channel_peer_id.is_not(None))
+        ).all()
+        if int(c.channel_peer_id) in seen
+    ]
+    return buyers, channels
+
+
+def _last_message_at(session: Session, seller_id: int, peer_id: int) -> datetime | None:
+    return session.scalar(
+        select(func.max(BuyerMessage.sent_at)).where(
+            BuyerMessage.seller_account_id == seller_id, BuyerMessage.peer_id == peer_id
+        )
+    )
+
+
+def _last_post_at(session: Session, channel_id: int) -> datetime | None:
+    return session.scalar(
+        select(func.max(BuyerChannelPost.posted_at)).where(
+            BuyerChannelPost.channel_id == channel_id
+        )
+    )
+
+
+def _as_messages(rows, peer_id: int) -> list[Message]:
+    """``read()`` hands back what a person reads; the record keeps what the bot said. The same
+    message in the narrower shape ``store_*`` takes."""
+    return [
+        Message(
+            id=int(row.id),
+            peer_id=peer_id,
+            text=row.text or "",
+            at=row.at or "",
+            outgoing=bool(row.outgoing),
+        )
+        for row in rows
+    ]
+
+
+def _oldest_stored(
+    session: Session,
+    *,
+    seller_id: int | None = None,
+    peer_id: int | None = None,
+    channel_id: int | None = None,
+) -> tuple[int, datetime] | None:
+    """The oldest row on record for one chat — ``(message id, when)`` — or ``None``."""
+    if channel_id is not None:
+        stmt = (
+            select(BuyerChannelPost.message_id, BuyerChannelPost.posted_at)
+            .where(BuyerChannelPost.channel_id == channel_id)
+            .order_by(BuyerChannelPost.posted_at.asc(), BuyerChannelPost.message_id.asc())
+        )
+    else:
+        stmt = (
+            select(BuyerMessage.message_id, BuyerMessage.sent_at)
+            .where(BuyerMessage.seller_account_id == seller_id, BuyerMessage.peer_id == peer_id)
+            .order_by(BuyerMessage.sent_at.asc(), BuyerMessage.message_id.asc())
+        )
+    row = session.execute(stmt.limit(1)).first()
+    return (int(row[0]), row[1]) if row is not None else None
+
+
+async def _backfill(
+    client,
+    *,
+    peer_id: int,
+    kind: str,
+    floor: datetime,
+    oldest,
+    store,
+    label: str,
+    report: HistoryReport,
+) -> int:
+    """Page older than the oldest stored message until the window floor, storing as it goes.
+
+    ``oldest`` reads the edge from the database each time, so the loop advances on what was
+    actually stored — a re-run after an interruption simply continues. It stops at the floor,
+    at an empty page, or at a page that brought nothing older (never spins), and on the first
+    error, which is recorded rather than raised: the pages already stored are kept.
+    """
+    stored = 0
+    for _ in range(BACKFILL_MAX_PAGES):
+        edge = oldest()
+        if edge is None or edge[1] <= floor:
+            break
+        try:
+            page = await client.read(peer_id, kind, limit=BACKFILL_PAGE, before_id=edge[0])
+        except Exception as exc:
+            report.errors.append(f"{label}: {exc}")
+            break
+        if not page:
+            break
+        messages = _as_messages(page, peer_id)
+        if all(int(m.id) >= edge[0] for m in messages):
+            break
+        report.pages += 1
+        stored += store(messages)
+        if any((message_time(m) or utcnow()) < floor for m in messages):
+            break
+    return stored
+
+
+def _window(floor: datetime, last: datetime | None, first_limit: int) -> tuple[datetime, int]:
+    """Where to read from and how much: the whole window the first time, a short overlap
+    after that."""
+    if last is None or last < floor:
+        return floor, first_limit
+    return max(floor, last - INCREMENTAL_OVERLAP), INCREMENTAL_LIMIT
+
+
+async def sync_seller_history(
+    phone: str, *, days: int | None = None, actor: str = "scheduler"
+) -> HistoryReport:
+    """Bring one connected account's buyer record up to date — the full window the first time,
+    only what is new after. Recorded as a ``sync_runs`` row on the account."""
+    from .sellers import seller_session_path
+
+    days = int(days or get_settings().buyer_history_days)
+    report = HistoryReport(phone=phone, days=days)
+
+    with session_scope() as session:
+        seller = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
+        if seller is None or not seller.authorized:
+            report.skipped.append("the account is not connected")
+            return report
+        seller_id = seller.id
+        buyers, channels = _reachable(session, seller_id)
+        run_id = sync_runs.start(
+            session, kind="buyer_history", target_type="seller", target_id=phone
+        ).id
+
+    if not buyers and not channels:
+        report.skipped.append(
+            "no buyer bot or price channel is reachable from this account yet — "
+            "scan its conversations first"
+        )
+        with session_scope() as session:
+            sync_runs.finish(session, run_id, status=SyncRunStatus.COMPLETED, skipped=1)
+        return report
+
+    floor = utcnow() - timedelta(days=days)
+    client = None
+    try:
+        client = await get_gateway().seller_session(phone, seller_session_path(phone))
+        who = await client.whoami()
+        if who.outcome is not VerifyOutcome.ALIVE:
+            report.errors.append(f"seller {phone}: {who.detail or who.outcome.value}")
+        else:
+            for buyer_id, key, peer_id in buyers:
+                with session_scope() as session:
+                    since, limit = _window(
+                        floor, _last_message_at(session, seller_id, peer_id), HISTORY_MESSAGE_LIMIT
+                    )
+                try:
+                    messages = await client.history(
+                        PinnedPeer(peer_id=peer_id), limit=limit, since=since
+                    )
+                except Exception as exc:  # one chat failing must not lose the others
+                    report.errors.append(f"{key}: {exc}")
+                    continue
+
+                def _store_messages(
+                    batch: list[Message], *, buyer_id: int = buyer_id, peer_id: int = peer_id
+                ) -> int:
+                    with session_scope() as session:
+                        buyer = session.get(Buyer, buyer_id)
+                        if buyer is None:  # pragma: no cover - deleted mid-pass
+                            return 0
+                        return store_buyer_messages(
+                            session,
+                            buyer=buyer,
+                            seller_id=seller_id,
+                            peer_id=peer_id,
+                            messages=batch,
+                            floor=floor,
+                        )
+
+                def _oldest_message(*, peer_id: int = peer_id) -> tuple[int, datetime] | None:
+                    with session_scope() as session:
+                        return _oldest_stored(session, seller_id=seller_id, peer_id=peer_id)
+
+                report.messages_stored += _store_messages(messages)
+                report.messages_stored += await _backfill(
+                    client,
+                    peer_id=peer_id,
+                    kind="bot",
+                    floor=floor,
+                    oldest=_oldest_message,
+                    store=_store_messages,
+                    label=key,
+                    report=report,
+                )
+                report.buyers.append(key)
+
+            for channel_id, _buyer_id, key, peer_id, title in channels:
+                with session_scope() as session:
+                    since, limit = _window(
+                        floor, _last_post_at(session, channel_id), HISTORY_POST_LIMIT
+                    )
+                try:
+                    messages = await client.history(
+                        PinnedPeer(peer_id=peer_id), limit=limit, since=since
+                    )
+                except Exception as exc:
+                    report.errors.append(f"{key} channel {title or peer_id}: {exc}")
+                    continue
+
+                def _store_posts(batch: list[Message], *, channel_id: int = channel_id) -> int:
+                    with session_scope() as session:
+                        row = session.get(BuyerChannel, channel_id)
+                        if row is None:  # pragma: no cover - detached mid-pass
+                            return 0
+                        posts, prices = store_channel_posts(
+                            session, channel=row, seller_id=seller_id, messages=batch, floor=floor
+                        )
+                    report.prices_recorded += prices
+                    return posts
+
+                def _oldest_post(*, channel_id: int = channel_id) -> tuple[int, datetime] | None:
+                    with session_scope() as session:
+                        return _oldest_stored(session, channel_id=channel_id)
+
+                report.posts_stored += _store_posts(messages)
+                report.posts_stored += await _backfill(
+                    client,
+                    peer_id=peer_id,
+                    kind="channel",
+                    floor=floor,
+                    oldest=_oldest_post,
+                    store=_store_posts,
+                    label=f"{key} channel {title or peer_id}",
+                    report=report,
+                )
+                report.channels.append(f"{key}:{title or peer_id}")
+    except Exception as exc:  # the session itself could not be opened
+        report.errors.append(f"seller {phone}: {exc}")
+    finally:
+        if client is not None:
+            with suppress(Exception):
+                await client.close()
+
+    read_something = bool(report.buyers or report.channels)
+    with session_scope() as session:
+        seller = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
+        # Partial success still moves the clock: what was read is on record.
+        if seller is not None and (read_something or not report.errors):
+            seller.history_synced_at = utcnow()
+        sync_runs.finish(
+            session,
+            run_id,
+            status=SyncRunStatus.FAILED
+            if report.errors and not read_something
+            else SyncRunStatus.COMPLETED,
+            discovered=len(buyers) + len(channels),
+            processed=len(report.buyers) + len(report.channels),
+            updated=report.messages_stored + report.posts_stored,
+            failed=len(report.errors),
+            error="; ".join(report.errors) if report.errors else None,
+        )
+
+    log.info("buyer_history.synced", **report.as_dict())
+    return report
+
+
+async def sync_all_history(*, actor: str = "scheduler") -> dict:
+    """The six-hourly top-up: every connected, active account, in turn."""
+    with session_scope() as session:
+        phones = [
+            row.phone
+            for row in session.scalars(
+                select(SellerAccount)
+                .where(
+                    SellerAccount.authorized.is_(True),
+                    SellerAccount.active.is_(True),
+                    or_(
+                        SellerAccount.cooldown_until.is_(None),
+                        SellerAccount.cooldown_until <= utcnow(),
+                    ),
+                )
+                .order_by(SellerAccount.created_at)
+            )
+        ]
+    reports = [(await sync_seller_history(phone, actor=actor)).as_dict() for phone in phones]
+    return {
+        "accounts": len(phones),
+        "messages_stored": sum(r["messages_stored"] for r in reports),
+        "posts_stored": sum(r["posts_stored"] for r in reports),
+        "errors": [e for r in reports for e in r["errors"]],
+    }
+
+
+# --------------------------------------------------------------------- reading
+
+
+def summary(session: Session, seller: SellerAccount) -> dict:
+    """What is on record for one account: per buyer and per channel, with the dates."""
+    buyers_out: list[dict] = []
+    for buyer in buyers_service.list_buyers(session):
+        scope = (BuyerMessage.seller_account_id == seller.id, BuyerMessage.buyer_id == buyer.id)
+        total, oldest, newest = session.execute(
+            select(
+                func.count(BuyerMessage.id),
+                func.min(BuyerMessage.sent_at),
+                func.max(BuyerMessage.sent_at),
+            ).where(*scope)
+        ).one()
+        if not total:
+            continue
+        kinds = dict(
+            session.execute(
+                select(BuyerMessage.event_kind, func.count())
+                .where(*scope, BuyerMessage.event_kind.is_not(None))
+                .group_by(BuyerMessage.event_kind)
+            ).all()
+        )
+        buyers_out.append(
+            {
+                "key": buyer.key,
+                "display_name": buyer.display_name,
+                "messages": int(total),
+                "sold": int(kinds.get("sold", 0)),
+                "received": int(kinds.get("received", 0)),
+                "rejected": int(kinds.get("rejected", 0) + kinds.get("frozen", 0)),
+                "oldest_at": oldest,
+                "newest_at": newest,
+            }
+        )
+
+    seen = _seen_peers(session, seller.id)
+    channels_out: list[dict] = []
+    for channel, buyer in session.execute(
+        select(BuyerChannel, Buyer).join(Buyer, Buyer.id == BuyerChannel.buyer_id)
+    ).all():
+        if not channel.channel_peer_id or int(channel.channel_peer_id) not in seen:
+            continue
+        posts, prices, oldest, newest = session.execute(
+            select(
+                func.count(BuyerChannelPost.id),
+                func.coalesce(func.sum(BuyerChannelPost.quote_count), 0),
+                func.min(BuyerChannelPost.posted_at),
+                func.max(BuyerChannelPost.posted_at),
+            ).where(BuyerChannelPost.channel_id == channel.id)
+        ).one()
+        channels_out.append(
+            {
+                "id": channel.id,
+                "buyer_key": buyer.key,
+                "buyer_name": buyer.display_name,
+                "title": channel.title or "",
+                "posts": int(posts or 0),
+                "prices": int(prices or 0),
+                "oldest_at": oldest,
+                "newest_at": newest,
+            }
+        )
+
+    return {
+        "phone": seller.phone,
+        "days": int(get_settings().buyer_history_days),
+        "synced_at": seller.history_synced_at,
+        "messages": sum(b["messages"] for b in buyers_out),
+        "posts": sum(c["posts"] for c in channels_out),
+        "buyers": buyers_out,
+        "channels": channels_out,
+    }
+
+
+def counts_for(session: Session, seller: SellerAccount) -> dict:
+    """The two numbers a card shows: messages on record, and posts on record from the
+    channels this account follows."""
+    messages = (
+        session.scalar(
+            select(func.count(BuyerMessage.id)).where(BuyerMessage.seller_account_id == seller.id)
+        )
+        or 0
+    )
+    seen = list(_seen_peers(session, seller.id))
+    posts = 0
+    if seen:
+        posts = (
+            session.scalar(
+                select(func.count(BuyerChannelPost.id))
+                .join(BuyerChannel, BuyerChannel.id == BuyerChannelPost.channel_id)
+                .where(BuyerChannel.channel_peer_id.in_(seen))
+            )
+            or 0
+        )
+    return {"messages": int(messages), "posts": int(posts)}
+
+
+def page_messages(
+    session: Session,
+    seller_id: int,
+    *,
+    buyer_key: str | None = None,
+    q: str | None = None,
+    kind: str | None = None,
+    page: int = 1,
+    page_size: int = 50,
+) -> tuple[list[tuple[BuyerMessage, Buyer]], int]:
+    base = (
+        select(BuyerMessage, Buyer)
+        .join(Buyer, Buyer.id == BuyerMessage.buyer_id)
+        .where(BuyerMessage.seller_account_id == seller_id)
+    )
+    if buyer_key:
+        base = base.where(Buyer.key == buyer_key)
+    if kind:
+        base = base.where(BuyerMessage.event_kind == kind)
+    if q and q.strip():
+        base = base.where(BuyerMessage.text.like(f"%{q.strip()}%"))
+    total = session.scalar(select(func.count()).select_from(base.order_by(None).subquery())) or 0
+    page = max(1, page)
+    page_size = max(1, min(page_size, 200))
+    rows = session.execute(
+        base.order_by(BuyerMessage.sent_at.desc(), BuyerMessage.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return [(m, b) for m, b in rows], int(total)
+
+
+def page_posts(
+    session: Session,
+    seller_id: int,
+    *,
+    buyer_key: str | None = None,
+    q: str | None = None,
+    page: int = 1,
+    page_size: int = 50,
+) -> tuple[list[tuple[BuyerChannelPost, BuyerChannel, Buyer]], int]:
+    seen = list(_seen_peers(session, seller_id))
+    if not seen:
+        return [], 0
+    base = (
+        select(BuyerChannelPost, BuyerChannel, Buyer)
+        .join(BuyerChannel, BuyerChannel.id == BuyerChannelPost.channel_id)
+        .join(Buyer, Buyer.id == BuyerChannelPost.buyer_id)
+        .where(BuyerChannel.channel_peer_id.in_(seen))
+    )
+    if buyer_key:
+        base = base.where(Buyer.key == buyer_key)
+    if q and q.strip():
+        base = base.where(BuyerChannelPost.text.like(f"%{q.strip()}%"))
+    total = session.scalar(select(func.count()).select_from(base.order_by(None).subquery())) or 0
+    page = max(1, page)
+    page_size = max(1, min(page_size, 200))
+    rows = session.execute(
+        base.order_by(BuyerChannelPost.posted_at.desc(), BuyerChannelPost.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return [(p, c, b) for p, c, b in rows], int(total)

@@ -83,6 +83,13 @@ JOBS: tuple[Job, ...] = (
         "balance, account id, counts, rank. Per account: a buyer keeps separate books for each.",
     ),
     Job(
+        kind="sync_buyer_history",
+        every=timedelta(hours=6),
+        payload={},
+        description="Keep each connected account's buyer conversations and price-channel posts "
+        "on record: ninety days on connect, then only what is new (D39).",
+    ),
+    Job(
         kind="check_proxies",
         every=timedelta(hours=1),
         payload={},

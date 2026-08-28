@@ -67,7 +67,6 @@ export function PricesPage() {
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState<string | null>(null);
-  const [onlyStocked, setOnlyStocked] = useState(false);
 
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
   const prices = useQuery({
@@ -167,8 +166,8 @@ export function PricesPage() {
           wanted,
         };
       })
-      .filter((row) => !onlyStocked || row.stock > 0);
-  }, [prices.data, active, query, stock, onlyStocked]);
+      ;
+  }, [prices.data, active, query, stock]);
 
   /** Freshness per buyer — the header's honesty check. */
   const freshness = useMemo(() => {
@@ -210,22 +209,6 @@ export function PricesPage() {
         />
       ),
       total: () => "Total",
-    },
-    {
-      key: "stock",
-      header: "Held",
-      width: "62px",
-      align: "right",
-      sortable: true,
-      title: "Sellable accounts we hold for this country",
-      value: (row) => row.stock,
-      total: (shown) => shown.reduce((sum, row) => sum + row.stock, 0),
-      render: (row) =>
-        row.stock > 0 ? (
-          <span className="font-medium tabular-nums text-ink">{row.stock}</span>
-        ) : (
-          <span className="text-faint">0</span>
-        ),
     },
     ...active.map<Column<MatrixRow>>((buyer) => ({
       key: `b_${buyer.key}`,
@@ -278,35 +261,6 @@ export function PricesPage() {
           <span className="text-faint">—</span>
         ),
       hideBelow: "md",
-    },
-    {
-      key: "wanted",
-      header: "Wanted",
-      width: "76px",
-      align: "right",
-      sortable: true,
-      title: "How many the buyers say they still want, added up",
-      value: (row) => row.wanted ?? -1,
-      total: (shown) => shown.reduce((sum, row) => sum + (row.wanted ?? 0), 0),
-      render: (row) =>
-        row.wanted === null ? (
-          <span className="text-faint" title="Not published">
-            —
-          </span>
-        ) : (
-          <span
-            className={cx(
-              "tabular-nums",
-              row.wanted === 0
-                ? "text-faint"
-                : row.stock > 0
-                  ? "font-medium text-accent"
-                  : "text-muted",
-            )}
-          >
-            {row.wanted}
-          </span>
-        ),
     },
   ];
 
@@ -400,27 +354,16 @@ export function PricesPage() {
               search={query}
               onSearchChange={setQuery}
               searchPlaceholder="Country name or code"
-              toolbarLeft={
-                <Button
-                  size="sm"
-                  variant={onlyStocked ? "soft" : "default"}
-                  onClick={() => setOnlyStocked((value) => !value)}
-                  title="Only countries we actually hold stock in"
-                >
-                  <Icon.Inventory size={11} {...ICON} />
-                  Held only
-                </Button>
-              }
               loading={prices.isLoading}
               error={prices.error}
               onRetry={() => prices.refetch()}
               dense
               empty={
                 <EmptyState
-                  title={query || onlyStocked ? "No country matches" : "No prices yet"}
+                  title={query ? "No country matches" : "No prices yet"}
                   hint={
-                    query || onlyStocked
-                      ? "Clear the filter to see the whole matrix."
+                    query
+                      ? "Clear the search to see the whole matrix."
                       : "Refresh to ask every buyer, or paste a price list from Telegram."
                   }
                   icon={<Icon.Prices size={16} {...ICON} />}

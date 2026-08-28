@@ -34,7 +34,7 @@ from ..domain.errors import ConflictError
 from ..domain.states import SellerRole, SyncRunStatus
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Buyer, BuyerChannel, SellerAccount, SyncRun
+from ..infra.models import AccountConversation, Buyer, BuyerChannel, SellerAccount, SyncRun
 from ..infra.telegram import Message, PinnedPeer, VerifyOutcome, get_gateway
 from . import pricing, sync_runs
 
@@ -51,6 +51,13 @@ REPLY_TIMEOUT_S = 45
 #: does not re-read a year. The limit is only an upper safety bound.
 CHANNEL_LOOKBACK_DAYS = 7
 CHANNEL_LOOKBACK_LIMIT = 500
+
+#: The near-realtime channel pass reads only what is new since the last parsed post, so it can
+#: run every half-minute without replaying the whole 7-day, 500-message window each time. The
+#: overlap makes a post on the boundary impossible to miss; the small limit caps the fetch to a
+#: single page. The first read of a channel and every hourly full pass still take the window.
+CHANNEL_INCREMENTAL_OVERLAP_S = 180
+CHANNEL_INCREMENTAL_LIMIT = 120
 
 #: The payout list — "We buy from you" — is the *Sell* side of a buyer's price menu
 #: (TG-Lion: `/list` → "Select price list type: Sell | Buy"). We press it by label.
@@ -79,6 +86,8 @@ def _price_button(message: Message) -> str | None:
 class SyncReport:
     asked: list[str] = field(default_factory=list)
     listened: list[str] = field(default_factory=list)
+    balances: list[str] = field(default_factory=list)
+    """Buyers whose own books (balance, account id, counts) we mirrored this pass."""
     updated: int = 0
     parsed: int = 0
     unreadable: int = 0
@@ -91,6 +100,7 @@ class SyncReport:
         return {
             "asked": self.asked,
             "listened": self.listened,
+            "balances": self.balances,
             "parsed": self.parsed,
             "updated": self.updated,
             "unreadable": self.unreadable,
@@ -128,8 +138,14 @@ def active_seller(session: Session, role: SellerRole = SellerRole.PRICES) -> Sel
     return rows[0] if rows else None
 
 
-async def sync_all(*, actor: str = "scheduler") -> SyncReport:
-    """One pass over every active buyer: ask the bots, read the channels.
+async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> SyncReport:
+    """One pass over every active buyer: read the channels, and (unless ``channels_only``) ask
+    the bots.
+
+    ``channels_only`` is the near-realtime path: channels are a cheap read of recent history and
+    a buyer like NewOne posts prices there continuously, so they are re-read every couple of
+    minutes. The bots are asked only on the hourly pass — pinging a bot every two minutes is a
+    rate-limit risk for a price that barely moves within the hour (N17).
 
     Recorded as a ``sync_runs`` row, and resilient to a dead seller: the price-capable
     accounts are tried in order until one answers ``whoami``, so a second connected account is
@@ -200,8 +216,11 @@ async def sync_all(*, actor: str = "scheduler") -> SyncReport:
             # changed. Asking last means the buyer's own complete list has the final word,
             # and the channel only fills in what the list does not carry.
             for channel in target["channels"]:
-                await _listen(client, target, channel, report, actor=actor)
-            await _ask(client, target, report, actor=actor)
+                await _listen(
+                    client, target, channel, report, actor=actor, incremental=channels_only
+                )
+            if not channels_only:
+                await _ask(client, target, report, actor=actor)
     finally:
         await client.close()
 
@@ -214,7 +233,7 @@ async def sync_all(*, actor: str = "scheduler") -> SyncReport:
             run_id,
             status=SyncRunStatus.FAILED if report.errors else SyncRunStatus.COMPLETED,
             discovered=len(targets),
-            processed=len(report.asked) + len(report.listened),
+            processed=len(report.asked) + len(report.listened) + len(report.balances),
             updated=report.updated,
             failed=len(report.errors),
             error="; ".join(report.errors) if report.errors else None,
@@ -222,6 +241,72 @@ async def sync_all(*, actor: str = "scheduler") -> SyncReport:
         )
 
     log.info("price_sync.done", seller=used_phone, **report.as_dict())
+    return report
+
+
+async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
+    """Mirror every connected account's own books with each buyer it can reach.
+
+    Unlike prices — which are the same whoever reads them, so one account suffices — a balance is
+    *per operator account*: a buyer keeps a separate id and balance for each of the operator's
+    Telegram accounts. So this connects each account in turn and asks only the buyers that
+    account has an observed route to (its scan saw the bot), never cold-messaging a buyer from an
+    account that does not know it. Runs hourly and once on connect; the operator's own accounts
+    are durable, so a couple of commands per account per hour is cheap.
+    """
+    from pathlib import Path
+
+    report = SyncReport()
+    gateway = get_gateway()
+
+    with session_scope() as session:
+        sellers = [
+            (s.id, s.phone, s.session_path) for s in sellers_for(session, SellerRole.PRICES)
+        ]
+        targets = [
+            t for t in _price_targets(session) if t.get("balance_command") and t.get("peer_id")
+        ]
+        # An observed route is a buyer's bot appearing in an account's own scanned chats. Asking
+        # only along one keeps a freshly connected account from cold-opening a chat with a buyer.
+        peers = [t["peer_id"] for t in targets]
+        routes: set[tuple[int, int]] = set()
+        if peers:
+            routes = {
+                (row[0], row[1])
+                for row in session.execute(
+                    select(
+                        AccountConversation.seller_account_id,
+                        AccountConversation.external_conversation_id,
+                    )
+                    .where(AccountConversation.external_conversation_id.in_(peers))
+                    .distinct()
+                ).all()
+                if row[0] is not None
+            }
+
+    if not sellers or not targets:
+        report.skipped.append("no connected account, or no buyer exposes an account command")
+        return report
+
+    for seller_id, phone, path in sellers:
+        try:
+            client = await gateway.seller_session(phone, Path(path or ""))
+        except Exception as exc:
+            report.errors.append(f"seller {phone}: {exc}")
+            continue
+        try:
+            who = await client.whoami()
+            if who.outcome is not VerifyOutcome.ALIVE:
+                report.errors.append(f"seller {phone}: {who.detail or who.outcome.value}")
+                continue
+            for target in targets:
+                if (seller_id, target["peer_id"]) not in routes:
+                    continue
+                await _ask_balance(client, target, report, seller_account_id=seller_id)
+        finally:
+            await client.close()
+
+    log.info("buyer_books.done", actor=actor, **report.as_dict())
     return report
 
 
@@ -242,8 +327,18 @@ def _price_targets(session: Session) -> list[dict]:
                 "display": buyer.display_name,
                 "peer_id": buyer.peer_id,
                 "command": (buyer.commands or {}).get("prices"),
+                "balance_command": (
+                    (buyer.commands or {}).get("settings")
+                    or (buyer.commands or {}).get("account")
+                    or (buyer.commands or {}).get("balance")
+                ),
                 "channels": [
-                    {"peer_id": c.channel_peer_id, "title": c.title, "id": c.id}
+                    {
+                        "peer_id": c.channel_peer_id,
+                        "title": c.title,
+                        "id": c.id,
+                        "last_post_at": c.last_post_at,
+                    }
                     for c in channels
                     if c.channel_peer_id
                 ],
@@ -311,11 +406,65 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
     report.asked.append(target["key"])
 
 
-async def _listen(client, target: dict, channel: dict, report: SyncReport, *, actor: str) -> None:
-    peer = PinnedPeer(peer_id=channel["peer_id"], handle="")
-    since = utcnow() - timedelta(days=CHANNEL_LOOKBACK_DAYS)
+async def _ask_balance(
+    client, target: dict, report: SyncReport, *, seller_account_id: int | None = None
+) -> None:
+    """Read the buyer's own books through one connected account and mirror them, tagged with that
+    account — TG GET's ``/account``, TG-Lion's ``/settings``. It is the buyer's word on our
+    balance, account id and counts; never authoritative for our ledger (**D24**), it is what the
+    Buyers card shows so the operator can eyeball whether the two agree. A buyer with no such
+    command (NewOne, BOT-STAR) is skipped in silence — nothing to read, nothing to complain about.
+    """
+    command, peer_id = target.get("balance_command"), target["peer_id"]
+    if not command or not peer_id:
+        return
+    peer = PinnedPeer(peer_id=peer_id, handle="")
     try:
-        messages = await client.history(peer, limit=CHANNEL_LOOKBACK_LIMIT, since=since)
+        sent = await client.send(peer, command)
+        replies = await client.await_reply(peer, sent.id, REPLY_TIMEOUT_S)
+    except Exception as exc:
+        report.errors.append(f"{target['key']} balance: {exc}")
+        log.warning("price_sync.balance_failed", buyer=target["key"], error=str(exc))
+        return
+
+    text = "\n".join(m.text for m in replies if m.text)
+    if not text.strip():
+        return
+
+    from .reconciliation import record_balance
+
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == target["key"]))
+        if buyer is None:  # pragma: no cover - the buyer was deleted mid-pass
+            return
+        mirrored = record_balance(
+            session, buyer, text, source="balance", seller_account_id=seller_account_id
+        )
+    if mirrored is not None:
+        report.balances.append(target["key"])
+
+
+async def _listen(
+    client,
+    target: dict,
+    channel: dict,
+    report: SyncReport,
+    *,
+    actor: str,
+    incremental: bool = False,
+) -> None:
+    peer = PinnedPeer(peer_id=channel["peer_id"], handle="")
+    # The near-realtime pass reads only what is new since the last parsed post; the first read
+    # of a channel (no ``last_post_at`` yet) and the hourly full pass replay the whole window.
+    last_post = channel.get("last_post_at")
+    if incremental and last_post is not None:
+        since = last_post - timedelta(seconds=CHANNEL_INCREMENTAL_OVERLAP_S)
+        limit = CHANNEL_INCREMENTAL_LIMIT
+    else:
+        since = utcnow() - timedelta(days=CHANNEL_LOOKBACK_DAYS)
+        limit = CHANNEL_LOOKBACK_LIMIT
+    try:
+        messages = await client.history(peer, limit=limit, since=since)
     except Exception as exc:
         report.errors.append(f"{target['key']} channel {channel['title']}: {exc}")
         return

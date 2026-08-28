@@ -33,9 +33,10 @@ class Job:
 JOBS: tuple[Job, ...] = (
     Job(
         kind="seller_health",
-        every=timedelta(minutes=15),
+        every=timedelta(minutes=5),
         payload={},
-        description="Re-check every connected account still signs in, and refresh its face and counts.",
+        description="Near-real-time account status: a cheap whoami per connected account, so a "
+        "sign-out shows within minutes. Only the operator's own (durable) accounts, never stock.",
     ),
     Job(
         kind="verify_sweep",
@@ -54,6 +55,20 @@ JOBS: tuple[Job, ...] = (
         every=timedelta(hours=1),
         payload={},
         description="Ask each buyer for its prices and read its channels. They move within a day (N17).",
+    ),
+    Job(
+        kind="sync_price_channels",
+        every=timedelta(seconds=60),
+        payload={},
+        description="Near-real-time prices: read only what is new in the buyers' price channels "
+        "every minute (incremental). Bots stay hourly — a channel post is live, a bot ask is not.",
+    ),
+    Job(
+        kind="sync_buyer_books",
+        every=timedelta(hours=1),
+        payload={},
+        description="Mirror each connected account's own books with every buyer it can reach — "
+        "balance, account id, counts, rank. Per account: a buyer keeps separate books for each.",
     ),
     Job(
         kind="check_proxies",

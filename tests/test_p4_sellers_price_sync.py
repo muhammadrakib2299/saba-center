@@ -133,6 +133,204 @@ def _seed_buyer_and_seller(*, with_channel: bool = False) -> tuple[str, int | No
         return buyer.key, channel_peer
 
 
+def test_channels_only_reads_the_channel_but_never_asks_the_bot(data_dir) -> None:
+    """The near-realtime path (SESSION §60): channels are re-read every couple of minutes, but
+    the bot is asked only on the hourly pass. So `channels_only=True` must read the channel and
+    parse its prices while sending the bot nothing."""
+    from app.server.infra.telegram import Message
+    from app.server.services.price_sync import sync_all
+
+    _key, channel_peer = _seed_buyer_and_seller(with_channel=True)
+    assert channel_peer is not None
+
+    fake = FakeGateway()
+    fake.add_chat(555, handle="@tglion", replies={"/list": ["this bot must not be asked"]})
+    fake.chat(channel_peer).history = [
+        Message(id=1, peer_id=channel_peer, text="🇺🇿+998–UZ: 0.40$ x25", at="")
+    ]
+    set_gateway(fake)
+    try:
+        report = asyncio.run(sync_all(actor="test", channels_only=True))
+    finally:
+        set_gateway(None)
+
+    # The bot was never asked.
+    assert report.asked == []
+    assert (555, "/list") not in fake.sent
+    # But the channel was read and parsed.
+    with session_scope() as session:
+        rows = {row.country_iso: row for row in session.scalars(select(BuyerCountryPrice)).all()}
+    assert "uz" in rows and rows["uz"].price_cents == 40
+
+
+def test_the_near_realtime_pass_reads_only_what_is_new(data_dir) -> None:
+    """The minute-cadence channel pass reads *incrementally* (SESSION §61): a channel that has
+    been read before is re-read only from just before its last post, so the poll costs one small
+    page and never replays months of history. An 8-day-old post already on the board is not read
+    again; a post from ten seconds ago is."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.server.infra.telegram import Message
+    from app.server.services.price_sync import sync_all
+
+    _key, channel_peer = _seed_buyer_and_seller(with_channel=True)
+    assert channel_peer is not None
+    now = datetime.now(UTC)
+    with session_scope() as session:
+        session.scalar(select(BuyerChannel)).last_post_at = now  # it has been read before
+
+    def stamp(when: datetime) -> str:
+        return when.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+    fake = FakeGateway()
+    fake.add_chat(555, handle="@tglion", replies={"/list": ["unused on a channels-only pass"]})
+    fake.chat(channel_peer).history = [
+        Message(
+            id=1,
+            peer_id=channel_peer,
+            text="+7 | 🇷🇺 | Russia | 1.4$",
+            at=stamp(now - timedelta(days=8)),
+        ),
+        Message(
+            id=2,
+            peer_id=channel_peer,
+            text="+39 | 🇮🇹 | Italy | 0.70$",
+            at=stamp(now - timedelta(seconds=10)),
+        ),
+    ]
+    set_gateway(fake)
+    try:
+        asyncio.run(sync_all(actor="test", channels_only=True))
+    finally:
+        set_gateway(None)
+
+    with session_scope() as session:
+        seen = {row.country_iso for row in session.scalars(select(BuyerCountryPrice)).all()}
+    assert "it" in seen  # the fresh post was read
+    assert "ru" not in seen  # the 8-day-old post was not replayed
+
+
+def test_buyer_books_are_mirrored_per_connected_account(data_dir) -> None:
+    """A buyer keeps a separate account per operator Telegram, so its books are read *per
+    connected account* (SESSION §63): ``sync_buyer_books`` asks TG-Lion's ``/settings`` / TG GET's
+    ``/account`` through each account and tags the mirror with the one it came through — which is
+    what lets the Buyers card show the account the operator picked. And it asks only an account
+    with an observed route to the buyer (its scan saw the bot), never a cold-open."""
+    from app.server.domain.states import ConversationScanStatus, ConversationType
+    from app.server.infra.models import AccountConversation, BuyerBalanceRow, ConversationScan
+    from app.server.services.price_sync import sync_buyer_books
+
+    with session_scope() as session:
+        buyer = Buyer(
+            key="tglion",
+            display_name="TG-LioN | API",
+            bot_handle="@tglion",
+            peer_id=555,
+            commands={"start": "/start", "prices": "/list", "settings": "/settings"},
+            active=True,
+            live_runs_enabled=False,
+        )
+        seller = SellerAccount(
+            phone="447700900123",
+            authorized=True,
+            active=True,
+            session_path=str(Path("ignored-by-the-fake.session")),
+            label="operator",
+        )
+        session.add_all([buyer, seller])
+        session.flush()
+        seller_id = seller.id
+        # The observed route: this account's scan saw the buyer's bot. Without it, the account
+        # is not asked at all.
+        scan = ConversationScan(
+            seller_account_id=seller_id, status=ConversationScanStatus.COMPLETED
+        )
+        session.add(scan)
+        session.flush()
+        session.add(
+            AccountConversation(
+                seller_account_id=seller_id,
+                scan_id=scan.id,
+                external_conversation_id=555,
+                conversation_type=ConversationType.BOT,
+                title="TG-Lion",
+            )
+        )
+
+    settings_reply = "\n".join(
+        [
+            "Hello, here are your account details:",
+            "Account ID: 8852742852",
+            "Rank: VIP1",
+            "Total sell: [17 account]",
+            "Balance sell | 2.30 USD",
+        ]
+    )
+    fake = FakeGateway()
+    fake.add_chat(555, handle="@tglion", replies={"/settings": [settings_reply]})
+    set_gateway(fake)
+    try:
+        report = asyncio.run(sync_buyer_books(actor="test"))
+    finally:
+        set_gateway(None)
+
+    assert "tglion" in report.balances
+    assert (555, "/settings") in fake.sent
+    with session_scope() as session:
+        row = session.scalar(select(BuyerBalanceRow).order_by(BuyerBalanceRow.id.desc()))
+    assert row is not None
+    assert row.seller_account_id == seller_id  # tagged with the account it was read through
+    assert row.account_id == 8852742852
+    assert row.balance_cents == 230  # "Balance sell | 2.30 USD"
+    assert row.sold_count == 17  # "Total sell: [17 account]"
+    assert row.rank == "VIP1"
+
+
+def test_buyer_books_skip_an_account_with_no_route_to_the_buyer(data_dir) -> None:
+    """No observed route, no ask: an account whose scan never saw the buyer's bot is not
+    cold-messaged, so nothing is stored for it — even though the buyer does expose /settings."""
+    from app.server.infra.models import BuyerBalanceRow
+    from app.server.services.price_sync import sync_buyer_books
+
+    with session_scope() as session:
+        session.add(
+            Buyer(
+                key="tglion",
+                display_name="TG-LioN | API",
+                bot_handle="@tglion",
+                peer_id=555,
+                commands={"start": "/start", "prices": "/list", "settings": "/settings"},
+                active=True,
+                live_runs_enabled=False,
+            )
+        )
+        session.add(
+            SellerAccount(
+                phone="447700900123",
+                authorized=True,
+                active=True,
+                session_path=str(Path("ignored-by-the-fake.session")),
+                label="operator",
+            )
+        )
+        # No AccountConversation, so no observed route from this account to the buyer.
+
+    fake = FakeGateway()
+    fake.add_chat(
+        555, handle="@tglion", replies={"/settings": ["Account ID: 1\nBalance sell | 1$"]}
+    )
+    set_gateway(fake)
+    try:
+        report = asyncio.run(sync_buyer_books(actor="test"))
+    finally:
+        set_gateway(None)
+
+    assert report.balances == []
+    assert (555, "/settings") not in fake.sent
+    with session_scope() as session:
+        assert session.scalar(select(BuyerBalanceRow)) is None
+
+
 def test_sync_asks_each_buyer_and_stores_what_comes_back(data_dir) -> None:
     from app.server.services.price_sync import sync_all
 

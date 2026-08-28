@@ -21,6 +21,7 @@ from ...services import reconciliation
 from ...worker import enqueue
 from ..deps import db_session, require_operator
 from ..schemas import (
+    BuyerBookOut,
     BuyerOut,
     BuyerPatch,
     BuyerSourceOut,
@@ -81,6 +82,39 @@ def _sources_for(session: Session, buyer) -> list[BuyerSourceOut]:
     ]
 
 
+def _books_for(session: Session, buyer) -> list[BuyerBookOut]:
+    """The buyer's books per connected account — the newest read for each.
+
+    A buyer keeps a separate account per operator Telegram, so this is one entry per connected
+    account that has read the buyer, newest-per-account. A legacy row read before per-account
+    tracking has no owner and collapses into a single account-less entry (kept last)."""
+    rows = session.execute(
+        select(BuyerBalanceRow, SellerAccount)
+        .join(SellerAccount, SellerAccount.id == BuyerBalanceRow.seller_account_id, isouter=True)
+        .where(BuyerBalanceRow.buyer_id == buyer.id)
+        .order_by(BuyerBalanceRow.fetched_at.desc())
+    ).all()
+    seen: set[int | None] = set()
+    books: list[BuyerBookOut] = []
+    for row, seller in rows:
+        if row.seller_account_id in seen:
+            continue
+        seen.add(row.seller_account_id)
+        books.append(
+            BuyerBookOut(
+                seller_phone=seller.phone if seller else None,
+                seller_label=(seller.label or mask(seller.phone)) if seller else None,
+                account_id=row.account_id,
+                balance_cents=row.balance_cents,
+                sold_count=row.sold_count,
+                unverified_count=row.unverified_count,
+                rank=row.rank,
+                fetched_at=row.fetched_at,
+            )
+        )
+    return books
+
+
 def _price_summary(session: Session, buyer) -> tuple[int, int | None, object | None]:
     """Live countries, the best price among them, and when they were last observed."""
     row = session.execute(
@@ -129,8 +163,12 @@ def _to_out(session: Session, buyer) -> BuyerOut:
         revenue_display=format_cents(int(sales[1] or 0)),
         offers_count=offers,
         their_balance_cents=balance.balance_cents if balance else None,
+        their_account_id=balance.account_id if balance else None,
         their_sold_count=balance.sold_count if balance else None,
+        their_unverified_count=balance.unverified_count if balance else None,
+        their_rank=balance.rank if balance else None,
         their_balance_at=balance.fetched_at if balance else None,
+        their_books=_books_for(session, buyer),
         sources=_sources_for(session, buyer),
         price_countries=countries,
         best_price_cents=best,

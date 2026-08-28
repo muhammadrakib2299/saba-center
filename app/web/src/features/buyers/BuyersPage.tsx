@@ -204,6 +204,7 @@ export function BuyersPage() {
                 <BuyerCard
                   key={buyer.key}
                   buyer={buyer}
+                  selectedAccount={fromAccount}
                   rise={((index % 4) + 1) as 1 | 2 | 3 | 4}
                   onMarkers={() => setOpen(buyer.key)}
                 />
@@ -220,13 +221,31 @@ export function BuyersPage() {
 
 function BuyerCard({
   buyer,
+  selectedAccount,
   onMarkers,
   rise,
 }: {
   buyer: BuyerSummary;
+  /** The phone chosen in the "by account" filter, or "" for every account. Picks which
+   *  account's books the card shows, because a buyer keeps separate books per account. */
+  selectedAccount: string;
   onMarkers: () => void;
   rise: 1 | 2 | 3 | 4;
 }) {
+  // With an account chosen, show that account's books; with "every account", the newest across
+  // all of them (the flattened `their_*` fields the API already sends).
+  const book = selectedAccount
+    ? ((buyer.their_books ?? []).find((row) => row.seller_phone === selectedAccount) ?? null)
+    : {
+        seller_phone: null,
+        seller_label: null,
+        account_id: buyer.their_account_id,
+        balance_cents: buyer.their_balance_cents,
+        sold_count: buyer.their_sold_count,
+        unverified_count: buyer.their_unverified_count,
+        rank: buyer.their_rank,
+        fetched_at: buyer.their_balance_at,
+      };
   return (
     <Panel
       title={buyer.display_name}
@@ -282,18 +301,34 @@ function BuyerCard({
             <span className="text-faint">none read yet</span>
           )}
         </Row>
-        <Row label="Their books">
-          {buyer.their_balance_cents !== null ? (
-            <>
-              {money(buyer.their_balance_cents)}
-              {buyer.their_balance_at && (
+        <Row label="Their account">
+          {book?.account_id != null ? (
+            <span className="tabular-nums">
+              #{book.account_id}
+              {book.rank && <span className="ml-1 text-faint">{book.rank}</span>}
+            </span>
+          ) : (
+            <span className="text-faint">{selectedAccount ? "not read here" : "not read"}</span>
+          )}
+        </Row>
+        <Row label="Their balance">
+          {book?.balance_cents != null ? (
+            <span className="tabular-nums">
+              {money(book.balance_cents)}
+              {book.sold_count !== null && (
+                <span className="ml-1 text-faint">· {book.sold_count} accts</span>
+              )}
+              {book.unverified_count ? (
+                <span className="ml-1 text-faint">· {book.unverified_count} unverified</span>
+              ) : null}
+              {book.fetched_at && (
                 <span className="ml-1 text-[10.5px] text-faint">
-                  <RelativeTime value={buyer.their_balance_at} />
+                  <RelativeTime value={book.fetched_at} />
                 </span>
               )}
-            </>
+            </span>
           ) : (
-            <span className="text-faint">not read</span>
+            <span className="text-faint">{selectedAccount ? "not read here" : "not read"}</span>
           )}
         </Row>
       </div>

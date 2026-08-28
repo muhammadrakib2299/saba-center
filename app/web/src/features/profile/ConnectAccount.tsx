@@ -25,7 +25,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError } from "../../api/client";
-import type { Dialog, SellerLogin } from "../../api/client";
+import type { BuyerSummary, Dialog, SellerLogin } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { useToast } from "../../components/toast";
 import {
@@ -714,6 +714,46 @@ function ConnectedSummary({ login, phone }: { login: SellerLogin; phone: string 
 
 /* ================================================================ dialog picker */
 
+/* --------------------------------------------------------- recognising buyers */
+
+type Recognition = { buyerKey: string; buyerName: string; strength: "exact" | "likely" };
+
+const handleRoot = (handle: string | null | undefined): string =>
+  (handle ?? "").replace(/^@/, "").toLowerCase().trim();
+
+/**
+ * Does this reachable chat look like one of our own buyers, so we can pre-select it?
+ *
+ * A bot is matched *exactly* — same pinned peer id, or same @handle — because there is no
+ * guessing involved and the match is safe to act on. A channel or group is only ever
+ * "likely": we accept it when the buyer's whole display name sits inside the chat title, or
+ * the buyer's handle survives inside the chat's @username/title once punctuation is stripped.
+ * We keep that deliberately strict — a wrong channel would feed the wrong prices in — and we
+ * still leave the final click to the operator, with the guessed buyer shown pre-filled.
+ */
+function recognizeBuyer(dialog: Dialog, buyers: BuyerSummary[]): Recognition | null {
+  const uname = handleRoot(dialog.username);
+  if (dialog.kind === "bot") {
+    for (const buyer of buyers) {
+      const root = handleRoot(buyer.bot_handle);
+      if ((buyer.peer_id && buyer.peer_id === dialog.peer_id) || (root && uname && root === uname))
+        return { buyerKey: buyer.key, buyerName: buyer.display_name, strength: "exact" };
+    }
+    return null;
+  }
+  const title = dialog.title.toLowerCase();
+  const titleAlnum = title.replace(/[^a-z0-9]/g, "");
+  for (const buyer of buyers) {
+    const name = buyer.display_name.toLowerCase().trim();
+    const root = handleRoot(buyer.bot_handle);
+    const nameHit = name.length >= 4 && title.includes(name);
+    const handleHit = root.length >= 4 && (uname.includes(root) || titleAlnum.includes(root));
+    if (nameHit || handleHit)
+      return { buyerKey: buyer.key, buyerName: buyer.display_name, strength: "likely" };
+  }
+  return null;
+}
+
 /**
  * Everything the account can already reach. A bot becomes a buyer; a channel becomes a
  * price feed for one. Both start switched off — nothing added here can sell anything until
@@ -744,6 +784,18 @@ export function DialogPicker({
   });
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers(false) });
 
+  // Which reachable chats look like our own buyers. Computed once from both reads and reused
+  // for the pre-fill, the ordering and the row badges below.
+  const recognitionOf = useMemo(() => {
+    const map = new Map<number, Recognition>();
+    const known = buyers.data ?? [];
+    for (const dialog of dialogs.data ?? []) {
+      const match = recognizeBuyer(dialog, known);
+      if (match) map.set(dialog.peer_id, match);
+    }
+    return map;
+  }, [dialogs.data, buyers.data]);
+
   const attach = useMutation({
     mutationFn: ({ dialog, buyerKey }: { dialog: Dialog; buyerKey?: string }) =>
       api.sellerAttach(phone, {
@@ -770,14 +822,21 @@ export function DialogPicker({
   const filtered = useMemo(() => {
     const rows = dialogs.data ?? [];
     const needle = query.trim().toLowerCase();
-    return rows.filter(
-      (row) =>
-        (kind === "all" || row.kind === kind) &&
-        (!needle ||
-          row.title.toLowerCase().includes(needle) ||
-          (row.username ?? "").toLowerCase().includes(needle)),
-    );
-  }, [dialogs.data, query, kind]);
+    const rank = (row: Dialog) => {
+      const match = recognitionOf.get(row.peer_id);
+      if (!match) return 2;
+      return match.strength === "exact" ? 0 : 1;
+    };
+    return rows
+      .filter(
+        (row) =>
+          (kind === "all" || row.kind === kind) &&
+          (!needle ||
+            row.title.toLowerCase().includes(needle) ||
+            (row.username ?? "").toLowerCase().includes(needle)),
+      )
+      .sort((a, b) => rank(a) - rank(b));
+  }, [dialogs.data, query, kind, recognitionOf]);
 
   const counts = useMemo(() => {
     const rows = dialogs.data ?? [];
@@ -793,6 +852,60 @@ export function DialogPicker({
     () => new Set((buyers.data ?? []).map((buyer) => buyer.peer_id).filter(Boolean) as number[]),
     [buyers.data],
   );
+
+  // The recognised chats we have not already added — what the banner offers to add in one go.
+  const recognized = useMemo(
+    () =>
+      (dialogs.data ?? [])
+        .map((dialog) => ({ dialog, match: recognitionOf.get(dialog.peer_id) }))
+        .filter((row): row is { dialog: Dialog; match: Recognition } => {
+          return Boolean(row.match) && !knownPeers.has(row.dialog.peer_id);
+        }),
+    [dialogs.data, recognitionOf, knownPeers],
+  );
+
+  // Pre-select the guessed buyer for each recognised channel, once, without ever overwriting a
+  // choice the operator has since made.
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (prefilled.current || !dialogs.data || !buyers.data) return;
+    prefilled.current = true;
+    const seed: Record<number, string> = {};
+    for (const { dialog, match } of recognized)
+      if (dialog.kind !== "bot") seed[dialog.peer_id] = match.buyerKey;
+    if (Object.keys(seed).length) setBuyerFor((current) => ({ ...seed, ...current }));
+  }, [dialogs.data, buyers.data, recognized]);
+
+  const [addingAll, setAddingAll] = useState(false);
+  const addAllRecognized = async () => {
+    setAddingAll(true);
+    let added = 0;
+    try {
+      for (const { dialog, match } of recognized) {
+        const needsBuyer = dialog.kind !== "bot";
+        const buyerKey = needsBuyer ? (buyerFor[dialog.peer_id] ?? match.buyerKey) : null;
+        if (needsBuyer && !buyerKey) continue; // operator cleared the guess - leave it for them
+        await api.sellerAttach(phone, {
+          peer_id: dialog.peer_id,
+          kind: dialog.kind,
+          title: dialog.title,
+          username: dialog.username,
+          buyer_key: buyerKey,
+        });
+        added += 1;
+      }
+      queryClient.invalidateQueries({ queryKey: ["buyers"] });
+      if (added)
+        toast.success(
+          "Added",
+          `${added} recognised ${added === 1 ? "chat" : "chats"} added - all inactive, with live runs off.`,
+        );
+    } catch (error) {
+      toast.error("Could not add them all", problemOf(error)?.detail ?? (error as Error).message);
+    } finally {
+      setAddingAll(false);
+    }
+  };
 
   if (dialogs.isLoading) return <Loading label="Reading this account's chats" />;
   // A dead session answers 409, not an empty list. Drawing "Nothing matches" for that read as
@@ -856,6 +969,34 @@ export function DialogPicker({
         </Button>
       </div>
 
+      {recognized.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-[8px] border border-accent/30 bg-accent-soft px-3 py-2">
+          <Icon.Check size={15} className="shrink-0 text-accent" />
+          <p className="text-[12px] text-ink">
+            Recognised <strong className="font-semibold">{recognized.length}</strong> from your
+            buyers
+            {(() => {
+              const bots = recognized.filter((row) => row.dialog.kind === "bot").length;
+              const feeds = recognized.length - bots;
+              const bits = [
+                bots ? `${bots} bot${bots === 1 ? "" : "s"}` : null,
+                feeds ? `${feeds} price feed${feeds === 1 ? "" : "s"}` : null,
+              ].filter(Boolean);
+              return bits.length ? ` \u2014 ${bits.join(" and ")}, pre-selected below.` : ".";
+            })()}
+          </p>
+          <Button
+            variant="primary"
+            className="ml-auto"
+            loading={addingAll}
+            onClick={addAllRecognized}
+          >
+            <Icon.Plus size={13} />
+            Add all recognised
+          </Button>
+        </div>
+      )}
+
       <div className="max-h-[360px] overflow-auto rounded-[8px] border border-line">
         {filtered.length === 0 ? (
           <EmptyState
@@ -899,6 +1040,16 @@ export function DialogPicker({
                   </div>
 
                   {already && <Pill value="known" kind="plain" tone="info" />}
+                  {!already &&
+                    (() => {
+                      const match = recognitionOf.get(dialog.peer_id);
+                      if (!match) return null;
+                      return match.strength === "exact" ? (
+                        <Pill value="recognised" kind="plain" tone="good" />
+                      ) : (
+                        <Pill value="suggested" kind="plain" tone="warn" />
+                      );
+                    })()}
 
                   {/* The select is boxed rather than given a width class: `selectClass`
                       already carries `w-full`, and a second width utility on the same

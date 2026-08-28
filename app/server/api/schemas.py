@@ -611,6 +611,26 @@ class VerifyResultOut(BaseModel):
     detail: str = ""
 
 
+class BuyerBookOut(BaseModel):
+    """The buyer's own books for one connected account.
+
+    A buyer keeps a separate account per operator Telegram, so the same buyer answers ``/account``
+    with a different id and balance depending on which account asked. One of these per connected
+    account that has read the buyer, so the Buyers card can show the account the operator picked
+    from the "by account" menu rather than only the first account ever read. The buyer's word,
+    never our ledger (D24).
+    """
+
+    seller_phone: str | None = None
+    seller_label: str | None = None
+    account_id: int | None = None
+    balance_cents: int | None = None
+    sold_count: int | None = None
+    unverified_count: int | None = None
+    rank: str | None = None
+    fetched_at: datetime | None = None
+
+
 class BuyerSourceOut(BaseModel):
     """A connected Telegram account that can actually reach this buyer.
 
@@ -653,8 +673,15 @@ class BuyerOut(BaseModel):
     offers_count: int
     their_balance_cents: int | None = None
     """What the buyer says it owes us. Never authoritative for our books (D24)."""
+    their_account_id: int | None = None
+    """The buyer's own account number for us — TG GET's ID, TG-Lion's Account ID."""
     their_sold_count: int | None = None
+    their_unverified_count: int | None = None
+    their_rank: str | None = None
     their_balance_at: datetime | None = None
+    their_books: list[BuyerBookOut] = []
+    """The buyer's books per connected account — one entry per account that has read it. The
+    ``their_*`` fields above are the most recent across all accounts, for the 'every account' view."""
 
     sources: list[BuyerSourceOut] = []
     """Which connected accounts can reach this buyer. Empty means no scan has proved a route."""

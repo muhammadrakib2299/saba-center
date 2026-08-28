@@ -183,7 +183,12 @@ def attach(
 
 #: What a first synchronisation does, in the order the operator is shown it. Three real
 #: tasks — nothing here is a decorative step that waits on a timer.
-FIRST_SYNC_KINDS = ("seller_sync", "seller_conversation_scan", "sync_prices_all")
+FIRST_SYNC_KINDS = (
+    "seller_sync",
+    "seller_conversation_scan",
+    "sync_prices_all",
+    "sync_buyer_books",
+)
 
 
 def _task_states(session: Session, ids: list[int]) -> list[TaskStateOut]:
@@ -233,6 +238,9 @@ def start_first_sync(
         pass
 
     tasks.append(enqueue(session, "sync_prices_all", {}))
+    # Last, so the conversation scan above has stored this account's routes to the buyers before
+    # we try to read its books through them.
+    tasks.append(enqueue(session, "sync_buyer_books", {}))
     session.flush()
 
     audit.record(

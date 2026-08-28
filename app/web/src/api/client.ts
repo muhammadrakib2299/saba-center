@@ -884,13 +884,32 @@ export type BuyerSummary = {
   revenue_display: string;
   offers_count: number;
   their_balance_cents: number | null;
+  their_account_id: number | null;
   their_sold_count: number | null;
+  their_unverified_count: number | null;
+  their_rank: string | null;
   their_balance_at: string | null;
+  /** The buyer's books per connected account — one per account that has read it. The `their_*`
+   *  fields above are the newest across all accounts (the "every account" view). */
+  their_books: BuyerBook[];
   /** Connected accounts proven to reach this buyer. Empty means no scan has proved a route. */
   sources: BuyerSource[];
   price_countries: number;
   best_price_cents: number | null;
   prices_observed_at: string | null;
+};
+
+/** The buyer's own books for one connected account. A buyer keeps a separate account per
+ *  operator Telegram, so id and balance differ by which account asked. */
+export type BuyerBook = {
+  seller_phone: string | null;
+  seller_label: string | null;
+  account_id: number | null;
+  balance_cents: number | null;
+  sold_count: number | null;
+  unverified_count: number | null;
+  rank: string | null;
+  fetched_at: string | null;
 };
 
 /** One connected Telegram account that can reach a buyer — derived from a real scan. */

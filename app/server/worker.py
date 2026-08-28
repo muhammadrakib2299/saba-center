@@ -35,7 +35,10 @@ log = get_logger("worker")
 
 LEASE_SECONDS = 300
 POLL_SECONDS = 0.5
-SCHEDULER_EVERY_TICKS = 120
+#: How many idle poll cycles between scheduler ticks. At POLL_SECONDS this is ~20s, tight enough
+#: that the 60-second near-real-time channel job fires on time; when the worker is busy, ticks
+#: accrue faster and the scheduler runs more often still. schedule_due is cheap and idempotent.
+SCHEDULER_EVERY_TICKS = 40
 
 #: How long to wait before re-trying work that needs an unlocked vault. Long enough that a
 #: person has a chance to type a passphrase — the old exponential backoff gave them seven
@@ -387,12 +390,33 @@ async def _seller_conversation_scan(payload: dict[str, Any]) -> dict[str, Any]:
     return {"scan_id": report["scan_id"], "total": report["total"], "counts": report["counts"]}
 
 
+@handler("sync_price_channels")
+async def _sync_price_channels(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Near-realtime: re-read every buyer's price channels, without asking the bots. Cheap, so
+    it runs every couple of minutes; the hourly ``sync_prices_all`` still asks the bots."""
+    from .services.price_sync import sync_all
+
+    report = await sync_all(channels_only=True)
+    return report.as_dict()
+
+
 @handler("sync_prices_all")
 async def _sync_prices_all(_payload: dict[str, Any]) -> dict[str, Any]:
     """Hourly: ask every buyer for its price list and read its channels."""
     from .services.price_sync import sync_all
 
     report = await sync_all()
+    return report.as_dict()
+
+
+@handler("sync_buyer_books")
+async def _sync_buyer_books(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Hourly, and once on connect: mirror each connected account's own books with every buyer
+    it can reach (balance, account id, counts, rank). Per account, because a buyer keeps a
+    separate id and balance for each."""
+    from .services.price_sync import sync_buyer_books
+
+    report = await sync_buyer_books()
     return report.as_dict()
 
 

@@ -95,6 +95,30 @@ export function ConversationDrawer({
     messages.fetchNextPage();
   };
 
+  // Jump-to-newest: watch how far the reader has scrolled up, and re-pin to the bottom the
+  // moment they return to it — so an incoming page still lands them on the newest message.
+  const [showJump, setShowJump] = useState(false);
+  useEffect(() => {
+    const box = body.current;
+    if (!box) return;
+    const onScroll = () => {
+      const fromBottom = box.scrollHeight - box.scrollTop - box.clientHeight;
+      const nearBottom = fromBottom < 120;
+      pinnedToBottom.current = nearBottom;
+      setShowJump(!nearBottom && box.scrollHeight > box.clientHeight + 240);
+    };
+    box.addEventListener("scroll", onScroll, { passive: true });
+    return () => box.removeEventListener("scroll", onScroll);
+  }, [messages.isLoading]);
+
+  const jumpToNewest = () => {
+    const box = body.current;
+    if (!box) return;
+    pinnedToBottom.current = true;
+    setShowJump(false);
+    box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+  };
+
   const kindIcon =
     conversation.conversation_type === "bot" ? (
       <Icon.Buyers size={15} {...ICON} />
@@ -109,13 +133,7 @@ export function ConversationDrawer({
   const grouped =
     conversation.conversation_type !== "person" && conversation.conversation_type !== "bot";
 
-  const subtitle = [
-    conversation.username ? `@${conversation.username}` : null,
-    conversation.conversation_type,
-    conversation.member_count ? `${conversation.member_count.toLocaleString()} members` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const subtitle = conversation.username ? `@${conversation.username}` : null;
 
   const problem = messages.isError ? problemOf(messages.error) : null;
   const gone = problem?.code === "resource.conflict";
@@ -126,18 +144,28 @@ export function ConversationDrawer({
       subtitle={subtitle}
       icon={kindIcon}
       onClose={onClose}
-      width="max-w-2xl"
+      width="max-w-3xl"
       bodyRef={body}
       bodyClassName="p-0"
       header={
-        <IconButton label="Reload" onClick={() => messages.refetch()} disabled={messages.isFetching}>
-          <Icon.Refresh size={14} {...ICON} className={messages.isFetching ? "animate-spin" : undefined} />
-        </IconButton>
+        <>
+          <IconButton
+            label="Download this chat as a text file"
+            onClick={() => downloadChat(conversation, rows)}
+            disabled={rows.length === 0}
+          >
+            <Icon.Download size={14} {...ICON} />
+          </IconButton>
+          <IconButton label="Reload" onClick={() => messages.refetch()} disabled={messages.isFetching}>
+            <Icon.Refresh size={14} {...ICON} className={messages.isFetching ? "animate-spin" : undefined} />
+          </IconButton>
+        </>
       }
     >
       <div className="sticky top-0 z-10 border-b border-line bg-surface px-3 py-2">
         <SearchInput value={q} onChange={setQ} placeholder="Search messages" className="w-full" />
       </div>
+      <ChatMeta conversation={conversation} />
 
       {messages.isLoading ? (
         <div className="p-6">
@@ -196,10 +224,102 @@ export function ConversationDrawer({
         </ol>
       )}
 
+      {showJump && (
+        <div className="pointer-events-none sticky bottom-12 z-20 flex justify-center px-3">
+          <button
+            type="button"
+            onClick={jumpToNewest}
+            className="pointer-events-auto flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1.5 text-[11px] font-medium text-muted shadow-lg transition hover:text-ink"
+          >
+            <Icon.ArrowDown size={12} {...ICON} />
+            Jump to newest
+          </button>
+        </div>
+      )}
+
       <p className="sticky bottom-0 border-t border-line bg-surface px-4 py-1.5 text-center text-[10.5px] text-faint">
         Read live from Telegram. Nothing is saved.
       </p>
     </Drawer>
+  );
+}
+
+/* ================================================================= download */
+
+/** Save the loaded messages as a readable text file — the CSV only carries metadata (by the
+ *  no-stored-content rule), so this is the way to keep the actual conversation. It formats
+ *  exactly what the drawer shows, reads nothing new, and the browser writes the file locally. */
+function downloadChat(conversation: AccountConversation, rows: ChatMessage[]): void {
+  const title = conversation.title || (conversation.username ? `@${conversation.username}` : "chat");
+  const header = [
+    title,
+    conversation.username ? `@${conversation.username}` : "",
+    `type: ${conversation.conversation_type}`,
+    `${rows.length} messages · read live from Telegram, nothing stored`,
+    "=".repeat(48),
+    "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  let lastDay = "";
+  const lines: string[] = [];
+  for (const m of rows) {
+    const day = dayLabel(m.at);
+    if (day !== lastDay) {
+      lines.push("", `— ${day} —`, "");
+      lastDay = day;
+    }
+    if (m.service) {
+      lines.push(`   * ${m.text || "system message"}`);
+      continue;
+    }
+    const who = m.outgoing ? "You" : m.sender || title;
+    const media = m.media ? `[${m.media}${m.media_label ? `: ${m.media_label}` : ""}] ` : "";
+    lines.push(`[${clock(m.at)}] ${who}: ${media}${m.text}`.trimEnd());
+  }
+  const blob = new Blob([header + lines.join("\n") + "\n"], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${title.replace(/[^\w.-]+/g, "_").slice(0, 60)}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* ============================================================== chat header */
+
+/** The extra per-chat facts the operator asked to see: what kind of chat it is, how many
+ *  people, anything unread at scan time, when it last stirred, and the pinned/archived flags.
+ *  Everything here is from the scan snapshot already in hand — it reads nothing new. */
+function ChatMeta({ conversation }: { conversation: AccountConversation }) {
+  const pills: { label: string; tone?: "accent" }[] = [{ label: conversation.conversation_type }];
+  if (conversation.member_count != null)
+    pills.push({ label: `${conversation.member_count.toLocaleString()} members` });
+  if (conversation.unread_count)
+    pills.push({ label: `${conversation.unread_count.toLocaleString()} unread`, tone: "accent" });
+  if (conversation.last_activity_at)
+    pills.push({ label: `active ${dayLabel(conversation.last_activity_at)}` });
+  if (conversation.is_pinned) pills.push({ label: "pinned" });
+  if (conversation.is_archived) pills.push({ label: "archived" });
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-sunken/40 px-3 py-2">
+      {pills.map((pill, index) => (
+        <span
+          key={index}
+          className={cx(
+            "rounded-full px-2 py-0.5 text-[10.5px] font-medium capitalize",
+            pill.tone === "accent"
+              ? "bg-accent/12 text-accent"
+              : "bg-surface text-muted ring-1 ring-line",
+          )}
+        >
+          {pill.label}
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -218,8 +338,10 @@ function Bubble({ message, showSender }: { message: ChatMessage; showSender: boo
     <div className={cx("flex", mine ? "justify-end" : "justify-start")}>
       <div
         className={cx(
-          "max-w-[78%] rounded-[14px] px-3 py-1.5 text-[13px] leading-snug",
-          mine ? "rounded-br-[4px] bg-accent text-accent-ink" : "rounded-bl-[4px] bg-sunken text-ink",
+          "max-w-[80%] rounded-[16px] px-3.5 py-2 text-[13.5px] leading-relaxed shadow-sm",
+          mine
+            ? "rounded-br-[5px] bg-accent text-accent-ink"
+            : "rounded-bl-[5px] bg-sunken text-ink ring-1 ring-line/70",
         )}
       >
         {showSender && (

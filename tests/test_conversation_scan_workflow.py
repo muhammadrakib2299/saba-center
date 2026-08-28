@@ -165,6 +165,51 @@ def test_retried_task_reuses_the_same_scan_row_and_replaces_its_details(
         set_gateway(None)
 
 
+def test_a_dead_session_scan_is_terminal_and_does_not_retry(
+    data_dir: Path, tmp_path: Path, monkeypatch
+) -> None:
+    """[Q17], observed in the real import test: an account answers `whoami` during verification,
+    then its separate conversation scan opens a second connection and Telegram reports
+    *"The key is not registered"* — the fragile session died between the two connections.
+
+    Retrying re-dials and re-stresses a dead account for nothing, so the error is terminal:
+    ``run_scan`` records the failure and *returns* (the worker marks the task done) instead of
+    raising (which would burn all three attempts).
+    """
+    import asyncio
+
+    fake = _import(data_dir, tmp_path, [PHONE_A])
+    try:
+        fake.set_account(PHONE_A, conversations=_six_conversations())
+
+        from app.server.infra.telegram.fake import FakeAccountSession
+
+        async def dead_dialogs(self, limit: int = 500):
+            raise RuntimeError(
+                "The key is not registered in the system (caused by GetDialogsRequest)"
+            )
+
+        monkeypatch.setattr(FakeAccountSession, "dialogs", dead_dialogs)
+
+        with session_scope() as session:
+            account = session.scalar(select(Account).where(Account.phone == PHONE_A))
+            assert account is not None
+            scan = conversations.create_scan(session, account.id)
+            scan_id = scan.id
+
+        # Terminal errors return rather than raise — this is what stops the worker retrying.
+        result = asyncio.run(run_scan(scan_id))
+        assert result.get("session_dead") is True
+
+        with session_scope() as session:
+            row = session.get(ConversationScan, scan_id)
+            assert row is not None
+            assert row.status is ConversationScanStatus.FAILED
+            assert "key is not registered" in (row.error or "").lower()
+    finally:
+        set_gateway(None)
+
+
 def test_scan_failure_persists_status_and_error_without_touching_other_accounts(
     data_dir: Path, tmp_path: Path
 ) -> None:

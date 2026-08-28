@@ -65,6 +65,22 @@ class TestParsers:
         quote = parse_line("+964 | Iraq | 2.00$ | 🇮🇶")
         assert (quote.country_iso, quote.dial_code, quote.price_cents) == ("iq", "+964", 200)
 
+    def test_channel_prints_the_dial_code_without_a_plus(self) -> None:
+        """TG-Lion's price channel drops the ``+``: ``62 | 🇮🇩 | Indonesia | 0.20$``. The pipe
+        reader must still find the dial code, and the leading-junk trim must not eat it (a bare
+        digit is not junk here). Without this, every channel line was silently discarded — not
+        even filed as unreadable — so the channel published nothing at all."""
+        quote = parse_line("62 | 🇮🇩 | Indonesia | 0.20$")
+        assert quote is not None
+        assert (quote.country_iso, quote.dial_code, quote.price_cents) == ("id", "+62", 20)
+        # No flag either, but a code that belongs to exactly one country still resolves.
+        bare = parse_line("977 | Nepal | 0.35$")
+        assert bare is not None and (bare.country_iso, bare.price_cents) == ("np", 35)
+        # The rule of dashes the channel pads posts with is not a price and is not flagged.
+        result = parse_price_list("62 | 🇮🇩 | Indonesia | 0.20$\n+----------+----------+---------|")
+        assert [q.country_iso for q in result.quotes] == ["id"]
+        assert result.unparsed == []
+
     def test_a_dial_code_that_disagrees_with_its_iso_is_rejected(self) -> None:
         """A misread price routes stock to the wrong buyer, so disagreement fails closed."""
         assert parse_line("[🇪🇸]+998–ES: 1$") is None

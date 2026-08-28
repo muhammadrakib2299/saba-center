@@ -602,6 +602,15 @@ class BuyerBalanceRow(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     buyer_id: Mapped[int] = mapped_column(ForeignKey("buyers.id", ondelete="CASCADE"), index=True)
+    seller_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("seller_accounts.id", ondelete="SET NULL"), index=True
+    )
+    """Which connected account these books were read through. A buyer keeps a separate account
+    per operator Telegram, so the Buyers card shows the one the operator selected. Null means the
+    row predates per-account tracking."""
+    account_id: Mapped[int | None] = mapped_column(Integer)
+    """The buyer's own account number for us — TG GET's ``ID``, TG-Lion's ``Account ID``. It is
+    the buyer's identifier, never ours, and it is what the operator quotes in a support chat."""
     balance_cents: Mapped[int | None] = mapped_column(Integer)
     pending_cents: Mapped[int | None] = mapped_column(Integer)
     income_cents: Mapped[int | None] = mapped_column(Integer)

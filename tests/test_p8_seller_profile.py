@@ -392,10 +392,10 @@ def test_a_buyer_names_the_connected_accounts_that_can_reach_it(client, fake_gat
     )
 
 
-def test_first_sync_queues_the_three_tasks_that_make_an_account_useful(
-    client, fake_gateway
-) -> None:
-    """Connecting an account used to leave it inert until someone found the Sync button."""
+def test_first_sync_queues_the_tasks_that_make_an_account_useful(client, fake_gateway) -> None:
+    """Connecting an account used to leave it inert until someone found the Sync button. The
+    books pull comes last, so the scan above has recorded this account's routes to the buyers
+    before we try to read its books through them."""
     _connect("447700900123")
     fake_gateway.set_seller("447700900123", conversations=_six())
     _unlock(client)
@@ -407,6 +407,7 @@ def test_first_sync_queues_the_three_tasks_that_make_an_account_useful(
         "seller_sync",
         "seller_conversation_scan",
         "sync_prices_all",
+        "sync_buyer_books",
     ]
 
     # Status is correlated by the ids POST handed back — never by "the most recent of that
@@ -419,7 +420,7 @@ def test_first_sync_queues_the_three_tasks_that_make_an_account_useful(
         if not run_once(owner="first-sync-test"):
             break
     done = client.get("/api/v1/sellers/447700900123/first-sync", params={"tasks": ids}).json()
-    assert [task["state"] for task in done["tasks"]] == ["done", "done", "done"]
+    assert [task["state"] for task in done["tasks"]] == ["done", "done", "done", "done"]
 
     # And the account is genuinely no longer inert: its chats are known.
     assert client.get("/api/v1/sellers/447700900123/conversations").json()["total"] == 6

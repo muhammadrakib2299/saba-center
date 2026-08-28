@@ -387,8 +387,42 @@ def resolve_password(raw: str | None) -> str | None:
     return master + raw[len(_KOOKEEY_PASSWORD_TEMPLATE) :]
 
 
+#: kookeey's gateway hostname carries the provider's name. Used to scope the username
+#: rewrite below to kookeey exits only — no other provider composes a username this way.
+_KOOKEEY_HOST_MARKER = "kookeey"
+
+
+def is_kookeey(host: str | None) -> bool:
+    return _KOOKEEY_HOST_MARKER in (host or "").lower()
+
+
+def resolve_username(raw: str | None, *, host: str | None = None) -> str | None:
+    """Put the account's *current* security name into a kookeey gateway username.
+
+    kookeey composes the username as ``<developer id>-<security name>``. The security name
+    is one account-wide setting (Residential → Proxy Generator → Security), so changing it
+    invalidates every username ever written into a sidecar — and a sidecar is a snapshot
+    taken by the registrator, which never hears about the change.
+
+    That is precisely the outage of 2026-08-27→28. It presented as a password problem and
+    was not one: a password generated *that minute* by kookeey's own Proxy Generator still
+    failed under the sidecar's stale username, while the sidecar's own country and session
+    worked perfectly under the current one. Only this segment was wrong.
+
+    Idempotent, scoped to kookeey hosts, and inert unless a security name is configured —
+    the developer id in front is the account's own and is always kept.
+    """
+    name = get_settings().kookeey_security_name
+    if not raw or not name or not is_kookeey(host):
+        return raw
+    developer_id, separator, _stale_name = raw.partition("-")
+    if not separator or not developer_id:
+        return raw
+    return f"{developer_id}-{name}"
+
+
 def resolved_value(proxy: ProxyValue | None) -> ProxyValue | None:
-    """The sidecar's proxy with its password resolved to what the exit expects."""
+    """The sidecar's proxy with both credential halves resolved to what the exit expects."""
     if proxy is None:
         return None
     return ProxyValue(
@@ -396,7 +430,7 @@ def resolved_value(proxy: ProxyValue | None) -> ProxyValue | None:
         host=proxy.host,
         port=proxy.port,
         rdns=proxy.rdns,
-        username=proxy.username,
+        username=resolve_username(proxy.username, host=proxy.host),
         password=resolve_password(proxy.password),
     )
 

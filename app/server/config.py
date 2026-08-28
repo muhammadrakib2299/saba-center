@@ -68,11 +68,32 @@ class Settings(BaseSettings):
     verify_timeout_s: int = 45
 
     # --- proxy provider ------------------------------------------------------
+    #
+    # kookeey's residential gateway takes the whole proxy in the credential itself:
+    #
+    #     username = <developer id>-<security name>
+    #     password = <security pass>-<iso code>-<session>[-<rotate time>]
+    #
+    # The developer id, country and session come from the account's own sidecar. The two
+    # *security* halves are a single account-wide identity, set under Residential → Proxy
+    # Generator → Security, and changing it invalidates every credential ever written into
+    # a sidecar — both halves, not just the password.
     kookeey_master_password: str | None = None
-    """The operator's kookeey master password. Used only to resolve the
-    ``KOOKEEY_AUTHPWD-…`` template some registrators write into sidecars; never logged,
-    never shown, never stored in the database. Set via ``TGSELL_KOOKEEY_MASTER_PASSWORD``
-    in ``.env`` or the process environment."""
+    """The **security pass**: the first segment of a kookeey gateway password.
+
+    Named ``master password`` before the composition above was understood, and kept under
+    that name so existing ``.env`` files keep working. Read from
+    ``TGSELL_KOOKEEY_MASTER_PASSWORD``. Never logged, never shown, never stored in the
+    database."""
+
+    kookeey_security_name: str | None = None
+    """The **security name**: the segment after the developer id in a gateway username.
+
+    Without this, a sidecar written before the account's security identity changed keeps
+    dialling as ``<developer id>-<old name>`` and the exit rejects it however correct the
+    password is — verified against the live exit on 2026-08-28, where a freshly generated
+    password still failed under the old username. Set via ``TGSELL_KOOKEEY_SECURITY_NAME``.
+    Unset leaves every username untouched."""
 
     # --- behaviour ---------------------------------------------------------
     verification_stale_days: int = 7

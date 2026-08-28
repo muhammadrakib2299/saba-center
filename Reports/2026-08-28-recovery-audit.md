@@ -54,7 +54,7 @@ outside this repository are not, and cannot be from here.
 
 | # | Finding | Status |
 |---|---|---|
-| **C1** | kookeey exits reject their credentials | **OPEN — needs you at kookeey.net.** No code change can fix it |
+| **C1** | kookeey exits reject their credentials | **FIXED — 9/9 exits reachable.** See the amendment below; my "no code change can fix it" was wrong |
 | **C2** | Master password in pushed git history | **OPEN — needs rotation at the provider**, then optionally a history purge |
 | **C3a** | Locked-vault proxy check left a stale `health="ok"` | **FIXED** — now records `unknown` |
 | **C3b** | Readiness reported "Signs in: verified" on a failed dial | **FIXED** — reads `verify_result` |
@@ -79,6 +79,40 @@ Verified after the fixes: **488 passed, 5 skipped, 0 failed** (was 477 — the 1
 `tests/test_locked_vault_gaps.py`), `ruff check` and `ruff format --check` both clean, app starts
 and serves. Eight of the eleven new tests were confirmed to **fail against the pre-fix code**;
 the other three are deliberate regression guards that must pass in both states.
+
+### Amendment, 2026-08-28 — C1 was half wrong, and is now fixed
+
+A follow-up investigation of the kookeey account overturned this report's central conclusion.
+The evidence in **C1** was sound; the inference drawn from it was not.
+
+**What C1 got right.** The change was provider-side. Our stored credential never drifted — the
+8/8 fingerprint match holds — and the exit was up throughout.
+
+**What C1 got wrong.** It concluded *"no code change can fix it"* and sent you to kookeey to
+renew or rotate. That was wrong, and it was wrong because the investigation stopped at the
+password. kookeey composes the credential from **two** account-wide values:
+
+```text
+username = <developer id>-<security name>
+password = <security pass>-<iso code>-<session>[-<rotate time>]
+```
+
+The account's **security name** had changed. The sidecars still carried the old one, and
+`resolve_password` could only ever rewrite the password half — so no value of
+`TGSELL_KOOKEEY_MASTER_PASSWORD` could have fixed it. Proved by dialling a password generated
+that minute by kookeey's own Proxy Generator: it **still failed** under the sidecar's username,
+and the sidecar's own country and session **succeeded** under the current one.
+
+**The fix was code plus configuration:** a new `resolve_username()` and
+`TGSELL_KOOKEEY_SECURITY_NAME`. Result: **9 of 9 real sidecars now reach Telegram** through their
+own country exit, 335–522 ms. Nothing was renewed, rotated or purchased at kookeey.
+
+The methodological lesson is worth keeping: "the credentials are byte-identical and the provider
+rejects them" is consistent with *both* a provider-side revocation *and* a stale credential the
+code cannot express. This report asserted the first without ruling out the second.
+
+Full detail in [`docs/kookeey/`](../docs/kookeey/README.md); **C2 (the leaked secret) remains
+open and still needs rotation.**
 
 ---
 

@@ -84,7 +84,7 @@ def build_credential(session: Session, account: Account) -> AccountCredential:
     if account.proxy_id:
         row = session.get(Proxy, account.proxy_id)
         if row is not None:
-            from .proxies import resolve_password
+            from .proxies import resolve_password, resolve_username
 
             password = secret_box.decrypt(
                 row.password_enc, table="proxies", column="password", row=f"{row.host}:{row.port}"
@@ -93,7 +93,11 @@ def build_credential(session: Session, account: Account) -> AccountCredential:
                 kind=row.kind,
                 host=row.host,
                 port=row.port,
-                username=row.username,
+                # The username carries the account's security name, and that is an
+                # account-wide setting the sidecar cannot know has changed. Resolving it
+                # here — like the password below — is what lets a re-verify recover an
+                # account imported before the change, with no re-import.
+                username=resolve_username(row.username, host=row.host),
                 # Resolve a KOOKEEY_AUTHPWD-… template at *dial* time, not only at import.
                 # The stored password is the sidecar's; for kookeey exits it is a template
                 # that needs the operator's master password. Without this, an account imported

@@ -435,10 +435,15 @@ so it cannot drift from reality.
 
 ### 3.20 `settings`
 
-`key` · `value` (JSON) · `updated_at` · `updated_by`. Operator-tunable preferences only:
+`key` · `value` (JSON) · `updated_at` · `updated_by`. Operator-tunable preferences —
 retention days, staleness days, breaker thresholds, confirmation threshold, price-drop alert
-percentage. **No secrets, and no safety-critical defaults** (**C1**) — a run's dry/live nature
-and its account set come from the request and the token, never from a settings row.
+percentage — plus three rows the system writes for itself: `vault.key` (the **wrapped vault
+key**, `updated_by = operator`), `settlement.token_secret` (minted on first use), and the
+scheduler's `job.last_run.*` stamps. **No plaintext secrets, and no safety-critical
+defaults** (**C1**) — a run's dry/live nature and its account set come from the request and
+the token, never from a settings row. But `vault.key` makes the file more than a cache:
+**delete `app.db` and every encrypted backup and `credential.enc` becomes permanently
+undecryptable.** A wipe empties tables; it never deletes the file (OPERATIONS §5).
 
 ### 3.21 `conversation_scans`
 

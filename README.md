@@ -292,7 +292,7 @@ file would publish a live account.
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 482 tests, incl. acceptance against the real folders
+├── tests/                    # 693 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

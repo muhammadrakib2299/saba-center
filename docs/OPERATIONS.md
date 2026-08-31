@@ -145,6 +145,25 @@ Nightly, automatic, encrypted, 14 daily + 8 weekly.
 
 Fifteen minutes, quarterly. A backup that has never been restored is a hypothesis.
 
+**Reset a machine to fresh — without bricking the backups.** Done on the laptop 2026-08-31
+(SESSION §78). The trap: the wrapped vault key is a `settings` row *inside* `app.db`
+(DATABASE §3.20), so "delete the database" taken literally destroys the only thing that can
+ever decrypt the `.enc` backups and the vault's `credential.enc` files. A reset therefore
+empties tables; it never deletes the file.
+
+1. Stop the app. Confirm no process holds the DB.
+2. Snapshot cold: `VACUUM INTO` a copy of `app.db`, and zip `data/vault/`, into
+   `data/backups/pre-fresh-<date>/`. Open the copy and count what you are about to delete —
+   the wipe inherits the restore drill's rule: unverified, it is a hypothesis.
+3. Wipe rows: `DELETE` from every table **except** `alembic_version`, and in `settings` keep
+   only `vault.key`. Then `VACUUM`. The schema stays at head, the passphrase stays the same,
+   startup's `upgrade head` is a no-op.
+4. Clear the files: `vault/accounts/*`, `vault/sellers/*`, `quarantine/*`; truncate the logs.
+   Keep `backups/` — it is the recovery net, and step 3 kept it decryptable.
+5. Afterward: sellers re-link by SMS, buyers re-seed at startup, `settlement.token_secret`
+   re-mints itself, and `TGSELL_SAFE_MODE` should be `true` in `.env` — fresh means safe.
+6. Delete the `pre-fresh-<date>/` folder (it is plaintext) once the fresh start is confirmed.
+
 ## 6. Housekeeping
 
 | Task | Cadence | Note |

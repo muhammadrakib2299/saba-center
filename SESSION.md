@@ -24,9 +24,9 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev` and `main` at §78, identical, pushed. The §77 push turned CI red on both branches — three shell-cache tests that pass only where `app/web/dist` exists, which is every workstation and no CI runner. §78 makes them hermetic |
+| **Branch** | `dev` and `main` at §78, identical, pushed. The §77 push turned CI red on both branches — three shell-cache tests that pass only where `app/web/dist` exists, which is every workstation and no CI runner. §78 made them hermetic; **both re-runs finished green** |
 | **Tests** | **693 run — 688 passed, 5 skipped, 0 failed** (`pytest -q`, laptop, 2026-08-31; the acceptance tests ran — the real folders are here) |
-| **Gates** | `ruff check` and `ruff format --check` clean on the changed file; CI re-runs on this push |
+| **Gates** | `ruff check` and `ruff format --check` clean on the changed file; **CI green on `dev` and `main`** (runs 33413479106 · 33413481852, both matrix legs + web + secret scan) |
 | **Schema head in code** | `e2f7a9c14d58` — `account_conversations.details`. §78 added no migration |
 | **Runtime here** | **Python 3.12.10** — the pinned version. The office desktop runs 3.14; CI covers both |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of both leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
@@ -7186,8 +7186,17 @@ real artefact.
 
 **Verified.** The file: 4 passed. The suite: **693 — 688 passed, 5 skipped, 0 failed**
 (laptop, py3.12.10, the acceptance tests among the passes). `ruff check` and
-`ruff format --check` clean. Pushed to `dev` and `main` — identical again — to re-run the
-red workflows.
+`ruff format --check` clean. Pushed to `dev` and `main` — identical again — and **both
+re-runs finished green** (33413479106 · 33413481852): server on 3.12 and 3.14, web build,
+secret scan.
 
-**Files.** `tests/test_the_interface_updates_without_a_hard_reload.py` · SESSION.md; on this
-machine only (untracked): `.env`, `data/`.
+**Docs squared afterward.** README's tree still said *482 tests* from before the office
+sessions — now 693. DATABASE §3.20 claimed the settings table holds *no secrets* — it holds
+the wrapped vault key, which is exactly the belief that makes `app.db` look disposable; the
+section now names the three system rows and the consequence. And the wipe procedure this
+entry describes is now OPERATIONS §5, so the next reset starts from the doc instead of from
+the near-miss.
+
+**Files.** `tests/test_the_interface_updates_without_a_hard_reload.py` · SESSION.md ·
+README.md · docs/DATABASE.md · docs/OPERATIONS.md; on this machine only (untracked):
+`.env`, `data/`.

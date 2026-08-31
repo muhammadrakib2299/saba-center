@@ -1411,6 +1411,9 @@ export type SaleRow = {
   sold_at: string;
   verification_deadline_at: string | null;
   verified_at: string | null;
+  /** When the buyer refused to verify while our session was still live (TG GET's active-session
+   *  "wait 24 hours"). A blocked, unverified sale is pending on our sign-out, not the clock. */
+  blocked_at: string | null;
   source: string;
   /** Signed total of this sale's corrections. The sale itself is never edited (B19). */
   adjustment_cents: number;

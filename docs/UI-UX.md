@@ -109,11 +109,18 @@ Row actions: open drawer · verify · hold/release · quarantine · copy phone.
 Bulk: verify · hold · release · **Sell selected →**.
 
 State quick-tabs sit above the table with live counts:
-**All · Ready · Sellable · [Awaiting proof] · [2FA] · [Offered] · Sold · [Banned] · [Frozen] ·
-[Dead] · [Deleted] · [Set aside]**.
+**All · Ready · Sellable · [Unverified] · [2FA] · [Held] · [Offered] · Sold · [Banned] ·
+[Frozen] · [Dead] · [Deleted] · [Set aside]**.
 
 In the ordinary case that is four tabs. The bracketed ones appear only when they hold
 something.
+
+The quick tabs are the **one** control for the availability axis (2026-09-01). The Status
+column used to carry a `multi` filter dropdown of the same states — the same axis under two
+controls, and named twice over (the tab said *Awaiting proof* / *Set aside* where the dropdown
+said `unverified` / `quarantined`). The dropdown is gone; the Status column still sorts. The
+table's summary line — *"N accounts · $X on this page · N ready"* — went with it: the tab
+already selected and the Ready column beside it said the same things.
 
 The four fate tabs — **Banned · Frozen · Dead · Deleted** — are the operator's own verdict on
 stock that did not sell, and are a different axis from *availability*: each is a `quarantined`
@@ -135,12 +142,15 @@ that sign in, so normally nothing is in it. It cannot be dropped outright, becau
 removes the row, a network failure never does. With every exit rejecting on 2026-08-31 all
 seven accounts sat there, and with no tab an operator would import seven and read
 *Sellable 0 · Ready 0* with nothing on screen holding them. So it appears only when something
-is waiting, labelled **Awaiting proof** — the same words D41 and the import report use.
+is waiting, labelled **Unverified** (the import report's tile still calls the same state
+*Awaiting proof*).
 
-*Held* has no tab (removed 2026-08-31): holding is still an action in each row's `…` menu and
-`held` is still an option in the Status column filter, so a held account is found there. The
-*Stale* and *No country* toolbar checkboxes went the same day; both filters still work from the
-URL and still render as removable chips, so a saved link is unaffected.
+*Held* is a conditional tab again (2026-09-01), present only when an account is held. §71
+removed the standing Held tab and leaned on the Status column's filter to reach a held account;
+now that the filter is gone (it duplicated the tabs), the tab is the only way to that state, so
+it comes back on the same bracketed-when-non-empty terms as the others. The *Stale* and
+*No country* toolbar checkboxes were removed 2026-08-31; both filters still work from the URL and
+render as removable chips, so a saved link is unaffected.
 
 Three things were wrong here before 2026-08-31 and are pinned by tests now: *Held* counted
 `held + locked_2fa` but filtered on `held` alone, so the badge and the tab disagreed;
@@ -283,6 +293,14 @@ it into a live-price screen made a current-price surface read as half a stock re
   and a sale still pending after it is the one that needs a person. The column had been
   described here as "Pending with countdown" for several revisions while the table drew a
   static pill; it exists as of 2026-08-31.
+- **The window is the one the buyer's own message named, and a blocked sale says so** (2026-09-01).
+  Reconciliation writes the buyer's stated wait to the sale — TG GET's *"verified after 3600
+  seconds"*, its active-session *"Please wait 24 hours"* — so the countdown reflects the buyer,
+  not a per-buyer default set once at sale time. And a sale the buyer will not verify while our
+  session is live (`blocked_at`) reads **blocked · sign out** in red rather than a countdown: it
+  is pending on *our* sign-out, not the clock, and once its ordinary one-hour window elapsed the
+  old column called it *overdue* and pointed at the buyer instead of the fix. The Sales tile
+  counts *blocked* as its own bucket, apart from *pending* and *overdue*.
 - The **Δ** column was removed the same day — a third money column for one subtraction. What
   it signalled stayed: a shortfall paints the **Paid** figure amber, warms the row, and is
   counted by the *Paid under quote* tile, so the fact is on screen three ways.

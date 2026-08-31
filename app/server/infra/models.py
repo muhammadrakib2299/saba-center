@@ -600,6 +600,12 @@ class Sale(Base):
     verification_deadline_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     verified_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     rejected_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    blocked_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """The buyer would not verify while our session was still live — TG GET's "you have an
+    active session you haven't logged out from. Please wait 24 hours". Set from
+    reconciliation, cleared when the sale verifies. A blocked sale is pending on *our*
+    sign-out, not on the buyer's clock, so the Sales page names it rather than counting down
+    to a deadline that cannot arrive until the account is signed out."""
     source: Mapped[str] = mapped_column(String(20), default="app")
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 

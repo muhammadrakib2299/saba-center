@@ -304,6 +304,10 @@ one-way door.
 
 ```
 GET    /sales                    ?from=&to=&buyer=&country=&verified=&page=
+                                 each row carries `verification_deadline_at`, `verified_at`
+                                 and `blocked_at` — the last set when the buyer will not verify
+                                 while our session is live (TG GET's active-session "wait 24
+                                 hours"), so the Window reads "blocked — sign out". CSV too
 GET    /sales/summary            → {total_cents, count, per_buyer[], per_country[], per_day[],
                                     promised_vs_paid_cents}
 GET    /sales/{id}/receipt       the raw buyer confirmation, verbatim

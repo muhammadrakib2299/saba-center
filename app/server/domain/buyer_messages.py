@@ -145,6 +145,12 @@ _TGGET_CANNOT_VERIFY = re.compile(
 
 _ACTIVE_SESSION = re.compile(r"active\s+session", re.I)
 
+#: "…Please wait 24 hours to verify the number" — TG GET restarts the verification clock when
+#: it finds our session still live. A bare "wait N hours", distinct from TG-Lion's "wait time:
+#: N hrs" receipt, and the reason a blocked sale must NOT count down to the buyer's ordinary
+#: 1-hour window: it is twenty-four hours from the block, not one hour from the sale.
+_TGGET_WAIT_HOURS = re.compile(r"wait\s+(?P<hours>\d+)\s*hours?", re.I)
+
 #: ❄️ - The account +5978219717 is frozen by the company.
 #:
 #: TG GET refusing the number outright. It comes *before* any receipt, so no price was
@@ -177,9 +183,16 @@ def parse_event(text: str) -> BuyerEvent | None:
     if (m := _TGGET_CANNOT_VERIFY.search(raw)) is not None:
         phone = normalise_phone(m.group("phone"))
         if _ACTIVE_SESSION.search(m.group("rest")):
-            # Ours to fix: the account is still alive and still sellable once signed out.
+            # Ours to fix: the account is still alive and still sellable once signed out. The
+            # buyer names how long it will wait before we can retry — 24 hours — and that is
+            # the window this sale is really against, not the ordinary 1-hour one.
+            wait = _TGGET_WAIT_HOURS.search(m.group("rest"))
             return BuyerEvent(
-                EventKind.BLOCKED, phone, detail="active session not signed out", raw=raw
+                EventKind.BLOCKED,
+                phone,
+                verification_seconds=int(wait.group("hours")) * 3600 if wait else None,
+                detail="active session not signed out",
+                raw=raw,
             )
         # No reason given: the buyer took the number and could not verify it. Nothing is
         # owed and nothing is coming — the same shape as TG-Lion's `Freeze … No Add`.

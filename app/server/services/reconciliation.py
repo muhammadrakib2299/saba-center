@@ -196,6 +196,10 @@ def _finalize_sale(
     now = utcnow()
     was_pending = sale.verified_at is None
     sale.verified_at = sale.verified_at or now
+    # A credited sale is no longer blocked on our sign-out, whatever the buyer said before it
+    # paid; and the offer's verdict, which may have read BLOCKED in between, is now SOLD.
+    sale.blocked_at = None
+    offer.verdict = Verdict.SOLD
     if not sale.raw_price_line:
         sale.raw_price_line = event.raw[:500]
 
@@ -249,6 +253,12 @@ def _apply(
     elif account is not None and offer.account_id is None:
         offer.account_id = account.id
 
+    # The sale this event is about, if we already recorded one. The buyer's later messages —
+    # the receipt's window, a "wait 24 hours" block, the credit — all land on this same row,
+    # which is what the Sales page reads. Reconciliation used to update the *offer* and leave
+    # the sale untouched, so the Window column never moved after the sale was first booked.
+    sale = _find_sale(session, buyer.id, event.phone)
+
     if event.kind is EventKind.RECEIVED:
         offer.quoted_price_cents = event.price_cents
         if event.verification_seconds:
@@ -259,6 +269,12 @@ def _apply(
             offer.verification_deadline_at = utcnow() + timedelta(
                 seconds=event.verification_seconds
             )
+            # …and the sale's deadline moves with it, anchored to the sale rather than to now
+            # so a receipt read a day after the sale does not push the window a day out.
+            if sale is not None and sale.verified_at is None:
+                sale.verification_deadline_at = sale.sold_at + timedelta(
+                    seconds=event.verification_seconds
+                )
         # Not `AWAITING_REPLY`: nothing of ours is in flight. Startup recovery turns every
         # awaiting-reply offer into `needs_attention` ("run.interrupted_awaiting_reply"), so
         # every reconcile used to manufacture a fresh crop of false alarms at the next boot.
@@ -279,8 +295,18 @@ def _apply(
     offer.error_detail = event.detail or None
 
     if event.kind is EventKind.BLOCKED:
+        # The buyer will not verify while our session is live, and it restarts its clock —
+        # "Please wait 24 hours". The sale is not overdue on the buyer's ordinary 1-hour
+        # window; it is pending on *our* sign-out. Record that on the sale so the Sales page
+        # says "blocked — sign out" rather than counting down to a deadline that cannot come.
         report.accounts_blocked.append(event.phone)
         offer.sign_out_required = True
+        if sale is not None and sale.verified_at is None:
+            sale.blocked_at = utcnow()
+            if event.verification_seconds:
+                sale.verification_deadline_at = utcnow() + timedelta(
+                    seconds=event.verification_seconds
+                )
         return
 
     if event.kind in (EventKind.REJECTED, EventKind.FROZEN):
@@ -295,14 +321,13 @@ def _apply(
         return
 
     # --- sold -------------------------------------------------------------
-    existing = _find_sale(session, buyer.id, event.phone)
-    if existing is not None:
+    if sale is not None:
         report.sales_already_known += 1
         # A pending sale (e.g. a TG-Lion country with a wait time) is *finalised* the
         # moment the buyer's confirming message arrives: mark it verified and, if the
         # credited amount differs from what we recorded, keep the difference as a
         # truthful SaleAdjustment (B19) rather than silently rewriting history.
-        if _finalize_sale(session, existing, offer, event, source=source):
+        if _finalize_sale(session, sale, offer, event, source=source):
             report.sales_verified.append(event.phone)
     else:
         price = event.price_cents or 0

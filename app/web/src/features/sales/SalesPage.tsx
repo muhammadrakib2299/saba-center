@@ -153,10 +153,16 @@ export function SalesPage() {
   // just money that has not landed yet.
   const nowMs = Date.now();
   const unverified = all.filter((sale) => !sale.verified_at);
-  const pending = unverified.filter(
+  // Blocked is its own bucket, kept out of pending/overdue: a sale the buyer will not verify
+  // while our session is live is not waiting on the clock, it is waiting on our sign-out, and
+  // counting it as "overdue" (which is what happened once its 1-hour window elapsed) points
+  // the operator at the buyer instead of at the fix.
+  const blocked = unverified.filter((sale) => sale.blocked_at).length;
+  const onTheClock = unverified.filter((sale) => !sale.blocked_at);
+  const pending = onTheClock.filter(
     (sale) => !sale.verification_deadline_at || Date.parse(sale.verification_deadline_at) > nowMs,
   ).length;
-  const overdue = unverified.length - pending;
+  const overdue = onTheClock.length - pending;
 
   const columns: Column<SaleRow>[] = [
     {
@@ -331,8 +337,14 @@ export function SalesPage() {
               icon={<Icon.Sales size={13} {...ICON} />}
               loading={summary.isLoading}
               sub={
-                overdue > 0
-                  ? `${pending} inside the window · ${overdue} overdue`
+                overdue > 0 || blocked > 0
+                  ? [
+                      `${pending} inside the window`,
+                      overdue > 0 ? `${overdue} overdue` : null,
+                      blocked > 0 ? `${blocked} blocked` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
                   : `${pending} still inside the verification window`
               }
             />
@@ -447,7 +459,7 @@ export function SalesPage() {
               loading={sales.isLoading}
               error={sales.error}
               onRetry={() => sales.refetch()}
-              rowTone={(row) => (delta(row) ? "warn" : undefined)}
+              rowTone={(row) => ((row.blocked_at && !row.verified_at) || delta(row) ? "warn" : undefined)}
               // The table pins these right and gives them a header. As a column with
               // `pin: "right"` they landed between Verified and Source with a blank
               // heading — that option is declared on Column and does nothing.
@@ -502,6 +514,25 @@ export function SalesPage() {
  *  Re-rendered by the page's 60s ticker, so it stays honest without its own timer. */
 function Window({ sale, nowMs }: { sale: SaleRow; nowMs: number }) {
   if (sale.verified_at) return <span className="text-[11px] text-faint">—</span>;
+
+  // Blocked takes precedence over the clock. The buyer will not verify while our session is
+  // still live on the number (TG GET's "active session … wait 24 hours"), so a countdown is a
+  // false promise — the money cannot come until the account is signed out. This is the state
+  // the operator most needs to see, and the one the old Window column showed as "overdue".
+  if (sale.blocked_at) {
+    const until = sale.verification_deadline_at
+      ? ` The buyer said it would wait until ${new Date(sale.verification_deadline_at).toLocaleString()}.`
+      : "";
+    return (
+      <span
+        className="text-[11.5px] font-semibold text-bad"
+        title={`The buyer will not verify while your session is still live on this number — sign the account out.${until}`}
+      >
+        blocked · sign out
+      </span>
+    );
+  }
+
   if (!sale.verification_deadline_at)
     return (
       <span className="text-[11px] text-faint" title="This buyer named no window.">

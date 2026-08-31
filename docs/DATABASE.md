@@ -395,10 +395,19 @@ can page through text without dragging accounting columns along. Also the classi
 `id` · `offer_id` (FK unique) · `buyer_id` · `account_phone` (**denormalised snapshot** —
 survives account purge) · `account_country_iso` · `price_cents` NOT NULL · `currency` ·
 `price_source` · `raw_price_line` · `quoted_price_cents` · `sold_at` ·
-`verification_deadline_at` · `verified_at` · `rejected_at` · `source` (`app`/`legacy_ledger`) ·
-`created_at`.
+`verification_deadline_at` · `verified_at` · `rejected_at` · `blocked_at` · `source`
+(`app`/`legacy_ledger`) · `created_at`.
 
-The repository exposes no `UPDATE` except setting `verified_at` / `rejected_at`.
+`blocked_at` (nullable) is set from reconciliation when the buyer refuses to verify while our
+session is still live — TG GET's *"you have an active session … Please wait 24 hours"*. Such a
+sale is pending on **our** sign-out rather than on the buyer's clock; the Sales page reads it to
+say *"blocked — sign out"* instead of counting down. Cleared when the sale verifies. The
+buyer's stated wait (`verified after 3600 seconds`, `wait 24 hours`) is written to
+`verification_deadline_at` at the same time, so the window is the one the buyer named, not the
+buyer's default.
+
+The repository exposes no `UPDATE` except setting `verified_at` / `rejected_at` / `blocked_at`
+and the reconciliation of the buyer's stated deadline.
 
 ### 3.15 `sale_adjustments`
 

@@ -83,6 +83,7 @@ def list_sales(
                 sold_at=sale.sold_at,
                 verification_deadline_at=sale.verification_deadline_at,
                 verified_at=sale.verified_at,
+                blocked_at=sale.blocked_at,
                 source=sale.source,
                 adjustment_cents=int(adjustments.get(sale.id, 0)),
                 net_cents=sale.price_cents + int(adjustments.get(sale.id, 0)),
@@ -213,7 +214,9 @@ def export_csv(
             "quoted_cents",
             "paid_cents",
             "price_source",
+            "verification_deadline_at",
             "verified_at",
+            "blocked_at",
             "source",
             "raw_line",
         ]
@@ -228,7 +231,9 @@ def export_csv(
                 sale.quoted_price_cents if sale.quoted_price_cents is not None else "",
                 sale.price_cents,
                 sale.price_source,
+                sale.verification_deadline_at.isoformat() if sale.verification_deadline_at else "",
                 sale.verified_at.isoformat() if sale.verified_at else "",
+                sale.blocked_at.isoformat() if sale.blocked_at else "",
                 sale.source,
                 safe(sale.raw_price_line),
             ]

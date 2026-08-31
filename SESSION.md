@@ -7295,3 +7295,61 @@ error page"), though the server answered `200` on `/` and `/api/v1/health` throu
 operator is using it. So the change is confirmed from the build and the layout, not by eye.
 
 **Files.** `app/web/src/features/sales/SalesPage.tsx` · docs: UI-UX.
+
+## 81 · 2026-09-01 — Inventory says each state once, and the Window says what the buyer said
+
+Two asks, two screens.
+
+**Inventory — the same state, said twice.** The quick tabs and the Status column's filter
+dropdown both filtered *availability*, and named it differently doing so: the tab read *Awaiting
+proof* where the dropdown read `unverified`, *Set aside* where it read `quarantined`. On the
+operator's instruction:
+
+- The table's summary line — *"19 accounts · $12.10 on this page · 19 ready"* — is gone; the
+  selected tab and the Ready column already said it, and `worthOnPage`/`readyOnPage` went with it.
+- *Awaiting proof* → **Unverified**, so the tab matches the state.
+- The Status column's `multi` filter dropdown is **removed** — the tabs are the one control for
+  the axis now. The column still sorts. `AVAILABILITIES` and the availability half of
+  `onColumnFilters` went with it.
+- **Held** returns as a conditional tab (present only when something is held). §71 removed the
+  standing Held tab and reached a held account through that dropdown; with the dropdown gone the
+  tab is the only route to the state, so it comes back on the bracketed-when-non-empty terms every
+  other niche state uses. The 2FA metadata column stays — it carries the R2 gap (set, no password),
+  which the `locked_2fa` *state* does not.
+
+**Sales — the Window counted down to the wrong clock.** The operator sold `+5977664410` (Suriname)
+to TG GET by hand, and TG GET answered *"Cannot verify the account … you have an active session you
+haven't logged out from. Please wait 24 hours."* An hour later — TG GET's ordinary window — the
+Window column read **overdue**, pointing at the buyer when the fix was ours: sign the account out.
+Two faults behind it:
+
+- **Reconciliation updated the *offer*, never the *sale*.** The Sales page reads
+  `sales.verification_deadline_at`, set once at record time; a receipt or a block read afterwards
+  landed on the offer and never reached the row. `_apply` now writes the buyer's stated window to
+  the sale too — `RECEIVED`'s *"verified after 3600 seconds"* anchored to `sold_at` (a late read
+  does not push it forward), `BLOCKED`'s 24 hours from the block.
+- **The active-session block had no window and no state.** `_TGGET_WAIT_HOURS` reads the *"wait 24
+  hours"*, a new nullable `sales.blocked_at` (migration `a3e8d1c6f204`) records that the sale is
+  pending on our sign-out, and the credit later clears it and settles the offer to `sold`. The
+  Window reads **blocked · sign out** in red instead of a countdown, and the Sales tile counts
+  *blocked* as its own bucket, apart from *pending* and *overdue*. TG GET's *"has been verified and
+  0.70$ has been added"* already read as a sale; that path now also clears the block.
+
+**What is not built, and why.** A blocked sale has no *Sign out* button: the hand-sale marked the
+account `sold`, so it is not sellable-by-hand, and `settlement.settle` refuses a non-destructive
+verdict — resuming the one-way door for it touches the `log_out` path and wants its own session.
+Tracked in `TODO.md`. These are TG GET's message formats; the other buyers carry their own, parsed
+by their own patterns, and the sale-window mechanism is buyer-agnostic.
+
+**Verified.** `ruff check` and `ruff format --check app/ tests/` clean; `tsc -b` clean; the UI
+builds. Five new tests in `test_a_blocked_sale_waits_on_the_sign_out.py` — the block parsed with its
+24 hours, the credit parsed as a sale, the block marking the row and resetting the window, a receipt
+reaching the sale row anchored to the sale, and the credit clearing the block and verifying. Full
+suite **704 — 699 passed, 5 skipped, 0 failed**. Migration additive and nullable; the Chrome
+extension still cannot inspect `127.0.0.1` here, so both screens were confirmed from the build.
+
+**Files.** `domain/buyer_messages.py` · `infra/models.py` ·
+`migrations/versions/a3e8d1c6f204_sale_blocked_at.py` · `services/reconciliation.py` ·
+`api/schemas.py` · `api/routes/sales.py` · `app/web/src/api/client.ts` ·
+`features/inventory/InventoryPage.tsx` · `features/sales/SalesPage.tsx` ·
+`tests/test_a_blocked_sale_waits_on_the_sign_out.py` · docs: DATABASE, API, UI-UX, TODO, README.

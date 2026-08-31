@@ -99,7 +99,18 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       to `reconciliation.ingest` as it stands would book every old sale at *today's* date
       (`sold_at = utcnow()`), so the ingest must learn to take a message's own timestamp first.
       Then the seven unconfirmed sales above verify themselves, and a sold account nobody
-      recorded gets noticed (**D24**, **D39**).
+      recorded gets noticed (**D24**, **D39**). *Now also carries the sale's window and its
+      blocked state (§81):* the seller reading buyer history would drive those automatically
+      instead of the operator pasting into the Reconcile modal.
+
+- [ ] **A blocked sale has no sign-out action (SESSION §81).** When TG GET answers a hand-sale
+      with *"active session … Please wait 24 hours"*, the Sales row now reads **blocked · sign
+      out** — but there is nowhere on the page to *do* it. The account was marked `sold` by the
+      hand-sale, so it is not sellable-by-hand, and `settlement.settle` refuses a non-destructive
+      verdict (the reconcile set the offer to `blocked`). The clean fix is a **Sign out** action
+      on a blocked sale that resumes settlement for that offer through the one-way door — but that
+      touches the safety-critical `log_out` path and wants its own careful session. Until then the
+      operator signs out by other means; the Window at least says the sign-out is what is owed.
 
 - [ ] **BOT-STAR is not "connected, never used".** The second account has **1,500 messages**
       with `@STTAR1_BOT` since 10 Aug — real traffic with a buyer the seeds mark inactive and

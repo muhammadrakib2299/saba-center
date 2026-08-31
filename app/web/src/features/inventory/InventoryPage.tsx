@@ -55,7 +55,6 @@ import { AccountDrawer } from "./AccountDrawer";
 import { ManualSellDrawer } from "./ManualSell";
 import { SellSelectionModal } from "./SellSelection";
 
-const AVAILABILITIES = ["sellable", "unverified", "held", "locked_2fa", "offered", "sold", "quarantined"];
 const LIVENESS = ["alive", "unknown", "dead", "banned"];
 /** The fates a hand-sale that did not sell can record. Each is a `quarantined` account with
  *  a `disposition`, so its tab filters on `disposition`, not `availability`. */
@@ -295,28 +294,19 @@ export function InventoryPage() {
   const setAsideGeneric = (mix.quarantined ?? 0) - fatedTotal;
 
   /* ---- table ↔ URL ---------------------------------------------------------- */
+  // Availability is not here: the Status column no longer carries a filter (the quick tabs
+  // are its one control), so only the axes the tabs do not cover remain — country, health
+  // (liveness) and the 2FA gap.
   const columnFilters: Record<string, string> = {
     country: params.getAll("country").join(","),
-    availability: activeAvailability.join(","),
     health: params.getAll("liveness")[0] ?? "",
     twofa: params.get("has_2fa") === "true" ? "set" : params.get("has_2fa") === "false" ? "none" : "",
   };
   const onColumnFilters = (next: Record<string, string>) => {
     const search = new URLSearchParams(params);
     search.delete("page");
-    // Picking a status from the column filter is choosing the same axis the tabs choose, so
-    // it clears `ready` — and a fate (`disposition`/`undispositioned`) — for the reason
-    // `setStateFilter` does: the two together would show a subset of a subset that no control
-    // on screen describes (disposition=frozen AND availability=sellable is always empty).
-    // Country and the other columns still compose with a fate, so they are left alone.
-    if (next.availability) {
-      search.delete("ready");
-      search.delete("disposition");
-      search.delete("undispositioned");
-    }
-    for (const key of ["country", "availability", "liveness", "has_2fa"]) search.delete(key);
+    for (const key of ["country", "liveness", "has_2fa"]) search.delete(key);
     (next.country ?? "").split(",").filter(Boolean).forEach((iso) => search.append("country", iso.toLowerCase()));
-    (next.availability ?? "").split(",").filter(Boolean).forEach((state) => search.append("availability", state));
     if (next.health) search.append("liveness", next.health);
     if (next.twofa === "set") search.set("has_2fa", "true");
     if (next.twofa === "none") search.set("has_2fa", "false");
@@ -354,19 +344,6 @@ export function InventoryPage() {
         .map((iso) => ({ value: iso, label: `${countryName(iso)} (${iso.toUpperCase()})` })),
     [stats.data],
   );
-
-  // Only what could actually be sold. This counted sold, held and quarantined rows at
-  // full best-price, so the header's total was an inventory valuation of things that are
-  // not for sale.
-  const worthOnPage = rows.reduce(
-    (sum, row) =>
-      sum +
-      (row.availability === "sellable" && row.country_iso
-        ? (best.get(row.country_iso)?.cents ?? 0)
-        : 0),
-    0,
-  );
-  const readyOnPage = rows.filter((row) => row.ready).length;
 
   /* ---- columns --------------------------------------------------------------- */
   const columns: Column<AccountSummary>[] = [
@@ -416,11 +393,13 @@ export function InventoryPage() {
     {
       key: "availability",
       header: "Status",
-      title: "May we sell it? Only sellable accounts enter a run.",
+      // Not filterable here on purpose: the quick tabs above are the one control for this
+      // axis. It used to carry a `multi` dropdown of the same seven states the tabs show —
+      // the same states under two controls, one naming them `unverified`/`quarantined` and
+      // the other `Unverified`/`Set aside`. The column still sorts.
+      title: "May we sell it? Filter by the tabs above. Only sellable accounts enter a run.",
       width: "112px",
       sortable: true,
-      filter: "multi",
-      options: AVAILABILITIES,
       value: (row) => row.availability,
       render: (row) => (
         <span className="inline-flex flex-col items-start gap-0.5">
@@ -666,10 +645,6 @@ export function InventoryPage() {
             slStart={(page - 1) * pageSize}
             totals
             keyboard
-            /* "sellable" repeats the tab that is already selected, and "to sell" repeats the
-               Ready column beside it. "on this page" stays: the figure sums the rows in view,
-               not the whole inventory, and dropping it would invite reading it as the total. */
-            title={`${total.toLocaleString()} account${total === 1 ? "" : "s"} · ${money(worthOnPage)} on this page · ${readyOnPage} ready`}
             search={params.get("q") ?? ""}
             onSearchChange={(value) => patch("q", value || null)}
             searchPlaceholder="Number or username"
@@ -725,10 +700,16 @@ export function InventoryPage() {
                 // holding them. So it appears only when something is actually waiting, under
                 // the name D41 and the import report both use.
                 ...((mix.unverified ?? 0) > 0
-                  ? [{ value: "unverified", label: "Awaiting proof", count: mix.unverified ?? 0 }]
+                  ? [{ value: "unverified", label: "Unverified", count: mix.unverified ?? 0 }]
                   : []),
                 ...((mix.locked_2fa ?? 0) > 0
                   ? [{ value: "locked_2fa", label: "2FA", count: mix.locked_2fa ?? 0 }]
+                  : []),
+                // Held is reachable only from a tab now that the Status column's duplicate
+                // filter is gone (§71 removed the standing Held tab and leaned on that filter;
+                // this brings it back conditionally — present only when an account is held).
+                ...((mix.held ?? 0) > 0
+                  ? [{ value: "held", label: "Held", count: mix.held ?? 0 }]
                   : []),
                 ...((mix.offered ?? 0) > 0
                   ? [{ value: "offered", label: "Offered", count: mix.offered ?? 0 }]

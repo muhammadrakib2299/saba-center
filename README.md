@@ -13,7 +13,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > from buyer channels (every minute), hourly from the bots** — and **ninety days of every
 > buyer's bot conversation and channel posts are kept per connected account**, topped up every
 > six hours. The selling engine — pre-flight, dialogue, classifier, settlement, recovery — is
-> exercised by **699 tests (694 pass, 5 skipped)** against an in-memory Telegram. `safe_mode`
+> exercised by **704 tests (699 pass, 5 skipped)** against an in-memory Telegram. `safe_mode`
 > still gates the one destructive step (signing an account out) until you turn it off
 > deliberately.
 
@@ -62,7 +62,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 
 **Inventory**
 - [x] Working table: country (flag · name · dial code), state, health, worth at today's best price, pinned actions
-- [x] Tabs: All · Sellable · Unverified · Held · Sold · **Dead** (quarantined + banned)
+- [x] Tabs: All · Ready · Sellable · Sold, plus **Unverified · 2FA · Held · Offered · Banned · Frozen · Dead · Deleted · Set aside** shown only when non-empty — the one control for the state axis (the Status column no longer duplicates it)
 - [x] Sell one account by hand from a row (copy number → get login code → record sale)
 - [x] Record a **fate** for a number that did not sell — *Frozen · Banned · Dead · Deleted* (a buyer's "frozen by the company", a dead session) — reversibly, from the drawer or a row action, with a tab per fate
 
@@ -112,7 +112,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
 | Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 699 (694 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 704 (699 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
@@ -277,7 +277,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 699 tests
+.venv/Scripts/python.exe -m pytest                    # 704 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 
@@ -295,7 +295,7 @@ file would publish a live account.
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 699 tests, incl. acceptance against the real folders
+├── tests/                    # 704 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

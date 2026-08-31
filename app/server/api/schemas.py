@@ -818,6 +818,10 @@ class SaleOut(BaseModel):
     sold_at: datetime
     verification_deadline_at: datetime | None
     verified_at: datetime | None
+    blocked_at: datetime | None = None
+    """When the buyer refused to verify while our session was still live (TG GET's active-session
+    "wait 24 hours"). A blocked, unverified sale is pending on *our* sign-out, so its Window reads
+    "blocked — sign out" rather than a countdown."""
     source: str
     adjustment_cents: int = 0
     """Signed total of this sale's corrections (**B19**). The sale itself is never edited,

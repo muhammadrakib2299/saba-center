@@ -356,7 +356,8 @@ $0.40" becomes visible per run.
 
 *The unit of work and of accounting · rules: B6, B16*
 
-`id` · `run_id` · `account_id` · `buyer_id` · `attempt_no` · `state` · `verdict` ·
+`id` · `run_id` · `account_id` · `buyer_id` · `attempt_no` · `state` · `verdict` · `stage` ·
+`stage_at` ·
 `rules_version` · `matched_marker_id` · `quoted_price_cents` (what the list promised) ·
 `price_cents` (what the buyer confirmed) · `price_source` (`bot_field`/`parsed`/`none`) ·
 `dry_run` · `proxy_id` · `seller_account_id` · `otp_attempts` · `otp_received` · `signed_out` ·
@@ -365,6 +366,14 @@ $0.40" becomes visible per run.
 
 Indexes: `(account_id, buyer_id)` · `(buyer_id, verdict)` · `run_id` · `settled_at` ·
 `(verdict, state)` for the review queue.
+
+`stage` / `stage_at` (both nullable) are the **live** position inside the buyer's own sequence,
+written as the dialogue walks the script: `submitting_number` → `awaiting_otp_request` →
+`otp_requested` → `reading_code` → `code_sent` → `awaiting_receipt` → `account_received` →
+`buyer_processing`. `state` is the coarse lifecycle the ledger keeps and cannot say any of
+this — *the number has been submitted*, *the buyer has asked for the code* and *the buyer is
+holding the account* are three different facts, and the console needs all three (**D44**). An
+offer from before this column simply has none; no verdict changes.
 
 `handover_ack_at` is when the buyer acknowledged **this** number back to us. It is what
 lets a sign-out happen without a `sold` verdict (**D29**), and it is deliberately a fact

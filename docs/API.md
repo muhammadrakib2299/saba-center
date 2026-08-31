@@ -290,6 +290,15 @@ POST   /sell/runs/preview        {buyer, seller_account_id, filter|account_ids, 
 POST   /sell/runs                {buyer, seller_account_id, account_ids, limit, dry_run,
                                   retry_tried, confirm_token}          → 202 run
 GET    /sell/runs                ?state=&buyer=&page=
+GET    /sell/runs/{id}/live      the run as it happens — what the console watches. Per offer:
+                                 `stage` (the live position in the buyer's own sequence:
+                                 submitting_number → awaiting_otp_request → otp_requested →
+                                 reading_code → code_sent → awaiting_receipt → account_received
+                                 → buyer_processing), `stage_at`, `state` (the ledger's
+                                 lifecycle), `verdict`, `handover_ack`/`signed_out`, the `sale`
+                                 (deadline, verified, blocked) and the `timeline` — the
+                                 transcript written as it goes. Five dimensions, kept apart on
+                                 purpose; the login code is never in any of them
 POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement
 GET    /sell/recovery            what the last restart found; nothing is ever re-sent
 GET    /offers                   ?verdict=&run=&unreviewed=&limit=
@@ -560,7 +569,7 @@ describes the design as though it were the build is the failure this list exists
 | `GET /prices/history` | `buyer_price_history` is written and never read back |
 | `POST /offers/{id}/record` | **D20**: the mini-app work-list result. Selling to NewOne goes through the hand-sale drawer instead, which does work |
 | `POST /sell/runs/{id}/pause`/`resume`/`retarget` | Workflow C's country-full switch to the next buyer. `stop` exists; these do not |
-| `GET /sell/runs/{id}`, `GET /offers/{id}` | A run detail view. The list endpoints carry enough for the current screens |
+| `GET /sell/runs/{id}`, `GET /offers/{id}` | A *static* run/offer detail. `GET /sell/runs/{id}/live` covers the case that mattered — watching one happen — and the list endpoints carry the rest |
 | `PATCH /sellers/{id}` | Relabelling or deactivating a connected account |
 
 ## 8. What this API deliberately does not have

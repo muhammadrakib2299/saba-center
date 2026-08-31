@@ -230,11 +230,30 @@ which blocks live runs.
    retryable later.
 
 Every message in both directions is appended to the transcript as it happens, so a crash
-never loses the evidence behind a verdict.
+never loses the evidence behind a verdict — and the transcript is now *written* as it grows
+rather than only at the end, so a run can be read while it is still talking.
 
-**Events:** `offer.state` on each transition; the console shows one row per account with its
-stage, verdict, price and a transcript peek. `run.finished` carries totals, earned cents,
-per-country breakdown, and every state change.
+**The live position (D44).** The dialogue publishes where it is onto `offers.stage` as it walks
+the script, in the buyer's own order:
+
+```
+preflight → opening → awaiting_prompt → submitting_number → awaiting_otp_request
+          → otp_requested → reading_code → code_sent → awaiting_receipt
+          → account_received → buyer_processing → classifying → [signing_out] → done
+```
+
+`awaiting_otp_request → otp_requested` is the step §77 was lost on: submitting a number does not
+make Telegram send a code, **the buyer starting its sign-in does**, so "Account received" is a
+later answer and never the reply to the number. The stages are read from the dialogue's own steps
+and from `parse_event` — the same reader the classifier and reconciliation use — so the console
+cannot drift from what the run understood. The login code is never among them: it is recorded as
+`«login code»` at the moment it is sent.
+
+**Events:** `offer.state` on each transition, `offer.stage` as the conversation moves.
+`GET /sell/runs/{id}/live` serves both, plus each offer's separate dimensions and its timeline;
+the console polls it and shows one row per account with its stage and status, the account it is
+on, and that account's timeline. `run.finished` carries totals, earned cents, per-country
+breakdown, and every state change.
 
 ---
 

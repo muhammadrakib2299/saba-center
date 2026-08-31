@@ -39,6 +39,7 @@ from ..domain.states import (
     AccountEventKind,
     Availability,
     Liveness,
+    OfferStage,
     OfferState,
     Verdict,
 )
@@ -318,6 +319,8 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
         country = account.country_iso
         credential = verification.build_credential(session, account)
         offer.state = OfferState.SETTLING
+        offer.stage = OfferStage.SIGNING_OUT
+        offer.stage_at = utcnow()
         _journal(offer, "asserted")
         # Every check has passed and the sign-out is now certain to be attempted. The queue
         # wait has already eaten part of the window opened when the sale was recorded, so
@@ -412,6 +415,8 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
         previous = account.availability
         offer.signed_out = True
         offer.state = OfferState.SETTLED
+        offer.stage = OfferStage.DONE
+        offer.stage_at = utcnow()
         offer.settled_at = utcnow()
         offer.error_detail = None
         account.availability = Availability.SOLD

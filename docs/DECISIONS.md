@@ -617,6 +617,47 @@ Four properties, each deliberate:
   the credential (kookeey's is), where a fresh exit would need an API call this project does not
   make.
 
+### D44 — The buyer sets the order, and one status field cannot carry it
+
+*2026-09-01, correcting the model the screens implied.*
+
+**The sequence is the buyer's, and it is not the obvious one.** Submitting a number does not
+produce "Account received". The bot answers a number by *starting a sign-in*, which makes
+Telegram send a code **to the account being sold**; the buyer then asks us for that code, we
+read it and send it, and only *then* does the receipt come back:
+
+```
+submit the number → the buyer asks for the code → read it → send it → "Account received"
+                                                                    → the buyer's own processing
+```
+
+The dialogues have encoded this since §77 — `submit_account` → `await kind=code_requested` →
+`read_otp` → `await kind=received` — and §77 is what it cost to learn: a run that read the OTP
+straight after submitting hunted for a code nobody had caused, gave up after three attempts, and
+the buyer's request arrived seconds later. Nothing about that ordering is optional.
+
+**So the live position is its own column.** `offers.stage` is written as the dialogue walks the
+script, because `state` (the ledger's lifecycle) cannot distinguish *submitted* from *the buyer
+asked* from *the buyer is holding it*, and without that distinction a normal five-minute wait for
+a receipt is indistinguishable from a hang.
+
+**And the dimensions stay apart.** An account can be *handed over* while the buyer is *still
+processing* while the money is *pending* — three questions with three answers. They are already
+separate facts in the schema and they stay separate over the wire: `stage` (where the
+conversation is) · `state` (where the ledger is) · `verdict` (what the buyer answered) ·
+`handover_ack_at`/`signed_out` (what happened to the credential) · the sale's
+`verification_deadline_at`/`verified_at`/`blocked_at` (whether the money is ours). The single
+word a table shows is **derived** from these in the UI; it is never the only thing stored. The
+post-receipt half differs per buyer and is read from each buyer's own words, not a shared
+assumption: TG GET runs an automatic timer (*"verified after 3600 seconds"*) and can block on our
+live session (*"wait 24 hours"* — **D42**/§81), TG-Lion waits a per-country time and then either
+credits (*"Congrats … Add"*) or freezes (*"Freeze … No Add"*).
+
+**The code is never in the record.** The transcript is evidence an operator and a reviewer both
+read; the login code is recorded as `«login code»` at the moment it is sent, and the live view
+carries the same. What would overturn this: a buyer that credits on submission with no OTP step
+at all — the stage list would gain a shorter path, not lose the one that exists.
+
 **Removed, not tombstoned.** `deleted_at` exists on `accounts` and has never been written by
 anything; there is no restore path, and the importer's duplicate check deliberately ignores it to
 protect the vault directory. A tombstone would therefore answer "previously deleted" for ever.

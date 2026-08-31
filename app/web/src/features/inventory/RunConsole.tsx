@@ -1,0 +1,338 @@
+/**
+ * Watching a run happen.
+ *
+ * A run is a conversation with a bot, and the bot sets the pace: the number goes over, **then
+ * the buyer asks for the login code**, then the code is sent, and only then does "Account
+ * received" come back. "Account received" is a later answer, not the reply to submitting a
+ * number — a run that treats them as the same thing reads a five-minute wait as a hang, which
+ * is exactly what §77 found the hard way.
+ *
+ * So this shows the buyer's own sequence, from the stage the dialogue publishes as it walks the
+ * script. Nothing here is invented to make a progress bar move: every stage is a real dialogue
+ * step or a parsed buyer event, and the timeline is the transcript the run wrote.
+ *
+ * The states are kept apart because they answer different questions. An account can be *handed
+ * over* while the buyer is *still processing* while the money is *pending* — three facts, three
+ * answers, and one "Status" column can only carry one of them.
+ */
+
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { api, type LiveOffer, type LiveRun } from "../../api/client";
+import * as Icon from "../../components/icons";
+import { ICON } from "../../components/icons";
+import { useToast } from "../../components/toast";
+import { Button, CountryCell, Modal, Pill, cx, money, problemOf, useTicker } from "../../components/ui";
+
+/** The buyer's sequence, in the operator's words. Keys are `OfferStage` values, so this cannot
+ *  drift from what the backend publishes without failing loudly (an unknown key shows raw). */
+const STAGE_LABEL: Record<string, string> = {
+  queued: "Queued",
+  preflight: "Pre-flight",
+  opening: "Opening the chat",
+  awaiting_prompt: "Waiting for the prompt",
+  submitting_number: "Sending number",
+  awaiting_otp_request: "Waiting for the buyer to ask",
+  otp_requested: "OTP requested",
+  reading_code: "Reading the code",
+  code_sent: "Code sent",
+  awaiting_receipt: "Waiting for receipt",
+  account_received: "Account received",
+  buyer_processing: "Buyer processing",
+  classifying: "Classifying",
+  signing_out: "Signing out",
+  done: "Done",
+};
+
+/** Stages where we are waiting on the buyer rather than doing something. */
+const WAITING = new Set(["awaiting_prompt", "awaiting_otp_request", "awaiting_receipt", "buyer_processing"]);
+/** Stages after which the buyer can sign in as the account. */
+const HANDED_OVER = new Set(["code_sent", "awaiting_receipt", "account_received", "buyer_processing", "classifying", "signing_out"]);
+
+const label = (stage: string | null) => (stage ? (STAGE_LABEL[stage] ?? stage.replace(/_/g, " ")) : "—");
+
+/** The four dimensions, derived from the fields the run actually writes.
+ *
+ *  Derived here rather than stored: the backend keeps them as separate columns (`stage`,
+ *  `state`, `verdict`, `handover_ack`/`signed_out`, and the sale), and this is the one place
+ *  that turns them into words. */
+function dimensions(offer: LiveOffer) {
+  const stage = offer.stage ?? "";
+
+  const account = offer.signed_out
+    ? "Signed out"
+    : offer.handover_ack || ["account_received", "buyer_processing", "classifying", "signing_out"].includes(stage)
+      ? "Held by buyer"
+      : HANDED_OVER.has(stage)
+        ? "Code sent"
+        : ["submitting_number", "awaiting_otp_request", "otp_requested", "reading_code"].includes(stage)
+          ? "Submitted"
+          : "Not sent";
+
+  const buyer =
+    stage === "otp_requested"
+      ? "Asked for the code"
+      : stage === "awaiting_otp_request"
+        ? "Signing in"
+        : stage === "account_received" || stage === "buyer_processing"
+          ? "Processing"
+          : offer.verdict
+            ? "Answered"
+            : WAITING.has(stage)
+              ? "Waiting"
+              : "—";
+
+  // The buyer's verdict on the account, and then the sale's own verification.
+  const verification = offer.sale?.verified_at
+    ? "Verified"
+    : offer.sale?.blocked_at
+      ? "Blocked — sign out"
+      : offer.verdict === "rejected"
+        ? "Rejected"
+        : offer.verdict === "blocked"
+          ? "Blocked"
+          : offer.verdict === "country_full"
+            ? "Country full"
+            : offer.verdict === "needs_2fa"
+              ? "Needs 2FA"
+              : offer.sale
+                ? "Pending"
+                : offer.verdict === "rehearsed"
+                  ? "Rehearsed"
+                  : "—";
+
+  const revenue = offer.sale?.verified_at
+    ? `Confirmed ${money(offer.sale.price_cents)}`
+    : offer.sale
+      ? `Pending ${money(offer.sale.price_cents)}`
+      : offer.quoted_price_cents
+        ? `Quoted ${money(offer.quoted_price_cents)}`
+        : "—";
+
+  return { account, buyer, verification, revenue };
+}
+
+/** One word for the table, and how it should read. */
+function overall(offer: LiveOffer): { text: string; tone: "good" | "warn" | "bad" | "accent" | "neutral" | "info" } {
+  if (offer.signed_out) return { text: "Signed out", tone: "info" };
+  if (offer.sale?.verified_at) return { text: "Verified", tone: "good" };
+  if (offer.sale?.blocked_at) return { text: "Blocked", tone: "bad" };
+  if (offer.verdict === "sold" || offer.verdict === "duplicate") return { text: "Sold", tone: "good" };
+  if (offer.verdict === "rejected" || offer.verdict === "failed") return { text: "Rejected", tone: "bad" };
+  if (offer.verdict === "blocked") return { text: "Blocked", tone: "bad" };
+  if (offer.verdict === "country_full") return { text: "Country full", tone: "warn" };
+  if (offer.verdict === "needs_2fa") return { text: "Needs 2FA", tone: "warn" };
+  if (offer.verdict === "rehearsed") return { text: "Rehearsed", tone: "neutral" };
+  if (offer.verdict === "skipped_already_tried") return { text: "Skipped", tone: "neutral" };
+  if (offer.stage === "done") return { text: "Done", tone: "neutral" };
+  if (!offer.stage || offer.stage === "queued") return { text: "Queued", tone: "neutral" };
+  if (WAITING.has(offer.stage)) return { text: "Waiting", tone: "warn" };
+  return { text: "Processing", tone: "accent" };
+}
+
+const mmss = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+};
+
+export function RunConsole({ runId, onClose }: { runId: number; onClose: () => void }) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  useTicker(1000); // the elapsed clock, and nothing else
+
+  const live = useQuery<LiveRun>({
+    queryKey: ["live-run", runId],
+    queryFn: () => api.liveRun(runId),
+    // Fast while it is running, then stop: a finished run does not change.
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      return state === "running" || state === "queued" || state === "stopping" ? 1500 : false;
+    },
+  });
+
+  const run = live.data;
+  const offers = useMemo(() => run?.offers ?? [], [run]);
+
+  // The account the run is actually on — the first that has not finished, else the last one.
+  const activeId = useMemo(() => {
+    const inFlight = offers.find((o) => o.stage && o.stage !== "done");
+    return (inFlight ?? offers[offers.length - 1])?.offer_id ?? null;
+  }, [offers]);
+
+  const [picked, setPicked] = useState<number | null>(null);
+  const current = offers.find((o) => o.offer_id === (picked ?? activeId)) ?? null;
+
+  const stop = useMutation({
+    mutationFn: () => api.stopRun(runId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["live-run", runId] });
+      toast.success("Stopping", "It finishes the account it is on — never mid-settlement — then halts.");
+    },
+    onError: (error) => toast.error("Could not stop it", problemOf(error)?.detail),
+  });
+
+  const running = run?.state === "running" || run?.state === "queued" || run?.state === "stopping";
+
+  return (
+    <Modal
+      width="lg"
+      title={run ? `${run.dry_run ? "Dry run" : "Selling"} · ${run.display_name ?? run.buyer}` : "Run"}
+      subtitle={
+        run
+          ? `${run.offered} of ${run.candidate_count} offered · ${run.sold} sold · ${money(run.earned_cents)}${run.stop_reason && run.stop_reason !== "completed" ? ` · ${run.stop_reason.replace(/_/g, " ")}` : ""}`
+          : "Loading the run"
+      }
+      icon={<Icon.Sell size={16} {...ICON} />}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Close</Button>
+          {running && (
+            <Button variant="danger" loading={stop.isPending} onClick={() => stop.mutate()}>
+              <Icon.Fail size={12} {...ICON} />
+              Stop after this account
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className="space-y-3">
+        {run?.dry_run && (
+          <p className="rounded-[9px] border border-line bg-sunken px-3 py-2 text-[11.5px] text-muted">
+            A rehearsal. The buyer is greeted; the number and the login code are never sent.
+          </p>
+        )}
+
+        {/* ---- the accounts, and where each one is ------------------------- */}
+        <div className="overflow-hidden rounded-[10px] border border-line">
+          <table className="w-full text-[12px]">
+            <thead className="thead">
+              <tr className="border-b border-line text-left text-[11px] text-faint">
+                <th className="w-[34px] px-2 py-1.5">#</th>
+                <th className="px-2 py-1.5">Number</th>
+                <th className="px-2 py-1.5">Stage</th>
+                <th className="w-[120px] px-2 py-1.5">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {offers.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-3 py-4 text-center text-[12px] text-muted">
+                    {live.isLoading ? "Reading the run…" : "The run has not reached an account yet."}
+                  </td>
+                </tr>
+              )}
+              {offers.map((offer, index) => {
+                const status = overall(offer);
+                const active = offer.offer_id === (picked ?? activeId);
+                return (
+                  <tr
+                    key={offer.offer_id}
+                    onClick={() => setPicked(offer.offer_id)}
+                    className={cx(
+                      "cursor-pointer border-b border-line last:border-0",
+                      active ? "bg-accent-soft" : "hover:bg-sunken",
+                    )}
+                  >
+                    <td className="px-2 py-1.5 text-faint tabular-nums">{index + 1}</td>
+                    <td className="px-2 py-1.5">
+                      <span className="font-mono text-ink">{offer.phone_masked}</span>
+                    </td>
+                    <td className="px-2 py-1.5 text-muted">{label(offer.stage)}</td>
+                    <td className="px-2 py-1.5">
+                      <Pill value={status.text} kind="plain" tone={status.tone} size="sm" dot />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {/* ---- the account it is on ---------------------------------------- */}
+        {current && <CurrentAccount offer={current} />}
+      </div>
+    </Modal>
+  );
+}
+
+function CurrentAccount({ offer }: { offer: LiveOffer }) {
+  const dim = dimensions(offer);
+  const elapsed = offer.stage_at ? Date.now() - Date.parse(offer.stage_at) : null;
+  const waiting = offer.stage ? WAITING.has(offer.stage) : false;
+  const first = offer.timeline[0]?.at ? Date.parse(offer.timeline[0].at) : null;
+
+  return (
+    <section className="rounded-[11px] border border-line bg-surface p-3.5">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-2.5">
+          <CountryCell iso={offer.country_iso} name={offer.country_name} compact />
+          <span className="font-mono text-[15px] font-semibold text-ink">{offer.phone_masked}</span>
+        </span>
+        <span className="flex items-center gap-2 text-[11.5px] text-muted">
+          <span className="text-ink">{label(offer.stage)}</span>
+          {elapsed !== null && offer.stage !== "done" && (
+            <span className="tabular-nums text-faint">{mmss(elapsed)}</span>
+          )}
+        </span>
+      </header>
+
+      {waiting && (
+        <p className="mt-1.5 text-[11.5px] text-muted">
+          Waiting on {offer.buyer} — nothing is wrong; the next move is the buyer&apos;s.
+        </p>
+      )}
+
+      {/* The four dimensions, side by side. One status field cannot say all of this. */}
+      <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[
+          ["Account", dim.account],
+          ["Buyer", dim.buyer],
+          ["Verification", dim.verification],
+          ["Revenue", dim.revenue],
+        ].map(([name, value]) => (
+          <div key={name} className="rounded-[9px] border border-line bg-sunken px-2.5 py-1.5">
+            <dt className="text-[10.5px] uppercase tracking-wide text-faint">{name}</dt>
+            <dd className="mt-0.5 text-[12px] font-medium text-ink">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {offer.otp_received && (
+        <p className="mt-2.5 flex items-center gap-2 rounded-[9px] border border-good bg-good-soft px-3 py-2 text-[11.5px] text-good">
+          <Icon.Check size={12} {...ICON} />
+          Code received and submitted through the authorized flow — the value is never shown or stored.
+        </p>
+      )}
+
+      {offer.detail && <p className="mt-2 text-[11.5px] text-muted">{offer.detail}</p>}
+
+      {/* ---- the timeline, from the transcript the run wrote --------------- */}
+      <h4 className="mt-3 text-[11px] uppercase tracking-wide text-faint">Timeline</h4>
+      <ol className="mt-1.5 space-y-1">
+        {offer.timeline.length === 0 && (
+          <li className="text-[11.5px] text-faint">Nothing sent yet.</li>
+        )}
+        {offer.timeline.map((entry, index) => {
+          const at = Date.parse(entry.at);
+          const offset = first !== null && !Number.isNaN(at) ? mmss(at - first) : "";
+          return (
+            <li key={index} className="flex items-baseline gap-2 text-[11.5px]">
+              <span className="w-[42px] shrink-0 tabular-nums text-faint">{offset}</span>
+              <span
+                className={cx(
+                  "w-[52px] shrink-0 text-[10.5px] uppercase tracking-wide",
+                  entry.direction === "in" ? "text-accent" : entry.direction === "out" ? "text-good" : "text-faint",
+                )}
+              >
+                {entry.direction === "in" ? "buyer" : entry.direction === "out" ? "sent" : "system"}
+              </span>
+              <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-muted">{entry.text}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}

@@ -35,6 +35,7 @@ from ..domain.states import (
     DESTRUCTIVE_VERDICTS,
     TERMINAL_OFFER_STATES,
     Availability,
+    OfferStage,
     OfferState,
     RunState,
     Verdict,
@@ -230,12 +231,27 @@ def preflight(
 # ------------------------------------------------------------ the dialogue run
 
 
+#: Which live stage each `await` step is waiting *in*. The step's own ``kind`` is the buyer's
+#: sequence — the dialogue already names it, so nothing here is invented for the display.
+_AWAIT_STAGE: dict[str, OfferStage] = {
+    "prompt": OfferStage.AWAITING_PROMPT,
+    "code_requested": OfferStage.AWAITING_OTP_REQUEST,
+    "received": OfferStage.AWAITING_RECEIPT,
+}
+
+
 class DialogueInterpreter:
     """Executes a buyer's declarative script.
 
     It can send, wait, read a login code and hand over a stored secret. **It has no verb
     that signs an account out** (**B25**): a malicious or mistaken dialogue cannot destroy
     anything, because settlement is not reachable from here.
+
+    It also *publishes where it is* as it goes (``on_stage``), because the sequence the buyer
+    imposes is the thing an operator needs to watch: the number goes over, **then the buyer
+    asks for the code**, then the code is sent, and only then does "Account received" arrive.
+    Without that, a run is a spinner and a five-minute wait for a receipt is indistinguishable
+    from a hang.
     """
 
     VERBS = {
@@ -259,12 +275,15 @@ class DialogueInterpreter:
         buyer: Buyer,
         *,
         dry_run: bool = True,
+        on_stage=None,
     ) -> None:
         self.seller = seller
         self.account_client = account_client
         self.peer = peer
         self.buyer = buyer
         self.dry_run = dry_run
+        self.on_stage = on_stage
+        self.stage: OfferStage | None = None
         self.transcript: list[dict] = []
         self.sign_out_required = False
         self.last_message_id = 0
@@ -278,6 +297,35 @@ class DialogueInterpreter:
     def _log(self, direction: str, text: str) -> None:
         self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
 
+    def _stage(self, stage: OfferStage) -> None:
+        """Publish the live position, with the transcript so far as its timeline.
+
+        A watcher must never be able to break a run: if publishing fails the dialogue carries
+        on, because the sale matters and the console does not.
+        """
+        self.stage = stage
+        if self.on_stage is None:
+            return
+        try:
+            self.on_stage(stage, list(self.transcript))
+        except Exception as exc:  # pragma: no cover - defensive
+            log.warning("offer.stage_not_published", stage=str(stage), error=str(exc)[:120])
+
+    def _note_event(self, text: str) -> None:
+        """Let the buyer's own message move the stage on.
+
+        The wait and the answer are different positions: *waiting to be asked for the code* is
+        not *the buyer asked*. `parse_event` is the same reader the classifier and reconciliation
+        use, so the console cannot drift from what the run actually understood.
+        """
+        event = parse_event(text)
+        if event is None:
+            return
+        if event.kind is EventKind.CODE_REQUESTED:
+            self._stage(OfferStage.OTP_REQUESTED)
+        elif event.kind is EventKind.RECEIVED:
+            self._stage(OfferStage.ACCOUNT_RECEIVED)
+
     async def run(self, script: list[dict], phone: str) -> str:
         """Returns the final reply text, or '' when nothing came back."""
         final = ""
@@ -290,6 +338,9 @@ class DialogueInterpreter:
             if verb in ("send", "submit_account"):
                 text = str(step.get("text") or step.get("button") or phone).replace(
                     "{phone}", phone
+                )
+                self._stage(
+                    OfferStage.SUBMITTING_NUMBER if verb == "submit_account" else OfferStage.OPENING
                 )
                 # A dry run does not hand the account over.
                 #
@@ -349,14 +400,21 @@ class DialogueInterpreter:
 
             elif verb in ("await", "await_final"):
                 timeout = int(step.get("timeout_s", 60))
+                self._stage(
+                    _AWAIT_STAGE.get(str(step.get("kind") or ""), OfferStage.BUYER_PROCESSING)
+                    if verb == "await"
+                    else OfferStage.BUYER_PROCESSING
+                )
                 replies = await self.seller.await_reply(self.peer, self.last_message_id, timeout)
                 for reply in replies:
                     self._log("in", reply.text)
                     final = reply.text
+                    self._note_event(reply.text)
                 if not replies:
                     self._log("system", f"no reply within {timeout}s")
 
             elif verb == "read_otp":
+                self._stage(OfferStage.READING_CODE)
                 if self.dry_run:
                     # Reading the code is harmless; *sending* it is the hand-over. Neither
                     # happens in a dry run — asking Telegram for a login code on an account
@@ -375,7 +433,11 @@ class DialogueInterpreter:
                 if code:
                     self._log("system", "login code received")
                     await self.seller.send(self.peer, code)
+                    # The placeholder, never the digits: the transcript is evidence an operator
+                    # and a reviewer both read, and the code is the one thing in this exchange
+                    # that must not survive it.
                     self._log("out", "«login code»")
+                    self._stage(OfferStage.CODE_SENT)
                 else:
                     self._log("system", "no login code arrived")
 
@@ -392,6 +454,7 @@ class DialogueInterpreter:
                 continue  # facts are read from the transcript by the classifier
 
             elif verb == "classify":
+                self._stage(OfferStage.CLASSIFYING)
                 break
         return final
 
@@ -671,6 +734,47 @@ def _handover_acknowledged(transcript: list[dict], phone: str) -> BuyerEvent | N
     return None
 
 
+def _upsert_transcript(
+    session: Session, offer_id: int, messages: list[dict], raw_reply: str | None = None
+) -> None:
+    """One transcript per offer, written as it grows rather than only at the end.
+
+    It used to be inserted once, after the dialogue finished — so while a run was actually
+    talking to a buyer there was nothing to read, and a five-minute wait for a receipt looked
+    exactly like a hang. The rows are a handful of short messages, so rewriting the JSON on each
+    stage costs nothing and makes the timeline live.
+    """
+    row = session.scalar(select(Transcript).where(Transcript.offer_id == offer_id))
+    if row is None:
+        session.add(
+            Transcript(offer_id=offer_id, messages=list(messages), raw_reply=raw_reply or "")
+        )
+        return
+    row.messages = list(messages)
+    if raw_reply is not None:
+        row.raw_reply = raw_reply
+
+
+def _stage_writer(offer_id: int):
+    """A publisher the interpreter calls as it moves through the buyer's sequence.
+
+    Each write is its own short transaction: the run's own session is long gone by the time the
+    dialogue is talking, and an operator watching the console has to see the stage move while
+    the offer is still open.
+    """
+
+    def write(stage: OfferStage, transcript: list[dict]) -> None:
+        with session_scope() as session:
+            offer = session.get(Offer, offer_id)
+            if offer is None:
+                return
+            offer.stage = stage
+            offer.stage_at = utcnow()
+            _upsert_transcript(session, offer_id, transcript)
+
+    return write
+
+
 async def _offer_one(
     gateway,
     seller_client,
@@ -716,6 +820,8 @@ async def _offer_one(
             buyer_id=buyer_id,
             attempt_no=prior + 1,
             state=OfferState.PRECHECK,
+            stage=OfferStage.PREFLIGHT,
+            stage_at=utcnow(),
             dry_run=dry_run,
             rules_version=version,
         )
@@ -726,6 +832,8 @@ async def _offer_one(
         if not check.ok:
             offer.verdict = check.verdict
             offer.state = OfferState.ABORTED
+            offer.stage = OfferStage.DONE
+            offer.stage_at = utcnow()
             offer.error_detail = check.detail
             offer.settled_at = utcnow()
             log.info("offer.preflight_stop", phone=phone, verdict=str(check.verdict))
@@ -741,7 +849,14 @@ async def _offer_one(
         account.availability = Availability.OFFERED
 
     account_client = await gateway.account_session(credential)
-    interpreter = DialogueInterpreter(seller_client, account_client, peer, buyer, dry_run=dry_run)
+    interpreter = DialogueInterpreter(
+        seller_client,
+        account_client,
+        peer,
+        buyer,
+        dry_run=dry_run,
+        on_stage=_stage_writer(offer_id),
+    )
     try:
         reply = await interpreter.run(dialogue, phone)
     finally:
@@ -788,9 +903,11 @@ async def _offer_one(
         if window:
             offer.verification_deadline_at = utcnow() + timedelta(seconds=window)
 
-        session.add(
-            Transcript(offer_id=offer.id, messages=interpreter.transcript, raw_reply=reply[:4000])
-        )
+        # The live writer has been keeping this row current; finish it with the reply the
+        # verdict was read from rather than inserting a second one.
+        _upsert_transcript(session, offer.id, interpreter.transcript, reply[:4000])
+        offer.stage = OfferStage.DONE
+        offer.stage_at = utcnow()
 
         # A buyer that will not credit while our session is live is owed the sign-out from
         # the moment it acknowledges the number, not from the moment it pays — for TG GET

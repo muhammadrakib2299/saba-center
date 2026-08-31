@@ -385,6 +385,8 @@ export const api = {
     confirm_token?: string;
   }) => request<Task>("/sell/runs", { method: "POST", body: JSON.stringify(body) }),
   runs: () => request<RunRow[]>("/sell/runs"),
+  /** A run as it happens: each offer's live stage, its separate states and its timeline. */
+  liveRun: (id: number) => request<LiveRun>(`/sell/runs/${id}/live`),
   offers: (params: { run?: number; verdict?: string; unreviewed?: boolean } = {}) =>
     request<OfferRow[]>(`/offers${qs(params)}`),
   settleOffer: (id: number) => request<Task>(`/offers/${id}/settle`, { method: "POST" }),
@@ -1341,6 +1343,62 @@ export type RunPreview = {
   confirm_token: string | null;
   confirm_expires_at: string | null;
   confirmation_phrase: string | null;
+};
+
+export type TimelineEntry = { direction: string; text: string; at: string };
+
+export type LiveSale = {
+  id: number;
+  price_cents: number;
+  verification_deadline_at: string | null;
+  verified_at: string | null;
+  blocked_at: string | null;
+};
+
+/** One account's live position in a run, in its separate dimensions — never one status field.
+ *  `stage` is where the buyer's sequence has got to, `state` the ledger's lifecycle, `verdict`
+ *  the buyer's answer, `handover_ack`/`signed_out` what happened to the credential, and `sale`
+ *  the money. The single word the table shows is derived from these. */
+export type LiveOffer = {
+  offer_id: number;
+  phone_masked: string;
+  country_iso: string | null;
+  country_name: string | null;
+  buyer: string;
+  stage: string | null;
+  stage_at: string | null;
+  state: string;
+  verdict: string | null;
+  quoted_price_cents: number | null;
+  price_cents: number | null;
+  otp_received: boolean;
+  handover_ack: boolean;
+  sign_out_required: boolean;
+  signed_out: boolean;
+  detail: string | null;
+  dry_run: boolean;
+  sale: LiveSale | null;
+  /** The transcript so far. The login code is never in it — it reads `«login code»`. */
+  timeline: TimelineEntry[];
+};
+
+export type LiveRun = {
+  id: number;
+  buyer: string;
+  display_name: string | null;
+  state: string;
+  dry_run: boolean;
+  candidate_count: number;
+  offered: number;
+  sold: number;
+  duplicate: number;
+  failed: number;
+  unknown: number;
+  earned_cents: number;
+  stop_reason: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  offers: LiveOffer[];
 };
 
 export type RunRow = {

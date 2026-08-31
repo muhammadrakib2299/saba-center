@@ -53,6 +53,7 @@ import {
 } from "../../components/ui";
 import { AccountDrawer } from "./AccountDrawer";
 import { ManualSellDrawer } from "./ManualSell";
+import { RunConsole } from "./RunConsole";
 import { SellSelectionModal } from "./SellSelection";
 
 const LIVENESS = ["alive", "unknown", "dead", "banned"];
@@ -91,6 +92,11 @@ export function InventoryPage() {
   const [confirm, setConfirm] = useState<"hold" | "release" | "quarantine" | null>(null);
   /** The numbers the operator ticked, once they have asked to sell them. */
   const [sellingBatch, setSellingBatch] = useState<string[] | null>(null);
+  /** When a run was asked for, and the run the console ended up watching. `POST /sell/runs`
+   *  answers with the *task*; the run row is created by the worker when it claims it, so the
+   *  id has to be discovered rather than returned. */
+  const [watchSince, setWatchSince] = useState<number | null>(null);
+  const [consoleRunId, setConsoleRunId] = useState<number | null>(null);
   /** Until when to poll quickly. Verifying and bulk actions only *queue* work — the verdict
    *  lands seconds later, from the worker, and at the resting 20s cadence the operator
    *  watches a row they just acted on sit unchanged for most of a minute. */
@@ -149,6 +155,26 @@ export function InventoryPage() {
   const readySummary = useQuery({ queryKey: ["readiness-summary"], queryFn: api.readinessSummary, refetchInterval: beat });
   const prices = useQuery({ queryKey: ["prices"], queryFn: () => api.prices() });
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+
+  /* Find the run the operator just started, so the console can watch it. It exists only once
+     the worker claims the task, so this polls the run list briefly and takes the newest one
+     that began after the click. */
+  const startedRun = useQuery({
+    queryKey: ["runs", "latest"],
+    queryFn: () => api.runs(),
+    enabled: watchSince !== null && consoleRunId === null,
+    refetchInterval: 1200,
+  });
+  useEffect(() => {
+    if (watchSince === null || consoleRunId !== null) return;
+    const newest = startedRun.data?.[0];
+    if (!newest?.started_at) return;
+    // A little slack: `started_at` is stamped server-side and the request took a moment.
+    if (Date.parse(newest.started_at) >= watchSince - 10_000) {
+      setConsoleRunId(newest.id);
+      setWatchSince(null);
+    }
+  }, [startedRun.data, watchSince, consoleRunId]);
 
   // Arriving here asks "what can I sell?", so the page prefers to open on Sellable. But a
   // fresh import has nothing sellable yet, and a blank "no accounts match" would hide the
@@ -994,8 +1020,16 @@ export function InventoryPage() {
           onStarted={() => {
             setSelected(new Set());
             setSellingBatch(null);
+            // Watch it. The run id is not known here — the worker creates the run when it
+            // picks the task up — so the console is opened on the newest run that started
+            // after this click.
+            setWatchSince(Date.now());
           }}
         />
+      )}
+
+      {consoleRunId !== null && (
+        <RunConsole runId={consoleRunId} onClose={() => setConsoleRunId(null)} />
       )}
 
       {confirm && (

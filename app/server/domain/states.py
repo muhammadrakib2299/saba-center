@@ -190,6 +190,72 @@ TERMINAL_OFFER_STATES = frozenset(
 )
 
 
+class OfferStage(StrEnum):
+    """Where one offer is **right now**, inside the buyer's own sequence.
+
+    :class:`OfferState` is the coarse lifecycle the ledger keeps (``precheck`` → ``classified``
+    → ``settled``); this is the live position *within* it, written as the dialogue walks the
+    buyer's script so a watching operator sees the real progression instead of a spinner.
+
+    Every value corresponds to a step a buyer's dialogue actually takes (**BUYERS.md §5**) or an
+    event a buyer actually sends (:class:`~..domain.buyer_messages.EventKind`). None is invented
+    to make a progress bar look complete — the order below is the order the bots impose, and the
+    one the code already follows:
+
+        submit the number → **the buyer asks for the code** → read it from the account → send it
+        → *then* the buyer says "Account received"
+
+    That middle step is the whole point. "Account received" is a later answer, not the reply to
+    submitting a number, and a run that reads the OTP before the buyer has asked for one hunts
+    for something nobody has caused yet (**§77**).
+    """
+
+    QUEUED = "queued"
+    PREFLIGHT = "preflight"
+    """The free checks (**B14**). Nothing has been sent."""
+    OPENING = "opening"
+    """The buyer's entry command — TG-Lion's ``/sell``. TG GET takes the number with none."""
+    AWAITING_PROMPT = "awaiting_prompt"
+    """Waiting for the bot to ask for a number (``await kind=prompt``)."""
+    SUBMITTING_NUMBER = "submitting_number"
+    """``submit_account`` — the number goes over."""
+    AWAITING_OTP_REQUEST = "awaiting_otp_request"
+    """``await kind=code_requested``. Submitting a number does **not** make Telegram send a
+    code; the buyer starting its sign-in does. This is the wait for that."""
+    OTP_REQUESTED = "otp_requested"
+    """The buyer asked — ``EventKind.CODE_REQUESTED``. The moment the OTP becomes worth reading."""
+    READING_CODE = "reading_code"
+    """``read_otp`` — listening on the account's own service chat for Telegram's code."""
+    CODE_SENT = "code_sent"
+    """The code went to the buyer. The value itself is never stored, logged or displayed."""
+    AWAITING_RECEIPT = "awaiting_receipt"
+    """``await kind=received`` — waiting for the buyer to confirm it holds the account."""
+    ACCOUNT_RECEIVED = "account_received"
+    """``EventKind.RECEIVED`` — the buyer has it, and has quoted a price."""
+    BUYER_PROCESSING = "buyer_processing"
+    """``await_final`` — the buyer's own post-receipt work, which differs per buyer: TG GET
+    runs an automatic verification timer, TG-Lion a per-country wait."""
+    CLASSIFYING = "classifying"
+    SIGNING_OUT = "signing_out"
+    """Settlement's one-way door: archive, then the single ``log_out`` (**§6**)."""
+    DONE = "done"
+    """The run is finished with this account; the verdict and the sale carry it from here."""
+
+
+#: Stages after which the buyer is holding the number. Reaching one of these means something was
+#: handed over, so an interrupted run has to be reconciled rather than simply retried.
+HANDED_OVER_STAGES = frozenset(
+    {
+        OfferStage.CODE_SENT,
+        OfferStage.AWAITING_RECEIPT,
+        OfferStage.ACCOUNT_RECEIVED,
+        OfferStage.BUYER_PROCESSING,
+        OfferStage.CLASSIFYING,
+        OfferStage.SIGNING_OUT,
+    }
+)
+
+
 class RunState(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"

@@ -37,6 +37,7 @@ from ..domain.states import (
     CountrySource,
     ImportItemOutcome,
     Liveness,
+    OfferStage,
     OfferState,
     QuarantineReason,
     RunState,
@@ -525,6 +526,19 @@ class Offer(Base):
         _enum(OfferState, "offer_state"), default=OfferState.QUEUED
     )
     verdict: Mapped[Verdict | None] = mapped_column(_enum(Verdict, "verdict"), index=True)
+    stage: Mapped[OfferStage | None] = mapped_column(_enum(OfferStage, "offer_stage"))
+    """Where this offer is **right now**, inside the buyer's own sequence — written as the
+    dialogue walks the script, so a run can be watched rather than guessed at.
+
+    ``state`` is the coarse lifecycle the ledger keeps; this is the live position within it, and
+    it is what distinguishes *submitted the number* from *the buyer asked for the code* from
+    *the buyer is holding it*. Those are different facts and one column cannot carry them, which
+    is why they are separate: ``stage`` (live position) · ``state`` (lifecycle) · ``verdict``
+    (the buyer's answer) · ``handover_ack_at``/``signed_out`` (what happened to the credential),
+    with the sale's own ``verified_at``/``blocked_at`` carrying the money.
+    See :class:`~...domain.states.OfferStage`."""
+    stage_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When the stage last moved — what the live console counts *elapsed* from."""
     rules_version: Mapped[str | None] = mapped_column(String(64))
     matched_marker_id: Mapped[int | None] = mapped_column(Integer)
 

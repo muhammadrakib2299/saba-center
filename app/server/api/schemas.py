@@ -835,6 +835,73 @@ class SaleOut(BaseModel):
     the column stop adding up to the total shown above it."""
 
 
+class LiveSaleOut(BaseModel):
+    """The money dimension, once a sale exists. Separate from the offer's own states because
+    "the buyer is holding it" and "the money is ours" are different questions."""
+
+    id: int
+    price_cents: int
+    verification_deadline_at: datetime | None = None
+    verified_at: datetime | None = None
+    blocked_at: datetime | None = None
+
+
+class LiveOfferOut(BaseModel):
+    """One account's live position in a run, in its separate dimensions.
+
+    Deliberately **not** one status field. `stage` is where the buyer's sequence has got to,
+    `state` is the ledger's lifecycle, `verdict` is the buyer's answer, `handover_ack`/`signed_out`
+    say what happened to the credential, and `sale` carries the money. A single word for the table
+    is derived from these — it is never the only thing stored.
+    """
+
+    offer_id: int
+    phone_masked: str
+    country_iso: str | None = None
+    country_name: str | None = None
+    buyer: str
+    stage: str | None = None
+    """The live position inside the buyer's own sequence (`OfferStage`) — `submitting_number`,
+    `awaiting_otp_request`, `otp_requested`, `code_sent`, `account_received`, …"""
+    stage_at: datetime | None = None
+    state: str
+    verdict: str | None = None
+    quoted_price_cents: int | None = None
+    price_cents: int | None = None
+    otp_received: bool = False
+    handover_ack: bool = False
+    """The buyer named this number back to us — it is holding the account (**D29**)."""
+    sign_out_required: bool = False
+    signed_out: bool = False
+    detail: str | None = None
+    dry_run: bool = False
+    sale: LiveSaleOut | None = None
+    timeline: list[dict] = Field(default_factory=list)
+    """The transcript so far, written as the dialogue runs. The login code is **never** in it —
+    it is recorded as `«login code»` at the moment it is sent."""
+
+
+class LiveRunOut(BaseModel):
+    """A run as it happens: the header figures, and every offer's separate states."""
+
+    id: int
+    buyer: str
+    display_name: str | None = None
+    state: str
+    dry_run: bool
+    candidate_count: int
+    offered: int
+    sold: int
+    duplicate: int = 0
+    failed: int = 0
+    unknown: int = 0
+    earned_cents: int
+    stop_reason: str | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    offers: list[LiveOfferOut] = Field(default_factory=list)
+
+
 class SalesSummaryOut(BaseModel):
     from_: datetime
     to: datetime

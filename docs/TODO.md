@@ -234,17 +234,23 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ### Opened 2026-08-28 — the Sell page removal left two things without a UI (SESSION §57)
 
-- [ ] **Run monitoring has no home.** Removing the Sell page retired the streaming per-account
-      run console and the only control that called `POST /sell/runs/{id}/stop`. The backend
-      still runs and still stops on request; nothing on screen watches or halts a run. A small
-      **Runs** panel — on the Dashboard, or an Inventory drawer keyed to the active run — is the
-      natural place. Until then a run in flight is invisible and can only be stopped by hand.
+- [x] **Run monitoring has a home** (done §83). Starting a run opens the **console**
+      (`RunConsole`), which polls `GET /sell/runs/{id}/live`: a row per account with its live
+      stage, the account it is on with its four dimensions and elapsed time, the timeline from
+      the transcript, and **Stop after this account** wired to `POST /sell/runs/{id}/stop`.
 
-- [ ] **The transcript-review gate has no home, and it should land before any live run.** The
-      *Needs reading* tab was where a dry run's transcripts are read before `live_runs_enabled`
-      is turned on for a buyer — the safety step the whole selling workflow assumes. The offers
-      and transcripts are still recorded; the review surface is gone. Re-home it (an Inventory
-      or Buyers drawer) **before** anyone enables a buyer's live runs.
+- [ ] **The console is opened by starting a run, and cannot be re-opened later.** It finds the
+      run by watching the run list after the click, so closing it (or a reload mid-run) leaves a
+      run in flight with no way back to it. A **Runs** entry — a small list on the Dashboard, or
+      a row action — that opens the console on any run id would close that gap; the endpoint
+      already takes one.
+
+- [ ] **The transcript-review gate has no durable home, and it should land before any live run.**
+      The *Needs reading* tab was where a dry run's transcripts are read before
+      `live_runs_enabled` is turned on for a buyer — the safety step the whole selling workflow
+      assumes. The console now shows a dry run's transcript *while it happens*, and
+      `api.reviewOffer` still has no caller, so nothing marks a transcript read. Re-home it (an
+      Inventory or Buyers drawer) **before** anyone enables a buyer's live runs.
 
 ### Open from the account page (SESSION §50, §55)
 

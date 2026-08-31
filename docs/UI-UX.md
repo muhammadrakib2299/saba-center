@@ -251,18 +251,32 @@ The **buyer × country price matrix** — the old page's best idea — was not l
 Prices screen, fed by the same `POST /sell/overview`. Best-payout, country-full, already-offered
 and stale-price cues live there.
 
-**What removing the page left without a UI home** (the backend is intact and still serves it):
+**Watching a run — the console** (2026-09-01). Starting a run, dry or live, opens it. It polls
+`GET /sell/runs/{id}/live` every 1.5s while the run is going and stops the moment it is not, and
+it shows three things:
 
-- **Watching a run in flight** — the streaming per-account console (`GET /sell/runs`,
-  refetched) had no other home. `POST /sell/runs/{id}/stop` is still the way to halt a run
-  (after the account it is on), but nothing on screen calls it.
-- **The transcript-review gate** — *read the dry run before you enable live* — lived on the
-  page's *Needs reading* tab. The offers and transcripts are still recorded; the review surface
-  is gone.
+- **The accounts**, one row each — `# · Number · Stage · Status`. *Stage* is the live position in
+  the buyer's own sequence (*Sending number*, **Waiting for the buyer to ask**, *OTP requested*,
+  *Code sent*, *Waiting for receipt*, *Account received*, *Buyer processing*); *Status* is the one
+  word derived from the row's separate states.
+- **The account it is on** — country, number, stage, and the elapsed time on that stage, so a
+  five-minute wait for a receipt reads as *waiting on the buyer* rather than a hang. Beneath it
+  the four dimensions side by side — **Account · Buyer · Verification · Revenue** — because they
+  answer different questions and one status field can only answer one (**D44**).
+- **The timeline**, from the transcript the run wrote, offset from the first message. The login
+  code is never in it: the hand-over reads *"«login code»"*, and a green line says *code received
+  and submitted through the authorized flow* without ever showing the value.
 
-Both are recorded as open items in TODO. Safe mode is on and `live_runs_enabled` is off on
-every buyer, so nothing runs live by accident in the meantime; a home for run monitoring and
-transcript review is the follow-up.
+**Stop after this account** is in the footer while a run is going — `POST /sell/runs/{id}/stop`,
+which halts after the current offer settles and never mid-settlement. The run id is not known
+when the run is requested (the worker creates the row when it claims the task), so the page
+watches the run list briefly and opens on the newest run that began after the click.
+
+**Still without a UI home** (the backend is intact and still serves it): **the transcript-review
+gate** — *read the dry run before you enable live* — which lived on the removed page's *Needs
+reading* tab. The offers and transcripts are recorded, and the console now shows a dry run's
+transcript while it happens; a durable review surface is still the follow-up in TODO. Safe mode
+is on and `live_runs_enabled` is off on every buyer, so nothing runs live by accident meanwhile.
 
 **Mini-app buyers (NewOne, v1).** Unchanged at the backend: a run produces a **work list**
 rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.45"* — with a

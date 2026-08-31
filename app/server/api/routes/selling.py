@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ...domain.classifier import Marker, danger_report, rules_version
 from ...domain.errors import ConflictError, NotFoundError
-from ...domain.phones import mask
+from ...domain.phones import country_name, mask
 from ...domain.states import Availability, OfferState, Verdict
 from ...infra.db import utcnow
 from ...infra.models import (
@@ -17,6 +17,7 @@ from ...infra.models import (
     BuyerMarker,
     Offer,
     PriceAlert,
+    Sale,
     SellRun,
     Transcript,
 )
@@ -26,6 +27,9 @@ from ...services import pricing, safety, selling
 from ...worker import enqueue
 from ..deps import db_session, require_operator
 from ..schemas import (
+    LiveOfferOut,
+    LiveRunOut,
+    LiveSaleOut,
     MarkerOut,
     MarkerRequest,
     MarkerTestResult,
@@ -417,6 +421,104 @@ def list_runs(
             select(SellRun).order_by(SellRun.started_at.desc()).limit(min(limit, 200))
         )
     ]
+
+
+@router.get("/sell/runs/{run_id}/live", response_model=LiveRunOut)
+def live_run(
+    run_id: int,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> LiveRunOut:
+    """A run as it happens — every offer's live stage, its separate states, and its timeline.
+
+    This is what the console watches while a run is talking to a buyer. Nothing in it is
+    computed for effect: ``stage`` is what the dialogue published as it walked the buyer's own
+    script (submit the number → **the buyer asks for the code** → send it → "Account received"),
+    and ``timeline`` is the transcript it wrote as it went. The login code never appears — it is
+    recorded as ``«login code»`` at the moment it is sent.
+
+    The dimensions are kept apart on purpose. *Where the conversation is* (`stage`), *where the
+    ledger is* (`state`), *what the buyer answered* (`verdict`), *what happened to the credential*
+    (`handover_ack` / `signed_out`) and *whether the money is ours* (`sale`) are five different
+    questions, and a single status column can only answer one of them.
+    """
+    run = session.get(SellRun, run_id)
+    if run is None:
+        raise NotFoundError(f"No run {run_id}.")
+
+    buyers = {b.id: b for b in buyers_service.list_buyers(session)}
+    buyer = buyers.get(run.buyer_id)
+
+    offers = list(session.scalars(select(Offer).where(Offer.run_id == run_id).order_by(Offer.id)))
+    ids = [o.id for o in offers] or [0]
+    sales = {s.offer_id: s for s in session.scalars(select(Sale).where(Sale.offer_id.in_(ids)))}
+    scripts = {
+        t.offer_id: t
+        for t in session.scalars(select(Transcript).where(Transcript.offer_id.in_(ids)))
+    }
+    phones = [o.account_phone for o in offers] or [""]
+    countries = {
+        a.phone: a.country_iso
+        for a in session.scalars(select(Account).where(Account.phone.in_(phones)))
+    }
+
+    items = []
+    for offer in offers:
+        iso = countries.get(offer.account_phone)
+        sale = sales.get(offer.id)
+        script = scripts.get(offer.id)
+        items.append(
+            LiveOfferOut(
+                offer_id=offer.id,
+                phone_masked=mask(offer.account_phone),
+                country_iso=iso,
+                country_name=country_name(iso),
+                buyer=buyer.key if buyer else "?",
+                stage=str(offer.stage) if offer.stage else None,
+                stage_at=offer.stage_at,
+                state=str(offer.state),
+                verdict=str(offer.verdict) if offer.verdict else None,
+                quoted_price_cents=offer.quoted_price_cents,
+                price_cents=offer.price_cents,
+                otp_received=bool(offer.otp_received),
+                handover_ack=offer.handover_ack_at is not None,
+                sign_out_required=bool(offer.sign_out_required),
+                signed_out=bool(offer.signed_out),
+                detail=offer.error_detail,
+                dry_run=bool(offer.dry_run),
+                sale=(
+                    LiveSaleOut(
+                        id=sale.id,
+                        price_cents=sale.price_cents,
+                        verification_deadline_at=sale.verification_deadline_at,
+                        verified_at=sale.verified_at,
+                        blocked_at=sale.blocked_at,
+                    )
+                    if sale is not None
+                    else None
+                ),
+                timeline=list(script.messages or []) if script is not None else [],
+            )
+        )
+
+    return LiveRunOut(
+        id=run.id,
+        buyer=buyer.key if buyer else "?",
+        display_name=buyer.display_name if buyer else None,
+        state=str(run.state),
+        dry_run=bool(run.dry_run),
+        candidate_count=run.candidate_count,
+        offered=run.offered,
+        sold=run.sold,
+        duplicate=run.duplicate,
+        failed=run.failed,
+        unknown=run.unknown,
+        earned_cents=run.earned_cents,
+        stop_reason=run.stop_reason,
+        started_at=run.started_at,
+        ended_at=run.ended_at,
+        offers=items,
+    )
 
 
 @router.post("/sell/runs/{run_id}/stop", response_model=RunOut)

@@ -7413,3 +7413,74 @@ without a click.
 `features/inventory/InventoryPage.tsx` ·
 `tests/test_a_fresh_exit_rescues_an_unreachable_account.py` · docs: DECISIONS (D43), WORKFLOWS,
 API, UI-UX, README, TODO, kookeey/DYNAMIC_PROXY.
+
+## 83 · 2026-09-01 — The buyer's order, made visible
+
+**Asked:** a correction to the model the screens implied. Selling is not *send number → account
+received*. The buyer answers a number by **starting a sign-in**, which is what makes Telegram
+send a code to the account; the buyer then asks us for it, we send it, and only *then* does
+"Account received" arrive, followed by that buyer's own post-receipt process. The live UI must
+show that whole progression, and the states should not all collapse into one `Status`.
+
+**The backend already had the order right; nothing could see it.** The dialogues have encoded
+`submit_account → await kind=code_requested → read_otp → await kind=received` since §77 — which
+is exactly what §77 cost to learn, when a run read the OTP before anyone had asked and the
+request arrived seconds after it gave up. What was missing was *visibility*: the interpreter
+walked those steps in memory and wrote the offer only at the end, so a run in flight was a
+spinner, and a normal five-minute wait for a receipt looked identical to a hang.
+
+**Done — the live position is its own column (D44).** `OfferStage` names the buyer's sequence,
+and every value is a real dialogue step or a parsed event, none invented for the animation:
+
+```
+preflight → opening → awaiting_prompt → submitting_number → awaiting_otp_request
+          → otp_requested → reading_code → code_sent → awaiting_receipt
+          → account_received → buyer_processing → classifying → [signing_out] → done
+```
+
+The interpreter publishes each onto `offers.stage`/`stage_at` (migration `b6c4f9e207a1`) as it
+goes, and the transcript is now written *as it grows* rather than once at the end, so the
+timeline is readable while the run is still talking. `_note_event` promotes the stage from the
+buyer's own message through `parse_event` — the same reader the classifier and reconciliation
+use — so the console cannot drift from what the run actually understood. Settlement marks
+`signing_out` as it opens the one-way door.
+
+**The dimensions stay apart.** `GET /sell/runs/{id}/live` serves five separately: `stage` (where
+the conversation is) · `state` (where the ledger is) · `verdict` (what the buyer answered) ·
+`handover_ack`/`signed_out` (what happened to the credential) · the `sale` (whether the money is
+ours, including §81's `blocked_at`). The single word the table shows is **derived** in the UI
+from those; it is never the only thing stored.
+
+**On screen — the console.** Starting a run, dry or live, opens it; it polls every 1.5s while the
+run is going and stops when it is not. A row per account (`# · Number · Stage · Status`), the
+account it is on with its four dimensions (**Account · Buyer · Verification · Revenue**) and the
+elapsed time on the current stage, and the timeline offset from the first message. **Stop after
+this account** wires up `POST /sell/runs/{id}/stop`, which had had no caller since §57 — that
+TODO is now closed. The run id is not known when a run is requested (the worker creates the row
+when it claims the task), so the page watches the run list and opens on the newest run that
+began after the click.
+
+**The code is never in the record.** It was already recorded as `«login code»` rather than the
+digits; a test now pins that, over the wire as well as in the database, and the console says
+*code received and submitted through the authorized flow* without ever showing a value.
+
+**Verified.** `ruff check` and `ruff format --check app/ tests/` clean; `tsc -b` clean; the UI
+builds. Four new tests in `test_a_run_says_where_it_is.py` drive a full scripted exchange against
+the fake bot — `/sell` → *Send phone number* → the number → `[🇸🇷]-Send Code +…` → the code → the
+receipt — and pin the published order (`submitting_number` < `awaiting_otp_request` <
+`otp_requested` < `reading_code` < `code_sent` < `account_received`), that the code reaches
+neither the transcript nor the API, that the offer ends on a stage with its timeline, and that
+the live view reports the dimensions separately. Full suite **713 — 708 passed, 5 skipped, 0
+failed**.
+
+**Owed** (`TODO.md`): the console is opened *by starting a run* and cannot be re-opened, so
+closing it or reloading mid-run leaves a run with no way back — a small Runs list would fix it,
+and the endpoint already takes any run id. And the transcript-review gate still has no durable
+home: `api.reviewOffer` has no caller, so nothing marks a dry run's transcript read.
+
+**Files.** `domain/states.py` (`OfferStage`) · `infra/models.py` ·
+`migrations/versions/b6c4f9e207a1_offer_live_stage.py` · `services/selling.py` ·
+`services/settlement.py` · `api/schemas.py` · `api/routes/selling.py` ·
+`app/web/src/api/client.ts` · `features/inventory/RunConsole.tsx` (new) ·
+`features/inventory/InventoryPage.tsx` · `tests/test_a_run_says_where_it_is.py` · docs:
+DECISIONS (D44), WORKFLOWS, DATABASE, API, UI-UX, README, TODO.

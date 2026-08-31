@@ -24,9 +24,26 @@ from sqlalchemy.orm import Session
 
 from ..domain.errors import ConflictError
 from ..domain.phones import country_name, mask
-from ..domain.states import Availability, OfferState, RunState, Verdict
+from ..domain.states import (
+    TERMINAL_OFFER_STATES,
+    AccountEventKind,
+    Availability,
+    OfferStage,
+    OfferState,
+    RunState,
+    Verdict,
+)
 from ..infra.db import utcnow
-from ..infra.models import BuyerCountryPrice, Offer, Sale, SellRun, Transcript
+from ..infra.models import (
+    Account,
+    AccountEvent,
+    Buyer,
+    BuyerCountryPrice,
+    Offer,
+    Sale,
+    SellRun,
+    Transcript,
+)
 from . import audit, inventory, safety, settlement
 from .buyers import get_buyer
 
@@ -37,15 +54,209 @@ ENTRY_HINTS: dict[str, str] = {
     "newone": "Open @Virtual_Nuumberr_bot → Open App → “＋ Sell account”, then enter the number.",
 }
 
+#: What a hand-sale may start from. **`OFFERED` is not on this list**, and its absence is the
+#: point: an `offered` account is one an automated run is already talking to a buyer about, so
+#: selling it by hand books two sales for one number and signs out a session the run still
+#: believes it owns. §69 found exactly that and fixed it in the *drawer* — `canSellByHand`
+#: excludes `offered` — while the service went on accepting it, so the guard lived in the one
+#: layer that cannot enforce it. A reservation of our own (below) re-enters through
+#: :func:`open_reservation`, never through this set.
 SELLABLE_BY_HAND = frozenset(
     {
         Availability.SELLABLE,
         Availability.UNVERIFIED,
         Availability.HELD,
         Availability.LOCKED_2FA,
-        Availability.OFFERED,
     }
 )
+
+
+def open_reservation(session: Session, account) -> Offer | None:
+    """The hand-sale already in progress for this account, if there is one.
+
+    A reservation is just an `Offer` with `source="manual"` that has not reached a verdict yet.
+    Finding one is what makes :func:`start` idempotent — a reload, a second tab and a double
+    click all resume *the same* sale rather than opening a second one.
+    """
+    return session.scalar(
+        select(Offer)
+        .where(
+            Offer.account_phone == account.phone,
+            Offer.source == "manual",
+            Offer.verdict.is_(None),
+            Offer.state.notin_(list(TERMINAL_OFFER_STATES)),
+        )
+        .order_by(Offer.id.desc())
+    )
+
+
+def _availability_before_reservation(session: Session, account) -> Availability:
+    """What the account was before it was reserved, read from its own history.
+
+    The reservation writes an `offered` account event with `from_state`; cancelling reads it
+    back. Storing it a second time on the offer would be a second source of truth for a fact the
+    timeline already holds.
+    """
+    event = session.scalar(
+        select(AccountEvent)
+        .where(
+            AccountEvent.account_id == account.id,
+            AccountEvent.kind == AccountEventKind.OFFERED,
+        )
+        .order_by(AccountEvent.id.desc())
+    )
+    if event is not None and event.from_state:
+        try:
+            return Availability(event.from_state)
+        except ValueError:
+            pass
+    return Availability.SELLABLE
+
+
+def start(session: Session, phone: str, buyer_key: str, *, actor: str = "operator") -> dict:
+    """Reserve an account for a hand-sale, and say where the sale has got to.
+
+    Idempotent: an account already reserved returns its existing reservation, so two tabs show
+    one sale instead of racing. The account leaves `sellable` for `offered` — which is what
+    `offered` means — so a run's pre-flight will not pick it up mid-sale, and neither will a
+    second hand-sale.
+    """
+    account = inventory.get_account(session, phone)
+    existing = open_reservation(session, account)
+    if existing is not None:
+        return _reservation_state(session, account, existing)
+
+    if account.availability not in SELLABLE_BY_HAND:
+        raise ConflictError(
+            f"An account that is {account.availability} cannot be sold by hand."
+            if account.availability is not Availability.OFFERED
+            else "That account is already being offered to a buyer."
+        )
+
+    buyer = get_buyer(session, buyer_key)
+    previous = account.availability
+    offer = Offer(
+        account_id=account.id,
+        account_phone=account.phone,
+        buyer_id=buyer.id,
+        state=OfferState.PRECHECK,
+        stage=OfferStage.SUBMITTING_NUMBER,
+        stage_at=utcnow(),
+        dry_run=False,
+        source="manual",
+        sign_out_required=bool(buyer.requires_sign_out),
+        queued_at=utcnow(),
+    )
+    session.add(offer)
+    session.flush()
+
+    account.availability = Availability.OFFERED
+    account.held_reason = f"hand-sale to {buyer.display_name} in progress"
+    account.updated_at = utcnow()
+    audit.account_event(
+        session,
+        account_id=account.id,
+        kind=AccountEventKind.OFFERED,
+        from_state=previous.value,
+        to_state=Availability.OFFERED.value,
+        actor=actor,
+        detail={"buyer": buyer.key, "offer_id": offer.id, "manual": True},
+    )
+    audit.record(
+        session,
+        action="sale.started_manually",
+        actor=actor,
+        entity_type="offer",
+        entity_id=offer.id,
+        after={"phone": account.phone, "buyer": buyer.key, "from": previous.value},
+    )
+    return _reservation_state(session, account, offer)
+
+
+def cancel(session: Session, phone: str, *, actor: str = "operator") -> dict:
+    """Give a reserved account back, unsold. Nothing was dialled and nothing was promised."""
+    account = inventory.get_account(session, phone)
+    offer = open_reservation(session, account)
+    if offer is None:
+        return {"cancelled": False, "availability": account.availability.value}
+
+    offer.state = OfferState.ABORTED
+    offer.stage = OfferStage.DONE
+    offer.stage_at = utcnow()
+    offer.error_detail = "the operator closed the hand-sale without recording one"
+    offer.settled_at = utcnow()
+
+    # Only give the account back if it is still where the reservation put it. The drawer can
+    # also end with the operator marking the account frozen or banned — and then closing it,
+    # which lands here. Restoring `sellable` on top of that would silently undo the fate they
+    # had just recorded, which is the opposite of releasing a reservation.
+    restored = account.availability
+    if account.availability is Availability.OFFERED:
+        restored = _availability_before_reservation(session, account)
+        account.availability = restored
+        account.held_reason = None
+        account.updated_at = utcnow()
+        audit.account_event(
+            session,
+            account_id=account.id,
+            kind=AccountEventKind.RELEASED,
+            from_state=Availability.OFFERED.value,
+            to_state=restored.value,
+            actor=actor,
+            detail={"offer_id": offer.id, "manual": True},
+        )
+    audit.record(
+        session,
+        action="sale.cancelled_manually",
+        actor=actor,
+        entity_type="offer",
+        entity_id=offer.id,
+        after={"phone": account.phone, "restored": restored.value},
+    )
+    return {"cancelled": True, "availability": restored.value}
+
+
+def release_abandoned(session: Session, *, older_than_minutes: int = 60) -> int:
+    """Give back accounts reserved by a hand-sale nobody finished.
+
+    A reservation costs nothing to make and an operator who closes the tab makes one by
+    accident, so without this an account could sit out of `sellable` for ever with no way back
+    but the database. Bounded by age, and it only ever *releases* — a sale that was recorded is
+    no longer a reservation and is never touched.
+    """
+    cutoff = utcnow() - timedelta(minutes=older_than_minutes)
+    stale = session.scalars(
+        select(Offer).where(
+            Offer.source == "manual",
+            Offer.verdict.is_(None),
+            Offer.state.notin_(list(TERMINAL_OFFER_STATES)),
+            Offer.queued_at < cutoff,
+        )
+    ).all()
+    released = 0
+    for offer in stale:
+        account = session.scalar(select(Account).where(Account.phone == offer.account_phone))
+        if account is None:
+            offer.state = OfferState.ABORTED
+            continue
+        cancel(session, account.phone, actor="reaper")
+        released += 1
+    return released
+
+
+def _reservation_state(session: Session, account, offer: Offer) -> dict:
+    buyer_key = None
+    if offer.buyer_id is not None:
+        row = session.get(Buyer, offer.buyer_id)
+        buyer_key = row.key if row is not None else None
+    return {
+        "offer_id": offer.id,
+        "phone": account.phone,
+        "buyer": buyer_key,
+        "stage": str(offer.stage) if offer.stage else None,
+        "started_at": offer.queued_at,
+        "availability": account.availability.value,
+    }
 
 
 def preview(session: Session, phone: str, buyer_key: str, *, sign_out: bool) -> dict:
@@ -55,9 +266,11 @@ def preview(session: Session, phone: str, buyer_key: str, *, sign_out: bool) -> 
 
     warnings: list[str] = []
     blockers: list[str] = []
+    reservation = open_reservation(session, account)
     if account.availability is Availability.SOLD:
         blockers.append("This account is already sold.")
-    elif account.availability not in SELLABLE_BY_HAND:
+    elif account.availability not in SELLABLE_BY_HAND and reservation is None:
+        # `offered` *with* a reservation of ours is this very sale, not somebody else's.
         blockers.append(f"An account that is {account.availability} cannot be sold.")
     if account.last_verified_at is None:
         warnings.append("Never verified — the buyer may find it dead. Verify first if you can.")
@@ -176,7 +389,11 @@ def record(
     account = inventory.get_account(session, phone)
     buyer = get_buyer(session, buyer_key)
 
-    if account.availability not in SELLABLE_BY_HAND:
+    # A reserved account is `offered`, which `SELLABLE_BY_HAND` deliberately excludes — so the
+    # sale re-enters through its own reservation rather than through the guard that keeps an
+    # automated run's account out.
+    reservation = open_reservation(session, account)
+    if account.availability not in SELLABLE_BY_HAND and reservation is None:
         raise ConflictError(
             f"An account that is {account.availability} cannot be recorded as sold."
         )
@@ -211,48 +428,55 @@ def record(
     session.add(run)
     session.flush()
 
-    offer = Offer(
-        run_id=run.id,
+    # The reservation *becomes* the sale rather than being joined by a second offer: one
+    # hand-sale is one offer, so the timeline the operator started is the one that ends up
+    # carrying the verdict.
+    offer = reservation or Offer(
         account_id=account.id,
         account_phone=account.phone,
-        buyer_id=buyer.id,
-        state=OfferState.CLASSIFIED if sign_out else OfferState.SETTLED,
-        verdict=Verdict.SOLD,
-        quoted_price_cents=quoted_price_cents,
-        price_cents=price_cents,
-        price_source="manual",
-        dry_run=False,
-        sign_out_required=bool(buyer.requires_sign_out),
         source="manual",
-        sent_at=now,
-        replied_at=now,
-        settled_at=None if sign_out else now,
-        reviewed_at=now,
-        verification_deadline_at=(
-            now + timedelta(seconds=window_seconds) if window_seconds else None
-        ),
+        dry_run=False,
     )
-    session.add(offer)
+    offer.run_id = run.id
+    offer.buyer_id = buyer.id
+    offer.state = OfferState.CLASSIFIED if sign_out else OfferState.SETTLED
+    offer.stage = OfferStage.SIGNING_OUT if sign_out else OfferStage.DONE
+    offer.stage_at = now
+    offer.verdict = Verdict.SOLD
+    offer.quoted_price_cents = quoted_price_cents
+    offer.price_cents = price_cents
+    offer.price_source = "manual"
+    offer.sign_out_required = bool(buyer.requires_sign_out)
+    offer.sent_at = offer.sent_at or now
+    offer.replied_at = now
+    offer.settled_at = None if sign_out else now
+    offer.reviewed_at = now
+    offer.verification_deadline_at = (
+        now + timedelta(seconds=window_seconds) if window_seconds else None
+    )
+    if reservation is None:
+        session.add(offer)
     session.flush()
 
-    session.add(
-        Transcript(
-            offer_id=offer.id,
-            messages=[
-                {
-                    "direction": "system",
-                    "text": f"Sold by hand to {buyer.display_name} by {actor}.",
-                    "at": now.isoformat(),
-                },
-                *(
-                    [{"direction": "system", "text": f"Note: {note}", "at": now.isoformat()}]
-                    if note
-                    else []
-                ),
-            ],
-            raw_reply=note or "",
-        )
-    )
+    messages = [
+        {
+            "direction": "system",
+            "text": f"Sold by hand to {buyer.display_name} by {actor}.",
+            "at": now.isoformat(),
+        },
+        *(
+            [{"direction": "system", "text": f"Note: {note}", "at": now.isoformat()}]
+            if note
+            else []
+        ),
+    ]
+    # `transcripts.offer_id` is unique, and a reused reservation may already carry one.
+    transcript = session.scalar(select(Transcript).where(Transcript.offer_id == offer.id))
+    if transcript is None:
+        session.add(Transcript(offer_id=offer.id, messages=messages, raw_reply=note or ""))
+    else:
+        transcript.messages = [*(transcript.messages or []), *messages]
+        transcript.raw_reply = note or transcript.raw_reply
 
     # What the buyer was advertising for this country at the moment of sale. The preview
     # already reads exactly this row and shows it as the suggested price, so the operator

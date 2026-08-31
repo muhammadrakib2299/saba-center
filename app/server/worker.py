@@ -558,6 +558,15 @@ def _reconcile_all(_payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@handler("release_abandoned_sales")
+def _release_abandoned_sales(payload: dict[str, Any]) -> dict[str, Any]:
+    from .services.manual_sales import release_abandoned
+
+    minutes = int(payload.get("older_than_minutes") or 60)
+    with session_scope() as session:
+        return {"released": release_abandoned(session, older_than_minutes=minutes)}
+
+
 @handler("purge_sessions")
 def _purge_sessions(_payload: dict[str, Any]) -> dict[str, Any]:
     from .services.retention import purge_due

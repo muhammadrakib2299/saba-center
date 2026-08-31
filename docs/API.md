@@ -120,6 +120,23 @@ POST   /accounts/{phone}/login-code/reveal   takes the held code — **once** �
                                              it aged out, or it has already been shown. Same
                                              shape as /reveal/{field}: a deliberate POST, never
                                              a field on a GET
+POST   /accounts/{phone}/manual-sale/start   {buyer} → reserves the account for a hand-sale:
+                                             it becomes `offered` — which is what `offered`
+                                             means — so no run's pre-flight and no second tab
+                                             can take it mid-sale. **Idempotent**: an account
+                                             already reserved returns that same reservation,
+                                             so a reload resumes the sale instead of opening
+                                             another. → {offer_id, phone, buyer, stage,
+                                             started_at, availability}
+POST   /accounts/{phone}/manual-sale/cancel  gives a reserved account back, unsold, restoring
+                                             the availability it had before. → {cancelled,
+                                             availability}. `cancelled:false` when there was
+                                             nothing to give back — not an error. Never
+                                             overrides a fate recorded meanwhile: an account
+                                             the operator marked frozen stays frozen. The
+                                             `release_abandoned_sales` job does the same for a
+                                             reservation older than an hour, since closing the
+                                             tab reserves an account by accident
 POST   /accounts/{phone}/manual-sale/preview
                                  also returns {ready, readiness_blocker, readiness_checks[]}
                                  — the same six checks as /accounts/{phone}/readiness. The

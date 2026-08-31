@@ -37,10 +37,12 @@ from ..schemas import (
     ConversationScanOut,
     ConversationScanRequest,
     LoginCodeRequest,
+    ManualSaleCancelOut,
     ManualSaleOut,
     ManualSalePreviewOut,
     ManualSalePreviewRequest,
     ManualSaleRequest,
+    ManualSaleReservationOut,
     Page,
     ProxyOut,
     ReadinessCheckOut,
@@ -459,6 +461,35 @@ def login_code(
         account_id=account.id,
     )
     return TaskOut.model_validate(task)
+
+
+@router.post("/{phone}/manual-sale/start", response_model=ManualSaleReservationOut)
+def start_manual_sale(
+    phone: str,
+    payload: ManualSalePreviewRequest,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> ManualSaleReservationOut:
+    """Reserve this account for a hand-sale, and say where that sale has got to.
+
+    The workflow used to live entirely in the browser: nothing on the server knew a sale was
+    under way, so a reload lost it, two tabs raced, and a run could pick the account up
+    mid-sale. This is the reservation — idempotent, so a reload or a second tab resumes the
+    same sale rather than starting another.
+    """
+    return ManualSaleReservationOut(
+        **manual_sales.start(session, phone, payload.buyer, actor=actor)
+    )
+
+
+@router.post("/{phone}/manual-sale/cancel", response_model=ManualSaleCancelOut)
+def cancel_manual_sale(
+    phone: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> ManualSaleCancelOut:
+    """Give a reserved account back, unsold. Nothing was dialled and nothing was promised."""
+    return ManualSaleCancelOut(**manual_sales.cancel(session, phone, actor=actor))
 
 
 @router.post("/{phone}/login-code/reveal", response_model=SecretOut)

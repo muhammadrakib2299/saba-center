@@ -219,6 +219,18 @@ dials, and a sale agreed out of band is still worth booking — but it is above 
 step 1 is "copy the number and paste it to the buyer" and nothing reaches Telegram until step 2.
 Without it an operator could hand over a number and only then be told the exit was down.
 
+**Opening the drawer reserves the account.** The sale used to live entirely in the browser — the
+server knew nothing until *Record sale* — so a reload lost it, two tabs raced for one number, and
+an automated run's pre-flight could offer an account the operator was mid-sale on. §69 caught the
+last of those and fixed it in this drawer (`canSellByHand` excludes `offered`) while the service
+went on accepting it, which put the guard in the one layer that cannot enforce it. Now opening the
+drawer POSTs `manual-sale/start`: the account becomes **offered** — which is what *offered* has
+always meant — the subtitle reads *held for this sale* instead of a state pill, and closing gives
+it back to whatever it was (a *held* account returns *held*, not promoted). Starting is
+idempotent, so a reload or a second tab resumes the same sale; and the reservation *becomes* the
+sale on record, so one hand-sale is one row rather than two. A drawer abandoned with the tab
+rather than the button is released by `release_abandoned_sales` within the hour.
+
 **Not every hand-sale is a sale.** Below the three steps sits *"Didn't sell? Set what happened
 to it"* — the alternative outcome, added the day TG GET answered a number with *"❄️ - The account
 … is frozen by the company."* Four buttons — **Frozen · Banned · Dead · Deleted** — move the
@@ -605,7 +617,8 @@ ticked by hand, until the first live sale; **Ctrl+K** jumps to any screen or fin
 
 ### Selling by hand
 
-A drawer with three numbered steps: copy the number (with the buyer's own entry method
+A drawer with three numbered steps, and — since the reservation — a sale the server knows
+about for as long as it is open (§4.2): copy the number (with the buyer's own entry method
 spelled out), **get the login code** — a task that dials the account through its own exit,
 reads the account's service chat first and listens second, then shows the code once, big,
 with a copy button — and record the sale, with the listed price prefilled and a sign-out

@@ -1,0 +1,240 @@
+"""A hand-sale is held by the server, not by a browser tab.
+
+Opening the drawer used to be a purely local event. Nothing on the server knew a sale was under
+way, so three things followed and none of them were caught: a reload lost the sale, two tabs
+raced for the same number, and — worst — an automated run's pre-flight saw a plain `sellable`
+account and could offer it to a buyer while the operator was mid-sale by hand. §69 found the
+last of these and fixed it in the *drawer* (`canSellByHand` excludes `offered`), leaving the
+service accepting exactly what the drawer refused.
+
+The reservation is the fix: the account is `offered` for as long as the sale is open, which is
+what `offered` has always meant, and it is given back on cancel, on record, or by the reaper.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.server.domain.states import Availability, OfferState, Verdict
+from app.server.infra.db import session_scope, utcnow
+from app.server.infra.models import Account, AuditEvent, Offer, Sale
+from app.server.services import manual_sales
+from app.server.services.importing import Importer
+from tests.conftest import TEST_PASSPHRASE, make_pair
+
+PHONE = "34600555101"
+CSRF = {"X-Requested-With": "tg-sell"}
+
+
+@pytest.fixture()
+def sellable(client: TestClient, tmp_path: Path) -> TestClient:
+    """One unlocked app holding one sellable account."""
+    source = tmp_path / "delivery"
+    make_pair(source, PHONE)
+    Importer().run(source, verify_after=False, check_proxies=False)
+    with session_scope() as session:
+        session.scalar(
+            select(Account).where(Account.phone == PHONE)
+        ).availability = Availability.SELLABLE
+    client.post("/api/v1/auth/unlock", json={"passphrase": TEST_PASSPHRASE}, headers=CSRF)
+    return client
+
+
+def _start(client: TestClient, buyer: str = "tglion"):
+    return client.post(
+        f"/api/v1/accounts/{PHONE}/manual-sale/start",
+        json={"buyer": buyer, "sign_out": False},
+        headers=CSRF,
+    )
+
+
+def _availability() -> Availability:
+    with session_scope() as session:
+        return session.scalar(select(Account).where(Account.phone == PHONE)).availability
+
+
+def test_starting_a_hand_sale_takes_the_account_out_of_the_pool(sellable) -> None:
+    response = _start(sellable)
+
+    assert response.status_code == 200
+    assert response.json()["availability"] == "offered"
+    assert _availability() is Availability.OFFERED, "a run's pre-flight will not see it"
+
+
+def test_starting_twice_is_the_same_sale(sellable) -> None:
+    """A reload, a double click and a second tab all resume — they do not open a second sale."""
+    first = _start(sellable).json()
+    second = _start(sellable).json()
+
+    assert first["offer_id"] == second["offer_id"]
+    with session_scope() as session:
+        offers = session.scalars(select(Offer).where(Offer.account_phone == PHONE)).all()
+    assert len(offers) == 1, "one hand-sale is one offer"
+
+
+def test_a_reserved_account_cannot_be_sold_by_hand_a_second_time(sellable) -> None:
+    """The state the reservation puts it in is the state that stops everyone else."""
+    _start(sellable)
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        # Somebody else's offer: not our reservation, so nothing to re-enter through.
+        session.delete(session.scalar(select(Offer).where(Offer.account_phone == PHONE)))
+        account.availability = Availability.OFFERED
+
+    refused = sellable.post(
+        f"/api/v1/accounts/{PHONE}/manual-sale",
+        json={"buyer": "tglion", "price_cents": 100, "sign_out": False},
+        headers=CSRF,
+    )
+    assert refused.status_code == 409, "an account a run is offering is not ours to sell"
+
+
+def test_a_run_will_not_offer_an_account_a_hand_sale_is_holding(sellable) -> None:
+    """The whole point. Pre-flight already refuses `offered`; the reservation is what makes an
+    account *be* offered while a person is selling it in a buyer's bot."""
+    from app.server.services.buyers import get_buyer
+    from app.server.services.selling import preflight
+
+    _start(sellable)
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        result = preflight(session, account, get_buyer(session, "tglion"))
+
+    assert result.ok is False
+    assert result.detail == "is offered"
+
+
+def test_cancelling_gives_the_account_back(sellable) -> None:
+    _start(sellable)
+
+    cancelled = sellable.post(f"/api/v1/accounts/{PHONE}/manual-sale/cancel", headers=CSRF).json()
+
+    assert cancelled == {"cancelled": True, "availability": "sellable"}
+    assert _availability() is Availability.SELLABLE
+    with session_scope() as session:
+        offer = session.scalar(select(Offer).where(Offer.account_phone == PHONE))
+    assert offer.state is OfferState.ABORTED
+    assert offer.verdict is None, "nothing was sold"
+
+
+def test_cancelling_restores_what_the_account_actually_was(sellable) -> None:
+    """A held account that is not sold comes back held, not promoted to sellable."""
+    with session_scope() as session:
+        session.scalar(
+            select(Account).where(Account.phone == PHONE)
+        ).availability = Availability.HELD
+    _start(sellable)
+
+    sellable.post(f"/api/v1/accounts/{PHONE}/manual-sale/cancel", headers=CSRF)
+
+    assert _availability() is Availability.HELD
+
+
+def test_cancelling_never_undoes_a_fate_recorded_meanwhile(sellable) -> None:
+    """The drawer can end with "frozen" and then close — closing must not put it back on sale."""
+    _start(sellable)
+    sellable.post(
+        "/api/v1/accounts/bulk", json={"action": "frozen", "phones": [PHONE]}, headers=CSRF
+    )
+
+    sellable.post(f"/api/v1/accounts/{PHONE}/manual-sale/cancel", headers=CSRF)
+
+    assert _availability() is Availability.QUARANTINED, "frozen stays frozen"
+
+
+def test_cancelling_nothing_is_not_an_error(sellable) -> None:
+    """Closing a drawer twice is not a failure."""
+    response = sellable.post(f"/api/v1/accounts/{PHONE}/manual-sale/cancel", headers=CSRF)
+
+    assert response.status_code == 200
+    assert response.json()["cancelled"] is False
+
+
+def test_recording_reuses_the_reservation_rather_than_opening_a_second_offer(sellable) -> None:
+    """One hand-sale is one offer: the timeline the operator started carries the verdict."""
+    reservation = _start(sellable).json()
+
+    recorded = sellable.post(
+        f"/api/v1/accounts/{PHONE}/manual-sale",
+        json={"buyer": "tglion", "price_cents": 250, "sign_out": False},
+        headers=CSRF,
+    )
+
+    assert recorded.status_code == 201
+    assert recorded.json()["offer_id"] == reservation["offer_id"]
+    with session_scope() as session:
+        offers = session.scalars(select(Offer).where(Offer.account_phone == PHONE)).all()
+        sales = session.scalars(select(Sale).where(Sale.account_phone == PHONE)).all()
+    assert len(offers) == 1, "the reservation became the sale"
+    assert len(sales) == 1
+    assert offers[0].verdict is Verdict.SOLD
+    assert _availability() is Availability.SOLD
+
+
+def test_a_sale_recorded_without_a_reservation_still_works(sellable) -> None:
+    """The old path is untouched — an operator who never opened a drawer can still record."""
+    recorded = sellable.post(
+        f"/api/v1/accounts/{PHONE}/manual-sale",
+        json={"buyer": "tglion", "price_cents": 250, "sign_out": False},
+        headers=CSRF,
+    )
+
+    assert recorded.status_code == 201
+    assert _availability() is Availability.SOLD
+
+
+def test_the_preview_does_not_block_the_sale_it_reserved(sellable) -> None:
+    """`offered` blocks a preview — unless the reservation doing the offering is this one."""
+    _start(sellable)
+
+    preview = sellable.post(
+        f"/api/v1/accounts/{PHONE}/manual-sale/preview",
+        json={"buyer": "tglion", "sign_out": False},
+        headers=CSRF,
+    ).json()
+
+    assert preview["blockers"] == []
+
+
+def test_the_reaper_gives_back_a_sale_nobody_finished(sellable) -> None:
+    """An operator who closes the tab reserves an account by accident; it must come back."""
+    _start(sellable)
+    with session_scope() as session:
+        # Age it rather than sleep: the reaper's question is "how long has this been open".
+        session.scalar(select(Offer).where(Offer.account_phone == PHONE)).queued_at = (
+            utcnow() - timedelta(hours=2)
+        )
+
+    with session_scope() as session:
+        assert manual_sales.release_abandoned(session, older_than_minutes=60) == 1
+
+    assert _availability() is Availability.SELLABLE
+
+
+def test_the_reaper_leaves_a_fresh_reservation_alone(sellable) -> None:
+    _start(sellable)
+
+    with session_scope() as session:
+        assert manual_sales.release_abandoned(session, older_than_minutes=60) == 0
+
+    assert _availability() is Availability.OFFERED
+
+
+def test_starting_and_cancelling_are_both_on_the_record(sellable) -> None:
+    _start(sellable)
+    sellable.post(f"/api/v1/accounts/{PHONE}/manual-sale/cancel", headers=CSRF)
+
+    with session_scope() as session:
+        actions = set(
+            session.scalars(
+                select(AuditEvent.action).where(AuditEvent.entity_type == "offer")
+            ).all()
+        )
+
+    assert {"sale.started_manually", "sale.cancelled_manually"} <= actions

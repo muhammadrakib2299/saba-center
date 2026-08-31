@@ -97,6 +97,13 @@ JOBS: tuple[Job, ...] = (
         description="Dial each exit. One provider for the whole stock is a total outage (R5).",
     ),
     Job(
+        kind="release_abandoned_sales",
+        every=timedelta(minutes=15),
+        payload={},
+        description="Give back accounts reserved by a hand-sale the operator never finished. "
+        "Closing the tab reserves an account by accident; without this it never returns to stock.",
+    ),
+    Job(
         kind="purge_sessions",
         every=timedelta(days=1),
         payload={},

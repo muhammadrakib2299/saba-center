@@ -13,7 +13,7 @@
  * site as an automated run. Nothing here has a quieter way to destroy a credential.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type AccountFate, type AccountSummary, type ManualSalePreview, type ReadinessCheck } from "../../api/client";
@@ -62,6 +62,40 @@ export function ManualSellDrawer({
     const preferred = sellable.find((entry) => entry.key === defaultBuyer);
     setBuyer((preferred ?? sellable[0]).key);
   }, [buyer, sellable, defaultBuyer]);
+
+  /* ---- the reservation -------------------------------------------------
+   *
+   * Opening this drawer used to be a purely local event: nothing on the server knew a sale was
+   * under way. So a reload lost it, two tabs raced for the same number, and an automated run's
+   * pre-flight could pick the account up while the operator was mid-sale. The reservation moves
+   * the account to `offered` for as long as the drawer is open — which is what `offered` means —
+   * and gives it back on close. It is idempotent, so a second tab joins this sale rather than
+   * starting another. */
+  const reserved = useRef(false);
+  const settled = useRef(false);
+  const reserve = useMutation({
+    mutationFn: (key: string) => api.startManualSale(account.phone, key),
+    onSuccess: () => {
+      reserved.current = true;
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    },
+  });
+  useEffect(() => {
+    if (!buyer || reserved.current || reserve.isPending) return;
+    reserve.mutate(buyer);
+  }, [buyer]);
+
+  // Closing without recording gives the account back. `cancel` is a no-op once the sale is
+  // written (the reservation has a verdict and is no longer open), so this is safe either way.
+  const close = useCallback(() => {
+    if (reserved.current && !settled.current) {
+      void api.cancelManualSale(account.phone).finally(() => {
+        queryClient.invalidateQueries({ queryKey: ["accounts"] });
+        queryClient.invalidateQueries({ queryKey: ["account-stats"] });
+      });
+    }
+    onClose();
+  }, [account.phone, onClose, queryClient]);
 
   // Whether to sign out is the buyer's own policy, not a constant.
   //
@@ -185,6 +219,8 @@ export function ManualSellDrawer({
         confirm_token: willSignOut ? (shown?.confirm_token ?? null) : null,
       }),
     onSuccess: (result) => {
+      // The reservation *became* this sale, so there is nothing left to give back.
+      settled.current = true;
       ["accounts", "account-stats", "sales", "sales-summary", "dashboard", "notifications", "onboarding", "runs"].forEach(
         (key) => queryClient.invalidateQueries({ queryKey: [key] }),
       );
@@ -217,15 +253,22 @@ export function ManualSellDrawer({
         <span className="flex items-center gap-2">
           <span className="font-mono text-ink">+{account.phone}</span>
           <CountryCell iso={account.country_iso} name={account.country_name} dial={account.dial_code} compact />
-          <Pill value={account.availability} size="sm" dot />
+          {/* While the drawer is open the account really is `offered` — reserved by this sale.
+              Saying so is friendlier than showing the raw state and letting the operator wonder
+              who else is selling it. */}
+          {reserve.isSuccess ? (
+            <span className="text-[11.5px] text-muted">held for this sale</span>
+          ) : (
+            <Pill value={account.availability} size="sm" dot />
+          )}
         </span>
       }
       icon={<Icon.SellByHand size={16} {...ICON} />}
-      onClose={onClose}
+      onClose={close}
       width="max-w-xl"
       footer={
         <>
-          <Button onClick={onClose}>Close</Button>
+          <Button onClick={close}>Close</Button>
           <Button
             variant={willSignOut ? "danger" : "primary"}
             loading={record.isPending}
@@ -255,6 +298,12 @@ export function ManualSellDrawer({
           </select>
         </Field>
 
+        {reserve.isError && (
+          <Callout tone="bad" compact>
+            {problemOf(reserve.error)?.detail ??
+              "This account could not be reserved for a hand-sale — something else is selling it."}
+          </Callout>
+        )}
         {shown?.blockers.map((blocker) => (
           <Callout key={blocker} tone="bad" compact>
             {blocker}
@@ -420,7 +469,7 @@ export function ManualSellDrawer({
         {/* Didn't sell? Record the fate. The buyer that refused +5356672616 with "frozen by
             the company" is exactly this path — not a sale, and no longer sellable, but frozen.
             A reversible re-label: it makes no Telegram call and Release puts it back. */}
-        <FateSection account={account} suggested={fateFromNote(note)} onDone={onClose} />
+        <FateSection account={account} suggested={fateFromNote(note)} onDone={close} />
       </div>
 
       {confirming && (

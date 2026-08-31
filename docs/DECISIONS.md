@@ -700,3 +700,47 @@ refused.
 **Reconsider if:** the operator wants dead stock reported *as* stock — the loss in dollars is a
 real question (**[Q1]**), and it would then want a table of its own rather than a return to
 `accounts`.
+
+---
+
+### D45 — A hand-sale is reserved on the server, and the reservation becomes the sale
+
+*2026-09-01, from the sell-by-hand audit.*
+
+**A sale that only a browser tab knows about is not a sale the system can protect.** Opening
+*Sell by hand* used to change nothing on the server: the first thing it POSTed was the finished
+sale. Three consequences followed from that one fact, and they are the same fact three times —
+a reload lost the sale, two tabs raced for one number, and an automated run's pre-flight saw a
+plain `sellable` account and could offer a number the operator was mid-sale on. §69 found the
+third, and fixed it in the **drawer** (`canSellByHand` excludes `offered`) while
+`manual_sales.record` went on accepting `offered` — the guard living in the one layer that
+cannot enforce it.
+
+**The state to hold it in already existed.** `offered` has always meant *a buyer is being talked
+to about this account*, which is exactly what a hand-sale is; inventing a `reserved` state
+alongside it would have been a second word for one condition, and every filter, count and
+pre-flight would have had to learn it. So `POST /accounts/{phone}/manual-sale/start` creates an
+`Offer(source="manual")` with no verdict and moves the account to `offered`. That offer *is* the
+reservation: `open_reservation` is "the manual offer with no verdict yet", and it is the whole
+mechanism.
+
+**Idempotent, because the alternatives are worse.** Starting twice returns the same reservation,
+so a reload, a double click and a second tab resume one sale instead of opening two. And on
+`record`, the reservation is **reused** rather than joined by a second offer — one hand-sale is
+one offer, so the timeline the operator started is the row that ends up carrying the verdict, the
+price and the sale.
+
+**Giving it back is bounded three ways.** *Cancel* on close, restoring what the account actually
+was (a `held` account returns `held`; it is read from the account's own `offered` event rather
+than stored a second time on the offer). The `release_abandoned_sales` job every 15 minutes, for
+the drawer closed by closing the tab — a reservation costs nothing to make and is made by
+accident, so without a reaper an account could sit out of stock for ever. And cancel **never
+overrides a fate recorded meanwhile**: the drawer can end with *frozen* and then close, and
+restoring `sellable` on top of that would silently undo what the operator had just recorded.
+
+**Cost:** the account leaves `sellable` the moment the drawer opens, so inventory counts move on
+a sale that may not happen, and an operator watching the list sees a number go `offered` before
+anything is agreed. That is the honest reading — it *is* spoken for — and it is the price of the
+guarantee that nothing else takes it.
+**Reconsider if:** hand-sales are ever run by more than one operator against one server, where
+the reservation should name *who* holds it rather than only *that* it is held.

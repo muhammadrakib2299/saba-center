@@ -7650,3 +7650,50 @@ move with it, and the failure would be silent — the reveal would simply find n
 `migrations/versions/c7d1e93a5b28_scrub_stored_login_codes.py` · `app/web/src/api/client.ts` ·
 `features/inventory/ManualSell.tsx` · `tests/test_a_login_code_is_never_written_down.py` ·
 `tests/test_p6_manual_sales_and_scan.py` · docs: API.
+
+---
+
+## 87 · 2026-09-01 — A hand-sale the server knows about
+
+**Audit findings 2, 3 and 8.** The sale used to live entirely in a browser tab: the first thing
+the drawer POSTed was the *finished* sale. Three consequences, all the same fact — a reload lost
+it, two tabs raced for one number, and a run's pre-flight saw a plain `sellable` account and could
+offer a number the operator was mid-sale on. §69 caught that third one and fixed it in the
+**drawer** (`canSellByHand` excludes `offered`) while `manual_sales.record` went on accepting
+`offered`, so the guard sat in the one layer that cannot enforce it.
+
+**The state already existed.** `offered` has always meant *a buyer is being talked to about this
+account* — which is exactly what a hand-sale is. So opening the drawer now POSTs
+`manual-sale/start`, which creates an `Offer(source="manual")` with no verdict and moves the
+account to `offered`. That offer *is* the reservation: `open_reservation()` is "the manual offer
+with no verdict yet", and that one query is the whole mechanism. No parallel state machine, no new
+availability, nothing for the filters and counts to learn (**D45**).
+
+**Idempotent, and it becomes the sale.** Starting twice returns the same reservation, so a reload,
+a double click and a second tab resume one sale. And `record()` **reuses** the reservation instead
+of inserting a second offer — one hand-sale is one offer, so the timeline the operator started is
+the row that carries the verdict, the price and the sale.
+
+**Three ways back, and one of them is a refusal.** *Cancel* on close restores what the account
+actually was, read from its own `offered` event, so a `held` account comes back `held` rather than
+promoted. `release_abandoned_sales` (every 15 min) covers the drawer closed by closing the tab —
+a reservation costs nothing to make and is made by accident. And cancel **will not touch an
+account whose availability has moved on**: the drawer can end with *frozen* and then close, and
+restoring `sellable` on top of that would silently undo the fate just recorded.
+
+**Verified.** `ruff` clean, `tsc` clean, the UI builds, the full suite passes. Fourteen tests in
+`test_a_hand_sale_reserves_the_account.py`, including the one that states the point —
+`preflight()` answers `is offered` for a reserved account, so a run cannot take it — plus: two
+starts are one offer, record reuses the reservation (one offer, one sale), a sale recorded without
+a reservation still works (nothing in flight breaks), cancel restores `held` as `held`, cancel
+leaves a fate alone, cancelling nothing is not an error, and the reaper releases an hour-old
+reservation but not a fresh one.
+
+**Cost, stated plainly.** The account leaves `sellable` the moment the drawer opens, so inventory
+counts move on a sale that may not happen. That is the honest reading — it *is* spoken for — and
+it is the price of the guarantee.
+
+**Files.** `services/manual_sales.py` · `api/routes/accounts.py` · `api/schemas.py` · `jobs.py` ·
+`worker.py` · `app/web/src/api/client.ts` · `features/inventory/ManualSell.tsx` ·
+`tests/test_a_hand_sale_reserves_the_account.py` · docs: DECISIONS (**D45**), API, UI-UX,
+OPERATIONS.

@@ -588,6 +588,29 @@ class ManualSalePreviewRequest(BaseModel):
     sign_out: bool = False
 
 
+class ManualSaleReservationOut(BaseModel):
+    """A hand-sale in progress, reserved on the server rather than held in a browser tab.
+
+    Starting one moves the account out of `sellable` into `offered` — which is what `offered`
+    means — so an automated run's pre-flight will not pick it up mid-sale and a second hand-sale
+    cannot begin. It is idempotent: a reload or a second tab resumes *this* sale.
+    """
+
+    offer_id: int
+    phone: str
+    buyer: str | None = None
+    stage: str | None = None
+    started_at: datetime | None = None
+    availability: str
+
+
+class ManualSaleCancelOut(BaseModel):
+    cancelled: bool
+    """False when there was nothing to give back — the sale was already recorded, or never
+    started. Not an error: closing a drawer twice is not a failure."""
+    availability: str
+
+
 class ManualSalePreviewOut(BaseModel):
     buyer: str
     display_name: str

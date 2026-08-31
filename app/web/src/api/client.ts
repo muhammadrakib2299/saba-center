@@ -157,6 +157,16 @@ export const api = {
       `/accounts/${phone}/login-code/reveal`,
       { method: "POST" },
     ),
+  startManualSale: (phone: string, buyer: string) =>
+    request<ManualSaleReservation>(`/accounts/${phone}/manual-sale/start`, {
+      method: "POST",
+      body: JSON.stringify({ buyer, sign_out: false }),
+    }),
+  cancelManualSale: (phone: string) =>
+    request<{ cancelled: boolean; availability: string }>(
+      `/accounts/${phone}/manual-sale/cancel`,
+      { method: "POST" },
+    ),
   manualSalePreview: (phone: string, buyer: string, sign_out: boolean) =>
     request<ManualSalePreview>(`/accounts/${phone}/manual-sale/preview`, {
       method: "POST",
@@ -718,6 +728,17 @@ export type Task = {
   result: ({ import_id?: number; progress?: ImportProgress; code_available?: boolean; source?: string; waited_s?: number; detail?: string } & Record<string, unknown>) | null;
   created_at: string;
   updated_at: string;
+};
+
+/** A hand-sale held on the server rather than in a browser tab: the account is `offered` for
+ *  as long as the drawer is open, so a run cannot take it and a reload resumes the same sale. */
+export type ManualSaleReservation = {
+  offer_id: number;
+  phone: string;
+  buyer: string | null;
+  stage: string | null;
+  started_at: string | null;
+  availability: string;
 };
 
 export type ManualSalePreview = {

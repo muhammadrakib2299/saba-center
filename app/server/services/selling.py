@@ -21,6 +21,7 @@ Rules enforced in this module:
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
@@ -276,6 +277,7 @@ class DialogueInterpreter:
         *,
         dry_run: bool = True,
         on_stage=None,
+        should_cancel=None,
     ) -> None:
         self.seller = seller
         self.account_client = account_client
@@ -283,8 +285,13 @@ class DialogueInterpreter:
         self.buyer = buyer
         self.dry_run = dry_run
         self.on_stage = on_stage
+        self.should_cancel = should_cancel
         self.stage: OfferStage | None = None
         self.transcript: list[dict] = []
+        #: A login code is submitted **once**. The flag is per interpreter, and an interpreter
+        #: is per offer, so a code read for one account can never be sent for another — and a
+        #: retried step cannot send the same one twice.
+        self.otp_submitted = False
         self.sign_out_required = False
         self.last_message_id = 0
         # Counted so `reporting.otp_success` has something to report. Both columns have
@@ -431,13 +438,33 @@ class DialogueInterpreter:
                         break
                 self.otp_received = bool(code)
                 if code:
-                    self._log("system", "login code received")
-                    await self.seller.send(self.peer, code)
-                    # The placeholder, never the digits: the transcript is evidence an operator
-                    # and a reviewer both read, and the code is the one thing in this exchange
-                    # that must not survive it.
-                    self._log("out", "«login code»")
-                    self._stage(OfferStage.CODE_SENT)
+                    # Captured, not yet sent. The code is held for a beat before it goes over,
+                    # and that pause is the last moment at which being wrong is still free: a
+                    # code that has not been submitted is an account that has not been handed
+                    # over. A stop landing inside the window therefore actually stops it.
+                    delay = float(step.get("delay_s", get_settings().otp_submit_delay_seconds))
+                    if delay > 0:
+                        self._log("system", f"login code received; holding it {delay:g}s")
+                        await asyncio.sleep(delay)
+                    else:
+                        self._log("system", "login code received")
+
+                    if self.otp_submitted:
+                        # Belt and braces: one code, one submission, whatever the script says.
+                        self._log("system", "a login code was already submitted; not sending again")
+                    elif self.should_cancel is not None and self.should_cancel():
+                        # Cancelled while we held it. The buyer never sees it, so the account
+                        # was never handed over — the whole point of holding it.
+                        self._log("system", "cancelled while holding the login code; not sent")
+                        return final
+                    else:
+                        await self.seller.send(self.peer, code)
+                        self.otp_submitted = True
+                        # The placeholder, never the digits: the transcript is evidence an
+                        # operator and a reviewer both read, and the code is the one thing in
+                        # this exchange that must not survive it.
+                        self._log("out", "«login code»")
+                        self._stage(OfferStage.CODE_SENT)
                 else:
                     self._log("system", "no login code arrived")
 
@@ -856,6 +883,10 @@ async def _offer_one(
         buyer,
         dry_run=dry_run,
         on_stage=_stage_writer(offer_id),
+        # Asked only while a login code is being held. `stop` is otherwise honoured *between*
+        # accounts — never mid-settlement (OPERATIONS §3) — but the held code is the one point
+        # inside an offer where stopping is still free, because nothing has been handed over.
+        should_cancel=lambda: _stop_requested(run_id),
     )
     try:
         reply = await interpreter.run(dialogue, phone)

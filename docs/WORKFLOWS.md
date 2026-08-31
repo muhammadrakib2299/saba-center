@@ -237,7 +237,20 @@ which blocks live runs.
 2. The **account client** — already connected from pre-flight — is waiting on an update
    handler for that peer. Event-driven, not polling: the legacy ledgers contain *"gave up
    after 420s"*, and 40-second polls are part of why.
-3. The code is extracted and the **seller client** sends it to the buyer.
+3. The code is extracted and **held**, then the **seller client** sends it to the buyer.
+
+   It is not forwarded at the instant it arrives. `otp_submit_delay_seconds` (**1 s** by default,
+   configurable, and overridable per step with `{"step": "read_otp", "delay_s": …}`) is the pause
+   between *capturing* the code and *submitting* it, and it buys one thing worth having: a code
+   that has not been submitted is an account that has not been handed over. A stop landing inside
+   that window therefore actually stops the hand-over — everywhere else in an offer a stop is
+   honoured only *between* accounts, never mid-settlement (**OPERATIONS §3**), so this is the one
+   point inside an offer where stopping is still free.
+
+   The pause is small on purpose: Telegram's codes expire in minutes and the buyer is waiting.
+   `0` restores the send-immediately behaviour. One code, one submission — the interpreter is
+   per offer and refuses to send a second time, so a code read for one account can never be sent
+   for another and a retried step cannot double-submit.
 4. If the buyer then asks for the cloud password: send it only if one is stored; otherwise
    verdict `needs_2fa`, nothing sent, account → `locked_2fa` (**R2**).
 5. Attempts are bounded (default 3 × 40s). Exhausted → `unknown`, account stays `sellable`,

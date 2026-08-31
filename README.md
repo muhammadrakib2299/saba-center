@@ -13,7 +13,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > from buyer channels (every minute), hourly from the bots** — and **ninety days of every
 > buyer's bot conversation and channel posts are kept per connected account**, topped up every
 > six hours. The selling engine — pre-flight, dialogue, classifier, settlement, recovery — is
-> exercised by **721 tests (716 pass, 5 skipped)** against an in-memory Telegram. `safe_mode`
+> exercised by **727 tests (722 pass, 5 skipped)** against an in-memory Telegram. `safe_mode`
 > still gates the one destructive step (signing an account out) until you turn it off
 > deliberately.
 
@@ -95,6 +95,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] Passphrase-sealed vault for every stored secret (no recovery — write it down)
 - [x] Passphrase-sealed **TOTP two-factor**
 - [x] `safe_mode` blocks any sign-out until deliberately disabled
+- [x] The login code is **held** a beat (1 s, configurable) before it goes to the buyer, is never written down (the transcript records `«login code»`), and is never submitted twice — a code not yet submitted is an account not yet handed over, so a stop inside that window still stops it (**D44**)
 - [x] Full audit trail; **no message content is ever stored**
 
 ---
@@ -114,7 +115,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
 | Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 721 (716 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 727 (722 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
@@ -279,7 +280,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 721 tests
+.venv/Scripts/python.exe -m pytest                    # 727 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 
@@ -297,7 +298,7 @@ file would publish a live account.
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 721 tests, incl. acceptance against the real folders
+├── tests/                    # 727 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

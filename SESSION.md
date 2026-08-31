@@ -7544,3 +7544,62 @@ because the import now resolves them.
 `api/schemas.py` · `app/web/src/api/client.ts` · `features/imports/ImportsPage.tsx` ·
 `tests/test_an_import_finishes_its_unreachable_accounts.py` · docs: DECISIONS (D43), WORKFLOWS,
 UI-UX, README, TODO.
+
+## 85 · 2026-09-01 — The login code is held for a beat
+
+**Asked:** a specification for a `@tg_get2_bot` selling workflow — an explicit state machine,
+sequential queue with job ids, error states, timeouts, logging, a mock session — and, separately
+and concretely: **do not forward the OTP the instant it arrives.** Capture it, hold it one
+configurable second, then submit; do not submit if the transaction was cancelled in that window;
+never submit the same code twice; never let a code cross transactions.
+
+**Almost all of the state machine already exists, as data.** TG GET's own dialogue *is* the
+sequence asked for, and has been since §24:
+
+```
+submit_account → await kind=code_requested → read_otp → await kind=received
+               → capture quoted_price → capture verification_deadline → sign_out_required
+               → await_final → classify
+```
+
+which maps onto the requested states one for one — `NUMBER_SUBMITTED` → `submit_account`,
+`WAITING_FOR_BOT`/`VERIFICATION_REQUIRED` → `await code_requested` and the `OTP_REQUESTED` stage,
+`VERIFICATION_SUBMITTED` → `code_sent`, `WAITING_FOR_RESULT` → `await received`, `RECEIVED` →
+`account_received`, `SESSION_CLOSED` → the client closed in `finally`, `NEXT_ACCOUNT` → the run's
+own loop. §83 made every one of those a persisted `OfferStage` the console watches. Sequential
+processing, unique job ids (the offer id), cross-account protection (`expect_phone` in the
+classifier, the phone match in `_handover_acknowledged`), per-step timeouts, a bounded OTP retry,
+a restart-safe durable queue and a fully scripted in-memory Telegram were all already there. So
+this entry adds the one thing that was not.
+
+**Done — the held code.** `read_otp` now *captures* the code, logs that it is holding it, waits
+`otp_submit_delay_seconds` (**1 s** default, `TGSELL_OTP_SUBMIT_DELAY_SECONDS`, overridable per
+step with `delay_s`), and only then sends. The pause is not politeness to the bot: **a code that
+has not been submitted is an account that has not been handed over.** Everywhere else a stop is
+honoured only between accounts, never mid-settlement (**OPERATIONS §3**); this is the one point
+*inside* an offer where stopping is still free, so the interpreter takes a `should_cancel` hook —
+wired to the run's stop flag — and checks it after the hold. Cancelled, the buyer never sees the
+code and nothing was handed over. `otp_submitted` makes it one code, one submission, and because
+an interpreter is per offer a code read for one account cannot reach another's conversation.
+
+**Verified.** `ruff` and `ruff format --check` clean. Six new tests in
+`test_the_login_code_is_held_before_it_is_sent.py` drive `read_otp` directly against the fake:
+the default really is one second; the transcript records *held* before *sent* and the code does
+reach the buyer; a stop during the hold leaves `fake.sent` without it and says why; a second
+`read_otp` step submits nothing; the digits never reach the transcript; and a step's own
+`delay_s` wins. Full suite **727 — 722 passed, 5 skipped, 0 failed**.
+
+**What I did not invent.** The spec's error states include *"👎 Number already exists"* and
+*"number not working"* — but the message quoted is **TG-Lion's**, and TG GET's own wording for
+those has not been observed. Markers here are captured verbatim from the operator's own Telegram
+and never guessed, because a marker is the thing that decides whether a credential is destroyed
+(`duplicate` is one of the two verdicts that open the one-way door). TG GET already classifies
+*"cannot verify the number"* → `rejected`, *"cannot verify the account … active session"* →
+`blocked`, *"capacity for this country is full"* → `failed` and *"frozen by the company"* →
+rejected; what it has no marker for is a duplicate. One real TG GET line adds it safely through
+the marker editor, which replays it against every stored transcript and shows the danger report
+before saving (**Workflow E**, **C1**).
+
+**Files.** `config.py` · `services/selling.py` · `.env.example` ·
+`tests/test_the_login_code_is_held_before_it_is_sent.py` · docs: DECISIONS (D44), WORKFLOWS,
+README.

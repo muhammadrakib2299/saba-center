@@ -673,6 +673,20 @@ read; the login code is recorded as `«login code»` at the moment it is sent, a
 carries the same. What would overturn this: a buyer that credits on submission with no OTP step
 at all — the stage list would gain a shorter path, not lose the one that exists.
 
+**And the code is held for a beat before it is sent** (2026-09-01). It is captured, held for
+`otp_submit_delay_seconds` — **1 s** by default, configurable, overridable per dialogue step —
+and only then submitted. The reason is not politeness to the bot: *a code that has not been
+submitted is an account that has not been handed over*, so a stop landing inside that window
+actually stops the hand-over. Everywhere else in an offer a stop is honoured only **between**
+accounts, never mid-settlement (**OPERATIONS §3**); this is the one point *inside* an offer where
+stopping is still free, and it is worth a second to have it.
+
+Small on purpose, in both directions: long enough to be a real window, short enough not to spend
+the code's own lifetime (Telegram's expire in minutes) while the buyer waits. `0` restores the
+old behaviour. **One code, one submission** — the interpreter is per offer and refuses to send
+twice, so a code read for one account cannot be sent for another and a retried step cannot
+double-submit.
+
 **Removed, not tombstoned.** `deleted_at` exists on `accounts` and has never been written by
 anything; there is no restore path, and the importer's duplicate check deliberately ignores it to
 protect the vault directory. A tombstone would therefore answer "previously deleted" for ever.

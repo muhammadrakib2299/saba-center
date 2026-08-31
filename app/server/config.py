@@ -64,6 +64,19 @@ class Settings(BaseSettings):
     login_code_wait_seconds: int = 120
     """How long the manual-sale login-code reader listens before giving up."""
 
+    otp_submit_delay_seconds: float = 1.0
+    """How long a login code is **held** after it arrives, before it is sent to the buyer.
+
+    The code is not forwarded at the instant it lands. It is captured, held for this long, and
+    only then submitted — which gives the run a window in which a stop actually stops it: a code
+    that has not been sent is an account that has not been handed over, and that is the last
+    moment where being wrong is still free.
+
+    Seconds, and small on purpose. A long pause would spend the code's own lifetime (Telegram's
+    codes expire in minutes) and the buyer is waiting on it. A dialogue step may override it with
+    ``{"step": "read_otp", "delay_s": …}``, so a buyer that needs a different pause is data
+    rather than a branch. ``0`` restores the old send-immediately behaviour."""
+
     verify_concurrency: int = 4
     verify_timeout_s: int = 45
 

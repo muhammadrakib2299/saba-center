@@ -237,7 +237,11 @@ code only once the buyer *starts the sign-in* (**D44**, and §77 is what learnin
 automated path), so an early click dials the account, listens to silence and spends a
 rate-limited action. It now reads **“The buyer asked — get the code”** above a line saying so.
 Deliberately not a lock: an operator who knows better can still press it, because the lesson of
-the typed-phrase gate below is that friction without matching risk buys nothing.
+the typed-phrase gate below is that friction without matching risk buys nothing. Pressing it is
+also the one thing the manual path can honestly record about the buyer's turn, so the reservation
+moves to `otp_requested` — and a reopened drawer that finds it there starts at step 2 rather than
+sending the operator back to *copy the number*. It does not resume a **code**: codes are never
+persisted, and pretending one is still in hand would be worse than asking for another.
 
 **And a code on screen shows its age.** It used to look as valid on minute six as on second one.
 The panel counts up beside it and, past two minutes, turns amber with *“this code may have

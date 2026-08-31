@@ -111,6 +111,13 @@ GET    /accounts/export.csv      the current filter as CSV; phones masked unless
 POST   /accounts/{phone}/login-code          → 202 task; result {code_available, source,
                                              waited_s}. Reads the login code Telegram sends to
                                              the account while a buyer signs in (manual sale).
+                                             Also moves an open hand-sale reservation to
+                                             `otp_requested` — the drawer's button reads "The
+                                             buyer asked", so the request *is* that assertion.
+                                             Nothing beyond the click is inferred: no receipt,
+                                             no "code sent", no stage the operator has not
+                                             reached (D44). It is what lets a reload resume at
+                                             step 2 rather than step 1
                                              The result NEVER carries the code: a task result is
                                              written to the database and served by GET, and every
                                              code ever read used to survive there

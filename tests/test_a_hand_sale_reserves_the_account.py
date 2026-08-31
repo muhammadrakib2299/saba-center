@@ -290,6 +290,22 @@ def test_a_signout_the_operator_asked_for_is_a_signout_the_alert_watches(sellabl
     assert "sold_not_signed_out" in feed, "and it is watched until it happens"
 
 
+def test_asking_for_the_code_is_the_operator_saying_the_buyer_asked(sellable) -> None:
+    """The one thing the manual path can honestly record about the buyer's turn.
+
+    The drawer's button reads *"The buyer asked — get the code"*, so requesting a read is that
+    assertion and nothing more: no receipt, no "code sent", no stage the operator has not
+    reached (**D44**). Its use is resumption — a reload opens at step 2, not step 1."""
+    reservation = _start(sellable).json()
+    assert reservation["stage"] == "submitting_number"
+
+    sellable.post(f"/api/v1/accounts/{PHONE}/login-code", json={}, headers=CSRF)
+
+    resumed = _start(sellable).json()
+    assert resumed["offer_id"] == reservation["offer_id"]
+    assert resumed["stage"] == "otp_requested"
+
+
 def test_the_reaper_gives_back_a_sale_nobody_finished(sellable) -> None:
     """An operator who closes the tab reserves an account by accident; it must come back."""
     _start(sellable)

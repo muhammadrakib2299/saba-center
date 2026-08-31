@@ -7742,10 +7742,20 @@ risk buys nothing.
 counts up beside the digits and turns amber past two minutes with *"this code may have expired"* —
 a prompt to check, not a claim, since Telegram does not publish the lifetime.
 
-**Verified.** `ruff` clean, `tsc` clean, the UI builds, the full suite passes. Four more tests:
+**And the reload resumes.** The audit's plan wanted the drawer driven from server state, with a
+new `CODE_HELD` stage and a migration for the CHECK. Neither was needed: every stage the manual
+path can honestly reach already exists. Asking for the code moves the reservation to
+`otp_requested` — the button reads *"The buyer asked — get the code"*, so the request **is** that
+assertion — and a reopened drawer that finds the reservation past `submitting_number` opens at
+step 2 instead of sending the operator back to "copy the number". Nothing else is written: no
+*code sent*, no receipt, no stage nobody reached, because a stage nobody observed is a progress
+bar lying about a sale. It does not resume a *code* either — codes are never persisted, and
+pretending one is still in hand would be worse than asking for another.
+
+**Verified.** `ruff` clean, `tsc` clean, the UI builds, the full suite passes. Five more tests:
 recording the same reservation twice books one sale, a stale `offer_id` is refused, cancelling
-kills a pending code read and drops a held code, and a sign-out the operator asked for is watched
-by the alert until it happens.
+kills a pending code read and drops a held code, a sign-out the operator asked for is watched by
+the alert until it happens, and asking for the code advances the reservation's stage.
 
 **Files.** `services/manual_sales.py` · `api/routes/accounts.py` · `api/schemas.py` ·
 `app/web/src/api/client.ts` · `features/inventory/ManualSell.tsx` ·

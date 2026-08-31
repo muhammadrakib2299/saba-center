@@ -460,6 +460,12 @@ def login_code(
         {"phone": account.phone, "timeout_s": payload.timeout_s if payload else None},
         account_id=account.id,
     )
+    # Asking for the code *is* the operator saying the buyer has asked for it — the drawer's
+    # button reads "The buyer asked — get the code", and nothing else in the manual path knows
+    # that fact. Recorded on the reservation, so a reload comes back to step 2 instead of step 1.
+    # Nothing is inferred beyond the click itself: no receipt, no "code sent", no stage the
+    # operator has not actually reached.
+    manual_sales.note_code_requested(session, account)
     return TaskOut.model_validate(task)
 
 

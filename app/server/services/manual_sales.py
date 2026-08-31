@@ -219,6 +219,24 @@ def cancel(session: Session, phone: str, *, actor: str = "operator") -> dict:
     return {"cancelled": True, "availability": restored.value}
 
 
+def note_code_requested(session: Session, account) -> None:
+    """The buyer asked for the code — move this hand-sale's reservation to that stage.
+
+    The only thing recorded is the click the operator actually made: the drawer's button reads
+    *"The buyer asked — get the code"*, and asking for the code is the operator asserting that.
+    Nothing further is inferred — no *code sent*, no receipt, no stage they have not reached —
+    because a stage nobody observed is a progress bar lying about a sale (**D44**).
+
+    Its use is resumption: a reload finds the reservation past ``submitting_number`` and opens at
+    step 2 rather than sending the operator back to "copy the number".
+    """
+    offer = open_reservation(session, account)
+    if offer is None or offer.stage is OfferStage.OTP_REQUESTED:
+        return
+    offer.stage = OfferStage.OTP_REQUESTED
+    offer.stage_at = utcnow()
+
+
 def _abandon_code_reads(session: Session, account) -> int:
     """Nothing is waiting for this account's login code any more, so stop producing one.
 

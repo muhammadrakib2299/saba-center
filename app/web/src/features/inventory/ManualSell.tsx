@@ -139,6 +139,18 @@ export function ManualSellDrawer({
     return () => clearInterval(timer);
   }, [phase]);
 
+  // Resume where the sale actually got to. The reservation carries its stage, and asking for
+  // the code is what moves it past `submitting_number` — so a reload that finds it further on
+  // opens at step 2 instead of sending the operator back to "copy the number". It does not
+  // resume a *code*: codes are never persisted, and pretending one is still in hand would be
+  // worse than asking for another.
+  useEffect(() => {
+    const stage = reserve.data?.stage;
+    if (!stage || stage === "submitting_number" || phase !== "idle") return;
+    setPhase("none");
+    setCodeNote("The buyer had already asked for a code in this sale. Read a fresh one.");
+  }, [reserve.data?.stage]);
+
   const fetchCode = useMutation({
     mutationFn: () => api.loginCode(account.phone),
     onMutate: () => {

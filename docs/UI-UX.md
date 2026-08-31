@@ -109,10 +109,20 @@ Row actions: open drawer · verify · hold/release · quarantine · copy phone.
 Bulk: verify · hold · release · **Sell selected →**.
 
 State quick-tabs sit above the table with live counts:
-**All · Ready · Sellable · [Awaiting proof] · [2FA] · [Offered] · Sold · [Set aside]**.
+**All · Ready · Sellable · [Awaiting proof] · [2FA] · [Offered] · Sold · [Banned] · [Frozen] ·
+[Dead] · [Deleted] · [Set aside]**.
 
 In the ordinary case that is four tabs. The bracketed ones appear only when they hold
 something.
+
+The four fate tabs — **Banned · Frozen · Dead · Deleted** — are the operator's own verdict on
+stock that did not sell, and are a different axis from *availability*: each is a `quarantined`
+account carrying a `disposition`, so the tab filters on that (**D42**). They land after *Sold*
+and, like every bracketed tab, show only when a bucket holds something. *Set aside* is the
+generic remainder — `quarantined` minus the fated — so an account is never counted under two
+tabs, and a set-aside row reads its fate in the Status column (**Frozen**, **Dead**) rather than
+the bare "set aside". Every fate is reversible: **Release** in the row menu clears the
+disposition and returns the account to *Sellable*.
 
 *Ready* leads because it is the question the operator opens the page to ask, and it is not
 the same as *Sellable* — on a day when the exits are down, every sellable account is blocked.
@@ -192,6 +202,16 @@ first one marked *fix this first*. It is a warning and not a blocker — recordi
 dials, and a sale agreed out of band is still worth booking — but it is above step 1, because
 step 1 is "copy the number and paste it to the buyer" and nothing reaches Telegram until step 2.
 Without it an operator could hand over a number and only then be told the exit was down.
+
+**Not every hand-sale is a sale.** Below the three steps sits *"Didn't sell? Set what happened
+to it"* — the alternative outcome, added the day TG GET answered a number with *"❄️ - The account
+… is frozen by the company."* Four buttons — **Frozen · Banned · Dead · Deleted** — move the
+account out of *Sellable* into the matching bucket (**D42**): a reversible re-label that makes no
+Telegram call and no sign-out, so *Release* puts it back. If the operator pastes the buyer's line
+into the note, the matching fate is pre-highlighted *suggested* (a hint, never auto-applied). The
+two explanatory paragraphs the drawer used to carry — the step-2 blurb about how the code is read,
+and the sign-out's "one-way door / archived first / safe mode released" — were cut: step 2 is now
+just its button, and the sign-out is a single line (*"deletes the session, permanent"*).
 
 On screen, `availability = quarantined` reads **set aside**. Since **D41** the *quarantine
 table* holds pairs Telegram refused (which have no account row at all) while this availability
@@ -532,7 +552,9 @@ A drawer with three numbered steps: copy the number (with the buyer's own entry 
 spelled out), **get the login code** — a task that dials the account through its own exit,
 reads the account's service chat first and listens second, then shows the code once, big,
 with a copy button — and record the sale, with the listed price prefilled and a sign-out
-option that goes through settlement with a typed confirmation.
+option that goes through settlement with a typed confirmation. Below the steps, a fourth
+section records the *other* outcome — the buyer refused it or the account is gone — as a
+reversible fate (**Frozen · Banned · Dead · Deleted**); see §4.2 and **D42**.
 
 That last clause was not true until 2026-08-26. The drawer sent `sign_out: true`
 unconditionally and fired it from an always-armed footer button with no confirmation at

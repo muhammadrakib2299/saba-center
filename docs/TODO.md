@@ -317,10 +317,14 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ## 🟡 Smaller, and the known-unproven
 
-- [ ] **`FROZEN` account state.** `VerifyOutcome` has no representation for Telegram's
-      frozen-but-not-banned state; it reads as `ALIVE`. Needs one real observation before the
-      error class is guessed at — a wrong guess mislabels healthy stock. (Not the same thing as
-      TG GET's *"frozen by the company"* reply, which is parsed.)
+- [ ] **`FROZEN` at *verification* still reads as `ALIVE`.** `VerifyOutcome` has no
+      representation for Telegram's frozen-but-not-banned state, so a `whoami` against a frozen
+      session does not flag it. Needs one real observation before the error class is guessed at —
+      a wrong guess mislabels healthy stock. *Partly closed by §79:* an operator who meets the
+      freeze while selling (TG GET's *"frozen by the company"*, which is parsed) can now mark the
+      account **frozen** by hand — a reversible `disposition` (**D42**). What is still open is
+      *automatic* detection at verification time, so a frozen number is caught without a sale
+      attempt.
 
 - [ ] **[Q17] The seven "key not registered" scan failures (2026-08-27).** Accounts that
       answered `whoami` seconds earlier, through the same exit, in the same process. The scan

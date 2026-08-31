@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
-import { api, type AccountQuery, type AccountSummary } from "../../api/client";
+import { api, type AccountQuery, type AccountSummary, type BulkActionKind } from "../../api/client";
 import { MiniStack } from "../../components/charts";
 import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
@@ -57,6 +57,10 @@ import { SellSelectionModal } from "./SellSelection";
 
 const AVAILABILITIES = ["sellable", "unverified", "held", "locked_2fa", "offered", "sold", "quarantined"];
 const LIVENESS = ["alive", "unknown", "dead", "banned"];
+/** The fates a hand-sale that did not sell can record. Each is a `quarantined` account with
+ *  a `disposition`, so its tab filters on `disposition`, not `availability`. */
+const FATES = ["banned", "frozen", "dead", "deleted"] as const;
+const FATE_LABEL: Record<string, string> = { banned: "Banned", frozen: "Frozen", dead: "Dead", deleted: "Deleted" };
 const DEFAULT_PAGE_SIZE = 50;
 
 /** The six readiness checks, in plain words — the same vocabulary as the imports report. */
@@ -114,6 +118,8 @@ export function InventoryPage() {
     () => ({
       availability: params.getAll("availability"),
       liveness: params.getAll("liveness"),
+      disposition: params.getAll("disposition"),
+      undispositioned: params.get("undispositioned") === "true" ? true : undefined,
       country: params.getAll("country"),
       q: params.get("q") ?? undefined,
       has_2fa: params.get("has_2fa") === "true" ? true : params.get("has_2fa") === "false" ? false : undefined,
@@ -198,7 +204,7 @@ export function InventoryPage() {
   };
 
   const bulk = useMutation({
-    mutationFn: ({ action, phones }: { action: "hold" | "release" | "quarantine" | "verify"; phones: string[] }) =>
+    mutationFn: ({ action, phones }: { action: BulkActionKind; phones: string[] }) =>
       api.bulk(action, phones, action === "hold" ? "held from inventory" : undefined),
     onSuccess: (result) => {
       setSelected(new Set());
@@ -211,7 +217,9 @@ export function InventoryPage() {
             ? "released"
             : result.action === "verify"
               ? "queued for verification"
-              : "quarantined";
+              : result.action === "quarantine"
+                ? "set aside"
+                : `moved to ${result.action}`;
       toast.success(
         `${result.changed} account${result.changed === 1 ? "" : "s"} ${verb}`,
         result.skipped.length ? `${result.skipped.length} skipped: ${result.skipped[0].reason}` : undefined,
@@ -253,6 +261,8 @@ export function InventoryPage() {
   const total = accounts.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const activeAvailability = params.getAll("availability");
+  const activeDisposition = params.getAll("disposition");
+  const undispositioned = params.get("undispositioned") === "true";
   const readyOnly = params.get("ready") === "true";
 
   /** One tab, one URL state. `ready` and `availability` are different axes, so selecting
@@ -261,14 +271,28 @@ export function InventoryPage() {
   const setStateFilter = (value: string) => {
     const next = new URLSearchParams(params);
     next.delete("availability");
+    next.delete("disposition");
+    next.delete("undispositioned");
     next.delete("ready");
     next.delete("page");
     if (value === "ready") next.set("ready", "true");
-    else if (value && value !== "multi") next.append("availability", value);
+    else if ((FATES as readonly string[]).includes(value)) next.append("disposition", value);
+    else if (value === "quarantined") {
+      // *Set aside* is generic quarantine only — the fated ones (frozen/banned/dead/deleted)
+      // each have their own tab, so this narrows to the accounts with no disposition.
+      next.append("availability", "quarantined");
+      next.set("undispositioned", "true");
+    } else if (value && value !== "multi") next.append("availability", value);
     setParams(next, { replace: true });
   };
   const hasFilters = [...params.keys()].some((key) => !["page", "sort", "size"].includes(key));
   const mix = stats.data?.by_availability ?? {};
+  const dispo = stats.data?.by_disposition ?? {};
+  // *Set aside* is generic quarantine: everything quarantined that carries no fate. The
+  // fated ones (frozen/banned/dead/deleted) are also `quarantined` but each has its own tab,
+  // so subtract them or the same account is counted twice.
+  const fatedTotal = FATES.reduce((sum, fate) => sum + (dispo[fate] ?? 0), 0);
+  const setAsideGeneric = (mix.quarantined ?? 0) - fatedTotal;
 
   /* ---- table ↔ URL ---------------------------------------------------------- */
   const columnFilters: Record<string, string> = {
@@ -281,9 +305,15 @@ export function InventoryPage() {
     const search = new URLSearchParams(params);
     search.delete("page");
     // Picking a status from the column filter is choosing the same axis the tabs choose, so
-    // it clears `ready` for the reason `setStateFilter` does: the two together would show a
-    // subset of a subset that no control on screen describes.
-    if (next.availability) search.delete("ready");
+    // it clears `ready` — and a fate (`disposition`/`undispositioned`) — for the reason
+    // `setStateFilter` does: the two together would show a subset of a subset that no control
+    // on screen describes (disposition=frozen AND availability=sellable is always empty).
+    // Country and the other columns still compose with a fate, so they are left alone.
+    if (next.availability) {
+      search.delete("ready");
+      search.delete("disposition");
+      search.delete("undispositioned");
+    }
     for (const key of ["country", "availability", "liveness", "has_2fa"]) search.delete(key);
     (next.country ?? "").split(",").filter(Boolean).forEach((iso) => search.append("country", iso.toLowerCase()));
     (next.availability ?? "").split(",").filter(Boolean).forEach((state) => search.append("availability", state));
@@ -399,14 +429,18 @@ export function InventoryPage() {
               beside an amber "blocked" — the screen contradicting itself in two adjacent
               columns. The state is still `sellable`; it just stops claiming to be good until
               readiness agrees. */}
+          {/* A set-aside account reads its fate — `frozen`, `dead` — rather than the bare
+              "set aside", so the Status column matches the tab it was found under. */}
           <Pill
-            value={row.availability}
+            value={row.disposition ?? row.availability}
             dot
             tone={row.availability === "sellable" && !row.ready ? "neutral" : undefined}
             title={
               row.availability === "sellable" && !row.ready && row.blocker
                 ? `sellable, but not right now — ${BLOCKER_LABEL[row.blocker] ?? row.blocker}`
-                : undefined
+                : row.disposition
+                  ? "set aside by hand"
+                  : undefined
             }
           />
           {row.held_reason && <span className="max-w-[110px] truncate text-[10px] text-faint">{row.held_reason}</span>}
@@ -659,11 +693,15 @@ export function InventoryPage() {
             quick={{
               value: readyOnly
                 ? "ready"
-                : activeAvailability.length === 1
-                  ? activeAvailability[0]
-                  : activeAvailability.length
-                    ? "multi"
-                    : "",
+                : activeDisposition.length === 1
+                  ? activeDisposition[0]
+                  : undispositioned
+                    ? "quarantined"
+                    : activeAvailability.length === 1
+                      ? activeAvailability[0]
+                      : activeAvailability.length || activeDisposition.length
+                        ? "multi"
+                        : "",
               onChange: (value) => setStateFilter(value),
               options: [
                 { value: "", label: "All", count: stats.data?.total },
@@ -696,11 +734,22 @@ export function InventoryPage() {
                   ? [{ value: "offered", label: "Offered", count: mix.offered ?? 0 }]
                   : []),
                 { value: "sold", label: "Sold", count: mix.sold ?? 0 },
+                // The fate of stock that did not sell — the operator's own verdict, set from
+                // the sell-by-hand drawer or a row action when a number could not be sold.
+                // Each is a `quarantined` account carrying a `disposition`, so the tab filters
+                // on that. Conditional like the niche states above: a bucket with nothing in
+                // it is not a tab (§71). Ordered after Sold, as asked.
+                ...FATES.flatMap((fate) =>
+                  (dispo[fate] ?? 0) > 0
+                    ? [{ value: fate, label: FATE_LABEL[fate], count: dispo[fate] }]
+                    : [],
+                ),
                 // Since D41 an account Telegram refused has no row at all — its pair is in
-                // `data/quarantine/` instead. What is left here is what an operator set
-                // aside by hand, so the tab appears only when there is something in it.
-                ...((mix.quarantined ?? 0) > 0
-                  ? [{ value: "quarantined", label: "Set aside", count: mix.quarantined ?? 0 }]
+                // `data/quarantine/` instead. What is left here is what an operator set aside
+                // by hand *without* a stated fate; the fated ones are counted under their own
+                // tabs above, so this is the generic remainder.
+                ...(setAsideGeneric > 0
+                  ? [{ value: "quarantined", label: "Set aside", count: setAsideGeneric }]
                   : []),
                 ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
               ],
@@ -778,7 +827,7 @@ export function InventoryPage() {
                       >
                         Verify now
                       </MenuItem>
-                      {row.availability === "held" ? (
+                      {row.availability === "held" || row.availability === "quarantined" ? (
                         <MenuItem
                           icon={<Icon.Play size={13} {...ICON} />}
                           onClick={() => {
@@ -786,12 +835,12 @@ export function InventoryPage() {
                             bulk.mutate({ action: "release", phones: [row.phone] });
                           }}
                         >
-                          Release
+                          {row.disposition ? "Put back to sellable" : "Release"}
                         </MenuItem>
                       ) : (
                         <MenuItem
                           icon={<Icon.Pin size={13} {...ICON} />}
-                          disabled={["sold", "quarantined"].includes(row.availability)}
+                          disabled={row.availability === "sold"}
                           onClick={() => {
                             close();
                             bulk.mutate({ action: "hold", phones: [row.phone] });
@@ -799,6 +848,29 @@ export function InventoryPage() {
                         >
                           Hold back
                         </MenuItem>
+                      )}
+                      {/* Didn't sell? Record why — same fates as the sell-by-hand drawer.
+                          A reversible re-label: it sets the account aside with a disposition
+                          and makes no Telegram call, so Release above puts it back. Shown only
+                          on rows that could still be sold, so a set-aside row is not offered
+                          its own fate again. */}
+                      {canSellByHand(row) && (
+                        <>
+                          <MenuDivider />
+                          <MenuLabel>Didn&apos;t sell — set its fate</MenuLabel>
+                          {FATES.map((fate) => (
+                            <MenuItem
+                              key={fate}
+                              icon={<Icon.Alert size={13} {...ICON} />}
+                              onClick={() => {
+                                close();
+                                bulk.mutate({ action: fate, phones: [row.phone] });
+                              }}
+                            >
+                              Move to {FATE_LABEL[fate]}
+                            </MenuItem>
+                          ))}
+                        </>
                       )}
                     </div>
                   )}

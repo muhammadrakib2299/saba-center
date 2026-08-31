@@ -174,13 +174,14 @@ exit. Rows migrated from before the change carry the literal fingerprint `legacy
 | `register_time` / `imported_at` / `last_verified_at` | TEXT | |
 | `verify_result` | TEXT | `alive`/`dead`/`unreachable`/`needs_2fa` |
 | `held_reason` | TEXT | the `keep/` policy, finally written down (**M7**) |
+| `disposition` | TEXT | CHECK enum, **nullable** — `frozen` \| `banned` \| `dead` \| `deleted`. *Why* an account was set aside by hand: the operator's own verdict on stock that did not sell (TG GET's `frozen by the company`, a session gone dead). Only ever non-null while `availability = quarantined`; `NULL` is the generic *Set aside*. Cleared on release. Distinct from Telegram's refusal at verification, which removes the row (**D41**) |
 | `sold_offer_id` | INTEGER | Which offer sold it. Documented from P3 and **not migrated until 2026-08-26** — settlement and reconciliation both assigned it and SQLAlchemy dropped it on every flush. No FK: a legacy ledger row may name an offer that predates this database |
 | `notes` | TEXT | |
 | `lease_owner` / `lease_until` | TEXT | one client per account (**B23**, **I6**) |
 | `created_at` / `updated_at` / `deleted_at` | TEXT | |
 
 Indexes: `phone` unique · `(availability, country_iso)` · `(availability, last_verified_at)` ·
-`liveness` · `import_id` · `proxy_id`.
+`liveness` · `disposition` · `import_id` · `proxy_id`.
 
 `(availability, country_iso)` carries the whole product: the inventory table, the price matrix
 and the run's candidate query.

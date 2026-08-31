@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type AccountSummary, type ManualSalePreview, type ReadinessCheck } from "../../api/client";
+import { api, type AccountFate, type AccountSummary, type ManualSalePreview, type ReadinessCheck } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -285,13 +285,7 @@ export function ManualSellDrawer({
           done={phase === "found"}
           active={phase !== "idle" && phase !== "found"}
         >
-          <p className="text-[12px] leading-relaxed text-muted">
-            The buyer signs in as the account and Telegram sends a login code{" "}
-            <em>to the account being sold</em>. The app reads it from that account's own service
-            chat and shows it once. It waits up to two minutes.
-          </p>
-
-          <div className="mt-2.5">
+          <div>
             {phase === "idle" || phase === "none" || phase === "failed" ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" onClick={() => fetchCode.mutate()} loading={fetchCode.isPending}>
@@ -396,23 +390,20 @@ export function ManualSellDrawer({
               {shown?.requires_sign_out ? (
                 <>
                   {" "}
-                  — <span className="text-bad">{shown.display_name} requires it.</span> It will not
-                  pay for an account it cannot take over.
+                  — <span className="text-bad">{shown.display_name} requires it</span> · deletes the
+                  session, permanent.
                 </>
               ) : (
-                <>
-                  {" "}
-                  — {shown?.display_name ?? "this buyer"} does not require it. Leave it off to
-                  record the sale without destroying the session.
-                </>
+                <> — optional for {shown?.display_name ?? "this buyer"} · deletes the session, permanent.</>
               )}
-              <br />
-              The sign-out goes through the same one-way door as an automated run: archived first,
-              then a single `log_out`. Safe mode is released for those few seconds and re-locked the
-              moment it finishes.
             </span>
           </label>
         </StepCard>
+
+        {/* Didn't sell? Record the fate. The buyer that refused +5356672616 with "frozen by
+            the company" is exactly this path — not a sale, and no longer sellable, but frozen.
+            A reversible re-label: it makes no Telegram call and Release puts it back. */}
+        <FateSection account={account} suggested={fateFromNote(note)} onDone={onClose} />
       </div>
 
       {confirming && (
@@ -518,6 +509,94 @@ function StepCard({
         {title}
       </h3>
       {children}
+    </section>
+  );
+}
+
+/** The fates a hand-sale that did not sell can record. Reversible: each moves the account out
+ *  of Sellable into a set-aside bucket with a disposition, makes no Telegram call, and is undone
+ *  by Release from the row menu. */
+const FATE_OPTIONS: { key: AccountFate; label: string; blurb: string }[] = [
+  { key: "frozen", label: "Frozen", blurb: "Buyer/Telegram froze it (❄️)" },
+  { key: "banned", label: "Banned", blurb: "The account is banned" },
+  { key: "dead", label: "Dead", blurb: "Session dead or revoked" },
+  { key: "deleted", label: "Deleted", blurb: "The account was deleted" },
+];
+
+/** A gentle guess from what the operator pasted, so the buyer's own words pre-highlight the
+ *  bucket — "frozen by the company" lands on Frozen. Never auto-applies; a highlight only. */
+function fateFromNote(note: string): AccountFate | null {
+  const text = note.toLowerCase();
+  if (!text.trim()) return null;
+  if (/frozen|freeze|❄/.test(text)) return "frozen";
+  if (/\bbanned?\b/.test(text)) return "banned";
+  if (/deleted|deactivat/.test(text)) return "deleted";
+  if (/\bdead\b|revoked|no authoriz|not registered/.test(text)) return "dead";
+  return null;
+}
+
+/** "Didn't sell? Set its fate." The alternative outcome to recording a sale: the buyer
+ *  refused it (the ❄️ frozen reply that motivated this), or the account is otherwise gone. */
+function FateSection({
+  account,
+  suggested,
+  onDone,
+}: {
+  account: AccountSummary;
+  suggested: AccountFate | null;
+  onDone: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const setFate = useMutation({
+    mutationFn: (fate: AccountFate) => api.bulk(fate, [account.phone]),
+    onSuccess: (_result, fate) => {
+      ["accounts", "account-stats", "readiness-summary", "dashboard", "onboarding"].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }),
+      );
+      toast.success(
+        `Moved to ${fate}`,
+        `+${account.phone} is out of Sellable. Release it from the row menu to put it back.`,
+      );
+      onDone();
+    },
+    onError: (error) => toast.error("Could not do that", problemOf(error)?.detail),
+  });
+
+  return (
+    <section className="rounded-[11px] border border-line bg-surface p-3.5">
+      <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+        <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
+        Didn&apos;t sell? Set what happened to it
+      </h3>
+      <p className="mt-1 text-[12px] leading-relaxed text-muted">
+        If the buyer refused it or the account is gone, move it out of Sellable into the right
+        bucket. Nothing is dialled and no sign-out happens — you can put it back any time.
+      </p>
+      <div className="mt-2.5 grid grid-cols-2 gap-2">
+        {FATE_OPTIONS.map((opt) => (
+          <button
+            key={opt.key}
+            type="button"
+            disabled={setFate.isPending}
+            onClick={() => setFate.mutate(opt.key)}
+            className={cx(
+              "flex flex-col items-start gap-0.5 rounded-[9px] border px-3 py-2 text-left transition disabled:opacity-60",
+              suggested === opt.key
+                ? "border-line-strong bg-warn-soft"
+                : "border-line bg-sunken hover:border-line-strong hover:bg-surface",
+            )}
+          >
+            <span className="text-[12.5px] font-medium text-ink">
+              {opt.label}
+              {suggested === opt.key && (
+                <span className="ml-1.5 text-[10px] font-semibold text-warn">suggested</span>
+              )}
+            </span>
+            <span className="text-[11px] text-muted">{opt.blurb}</span>
+          </button>
+        ))}
+      </div>
     </section>
   );
 }

@@ -68,10 +68,14 @@ def _filter(
     import_id: int | None,
     country_ambiguous: bool | None,
     ready: bool | None = None,
+    disposition: list[str] | None = None,
+    undispositioned: bool | None = None,
 ) -> AccountFilter:
     return AccountFilter(
         availability=availability or (),
         liveness=liveness or (),
+        disposition=disposition or (),
+        undispositioned=undispositioned,
         country=country or (),
         q=q,
         stale=stale,
@@ -86,6 +90,8 @@ def _filter(
 def list_accounts(
     availability: Annotated[list[str] | None, Query()] = None,
     liveness: Annotated[list[str] | None, Query()] = None,
+    disposition: Annotated[list[str] | None, Query()] = None,
+    undispositioned: bool | None = None,
     country: Annotated[list[str] | None, Query()] = None,
     q: str | None = None,
     stale: bool | None = None,
@@ -100,7 +106,17 @@ def list_accounts(
     _: str = Depends(require_operator),
 ) -> Page[AccountSummary]:
     flt = _filter(
-        availability, liveness, country, q, stale, has_2fa, import_id, country_ambiguous, ready
+        availability,
+        liveness,
+        country,
+        q,
+        stale,
+        has_2fa,
+        import_id,
+        country_ambiguous,
+        ready,
+        disposition,
+        undispositioned,
     )
     rows, total = inventory.list_accounts(session, flt, page=page, page_size=page_size, sort=sort)
     cutoff: datetime = stale_before()  # type: ignore[assignment]
@@ -129,6 +145,8 @@ def list_accounts(
 def export_csv(
     availability: Annotated[list[str] | None, Query()] = None,
     liveness: Annotated[list[str] | None, Query()] = None,
+    disposition: Annotated[list[str] | None, Query()] = None,
+    undispositioned: bool | None = None,
     country: Annotated[list[str] | None, Query()] = None,
     q: str | None = None,
     stale: bool | None = None,
@@ -152,7 +170,17 @@ def export_csv(
     from fastapi.responses import StreamingResponse
 
     flt = _filter(
-        availability, liveness, country, q, stale, has_2fa, import_id, country_ambiguous, ready
+        availability,
+        liveness,
+        country,
+        q,
+        stale,
+        has_2fa,
+        import_id,
+        country_ambiguous,
+        ready,
+        disposition,
+        undispositioned,
     )
     rows, _total = inventory.list_accounts(session, flt, page=1, page_size=200, sort=sort)
     # Everything matching, not one page: 200 is the API's page cap, so walk the pages.
@@ -179,6 +207,7 @@ def export_csv(
             "country_name",
             "dial_code",
             "state",
+            "disposition",
             "alive",
             "name",
             "username",
@@ -199,6 +228,7 @@ def export_csv(
                 country_name(account.country_iso) or "",
                 safe(account.dial_code or ""),
                 account.availability.value,
+                account.disposition.value if account.disposition else "",
                 account.liveness.value,
                 safe(" ".join(p for p in (account.first_name, account.last_name) if p)),
                 safe(account.username or ""),
@@ -623,17 +653,33 @@ def bulk(
             queued.append(phone)
         return {"action": "verify", "changed": len(queued), "skipped": []}
 
-    target = {
-        "hold": Availability.HELD,
-        "release": Availability.SELLABLE,
-        "quarantine": Availability.QUARANTINED,
-    }[payload.action]
+    from ...domain.states import AccountDisposition
+
+    # The four fates set an account aside with a recorded disposition; the standing three
+    # move availability with no fate. `release` clears both, which is what makes a fate
+    # reversible.
+    fate = {
+        "frozen": AccountDisposition.FROZEN,
+        "banned": AccountDisposition.BANNED,
+        "dead": AccountDisposition.DEAD,
+        "deleted": AccountDisposition.DELETED,
+    }.get(payload.action)
+    if fate is not None:
+        target = Availability.QUARANTINED
+    else:
+        target = {
+            "hold": Availability.HELD,
+            "release": Availability.SELLABLE,
+            "quarantine": Availability.QUARANTINED,
+        }[payload.action]
 
     changed, skipped = 0, []
     for phone in payload.phones:
         try:
             account = inventory.get_account(session, phone)
-            inventory.set_availability(session, account, target, reason=payload.reason)
+            inventory.set_availability(
+                session, account, target, reason=payload.reason, disposition=fate
+            )
             changed += 1
         except Exception as exc:  # a bad row must not abort the batch
             skipped.append({"phone": phone, "reason": str(exc)})

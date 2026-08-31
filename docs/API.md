@@ -67,8 +67,13 @@ asserts that no response schema contains a field named in the secret list (**I7*
 ### Inventory
 
 ```
-GET    /accounts                 ?availability=&liveness=&country=&q=&stale=&has_2fa=
-                                 &buyer_offerable=<key>&import_id=&ready=&sort=&page=
+GET    /accounts                 ?availability=&liveness=&disposition=&undispositioned=
+                                 &country=&q=&stale=&has_2fa=&buyer_offerable=<key>
+                                 &import_id=&ready=&sort=&page=
+                                 `disposition=frozen|banned|dead|deleted` filters the fate a
+                                 set-aside account carries (**D42**); `undispositioned=true`
+                                 narrows `availability=quarantined` to the generic *Set aside*
+                                 (no fate), so the two never double-count.
                                  `ready=true|false` is *can it be sold right now* — today's
                                  prices, the exit's health, a buyer that still wants the
                                  country — not the stored `availability`. It cannot be a
@@ -86,13 +91,19 @@ POST   /accounts/{phone}/reveal/{field}  one stored secret, by name — `api_has
                                  deliberate act, and it writes an audit line.
                                  Never a field on the account detail: a secret
                                  nobody asked for never crosses the wire
-POST   /accounts/bulk            {action: verify|hold|release|quarantine, phones[]|filter, reason?}
+POST   /accounts/bulk            {action, phones[], reason?}. action ∈ verify · hold ·
+                                 release · quarantine · frozen · banned · dead · deleted.
+                                 The four fates set an account aside with a `disposition`
+                                 (**D42**); `release` clears it, so a fate is reversible
+GET    /accounts/stats           {total, by_availability, by_liveness, by_disposition, ready,
+                                 by_country, twofa_gap, stale, country_ambiguous,
+                                 open_quarantine, imports}. `by_liveness` is the second axis —
+                                 `banned` and `dead` live there and can never appear in
+                                 `by_availability`; `by_disposition` breaks `quarantined` into
+                                 its fates (`frozen`/`banned`/`dead`/`deleted`), the *Set aside*
+                                 count being the remainder; `ready` is the count behind the
+                                 Ready tab
 PATCH  /accounts/{phone}         {notes, held_reason, cost_cents, twofa_password}
-GET    /accounts/stats           {total, by_availability, by_liveness, ready, by_country,
-                                 twofa_gap, stale, country_ambiguous, open_quarantine,
-                                 imports}. `by_liveness` is the second axis — `banned` and
-                                 `dead` live there and can never appear in `by_availability`;
-                                 `ready` is the count behind the Ready tab
 GET    /accounts/export.csv      the current filter as CSV; phones masked unless ?reveal=true
 
 POST   /accounts/{phone}/login-code          → 202 task; result {code, source, waited_s}

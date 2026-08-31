@@ -803,6 +803,13 @@ export const AVAILABILITY_TONE: Record<string, Tone> = {
   offered: "accent",
   sold: "info",
   quarantined: "bad",
+  // The four fates a set-aside account can carry. They are dispositions, not availabilities,
+  // but a Pill drawn from one shares this map: frozen reads as recoverable (warn — TG-Lion's
+  // 7-day recovery), banned/dead as terminal (bad), deleted as gone (neutral).
+  frozen: "warn",
+  banned: "bad",
+  dead: "bad",
+  deleted: "neutral",
 };
 
 /** What a state is called on screen, where the wire name would be misread.

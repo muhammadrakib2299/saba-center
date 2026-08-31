@@ -77,6 +77,9 @@ class AccountSummary(BaseModel):
     last_verified_at: datetime | None
     verify_result: str | None
     held_reason: str | None
+    disposition: str | None = None
+    """Why a set-aside account was set aside — ``frozen`` · ``banned`` · ``dead`` ·
+    ``deleted`` — or null. Only ever set while ``availability`` is ``quarantined``."""
     is_stale: bool
     ready: bool = False
     """Derived server-side from the six readiness checks. ``sellable`` says the account is
@@ -117,6 +120,7 @@ class AccountSummary(BaseModel):
             last_verified_at=account.last_verified_at,
             verify_result=account.verify_result,
             held_reason=account.held_reason,
+            disposition=str(account.disposition) if account.disposition else None,
             is_stale=(account.last_verified_at is None or account.last_verified_at < stale_before),
             ready=ready,
             blocker=blocker,
@@ -187,6 +191,10 @@ class AccountStats(BaseModel):
     by_liveness: dict[str, int] = Field(default_factory=dict)
     """The other axis. `banned` and `dead` are liveness values and never availabilities —
     reading them out of `by_availability` silently always returned zero."""
+    by_disposition: dict[str, int] = Field(default_factory=dict)
+    """The fate of set-aside stock — `frozen` · `banned` · `dead` · `deleted`. A breakdown
+    within `quarantined`; the generic *Set aside* count is `quarantined` minus the sum of
+    these. Empty until an account is given a fate by hand."""
     ready: int = 0
     """Sellable *and* unblocked today: exit up, price live, a buyer that wants the country.
     `sellable` is stored state; this is the answer to what can be sold right now."""
@@ -205,7 +213,10 @@ class AccountPatch(BaseModel):
 
 
 class BulkAction(BaseModel):
-    action: str = Field(pattern="^(hold|release|quarantine|verify)$")
+    action: str = Field(pattern="^(hold|release|quarantine|verify|frozen|banned|dead|deleted)$")
+    """``hold`` · ``release`` · ``quarantine`` · ``verify`` are the standing actions; the four
+    fates — ``frozen`` · ``banned`` · ``dead`` · ``deleted`` — set an account aside with a
+    recorded disposition, and are reversed by ``release`` like any other set-aside."""
     phones: list[str] = Field(min_length=1, max_length=500)
     reason: str | None = None
 

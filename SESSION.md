@@ -7200,3 +7200,73 @@ the near-miss.
 **Files.** `tests/test_the_interface_updates_without_a_hard_reload.py` · SESSION.md ·
 README.md · docs/DATABASE.md · docs/OPERATIONS.md; on this machine only (untracked):
 `.env`, `data/`.
+
+## 79 · 2026-08-31 — The number that did not sell gets a fate
+
+**Asked:** on `/inventory?availability=sellable`, +5356672616 (Cuba) was sold by hand — the
+login code read (`30099`, already waiting in the account's service chat), pasted into
+`@tg_get2_bot` — and TG GET answered *"❄️ - The account +5356672616 is frozen by the company."*
+That is a refusal, not a sale, and the app had nowhere to put it: the number stayed `sellable`,
+priced into revenue it can never earn and first in line for the next run. So: add **Banned ·
+Frozen · Dead · Deleted** to the Inventory tabs after *Sold*; in the sell-by-hand drawer trim the
+step-2 blurb and the sign-out's one-way-door paragraph to a single line each, and add a section
+below the sign-out that moves a number which did not sell into one of those fates. Keep it simple
+and clean.
+
+**The account was alive.** The login code arrived, so Telegram still trusts the session — it is
+TG GET (or Telegram's own freeze; the ❄️ is both) that will not take it. `parse_event` already
+reads that line as `EventKind.FROZEN`, documented "must not be signed out"; what was missing was
+an account **state** for it.
+
+**A disposition, not four new availabilities (D42).** An account set aside by hand now carries
+*why* — `frozen` · `banned` · `dead` · `deleted` — in a nullable `accounts.disposition` column
+(migration `f4b9c2e7a1d8`), while its `availability` stays `quarantined`. Keeping the axes apart
+is the whole point: `banned` and `dead` are already `Liveness` values set by verification, and
+folding the operator's manual verdict into `availability` would make one word mean two things —
+the `Free`-inside-`2fa` confusion the two-axis model exists to prevent. Three choices, all the
+operator's: the fate is a **reversible re-label** (no Telegram call — a frozen session is
+worthless to sign out — so *Release* clears it, as it clears a hold); **Deleted keeps the row**
+as a labelled record, not a removal (unlike D41's `reject_account`, which deletes the row when
+*Telegram* refuses at verification); and the four tabs **appear only when non-empty** (§71's
+short bar).
+
+**Done.**
+
+- **Backend.** `AccountDisposition` enum; `Account.disposition` (indexed, nullable);
+  `set_availability(disposition=…)` sets it only for `quarantined` and clears it on any other
+  target, auditing `account.frozen` rather than `account.quarantined`; `record_manual_sale_state`
+  clears it; `stats()` gained `by_disposition`; `AccountFilter` gained `disposition` and
+  `undispositioned` (the generic *Set aside* = `quarantined` with no fate). The `/accounts/bulk`
+  endpoint took four new actions — `frozen`/`banned`/`dead`/`deleted` → quarantine + disposition,
+  reversed by the existing `release`; `/accounts` and `/accounts/stats` and the CSV export carry
+  the new fields.
+- **Inventory UI.** Tabs **Banned · Frozen · Dead · Deleted** after *Sold*, each conditional on
+  its count and filtering on `disposition`; *Set aside* narrowed to the generic remainder so
+  nothing is double-counted; a set-aside row now reads its fate (**Frozen**, **Dead**) in the
+  Status column, not the bare "set aside"; the row `…` menu gained a *"Didn't sell — set its
+  fate"* group and a **Release** for quarantined rows (which had no way back before).
+- **The drawer.** Below the three steps, *"Didn't sell? Set what happened to it"* — four buttons,
+  a reversible move with no dial and no sign-out; pasting the buyer's line into the note
+  pre-highlights the matching fate as *suggested*. Step 2 lost its explanatory paragraph, and the
+  sign-out lost its three-sentence one-way-door note for a single line (*"deletes the session,
+  permanent"*).
+
+**Verified.** `ruff check` and `ruff format --check app/ tests/` clean; `tsc -b --noEmit` clean;
+the UI builds. Six new tests in `test_an_account_that_did_not_sell_gets_a_fate.py` — the fate set
+and read back, Release clearing it, Deleted keeping the row, `by_disposition` with *Set aside* as
+the remainder, the filter splitting `quarantined`, and the bulk endpoint round-tripping frozen →
+released. Full suite **699 — 694 passed, 5 skipped, 0 failed**. The migration is additive and
+nullable; existing set-aside rows read as the generic bucket until an operator gives them a fate.
+
+**For the operator.** Restart the app (`run.cmd`) to pick up migration `f4b9c2e7a1d8`, then open
++5356672616's *Sell by hand* drawer and click **Frozen** (or use the row's ⋯ menu) — it leaves
+*Sellable* for the new **Frozen** tab, and **Release** puts it back if TG GET ever thaws.
+
+**Files.** `app/server/domain/states.py` · `app/server/infra/models.py` ·
+`app/server/migrations/versions/f4b9c2e7a1d8_account_disposition.py` ·
+`app/server/services/inventory.py` · `app/server/api/schemas.py` ·
+`app/server/api/routes/accounts.py` · `app/web/src/api/client.ts` ·
+`app/web/src/components/ui.tsx` · `app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/features/inventory/ManualSell.tsx` ·
+`tests/test_an_account_that_did_not_sell_gets_a_fate.py` · docs: DECISIONS (D42), DATABASE, API,
+UI-UX, TODO, README.

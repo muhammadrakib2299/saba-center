@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..domain.errors import ConflictError, NotFoundError
 from ..domain.states import (
+    AccountDisposition,
     AccountEventKind,
     Availability,
     CountrySource,
@@ -40,6 +41,13 @@ SORTABLE = {
 class AccountFilter:
     availability: Sequence[str] = ()
     liveness: Sequence[str] = ()
+    disposition: Sequence[str] = ()
+    """The fate an account was set aside with — ``frozen`` · ``banned`` · ``dead`` ·
+    ``deleted`` (:class:`AccountDisposition`). A value here implies ``quarantined``, so the
+    fate tabs need no availability filter beside it."""
+    undispositioned: bool | None = None
+    """``True`` narrows to accounts with **no** disposition — the generic *Set aside* bucket,
+    kept distinct from the fated ones that also read ``quarantined``."""
     country: Sequence[str] = ()
     q: str | None = None
     stale: bool | None = None
@@ -65,6 +73,10 @@ def _apply(stmt: Select, flt: AccountFilter) -> Select:
         stmt = stmt.where(Account.availability.in_(list(flt.availability)))
     if flt.liveness:
         stmt = stmt.where(Account.liveness.in_(list(flt.liveness)))
+    if flt.disposition:
+        stmt = stmt.where(Account.disposition.in_(list(flt.disposition)))
+    if flt.undispositioned:
+        stmt = stmt.where(Account.disposition.is_(None))
     if flt.country:
         stmt = stmt.where(Account.country_iso.in_([c.lower() for c in flt.country]))
     if flt.import_id is not None:
@@ -200,6 +212,16 @@ def stats(session: Session) -> dict[str, Any]:
             .group_by(Account.liveness)
         ).all()
     )
+    # The fate of stock that did not sell — the operator's own verdict, a different axis
+    # again. Only quarantined accounts carry one, so this is a breakdown *within* the
+    # `quarantined` availability: the *Set aside* tab shows the rest (quarantined − these).
+    by_disposition = dict(
+        session.execute(
+            select(Account.disposition, func.count(Account.id))
+            .where(Account.deleted_at.is_(None), Account.disposition.is_not(None))
+            .group_by(Account.disposition)
+        ).all()
+    )
     # What the operator actually came to find out. `sellable` is a stored state; `ready` is
     # today's answer, and the two differ whenever an exit is down or a buyer stops wanting a
     # country — on this desktop every sellable account reads `blocked`.
@@ -211,6 +233,7 @@ def stats(session: Session) -> dict[str, Any]:
         "total": sum(by_availability.values()),
         "by_availability": {str(k): v for k, v in by_availability.items()},
         "by_liveness": {str(k): v for k, v in by_liveness.items()},
+        "by_disposition": {str(k): v for k, v in by_disposition.items()},
         "ready": ready,
         "by_country": {(k or "??"): v for k, v in by_country.items()},
         "twofa_gap": twofa_gap,
@@ -227,11 +250,17 @@ def set_availability(
     target: Availability,
     *,
     reason: str | None = None,
+    disposition: AccountDisposition | None = None,
     actor: str = "operator",
 ) -> Account:
     """The single place an account changes availability.
 
     ``sold`` is terminal and unreachable from here — settlement owns it (P3).
+
+    ``disposition`` says *why* an account is being set aside — ``frozen`` · ``banned`` ·
+    ``dead`` · ``deleted`` — and is stored only when ``target`` is ``quarantined``. Any
+    other target clears it, so releasing a fated account back to ``sellable`` also forgets
+    its fate: the same reversibility a hold has.
     """
     if account.availability is Availability.SOLD:
         raise ConflictError("A sold account is terminal and cannot change state.")
@@ -239,11 +268,13 @@ def set_availability(
         raise ConflictError("Only a confirmed settlement may mark an account sold.")
 
     previous = account.availability
-    if previous is target:
+    previous_disposition = account.disposition
+    if previous is target and previous_disposition == disposition:
         return account
 
     account.availability = target
     account.held_reason = reason if target is Availability.HELD else None
+    account.disposition = disposition if target is Availability.QUARANTINED else None
     account.updated_at = utcnow()
 
     kind = {
@@ -252,6 +283,11 @@ def set_availability(
         Availability.QUARANTINED: AccountEventKind.QUARANTINED,
     }.get(target, AccountEventKind.RESOLVED)
 
+    detail: dict[str, object] = {}
+    if reason:
+        detail["reason"] = reason
+    if disposition is not None:
+        detail["disposition"] = disposition.value
     audit.account_event(
         session,
         account_id=account.id,
@@ -259,18 +295,31 @@ def set_availability(
         from_state=previous.value,
         to_state=target.value,
         actor=actor,
-        detail={"reason": reason} if reason else None,
+        detail=detail or None,
+    )
+    # A fate reads better named for itself — `account.frozen`, not `account.quarantined` —
+    # so the audit trail says which dead end a number reached.
+    action = (
+        f"account.{disposition.value}" if disposition is not None else f"account.{target.value}"
     )
     audit.record(
         session,
-        action=f"account.{target.value}",
+        action=action,
         actor=actor,
         entity_type="account",
         entity_id=account.phone,
-        before={"availability": previous.value},
-        after={"availability": target.value, "reason": reason},
+        before={"availability": previous.value, "disposition": _disp(previous_disposition)},
+        after={
+            "availability": target.value,
+            "disposition": _disp(account.disposition),
+            "reason": reason,
+        },
     )
     return account
+
+
+def _disp(value: AccountDisposition | None) -> str | None:
+    return value.value if value is not None else None
 
 
 def record_manual_sale_state(
@@ -291,6 +340,7 @@ def record_manual_sale_state(
     previous = account.availability
     account.availability = Availability.SOLD
     account.held_reason = None
+    account.disposition = None
     account.updated_at = utcnow()
     audit.account_event(
         session,

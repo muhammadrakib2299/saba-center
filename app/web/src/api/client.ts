@@ -114,7 +114,7 @@ export const api = {
     `${BASE}/accounts/export.csv${qs(params)}`,
   verifyAccount: (phone: string) =>
     request<Task>(`/accounts/${phone}/verify`, { method: "POST" }),
-  bulk: (action: "hold" | "release" | "quarantine" | "verify", phones: string[], reason?: string) =>
+  bulk: (action: BulkActionKind, phones: string[], reason?: string) =>
     request<BulkResult>("/accounts/bulk", {
       method: "POST",
       body: JSON.stringify({ action, phones, reason }),
@@ -566,9 +566,18 @@ export type Onboarding = { steps: OnboardingStep[]; complete: boolean; telegram_
 
 export type Page<T> = { items: T[]; page: number; page_size: number; total: number };
 
+/** The four fates set an account aside with a recorded disposition; the standing three move
+ *  availability; `release` reverses either. Named so the drawer and the row menu agree. */
+export type AccountFate = "frozen" | "banned" | "dead" | "deleted";
+export type BulkActionKind = "hold" | "release" | "quarantine" | "verify" | AccountFate;
+
 export type AccountQuery = {
   availability?: string[];
   liveness?: string[];
+  /** The fate a set-aside account carries — `frozen` · `banned` · `dead` · `deleted`. */
+  disposition?: string[];
+  /** Narrow to accounts with no disposition — the generic *Set aside* bucket. */
+  undispositioned?: boolean;
   country?: string[];
   q?: string;
   stale?: boolean;
@@ -604,6 +613,9 @@ export type AccountSummary = {
   last_verified_at: string | null;
   verify_result: string | null;
   held_reason: string | null;
+  /** Why a set-aside account was set aside — `frozen` · `banned` · `dead` · `deleted` — or
+   *  null. Only ever set while `availability` is `quarantined`. */
+  disposition: string | null;
   is_stale: boolean;
   /** Server-derived: the six readiness checks. sellable = in the pool; ready = sellable now. */
   ready: boolean;
@@ -655,6 +667,9 @@ export type AccountStats = {
   /** The other axis — `alive` · `unknown` · `dead` · `banned`. Never mix it with
    *  `by_availability`: a liveness value read from that map is always zero. */
   by_liveness: Record<string, number>;
+  /** The fate of set-aside stock — `frozen` · `banned` · `dead` · `deleted`. A breakdown
+   *  within `quarantined`; the generic *Set aside* count is `quarantined` minus their sum. */
+  by_disposition: Record<string, number>;
   /** Sellable *and* unblocked today. `sellable` is stored state; this is what can be sold. */
   ready: number;
   by_country: Record<string, number>;

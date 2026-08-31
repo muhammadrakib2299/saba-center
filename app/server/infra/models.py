@@ -29,6 +29,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from ..domain.states import (
+    AccountDisposition,
     AccountEventKind,
     Availability,
     ConversationScanStatus,
@@ -308,6 +309,14 @@ class Account(Base):
     verify_result: Mapped[str | None] = mapped_column(String(24))
 
     held_reason: Mapped[str | None] = mapped_column(Text)
+    disposition: Mapped[AccountDisposition | None] = mapped_column(
+        _enum(AccountDisposition, "account_disposition"), index=True
+    )
+    """Why an account is set aside — ``frozen`` · ``banned`` · ``dead`` · ``deleted`` — or
+    ``NULL`` for the generic hand-withdrawal the *Set aside* tab shows. Only ever non-NULL
+    while ``availability = quarantined``; released back to sellable, it clears. The
+    operator's own verdict on stock that did not sell, distinct from Telegram's refusal at
+    verification (which removes the row — **D41**). See :class:`AccountDisposition`."""
     notes: Mapped[str | None] = mapped_column(Text)
 
     sold_offer_id: Mapped[int | None] = mapped_column(Integer)

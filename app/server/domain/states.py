@@ -28,6 +28,34 @@ class Availability(StrEnum):
     QUARANTINED = "quarantined"
 
 
+class AccountDisposition(StrEnum):
+    """Why an account was set aside by hand — the *fate* of stock that did not sell.
+
+    Distinct from :class:`Availability`: an account carrying any of these still reads
+    ``availability = quarantined`` (out of the sellable pool, its row and its files kept),
+    and this says *which* dead end it reached. It is the operator's own verdict — set from
+    the sell-by-hand drawer or a row action when a number could not be sold — never
+    Telegram's. Telegram's own refusal at verification is :class:`Liveness` and removes the
+    row outright (**D41**); this keeps it, as a record.
+
+    All four are reversible in exactly one way: releasing the account back to ``sellable``
+    clears the disposition, the same clearing a hold gets. ``NULL`` is the generic
+    hand-withdrawal the *Set aside* tab shows — an account set aside for no stated fate.
+    """
+
+    FROZEN = "frozen"
+    """Refused as frozen — TG GET's ``❄️ … is frozen by the company``, or Telegram's own
+    account freeze. It was never handed over, nothing was paid, and it must never be signed
+    out (**buyer_messages.EventKind.FROZEN**)."""
+    BANNED = "banned"
+    """The operator has determined the account is banned, by hand."""
+    DEAD = "dead"
+    """A revoked or dead session the operator is recording by hand — as opposed to one
+    Telegram refused at verification, which leaves no row at all (**D41**)."""
+    DELETED = "deleted"
+    """The Telegram account itself is gone. Kept here as a labelled record, not removed."""
+
+
 class CountrySource(StrEnum):
     E164 = "e164"
     """Derived from the phone number itself — the only trustworthy source (B4)."""

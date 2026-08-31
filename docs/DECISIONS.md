@@ -544,6 +544,45 @@ destroyed. Two guards: an account that is `offered` or `sold` is never rejected 
 record of what we did with a number outranks Telegram's later opinion of the session, and a sold
 account is signed out on purpose, so it *will* read dead.
 
+### D42 — A hand-sale that did not sell gets a recorded fate, not a permanent `sellable`
+
+*2026-08-31, from a real hand-sale: +5356672616 was handed to TG GET, which answered "❄️ - The
+account +5356672616 is frozen by the company."*
+
+That is a refusal. The account was alive — a login code arrived — but no buyer will take it, and
+recording a *sale* would be a lie. Before this there was no third outcome: the drawer could
+record a sale or sign the account out, and nothing else, so a refused number stayed `sellable`
+for ever, priced into revenue it could never earn and offered again on the next run.
+
+**The fix is a disposition, not a new availability.** An account set aside by hand now carries
+*why* — `frozen` · `banned` · `dead` · `deleted` — in a nullable `accounts.disposition` column,
+while its `availability` stays `quarantined`. Keeping the two axes apart is deliberate: `banned`
+and `dead` are already :class:`Liveness` values set by *verification*, and folding the operator's
+manual verdict into `availability` (or `liveness`) would have made one word mean two things — the
+exact `Free`-inside-`2fa` confusion **D41** and the two-axis model exist to prevent. A fate is a
+*reason for quarantine*, so it lives beside quarantine.
+
+**Four properties, each chosen deliberately:**
+
+- **Reversible.** A fate is a re-label with no Telegram call — a frozen or dead session is
+  worthless to sign out anyway — so *Release* clears the disposition and returns the account to
+  `sellable`, exactly as it clears a hold. A misclick costs one click.
+- **Kept, not removed.** Unlike **D41**'s `reject_account`, which deletes the row when *Telegram*
+  refuses an account, a fate the *operator* records keeps the row and its files. `deleted` too:
+  the operator chose "a labelled record" over a hard removal, so a deleted account is a row under
+  the Deleted tab, not a gone one.
+- **Distinct from D41.** Telegram refusing an account at verification (no row, pair in
+  `quarantine_items`) and the operator marking one frozen (row kept, `disposition` set) are
+  different events with different evidence, and the screen keeps them apart.
+- **Named in its own audit line.** `set_availability` records `account.frozen`, not
+  `account.quarantined`, so the trail says which dead end a number reached.
+
+The inventory bar grows a conditional tab per fate — **Banned · Frozen · Dead · Deleted**, each
+appearing only when it holds something (§71) — and the *Set aside* tab narrows to the generic
+remainder (`quarantined` minus the fated), so no account is counted under two tabs. What
+overturns this: a buyer whose "frozen" is genuinely per-buyer rather than account-wide would want
+the fate scoped to the buyer, not the account.
+
 **Removed, not tombstoned.** `deleted_at` exists on `accounts` and has never been written by
 anything; there is no restore path, and the importer's duplicate check deliberately ignores it to
 protect the vault directory. A tombstone would therefore answer "previously deleted" for ever.

@@ -93,6 +93,28 @@ class Identity:
 
 
 @dataclass(frozen=True, slots=True)
+class ServiceChatState:
+    """What Telegram's own service chat (777000) holds for this account, right now.
+
+    Read when no code was found, so the miss can say *why*. The three cases need three
+    different responses from the operator and used to be one silent "nothing came":
+
+    * ``newest_age_s is None`` — the service chat is empty or unreadable. Telegram has never
+      written to this account. A login code was not delivered here.
+    * a code, older than the freshness window — it **was** delivered, we called it stale. The
+      operator can still try it; only they know when the buyer asked.
+    * no code, but recent traffic — Telegram is talking to this account and is not sending
+      login codes to it, which points at SMS delivery rather than at us.
+    """
+
+    newest_age_s: int | None = None
+    """Age of the newest message in the service chat, in seconds. ``None`` when there is none."""
+    code_age_s: int | None = None
+    """Age of the newest message that *looks like* a login code, if any."""
+    messages_seen: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class VerifyResult:
     outcome: VerifyOutcome
     identity: Identity | None = None
@@ -346,6 +368,16 @@ class AccountSession(Protocol):
         A buyer that signs in the moment the number is pasted has already triggered the
         code by the time the operator clicks "get code"; waiting for a *new* message would
         then wait forever. Read the service chat first, listen second.
+        """
+        ...
+
+    async def service_chat_state(self) -> ServiceChatState:
+        """What the account's own Telegram actually holds, whether or not it holds a code.
+
+        A miss used to be silent: the reader returned "nothing came" and the operator had no
+        way to tell *Telegram sent the code somewhere we cannot read* from *the code is sitting
+        right there and we called it stale*. Those need opposite responses, so the difference
+        has to be on screen.
         """
         ...
 

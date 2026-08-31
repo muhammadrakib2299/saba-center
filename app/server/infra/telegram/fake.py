@@ -30,6 +30,7 @@ from .gateway import (
     LoginStep,
     Message,
     PinnedPeer,
+    ServiceChatState,
     VerifyOutcome,
     VerifyResult,
 )
@@ -44,6 +45,8 @@ class FakeAccount:
     recent_login_code: str | None = None
     """What is already in the service chat when we start listening. None by default so
     tests that assert on the *wait* path keep meaning what they say."""
+    service_chat: ServiceChatState = field(default_factory=lambda: ServiceChatState())
+    """What the service chat holds when no code is found — the evidence a miss reports."""
     other_authorizations: list[str] = field(default_factory=list)
     detail: str = ""
     retry_after_s: int | None = None
@@ -183,6 +186,10 @@ class FakeAccountSession:
     async def recent_login_code(self, max_age_s: int) -> str | None:
         self._gateway.calls.append(("recent_login_code", self._credential.phone))
         return self._state.recent_login_code
+
+    async def service_chat_state(self) -> ServiceChatState:
+        self._gateway.calls.append(("service_chat_state", self._credential.phone))
+        return self._state.service_chat
 
     async def authorizations(self) -> list[str]:
         return list(self._state.other_authorizations)

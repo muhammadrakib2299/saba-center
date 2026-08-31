@@ -64,6 +64,16 @@ class Settings(BaseSettings):
     login_code_wait_seconds: int = 120
     """How long the manual-sale login-code reader listens before giving up."""
 
+    login_code_recent_seconds: int = 300
+    """How old a code already in the service chat may be and still be offered.
+
+    Was a hard-coded 90 seconds, which is shorter than the gap between a buyer pressing *Send
+    Code* and an operator finishing the paste — so a perfectly good code was discarded as stale
+    and the reader then listened two minutes for a message Telegram had already sent. Telegram's
+    own app codes outlive 90 seconds comfortably. Past this the code is not thrown away silently
+    either: the miss reports its age and lets the operator decide (**R3**).
+    """
+
     otp_submit_delay_seconds: float = 1.0
     """How long a login code is **held** after it arrives, before it is sent to the buyer.
 

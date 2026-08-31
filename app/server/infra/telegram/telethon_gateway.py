@@ -34,6 +34,7 @@ from .gateway import (
     PinnedPeer,
     ProxySpec,
     SafeModeError,
+    ServiceChatState,
     TelegramError,
     VerifyOutcome,
     VerifyResult,
@@ -434,26 +435,51 @@ class TelethonAccountSession:
 
     async def recent_login_code(self, max_age_s: int) -> str | None:
         """The newest login code already sitting in the service chat, if it is fresh."""
+        for age, code in await self._service_chat_codes():
+            if code is not None and age <= max_age_s:
+                return code
+        return None
+
+    async def service_chat_state(self) -> ServiceChatState:
+        """See :meth:`Gateway.service_chat_state`. Read-only; never consumes anything."""
+        seen = await self._service_chat_codes()
+        if not seen:
+            return ServiceChatState()
+        codes = [age for age, code in seen if code is not None]
+        return ServiceChatState(
+            newest_age_s=seen[0][0],
+            code_age_s=min(codes) if codes else None,
+            messages_seen=len(seen),
+        )
+
+    async def _service_chat_codes(self) -> list[tuple[int, str | None]]:
+        """``[(age_seconds, code_or_None)]`` for the newest service messages, newest first.
+
+        Ten rather than three. Telegram writes plenty to this chat that is not a login code —
+        a terms update or a "new login" notice between the code and now would push the code out
+        of a three-message window, and the reader would report "nothing came" while the code sat
+        just below the fold.
+        """
         import re
-        from datetime import UTC, datetime, timedelta
+        from datetime import UTC, datetime
 
         pattern = re.compile(r"\b(\d{5,6})\b")
-        cutoff = datetime.now(UTC) - timedelta(seconds=max_age_s)
+        now = datetime.now(UTC)
         try:
-            messages = await self._client.get_messages(SERVICE_NOTIFICATIONS_ID, limit=3)
+            messages = await self._client.get_messages(SERVICE_NOTIFICATIONS_ID, limit=10)
         except Exception as exc:  # the chat may not exist yet on a fresh account
             log.info("telegram.service_chat_unreadable", detail=str(exc)[:120])
-            return None
+            return []
+        out: list[tuple[int, str | None]] = []
         for message in messages or []:
             stamp = getattr(message, "date", None)
-            if stamp is not None and stamp.tzinfo is None:
-                stamp = stamp.replace(tzinfo=UTC)
-            if stamp is not None and stamp < cutoff:
+            if stamp is None:
                 continue
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=UTC)
             match = pattern.search(getattr(message, "raw_text", "") or "")
-            if match:
-                return match.group(1)
-        return None
+            out.append((int((now - stamp).total_seconds()), match.group(1) if match else None))
+        return out
 
     async def snapshot(self) -> AccountSnapshot:
         """The face and the chat counts, read while the client is already connected.

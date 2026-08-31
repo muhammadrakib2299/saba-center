@@ -7807,3 +7807,54 @@ the clearing are on the audit record.
 **Files.** `api/routes/sales.py` · `app/web/src/api/client.ts` ·
 `features/sales/SalesPage.tsx` (AdjustModal deleted) · `features/inventory/InventoryPage.tsx` ·
 `tests/test_a_hand_sale_reserves_the_account.py` · docs: API, UI-UX.
+
+---
+
+## 90 · 2026-09-01 — Why no code came, said out loud
+
+**Asked, mid-sale:** TG-Lion answered `+48793846210` with *"[🇵🇱]-Send Code"*, the reader listened
+122 seconds, and nothing arrived — *"why? lots of numbers get no code."*
+
+**The laptop's own record answers most of it.** Twenty-two hand-sale code reads on 2026-08-31:
+nine got a code, thirteen did not, and **every one of the nine arrived within five seconds**
+(eight already sitting in the service chat, one live). Not a single code has ever arrived after
+the fifth second. So the two-minute wait has never once produced one, and "wait longer" was never
+the answer. Every number that missed went unsold; every number that got one sold.
+
+**Two different failures were being reported as one.** Three misses never reached Telegram at all
+— *"the exit is fine (gate.kookeey.info:1000 answered in 187 ms) — Telegram did not finish the
+sign-in within 45s"* — which is the exit/handshake problem **D43** already has a remedy for. The
+other ten connected fine, listened out the window, and reported `source=none`, `detail=""`.
+Nothing. A blank screen and a number that would not sell.
+
+**A miss now says what it found.** `service_chat_state()` reads the account's own service chat
+after a miss and the reader turns it into one of three sentences, because they are three problems
+with opposite responses:
+
+- **a code, older than the window** — it *was* delivered; the age is reported and the operator
+  decides, since only they know when the buyer pressed *Send Code*;
+- **recent traffic, no codes** — Telegram is reaching this account and putting no login codes in
+  it, which is what SMS delivery looks like from in here, and no amount of waiting changes it;
+- **nothing at all** — Telegram has never written to this chat.
+
+**And the freshness window was too tight.** A hard-coded 90 seconds, shorter than the gap between
+a buyer pressing *Send Code* and an operator finishing the paste — so a good code was discarded as
+stale and the reader then listened two minutes for a message Telegram had already sent. Now
+`login_code_recent_seconds`, default **300**. Past it the code is not dropped silently either: the
+miss reports its age.
+
+**Also widened: three messages to ten.** Telegram writes plenty to 777000 that is not a login
+code, and one terms notice between the code and now pushed it out of a three-message window while
+the reader said "nothing came".
+
+**What this does not settle.** Whether Telegram chose SMS for a given number is not observable
+from here — the buyer's bot makes the `auth.sendCode` call, not us, so the `SentCodeType` is
+theirs. The middle sentence above is the strongest honest inference, not a reading of the flag.
+
+**Verified.** `ruff` clean, `tsc` clean, the UI builds, the full suite passes. Five tests in
+`test_a_missing_login_code_says_why.py`, one per sentence plus a hit carrying no explanation at
+all — the evidence is for a miss; a hit needs no defence.
+
+**Files.** `infra/telegram/gateway.py` (`ServiceChatState`) · `infra/telegram/telethon_gateway.py`
+· `infra/telegram/fake.py` · `services/verification.py` · `config.py` ·
+`features/inventory/ManualSell.tsx` · `tests/test_a_missing_login_code_says_why.py`.

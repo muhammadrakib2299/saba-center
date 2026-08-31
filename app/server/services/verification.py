@@ -420,6 +420,47 @@ class LoginCodeReport:
     detail: str = ""
 
 
+def _human_age(seconds: int) -> str:
+    if seconds < 90:
+        return f"{seconds}s"
+    if seconds < 5400:
+        return f"{round(seconds / 60)} minutes"
+    return f"{round(seconds / 3600)} hours"
+
+
+def _explain_missing_code(state) -> str:
+    """Why no code came, in the operator's terms, from what the service chat actually held.
+
+    The three answers are genuinely different problems:
+
+    * **A code is there but older than the window.** It was delivered. Only the operator knows
+      when the buyer pressed *Send Code*, so the age is reported rather than the code silently
+      handed over or silently dropped.
+    * **Recent traffic, no code.** Telegram is reaching this account and is not putting login
+      codes in it — which is what SMS delivery looks like from in here. Nothing we wait for will
+      change that; the buyer has to be told to use the app code, or the number cannot be sold
+      this way.
+    * **Nothing at all.** Telegram has never written to this account's service chat.
+    """
+    window = get_settings().login_code_recent_seconds
+    if state.code_age_s is not None:
+        return (
+            f"A login code did arrive — {_human_age(state.code_age_s)} ago, older than the "
+            f"{_human_age(window)} this reader treats as fresh. If the buyer asked recently, it "
+            "is probably still the right one; ask it to request another if not."
+        )
+    if state.newest_age_s is None:
+        return (
+            "Telegram's service chat for this account is empty or unreadable — no login code "
+            "has ever been delivered here."
+        )
+    return (
+        f"Telegram is talking to this account (last message {_human_age(state.newest_age_s)} "
+        "ago) but is not sending login codes to it. That is what SMS delivery looks like from "
+        "here, and no amount of waiting will change it."
+    )
+
+
 async def read_login_code(
     phone: str, *, timeout_s: int | None = None, owner: str = "worker"
 ) -> LoginCodeReport:
@@ -455,12 +496,18 @@ async def read_login_code(
     client = None
     try:
         client = await get_gateway().account_session(credential)
-        code = await client.recent_login_code(90)
+        code = await client.recent_login_code(get_settings().login_code_recent_seconds)
         if code:
             source = "recent"
         else:
             code = await client.wait_for_login_code(wait)
             source = "waited" if code else "none"
+        if not code:
+            # A miss used to be silent, and silence is the wrong answer to "why did no code
+            # come?". The operator cannot tell *Telegram sent it somewhere we cannot read*
+            # from *it is sitting right there and we called it stale* — and those need
+            # opposite responses. So say what the account's own Telegram actually holds.
+            detail = _explain_missing_code(await client.service_chat_state())
     except Exception as exc:
         detail = str(exc)[:300]
     finally:

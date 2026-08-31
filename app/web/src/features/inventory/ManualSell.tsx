@@ -416,12 +416,21 @@ export function ManualSellDrawer({
                 </Button>
               </div>
             ) : phase === "none" || phase === "failed" ? (
-              <div className="flex flex-wrap items-center gap-2">
+              /* A miss gets a paragraph, not a caption. It used to read "Nothing arrived in
+                 122s" beside the button, which is a fact and not an answer: on 2026-08-31 ten
+                 reads on this laptop ended exactly there and every one of the numbers went
+                 unsold. The reader now reports what the account's own Telegram actually held —
+                 a code it called stale, traffic without codes (SMS delivery, from in here), or
+                 an empty chat — and those need different things from the operator, so they need
+                 the room to say so. */
+              <div className="space-y-2">
+                <Callout tone={phase === "failed" ? "bad" : "warn"} compact>
+                  {codeNote}
+                </Callout>
                 <Button variant="primary" onClick={() => fetchCode.mutate()} loading={fetchCode.isPending}>
                   <Icon.Otp size={12} {...ICON} />
                   Try again
                 </Button>
-                <span className="text-[11.5px] text-muted">{codeNote}</span>
               </div>
             ) : phase === "waiting" ? (
               <div className="flex items-center gap-2.5 rounded-[9px] border border-accent-line bg-accent-soft px-3 py-2.5 text-[12px] text-accent">

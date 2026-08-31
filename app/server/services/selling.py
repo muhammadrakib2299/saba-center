@@ -296,7 +296,17 @@ class DialogueInterpreter:
                 # thing being rehearsed, and it costs nothing. The number does not.
                 if self.dry_run and verb == "submit_account":
                     self._log("system", f"dry run — would submit {phone}, and did not")
-                    continue
+                    # Everything after this waits on an answer to a number nobody sent.
+                    #
+                    # The rehearsal is finished the moment the buyer answers `/sell`: that
+                    # proves the seller account reaches the bot, that the peer is the right
+                    # one, and what the prompt says. What follows — `await received`,
+                    # `capture`, `await_final` — can only ever time out, and it does so at
+                    # full length. Measured on 2026-08-31: the useful part took **0.3
+                    # seconds** and the offer then sat for **3m45s** waiting for a reply
+                    # that could not exist. Ten accounts is forty minutes of that.
+                    self._log("system", "dry run — stopping here; the rest awaits a reply to it")
+                    break
                 message = await self.seller.send(self.peer, text)
                 self.last_message_id = message.id
                 self._log("out", text)
@@ -408,8 +418,8 @@ async def run_offers(
             raise ConflictError(f"{buyer.display_name} has no pinned peer id (B13).")
         if not dry_run and not buyer.live_runs_enabled:
             raise ConflictError(
-                f"{buyer.display_name} has no reviewed dry run under the current rules. "
-                "Run a dry run and read the transcripts first."
+                f"Live runs are off for {buyer.display_name}. Dry-run first, read the "
+                "transcripts, then turn them on from the Buyers page."
             )
         if not dry_run and not buyer.supports_automated_settlement:
             raise ConflictError(

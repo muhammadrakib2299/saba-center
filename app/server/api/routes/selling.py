@@ -271,8 +271,17 @@ def preview_run(
     phrase = None
     if not payload.dry_run:
         if not buyer.live_runs_enabled:
+            # Name the switch, not just the ritual.
+            #
+            # This used to read "dry-run first and read the transcripts", which describes
+            # what an operator *should* do and not what actually lifts the block: reading a
+            # transcript sets `reviewed_at` on an offer and never touches
+            # `live_runs_enabled`. The flag moves in exactly one place — Buyers → the
+            # buyer's live-runs toggle — and saying so is the difference between a blocker
+            # and a riddle.
             blockers.append(
-                "no reviewed dry run under the current rules — dry-run first and read the transcripts"
+                f"live runs are off for {buyer.display_name} — dry-run first, read the "
+                "transcripts, then turn them on from the Buyers page"
             )
         if not buyer.supports_automated_settlement:
             blockers.append(f"{buyer.display_name} settles manually in v1")
@@ -348,7 +357,8 @@ def start_run(
     buyer = buyers_service.get_buyer(session, payload.buyer)
     if not payload.dry_run and not buyer.live_runs_enabled:
         raise ConflictError(
-            f"{buyer.display_name} has no reviewed dry run under the current rules.",
+            f"Live runs are off for {buyer.display_name}. Dry-run first, read the "
+            "transcripts, then turn them on from the Buyers page.",
             code="run.buyer_not_live_enabled",
         )
     # The preview reports safe mode as a blocker, but a blocker on a preview is advice. The

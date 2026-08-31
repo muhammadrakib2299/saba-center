@@ -34,10 +34,15 @@ import {
 
 export function SellSelectionModal({
   phones,
+  preferBuyer,
   onClose,
   onStarted,
 }: {
   phones: string[];
+  /** The buyer the Inventory table already names as best for these rows. Passed rather than
+   *  recomputed so the two screens cannot disagree about "best" — when several buyers pay
+   *  the same, each was breaking the tie its own way and naming a different one. */
+  preferBuyer?: string;
   onClose: () => void;
   onStarted: () => void;
 }) {
@@ -46,6 +51,7 @@ export function SellSelectionModal({
   const [buyer, setBuyer] = useState<string>("");
 
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers(true) });
+
 
   /** Buyers that could actually take a run, best candidate first.
    *
@@ -60,9 +66,11 @@ export function SellSelectionModal({
           (a, b) =>
             Number(b.live_runs_enabled) - Number(a.live_runs_enabled) ||
             Number(b.supports_automated_settlement) - Number(a.supports_automated_settlement) ||
+            // Then money: the buyer the table already named as best for these rows.
+            Number(b.key === preferBuyer) - Number(a.key === preferBuyer) ||
             a.display_name.localeCompare(b.display_name),
         ),
-    [buyers.data],
+    [buyers.data, preferBuyer],
   );
 
   useEffect(() => {
@@ -76,6 +84,29 @@ export function SellSelectionModal({
     queryKey: ["sell-selection-preview", buyer, phones.join(",")],
     queryFn: () => api.previewRun({ buyer, phones, dry_run: false, limit: phones.length }),
     enabled: !!buyer && phones.length > 0,
+  });
+
+  /** The rehearsal the blocker demands, from the screen that demands it.
+   *
+   *  The modal said "dry-run first and read the transcripts" and offered no way to do
+   *  either, so the instruction was a dead end: the only dry-run control lived on the Sell
+   *  page, which was removed in §57. A dry run needs no confirm token and no safe-mode
+   *  change — it opens the conversation with `/sell` and deliberately never submits the
+   *  number or the login code — so it is safe to offer right here. */
+  const dryRun = useMutation({
+    mutationFn: () =>
+      api.startRun({ buyer, phones, dry_run: true, limit: phones.length }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["runs"] });
+      toast.success(
+        "Dry run started",
+        "The buyer is greeted; no number and no login code are sent. Read the transcripts before turning live runs on.",
+      );
+      onStarted();
+      onClose();
+    },
+    onError: (error) =>
+      toast.error("Could not dry-run", problemOf(error)?.detail ?? (error as ApiError).message),
   });
 
   const start = useMutation({
@@ -122,6 +153,15 @@ export function SellSelectionModal({
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
+          <Button
+            loading={dryRun.isPending}
+            disabled={!buyer || phones.length === 0 || dryRun.isPending || start.isPending}
+            title="Greet the buyer and record the conversation. The number and the login code are never sent."
+            onClick={() => dryRun.mutate()}
+          >
+            <Icon.Scan size={12} {...ICON} />
+            Dry run
+          </Button>
           <Button
             variant="danger"
             loading={start.isPending}

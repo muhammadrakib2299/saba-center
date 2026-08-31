@@ -159,6 +159,34 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       held 0" even though four accounts have no verdict and are precisely awaiting proof.
       Key it on accounts without a verdict instead.
 
+### Found by the first real dry run against TG-Lion (SESSION §76)
+
+- [ ] **A dry run always ends `unknown` — "no marker matched".** It is the right answer (no
+      receipt can come when no number was sent) and it still reads as a failure on every
+      screen that shows a verdict. A dry run's result is its *transcript*; give it a verdict
+      of its own — `rehearsed` — rather than borrowing the one that means "the buyer said
+      something we could not classify".
+
+- [ ] **`expects_otp` is a dead column.** Nothing in `app/server/` reads it: the OTP
+      behaviour comes from the buyer's dialogue (`{"step": "read_otp"}`). TG-Lion has
+      `expects_otp = 0` and a dialogue that reads one, so the flag currently states the
+      opposite of what happens. Wire it or drop it; a switch that controls nothing is worse
+      than no switch.
+
+- [ ] **The transcripts a dry run produces still have nowhere to be read.** The blocker now
+      says where the live-runs switch is, but "read the transcripts" remains a step with no
+      surface — `api.reviewOffer` exists in the client and no component calls it. This is the
+      same gap as *the transcript-review gate* below, and the dry run has now made it
+      concrete: there are real transcripts sitting in the database that the operator can only
+      reach through SQL.
+
+- [ ] **The seller connection reconnect-loops during a run.** `run.logs` fills with "Server
+      closed the connection: 0 bytes read" / "Closing current connection to begin reconnect"
+      against `149.154.175.58:443` while a run is in flight. It recovers and the run
+      completes, so it is noise rather than failure — but it is the only unexplained network
+      behaviour in the selling path, and worth understanding before a long live run leans on
+      it.
+
 ### Opened 2026-08-28 — the Sell page removal left two things without a UI (SESSION §57)
 
 - [ ] **Run monitoring has no home.** Removing the Sell page retired the streaming per-account

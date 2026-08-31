@@ -879,6 +879,21 @@ export function InventoryPage() {
       {sellingBatch && sellingBatch.length > 0 && (
         <SellSelectionModal
           phones={sellingBatch}
+          /* The buyer this page already names as best for the ticked rows.
+             Computed from the same `best` map the Worth column renders, so the modal cannot
+             open on a different buyer than the one every row just recommended — which is
+             what happened when both pay the same and each screen broke the tie its own way. */
+          preferBuyer={
+            (() => {
+              const totals = new Map<string, number>();
+              for (const row of rows) {
+                if (!sellingBatch.includes(row.phone) || !row.country_iso) continue;
+                const top = best.get(row.country_iso);
+                if (top) totals.set(top.buyer, (totals.get(top.buyer) ?? 0) + top.cents);
+              }
+              return [...totals.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+            })()
+          }
           onClose={() => setSellingBatch(null)}
           onStarted={() => {
             setSelected(new Set());

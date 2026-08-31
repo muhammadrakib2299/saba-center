@@ -373,7 +373,10 @@ class TestRunSafety:
         """C1 — safety enforced by the server, not by a config default."""
         from app.server.domain.errors import ConflictError
 
-        with pytest.raises(ConflictError, match="reviewed dry run"):
+        # The message names the switch, not just the ritual: reading a transcript sets
+        # `reviewed_at` on an offer and never touches `live_runs_enabled`, so telling the
+        # operator to "read the transcripts" was describing a step that does not unblock.
+        with pytest.raises(ConflictError, match="Live runs are off"):
             await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=False)
 
     async def test_the_mini_app_buyer_refuses_automated_settlement(self, selling_world) -> None:

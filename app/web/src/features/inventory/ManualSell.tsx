@@ -118,28 +118,45 @@ export function ManualSellDrawer({
       query.state.data && ["done", "failed", "dead"].includes(query.state.data.state) ? false : 1000,
   });
 
+  // The code is never in the task result — a task result is written to the database and served
+  // by GET, which is no place for a login code. The reader reports that one arrived; this takes
+  // it from the server's short-lived memory, once, through an audited endpoint.
+  const reveal = useMutation({
+    mutationFn: () => api.revealLoginCode(account.phone),
+    onSuccess: (secret) => {
+      setCode(secret.value);
+      setPhase("found");
+    },
+    onError: (error) => {
+      setPhase("none");
+      setCodeNote(
+        problemOf(error)?.detail ??
+          "The code could not be read back. Ask the buyer to send another.",
+      );
+    },
+  });
+
   useEffect(() => {
     const finished = task.data;
     if (!finished || phase !== "waiting") return;
     if (finished.state === "done") {
       const result = finished.result ?? {};
-      if (result.code) {
-        setCode(String(result.code));
-        setPhase("found");
+      setTaskId(null);
+      if (result.code_available) {
         setCodeNote(
           result.source === "recent"
             ? "It was already waiting in the account's service chat."
             : `It arrived after ${result.waited_s ?? 0}s.`,
         );
-      } else {
-        setPhase("none");
-        setCodeNote(
-          result.detail
-            ? String(result.detail)
-            : `Nothing arrived in ${result.waited_s ?? 0}s. Ask the buyer to try again, then click once more.`,
-        );
+        reveal.mutate();
+        return;
       }
-      setTaskId(null);
+      setPhase("none");
+      setCodeNote(
+        result.detail
+          ? String(result.detail)
+          : `Nothing arrived in ${result.waited_s ?? 0}s. Ask the buyer to try again, then click once more.`,
+      );
     } else if (finished.state === "dead" || finished.state === "failed") {
       setPhase("failed");
       setCodeNote(finished.last_error ?? "The reader gave up.");

@@ -21,7 +21,7 @@ from ...domain.states import Availability
 from ...infra.models import ConversationScan, Proxy
 from ...infra.secrets import secret_box
 from ...infra.vault import Vault
-from ...services import audit, conversations, inventory, manual_sales, readiness
+from ...services import audit, conversations, inventory, login_codes, manual_sales, readiness
 from ...services.inventory import AccountFilter
 from ...worker import enqueue
 from ..deps import db_session, require_operator, stale_before
@@ -459,6 +459,42 @@ def login_code(
         account_id=account.id,
     )
     return TaskOut.model_validate(task)
+
+
+@router.post("/{phone}/login-code/reveal", response_model=SecretOut)
+def reveal_login_code(
+    phone: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> SecretOut:
+    """Hand over the login code the reader is holding — **once** — and write down that it happened.
+
+    The code is never persisted. The reader leaves it in memory for a few minutes
+    (`services/login_codes`) and this takes it, evicting it on the way out, so a second call finds
+    nothing and a leaked database contains no codes at all. The same shape as
+    ``POST /{phone}/reveal/{field}``: a deliberate POST with an audit line, never a field on a GET
+    that some proxy or browser might keep.
+
+    404 when there is nothing held — the reader has not finished, the code aged out, or it has
+    already been revealed. All three mean *ask the buyer to send another*.
+    """
+    account = inventory.get_account(session, phone)
+    code = login_codes.take(account.phone)
+    if not code:
+        raise NotFoundError(
+            f"No login code is being held for {mask(phone)}. Read one, or ask the buyer to send "
+            "another — a code is shown once and expires within minutes."
+        )
+    audit.record(
+        session,
+        action="account.login_code_revealed",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        # That it was revealed, never what it was.
+        after={"digits": len(code)},
+    )
+    return SecretOut(phone=account.phone, field="login_code", value=code)
 
 
 @router.post("/{phone}/manual-sale/preview", response_model=ManualSalePreviewOut)

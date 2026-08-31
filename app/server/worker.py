@@ -190,7 +190,15 @@ def _import_path(payload: dict[str, Any]) -> dict[str, Any]:
 
 @handler("read_login_code")
 async def _read_login_code(payload: dict[str, Any]) -> dict[str, Any]:
-    """The manual-sale handover: read the code Telegram sent to the account being sold."""
+    """The manual-sale handover: read the code Telegram sent to the account being sold.
+
+    **The code is not in what this returns.** A handler's return value becomes ``tasks.result`` —
+    a JSON column, on disk, served by ``GET /tasks/{id}``, and never purged — so putting the code
+    there kept every login code this app ever read, for ever. It is held in memory instead
+    (`services/login_codes`) and revealed once, through an audited endpoint. What is written down
+    is that a code arrived, never what it was.
+    """
+    from .services import login_codes
     from .services.verification import read_login_code
 
     report = await read_login_code(
@@ -198,9 +206,11 @@ async def _read_login_code(payload: dict[str, Any]) -> dict[str, Any]:
         timeout_s=int(payload["timeout_s"]) if payload.get("timeout_s") else None,
         owner=worker_id(),
     )
+    if report.code:
+        login_codes.stash(report.phone, report.code)
     return {
         "phone": report.phone,
-        "code": report.code,
+        "code_available": bool(report.code),
         "source": report.source,
         "waited_s": report.waited_s,
         "detail": report.detail,

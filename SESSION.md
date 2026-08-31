@@ -7603,3 +7603,50 @@ before saving (**Workflow E**, **C1**).
 **Files.** `config.py` · `services/selling.py` · `.env.example` ·
 `tests/test_the_login_code_is_held_before_it_is_sent.py` · docs: DECISIONS (D44), WORKFLOWS,
 README.
+
+## 86 · 2026-09-01 — Every login code this app ever read was still in the database
+
+**Asked:** a deep audit of the sell-by-hand workflow before changing anything. The audit is in
+the reply; this is the first thing it found, and it was worth finding.
+
+**The manual path was writing login codes to disk.** A worker handler's return value *becomes*
+`tasks.result` — a JSON column, on disk, served by `GET /tasks/{id}`, and purged by nothing
+(`retention.purge_due` shreds sold accounts' *session files*, not tasks). `_read_login_code`
+returned `{"code": report.code, …}`. So every login code ever read for a hand-sale was still
+sitting in `app.db`, retrievable by task id, for ever.
+
+The irony is that the *automated* path has been careful about exactly this since §83 — its
+transcripts record `«login code»` and never the digits, and a test pins it. The manual path,
+which is the one actually being used every day, quietly did the opposite.
+
+**Done.** The code never goes to disk:
+
+- `services/login_codes.py` holds it in memory, keyed by phone, for `HOLD_SECONDS` (300). A
+  second read replaces the first, because when a buyer asks again the newest code is the only
+  valid one and offering the previous one hands over a code that no longer works.
+- The task result now says `code_available: true` and nothing more.
+- `POST /accounts/{phone}/login-code/reveal` **takes** it once and evicts it, audited as
+  `account.login_code_revealed` with the *number of digits* and never the value — the same shape
+  as the existing `POST /{phone}/reveal/{field}`: a deliberate POST, never a field on a GET that
+  a proxy or a browser might keep.
+- Migration `c7d1e93a5b28` drops `tasks.result` for every historical `read_login_code` row. The
+  task rows stay, so *that* a code was read on some date survives; `downgrade` is deliberately a
+  no-op, because it cannot un-forget a secret.
+- The drawer reveals the code after the reader reports one, instead of reading it out of the
+  polled task.
+
+**Verified.** `ruff` clean; `tsc -b` clean; the UI builds. Six new tests in
+`test_a_login_code_is_never_written_down.py`: the task result says a code arrived and never what
+it was, no row in `tasks` carries it, the reveal works once and then 404s, the audit row has the
+digit count and not the code, a held code ages out, and a second read replaces the first. The
+existing `test_the_login_code_endpoint_is_a_task` was updated to the new contract — it had been
+asserting `task["result"]["code"] == "24680"`, which is precisely the leak.
+
+**In-process by design, and noted in the module.** The worker shares this process, so a
+module-level dict is the whole mechanism. If the worker is ever moved out of process this has to
+move with it, and the failure would be silent — the reveal would simply find nothing.
+
+**Files.** `services/login_codes.py` (new) · `worker.py` · `api/routes/accounts.py` ·
+`migrations/versions/c7d1e93a5b28_scrub_stored_login_codes.py` · `app/web/src/api/client.ts` ·
+`features/inventory/ManualSell.tsx` · `tests/test_a_login_code_is_never_written_down.py` ·
+`tests/test_p6_manual_sales_and_scan.py` · docs: API.

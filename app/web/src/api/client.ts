@@ -150,6 +150,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify(timeout_s ? { timeout_s } : {}),
     }),
+  /** Take the held login code — **once**. It is never persisted, so a second call finds nothing
+   *  and a leaked database contains no codes. A POST with an audit line, like revealSecret. */
+  revealLoginCode: (phone: string) =>
+    request<{ phone: string; field: string; value: string }>(
+      `/accounts/${phone}/login-code/reveal`,
+      { method: "POST" },
+    ),
   manualSalePreview: (phone: string, buyer: string, sign_out: boolean) =>
     request<ManualSalePreview>(`/accounts/${phone}/manual-sale/preview`, {
       method: "POST",
@@ -705,7 +712,10 @@ export type Task = {
   state: string;
   attempts: number;
   last_error: string | null;
-  result: ({ import_id?: number; progress?: ImportProgress; code?: string | null; source?: string; waited_s?: number; detail?: string } & Record<string, unknown>) | null;
+  /** Never carries a login code. The reader reports `code_available`; the code itself is held in
+   *  memory server-side and fetched once via `revealLoginCode` — a task result is written to the
+   *  database and served by GET, which is no place for one. */
+  result: ({ import_id?: number; progress?: ImportProgress; code_available?: boolean; source?: string; waited_s?: number; detail?: string } & Record<string, unknown>) | null;
   created_at: string;
   updated_at: string;
 };

@@ -108,9 +108,18 @@ GET    /accounts/stats           {total, by_availability, by_liveness, by_dispos
 PATCH  /accounts/{phone}         {notes, held_reason, cost_cents, twofa_password}
 GET    /accounts/export.csv      the current filter as CSV; phones masked unless ?reveal=true
 
-POST   /accounts/{phone}/login-code          → 202 task; result {code, source, waited_s}
-                                             reads the login code Telegram sends to the
-                                             account while a buyer signs in (manual sale)
+POST   /accounts/{phone}/login-code          → 202 task; result {code_available, source,
+                                             waited_s}. Reads the login code Telegram sends to
+                                             the account while a buyer signs in (manual sale).
+                                             The result NEVER carries the code: a task result is
+                                             written to the database and served by GET, and every
+                                             code ever read used to survive there
+POST   /accounts/{phone}/login-code/reveal   takes the held code — **once** — and audits that it
+                                             happened, never the value. The code lives only in
+                                             memory for a few minutes; 404 when there is none,
+                                             it aged out, or it has already been shown. Same
+                                             shape as /reveal/{field}: a deliberate POST, never
+                                             a field on a GET
 POST   /accounts/{phone}/manual-sale/preview
                                  also returns {ready, readiness_blocker, readiness_checks[]}
                                  — the same six checks as /accounts/{phone}/readiness. The

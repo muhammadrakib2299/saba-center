@@ -280,7 +280,15 @@ def test_the_login_code_endpoint_is_a_task(
     assert run_once() is True
     task = client.get(f"/api/v1/tasks/{accepted.json()['id']}").json()
     assert task["state"] == "done"
-    assert task["result"]["code"] == "24680"
+    # The task says a code arrived; it never carries one. A task result is written to the
+    # database and served by GET, which is no place for a login code — it is held in memory and
+    # taken once through the audited reveal below.
+    assert task["result"]["code_available"] is True
+    assert "24680" not in str(task)
+
+    revealed = client.post(f"/api/v1/accounts/{PHONE_A}/login-code/reveal", headers=CSRF)
+    assert revealed.status_code == 200
+    assert revealed.json()["value"] == "24680"
     assert gateway.logged_out == []
 
 

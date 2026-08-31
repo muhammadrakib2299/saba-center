@@ -21,7 +21,7 @@ Rules enforced in this module:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
 from sqlalchemy import func, select
@@ -58,7 +58,14 @@ log = get_logger("selling")
 
 #: Verdicts that leave the account exactly where it was.
 NON_DESTRUCTIVE = frozenset(
-    {Verdict.FAILED, Verdict.REJECTED, Verdict.UNKNOWN, Verdict.BLOCKED, Verdict.COUNTRY_FULL}
+    {
+        Verdict.FAILED,
+        Verdict.REJECTED,
+        Verdict.UNKNOWN,
+        Verdict.BLOCKED,
+        Verdict.COUNTRY_FULL,
+        Verdict.REHEARSED,
+    }
 )
 
 
@@ -745,6 +752,13 @@ async def _offer_one(
     # as ours it would sign out the wrong credential (the guard `_handover_acknowledged`
     # already applies to receipts, applied here to markers as well).
     result: Classification = classify(reply, markers, expect_phone=phone)
+    if dry_run and result.verdict is Verdict.UNKNOWN:
+        # A rehearsal that ran to the end of a rehearsal. See Verdict.REHEARSED.
+        result = replace(
+            result,
+            verdict=Verdict.REHEARSED,
+            reason="dry run — the number was never sent, so no receipt could come",
+        )
 
     with session_scope() as session:
         offer = session.get(Offer, offer_id)

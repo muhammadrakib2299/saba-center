@@ -385,6 +385,14 @@ class Buyer(Base):
     rules_version: Mapped[str | None] = mapped_column(String(64))
 
     expects_otp: Mapped[bool] = mapped_column(Boolean, default=False)
+    """**Descriptive only — the dialogue decides.** Whether a login code is read and handed
+    over is `{"step": "read_otp"}` in :attr:`dialogue`, and nothing in the application reads
+    this column. It is kept because it says, in one field, something an operator reading the
+    buyers table wants to know; :func:`app.server.services.buyers.seed_buyers` derives it
+    from the dialogue so the two cannot disagree. Setting it by hand changes no behaviour.
+
+    It disagreed for months: TG-Lion carried ``expects_otp = False`` beside a dialogue whose
+    fourth step reads an OTP (**§76**)."""
     requires_2fa_password: Mapped[bool] = mapped_column(Boolean, default=False)
     requires_sign_out: Mapped[bool] = mapped_column(Boolean, default=False)
     """TG GET will not credit while our own session is live (**B7b**, **N16**)."""

@@ -253,7 +253,9 @@ class TestDryRun:
 
         outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
 
-        assert outcome.offers[0].verdict is Verdict.UNKNOWN
+        # A dry run never sends the number, so no receipt can come and no marker can
+        # match. That is a finished rehearsal, not an unclassifiable reply (§76).
+        assert outcome.offers[0].verdict is Verdict.REHEARSED
         with session_scope() as session:
             account = session.scalar(select(Account).where(Account.phone == PHONE))
             assert account.availability is Availability.SELLABLE
@@ -449,7 +451,9 @@ class TestDialogueInterpreter:
 
         outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
 
-        assert outcome.offers[0].verdict is Verdict.UNKNOWN
+        # A dry run never sends the number, so no receipt can come and no marker can
+        # match. That is a finished rehearsal, not an unclassifiable reply (§76).
+        assert outcome.offers[0].verdict is Verdict.REHEARSED
         assert selling_world.sent == []
 
     async def test_a_buyer_that_needs_sign_out_flags_the_offer(self, selling_world) -> None:
@@ -513,7 +517,9 @@ class TestDialogueInterpreter:
         # No verdict is asserted: this is a dry run, so the account was never submitted and
         # the buyer never said anything about a sale. That is the point of a dry run — the
         # press is rehearsed, the account stays ours.
-        assert outcome.offers[0].verdict is Verdict.UNKNOWN
+        # A dry run never sends the number, so no receipt can come and no marker can
+        # match. That is a finished rehearsal, not an unclassifiable reply (§76).
+        assert outcome.offers[0].verdict is Verdict.REHEARSED
         assert PHONE not in [text for _peer, text in selling_world.sent]
 
     async def test_press_falls_back_to_text_when_there_is_no_inline_button(

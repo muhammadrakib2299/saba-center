@@ -206,6 +206,12 @@ def seed_buyers(session: Session, *, actor: str = "system") -> dict[str, int]:
             transport=seed.transport,
             commands=seed.commands,
             dialogue=seed.dialogue or None,
+            # Derived, never asserted: the dialogue is what actually reads a login code, so
+            # the column that *describes* it is read off the same source. TG-Lion shipped
+            # with `expects_otp = False` beside a `read_otp` step for months (§76).
+            expects_otp=any(
+                str(step.get("step", "")) == "read_otp" for step in (seed.dialogue or [])
+            ),
             requires_sign_out=seed.requires_sign_out,
             supports_automated_settlement=seed.supports_automated_settlement,
             verification_seconds=seed.verification_seconds,

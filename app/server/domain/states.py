@@ -129,6 +129,14 @@ class Verdict(StrEnum):
     NEEDS_2FA = "needs_2fa"
     SKIPPED_ALREADY_TRIED = "skipped_already_tried"
     STOPPED = "stopped"
+    REHEARSED = "rehearsed"
+    """A dry run reached the end of what a dry run does.
+
+    It is not ``UNKNOWN``. A dry run never submits the number, so no receipt can come and no
+    marker can match — reporting "the buyer said something we could not classify" about a
+    conversation that was deliberately cut short reads as a failure on every screen, and the
+    first real rehearsal against TG-Lion produced exactly that (**§76**). The result of a dry
+    run is its *transcript*; this verdict says the rehearsal happened and nothing more."""
 
 
 #: The only verdicts that may reach the one-way door (**B7**).

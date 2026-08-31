@@ -24,8 +24,8 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at the §68 merge, **4 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746` and merged into `main` cleanly this session |
-| **Tests** | **665 run — 660 passed, 5 skipped, 0 failed** (`pytest -q`, 2026-08-31) |
+| **Branch** | `main` at §69, **2 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
+| **Tests** | **672 run — 667 passed, 5 skipped, 0 failed** (`pytest -q`, 2026-08-31) |
 | **Gates** | `ruff check` and `ruff format --check app/ tests/` clean; `tsc --noEmit` clean; the UI builds |
 | **Schema head in code** | `e2f7a9c14d58` — `account_conversations.details`. §68 added no migration: the two new quarantine reasons need none, because `reason` is a plain `VARCHAR(32)` with no CHECK constraint |
 | **Runtime here** | **Python 3.14.3** — CI pins 3.12 and `ruff` targets `py312`. Undocumented drift; the suite passes on both |
@@ -6709,3 +6709,74 @@ Until then nothing here can verify, and under D41 nothing can be admitted.
 `services/inventory.py` · `services/verification.py` · `worker.py` · `api/schemas.py` ·
 `app/web/src/api/client.ts` · `features/imports/ImportsPage.tsx` · docs: DECISIONS (D41),
 DATABASE, API, WORKFLOWS, TODO, README, kookeey/SECURITY.
+
+## 69 · 2026-08-31 — The inventory table, and counts that survive being clicked
+
+**Asked:** the same treatment for `/inventory` — status by status, every column and every
+row, accurate and real; think about the quick-filter tabs above the search box (*all,
+sellable, unverified, held, sold, dead, stale, no country*) and add or remove what should be
+there; and keep the table current as accounts change state.
+
+**The tabs were lying in three different ways.**
+
+- **A badge that did not match its tab.** *Held* counted `held + locked_2fa` and filtered on
+  `held` alone. The badge said 2, the tab showed 1, and nothing on screen explained the
+  missing account.
+- **A count read off the wrong axis.** *Dead* summed `mix.quarantined + mix.banned` out of
+  `by_availability`. `banned` is a **liveness**; it can never appear in that map, so the term
+  was always zero. The tab looked as though it handled banned accounts and never had.
+- **A state with no tab at all.** `offered` — an account mid-sale — appeared only under *All*,
+  so the badges did not sum to the total and stock in flight was invisible. Worse,
+  `canSellByHand` excluded only `sold` and `quarantined`, so an account already in a run
+  could be **sold by hand a second time**: two sales booked against one number, and a
+  sign-out on a session the run still believed it owned.
+
+**Sellable is not the same as ready, and the screen said both.** Every row on the operator's
+desktop read a green **sellable** pill immediately beside an amber **blocked** pill, because
+`availability` is stored state and readiness is today's answer — the exits were down, so
+nothing sellable could actually be sold. The header knew (*0 ready to sell*); the table
+contradicted it. A `sellable` row that is not ready is now drawn **neutral**, and the Ready
+column names the blocker — *exit not working* — instead of printing the word "blocked" seven
+times and hiding the reason in a tooltip.
+
+**The tab set now.** *All · Ready · Sellable · Unverified · [2FA] · Held · [Offered] · Sold ·
+[Quarantined]*. **Ready** leads because it is the question the page is opened to ask, and it
+needed a real filter: readiness depends on live prices, the exit's health and whether a buyer
+still wants the country, so it cannot be a `WHERE` clause. `list_accounts` evaluates the
+filtered set in one batch — the same call the list endpoint already makes, one price index and
+one capacity pass — and pages the survivors. It is a different axis from `availability`, so
+each clears the other; both write to the URL, so a view is still a link. The bracketed tabs
+appear only when they hold something, which keeps the bar short without hiding a non-zero
+state. *Dead* became *Quarantined* and tells the truth about what it holds: since **D41** an
+account Telegram refused has no row, so what is left is what an operator set aside by hand.
+
+**The table keeps up now.** Verifying an account only *queues* a dial; the verdict lands
+seconds later from the worker. The table, the tab counts and the header are three queries over
+the same facts, and only the first was being refreshed — so the badges described the inventory
+as it stood up to 30 seconds earlier, and after D41 a verification can *remove* an account, so
+a stale count is not merely late, it is wrong. One `refreshInventory()` moves all three, and
+any action that queues work polls every 3s for 90s before falling back to the resting 20s.
+The mix bar at the top now draws every state; it was missing `offered` entirely and painted
+`locked_2fa` as `held`, so a bar meant to be the whole inventory did not add up to it.
+
+**Also.** `GET /accounts/stats` gained `by_liveness` — the axis `banned` and `dead` actually
+live on — and `ready`. Landing on the page prefers *Ready* when anything is ready, falls back
+to *Sellable* when stock exists but something is blocking it, and otherwise stays on *All*:
+an empty *Ready* tab on arrival reads as "you have nothing", which is a different and wrong
+statement.
+
+**Found and not fixed** (in `TODO.md`): **Sell by hand does not check readiness first** — the
+drawer opens for any account that is not sold, quarantined or offered, so the operator can
+copy a number to a buyer and only then discover the exit is dead, which is exactly what the
+`sell_test` screenshot shows. And `Availability.QUARANTINED` and the quarantine *table* now
+share a name while meaning different sets.
+
+**Verified.** `ruff check` and `ruff format --check app/ tests/` clean; `tsc --noEmit` clean;
+the UI builds. Full suite **672 run — 667 passed, 5 skipped, 0 failed**, with seven new tests
+in `test_the_inventory_table_tells_the_truth.py`: every account counted under exactly one
+state, liveness reported on its own axis, ready ≠ sellable, and the ready filter returning,
+paging and composing correctly. No migration.
+
+**Files.** `services/inventory.py` (`AccountFilter.ready`, `list_accounts`, `stats`) ·
+`api/routes/accounts.py` · `api/schemas.py` · `app/web/src/api/client.ts` ·
+`features/inventory/InventoryPage.tsx` · docs: API, UI-UX, TODO, README.

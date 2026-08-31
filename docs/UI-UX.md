@@ -94,8 +94,12 @@ and scroll position survive.
 
 *The working surface.*
 
-Filters (in the URL): availability · liveness · country · offerable-to-buyer · has 2FA ·
-stale · import · search.
+Filters (in the URL): availability · **ready** · liveness · country · offerable-to-buyer ·
+has 2FA · stale · import · search.
+
+`ready` is a different axis from `availability` and clears it (and is cleared by it): a
+`sellable` account with a dead exit is still `sellable`, so folding the two into one
+parameter would show a subset of a subset that no control on screen describes.
 
 Columns: select · Phone (masked) · Country (flag + ISO, marked when `ambiguous` — **R4**) ·
 Availability · Liveness · **Best price now** (buyer + $, from the matrix) · Last verified
@@ -104,9 +108,29 @@ Availability · Liveness · **Best price now** (buyer + $, from the matrix) · L
 Row actions: open drawer · verify · hold/release · quarantine · copy phone.
 Bulk: verify · hold · release · **Sell selected →**.
 
-State quick-tabs sit above the table with live counts; a **Dead** tab after Sold (added
-2026-08-28) gathers what failed to sign in — `quarantined` + `banned` — so stock that arrived
-dead has one place to be found instead of hiding inside the availability filter.
+State quick-tabs sit above the table with live counts:
+**All · Ready · Sellable · Unverified · [2FA] · Held · [Offered] · Sold · [Quarantined]**.
+
+*Ready* leads because it is the question the operator opens the page to ask, and it is not
+the same as *Sellable* — on a day when the exits are down, every sellable account is blocked.
+The bracketed tabs appear only when they hold something, which keeps the bar short without
+ever hiding a non-zero state.
+
+Three things were wrong here before 2026-08-31 and are pinned by tests now: *Held* counted
+`held + locked_2fa` but filtered on `held` alone, so the badge and the tab disagreed;
+*Dead* added `mix.banned`, and `banned` is a **liveness** that can never appear in the
+availability map, so that term was always zero; and `offered` had no tab at all, so an
+account mid-sale was invisible everywhere except *All* and the badges did not sum to the
+total. Since **D41** an account Telegram refused has no row — its pair is in
+`data/quarantine/` — so *Quarantined* now means what an operator set aside by hand.
+
+A `sellable` row that is not ready is drawn **neutral, not green**, and the Ready column
+names the blocker (*exit not working*) instead of repeating the word "blocked" down the
+page. Green next to amber, in adjacent columns, was the screen contradicting itself.
+
+The table, the tab counts and the header are refreshed together, and poll every 3s for 90s
+after any action that queues work — verifying only *queues* a dial, and at the resting 20s
+cadence a row the operator just acted on sat unchanged for most of a minute.
 
 Drawer, top to bottom: the **face** — profile photo, name, username, Telegram id — then
 readiness, identity, **conversations**, provenance (import, provider, register time), the

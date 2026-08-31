@@ -46,6 +46,13 @@ class AccountFilter:
     has_2fa: bool | None = None
     import_id: int | None = None
     country_ambiguous: bool | None = None
+    ready: bool | None = None
+    """Can it be sold *right now* — not merely `sellable`.
+
+    Readiness is computed, never stored: it depends on today's prices, the exit's health and
+    whether a buyer still wants the country. So this cannot be a `WHERE` clause, and
+    :func:`list_accounts` evaluates it over the filtered set before paging. Kept out of
+    :func:`_apply` for exactly that reason."""
 
 
 def _stale_before():
@@ -86,14 +93,29 @@ def list_accounts(
     page_size: int = 50,
     sort: str = "-imported_at",
 ) -> tuple[list[Account], int]:
-    total = session.scalar(_apply(select(func.count(Account.id)), flt)) or 0
-
     descending = sort.startswith("-")
     column = SORTABLE.get(sort.lstrip("-"), Account.imported_at)
     order = column.desc() if descending else column.asc()
-
     page = max(1, page)
     page_size = max(1, min(page_size, 200))
+
+    if flt.ready is not None:
+        # Readiness is a computation over today's prices, exits and buyer demand, so it
+        # cannot be paged in SQL. Evaluate the whole filtered set — one price index and one
+        # capacity pass for all of it, the same batch call the list endpoint already makes —
+        # then page the survivors. Inventory is hundreds of rows, not millions; when that
+        # stops being true this wants a materialised readiness column, not a bigger query.
+        from . import readiness as readiness_service
+
+        matched = list(
+            session.scalars(_apply(select(Account), flt).order_by(order, Account.id.desc()))
+        )
+        verdicts = readiness_service.evaluate(session, matched)
+        kept = [row for row in matched if verdicts[row.id][0] is flt.ready]
+        start = (page - 1) * page_size
+        return kept[start : start + page_size], len(kept)
+
+    total = session.scalar(_apply(select(func.count(Account.id)), flt)) or 0
     stmt = (
         _apply(select(Account), flt)
         .order_by(order, Account.id.desc())
@@ -167,9 +189,29 @@ def stats(session: Session) -> dict[str, Any]:
         )
         or 0
     )
+    # Liveness is a different axis from availability, and the table's quick filters used to
+    # read `banned` out of the availability map — where it can never appear, so the count was
+    # silently always zero. Both axes are now returned, and neither has to be guessed from
+    # the other.
+    by_liveness = dict(
+        session.execute(
+            select(Account.liveness, func.count(Account.id))
+            .where(Account.deleted_at.is_(None))
+            .group_by(Account.liveness)
+        ).all()
+    )
+    # What the operator actually came to find out. `sellable` is a stored state; `ready` is
+    # today's answer, and the two differ whenever an exit is down or a buyer stops wanting a
+    # country — on this desktop every sellable account reads `blocked`.
+    from . import readiness as readiness_service
+
+    ready = readiness_service.summarise(session).ready
+
     return {
         "total": sum(by_availability.values()),
         "by_availability": {str(k): v for k, v in by_availability.items()},
+        "by_liveness": {str(k): v for k, v in by_liveness.items()},
+        "ready": ready,
         "by_country": {(k or "??"): v for k, v in by_country.items()},
         "twofa_gap": twofa_gap,
         "stale": stale,

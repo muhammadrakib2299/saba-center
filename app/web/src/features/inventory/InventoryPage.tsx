@@ -89,6 +89,10 @@ export function InventoryPage() {
   const [confirm, setConfirm] = useState<"hold" | "release" | "quarantine" | null>(null);
   /** The numbers the operator ticked, once they have asked to sell them. */
   const [sellingBatch, setSellingBatch] = useState<string[] | null>(null);
+  /** Until when to poll quickly. Verifying and bulk actions only *queue* work — the verdict
+   *  lands seconds later, from the worker, and at the resting 20s cadence the operator
+   *  watches a row they just acted on sit unchanged for most of a minute. */
+  const [busyUntil, setBusyUntil] = useState(0);
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -116,6 +120,9 @@ export function InventoryPage() {
       has_2fa: params.get("has_2fa") === "true" ? true : params.get("has_2fa") === "false" ? false : undefined,
       stale: params.get("stale") === "true" ? true : undefined,
       country_ambiguous: params.get("ambiguous") === "true" ? true : undefined,
+      // "Ready" is not an availability — it is today's answer about an account that is
+      // already sellable, so it rides beside the availability filter rather than inside it.
+      ready: params.get("ready") === "true" ? true : undefined,
       import_id: params.get("import") ? Number(params.get("import")) : undefined,
       page,
       page_size: pageSize,
@@ -124,14 +131,18 @@ export function InventoryPage() {
     [params, page, pageSize, sortParam],
   );
 
+  // Fast while the worker is expected to be doing something the operator just asked for,
+  // slow the rest of the time. The three queries move together so the rows and the badges
+  // above them never disagree about the same moment.
+  const beat = () => (Date.now() < busyUntil ? 3_000 : 20_000);
   const accounts = useQuery({
     queryKey: ["accounts", query],
     queryFn: () => api.accounts(query),
     placeholderData: (previous) => previous,
-    refetchInterval: 20_000,
+    refetchInterval: beat,
   });
-  const stats = useQuery({ queryKey: ["account-stats"], queryFn: api.accountStats, refetchInterval: 30_000 });
-  const readySummary = useQuery({ queryKey: ["readiness-summary"], queryFn: api.readinessSummary, refetchInterval: 30_000 });
+  const stats = useQuery({ queryKey: ["account-stats"], queryFn: api.accountStats, refetchInterval: beat });
+  const readySummary = useQuery({ queryKey: ["readiness-summary"], queryFn: api.readinessSummary, refetchInterval: beat });
   const prices = useQuery({ queryKey: ["prices"], queryFn: () => api.prices() });
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
 
@@ -149,11 +160,16 @@ export function InventoryPage() {
     }
     if (!stats.data) return; // wait for the counts before choosing
     defaulted.current = true;
-    if ((stats.data.by_availability?.["sellable"] ?? 0) > 0) {
-      const next = new URLSearchParams(params);
-      next.append("availability", "sellable");
-      setParams(next, { replace: true });
-    }
+    if (params.get("ready") === "true") return; // a deep link to Ready
+    const next = new URLSearchParams(params);
+    // Prefer the tab that answers the question the operator arrived with. "Ready" is that
+    // answer when anything is ready; "Sellable" when stock exists but something is blocking
+    // it — landing on an empty Ready tab would read as "you have nothing", which is a
+    // different and wrong statement. Otherwise leave it on All.
+    if ((stats.data.ready ?? 0) > 0) next.set("ready", "true");
+    else if ((stats.data.by_availability?.["sellable"] ?? 0) > 0) next.append("availability", "sellable");
+    else return;
+    setParams(next, { replace: true });
   }, [stats.data, params, setParams]);
 
   /** country → the best live price and who pays it. Recomputed as prices move. */
@@ -171,14 +187,26 @@ export function InventoryPage() {
     return map;
   }, [prices.data, buyers.data]);
 
+  /* The table, the tab counts and the "ready to sell" header are three queries over the
+     same facts. Refreshing only the first left the badges describing the inventory as it
+     was up to 30s ago — and since D41 a verification can *remove* an account, so a stale
+     count is not merely late, it is wrong. */
+  const refreshInventory = ({ worker = false }: { worker?: boolean } = {}) => {
+    ["accounts", "account-stats", "readiness-summary"].forEach((key) =>
+      queryClient.invalidateQueries({ queryKey: [key] }),
+    );
+    // Queued work is not finished work: keep watching for a while so the verdict appears
+    // on its own rather than on the next slow tick.
+    if (worker) setBusyUntil(Date.now() + 90_000);
+  };
+
   const bulk = useMutation({
     mutationFn: ({ action, phones }: { action: "hold" | "release" | "quarantine" | "verify"; phones: string[] }) =>
       api.bulk(action, phones, action === "hold" ? "held from inventory" : undefined),
     onSuccess: (result) => {
       setSelected(new Set());
       setConfirm(null);
-      queryClient.invalidateQueries({ queryKey: ["accounts"] });
-      queryClient.invalidateQueries({ queryKey: ["account-stats"] });
+      refreshInventory({ worker: result.action === "verify" });
       const verb =
         result.action === "hold"
           ? "held"
@@ -198,7 +226,7 @@ export function InventoryPage() {
   const verifyOne = useMutation({
     mutationFn: (phone: string) => api.verifyAccount(phone),
     onSuccess: (_task, phone) => {
-      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      refreshInventory({ worker: true });
       toast.success("Verification queued", `+${phone} will be dialled by the worker in a moment.`);
     },
     onError: (error) => toast.error("Could not queue that", problemOf(error)?.detail),
@@ -210,13 +238,6 @@ export function InventoryPage() {
     if (value === null || value === "") next.delete(key);
     else next.set(key, value);
     if (key !== "page") next.delete("page");
-    setParams(next, { replace: true });
-  };
-  const setMulti = (key: string, values: string[]) => {
-    const next = new URLSearchParams(params);
-    next.delete(key);
-    values.filter(Boolean).forEach((value) => next.append(key, value));
-    next.delete("page");
     setParams(next, { replace: true });
   };
   const drop = (key: string, value?: string) => () => {
@@ -235,6 +256,20 @@ export function InventoryPage() {
   const total = accounts.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const activeAvailability = params.getAll("availability");
+  const readyOnly = params.get("ready") === "true";
+
+  /** One tab, one URL state. `ready` and `availability` are different axes, so selecting
+   *  either must clear the other — otherwise "Ready" would silently keep whatever
+   *  availability was selected before it and show a subset nobody asked for. */
+  const setStateFilter = (value: string) => {
+    const next = new URLSearchParams(params);
+    next.delete("availability");
+    next.delete("ready");
+    next.delete("page");
+    if (value === "ready") next.set("ready", "true");
+    else if (value && value !== "multi") next.append("availability", value);
+    setParams(next, { replace: true });
+  };
   const hasFilters = [...params.keys()].some((key) => !["page", "sort", "size"].includes(key));
   const mix = stats.data?.by_availability ?? {};
 
@@ -248,6 +283,10 @@ export function InventoryPage() {
   const onColumnFilters = (next: Record<string, string>) => {
     const search = new URLSearchParams(params);
     search.delete("page");
+    // Picking a status from the column filter is choosing the same axis the tabs choose, so
+    // it clears `ready` for the reason `setStateFilter` does: the two together would show a
+    // subset of a subset that no control on screen describes.
+    if (next.availability) search.delete("ready");
     for (const key of ["country", "availability", "liveness", "has_2fa"]) search.delete(key);
     (next.country ?? "").split(",").filter(Boolean).forEach((iso) => search.append("country", iso.toLowerCase()));
     (next.availability ?? "").split(",").filter(Boolean).forEach((state) => search.append("availability", state));
@@ -272,6 +311,10 @@ export function InventoryPage() {
   };
 
   const extraChips: FilterChip[] = [];
+  // `ready` lives outside the availability chips, so without this it filtered the table
+  // with nothing on screen saying so and nothing to click to undo it.
+  if (readyOnly)
+    extraChips.push({ key: "ready", label: "", value: "ready to sell", onRemove: drop("ready") });
   if (params.get("stale") === "true") extraChips.push({ key: "stale", label: "", value: "stale", onRemove: drop("stale") });
   if (params.get("ambiguous") === "true") extraChips.push({ key: "ambiguous", label: "", value: "no country", onRemove: drop("ambiguous") });
   if (params.get("import")) extraChips.push({ key: "import", label: "import", value: `#${params.get("import")}`, onRemove: drop("import") });
@@ -354,7 +397,21 @@ export function InventoryPage() {
       value: (row) => row.availability,
       render: (row) => (
         <span className="inline-flex flex-col items-start gap-0.5">
-          <Pill value={row.availability} dot />
+          {/* Green is a promise. A `sellable` account whose exit is down cannot be sold, and
+              painting it the same green as one that can put a reassuring pill directly
+              beside an amber "blocked" — the screen contradicting itself in two adjacent
+              columns. The state is still `sellable`; it just stops claiming to be good until
+              readiness agrees. */}
+          <Pill
+            value={row.availability}
+            dot
+            tone={row.availability === "sellable" && !row.ready ? "neutral" : undefined}
+            title={
+              row.availability === "sellable" && !row.ready && row.blocker
+                ? `sellable, but not right now — ${BLOCKER_LABEL[row.blocker] ?? row.blocker}`
+                : undefined
+            }
+          />
           {row.held_reason && <span className="max-w-[110px] truncate text-[10px] text-faint">{row.held_reason}</span>}
         </span>
       ),
@@ -364,7 +421,7 @@ export function InventoryPage() {
       header: "Ready",
       title:
         "Can it be sold right now? A sellable account can still be blocked — a dead exit, a missing buyer, a 2FA gap. Checked server-side, never guessed.",
-      width: "112px",
+      width: "132px",
       value: (row) => (row.ready ? "ready" : row.blocker ?? ""),
       render: (row) =>
         row.availability !== "sellable" ? (
@@ -372,12 +429,14 @@ export function InventoryPage() {
         ) : row.ready ? (
           <Pill value="ready" kind="plain" size="sm" tone="good" />
         ) : (
+          /* The reason, not the word "blocked". Every row on the operator's screen said
+             `blocked` and the one thing they needed — *why* — was hidden in a tooltip, so
+             seven identical amber pills conveyed nothing. */
           <Pill
-            value="blocked"
+            value={row.blocker ? BLOCKER_LABEL[row.blocker] ?? row.blocker : "blocked"}
             kind="plain"
             size="sm"
             tone="warn"
-            title={row.blocker ? BLOCKER_LABEL[row.blocker] ?? row.blocker : undefined}
           />
         ),
     },
@@ -477,8 +536,14 @@ export function InventoryPage() {
     },
   ];
 
+  /* An account is sellable by hand unless selling it again would be a mistake.
+     `offered` was missing from this list: an account already in flight through a run could
+     be sold a second time by hand, which books two sales for one number and signs out a
+     session the run still believes it owns. `sold` and `quarantined` were already excluded;
+     `unverified` is allowed on purpose — proving it is what the sale itself does. */
+  const NOT_SELLABLE_BY_HAND = ["sold", "quarantined", "offered"];
   const canSellByHand = (row: AccountSummary) =>
-    !["sold", "quarantined"].includes(row.availability);
+    !NOT_SELLABLE_BY_HAND.includes(row.availability);
 
   return (
     <Page>
@@ -501,12 +566,18 @@ export function InventoryPage() {
         }
         actions={
           <>
-            <div className="mr-1 hidden w-[140px] xl:block" title="Availability mix">
+            {/* Every state, so the bar is the whole inventory rather than most of it —
+                `offered` was missing, and `locked_2fa` was drawn as `held`, which is a
+                different decision by a different person. A bar that does not add up to the
+                total is worse than no bar. */}
+            <div className="mr-1 hidden w-[140px] xl:block" title="Every account by state">
               <MiniStack
                 parts={[
                   { label: "sellable", value: mix.sellable ?? 0, color: "var(--c-good)" },
                   { label: "unverified", value: mix.unverified ?? 0, color: "var(--c-neutral)" },
-                  { label: "held", value: (mix.held ?? 0) + (mix.locked_2fa ?? 0), color: "var(--c-warn)" },
+                  { label: "2FA", value: mix.locked_2fa ?? 0, color: "var(--c-accent)" },
+                  { label: "held", value: mix.held ?? 0, color: "var(--c-warn)" },
+                  { label: "offered", value: mix.offered ?? 0, color: "var(--c-info)" },
                   { label: "sold", value: mix.sold ?? 0, color: "var(--c-info)" },
                   { label: "quarantined", value: mix.quarantined ?? 0, color: "var(--c-bad)" },
                 ]}
@@ -568,19 +639,48 @@ export function InventoryPage() {
             search={params.get("q") ?? ""}
             onSearchChange={(value) => patch("q", value || null)}
             searchPlaceholder="Number or username"
+            /* Every state an account can actually be in, and a count that matches what
+               clicking shows.
+
+               Three things were wrong here. "Held" counted `held + locked_2fa` but filtered
+               on `held` alone, so the badge said 2 and the tab showed 1. "Dead" added
+               `mix.banned` — `banned` is a *liveness*, never an availability, so that term
+               was always zero. And `offered` had no tab at all: an account mid-sale was
+               invisible everywhere except All, so the tabs did not sum to the total.
+
+               `Ready` leads because it is the question the operator opens this page to ask.
+               It is not an availability — a sellable account with a dead exit is still
+               sellable — so it rides in its own URL parameter. The niche states appear only
+               when they hold something, which keeps the bar short without ever hiding a
+               non-zero state. */
             quick={{
-              value: activeAvailability.length === 1 ? activeAvailability[0] : activeAvailability.length ? "multi" : "",
-              onChange: (value) => setMulti("availability", value && value !== "multi" ? [value] : []),
+              value: readyOnly
+                ? "ready"
+                : activeAvailability.length === 1
+                  ? activeAvailability[0]
+                  : activeAvailability.length
+                    ? "multi"
+                    : "",
+              onChange: (value) => setStateFilter(value),
               options: [
                 { value: "", label: "All", count: stats.data?.total },
+                { value: "ready", label: "Ready", count: stats.data?.ready ?? 0 },
                 { value: "sellable", label: "Sellable", count: mix.sellable ?? 0 },
                 { value: "unverified", label: "Unverified", count: mix.unverified ?? 0 },
-                { value: "held", label: "Held", count: (mix.held ?? 0) + (mix.locked_2fa ?? 0) },
+                ...((mix.locked_2fa ?? 0) > 0
+                  ? [{ value: "locked_2fa", label: "2FA", count: mix.locked_2fa ?? 0 }]
+                  : []),
+                { value: "held", label: "Held", count: mix.held ?? 0 },
+                ...((mix.offered ?? 0) > 0
+                  ? [{ value: "offered", label: "Offered", count: mix.offered ?? 0 }]
+                  : []),
                 { value: "sold", label: "Sold", count: mix.sold ?? 0 },
-                // Dead: an account that failed to sign in (quarantined + banned). Every account
-                // an import verifies as dead lands here, and this is where the operator looks for
-                // the stock that came in dead.
-                { value: "quarantined", label: "Dead", count: (mix.quarantined ?? 0) + (mix.banned ?? 0) },
+                // Since D41 an account Telegram refused has no row at all — its pair is in
+                // `data/quarantine/` instead. What is left here is what an operator set
+                // aside by hand, so the tab appears only when there is something in it.
+                ...((mix.quarantined ?? 0) > 0
+                  ? [{ value: "quarantined", label: "Quarantined", count: mix.quarantined ?? 0 }]
+                  : []),
                 ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
               ],
             }}

@@ -184,6 +184,12 @@ class SecretOut(BaseModel):
 class AccountStats(BaseModel):
     total: int
     by_availability: dict[str, int]
+    by_liveness: dict[str, int] = Field(default_factory=dict)
+    """The other axis. `banned` and `dead` are liveness values and never availabilities —
+    reading them out of `by_availability` silently always returned zero."""
+    ready: int = 0
+    """Sellable *and* unblocked today: exit up, price live, a buyer that wants the country.
+    `sellable` is stored state; this is the answer to what can be sold right now."""
     by_country: dict[str, int]
     twofa_gap: int
     stale: int

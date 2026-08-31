@@ -575,6 +575,8 @@ export type AccountQuery = {
   has_2fa?: boolean;
   import_id?: number;
   country_ambiguous?: boolean;
+  /** Only accounts that can be sold right now (true) or only those that cannot (false). */
+  ready?: boolean;
   page?: number;
   page_size?: number;
   sort?: string;
@@ -650,6 +652,11 @@ export type AccountDetail = AccountSummary & {
 export type AccountStats = {
   total: number;
   by_availability: Record<string, number>;
+  /** The other axis — `alive` · `unknown` · `dead` · `banned`. Never mix it with
+   *  `by_availability`: a liveness value read from that map is always zero. */
+  by_liveness: Record<string, number>;
+  /** Sellable *and* unblocked today. `sellable` is stored state; this is what can be sold. */
+  ready: number;
   by_country: Record<string, number>;
   twofa_gap: number;
   stale: number;

@@ -67,6 +67,7 @@ def _filter(
     has_2fa: bool | None,
     import_id: int | None,
     country_ambiguous: bool | None,
+    ready: bool | None = None,
 ) -> AccountFilter:
     return AccountFilter(
         availability=availability or (),
@@ -77,6 +78,7 @@ def _filter(
         has_2fa=has_2fa,
         import_id=import_id,
         country_ambiguous=country_ambiguous,
+        ready=ready,
     )
 
 
@@ -90,13 +92,16 @@ def list_accounts(
     has_2fa: bool | None = None,
     import_id: int | None = None,
     country_ambiguous: bool | None = None,
+    ready: bool | None = None,
     page: int = 1,
     page_size: int = 50,
     sort: str = "-imported_at",
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> Page[AccountSummary]:
-    flt = _filter(availability, liveness, country, q, stale, has_2fa, import_id, country_ambiguous)
+    flt = _filter(
+        availability, liveness, country, q, stale, has_2fa, import_id, country_ambiguous, ready
+    )
     rows, total = inventory.list_accounts(session, flt, page=page, page_size=page_size, sort=sort)
     cutoff: datetime = stale_before()  # type: ignore[assignment]
     health = _proxy_health(session)
@@ -130,6 +135,7 @@ def export_csv(
     has_2fa: bool | None = None,
     import_id: int | None = None,
     country_ambiguous: bool | None = None,
+    ready: bool | None = None,
     sort: str = "-imported_at",
     reveal: bool = False,
     session: Session = Depends(db_session),
@@ -145,7 +151,9 @@ def export_csv(
 
     from fastapi.responses import StreamingResponse
 
-    flt = _filter(availability, liveness, country, q, stale, has_2fa, import_id, country_ambiguous)
+    flt = _filter(
+        availability, liveness, country, q, stale, has_2fa, import_id, country_ambiguous, ready
+    )
     rows, _total = inventory.list_accounts(session, flt, page=1, page_size=200, sort=sort)
     # Everything matching, not one page: 200 is the API's page cap, so walk the pages.
     page = 2

@@ -318,8 +318,12 @@ export function SalesPage() {
         }
       />
 
+      {/* Natural flow, so the page scrolls (like the dashboard) instead of cramming the stats,
+          the charts and the table into one viewport. `PageFill` already scrolls on overflow; the
+          previous `grid h-full … minmax(0,1fr)` fought it — everything was forced to fit, which
+          left the table a handful of rows tall and nothing ever overflowed to scroll. */}
       <PageFill>
-        <div className="grid h-full min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-3">
+        <div className="flex flex-col gap-3">
           <Grid cols={4}>
             <Stat
               label="Sales"
@@ -426,11 +430,12 @@ export function SalesPage() {
             </Panel>
           </div>
 
-          {/* No panel header and no footer note: the table names itself in its own toolbar
-              ("0 sales"), and the two lines cost about seventy pixels that the rows want more
-              — the empty state was being clipped. `Panel` renders no header at all without a
-              title, so this is a removal rather than a blank bar. */}
-          <Panel fill bodyClassName="p-0" rise={3}>
+          {/* A fixed height, ~15 dense rows tall (`DataTable` is `h-full` and scrolls its own
+              body, so it needs a bounded parent). In the old fill layout the table took only the
+              viewport's leftover — five or six rows on a laptop; now it always shows a proper page
+              of sales and scrolls internally for more, while the page itself scrolls to reach it.
+              No panel header or footer note: the table names itself in its own toolbar. */}
+          <Panel bodyClassName="p-0" rise={3} className="h-[620px] shrink-0">
             <DataTable
               id="sales"
               rows={rows}

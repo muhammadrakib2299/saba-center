@@ -294,6 +294,13 @@ it into a live-price screen made a current-price surface read as half a stock re
   cents are stored at the moment of sale, with the buyer's line kept as evidence and nothing
   re-derived from text, remains true and is documented where it belongs
   (**B12**, **F4**, `PRODUCT.md`); it was not something the screen needed to repeat.
+- **The page scrolls, and the table stands ~15 rows tall.** It had been locked to the window
+  — a `grid h-full … minmax(0,1fr)` that forced the tiles, the charts and the table to fit one
+  viewport, so the table got only the leftover (five or six rows on a laptop) and nothing ever
+  overflowed for `PageFill` to scroll. The content is a natural `flex` column now, so it stacks
+  at full height and the page scrolls like the dashboard; the table's panel is a fixed 620px
+  (`DataTable` fills a bounded parent and scrolls its own body), which shows about fifteen dense
+  rows and scrolls internally past that.
 
 ### 4.6 Buyers
 

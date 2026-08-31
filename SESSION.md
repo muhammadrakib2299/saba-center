@@ -7270,3 +7270,28 @@ nullable; existing set-aside rows read as the generic bucket until an operator g
 `app/web/src/features/inventory/ManualSell.tsx` ·
 `tests/test_an_account_that_did_not_sell_gets_a_fate.py` · docs: DECISIONS (D42), DATABASE, API,
 UI-UX, TODO, README.
+
+## 80 · 2026-08-31 — The Sales page scrolls, and its table stands fifteen rows tall
+
+**Asked:** make `/sales` scroll like `/dashboard`, and give its table enough height to show
+ten to fifteen rows at once.
+
+**What was wrong.** The page was locked to the window. Its content sat in
+`grid h-full min-h-0 grid-rows-[auto_auto_minmax(0,1fr)]` inside `PageFill`, so the four stat
+tiles and the two charts took their share and the table got whatever was left — five or six
+rows on a laptop — and because everything was *forced* to fit, nothing ever overflowed, so
+`PageFill`'s own `overflow-y-auto` never engaged and the page could not scroll at all.
+
+**Done.** The inner container is a plain `flex flex-col` now, so the tiles, the charts and the
+table stack at their natural heights and the page scrolls once they exceed the window — the
+same shape the dashboard uses. The table's panel is a fixed `620px` (`DataTable` is `h-full`
+and scrolls its own body, so it needs a bounded parent): about fifteen dense rows, and the body
+scrolls internally past that. The tiles and charts are untouched.
+
+**Verified.** `tsc -b` clean; the UI builds. A visual check on `127.0.0.1:8765` was not
+possible — the Chrome extension still cannot inspect a loopback address on this machine (the
+site-permission limit first hit in §66; screenshot and read both returned "frame is showing an
+error page"), though the server answered `200` on `/` and `/api/v1/health` throughout, and the
+operator is using it. So the change is confirmed from the build and the layout, not by eye.
+
+**Files.** `app/web/src/features/sales/SalesPage.tsx` · docs: UI-UX.

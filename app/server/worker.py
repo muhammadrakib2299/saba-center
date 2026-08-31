@@ -231,6 +231,27 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
                     account_id=account.id,
                 )
 
+    # `unreachable` is a fact about the network, not about the account (**D41**), so the first
+    # thing to try is a *different exit* rather than a verdict. The import asks for that here;
+    # a manual verify does not, because the operator has the Fresh exit button and turning a
+    # nightly sweep into a re-proxy storm is the failure this guard exists to avoid.
+    #
+    # Exactly one retry per import-queued proof, two ways over: the idempotency key, and the
+    # fact that `reproxy_and_verify` calls `verification.verify_account` **directly** — its own
+    # result never comes back through this handler, so it cannot start another.
+    if payload.get("retry_unreachable") and report.outcome == "unreachable":
+        with session_scope() as session:
+            account = session.scalar(select(Account).where(Account.phone == report.phone))
+            if account is not None:
+                enqueue(
+                    session,
+                    "reproxy_and_verify",
+                    {"phone": report.phone},
+                    account_id=account.id,
+                    idempotency_key=f"reproxy:{payload.get('import_id')}:{report.phone}",
+                )
+                log.info("verify.unreachable_requeued", phone=report.phone)
+
     return {
         "phone": report.phone,
         "outcome": report.outcome,

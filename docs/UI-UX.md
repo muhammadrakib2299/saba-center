@@ -399,9 +399,21 @@ item is one click away, and duplicates are shown as a normal outcome — never a
 (**B1**). When a later import completes an earlier orphan, the report says so
 (*"1 orphan resolved"*).
 
+**The health scan, and the second pass.** Below the tiles the scan reports where the admitted
+accounts ended up — *alive · sellable · dead · banned · cloud password · unreachable · getting a
+fresh exit · waiting*. `unreachable` is a network answer and never a verdict, so the import does
+not stop there: each one is given a new exit IP in its own country and dialled again (**D43**).
+While that runs the account is counted under **getting a fresh exit** — neither a settled result
+nor "waiting" — and the panel says so: *"Reprocessing N unreachable accounts — each is given a new
+exit IP in its own country and dialled again."* What is still unreachable afterwards is called
+what it is: an unresolved **network** case, retryable from Inventory's *Fresh exit*, and
+explicitly **not** a dead account.
+
 **History and quarantine:** every past import with its counts, note and report; every skipped
 artefact with its reason and a resolve action. The predecessor's orphans were invisible
-(**F1**, **F2**); here they are a number with a button.
+(**F1**, **F2**); here they are a number with a button. Accounts Telegram *refused* (**D41**)
+have no inventory row at all — their pairs are here, under `dead_session` / `banned_account`,
+with the verdict on them.
 
 ### 4.8 Profile — the Account Management Center
 

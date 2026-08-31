@@ -7484,3 +7484,63 @@ home: `api.reviewOffer` has no caller, so nothing marks a dry run's transcript r
 `app/web/src/api/client.ts` · `features/inventory/RunConsole.tsx` (new) ·
 `features/inventory/InventoryPage.tsx` · `tests/test_a_run_says_where_it_is.py` · docs:
 DECISIONS (D44), WORKFLOWS, DATABASE, API, UI-UX, README, TODO.
+
+## 84 · 2026-09-01 — The import finishes its own unreachable accounts
+
+**Asked:** an import of 69 files left *9 unreachable*, and they sat under "awaiting proof" until
+someone noticed. Unreachable must not be treated as dead, must not be treated as unverified, and
+must be retried on a working exit automatically — the second result becoming the account's
+status, with no duplicate rows.
+
+**Most of that was already true; one thing was missing.** `unreachable` has never been a verdict
+here: **D41** leaves the account exactly as it was — never demoted, never removed, only Telegram's
+own refusal removes anything — and §82 built the repair (`reproxy_and_verify`: compose fresh
+kookeey sessions, probe them, move the account onto the first reachable one, re-verify). What was
+missing is the sentence I wrote into `TODO.md` myself at the end of §82: *"nothing retries an
+unreachable account on its own."* It needed a click.
+
+**Done — the import asks for it.** `schedule_scan` now stamps `retry_unreachable` on the proofs
+it queues, and the `verify_account` handler queues exactly one `reproxy_and_verify` when a proof
+comes back unreachable. **One**, bounded twice: an idempotency key per (import, phone), and the
+fact that the retry calls `verification.verify_account` *directly*, so its own result never
+re-enters the handler and cannot start another. A manual *Verify now* and the nightly sweep
+deliberately do **not** auto-retry — the operator has the Fresh exit button, and re-proxying every
+unreachable account on a sweep turns a provider outage into a stampede.
+
+**No duplicate can arise**, and not by luck: the retry is a *re-verification of an account already
+in inventory*. It touches `accounts.proxy_id` and the verification fields of the existing row. The
+import path — which is the only thing that creates accounts or copies files — is not re-entered at
+all. A test asserts one row survives the round trip.
+
+**The report stopped calling a retry a result.** While the second pass is queued the account was
+still showing its stale `unreachable` verdict as *checked*, and the scan read as finished. It now
+counts under `retrying`, inside `pending`, so the bar is honest and `done` stays false; the panel
+says *"Reprocessing N unreachable accounts — each is given a new exit IP in its own country and
+dialled again"*, and what survives that is labelled an unresolved **network** case, retryable,
+explicitly not dead.
+
+**Verified.** `ruff` and `ruff format --check` clean; `tsc -b` clean; the UI builds. Eight new
+tests in `test_an_import_finishes_its_unreachable_accounts.py` walk the operator's own cases end
+to end through the real worker: alive first pass → sellable; dead first pass → out of inventory
+(D41); unreachable → **alive** on the new exit → sellable, with the proxy actually changed;
+unreachable → **dead** → out; unreachable **twice** → still in inventory, never dead, still
+retryable; no second row; the retry bounded to one attempt; and the report counting a retry as a
+retry. Full suite **721 — 716 passed, 5 skipped, 0 failed**.
+
+**Two things I did not do, and why.** The ask wanted dead accounts visible at
+`/inventory?availability=sellable&liveness=dead`. That filter is self-contradictory — `sellable`
+means alive and for sale — and more importantly **D41** (§68, the operator's own instruction,
+*"we import only those accounts whose session is alive"*) gives a refused account **no inventory
+row at all**: its pair is in `quarantine_items` with Telegram's verdict. Reversing that silently
+would put 51 dead accounts back into every stock total the app reports, which is the exact failure
+D41 was written to end. So the dead-stock question is now a sharpened `TODO.md` item — a report
+over `quarantine_items`, and an explicit decision about whether inventory should keep tombstones —
+rather than a quiet reversal. And the *Unverified* tab stays: an account nothing has ever proved
+is genuinely unverified, the tab only appears when it holds something, and the Health column
+already names `unreachable` on the row. What changed is that far fewer accounts end up there,
+because the import now resolves them.
+
+**Files.** `services/importing.py` (`schedule_scan`, `scan_status`) · `worker.py` ·
+`api/schemas.py` · `app/web/src/api/client.ts` · `features/imports/ImportsPage.tsx` ·
+`tests/test_an_import_finishes_its_unreachable_accounts.py` · docs: DECISIONS (D43), WORKFLOWS,
+UI-UX, README, TODO.

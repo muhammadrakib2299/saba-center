@@ -989,7 +989,9 @@ function ImportReportModal({
                   : scanData
                     ? scanData.done
                       ? `${scanData.checked} of ${scanData.total} checked`
-                      : `${scanData.checked} of ${scanData.total} checked · ${scanData.pending} waiting`
+                      : scanData.retrying > 0
+                        ? `${scanData.checked} of ${scanData.total} checked · ${scanData.retrying} getting a fresh exit`
+                        : `${scanData.checked} of ${scanData.total} checked · ${scanData.pending} waiting`
                     : "starting"}
               </span>
             </span>
@@ -1013,14 +1015,28 @@ function ImportReportModal({
                   <Outcome label="banned" value={outcomes.banned ?? 0} tone="text-bad" />
                   <Outcome label="cloud password" value={outcomes.needs_2fa ?? 0} tone="text-warn" />
                   <Outcome label="unreachable" value={outcomes.unreachable ?? 0} tone="text-warn" />
+                  <Outcome label="getting a fresh exit" value={outcomes.retrying ?? 0} tone="text-accent" />
                   <Outcome label="waiting" value={outcomes.pending ?? 0} tone="text-faint" />
                 </div>
               </>
             )}
             {scanData && scanData.proxies.length > 0 && <Exits rows={scanData.proxies} />}
-            {(outcomes.unreachable ?? 0) > 0 && (
+            {/* An unreachable account is not a verdict and is not left to rot: the import gives
+                it a fresh exit and asks again (D43). While that is happening the count sits under
+                "getting a fresh exit"; what is left afterwards is a genuinely unresolved network
+                case, still retryable, and still not a dead account. */}
+            {(scanData?.retrying ?? 0) > 0 && (
+              <Callout tone="info" compact className="mt-2.5">
+                Reprocessing {scanData?.retrying} unreachable account
+                {(scanData?.retrying ?? 0) === 1 ? "" : "s"} — each is given a new exit IP in its own
+                country and dialled again. Whatever it answers this time becomes its status.
+              </Callout>
+            )}
+            {(outcomes.unreachable ?? 0) > 0 && (scanData?.retrying ?? 0) === 0 && (
               <Callout tone="warn" compact className="mt-2.5">
-                Unreachable is a network answer, not a verdict: those accounts were left exactly as they were. Check the exit, then scan again.
+                Still unreachable after a fresh exit — a network case, not a verdict. These accounts
+                were left exactly as they were and can be retried again (<em>Fresh exit</em> on
+                Inventory); they are <strong>not</strong> dead.
               </Callout>
             )}
             {scanData?.readiness && <AdmissionVerdict scan={scanData} />}

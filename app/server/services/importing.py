@@ -427,6 +427,11 @@ def schedule_scan(
                     "phone": account.phone,
                     "import_id": import_id,
                     "scan_conversations": scan_conversations,
+                    # An import finishes the job: an account left `unreachable` had its exit
+                    # fail, not its session, so it is given a fresh exit and asked again
+                    # (**D43**) rather than being left as an unexplained "awaiting proof". One
+                    # retry, bounded by the handler's idempotency key.
+                    "retry_unreachable": True,
                 },
                 account_id=account.id,
                 idempotency_key=None if rerun else f"verify:import:{import_id}:{account.phone}",
@@ -491,6 +496,22 @@ def scan_status(session: Session, import_id: int) -> dict:
     # real tasks, and the scan then reports on them instead of pretending they are absent).
     verification_skipped = run is not None and not run.verify_after and verify_tasks_total == 0
 
+    # Accounts being given a fresh exit right now (**D43**). Their last verdict is
+    # `unreachable`, and it is *already being superseded* — reporting that as a settled result
+    # would show the operator a number the app is in the middle of correcting, and make the
+    # scan look finished while a second pass is still running.
+    retrying: set[int] = set()
+    if ids:
+        for task in session.scalars(
+            select(Task).where(
+                Task.kind == "reproxy_and_verify",
+                Task.account_id.in_(ids),
+                Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+            )
+        ):
+            if task.account_id is not None:
+                retrying.add(task.account_id)
+
     # Progress is about *this* scan, so it is read from the tasks rather than from
     # `verify_result` — which is the last verdict an account ever got, however old.
     #
@@ -504,7 +525,11 @@ def scan_status(session: Session, import_id: int) -> dict:
     pending = 0
     for account in accounts:
         task = newest.get(account.id)
-        if task is not None and task.state in (TaskState.PENDING, TaskState.LEASED):
+        if account.id in retrying:
+            # Being re-dialled through a fresh exit. Not a result, and not "waiting" either.
+            pending += 1
+            outcomes["retrying"] += 1
+        elif task is not None and task.state in (TaskState.PENDING, TaskState.LEASED):
             pending += 1
             outcomes["pending"] += 1
         elif account.verify_result:
@@ -602,6 +627,8 @@ def scan_status(session: Session, import_id: int) -> dict:
         "total": len(accounts) + rejected,
         "checked": checked,
         "pending": pending,
+        # How many are being re-dialled through a fresh exit right now (**D43**).
+        "retrying": len(retrying),
         "admitted": len(accounts),
         "rejected": rejected,
         "sellable": sellable,

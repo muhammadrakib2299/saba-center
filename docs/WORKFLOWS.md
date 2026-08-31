@@ -117,16 +117,30 @@ looks like dead stock, and one stale password would empty the inventory. Only Te
 refusal removes anything, and never for an account that is `offered` or `sold`: the ledger's
 record of what we did with a number outranks a later opinion of its session.
 
-**A fresh exit is the recovery for one.** `unreachable` often means the account's individual
-kookeey exit IP is dead while the rest of the country pool is fine, and kookeey encodes the exit
-IP in the credential's `session str` (**kookeey/DYNAMIC_PROXY.md**). So `reproxy_and_verify`
-(`services/reproxy.py`, the `Fresh exit` action on Inventory) composes a handful of fresh
-sessions — a new IP in the account's **own** country — probes them, points the account at the
-first reachable one, and re-verifies. A proved sign-in through it makes the account `sellable`
+**A fresh exit is the recovery for one, and the import does it without being asked.**
+`unreachable` often means the account's individual kookeey exit IP is dead while the rest of the
+country pool is fine, and kookeey encodes the exit IP in the credential's `session str`
+(**kookeey/DYNAMIC_PROXY.md**). So `reproxy_and_verify` (`services/reproxy.py`) composes a handful
+of fresh sessions — a new IP in the account's **own** country — probes them, points the account at
+the first reachable one, and re-verifies. A proved sign-in through it makes the account `sellable`
 on its own, which is the whole move. It never spends a verify through an exit it has already
-probed dead, and if *every* fresh session is rejected it says so — `auth_failed` across the
-board is the stale-security-identity signature (**kookeey/TROUBLESHOOTING.md**), not a dead
-account.
+probed dead, and if *every* fresh session is rejected it says so — `auth_failed` across the board
+is the stale-security-identity signature (**kookeey/TROUBLESHOOTING.md**), not a dead account.
+
+The import's own proofs carry `retry_unreachable`, so step 8 finishes the job:
+
+```
+verify_account → unreachable → reproxy_and_verify (fresh exit) → verify → alive | dead | 2FA
+                                                                        | unreachable (unresolved)
+```
+
+**Exactly one retry**, two ways over: an idempotency key per (import, phone), and the fact that
+`reproxy_and_verify` calls `verification.verify_account` *directly* — its result never comes back
+through the verify handler, so it cannot queue another. A dead country pool therefore costs one
+extra dial per account, not a storm. A manual *Verify now* does **not** auto-retry: the operator
+has the **Fresh exit** button, and turning the nightly sweep into a re-proxy pass is the failure
+that guard exists to prevent. While a retry is queued the report counts the account under
+`retrying` — neither a settled verdict nor "waiting" — and the scan is not `done`.
 
 Rejection keeps the evidence. The pair is copied into quarantine with Telegram's verdict in
 `note` *before* the vault directory goes, and `account.rejected` is audited against the phone,

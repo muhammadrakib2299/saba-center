@@ -151,11 +151,21 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       `verify_result = 'unreachable'`, no phone list — would make it one action whatever the
       paging. The per-row and bulk-selection actions already cover any account.
 
-- [ ] **Nothing retries an unreachable account on its own.** `reproxy_and_verify` exists and is
-      one click; making it *automatic* (a bounded auto-retry after an import leaves accounts
-      unreachable, or a scheduled sweep that gives each a fresh exit before giving up) would close
-      the loop the operator asked for — "apply a new proxy, then verify" — without a click. Bound
-      it so a genuinely dead country pool does not become a retry storm.
+- [x] **An import retries its own unreachable accounts** (done §84). The import's proofs carry
+      `retry_unreachable`, so an `unreachable` verdict queues exactly one `reproxy_and_verify` —
+      bounded by an idempotency key per (import, phone) *and* by the retry calling verification
+      directly, so its result cannot queue another. A manual *Verify now* and the nightly sweep
+      deliberately do not, to keep a provider outage from becoming a stampede.
+
+- [ ] **Dead stock is still on no screen as a number.** Since **D41** an account Telegram refused
+      has no inventory row — its pair is in `quarantine_items` — so `/inventory?liveness=dead`
+      is empty *by design*, and the operator asking "where are my 53 dead accounts?" is asking a
+      fair question with no good answer today. The quarantine tab lists the *files*. What is
+      wanted is a **dead-stock view**: a query over `quarantine_items` (`dead_session`,
+      `banned_account`) joined to the import, grouped by provider/batch/registration date with
+      the verdict Telegram gave, exportable, and counted in dollars once `cost_cents` exists
+      (**[Q1]**). Decide at the same time whether the *inventory* should keep a tombstone row for
+      a refused account — reversing part of D41 — or whether the report is the right home.
 
 ### Found by the first real import of 40 accounts (SESSION §74)
 

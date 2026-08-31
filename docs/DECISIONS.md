@@ -617,6 +617,21 @@ Four properties, each deliberate:
   the credential (kookeey's is), where a fresh exit would need an API call this project does not
   make.
 
+**The import does it without being asked** (2026-09-01). An import that leaves accounts
+`unreachable` has not finished: the operator is handed an unexplained "awaiting proof" pile and
+has to notice it and click. The import's own proofs therefore carry `retry_unreachable`, and a
+verification that comes back `unreachable` queues exactly one `reproxy_and_verify` for that
+account. **One**, bounded twice over — an idempotency key per (import, phone), and the fact that
+the retry calls `verification.verify_account` *directly*, so its own result never re-enters the
+verify handler and cannot queue another. A dead country pool costs one extra dial per account
+rather than a storm.
+
+Deliberately **not** extended to the manual *Verify now* or the nightly sweep: the operator has
+the Fresh exit button, and a sweep that re-proxied every unreachable account would turn a
+provider outage into a stampede. And the retry updates the **existing** row — it is a
+re-verification of an account already in inventory, so no second record and no second copy of the
+files can arise.
+
 ### D44 — The buyer sets the order, and one status field cannot carry it
 
 *2026-09-01, correcting the model the screens implied.*

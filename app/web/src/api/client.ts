@@ -836,6 +836,10 @@ export type ImportScan = {
   total: number;
   checked: number;
   pending: number;
+  /** Being re-dialled through a fresh exit right now (D43). Their last verdict was
+   *  `unreachable` — a network fact — and it is being superseded, not reported. Counted
+   *  inside `pending`, so the scan is not "done" while one is running. */
+  retrying: number;
   /** Still inventory. */
   admitted: number;
   /** Refused by Telegram, so not inventory; the pairs are in quarantine (D41). */

@@ -326,6 +326,10 @@ class ImportScanOut(BaseModel):
     denominator does not shrink while the scan is running."""
     checked: int
     pending: int
+    retrying: int = 0
+    """Accounts being re-dialled through a **fresh exit** right now (**D43**). Their last verdict
+    was `unreachable` — a fact about the network, not the account — so it is being superseded
+    rather than reported. Counted inside `pending`: the scan is not finished while one is."""
     admitted: int = 0
     """Still inventory: Telegram either accepted them or has not answered yet."""
     rejected: int = 0

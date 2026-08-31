@@ -97,6 +97,16 @@ _TGLION_RECEIVED = re.compile(
 )
 _TGLION_WAIT_HOURS = re.compile(r"wait\s+time\s*[:•]?\s*(?P<hours>\d+)\s*(?:hrs?|hour)", re.I)
 
+#: [🇸🇷]-Send Code +5978908652
+#:
+#: TG-Lion asking for the login code, which is the moment it has actually started the
+#: sign-in — and therefore the moment Telegram sends a code to the account. Its phrasing is
+#: an *imperative* ("Send Code"), where TG GET reports a fact ("The code sent to number"),
+#: so `_TGGET_CODE_SENT` never matched it and the event was never produced. A live run then
+#: read for a code before the buyer had asked for one, gave up after three attempts, and
+#: the request arrived seconds later (**§77**).
+_TGLION_CODE_REQUEST = re.compile(r"send\s*code\s*\+?(?P<phone>\d{6,15})", re.I)
+
 #: ❄️ Freeze +34643850914 No Add
 _TGLION_FREEZE = re.compile(r"freeze\s*\+?(?P<phone>\d{6,15})\s*no\s*add", re.I)
 
@@ -226,6 +236,14 @@ def parse_event(text: str) -> BuyerEvent | None:
             EventKind.FROZEN,
             normalise_phone(m.group("phone")),
             detail="the buyer froze the account; it was never handed over",
+            raw=raw,
+        )
+
+    if (m := _TGLION_CODE_REQUEST.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.CODE_REQUESTED,
+            normalise_phone(m.group("phone")),
+            detail="the buyer is signing in and is asking for the login code",
             raw=raw,
         )
 

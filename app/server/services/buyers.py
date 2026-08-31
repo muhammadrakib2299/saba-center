@@ -96,6 +96,15 @@ SEEDS: tuple[BuyerSeed, ...] = (
             {"step": "send", "text": "/sell"},
             {"step": "await", "kind": "prompt", "timeout_s": 60},
             {"step": "submit_account"},
+            # Wait to be *asked* before reading the code.
+            #
+            # TG-Lion answers the number with "[🇸🇷]-Send Code +<number>", and only then
+            # starts the sign-in that makes Telegram send a code to the account. Reading
+            # immediately after submitting therefore hunts for a code nobody has caused yet:
+            # the first live run burned all three attempts in 120s and gave up seconds
+            # before the request arrived (**§77**). TG GET's dialogue has had this step
+            # since §24; TG-Lion's never did.
+            {"step": "await", "kind": "code_requested", "timeout_s": 90},
             {"step": "read_otp"},
             {"step": "await", "kind": "received", "timeout_s": 180},
             {"step": "capture", "field": "quoted_price"},

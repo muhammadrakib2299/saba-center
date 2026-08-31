@@ -135,7 +135,9 @@ class TestSafeModeGuardsTheHandover:
         """Safe mode is about what a run destroys. A dry run destroys nothing."""
         _script(selling_world, "unrecognised")
         outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
-        assert outcome.offers[0].verdict is Verdict.UNKNOWN
+        # A finished rehearsal, not an unclassifiable reply (§76): a dry run never sends the
+        # number, so no receipt can come and no marker can match.
+        assert outcome.offers[0].verdict is Verdict.REHEARSED
 
 
 # ------------------------------------------------------- what a dry run is for

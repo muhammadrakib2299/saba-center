@@ -159,6 +159,25 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       held 0" even though four accounts have no verdict and are precisely awaiting proof.
       Key it on accounts without a verdict instead.
 
+### Found by the first real *live* run against TG-Lion (SESSION §77)
+
+- [!] **Safe mode is off on this machine.** `TGSELL_SAFE_MODE=false` was added to `.env` for
+      the first live run. Put it back to `true` — nothing resets it, and it is the guard that
+      stops an accidental run signing out real stock.
+
+- [ ] **Make the guard dynamic instead of a session-wide switch** (the operator's idea, and a
+      better design than either the `.env` dance or removing it). The mechanism already
+      exists: `safety.defuse(phone)` / `safety.relock(phone)` open an account-scoped window,
+      and the manual sale already uses it. Wire it to automated runs — a run defuses exactly
+      the accounts it is about to sell, for as long as it is selling them, and re-arms on
+      completion, stop or crash. Safe mode then needs no `.env` edit and no restart, and it
+      is never off for anything the operator did not just ask to sell.
+
+- [ ] **Three numbers were handed to TG-Lion with no code and left pending** (`5978908652`,
+      `5978714812`, `5978682913`) when the run was halted. They are back to `sellable` here,
+      but the buyer may still be holding them; `/cancel` in the chat clears its side. A run
+      that stops should tell the operator which numbers are mid-conversation.
+
 ### Found by the first real dry run against TG-Lion (SESSION §76)
 
 - [ ] **A dry run always ends `unknown` — "no marker matched".** It is the right answer (no

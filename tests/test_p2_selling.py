@@ -571,10 +571,16 @@ def test_the_seeded_dialogues_match_the_observed_workflows(data_dir) -> None:
         assert "press" not in tglion, "TG-Lion's real flow has no button in it"
         assert tglion.index("submit_account") < tglion.index("read_otp"), "number, then code"
         assert by_key["tglion"].dialogue[0] == {"step": "send", "text": "/sell"}
+        # The `await` between submitting and reading is the fix from §77: TG-Lion answers
+        # the number with "[..]-Send Code +<number>" and only *then* starts the sign-in that
+        # makes Telegram send a code. Reading straight after the submit hunted for a code
+        # nobody had caused yet, and the first live run failed on exactly that.
+        assert tglion.index("submit_account") < tglion.index("read_otp"), "number, then code"
         assert tglion == [
             "send",
             "await",
             "submit_account",
+            "await",
             "read_otp",
             "await",
             "capture",

@@ -503,3 +503,57 @@ that fills the 3,000-message first read is paged back a hundred at a time until 
 an observed route (**D36**), never by opening a chat.
 **Reconsider if:** never for the scope — buyers' bots and price channels, nothing else — which is
 itself the decision.
+
+### D41 — Custody is unconditional; admission to inventory is not
+
+*2026-08-31, on the operator's instruction: "we import only those accounts whose session is
+alive."*
+
+**Inventory means numbers that can be sold.** It had come to mean *files we hold*: 31 of the 50
+accounts on the operator's laptop were revoked sessions, and every screen counted them as stock.
+A dead session cannot be sold, cannot be verified into being sellable, and cannot be repaired
+from here, so its row was pure noise in every total the operator reads.
+
+The import is therefore two steps, and they answer different questions.
+
+**Custody — unconditional.** Every readable pair is copied into the vault before anything is
+dialled, exactly as before. Files are perishable: a delivery folder is a USB stick or a
+registrator's dropbox, and a proof cannot be attempted at all without a local copy, because
+Telethon writes to a `.session` on connect and **B20** forbids touching the source. Refusing to
+take custody until an account proves itself would risk losing a good account to a bad afternoon.
+
+**Admission — earned.** Then Telegram is asked, and only its own answer decides:
+
+| Verdict | What happens |
+|---|---|
+| `ALIVE` | admitted — `sellable` |
+| `NEEDS_2FA` | admitted — `locked_2fa`. The session *works*; we merely may not hold the password |
+| `DEAD` | rejected — the pair moves to `data/quarantine/dead_session/`, the row is removed |
+| `BANNED` | rejected — as above, under `banned_account/` |
+| `UNREACHABLE` | **nothing** — the account stays exactly as it was, and is asked again |
+
+The asymmetry in that last row is the whole safety of this decision. `UNREACHABLE` is a fact
+about the network, not the account. On the day this was written every exit on the operator's
+desktop was rejecting our credentials; a rule that removed anything not *proved* alive would
+have emptied the inventory over one stale password.
+
+**Rejection removes the row and keeps the evidence.** The pair is copied into quarantine with
+Telegram's own verdict on it *before* the vault directory goes, and the audit row
+(`account.rejected`) is keyed by the phone, so it outlives the account it describes. Nothing is
+destroyed. Two guards: an account that is `offered` or `sold` is never rejected — the ledger's
+record of what we did with a number outranks Telegram's later opinion of the session, and a sold
+account is signed out on purpose, so it *will* read dead.
+
+**Removed, not tombstoned.** `deleted_at` exists on `accounts` and has never been written by
+anything; there is no restore path, and the importer's duplicate check deliberately ignores it to
+protect the vault directory. A tombstone would therefore answer "previously deleted" for ever.
+Removing the row means re-delivering the folder re-imports the number and asks Telegram again —
+which is exactly what should happen if it is ever re-registered.
+
+**Cost:** an account's `account_events` cascade away with its row, so the per-account history of
+a rejected number is gone; the audit trail and the quarantined pair are what remain. The import
+report counts custody, not surviving rows, so its denominator does not shrink as accounts are
+refused.
+**Reconsider if:** the operator wants dead stock reported *as* stock — the loss in dollars is a
+real question (**[Q1]**), and it would then want a table of its own rather than a return to
+`accounts`.

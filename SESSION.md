@@ -10,49 +10,47 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-08-29
+## Where this stands · 2026-08-31 (evening)
 
 *Read from `data/app.db` (read-only), not from memory. Replace this block each session
 rather than appending to it; the dated entries below are the history.*
 
 > ⚠️ **This block describes ONE workstation.** `data/` is git-ignored, so the database does not
-> travel with the code. **This reading is from the laptop, `D:\Projects\TG_Sell_Automation`
-> (`DESKTOP-IPQ2GLC`).** The previous block described the office desktop, which was reset to
-> zero accounts on 2026-08-28. Always re-read this block from the machine you are on.
+> travel with the code. **This reading is from the office desktop, `D:\projects\SB Pro\TG_Sell_Automations`
+> (`DESKTOP-1USL5GS`).** The previous block described the laptop, which holds 50 accounts and the
+> whole buyer record; none of that is here. Always re-read this block from the machine you are on.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `dev` at `b9adcea` plus the **uncommitted** §66 work (28 files changed, 6 new); `origin/main` is a squash of the same `b9adcea` content. Commit and merge owed |
-| **Tests** | **630 run — 625 passed, 5 skipped, 0 failed** (`pytest -q`, 2026-08-29) |
+| **Branch** | `main` at the §68 merge, **4 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746` and merged into `main` cleanly this session |
+| **Tests** | **665 run — 660 passed, 5 skipped, 0 failed** (`pytest -q`, 2026-08-31) |
 | **Gates** | `ruff check` and `ruff format --check app/ tests/` clean; `tsc --noEmit` clean; the UI builds |
-| **Schema head in code** | `d9a4c2e7b1f3` — the buyer record (`buyer_messages`, `buyer_channel_posts`, `seller_accounts.history_synced_at`) |
-| **Runtime here** | **Python 3.12.10** — the same minor CI pins and `ruff` targets |
-| **Secrets** | `.env` and `run.logs` untracked and gitignored. The kookeey security identity was **rotated on 2026-08-29**; the pass in history at `3de426f` is dead. Purge of both leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
+| **Schema head in code** | `e2f7a9c14d58` — `account_conversations.details`. §68 added no migration: the two new quarantine reasons need none, because `reason` is a plain `VARCHAR(32)` with no CHECK constraint |
+| **Runtime here** | **Python 3.14.3** — CI pins 3.12 and `ruff` targets `py312`. Undocumented drift; the suite passes on both |
+| **Secrets** | `.env` and `run.logs` untracked and gitignored. The kookeey identity **rotated again by 2026-08-31**; the live values were read from the dashboard and placed in `.env` here. Purge of both leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
 
-**This laptop's data.**
+**This desktop's data.**
 
 | | |
 |---|---|
-| **Inventory** | **50 accounts** across three imports (5 on 28 Aug 02:24Z · 17 → 14 on 28 Aug 19:13Z · 31 on 28 Aug 19:43Z) — **4 sellable**, 1 held, **7 sold**, 7 unverified, **31 dead** (`Telegram holds no authorisation` — sessions revoked; the numbers may still be good) |
-| **Countries** | GB 17 · ES 9 · CU 5 · FJ 5 · SY 5 · CV 2 · FR 2 · BA, DE, MX, SR, UA 1 each |
-| **Exits** | 38 proxy rows — **33 reachable**, 5 dead (the first import's rows, dialled under the old security name; one dead account each) |
-| **Seller accounts** | **2 connected** — `@Apdm1` (Adip Mahmud) and `@klmpopp` (labelled `..`), both authorised, active, role `both` |
-| **Buyers** | 4 seeded, 3 active, 10 markers, `live_runs_enabled = 0` everywhere. **Both price channels attached** — NewOne's *Receiver News* (`3962208686`) and TG-Lion's (`2335370166`) |
-| **Prices** | TG-Lion 184 · TG GET 188 · NewOne 26 countries, refreshed hourly (bots) and every minute (channels). 5 alerts unacknowledged: four stale `💩IL +972` parse failures from before the §59 fix, one `SA delisted by TG GET` |
-| **Sales** | **7, all by hand on 28–29 Aug**: TG-Lion 5 ($1.75), TG GET 2 ($0.60) — 7 offers settled `sold`, 7 runs, 7 transcripts, 7 sign-outs. **None yet confirmed** (`verified_at` null) |
-| **The buyer record** | **6,389 buyer-bot messages** and **633 channel posts** (717 prices under their posted dates), read on the 20:01Z restart by the first `sync_buyer_history`: account 1 — TG-Lion 326, TG GET 430, NewOne 4; account 2 — TG-Lion **3,000 (capped; oldest 10 Aug — the backfill in §66 pages the rest)**, TG GET 2,575, NewOne 54, **BOT-STAR 1,500** (a buyer the seeds call dormant). Read as: sold 431 · received 478 · blocked 189 · balance 127 · full 83 · code_requested 45 · frozen 26 · secret_required 19 · rejected 5 |
-| **Quarantine** | 3 orphan `.session` halves, open |
-| **Schema in this db** | `d9a4c2e7b1f3` — at head (migrated by the operator's restart at 20:01Z) |
-| **Safe mode** | on |
-| **The app** | not running at the time of writing (last `shutdown.complete` 20:25Z) |
+| **Inventory** | **7 accounts**, one import (`D:\projects\SB Pro\Sellable-7`, 7 found, 7 imported) — **3 sellable**, **3 sold**, 1 unverified |
+| **Countries** | CU 3 · BA, DE, GB, SR 1 each |
+| **Exits** | 7 proxy rows, **all 7 `dead` / `auth_failed`** — the same `gate.kookeey.info:1000` and the same username `<devid>-<old name>`, differing only by password. The identity rotated and these rows still carry the old one; `.env` is now correct but the stored rows are not (see §68) |
+| **Seller accounts** | **1 connected** — `@Mdrakib5561` (Md. Rakib), authorised, active, role `both`, 87 dialogs scanned 28 Aug |
+| **Buyers** | 4 seeded, 3 active, `live_runs_enabled = 0` everywhere. **No price channel attached on this machine**, so NewOne has no prices here |
+| **Prices** | 382 rows — TG-Lion 184 · TG GET 189 · NewOne 0. No unacknowledged alerts |
+| **Sales** | **3, all by hand on 28 Aug** (§65): TG-Lion 2 ($0.95), TG GET 1 ($0.30) — $1.25 total. **None confirmed** (`verified_at` null), and all three are past their verification deadline |
+| **Quarantine** | empty |
+| **Schema in this db** | `e2f7a9c14d58` — at head |
+| **Safe mode** | on · **The app** was running throughout this session on `127.0.0.1:8765` |
 
-**Next, in order.** See [`docs/TODO.md`](docs/TODO.md) — rewritten on 2026-08-29 with every closed
-item removed. The short version: purge the two leaked secrets now that rotation is done; let the
-seven sales confirm themselves by pointing reconciliation at the record (with the messages' own
-dates); read BOT-STAR's 1,500 messages before deciding whether it is a fourth active buyer; then
-the first deliberate dry run.
+**Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The immediate one is mechanical: run
+`tgsell proxy-refresh "D:\projects\SB Pro\Sellable-7" --apply` (it needs the vault passphrase) so
+the seven accounts point at proxy rows built from the *current* kookeey identity — until then
+nothing on this desktop can verify, and under **D41** nothing can be admitted either. Then the
+inventory page, which is the next thing the operator asked for.
 
 ---
 
@@ -6609,3 +6607,105 @@ the workbook's Summary sheet says so. Then delete the first account from its car
 `requirements.txt` · `app/web/src/api/client.ts` · `components/ui.tsx` ·
 `features/profile/{ProfilePage,AccountDetailPage,ConversationDrawer}.tsx` · docs: API, DATABASE,
 DECISIONS (D40), WORKFLOWS, ARCHITECTURE, UI-UX, README, TODO.
+
+## 68 · 2026-08-31 — The import path, read line by line, and what inventory is for
+
+**Asked:** pull `dev` on the office desktop and merge it into `main`, then explore the accounts
+import end to end — backend and frontend, every function — for bugs, errors and gaps; think about
+the UI. And one rule from the operator: *"we are import only those accounts whose session is
+alive."*
+
+**The merge.** `dev` was three commits ahead (§66, §67); `origin/main` already carried a merge of
+the same `b9adcea` content, so today's merge only added those three. Clean, no conflicts. The
+suite failed twice on this machine before a line of it was read — `openpyxl`, the pin §67 added,
+was not installed here. `run.cmd`'s preflight catches exactly that and rebuilds the stale `dist/`
+too; it had simply never been run since the pull.
+
+**Five bugs, each reproduced before it was fixed.**
+
+- **A `.dead_session` marker crashed its own item.** The predecessor encoded state in the file
+  extension, so a folder of its dead accounts is `<phone>.dead_session` with no `.session` beside
+  it — the single most ordinary input there is (`MIGRATION.md §3`). `scan()` made a candidate with
+  neither half; `_process` fell through to the orphan branch and hit `assert present is not None`.
+  A bare `AssertionError` has no message, so the operator got **"unexpected failure: "** and a
+  `failed` count. Preview and import also disagreed about `found` — 1 against 2 — so the number
+  read before importing was not the number shown after. Now: markers are quarantined as evidence,
+  counted as `legacy`, and left out of `found` by both.
+- **Re-importing a known folder dialled every exit in the estate.** `schedule_scan` always queued
+  `check_proxies`, and the worker tested `payload.get("proxy_ids")` — an empty list is falsy, so
+  it fell through to `check_all()`. An import that creates no accounts (every re-run over a folder
+  already held, which **B1** calls the intended way to work) has no exits in scope, so it hit this
+  every time. The handler now keys on the *presence* of `proxy_ids`, not its truthiness, and
+  `schedule_scan` queues nothing when there is nothing to check.
+- **"Scan again" showed 100% and yesterday's verdicts.** `scan_status` counted `checked` from
+  `account.verify_result` — the last verdict an account ever got — while `pending` counted freshly
+  queued tasks. On the operator's own screen: a full bar, a spinner, *"7 of 7 checked · 1
+  waiting"*, and **"6 alive · sellable"** — while nothing had been re-dialled and every exit was
+  rejecting our credentials. Progress now reads each account's *newest* verify task: a verdict
+  superseded by a queued proof is not a result, it is waiting.
+- **One numeric `api_hash` took the whole folder down.** `parse_sidecar` never coerced `api_hash`
+  or `twoFA` to text. A JSON number reaches `.strip()` as an `int`, and `AttributeError` is not a
+  `SidecarError`, so it escaped the parser's own handler: `preview()` raised for the **entire
+  folder** and every good pair beside it became unpreviewable — a 500 with nothing naming the file
+  at fault.
+- **A numeric `twoFA` was green-lit and then dropped.** Same root cause, later path: preview said
+  *"ready to import"*, the import quarantined it with *"unexpected failure: 'int' object has no
+  attribute 'strip'"*. An all-digit Telegram cloud password written unquoted is not exotic.
+
+**Inventory means what can be sold (D41).** The operator's rule, applied as a separation of
+*custody* from *admission*. Custody stays unconditional — every readable pair is copied into the
+vault before anything is dialled, because a delivery folder is perishable and Telethon writes to a
+`.session` on connect, so **B20** forbids proving anything against the source. Then Telegram
+decides: `alive` and `needs_2fa` are admitted (the second is a *locked* account, not a dead one);
+`dead` and `banned` are refused, and the pair moves to `data/quarantine/dead_session/` or
+`banned_account/` with the verdict in its note while the row goes; `unreachable` changes nothing
+at all.
+
+That last asymmetry is the whole safety of it, and this machine proved the point on the day: with
+every exit rejecting, a rule that removed anything not *proved* alive would have emptied the
+inventory over one stale password. Two more guards — an `offered` or `sold` account is never
+refused, because the ledger's record of what we did with a number outranks a later opinion of its
+session (and a sold account is signed out on purpose, so it *will* read dead) — and the row is
+**removed rather than tombstoned**: `deleted_at` has never been written by anything in this
+codebase, there is no restore path, and the duplicate check deliberately ignores it, so a tombstone
+would answer "previously deleted" for ever. Re-delivering the folder asks Telegram again, which is
+the right answer if a number is re-registered.
+
+**The exits, and why they were all dead.** The kookeey security identity had rotated *again*. The
+live values were read from Residential → Proxy Generator → Security and confirmed against a
+generated Socks5 credential — `gate.kookeey.info:1000:<devid>-<name>:<pass>-global-…-5m`, the
+developer id unchanged — and placed in `.env` here. That was not enough, and finding out why
+exposed a documented invariant the code does not keep: `SECURITY.md` says the security pass "is
+substituted at runtime and is never written back", but `_upsert_proxy` resolves both halves
+*before* storing and `get_or_create` encrypts the **resolved** password into
+`proxies.password_enc`; `_as_value` then reads it back verbatim at dial time. So a rotation is an
+inventory-wide repair (`tgsell proxy-refresh <folder> --apply`, CLI-only, no UI) rather than one
+edit — and it has now caused the same total outage twice. Written up in
+[`kookeey/SECURITY.md`](docs/kookeey/SECURITY.md#editing-env-is-not-enough) and `TODO.md`; the fix
+is to store the template and resolve at dial time.
+
+**On screen.** The report's four tiles were the wrong four — *Found · Imported · Already held ·
+Quarantined*, three of them zero, and "Imported 7" counting files copied while three of the seven
+were already sold and four could not be dialled. They now read **Taken in · Admitted · Refused by
+Telegram · Awaiting proof**: custody on the left, admission on the right. The exits list showed
+seven identical chips (`gate.kookeey.info:1000 · dead · 1 account`) because kookeey hides the
+country in the *password*, which **I7** forbids displaying — it is now one line per endpoint with
+the accounts' country flags, a shared reason, and, for `auth_failed`, the one cause it has ever
+had. The health scan no longer hides itself when the copy count is zero, and the CSV uses
+`downloadFile` instead of leaving a blank tab.
+
+**Verified.** `ruff check` and `ruff format --check app/ tests/` clean; `tsc --noEmit` clean; the
+UI builds. Full suite **665 run — 660 passed, 5 skipped, 0 failed** — 23 new tests in
+`test_the_files_a_real_delivery_holds.py`, `test_the_health_scan_reports_this_scan.py` and
+`test_only_a_live_account_is_inventory.py`. Five existing tests changed to the new contract: they
+asserted a dead account kept its row as `quarantined`, which is precisely what D41 replaces.
+No migration — `quarantine_items.reason` is a plain `VARCHAR(32)` with no CHECK constraint.
+
+**For the operator.** Run `tgsell proxy-refresh "D:\projects\SB Pro\Sellable-7" --apply` (it asks
+for the vault passphrase) so the seven accounts point at rows built from the current identity.
+Until then nothing here can verify, and under D41 nothing can be admitted.
+
+**Files.** `domain/sidecar.py` · `domain/states.py` · `services/importing.py` ·
+`services/inventory.py` · `services/verification.py` · `worker.py` · `api/schemas.py` ·
+`app/web/src/api/client.ts` · `features/imports/ImportsPage.tsx` · docs: DECISIONS (D41),
+DATABASE, API, WORKFLOWS, TODO, README, kookeey/SECURITY.

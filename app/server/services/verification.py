@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..domain.errors import ConflictError, NotFoundError
 from ..domain.sidecar import parse_sidecar
-from ..domain.states import Availability, Liveness
+from ..domain.states import Availability, Liveness, QuarantineReason
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Proxy
@@ -79,6 +79,16 @@ OUTCOME_MAP: dict[VerifyOutcome, tuple[Liveness, Availability]] = {
 }
 
 
+#: Outcome → where the pair is kept when the account leaves inventory (**D41**). Only
+#: Telegram's own refusals appear here: ``UNREACHABLE`` is the network's answer and never
+#: rejects anything, and ``NEEDS_2FA`` is an account that *is* alive behind a password we
+#: may yet hold.
+REJECTION_REASON: dict[VerifyOutcome, QuarantineReason] = {
+    VerifyOutcome.DEAD: QuarantineReason.DEAD_SESSION,
+    VerifyOutcome.BANNED: QuarantineReason.BANNED_ACCOUNT,
+}
+
+
 @dataclass(frozen=True, slots=True)
 class VerificationReport:
     phone: str
@@ -87,6 +97,10 @@ class VerificationReport:
     availability: str
     detail: str = ""
     retry_after_s: int | None = None
+    rejected: bool = False
+    """The account left inventory: Telegram refused it, and its pair is in quarantine."""
+    quarantined: tuple[str, ...] | list[str] = ()
+    """The files kept as evidence, by name."""
 
 
 def build_credential(session: Session, account: Account) -> AccountCredential:
@@ -309,6 +323,51 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         if snapshot is not None:
             _store_snapshot(account, snapshot)
 
+        # D41 — an account Telegram refuses is not inventory. The verdict is recorded first,
+        # so the account's own history says why it went, and then the row goes and the pair
+        # is kept in quarantine with Telegram's answer on it. Never reached for UNREACHABLE
+        # (that returned above), and refused for an account with an offer or a sale on it,
+        # which stays exactly where the books expect to find it.
+        rejection = REJECTION_REASON.get(result.outcome)
+        if rejection is not None and account.availability not in inventory.NEVER_REJECT:
+            inventory.record_verification(
+                session,
+                account,
+                liveness=liveness,
+                availability=availability,
+                result=result.outcome.value,
+                actor=owner,
+            )
+            # The verdict and its *reason* are recorded before the row goes, and under the
+            # same action as any other verification: an operator reading the trail for this
+            # number needs "dead — auth key is not registered" whether or not the account
+            # survived it. The rejection below adds a second row saying where the pair went.
+            _record_verdict(session, phone, result, liveness, availability, owner)
+            removed = inventory.reject_account(
+                session,
+                account,
+                reason=rejection,
+                result=result.outcome.value,
+                detail=result.detail,
+                actor=owner,
+            )
+            log.info(
+                "verify.rejected",
+                phone=phone,
+                outcome=result.outcome.value,
+                reason=rejection.value,
+                detail=result.detail,
+            )
+            return VerificationReport(
+                phone,
+                result.outcome.value,
+                liveness.value,
+                availability.value,
+                result.detail,
+                rejected=True,
+                quarantined=[str(name) for name in removed.get("quarantined", [])],
+            )
+
         inventory.record_verification(
             session,
             account,
@@ -317,25 +376,37 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             result=result.outcome.value,
             actor=owner,
         )
-        audit.record(
-            session,
-            action=f"account.verified.{result.outcome.value}",
-            actor=owner,
-            entity_type="account",
-            entity_id=phone,
-            after={
-                "liveness": liveness.value,
-                "availability": availability.value,
-                # The *reason*, not just the verdict: "auth key is not registered", "account is
-                # banned", "no identity returned". Without it the trail says `dead` and leaves the
-                # operator to guess whether the number is gone or only its session.
-                "detail": result.detail,
-            },
-        )
+        _record_verdict(session, phone, result, liveness, availability, owner)
         log.info("verify.done", phone=phone, outcome=result.outcome.value, detail=result.detail)
         return VerificationReport(
             phone, result.outcome.value, liveness.value, availability.value, result.detail
         )
+
+
+def _record_verdict(
+    session: Session,
+    phone: str,
+    result: VerifyResult,
+    liveness: Liveness,
+    availability: Availability,
+    owner: str,
+) -> None:
+    """One audit row per verdict, whatever happens to the account afterwards."""
+    audit.record(
+        session,
+        action=f"account.verified.{result.outcome.value}",
+        actor=owner,
+        entity_type="account",
+        entity_id=phone,
+        after={
+            "liveness": liveness.value,
+            "availability": availability.value,
+            # The *reason*, not just the verdict: "auth key is not registered", "account is
+            # banned", "no identity returned". Without it the trail says `dead` and leaves the
+            # operator to guess whether the number is gone or only its session.
+            "detail": result.detail,
+        },
+    )
 
 
 @dataclass(frozen=True, slots=True)

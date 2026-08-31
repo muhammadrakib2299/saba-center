@@ -302,8 +302,15 @@ class ImportScanOut(BaseModel):
 
     import_id: int
     total: int
+    """Accounts this import took custody of — including any since removed by **D41**, so the
+    denominator does not shrink while the scan is running."""
     checked: int
     pending: int
+    admitted: int = 0
+    """Still inventory: Telegram either accepted them or has not answered yet."""
+    rejected: int = 0
+    """Telegram refused them, so they are not inventory (**D41**). The pairs are in
+    quarantine with the verdict; the accounts have no row."""
     sellable: int
     outcomes: dict[str, int]
     proxies: list[dict]

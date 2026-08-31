@@ -306,8 +306,11 @@ def _check_proxies(payload: dict[str, Any]) -> dict[str, Any]:
     from .services import proxies
 
     with session_scope() as session:
-        if payload.get("proxy_ids"):
-            # Post-import: only the exits the import's accounts actually use.
+        # Presence of the key decides the scope, not its truthiness. An explicit list means
+        # "exactly these" — including an explicit *empty* list, which means none. Testing
+        # `payload.get("proxy_ids")` treated `[]` as "unspecified" and fell through to every
+        # exit in the system, which is the opposite of what a scoped caller asked for.
+        if "proxy_ids" in payload:
             results = proxies.check_ids(session, [int(i) for i in payload["proxy_ids"]])
         else:
             # The scheduled hourly job, and any other "check every exit" caller.

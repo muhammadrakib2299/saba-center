@@ -19,6 +19,7 @@ import { useNavigate } from "react-router-dom";
 import {
   api,
   type ImportPreview,
+  type ImportExit,
   type ImportPreviewItem,
   type ImportProgress,
   type ImportReport,
@@ -49,6 +50,7 @@ import {
   Segmented,
   Tabs,
   cx,
+  downloadFile,
   inputClass,
   money,
   useTicker,
@@ -887,10 +889,10 @@ function ImportReportModal({
           <Button
             variant="ghost"
             onClick={() =>
-              window.open(
-                api.importReportCsvUrl(report.import_id, report.quarantined > 0),
-                "_blank",
-              )
+              /* An anchor, not a new tab: the report is a download, and `window.open` left
+                 a blank window behind every time. `downloadFile` is what the rest of the
+                 app uses since the conversation exports landed. */
+              downloadFile(api.importReportCsvUrl(report.import_id, report.quarantined > 0))
             }
           >
             <Icon.Export size={12} {...ICON} />
@@ -911,13 +913,31 @@ function ImportReportModal({
         </>
       }
     >
-      {/* ------------------------------------------------------- the counts */}
+      {/* ------------------------------------------------------- the counts
+          Custody on the left, admission on the right (D41). "Imported 7" was the wrong
+          headline: it counted files copied, while three of the seven were already sold and
+          four could not be dialled at all. What an operator came to find out is how many
+          of these they can sell, so the scan's own numbers stand beside the copy's. */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        <Tile label="Found" value={report.found} />
-        <Tile label="Imported" value={report.imported} tone="good" />
-        <Tile label="Already held" value={report.duplicates_skipped} tone={report.duplicates_skipped ? "neutral" : "faint"} />
-        <Tile label="Quarantined" value={report.quarantined} tone={report.quarantined ? "warn" : "faint"} />
+        <Tile label="Taken in" value={report.found} />
+        <Tile label="Admitted" value={scanData ? scanData.admitted : report.imported} tone="good" />
+        <Tile
+          label="Refused by Telegram"
+          value={scanData?.rejected ?? 0}
+          tone={scanData?.rejected ? "warn" : "faint"}
+        />
+        <Tile
+          label={scanData && scanData.pending > 0 ? "Awaiting proof" : "Already held"}
+          value={scanData && scanData.pending > 0 ? scanData.pending : report.duplicates_skipped}
+          tone={scanData && scanData.pending > 0 ? "neutral" : report.duplicates_skipped ? "neutral" : "faint"}
+        />
       </div>
+      {report.quarantined > 0 && (
+        <p className="mt-2 text-[11.5px] text-muted">
+          {report.quarantined} file{report.quarantined === 1 ? "" : "s"} could not be paired or read
+          and {report.quarantined === 1 ? "is" : "are"} held in quarantine.
+        </p>
+      )}
 
       <div className="mt-3 space-y-2">
         {report.orphans_resolved > 0 && (
@@ -947,8 +967,11 @@ function ImportReportModal({
         )}
       </div>
 
-      {/* ----------------------------------------------------- the scan */}
-      {report.imported > 0 && (
+      {/* ----------------------------------------------------- the scan
+          Driven by what the scan actually has to say, not by the copy count: an import
+          whose accounts were all refused still has a scan worth reading, and after D41 the
+          rows it created may no longer exist to be counted. */}
+      {(report.imported > 0 || (scanData?.total ?? 0) > 0) && (
         <section className="mt-4 rounded-[10px] border border-line">
           <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
             <span className="flex items-center gap-2 text-[12.5px] font-semibold text-ink">
@@ -994,27 +1017,7 @@ function ImportReportModal({
                 </div>
               </>
             )}
-            {scanData && scanData.proxies.length > 0 && (
-              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
-                <span className="text-faint">Exits:</span>
-                {scanData.proxies.map((proxy) => (
-                  <span key={proxy.id} className="inline-flex items-center gap-1.5 rounded bg-sunken px-2 py-0.5 ring-1 ring-line">
-                    <span
-                      className={cx(
-                        "h-[6px] w-[6px] rounded-full",
-                        proxy.health === "ok" ? "bg-good" : proxy.health === "dead" ? "bg-bad" : proxy.health === "degraded" ? "bg-warn" : "bg-line-strong",
-                      )}
-                    />
-                    <span className="font-mono">
-                      {proxy.host}:{proxy.port}
-                    </span>
-                    <span className="text-faint">
-                      {proxy.health} · {proxy.accounts} account{proxy.accounts === 1 ? "" : "s"}
-                    </span>
-                  </span>
-                ))}
-              </div>
-            )}
+            {scanData && scanData.proxies.length > 0 && <Exits rows={scanData.proxies} />}
             {(outcomes.unreachable ?? 0) > 0 && (
               <Callout tone="warn" compact className="mt-2.5">
                 Unreachable is a network answer, not a verdict: those accounts were left exactly as they were. Check the exit, then scan again.
@@ -1098,6 +1101,97 @@ function ImportReportModal({
         </div>
       )}
     </Modal>
+  );
+}
+
+/** The import's exits, one line per endpoint rather than one chip per credential.
+ *
+ *  A provider that varies only the password — kookeey puts the country there — produces a
+ *  row per account with an identical `host:port` and an identical username. The report used
+ *  to render each as its own chip: seven copies of "gate.kookeey.info:1000 · dead · 1
+ *  account", which tells an operator nothing and hides that it is one outage, not seven.
+ *  Grouped by endpoint, with the countries the credentials dial for and one shared reason. */
+function Exits({ rows }: { rows: ImportExit[] }) {
+  const groups = useMemo(() => {
+    const byEndpoint = new Map<string, { label: string; rows: ImportExit[] }>();
+    for (const row of rows) {
+      const label = `${row.host}:${row.port}`;
+      const group = byEndpoint.get(label) ?? { label, rows: [] };
+      group.rows.push(row);
+      byEndpoint.set(label, group);
+    }
+    return [...byEndpoint.values()].map((group) => {
+      const accounts = group.rows.reduce((sum, row) => sum + row.accounts, 0);
+      const countries = [...new Set(group.rows.flatMap((row) => row.countries))].sort();
+      const healths = [...new Set(group.rows.map((row) => row.health))];
+      // The worst health wins the dot: one dead exit in a group is an outage to look at.
+      const health = healths.includes("dead")
+        ? "dead"
+        : healths.includes("degraded")
+          ? "degraded"
+          : healths.includes("unknown")
+            ? "unknown"
+            : "ok";
+      const failing = group.rows.filter((row) => row.health !== "ok");
+      const reasons = [...new Set(failing.map((row) => row.detail).filter(Boolean))];
+      return {
+        ...group,
+        accounts,
+        countries,
+        health,
+        credentials: group.rows.length,
+        failingCount: failing.length,
+        reason: reasons.length === 1 ? reasons[0] : "",
+        authFailed: failing.some((row) => row.code === "auth_failed"),
+      };
+    });
+  }, [rows]);
+
+  return (
+    <div className="mt-2.5 flex flex-col gap-1.5">
+      {groups.map((group) => (
+        <div key={group.label} className="rounded-[8px] border border-line bg-sunken px-2.5 py-1.5">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
+            <span
+              className={cx(
+                "h-[6px] w-[6px] shrink-0 rounded-full",
+                group.health === "ok" ? "bg-good" : group.health === "dead" ? "bg-bad" : group.health === "degraded" ? "bg-warn" : "bg-line-strong",
+              )}
+            />
+            <span className="font-mono text-muted">{group.label}</span>
+            <span className="text-faint">
+              {group.accounts} account{group.accounts === 1 ? "" : "s"}
+              {group.credentials > 1 && ` · ${group.credentials} credentials`}
+            </span>
+            {group.countries.length > 0 && (
+              <span className="flex flex-wrap items-center gap-1">
+                {group.countries.map((iso) => (
+                  <Flag key={iso} iso={iso} size={12} />
+                ))}
+              </span>
+            )}
+            <span className={cx("ml-auto", group.health === "ok" ? "text-good" : "text-bad")}>
+              {group.failingCount === 0
+                ? "reachable"
+                : group.failingCount === group.credentials
+                  ? "all rejected"
+                  : `${group.failingCount} of ${group.credentials} failing`}
+            </span>
+          </div>
+          {group.reason && <p className="mt-1 text-[11px] text-muted">{group.reason}</p>}
+          {group.authFailed && (
+            /* One cause, and it has now produced two total outages: the provider's
+               account-wide security identity changed and .env still holds the old one.
+               Saying so here saves the hour it took to find the first time. */
+            <p className="mt-1 text-[11px] text-warn">
+              Rejected credentials are an identity change, not a broken exit — update the security
+              name and pass in <span className="font-mono">.env</span>, then re-associate the
+              accounts. See <span className="font-mono">docs/kookeey/SECURITY.md</span>.
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }
 

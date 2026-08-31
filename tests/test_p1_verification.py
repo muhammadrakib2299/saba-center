@@ -102,9 +102,9 @@ async def test_a_dead_account_is_never_photographed(imported) -> None:
 
     assert ("snapshot", PHONE) not in imported.calls
     with session_scope() as session:
-        account = session.scalar(select(Account).where(Account.phone == PHONE))
-        assert account.photo_at is None
-        assert account.dialogs == {}
+        # D41: and there is no row left to have photographed — Telegram refused it, so it
+        # is not inventory. The pair is kept in quarantine instead.
+        assert session.scalar(select(Account).where(Account.phone == PHONE)) is None
 
 
 async def test_a_hung_dial_times_out_as_unreachable_and_never_blocks(imported, monkeypatch) -> None:
@@ -183,14 +183,27 @@ async def test_a_proved_sign_in_makes_an_account_sellable(imported) -> None:
 
 
 async def test_an_unregistered_key_is_dead_and_quarantined(imported) -> None:
+    from app.server.domain.states import QuarantineReason
+    from app.server.infra.models import QuarantineItem
+
     imported.set_account(PHONE, outcome=VerifyOutcome.DEAD, detail="auth key is not registered")
 
-    await verify_account(PHONE)
+    report = await verify_account(PHONE)
 
+    assert report.outcome == VerifyOutcome.DEAD.value
+    assert report.rejected is True
     with session_scope() as session:
-        account = session.scalar(select(Account).where(Account.phone == PHONE))
-        assert account.liveness is Liveness.DEAD
-        assert account.availability is Availability.QUARANTINED
+        # D41: quarantined means quarantined — the row leaves inventory and the pair is
+        # kept as evidence, rather than sitting in `accounts` for ever as unsellable stock.
+        assert session.scalar(select(Account).where(Account.phone == PHONE)) is None
+        held = session.scalars(
+            select(QuarantineItem).where(
+                QuarantineItem.phone == PHONE,
+                QuarantineItem.reason == QuarantineReason.DEAD_SESSION,
+            )
+        ).all()
+        assert {item.filename for item in held} == {f"{PHONE}.session", f"{PHONE}.json"}
+        assert all(Path(item.stored_path).is_file() for item in held)
         # The reason reaches the trail, not just the verdict — so an operator can tell a dead
         # session (auth key not registered) from a dead phone number.
         event = session.scalar(
@@ -198,6 +211,11 @@ async def test_an_unregistered_key_is_dead_and_quarantined(imported) -> None:
         )
         assert event is not None
         assert event.after["detail"] == "auth key is not registered"
+        # And the trail says the row went, keyed by the phone, which outlives the row.
+        removal = session.scalar(select(AuditEvent).where(AuditEvent.action == "account.rejected"))
+        assert removal is not None
+        assert removal.entity_id == PHONE
+        assert removal.after["reason"] == QuarantineReason.DEAD_SESSION.value
 
 
 async def test_a_cloud_password_locks_rather_than_kills(imported) -> None:

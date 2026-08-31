@@ -165,10 +165,19 @@ GET    /imports/{id}/report      the modal payload: {status, error, found, impor
 GET    /imports/{id}/report.csv  ?errors_only=  one row per artefact as a spreadsheet, phone
                                  masked, formula-injection guarded. `errors_only=true`
                                  narrows it to the rows that need a person
-GET    /imports/{id}/scan        the health scan so far: {total, checked, pending, sellable,
+GET    /imports/{id}/scan        the health scan so far: {total, checked, pending, admitted,
+                                 rejected, sellable,
                                  outcomes{alive,dead,banned,needs_2fa,unreachable,pending},
-                                 proxies[{host,port,health,accounts}], duplicates, done,
-                                 verification_skipped}
+                                 proxies[{host,port,health,accounts,countries,code,detail}],
+                                 duplicates, done, verification_skipped}
+                                 `total` counts accounts this import took **custody** of,
+                                 including any since removed by D41, so the denominator does
+                                 not shrink while the scan runs. `admitted` is what is still
+                                 inventory; `rejected` is what Telegram refused, counted from
+                                 the quarantined pairs because those rows no longer exist.
+                                 `countries` is what tells two exits apart when the provider
+                                 hides the country inside the credential (I7 forbids showing
+                                 the credential itself)
                                  `verification_skipped` is the honest answer when the import
                                  ran with `verify_after=false`: there is nothing to wait for,
                                  so the screen says so instead of spinning

@@ -13,7 +13,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > from buyer channels (every minute), hourly from the bots** — and **ninety days of every
 > buyer's bot conversation and channel posts are kept per connected account**, topped up every
 > six hours. The selling engine — pre-flight, dialogue, classifier, settlement, recovery — is
-> exercised by **642 tests (637 pass, 5 skipped)** against an in-memory Telegram. `safe_mode`
+> exercised by **665 tests (660 pass, 5 skipped)** against an in-memory Telegram. `safe_mode`
 > still gates the one destructive step (signing an account out) until you turn it off
 > deliberately.
 
@@ -82,6 +82,9 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] Conversation drawer — reads live from Telegram, nothing stored; **download the last 90 days (or a year) of a chat** as text or JSON, built on the server and kept nowhere; jump-to-newest, richer per-chat info
 - [x] **Export every conversation** of an account — an Excel workbook (a sheet per kind), CSV or JSON; names, ids, usernames, standing flags, size, presence, mute/pin/archive state. Metadata only, every row, not a page
 - [x] **Delete** a connected account from its card — its scans, conversations, buyer record and books go with it; Telegram is never signed out (the session file is quarantined, not destroyed)
+
+**Inventory holds only what can be sold**
+- [x] **Custody and admission are separate** (**D41**) — every readable pair is copied into the vault, then Telegram decides: a session it accepts becomes inventory, a session it refuses is removed and its pair kept in quarantine with the verdict, and a network failure changes nothing at all
 - [x] First-sync on connect queues the four tasks that make an account useful
 
 **Security**
@@ -107,7 +110,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
 | Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 642 (637 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 665 (660 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
@@ -271,7 +274,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 642 tests
+.venv/Scripts/python.exe -m pytest                    # 665 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 

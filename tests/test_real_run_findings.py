@@ -189,14 +189,16 @@ async def test_a_dead_verdict_still_proves_the_exit_carried_it(imported) -> None
 
     with session_scope() as session:
         account = session.scalar(session.query(Account).filter_by(phone=PHONE).statement)
-        session.get(Proxy, account.proxy_id).health = "unknown"
+        proxy_id = account.proxy_id
+        session.get(Proxy, proxy_id).health = "unknown"
 
-    await verify_account(PHONE)
+    report = await verify_account(PHONE)
 
+    assert report.liveness == Liveness.DEAD.value
     with session_scope() as session:
-        account = session.scalar(session.query(Account).filter_by(phone=PHONE).statement)
-        assert account.liveness is Liveness.DEAD
-        assert session.get(Proxy, account.proxy_id).health == "ok"
+        # The exit is credited even though the account it carried is now gone (D41): the
+        # verdict is what proves the dial arrived, and the exit outlives the account.
+        assert session.get(Proxy, proxy_id).health == "ok"
 
 
 @pytest.mark.asyncio

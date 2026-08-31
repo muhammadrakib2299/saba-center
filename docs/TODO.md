@@ -7,7 +7,8 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-08-31** (SESSION.md §67 — a connected account can be deleted from its card
+Last updated: **2026-08-31** (SESSION.md §68 — the import path audited end to end: five bugs
+fixed, and inventory now admits only accounts Telegram accepts (**D41**). Earlier that day, §67 — a connected account can be deleted from its card
 with everything recorded through it; every conversation exports as a workbook, CSV or JSON with
 the rest of the dialog read; the drawer downloads ninety days of a chat, live; and the
 conversations table holds the latest scan only — the 388 was four scans of 97).
@@ -39,11 +40,22 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       branch — re-verified 2026-08-28 with `git log --all --diff-filter=A --name-only`), but it
       should never have been written down. Rotate, then purge together with the item above.
 
-- [!] **The new kookeey name and pass are the same string.** It works — 5/5 exits, 33/38 proxy
-      rows reachable — but one half reveals the other. Next rotation: two different strings.
-      `D:\Projects\Kookey\kookey.txt` still carries the *old* identity; update it by hand or
-      stop trusting it. Every rotation means editing `.env` on **both** machines and re-verifying
-      the whole stock.
+- [ ] **A rotation should be one edit, not an inventory-wide repair.** The security identity
+      rotated again by 2026-08-31 and every exit on the desktop went `auth_failed` at once — the
+      second total outage from the same cause. `SECURITY.md` says the security pass "is
+      substituted at runtime and is never written back", but `importing._upsert_proxy` resolves
+      both halves *before* storing and `proxies.get_or_create` encrypts the **resolved** password
+      into `proxies.password_enc`; the dial path (`proxies._as_value`) then reads it back
+      verbatim. So `.env` alone fixes nothing for accounts already imported, and recovery needs
+      `tgsell proxy-refresh <folder> --apply` — which is **CLI-only, with no UI at all**. Store
+      the sidecar's *template* and resolve in `_as_value` at dial time, and the documented
+      behaviour becomes the real one. Details:
+      [`kookeey/SECURITY.md`](kookeey/SECURITY.md#editing-env-is-not-enough).
+
+- [ ] **The current kookeey name and pass are two different strings** (the 08-29 pair, where one
+      half revealed the other, is dead). `D:\Projects\Kookey\kookey.txt` still carries an old
+      identity; update it by hand or stop trusting it. Every rotation still means editing `.env`
+      on **both** machines.
 
 - [ ] **Seven sales await the buyers' confirmation.** All seven (TG-Lion 5 · $1.75, TG GET 2 ·
       $0.60) were sold by hand on 28–29 Aug and none has `verified_at` — TG GET credits within
@@ -51,11 +63,14 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       arrive in the buyer record (below); today nothing reads them back into `sales`. See *point
       reconciliation at the record*.
 
-- [ ] **Decide what to do with this laptop's 31 dead accounts.** All 31 answered *"Telegram holds
-      no authorisation"* through a completed connection — the sessions are revoked, the numbers
-      may not be. Re-registering is an operator step outside this app; a re-import verifies
-      whatever arrives. Until then they are indistinguishable from genuinely dead stock, which
-      is the *DEAD reason* item below.
+- [ ] **The laptop's 31 dead accounts now leave inventory on their next verification (D41).**
+      All 31 answered *"Telegram holds no authorisation"* through a completed connection — the
+      sessions are revoked, the numbers may not be. Their pairs will move to
+      `data/quarantine/dead_session/` with the verdict, and the stock counts will stop
+      including them. What is still open is the *commercial* question: re-registering is an
+      operator step outside this app, and a re-import verifies whatever comes back. Pair with
+      the dead-stock report below, which is now a query over quarantine rather than over
+      `accounts`.
 
 - [ ] **Five dead proxy rows, one account each** — the first import's exits (`auth_failed` under
       the old security name). Every one of those accounts is dead anyway; the rows are harmless.
@@ -162,10 +177,17 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       apart. Surface it as a log field and in the account drawer. (31 accounts on this laptop
       are exactly this case.)
 
-- [ ] **A dead-stock report.** Group `quarantined` accounts by provider, batch and registration
-      date with the verdict Telegram actually gave, and export it. 31 of 50 dead on this laptop
-      appears on no screen. Pair it with filling in `cost_cents` (**[Q1]**) so the loss can be
-      stated in dollars.
+- [ ] **A dead-stock report.** Since **D41** a refused account has no row, so this is a query
+      over `quarantine_items` (`dead_session`, `banned_account`) joined to the import it came
+      from: group by provider, batch and registration date with the verdict Telegram actually
+      gave, and export it. The Quarantine tab lists the files but says nothing about *stock* —
+      31 of 50 dead on the laptop still appears on no screen as a number. Pair it with filling
+      in `cost_cents` (**[Q1]**) so the loss can be stated in dollars.
+
+- [ ] **A rejected account's own history goes with its row.** `account_events` cascades on
+      delete (**D41**), so what remains is the audit trail keyed by phone and the quarantined
+      pair. Enough to explain *why* a number left, not enough to reconstruct its life. If the
+      dead-stock report needs more, copy the events onto the quarantine row before deleting.
 
 - [ ] **Price staleness that cannot be missed.** Readiness already knows. Surface it: a banner
       on Dashboard and Prices — *"prices last seen 2 days ago · 9 accounts waiting"* — one

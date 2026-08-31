@@ -82,6 +82,10 @@ class ImportReport:
     items: list[ImportItemResult] = field(default_factory=list)
     total: int = 0
     """How many candidates the scan found — known before the first pair is copied."""
+    legacy: int = 0
+    """Predecessor state markers (``.dead_session``, ``.code_hash``) quarantined as evidence.
+    Never part of ``found``: a marker is not a pair and can never become an account. Mirrors
+    :attr:`ImportPreview.legacy` so the two reports agree."""
     failed: int = 0
     """The subset of quarantined items that failed *unexpectedly* (defensive handler).
     Progress only; the report's reconciliation still counts them under quarantined."""
@@ -434,8 +438,14 @@ def schedule_scan(
         # The exit check follows the import context: only the exits these accounts use.
         # "Check every configured exit" stays the hourly job's job (proxies.check_all).
         proxy_ids = sorted({account.proxy_id for account in accounts if account.proxy_id})
-        enqueue(session, "check_proxies", {"proxy_ids": proxy_ids})
-        exits = 1
+        # No exits in this import's context means there is nothing to check — *not* "check
+        # them all". The worker reads a missing `proxy_ids` as the hourly job's "every
+        # exit", and an empty list is falsy, so queuing one here used to dial every exit in
+        # the system. Re-running an import over a folder already held (B1 calls that the
+        # intended way to work) creates no accounts, so it hit this every time. 2026-08-31.
+        if proxy_ids:
+            enqueue(session, "check_proxies", {"proxy_ids": proxy_ids})
+            exits = 1
     audit.record(
         session,
         action="import.scan_scheduled",
@@ -463,40 +473,45 @@ def scan_status(session: Session, import_id: int) -> dict:
         )
     )
     ids = [a.id for a in accounts]
-    pending = 0
     verify_tasks_total = 0
+    #: account id → its most recent ``verify_account`` task. *This* is the current scan,
+    #: however it was queued: a fresh import, one "Scan again", or several.
+    newest: dict[int, Task] = {}
     if ids:
-        pending = (
-            session.scalar(
-                select(func.count(Task.id)).where(
-                    Task.kind == "verify_account",
-                    Task.account_id.in_(ids),
-                    Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-                )
-            )
-            or 0
-        )
-        verify_tasks_total = (
-            session.scalar(
-                select(func.count(Task.id)).where(
-                    Task.kind == "verify_account",
-                    Task.account_id.in_(ids),
-                )
-            )
-            or 0
-        )
+        for task in session.scalars(
+            select(Task)
+            .where(Task.kind == "verify_account", Task.account_id.in_(ids))
+            .order_by(Task.id)
+        ):
+            verify_tasks_total += 1
+            if task.account_id is not None:
+                newest[task.account_id] = task  # ordered by id, so the last write wins
     # Verification is "skipped" only when the operator asked to skip it *and* no one has
     # since queued a proof for these accounts ("Scan again" on a skipped import queues
     # real tasks, and the scan then reports on them instead of pretending they are absent).
     verification_skipped = run is not None and not run.verify_after and verify_tasks_total == 0
 
+    # Progress is about *this* scan, so it is read from the tasks rather than from
+    # `verify_result` — which is the last verdict an account ever got, however old.
+    #
+    # Reading it from the accounts made "Scan again" nonsense: every account still carried
+    # the previous run's verdict, so the bar jumped straight to 100% and the outcome row
+    # showed yesterday's "6 alive · sellable" while nothing had been re-dialled and every
+    # exit was rejecting. A verdict that has been superseded by a queued proof is not a
+    # result yet — it is waiting. Found on the operator's own screen, 2026-08-31.
     outcomes: Counter[str] = Counter()
     checked = 0
+    pending = 0
     for account in accounts:
-        if account.verify_result:
+        task = newest.get(account.id)
+        if task is not None and task.state in (TaskState.PENDING, TaskState.LEASED):
+            pending += 1
+            outcomes["pending"] += 1
+        elif account.verify_result:
             checked += 1
             outcomes[account.verify_result] += 1
         else:
+            # Finished without a verdict (a task that went DEAD), or never asked.
             outcomes["pending"] += 1
 
     proxy_rows = []
@@ -505,6 +520,7 @@ def scan_status(session: Session, import_id: int) -> dict:
         proxy = session.get(Proxy, proxy_id)
         if proxy is None:
             continue
+        mine = [a for a in accounts if a.proxy_id == proxy.id]
         proxy_rows.append(
             {
                 "id": proxy.id,
@@ -513,7 +529,15 @@ def scan_status(session: Session, import_id: int) -> dict:
                 "kind": proxy.kind,
                 "health": proxy.health,
                 "last_check_at": proxy.last_check_at,
-                "accounts": sum(1 for a in accounts if a.proxy_id == proxy.id),
+                "accounts": len(mine),
+                # What tells one exit from another on screen. A provider that puts the
+                # country in the *password* — kookeey does — gives every row the same
+                # `host:port` and the same username, so the report showed seven identical
+                # chips reading "gate.kookeey.info:1000 · dead · 1 account". The credential
+                # can never be displayed (**I7**); the countries it dials for can.
+                "countries": sorted({a.country_iso for a in mine if a.country_iso}),
+                "code": proxy.last_code,
+                "detail": (proxy.last_detail or "")[:200],
             }
         )
 
@@ -526,6 +550,30 @@ def scan_status(session: Session, import_id: int) -> dict:
         )
         or 0
     )
+    # Accounts this import created that Telegram then refused (D41). Their rows are gone, so
+    # they are counted from the evidence: the quarantined pair carries the import it came
+    # from and the reason *is* the verdict. Without this the report would quietly shrink —
+    # "7 imported" becoming "4 accounts" with nothing on screen saying where three went.
+    rejected_by_reason: Counter[str] = Counter()
+    for reason, verdict in (
+        (QuarantineReason.DEAD_SESSION, "dead"),
+        (QuarantineReason.BANNED_ACCOUNT, "banned"),
+    ):
+        rejected_by_reason[verdict] = (
+            session.scalar(
+                select(func.count(func.distinct(QuarantineItem.phone))).where(
+                    QuarantineItem.import_id == import_id,
+                    QuarantineItem.reason == reason,
+                )
+            )
+            or 0
+        )
+    rejected = sum(rejected_by_reason.values())
+    for verdict, count in rejected_by_reason.items():
+        if count:
+            outcomes[verdict] += count
+            checked += count
+
     sellable = sum(1 for a in accounts if a.availability is Availability.SELLABLE)
     quarantined = (
         session.scalar(
@@ -548,9 +596,14 @@ def scan_status(session: Session, import_id: int) -> dict:
 
     return {
         "import_id": import_id,
-        "total": len(accounts),
+        # Custody, not surviving rows: an account removed by D41 was still taken in, still
+        # dialled and still answered, so it belongs in the denominator. Counting only the
+        # rows left would make the progress bar run backwards as accounts are rejected.
+        "total": len(accounts) + rejected,
         "checked": checked,
         "pending": pending,
+        "admitted": len(accounts),
+        "rejected": rejected,
         "sellable": sellable,
         "outcomes": dict(outcomes),
         "proxies": proxy_rows,
@@ -568,7 +621,7 @@ def scan_status(session: Session, import_id: int) -> dict:
         # The scan is done when nothing is left queued. Requiring `checked == len(accounts)`
         # too would hang forever on a verification task that went DEAD without a verdict —
         # the account then legitimately stays "waiting", and the operator can scan again.
-        "done": verification_skipped or len(accounts) == 0 or pending == 0,
+        "done": verification_skipped or (len(accounts) == 0 and rejected == 0) or pending == 0,
     }
 
 
@@ -648,7 +701,11 @@ class Importer:
             raise
 
         report = ImportReport(import_id=import_id, source_path=str(source), warnings=list(warnings))
-        report.total = len(candidates)
+        # What the progress bar counts down: candidates that could become an account. A
+        # stem carrying only legacy markers is evidence, never a pair, and preview has
+        # always left it out of `found` — so the import agrees rather than reporting a
+        # total one higher than the preview the operator just read.
+        report.total = sum(1 for c in candidates if c.session is not None or c.sidecar is not None)
         counts: Counter[str] = Counter()
 
         # The answer to "how big is this?" exists before the first pair is copied.
@@ -671,6 +728,14 @@ class Importer:
                     )
                     with session_scope() as session:
                         self._record_item(session, import_id, result)
+
+                report.legacy += len(candidate.extras)
+                if result is None:
+                    # Legacy markers only — quarantined as evidence, counted as legacy, and
+                    # deliberately absent from `found` so the report reconciles.
+                    if progress:
+                        progress(report)
+                    continue
 
                 report.items.append(result)
                 report.found += 1
@@ -771,7 +836,9 @@ class Importer:
         log.error("import.failed", import_id=import_id, error=message)
 
     # -- one artefact ------------------------------------------------------
-    def _process(self, session: Session, import_id: int, cand: _Candidate) -> ImportItemResult:
+    def _process(
+        self, session: Session, import_id: int, cand: _Candidate
+    ) -> ImportItemResult | None:
         for extra in cand.extras:
             self._quarantine(
                 session,
@@ -781,6 +848,19 @@ class Importer:
                 cand.phone,
                 note="state encoded in a file extension is evidence, not state",
             )
+
+        # Only legacy markers, no pair. There is nothing to import and nothing to hold as a
+        # half-pair — the files are already quarantined above as evidence. ``None`` says
+        # "not a candidate for inventory", and the caller leaves it out of ``found``.
+        #
+        # This used to fall through to the orphan branch below with *neither* half present,
+        # where `assert present is not None` raised a bare AssertionError. It surfaced as
+        # "unexpected failure: " — an empty message, counted under `failed` — for the most
+        # ordinary input there is: a folder from the predecessor, whose dead accounts are
+        # named `<phone>.dead_session` with no `.session` beside them (docs/MIGRATION.md §3).
+        # Found 2026-08-31.
+        if cand.session is None and cand.sidecar is None:
+            return None
 
         if not phones.is_plausible(cand.phone):
             path = cand.session or cand.sidecar

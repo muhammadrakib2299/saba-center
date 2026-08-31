@@ -44,6 +44,14 @@ class QuarantineReason(StrEnum):
     BAD_SESSION = "bad_session"
     LEGACY_MARKER = "legacy_marker"
     COLLISION = "collision"
+    DEAD_SESSION = "dead_session"
+    """Telegram refused the session (**D41**). The files are readable — which is what
+    separates this from ``BAD_SESSION`` — but the authorisation behind them is gone, so the
+    number is not inventory. The pair is kept here with the verdict Telegram gave."""
+    BANNED_ACCOUNT = "banned_account"
+    """Telegram says the account is banned (**D41**). Kept for the same reason, and apart
+    from ``DEAD_SESSION`` because the two mean different things commercially: a revoked
+    session may sit on a perfectly good number, a ban does not."""
 
 
 class ImportItemOutcome(StrEnum):

@@ -109,8 +109,15 @@ audit's invisible-orphans finding (**F1**, **F2**).
 `note` · `created_at` · `resolved_at` · `resolved_by_import_id`.
 
 `reason` is `orphan_session` · `orphan_sidecar` · `bad_sidecar` · `bad_session` ·
-`legacy_marker` · `collision`. Index `(reason, resolved_at)` is what makes "what is still
-open" a query.
+`legacy_marker` · `collision` · `dead_session` · `banned_account`. Index `(reason,
+resolved_at)` is what makes "what is still open" a query.
+
+The last two are **D41**'s: an account Telegram refused is not inventory, so its row is removed
+and its pair is kept here with the verdict in `note`. They are distinct from `bad_session`,
+which means the file could not be *read* — a dead session reads perfectly, it is the
+authorisation behind it that is gone. `dead_session` and `banned_account` are kept apart
+because they mean different things commercially: a revoked session may sit on a perfectly good
+number, a ban does not.
 
 **Quarantine is a waiting room, not a bin.** An orphan half-pair is resolved — never deleted
 — when a later import supplies its missing half, and the row records which import did it. An

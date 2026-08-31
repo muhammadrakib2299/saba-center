@@ -133,6 +133,26 @@ class Sidecar:
         return not self.missing_required
 
 
+def _text(value: Any) -> str | None:
+    """A sidecar field that the rest of the system treats as text, as text.
+
+    JSON says nothing about the *type* a registrator writes, and two of these fields are
+    routinely all digits: a Telegram cloud password (``"twoFA": 12345678``) and, from at
+    least one tool, ``api_hash``. Written unquoted they arrive as ``int``, and every later
+    ``.strip()`` on them raised ``AttributeError`` — which is not a ``SidecarError``, so it
+    escaped the parser's own handler: one such file made ``preview()`` fail for the whole
+    folder, and a numeric ``twoFA`` passed preview and then failed the import with
+    "unexpected failure". Found 2026-08-31.
+
+    Empty and whitespace-only collapse to ``None`` so ``missing_required`` still sees them
+    as absent rather than as a blank string that looks present.
+    """
+    if value is None:
+        return None
+    text = value.strip() if isinstance(value, str) else str(value).strip()
+    return text or None
+
+
 def _parse_proxy(value: Any) -> Proxy | None:
     if not value:
         return None
@@ -220,8 +240,8 @@ def parse_sidecar(data: Any, *, fallback_phone: str | None = None) -> Sidecar:
         last_name=str(data.get("last_name") or ""),
         username=str(data.get("username") or ""),
         api_id=api_id_int,
-        api_hash=(data.get("api_hash") or data.get("app_hash") or None),
-        twofa=data.get("twoFA") or data.get("twofa") or None,
+        api_hash=_text(data.get("api_hash") or data.get("app_hash")),
+        twofa=_text(data.get("twoFA") or data.get("twofa")),
         register_time=register_time_int,
         status=data.get("status"),
         reg_country=data.get("reg_country"),

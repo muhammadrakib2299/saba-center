@@ -57,8 +57,11 @@ POST /api/v1/imports {source_path}  → 202, import row created
  7. resolve  does this pair complete an earlier quarantined orphan?
              → release the quarantine entry, note it in the report       [B2]
  8. enqueue  verify_account (concurrency 4–8) · check_proxies naming ONLY the exits
-             these accounts use · optionally one conversation_scan per account
-             that verification then proves sellable                    (Workflow I)
+             these accounts use — and nothing at all when they use none, since an
+             empty scope is not "check them all" · optionally one conversation_scan
+             per account that verification then proves sellable       (Workflow I)
+ 9. admit    Telegram's answer decides: alive/2FA stay, dead/banned leave inventory
+             with their pair kept in quarantine, unreachable waits          [D41]
         ▼   events: import.progress per pair
    IMPORT REPORT MODAL, then verification lands in the background
 ```
@@ -98,21 +101,31 @@ after adding files is the intended way to work.
 arrives in a later import, the pair is completed and the quarantine entry closes. The
 `Accounts files/` fixture exercises exactly this (**V7**).
 
-**Verification** (`verify_account`) is the only thing that may set `sellable` (**B3**):
+**Verification** (`verify_account`) is the only thing that may set `sellable` (**B3**), and
+since **D41** the only thing that admits an account to inventory at all:
 
-| Result | liveness | availability |
-|--------|----------|--------------|
-| Identity returned | `alive` | `sellable` (or `held` if a hold rule applies) |
-| `AuthKeyUnregistered` | `dead` | `quarantined` |
-| `PhoneNumberBanned` | `banned` | `quarantined` |
-| `SessionPasswordNeeded` | `alive` | `locked_2fa` |
-| Connection/proxy failure | unchanged | unchanged, `verify_result=unreachable`, retried |
+| Result | liveness | availability | in inventory? |
+|--------|----------|--------------|---------------|
+| Identity returned | `alive` | `sellable` (or `held` if a hold rule applies) | yes |
+| `SessionPasswordNeeded` | `alive` | `locked_2fa` | yes — the session works |
+| `AuthKeyUnregistered` | `dead` | — | **no**, pair → `quarantine/dead_session/` |
+| `PhoneNumberBanned` | `banned` | — | **no**, pair → `quarantine/banned_account/` |
+| Connection/proxy failure | unchanged | unchanged, `verify_result=unreachable`, retried | yes, still waiting |
 
-An unreachable account is **never** demoted — otherwise a proxy outage looks like dead stock.
+An unreachable account is **never** demoted and **never** removed — otherwise a proxy outage
+looks like dead stock, and one stale password would empty the inventory. Only Telegram's own
+refusal removes anything, and never for an account that is `offered` or `sold`: the ledger's
+record of what we did with a number outranks a later opinion of its session.
 
-**What the operator sees:** a live counter, then the report modal — *"31 found · 28 imported ·
-2 duplicates skipped · 1 quarantined"* — then, as verification lands, *"26 sellable · 1 locked
-(2FA) · 1 unreachable, retrying"*.
+Rejection keeps the evidence. The pair is copied into quarantine with Telegram's verdict in
+`note` *before* the vault directory goes, and `account.rejected` is audited against the phone,
+which outlives the row. Re-delivering the folder re-imports the number and asks again — the
+right answer if it is ever re-registered.
+
+**What the operator sees:** a live counter, then the report modal — *"31 taken in · 28
+admitted · 2 already held · 1 quarantined"* — then, as verification lands, the admitted figure
+settling to what can actually be sold: *"26 admitted · 2 refused by Telegram · 1 awaiting
+proof"*.
 
 ---
 

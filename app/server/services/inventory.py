@@ -16,7 +16,13 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..domain.errors import ConflictError, NotFoundError
-from ..domain.states import AccountEventKind, Availability, CountrySource, Liveness
+from ..domain.states import (
+    AccountEventKind,
+    Availability,
+    CountrySource,
+    Liveness,
+    QuarantineReason,
+)
 from ..infra.db import utcnow
 from ..infra.models import Account, ImportRun, QuarantineItem
 from . import audit
@@ -263,6 +269,92 @@ def record_manual_sale_state(
         after={"availability": Availability.SOLD.value, "offer_id": offer_id},
     )
     return account
+
+
+#: Availabilities a rejection must never touch. An offer in flight and a completed sale are
+#: the ledger's facts; whatever Telegram says about the session afterwards, the record of
+#: what we did with the number stays where the books can find it.
+NEVER_REJECT: frozenset[Availability] = frozenset({Availability.OFFERED, Availability.SOLD})
+
+
+def reject_account(
+    session: Session,
+    account: Account,
+    *,
+    reason: QuarantineReason,
+    result: str,
+    detail: str = "",
+    actor: str = "verifier",
+) -> dict[str, object]:
+    """Telegram will not accept this account, so it is not inventory (**D41**).
+
+    Inventory means numbers that can be sold. A revoked session cannot be sold, cannot be
+    verified into being sellable, and cannot be made good from here — keeping its row only
+    made the stock counts lie: 31 of 50 accounts on the operator's laptop were this, and
+    every screen counted them as accounts.
+
+    So the row goes, and the *evidence* stays. The pair is copied into
+    ``data/quarantine/<reason>/`` with Telegram's own verdict on it before the vault
+    directory is removed, and an audit row keyed by the phone survives the delete. Nothing
+    is destroyed: re-delivering the folder re-imports the number and asks Telegram again,
+    which is exactly what should happen if it is ever re-registered.
+
+    Never called for ``UNREACHABLE`` — that is a fact about the network, not the account
+    (the caller guarantees this) — and never for an account with an offer or a sale against
+    it (:data:`NEVER_REJECT`).
+    """
+    from ..infra.vault import Vault
+
+    phone = account.phone
+    if account.availability in NEVER_REJECT:
+        raise ConflictError(
+            f"{phone} is {account.availability.value}; a rejection would take the ledger's "
+            "own record of the sale with it."
+        )
+
+    vault = Vault(get_settings())
+    kept: list[str] = []
+    for source, filename in (
+        (vault.session_path(phone), f"{phone}.session"),
+        (vault.sidecar_path(phone), f"{phone}.json"),
+    ):
+        if not source.is_file():
+            continue
+        stored = vault.quarantine(reason.value, source, label=filename)
+        session.add(
+            QuarantineItem(
+                import_id=account.import_id,
+                reason=reason,
+                phone=phone,
+                filename=filename,
+                stored_path=str(stored),
+                source_path=str(source),
+                note=f"Telegram answered {result}" + (f": {detail}" if detail else ""),
+            )
+        )
+        kept.append(filename)
+
+    audit.record(
+        session,
+        action="account.rejected",
+        actor=actor,
+        entity_type="account",
+        entity_id=phone,
+        before={
+            "availability": account.availability.value,
+            "liveness": account.liveness.value,
+            "import_id": account.import_id,
+            "country_iso": account.country_iso,
+        },
+        after={"reason": reason.value, "result": result, "detail": detail, "quarantined": kept},
+        note="the row was removed from inventory; the pair is kept in quarantine",
+    )
+    session.delete(account)
+    session.flush()
+    # Only once the row is gone — an exception before this leaves the account intact rather
+    # than orphaned from its own files.
+    vault.remove_account_dir(phone)
+    return {"phone": phone, "reason": reason.value, "quarantined": kept}
 
 
 def record_verification(

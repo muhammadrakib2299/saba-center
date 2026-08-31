@@ -53,12 +53,52 @@ from history.**
 The repository is private (returns 404 unauthenticated), which bounds this — but the value
 should be considered compromised.
 
-**Rotated on 2026-08-29.** The operator changed both halves of the security identity at
-kookeey.net; the committed string is now worthless against the account. The new values live in
-`.env` on the laptop (verified by dialling every sidecar exit: 5/5 reachable) and must be placed
-by hand on the desktop. Two things remain: the history purge below, and the fact that the new
-name and pass were set to the **same** string — it works, but one half reveals the other, so the
-next rotation should use two. `D:\Projects\Kookey\kookey.txt` still carries the old identity.
+**Rotated on 2026-08-29**, and **again by 2026-08-31**. The committed string is worthless
+against the account. The current values were read on 2026-08-31 from **Residential → Proxy
+Generator → Security** and confirmed against a freshly generated Socks5 credential; they are in
+`.env` on the desktop (`DESKTOP-1USL5GS`) and on the laptop. The developer id `8851089` is
+unchanged. The 08-29 pair — name and pass set to the **same** string — is dead; the current pair
+is two different strings, which is what [the rotation guidance below](#rotating-it) asks for.
+`D:\Projects\Kookey\kookey.txt` still carries an old identity; do not trust it.
+
+The history purge below is still owed.
+
+> **The desktop found this the hard way on 2026-08-31**: all 7 exits `auth_failed` at once, with
+> the stored username still reading `<devid>-SABAMOBELA` — the 08-29 name. See
+> [*Editing `.env` is not enough*](#editing-env-is-not-enough) immediately below.
+
+### Editing `.env` is not enough
+
+The "Storage" table above says a sidecar carries a plaintext *template* and "the security pass is
+substituted at runtime and is never written back". **That describes the intent, not the current
+code.** `importing._upsert_proxy` resolves both halves through
+`proxies.resolved_value` *before* storing, and `proxies.get_or_create` encrypts the **resolved**
+password into `proxies.password_enc`. The dial path, `proxies._as_value`, then reads the stored
+username and password back verbatim and never re-resolves.
+
+So a rotation leaves every existing `proxies` row holding the **old** identity, and updating
+`.env` changes nothing for accounts already imported. Two steps are needed, in order:
+
+1. Put the new values in `.env` on **every machine** (they do not travel with the code).
+2. Re-associate every account to a proxy row built from the new identity:
+
+   ```bash
+   .venv/Scripts/python.exe -m app.server.cli proxy-refresh "<the delivery folder>"
+   .venv/Scripts/python.exe -m app.server.cli proxy-refresh "<the delivery folder>" --apply
+   ```
+
+   The dry run prints the plan; `--apply` prompts for the vault passphrase and moves only
+   `Account.proxy_id`, leaving availability, verification and history untouched. Old rows stay
+   behind so nothing another account uses is overwritten.
+
+**This is a design gap, not just a procedure.** Storing the resolved credential is what makes a
+rotation an inventory-wide repair instead of a one-line edit; it has now caused the same total
+outage twice (2026-08-27, 2026-08-31). Storing the sidecar's *template* and resolving in
+`_as_value` at dial time would make `.env` genuinely sufficient — and would match what this
+document already claims. Tracked in [`../TODO.md`](../TODO.md).
+
+There is also **no UI for any of this**: `proxy-refresh` is CLI-only, so an operator whose exits
+all die has no on-screen route back.
 
 ### Rotating it
 

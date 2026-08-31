@@ -784,14 +784,34 @@ export type ReadinessSummary = {
   revenue_cents: number;
 };
 
+export type ImportExit = {
+  id: number;
+  host: string;
+  port: number;
+  kind: string;
+  health: string;
+  last_check_at: string | null;
+  accounts: number;
+  /** ISO codes of the accounts dialling through this exit — the only thing that tells two
+   *  rows apart when a provider hides the country inside the credential. */
+  countries: string[];
+  code: string | null;
+  detail: string;
+};
+
 export type ImportScan = {
   import_id: number;
+  /** Accounts taken into custody, including any Telegram has since refused (D41). */
   total: number;
   checked: number;
   pending: number;
+  /** Still inventory. */
+  admitted: number;
+  /** Refused by Telegram, so not inventory; the pairs are in quarantine (D41). */
+  rejected: number;
   sellable: number;
   outcomes: Record<string, number>;
-  proxies: { id: number; host: string; port: number; kind: string; health: string; last_check_at: string | null; accounts: number }[];
+  proxies: ImportExit[];
   duplicates: number;
   quarantined: number;
   /** Where the imported accounts ended up — the verdict, not the raw verify outcomes. */

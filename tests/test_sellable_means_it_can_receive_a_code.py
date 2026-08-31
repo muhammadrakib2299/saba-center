@@ -99,11 +99,12 @@ async def test_a_restricted_account_is_not_sellable(imported) -> None:
     report = await verify_account(PHONE)
 
     assert report.outcome == VerifyOutcome.BANNED.value
+    assert "limited" in (report.detail or "")
+    # D41: not sellable, and no longer inventory at all — a banned number cannot become
+    # good, so the row goes and the pair is kept in quarantine as evidence.
+    assert report.rejected is True
     with session_scope() as session:
-        account = _account(session)
-        assert account.availability is Availability.QUARANTINED
-        assert account.availability is not Availability.SELLABLE
-        assert "limited" in (report.detail or "")
+        assert _account(session) is None
 
 
 @pytest.mark.asyncio
@@ -111,8 +112,9 @@ async def test_a_deleted_account_is_not_sellable(imported) -> None:
     imported.set_account(PHONE, outcome=VerifyOutcome.ALIVE, deleted=True)
     report = await verify_account(PHONE)
     assert report.outcome == VerifyOutcome.BANNED.value
+    assert report.rejected is True
     with session_scope() as session:
-        assert _account(session).availability is Availability.QUARANTINED
+        assert _account(session) is None
 
 
 @pytest.mark.asyncio

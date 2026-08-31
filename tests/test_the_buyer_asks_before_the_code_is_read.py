@@ -77,7 +77,7 @@ def test_both_buyers_wait_to_be_asked_before_reading_the_code(data_dir) -> None:
             read_at = steps.index("read_otp")
             waits = [
                 i
-                for i, (s, k) in enumerate(zip(steps, kinds))
+                for i, (s, k) in enumerate(zip(steps, kinds, strict=True))
                 if s == "await" and k == "code_requested"
             ]
             assert waits, f"{key} reads the code without waiting to be asked"

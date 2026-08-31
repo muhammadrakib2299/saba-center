@@ -174,7 +174,19 @@ def create_app() -> FastAPI:
             candidate = WEB_DIST / full_path
             if full_path and candidate.is_file():
                 return FileResponse(candidate)
-            return FileResponse(WEB_DIST / "index.html")
+            # The shell must always be revalidated.
+            #
+            # It names the bundle by content hash, so a *stale* shell points at an asset a
+            # rebuild has replaced — and the page renders blank, with nothing in the console
+            # to explain it. `FileResponse` sends `etag` and `last-modified` but no
+            # `Cache-Control`, and a response with neither a directive nor an explicit expiry
+            # is heuristically cached by every browser. So a UI update left an already-open
+            # tab white until someone thought to hard-reload. Seen on 2026-08-31, mid-import.
+            #
+            # `no-cache` is "revalidate", not "do not store": the ETag above makes that a 304
+            # on the ordinary path. The hashed assets under /assets keep caching normally —
+            # their names change when their contents do, which is the whole point of them.
+            return FileResponse(WEB_DIST / "index.html", headers={"Cache-Control": "no-cache"})
     else:
 
         @app.get("/", include_in_schema=False)

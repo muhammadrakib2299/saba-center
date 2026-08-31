@@ -1132,7 +1132,15 @@ function Exits({ rows }: { rows: ImportExit[] }) {
           : healths.includes("unknown")
             ? "unknown"
             : "ok";
-      const failing = group.rows.filter((row) => row.health !== "ok");
+      // "Not checked yet" is not "rejected". A proxy row is created by the import and
+      // starts `unknown` until `check_proxies` dials it — and that task queues *behind*
+      // every verification, so for the whole of a 40-account scan the exits are simply
+      // unexamined. Reading `health !== "ok"` as failure made the report announce "all
+      // rejected" about exits the preview had just proved reachable (2026-08-31).
+      const failing = group.rows.filter(
+        (row) => row.health === "dead" || row.health === "degraded",
+      );
+      const unchecked = group.rows.filter((row) => row.health === "unknown");
       const reasons = [...new Set(failing.map((row) => row.detail).filter(Boolean))];
       return {
         ...group,
@@ -1141,6 +1149,7 @@ function Exits({ rows }: { rows: ImportExit[] }) {
         health,
         credentials: group.rows.length,
         failingCount: failing.length,
+        uncheckedCount: unchecked.length,
         reason: reasons.length === 1 ? reasons[0] : "",
         authFailed: failing.some((row) => row.code === "auth_failed"),
       };
@@ -1170,12 +1179,23 @@ function Exits({ rows }: { rows: ImportExit[] }) {
                 ))}
               </span>
             )}
-            <span className={cx("ml-auto", group.health === "ok" ? "text-good" : "text-bad")}>
-              {group.failingCount === 0
+            <span
+              className={cx(
+                "ml-auto",
+                group.failingCount > 0
+                  ? "text-bad"
+                  : group.uncheckedCount > 0
+                    ? "text-faint"
+                    : "text-good",
+              )}
+            >
+              {group.failingCount === 0 && group.uncheckedCount === 0
                 ? "reachable"
-                : group.failingCount === group.credentials
-                  ? "all rejected"
-                  : `${group.failingCount} of ${group.credentials} failing`}
+                : group.failingCount === 0
+                  ? "not dialled yet"
+                  : group.failingCount === group.credentials
+                    ? "all rejected"
+                    : `${group.failingCount} of ${group.credentials} failing`}
             </span>
           </div>
           {group.reason && <p className="mt-1 text-[11px] text-muted">{group.reason}</p>}

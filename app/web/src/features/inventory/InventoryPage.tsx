@@ -161,12 +161,10 @@ export function InventoryPage() {
     defaulted.current = true;
     if (params.get("ready") === "true") return; // a deep link to Ready
     const next = new URLSearchParams(params);
-    // Prefer the tab that answers the question the operator arrived with. "Ready" is that
-    // answer when anything is ready; "Sellable" when stock exists but something is blocking
-    // it — landing on an empty Ready tab would read as "you have nothing", which is a
-    // different and wrong statement. Otherwise leave it on All.
-    if ((stats.data.ready ?? 0) > 0) next.set("ready", "true");
-    else if ((stats.data.by_availability?.["sellable"] ?? 0) > 0) next.append("availability", "sellable");
+    // Land on what can be sold. Anything an import took in but Telegram has not answered
+    // for yet is under "Awaiting proof", and everything is under All — nothing is hidden,
+    // it simply is not the first thing shown.
+    if ((stats.data.by_availability?.["sellable"] ?? 0) > 0) next.append("availability", "sellable");
     else return;
     setParams(next, { replace: true });
   }, [stats.data, params, setParams]);
@@ -666,7 +664,14 @@ export function InventoryPage() {
               onChange: (value) => setStateFilter(value),
               options: [
                 { value: "", label: "All", count: stats.data?.total },
-                { value: "ready", label: "Ready", count: stats.data?.ready ?? 0 },
+                // One tab, not two. `Ready` and `Sellable` are different questions — a
+                // sellable account with a dead exit is sellable and not ready, which is
+                // exactly what this machine showed at 2 sellable / 0 ready earlier on
+                // 2026-08-31 — but they answer the same *set* almost all the time, and two
+                // tabs showing the same fifteen rows read as a mistake. The distinction
+                // lives where it is actionable instead: the **Ready** column names each
+                // row's blocker, and the header counts "N ready to sell". `?ready=true`
+                // still works as a link and still shows a removable chip.
                 { value: "sellable", label: "Sellable", count: mix.sellable ?? 0 },
                 // Not a standing category. Imports are meant to produce accounts that sign
                 // in, so in the ordinary case this is empty and the tab is not there.

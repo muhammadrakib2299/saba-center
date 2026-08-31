@@ -24,33 +24,33 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at §73, **6 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
+| **Branch** | `main` at §74, **7 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
 | **Tests** | **677 run — 672 passed, 5 skipped, 0 failed** (`pytest -q`, 2026-08-31) |
 | **Gates** | `ruff check` and `ruff format --check app/ tests/` clean; `tsc --noEmit` clean; the UI builds |
 | **Schema head in code** | `e2f7a9c14d58` — `account_conversations.details`. §68 added no migration: the two new quarantine reasons need none, because `reason` is a plain `VARCHAR(32)` with no CHECK constraint |
 | **Runtime here** | **Python 3.14.3** — CI pins 3.12 and `ruff` targets `py312`. Undocumented drift; the suite passes on both |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. The kookeey identity **rotated again by 2026-08-31**; the live values were read from the dashboard and placed in `.env` here. Purge of both leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
 
-**This desktop's data — deliberately empty.**
+**This desktop's data — one real batch, verified.**
 
 | | |
 |---|---|
-| **Inventory** | **0 accounts.** The operator asked for a clean slate on 2026-08-31 (§71); the 7 accounts, 1 import, 3 sales and 7 proxies were cleared |
-| **Backup of what went** | `D:\projects\SB Pro\TGSell_data_backup_20260831_161530` — the whole `data/` tree, 9.7 MB. Source pairs are still at `D:\projects\SB Pro\Sellable-7` |
-| **Exits** | none. The stale kookeey identity went with the proxy rows, so the next import builds its exits from the current `.env` — the cleanest test of the rotation fix |
-| **Seller accounts** | **0 connected.** The operator deleted `@Mdrakib5561` from its card at 10:08 on 08-31, exercising §67's Delete. One must be connected before anything can sell |
-| **Buyers** | 4 seeded, 3 active, 10 markers, `live_runs_enabled = 0` everywhere. No price channel attached on this machine |
-| **Prices** | 0 — they re-sync from the buyers on the schedule |
-| **Quarantine** | empty |
-| **Kept through the reset** | the schema head and two settings keys: `vault.key` and `settlement.token_secret`, so the passphrase still works and `data/backups/*.enc` stay readable |
+| **Inventory** | **19 accounts** from `D:\Test\Accounts files\Kookeey\Active\Batch01` (40 taken in, §74) — **15 sellable and ready**, 4 awaiting proof. 21 were refused by Telegram and are not inventory |
+| **Countries** | SR 11 · FJ 2 · CU 1 · GY 1 · worth **$9.55** at today's best prices |
+| **Quarantine** | 21 refused pairs (42 rows) under `data/quarantine/dead_session/`, each with Telegram's verdict; the files still read |
+| **Exits** | 40 rows — **39 reachable**, 1 dead (`http`, `407 Proxy Authentication Required`, the Puerto Rico account). The rotation fix is confirmed: preview and health scan agree |
+| **Seller accounts** | **1 connected** — reconnected by the operator during the import, which is what let prices sync |
+| **Buyers** | 4 seeded, 3 active, 10 markers, `live_runs_enabled = 0` everywhere |
+| **Prices** | 410 rows — TG-Lion 184 · TG GET 197 · NewOne 29 |
+| **Sales** | 0 |
+| **Earlier backup** | the pre-reset tree at `D:\projects\SB Pro\TGSell_data_backup_20260831_161530` |
 | **Schema in this db** | `e2f7a9c14d58` — at head |
 | **Safe mode** | on · **The app** running on `127.0.0.1:8765`, vault unlocked, worker on |
 
-**Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The obvious first move is to re-import
-`D:\projects\SB Pro\Sellable-7`: it exercises the whole of §68–§70 end to end — custody and
-admission (**D41**), the corrected health scan, the new report tiles — and settles whether the
-kookeey rotation is really fixed, since the exits will be built fresh from `.env`. Connect a
-Telegram account first; there is none.
+**Next, in order.** See [`docs/TODO.md`](docs/TODO.md), where §74's five findings are now the
+top of the *found by the first real import* list. The two worth doing first are the worker's
+real concurrency and the exit check's place in the queue: together they turned a thirteen-minute
+scan into thirteen minutes of screens saying "exit not working" about working exits.
 
 ---
 
@@ -6937,3 +6937,68 @@ mid-sentence at the bottom of the panel; it now sits with its hint and room to s
 passed, 5 skipped, 0 failed**. Confirmed on screen.
 
 **Files.** `features/sales/SalesPage.tsx` · docs: UI-UX.
+
+## 74 · 2026-08-31 — Forty real accounts, end to end, through the screen
+
+**Asked:** import `D:\Test\Accounts files\Kookeey\Active\Batch01` from the frontend, follow the
+whole workflow, and find what is wrong with it.
+
+**It worked.** Forty pairs, copied in 1.8 seconds, then dialled one by one against real
+Telegram through real kookeey exits. The result reconciles exactly:
+
+| | |
+|---|---|
+| Taken into custody | **40** |
+| Admitted | **19** — 15 `sellable`, 4 awaiting proof |
+| Refused by Telegram | **21** — every one *"Telegram holds no authorisation"* |
+| Sellable, by country | SR 11 · FJ 2 · CU 1 · GY 1 · worth **$9.55** at today's best prices |
+
+**D41 held.** Twenty-one dead sessions left inventory and nothing was destroyed: each pair sits
+in `data/quarantine/dead_session/` with Telegram's own verdict on it, the session files still
+read (`dc=4`, 256-byte auth key) and the sidecars still parse. 18 quarantined pairs + 22 vault
+directories = the 40 that arrived. The four `unreachable` accounts were left exactly as they
+were — three of them because *"the exit is fine (answered in 342 ms) — Telegram did not finish
+the sign-in within 45s"*, which is the asymmetry D41 exists for.
+
+**The kookeey rotation is fixed.** The preview probed every exit before a byte was copied and
+found **39 of 40 reachable**. Fifteen minutes later, after `check_proxies` finally ran, the
+stored rows agreed: 39 `ok`, 1 `dead`. The one failure is `17873918399` (Puerto Rico), an
+**http**-kind exit answering `407 Proxy Authentication Required` — and that same account is one
+of the four still awaiting proof. Preview, health scan and inventory tell one story about it.
+Fifteen of the other sixteen http exits work, so it is that credential, not the protocol.
+
+**Five things found, one of them mine.**
+
+- **The report called unchecked exits "rejected".** A proxy row is created by the import and
+  starts `unknown` until dialled, and §68's grouped exit line read `health !== "ok"` as failure
+  — so the report announced *"all rejected"* about exits the preview had just proved. Fixed
+  here: unchecked reads *"not dialled yet"* in grey, and only `dead`/`degraded` count as
+  failing. It then correctly showed *"1 of 19 failing"*.
+- **A stale `index.html` renders a blank page.** Rebuilding the UI while the server ran left an
+  open tab white, with nothing in the console. `FileResponse` sends `etag` and `last-modified`
+  but no `Cache-Control`, and a response with neither a directive nor an expiry is
+  heuristically cached — so the browser kept a shell naming a bundle that no longer existed.
+  The shell now sends `no-cache`; its ETag keeps that a 304. The hashed assets are untouched,
+  which is the point of hashing them. Three tests.
+- **The worker runs one task at a time.** `run_once` claims exactly one. Forty accounts
+  verified serially at roughly twenty seconds each — thirteen minutes — while `WORKFLOWS.md`
+  says "concurrency 4–8" in two places. Tracked, not changed: making it true is a real change
+  to a thing that dials Telegram, and it deserves its own session.
+- **`check_proxies` is claimed last.** It is the cheap diagnostic that explains the
+  verifications, and it queued behind all forty of them, so for the whole scan every screen
+  said *"exit not working"* about working exits. Tracked.
+- **Quarantine counts files, not accounts.** A D41 rejection quarantines a *pair*, so 21
+  refused accounts became 42 rows and a sidebar badge reading 42. Tracked.
+
+**Also changed, on the operator's instruction.** The *Ready* and *Sellable* tabs showed the
+same fifteen rows and read as a mistake. They are different questions — this machine showed 2
+sellable / 0 ready earlier today — but the distinction belongs where it is actionable, so it
+now lives in the **Ready column**, which names each row's blocker, and in the header's "15
+ready to sell". One tab, and the page lands on it. `?ready=true` still works as a link.
+
+**Verified.** `ruff check` and `ruff format --check` clean; `tsc --noEmit` clean; the UI builds.
+Full suite **680 run — 675 passed, 5 skipped, 0 failed**.
+
+**Files.** `main.py` · `features/imports/ImportsPage.tsx` ·
+`features/inventory/InventoryPage.tsx` · `tests/test_the_interface_updates_without_a_hard_reload.py`
+· docs: TODO, README.

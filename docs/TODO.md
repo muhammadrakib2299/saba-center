@@ -131,6 +131,34 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       *Buyer history* tab and the *on record* panel were verified from code, types and the
       built bundle; the browser extension could not render `127.0.0.1`. Open them once.
 
+### Found by the first real import of 40 accounts (SESSION §74)
+
+- [ ] **The worker runs one task at a time; the docs promise 4–8.** `run_once` claims and
+      runs exactly one task, so a 40-account import verified serially at ~20s each — about
+      thirteen minutes. `WORKFLOWS.md:59` and `:503` both say "concurrency 4–8", and
+      `schedule_scan`'s own docstring implies it. Either make it true or stop claiming it;
+      per-account leases (**B23**) already make concurrency safe.
+
+- [ ] **`check_proxies` queues behind every verification.** It is the cheap diagnostic that
+      *explains* the verifications — 40 exits dialled in seconds — and it is claimed last,
+      so for the whole scan every screen said "exit not working" about exits the preview had
+      just proved reachable. Put it ahead of the batch it belongs to, or run it before the
+      verify tasks are enqueued.
+
+- [ ] **Quarantine counts files, not accounts.** A rejection under **D41** quarantines a
+      *pair*, so 21 refused accounts became 42 rows and a sidebar badge reading 42. Group
+      `dead_session` / `banned_account` rows by phone in the list and the badge; the other
+      reasons are genuinely per-file and should stay as they are.
+
+- [ ] **The import history still counts custody as success.** The row reads *Found 40 ·
+      Imported 40* for an import where 21 were refused minutes later. The report modal was
+      taught custody-vs-admission in §68; the table beside it was not.
+
+- [ ] **The fourth report tile stops saying "Awaiting proof" once the queue drains.** It is
+      keyed on `pending` (queued tasks), so when the last task finishes it flips to "Already
+      held 0" even though four accounts have no verdict and are precisely awaiting proof.
+      Key it on accounts without a verdict instead.
+
 ### Opened 2026-08-28 — the Sell page removal left two things without a UI (SESSION §57)
 
 - [ ] **Run monitoring has no home.** Removing the Sell page retired the streaming per-account

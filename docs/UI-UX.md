@@ -231,6 +231,26 @@ idempotent, so a reload or a second tab resumes the same sale; and the reservati
 sale on record, so one hand-sale is one row rather than two. A drawer abandoned with the tab
 rather than the button is released by `release_abandoned_sales` within the hour.
 
+**Step 2 says whose turn it is.** The button used to read *Get the login code* from the moment
+the drawer opened — an invitation to click before the buyer had done anything. Telegram sends a
+code only once the buyer *starts the sign-in* (**D44**, and §77 is what learning that cost on the
+automated path), so an early click dials the account, listens to silence and spends a
+rate-limited action. It now reads **“The buyer asked — get the code”** above a line saying so.
+Deliberately not a lock: an operator who knows better can still press it, because the lesson of
+the typed-phrase gate below is that friction without matching risk buys nothing.
+
+**And a code on screen shows its age.** It used to look as valid on minute six as on second one.
+The panel counts up beside it and, past two minutes, turns amber with *“this code may have
+expired — ask the buyer to request another”*. Telegram does not publish the lifetime, so that is
+a prompt to check, never a claim the code is dead.
+
+**The sign-out's confirmation is minted once, when it is confirmed.** Asking the preview for the
+`sign_out` flavour issues a live confirmation token, and the preview runs on mount, on every
+buyer change and on every refetch — so the drawer was minting tokens for the destruction of a
+credential continuously, for sales that mostly never happened. The informational preview now asks
+for `sign_out: false`; the token is minted at the moment the operator presses through the
+confirmation, for the one attempt they just confirmed.
+
 **Not every hand-sale is a sale.** Below the three steps sits *"Didn't sell? Set what happened
 to it"* — the alternative outcome, added the day TG GET answered a number with *"❄️ - The account
 … is frozen by the company."* Four buttons — **Frozen · Banned · Dead · Deleted** — move the

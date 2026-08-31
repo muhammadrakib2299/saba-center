@@ -181,6 +181,9 @@ export const api = {
       note?: string | null;
       sign_out: boolean;
       confirm_token?: string | null;
+      /** The reservation this sale belongs to — the idempotency key. A second POST naming an
+       *  offer that already sold replays the first answer instead of booking a second sale. */
+      offer_id?: number | null;
     },
   ) =>
     request<ManualSaleResult>(`/accounts/${phone}/manual-sale`, {
@@ -775,6 +778,9 @@ export type ManualSaleResult = {
   sale_id: number;
   availability: string;
   sign_out_task_id: number | null;
+  /** This POST named an offer that had already sold: nothing was written, and what came back
+   *  is the original sale. */
+  replayed: boolean;
 };
 
 /** What an exit answered when the preview dialled Telegram through it. */

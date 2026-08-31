@@ -20,9 +20,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.server.domain.states import Availability, OfferState, Verdict
+from app.server.domain.states import Availability, OfferState, TaskState, Verdict
 from app.server.infra.db import session_scope, utcnow
-from app.server.infra.models import Account, AuditEvent, Offer, Sale
+from app.server.infra.models import Account, AuditEvent, Buyer, Offer, Sale, Task
 from app.server.services import manual_sales
 from app.server.services.importing import Importer
 from tests.conftest import TEST_PASSPHRASE, make_pair
@@ -200,6 +200,94 @@ def test_the_preview_does_not_block_the_sale_it_reserved(sellable) -> None:
     ).json()
 
     assert preview["blockers"] == []
+
+
+def test_recording_the_same_reservation_twice_books_one_sale(sellable) -> None:
+    """Finding 4. A double click, a retried request, a resent POST — one sale, one answer.
+
+    The reservation is the idempotency key, so the replay is a lookup of what this sale already
+    got rather than a guess about what the caller meant."""
+    reservation = _start(sellable).json()
+    body = {
+        "buyer": "tglion",
+        "price_cents": 250,
+        "sign_out": False,
+        "offer_id": reservation["offer_id"],
+    }
+
+    first = sellable.post(f"/api/v1/accounts/{PHONE}/manual-sale", json=body, headers=CSRF).json()
+    second = sellable.post(f"/api/v1/accounts/{PHONE}/manual-sale", json=body, headers=CSRF).json()
+
+    assert first["replayed"] is False
+    assert second["replayed"] is True, "the second POST wrote nothing"
+    assert first["sale_id"] == second["sale_id"]
+    with session_scope() as session:
+        assert len(session.scalars(select(Sale).where(Sale.account_phone == PHONE)).all()) == 1
+
+
+def test_a_reservation_from_a_stale_tab_is_refused(sellable) -> None:
+    """An `offer_id` that is not the reservation now open is not this sale."""
+    _start(sellable)
+
+    refused = sellable.post(
+        f"/api/v1/accounts/{PHONE}/manual-sale",
+        json={"buyer": "tglion", "price_cents": 250, "sign_out": False, "offer_id": 9999},
+        headers=CSRF,
+    )
+
+    assert refused.status_code == 409
+
+
+def test_cancelling_stops_a_code_read_nobody_is_waiting_for(sellable) -> None:
+    """Finding 7. Closing the drawer used to leave the reader dialling for an audience of none."""
+    from app.server.services import login_codes
+
+    _start(sellable)
+    queued = sellable.post(f"/api/v1/accounts/{PHONE}/login-code", json={}, headers=CSRF).json()
+    login_codes.stash(PHONE, "12345")
+
+    sellable.post(f"/api/v1/accounts/{PHONE}/manual-sale/cancel", headers=CSRF)
+
+    with session_scope() as session:
+        assert session.get(Task, queued["id"]).state is TaskState.DEAD
+    assert login_codes.waiting(PHONE) is False, "a code for a sale that is over is dropped"
+    login_codes.reset()
+
+
+def test_a_signout_the_operator_asked_for_is_a_signout_the_alert_watches(sellable) -> None:
+    """Finding 6. The sale is written before the credential is destroyed — deliberately, since
+    the reverse loses the money when the sign-out lands and the record does not. What was
+    missing is the window that order opens: an *optional* sign-out that then failed left an
+    account marked sold with a live session, and the "Handed over, but still signed in" alert
+    counted only sign-outs the **buyer** demanded."""
+    from app.server.services import notifications
+
+    with session_scope() as session:
+        session.scalar(select(Buyer).where(Buyer.key == "tglion")).requires_sign_out = False
+    reservation = _start(sellable).json()
+    token = sellable.post(
+        f"/api/v1/accounts/{PHONE}/manual-sale/preview",
+        json={"buyer": "tglion", "sign_out": True},
+        headers=CSRF,
+    ).json()["confirm_token"]
+
+    sellable.post(
+        f"/api/v1/accounts/{PHONE}/manual-sale",
+        json={
+            "buyer": "tglion",
+            "price_cents": 250,
+            "sign_out": True,
+            "confirm_token": token,
+            "offer_id": reservation["offer_id"],
+        },
+        headers=CSRF,
+    )
+
+    with session_scope() as session:
+        offer = session.scalar(select(Offer).where(Offer.account_phone == PHONE))
+        assert offer.sign_out_required is True, "a sign-out was asked for, so one is owed"
+        feed = {notice["key"] for notice in notifications.collect(session)}
+    assert "sold_not_signed_out" in feed, "and it is watched until it happens"
 
 
 def test_the_reaper_gives_back_a_sale_nobody_finished(sellable) -> None:

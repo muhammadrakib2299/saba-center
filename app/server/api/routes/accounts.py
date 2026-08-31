@@ -562,6 +562,7 @@ def manual_sale(
         note=payload.note,
         sign_out=payload.sign_out,
         confirm_token=payload.confirm_token,
+        offer_id=payload.offer_id,
     )
     return ManualSaleOut(**result)
 

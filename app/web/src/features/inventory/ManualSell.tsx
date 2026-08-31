@@ -105,9 +105,14 @@ export function ManualSellDrawer({
   // the preview returns `requires_sign_out` per buyer. Now the buyer's policy sets the
   // default and the operator can override it.
   const [signOut, setSignOut] = useState<boolean | null>(null);
+  // `sign_out: false`, and that is the point: asking for the sign-out flavour of the preview
+  // *mints a confirmation token*, and this query runs on mount, on every buyer change and on
+  // every refetch. It was minting a live token for the destruction of a credential each time —
+  // for sales that mostly never happened. The token is now minted once, at the moment the
+  // operator confirms, by `mintToken` below.
   const preview = useQuery({
     queryKey: ["manual-sale-preview", account.phone, buyer],
-    queryFn: () => api.manualSalePreview(account.phone, buyer, true),
+    queryFn: () => api.manualSalePreview(account.phone, buyer, false),
     enabled: !!buyer,
   });
   const shown = preview.data;
@@ -121,10 +126,15 @@ export function ManualSellDrawer({
   const [code, setCode] = useState<string | null>(null);
   const [codeNote, setCodeNote] = useState<string>("");
   const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [revealedAt, setRevealedAt] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
 
+  // The clock runs while the reader is listening *and* while a code is on screen. A code used
+  // to sit there indefinitely, looking exactly as valid on minute six as on second one —
+  // Telegram's own expire in minutes, so a stale code reads as a buyer problem rather than the
+  // clock it actually is.
   useEffect(() => {
-    if (phase !== "waiting") return;
+    if (phase !== "waiting" && phase !== "found") return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [phase]);
@@ -159,6 +169,7 @@ export function ManualSellDrawer({
     mutationFn: () => api.revealLoginCode(account.phone),
     onSuccess: (secret) => {
       setCode(secret.value);
+      setRevealedAt(Date.now());
       setPhase("found");
     },
     onError: (error) => {
@@ -210,14 +221,24 @@ export function ManualSellDrawer({
   const priceCents = Math.round((parseFloat(price || "0") || 0) * 100);
 
   const record = useMutation({
-    mutationFn: () =>
-      api.manualSale(account.phone, {
+    // A sign-out mints its confirmation here and nowhere else — one token, for one attempt the
+    // operator has just confirmed, instead of a fresh live token on every preview refetch.
+    mutationFn: async () => {
+      let token: string | null = null;
+      if (willSignOut) {
+        token = (await api.manualSalePreview(account.phone, buyer, true)).confirm_token;
+      }
+      return api.manualSale(account.phone, {
         buyer,
         price_cents: priceCents,
         note: note || null,
         sign_out: willSignOut,
-        confirm_token: willSignOut ? (shown?.confirm_token ?? null) : null,
-      }),
+        confirm_token: token,
+        // The reservation is the idempotency key: a double-click or a resent POST replays this
+        // sale's own answer rather than booking the number twice.
+        offer_id: reserve.data?.offer_id ?? null,
+      });
+    },
     onSuccess: (result) => {
       // The reservation *became* this sale, so there is nothing left to give back.
       settled.current = true;
@@ -225,10 +246,12 @@ export function ManualSellDrawer({
         (key) => queryClient.invalidateQueries({ queryKey: [key] }),
       );
       toast.success(
-        "Sale recorded",
-        result.sign_out_task_id
-          ? `${money(priceCents)} to ${shown?.display_name ?? buyer}. The sign-out is queued — watch the row; it must succeed for the buyer to pay.`
-          : `${money(priceCents)} to ${shown?.display_name ?? buyer}. The account is marked sold.`,
+        result.replayed ? "Already recorded" : "Sale recorded",
+        result.replayed
+          ? `This sale was already booked — nothing was written twice.`
+          : result.sign_out_task_id
+            ? `${money(priceCents)} to ${shown?.display_name ?? buyer}. The sign-out is queued — watch the row; it must succeed for the buyer to pay.`
+            : `${money(priceCents)} to ${shown?.display_name ?? buyer}. The account is marked sold.`,
       );
       onClose();
     },
@@ -245,6 +268,10 @@ export function ManualSellDrawer({
 
   const blocked = !!shown?.blockers.length;
   const waitedSeconds = startedAt ? Math.round((now - startedAt) / 1000) : 0;
+  const codeAgeSeconds = revealedAt ? Math.round((now - revealedAt) / 1000) : 0;
+  //: Past this, say so. Telegram does not publish the lifetime and it varies, so this is a
+  //: prompt to check rather than a claim that the code is dead — hence "may have expired".
+  const codeIsStale = codeAgeSeconds >= 120;
 
   return (
     <Drawer
@@ -276,7 +303,7 @@ export function ManualSellDrawer({
               blocked ||
               !buyer ||
               priceCents <= 0 ||
-              (willSignOut && !shown?.confirm_token)
+              (willSignOut && shown !== undefined && !shown.can_sign_out_now)
             }
             onClick={() => (willSignOut ? setConfirming(true) : record.mutate())}
           >
@@ -352,15 +379,37 @@ export function ManualSellDrawer({
           active={phase !== "idle" && phase !== "found"}
         >
           <div>
-            {phase === "idle" || phase === "none" || phase === "failed" ? (
+            {phase === "idle" ? (
+              /* The buyer's turn comes first, and the button used to pretend otherwise.
+                 "Get the login code" invites a click the moment the drawer opens — but
+                 Telegram only sends a code once the *buyer* starts the sign-in, so a click
+                 before that dials the account, listens to silence and spends a rate-limited
+                 action for nothing. §77 is what learning this cost on the automated path: a
+                 run that read the OTP straight after submitting hunted for a code nobody had
+                 caused. The wording now states whose turn it is and makes the click an
+                 affirmation. It is not a lock — an operator who knows better can still press
+                 it — because the earlier lesson here is that friction without matching risk
+                 buys nothing (the typed-phrase gate, §4.2). */
+              <div className="space-y-2">
+                <p className="flex items-start gap-2 text-[12px] leading-relaxed text-muted">
+                  <Icon.Info size={13} {...ICON} className="mt-0.5 shrink-0 text-faint" />
+                  <span>
+                    Telegram sends the code only once the buyer starts the sign-in. Wait for it to
+                    ask — reading early finds nothing and spends an attempt.
+                  </span>
+                </p>
+                <Button variant="primary" onClick={() => fetchCode.mutate()} loading={fetchCode.isPending}>
+                  <Icon.Otp size={12} {...ICON} />
+                  The buyer asked — get the code
+                </Button>
+              </div>
+            ) : phase === "none" || phase === "failed" ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" onClick={() => fetchCode.mutate()} loading={fetchCode.isPending}>
                   <Icon.Otp size={12} {...ICON} />
-                  {phase === "idle" ? "Get the login code" : "Try again"}
+                  Try again
                 </Button>
-                {phase !== "idle" && (
-                  <span className="text-[11.5px] text-muted">{codeNote}</span>
-                )}
+                <span className="text-[11.5px] text-muted">{codeNote}</span>
               </div>
             ) : phase === "waiting" ? (
               <div className="flex items-center gap-2.5 rounded-[9px] border border-accent-line bg-accent-soft px-3 py-2.5 text-[12px] text-accent">
@@ -371,12 +420,40 @@ export function ManualSellDrawer({
                 <span className="ml-auto text-[11px] opacity-70">the account is dialled through its own exit</span>
               </div>
             ) : (
-              <div className="rounded-[9px] border border-good bg-good-soft px-3 py-3">
+              <div
+                className={cx(
+                  "rounded-[9px] border px-3 py-3",
+                  codeIsStale ? "border-warn bg-warn-soft" : "border-good bg-good-soft",
+                )}
+              >
                 <div className="flex items-center justify-between gap-3">
-                  <span className="font-mono text-[30px] font-semibold tracking-[0.25em] text-good">{code}</span>
-                  <CopyButton value={code ?? ""}>Copy code</CopyButton>
+                  <span
+                    className={cx(
+                      "font-mono text-[30px] font-semibold tracking-[0.25em]",
+                      codeIsStale ? "text-warn" : "text-good",
+                    )}
+                  >
+                    {code}
+                  </span>
+                  <div className="flex items-center gap-2.5">
+                    {/* How old this code is, counting up. It used to sit here looking as valid
+                        on minute six as on second one. */}
+                    <span
+                      className={cx(
+                        "tabular-nums text-[11.5px]",
+                        codeIsStale ? "text-warn" : "text-muted",
+                      )}
+                    >
+                      {codeAgeSeconds}s old
+                    </span>
+                    <CopyButton value={code ?? ""}>Copy code</CopyButton>
+                  </div>
                 </div>
-                <p className="mt-1 text-[11.5px] text-good">{codeNote} Paste it to the buyer now — codes expire in minutes.</p>
+                <p className={cx("mt-1 text-[11.5px]", codeIsStale ? "text-warn" : "text-good")}>
+                  {codeIsStale
+                    ? "This code may have expired — Telegram's last minutes. Ask the buyer to request another and read a new one."
+                    : `${codeNote} Paste it to the buyer now — codes expire in minutes.`}
+                </p>
                 <button
                   type="button"
                   onClick={() => fetchCode.mutate()}

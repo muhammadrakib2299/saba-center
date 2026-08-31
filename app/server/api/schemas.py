@@ -648,6 +648,14 @@ class ManualSaleRequest(BaseModel):
     note: str | None = Field(default=None, max_length=500)
     sign_out: bool = False
     confirm_token: str | None = None
+    offer_id: int | None = None
+    """The reservation this sale belongs to — from ``manual-sale/start``.
+
+    It is the idempotency key. Without one, a double-click or a retried request could book the
+    sale twice; with it, a second POST naming an offer that already sold **replays** the first
+    answer rather than writing anything. Optional, so a sale recorded without ever opening the
+    drawer still works.
+    """
 
 
 class ManualSaleOut(BaseModel):
@@ -655,6 +663,9 @@ class ManualSaleOut(BaseModel):
     sale_id: int
     availability: str
     sign_out_task_id: int | None = None
+    replayed: bool = False
+    """True when this POST named an offer that was already sold: nothing was written and the
+    original sale is what came back."""
 
 
 class OnboardingOut(BaseModel):

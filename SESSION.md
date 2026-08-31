@@ -7697,3 +7697,56 @@ it is the price of the guarantee.
 `worker.py` · `app/web/src/api/client.ts` · `features/inventory/ManualSell.tsx` ·
 `tests/test_a_hand_sale_reserves_the_account.py` · docs: DECISIONS (**D45**), API, UI-UX,
 OPERATIONS.
+
+---
+
+## 88 · 2026-09-01 — The rest of the audit: findings 4, 5, 6, 7, 9 and 10
+
+**4 · One number, one sale, even when the POST arrives twice.** `POST /manual-sale` had no
+idempotency key and its availability check was read-check-write. The reservation is the key it
+was missing: the drawer sends `offer_id`, and a POST naming an offer that already sold **replays**
+that sale's own answer (`replayed: true`) instead of writing anything. An `offer_id` that is not
+the reservation now open is refused rather than guessed at.
+
+**5 · A confirmation token is minted once, not on every refetch.** Asking the preview for the
+`sign_out` flavour *issues a live token for destroying a credential* — and the drawer asked for it
+on mount, on every buyer change and on every refetch, for sales that mostly never happened. The
+informational preview now asks `sign_out: false`; the token is minted inside `record`'s own
+mutation, at the moment the operator presses through the confirmation.
+
+**6 · A sign-out the operator asked for is a sign-out that is owed.** The audit read this as
+"account set `SOLD` before the sign-out runs, and only `needs_attention` records it". That is not
+quite right — the *"Handed over, but still signed in"* critical already watches exactly this. But
+it keys on `offers.sign_out_required`, and the manual path was writing only the **buyer's policy**
+there, while the automated path writes `interpreter.sign_out_required or requires_sign_out` —
+"one is owed on this offer". So an *optional* sign-out that failed left an account marked sold
+with a live session and nothing saying so. One line: `sign_out or bool(buyer.requires_sign_out)`.
+The order itself is not changed — the sale is written before the credential is destroyed on
+purpose, since the reverse loses the money when the sign-out lands and the record does not.
+
+**7 · Nothing waits for a code nobody asked for.** Closing the drawer left the reader dialling
+through the account's own exit for an audience of none. Cancelling now drops any held code (the
+sign-in it belonged to is over) and marks a **pending** `read_login_code` task dead so an unstarted
+dial never starts. A task the worker has already leased is left to finish: there is no way to
+interrupt one mid-dial, and what it produces ages out of memory in five minutes behind the audited
+reveal. Said in the code rather than left as a silence.
+
+**9 · Step 2 says whose turn it is.** *"Get the login code"* invited a click the moment the drawer
+opened. Telegram sends a code only once the **buyer** starts the sign-in (**D44**), so an early
+click dials, hears silence and spends a rate-limited action — §77 is what that cost on the
+automated path. The button now reads *"The buyer asked — get the code"*, over a line saying why.
+Not a lock, deliberately: the typed-phrase lesson in UI-UX §4.2 is that friction without matching
+risk buys nothing.
+
+**10 · A code on screen shows its age.** It looked as valid on minute six as on second one. It now
+counts up beside the digits and turns amber past two minutes with *"this code may have expired"* —
+a prompt to check, not a claim, since Telegram does not publish the lifetime.
+
+**Verified.** `ruff` clean, `tsc` clean, the UI builds, the full suite passes. Four more tests:
+recording the same reservation twice books one sale, a stale `offer_id` is refused, cancelling
+kills a pending code read and drops a held code, and a sign-out the operator asked for is watched
+by the alert until it happens.
+
+**Files.** `services/manual_sales.py` · `api/routes/accounts.py` · `api/schemas.py` ·
+`app/web/src/api/client.ts` · `features/inventory/ManualSell.tsx` ·
+`tests/test_a_hand_sale_reserves_the_account.py` · docs: API, UI-UX.

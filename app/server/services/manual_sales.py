@@ -31,6 +31,7 @@ from ..domain.states import (
     OfferStage,
     OfferState,
     RunState,
+    TaskState,
     Verdict,
 )
 from ..infra.db import utcnow
@@ -42,9 +43,10 @@ from ..infra.models import (
     Offer,
     Sale,
     SellRun,
+    Task,
     Transcript,
 )
-from . import audit, inventory, safety, settlement
+from . import audit, inventory, login_codes, safety, settlement
 from .buyers import get_buyer
 
 #: What to tell the operator to do, per buyer, in the buyer's own words.
@@ -205,15 +207,43 @@ def cancel(session: Session, phone: str, *, actor: str = "operator") -> dict:
             actor=actor,
             detail={"offer_id": offer.id, "manual": True},
         )
+    dropped = _abandon_code_reads(session, account)
     audit.record(
         session,
         action="sale.cancelled_manually",
         actor=actor,
         entity_type="offer",
         entity_id=offer.id,
-        after={"phone": account.phone, "restored": restored.value},
+        after={"phone": account.phone, "restored": restored.value, "code_reads_dropped": dropped},
     )
     return {"cancelled": True, "availability": restored.value}
+
+
+def _abandon_code_reads(session: Session, account) -> int:
+    """Nothing is waiting for this account's login code any more, so stop producing one.
+
+    Closing the drawer used to leave the reader running: it dialled the account through its own
+    exit, listened, and handed a code to nobody. Two things follow from the sale being over — a
+    code already held is for a sign-in that is not happening, and a read not yet started should
+    not start.
+
+    A read the worker has **already leased** is left to finish; there is no way to interrupt a
+    task mid-dial, and inventing one for this would be a large mechanism for a small waste. What
+    it produces ages out of memory in :data:`login_codes.HOLD_SECONDS` and can only be taken
+    through the audited reveal, so the exposure is bounded either way.
+    """
+    login_codes.forget(account.phone)
+    pending = session.scalars(
+        select(Task).where(
+            Task.kind == "read_login_code",
+            Task.account_id == account.id,
+            Task.state == TaskState.PENDING,
+        )
+    ).all()
+    for task in pending:
+        task.state = TaskState.DEAD
+        task.last_error = "the hand-sale was closed before the code was needed"
+    return len(pending)
 
 
 def release_abandoned(session: Session, *, older_than_minutes: int = 60) -> int:
@@ -242,6 +272,28 @@ def release_abandoned(session: Session, *, older_than_minutes: int = 60) -> int:
         cancel(session, account.phone, actor="reaper")
         released += 1
     return released
+
+
+def _already_recorded(session: Session, offer_id: int, phone: str) -> dict | None:
+    """The answer this exact sale already got, if it has been recorded once.
+
+    Only a *sold* offer for *this* number replays. An offer that belongs to another account, or
+    one still open, is not a repeat of anything and falls through to the ordinary path.
+    """
+    offer = session.get(Offer, offer_id)
+    if offer is None or offer.account_phone != phone or offer.verdict is not Verdict.SOLD:
+        return None
+    sale = session.scalar(select(Sale).where(Sale.offer_id == offer.id))
+    if sale is None:
+        return None
+    account = session.scalar(select(Account).where(Account.phone == phone))
+    return {
+        "offer_id": offer.id,
+        "sale_id": sale.id,
+        "availability": account.availability.value if account else Availability.SOLD.value,
+        "sign_out_task_id": None,
+        "replayed": True,
+    }
 
 
 def _reservation_state(session: Session, account, offer: Offer) -> dict:
@@ -379,20 +431,37 @@ def record(
     note: str | None = None,
     sign_out: bool = False,
     confirm_token: str | None = None,
+    offer_id: int | None = None,
     actor: str = "operator",
 ) -> dict:
     """Write the sale, mark the account sold, and — only if asked and only with a token —
     queue the sign-out through settlement.
 
-    Returns ``{"offer_id", "sale_id", "availability", "sign_out_task_id"}``.
+    ``offer_id`` is the reservation from :func:`start`, and it is the idempotency key: a second
+    POST naming an offer that already sold replays the first answer instead of booking a second
+    sale. It is optional, because a sale can still be recorded without ever opening the drawer.
+
+    Returns ``{"offer_id", "sale_id", "availability", "sign_out_task_id", "replayed"}``.
     """
     account = inventory.get_account(session, phone)
     buyer = get_buyer(session, buyer_key)
+
+    # A double click, a retried request, a browser that resent the POST: without a key, each of
+    # those is a second sale for one number. The reservation is that key, so the replay is a
+    # lookup and not a guess about what the caller meant.
+    if offer_id is not None:
+        replay = _already_recorded(session, offer_id, phone)
+        if replay is not None:
+            return replay
 
     # A reserved account is `offered`, which `SELLABLE_BY_HAND` deliberately excludes — so the
     # sale re-enters through its own reservation rather than through the guard that keeps an
     # automated run's account out.
     reservation = open_reservation(session, account)
+    if offer_id is not None and reservation is not None and reservation.id != offer_id:
+        raise ConflictError(
+            "That reservation is not the one open for this account — reload the sale."
+        )
     if account.availability not in SELLABLE_BY_HAND and reservation is None:
         raise ConflictError(
             f"An account that is {account.availability} cannot be recorded as sold."
@@ -446,7 +515,14 @@ def record(
     offer.quoted_price_cents = quoted_price_cents
     offer.price_cents = price_cents
     offer.price_source = "manual"
-    offer.sign_out_required = bool(buyer.requires_sign_out)
+    # "A sign-out is owed on this offer" — which is what the automated path means by it
+    # (`interpreter.sign_out_required or requires_sign_out`) and what the *"Handed over, but
+    # still signed in"* alert counts. The manual path recorded only the buyer's policy, so an
+    # optional sign-out the operator asked for and that then failed left an account marked sold
+    # with a live session and nothing saying so. The sale is written before the credential is
+    # destroyed on purpose (the reverse loses the money when the sign-out lands and the record
+    # does not); this is what makes that order's window visible.
+    offer.sign_out_required = sign_out or bool(buyer.requires_sign_out)
     offer.sent_at = offer.sent_at or now
     offer.replied_at = now
     offer.settled_at = None if sign_out else now
@@ -545,6 +621,7 @@ def record(
         "sale_id": sale.id,
         "availability": account.availability.value,
         "sign_out_task_id": task_id,
+        "replayed": False,
     }
 
 

@@ -146,8 +146,17 @@ POST   /accounts/{phone}/manual-sale/preview
                                              warnings, blockers, and — for a sign-out —
                                              the confirmation token and phrase
 POST   /accounts/{phone}/manual-sale         {buyer, price_cents, quoted_price_cents?, note?,
-                                             sign_out, confirm_token?} → 201 {offer_id,
-                                             sale_id, availability, sign_out_task_id}
+                                             sign_out, confirm_token?, offer_id?} → 201
+                                             {offer_id, sale_id, availability,
+                                             sign_out_task_id, replayed}. `offer_id` is the
+                                             reservation from …/start and is the **idempotency
+                                             key**: a second POST naming an offer that already
+                                             sold answers `replayed:true` and writes nothing,
+                                             so a double-click cannot book one number twice.
+                                             An `offer_id` that is not the reservation now
+                                             open is refused (409) rather than guessed at.
+                                             Optional — a sale recorded without ever opening
+                                             the drawer still works
 
 GET    /accounts/{phone}/readiness    could this account be sold right now, and if not,
                                       what is the FIRST thing to fix? The six checks in

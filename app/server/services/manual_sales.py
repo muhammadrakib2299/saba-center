@@ -130,6 +130,32 @@ def preview(session: Session, phone: str, buyer_key: str, *, sign_out: bool) -> 
     }
 
 
+def verification_window(buyer, note: str | None) -> int | None:
+    """How long this sale actually has, in seconds.
+
+    ``buyers.verification_seconds`` is one number for the whole buyer, and for TG-Lion that
+    is wrong: its receipt quotes a **per-country** wait — *"Country wait time: 6 hrs"* for
+    Suriname against the buyer-wide 18. A sale recorded by hand therefore counted down to a
+    deadline twelve hours later than the one the buyer had just stated, which is the
+    difference between "chase this now" and "it is fine".
+
+    The buyer's own receipt settles it, and the panel already asks for it: the note field's
+    placeholder is *"paste the buyer's confirmation line"*. When that line parses as a
+    receipt carrying a window, it wins — it is evidence, not a default. Anything else falls
+    back to the buyer's figure, which is all we had before.
+
+    The automated path has always done this (``selling.py`` uses the parsed reply's
+    ``verification_seconds``); only the manual path was guessing.
+    """
+    from ..domain.buyer_messages import parse_event
+
+    if note and note.strip():
+        event = parse_event(note)
+        if event is not None and event.verification_seconds:
+            return event.verification_seconds
+    return buyer.verification_seconds or None
+
+
 def record(
     session: Session,
     phone: str,
@@ -167,6 +193,7 @@ def record(
         safety.defuse(phone)
 
     now = utcnow()
+    window_seconds = verification_window(buyer, note)
     run = SellRun(
         buyer_id=buyer.id,
         state=RunState.COMPLETED,
@@ -202,9 +229,7 @@ def record(
         settled_at=None if sign_out else now,
         reviewed_at=now,
         verification_deadline_at=(
-            now + timedelta(seconds=buyer.verification_seconds)
-            if buyer.verification_seconds
-            else None
+            now + timedelta(seconds=window_seconds) if window_seconds else None
         ),
     )
     session.add(offer)

@@ -24,7 +24,7 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at §74, **7 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
+| **Branch** | `main` at §75, **9 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
 | **Tests** | **677 run — 672 passed, 5 skipped, 0 failed** (`pytest -q`, 2026-08-31) |
 | **Gates** | `ruff check` and `ruff format --check app/ tests/` clean; `tsc --noEmit` clean; the UI builds |
 | **Schema head in code** | `e2f7a9c14d58` — `account_conversations.details`. §68 added no migration: the two new quarantine reasons need none, because `reason` is a plain `VARCHAR(32)` with no CHECK constraint |
@@ -42,7 +42,7 @@ rather than appending to it; the dated entries below are the history.*
 | **Seller accounts** | **1 connected** — reconnected by the operator during the import, which is what let prices sync |
 | **Buyers** | 4 seeded, 3 active, 10 markers, `live_runs_enabled = 0` everywhere |
 | **Prices** | 410 rows — TG-Lion 184 · TG GET 197 · NewOne 29 |
-| **Sales** | 0 |
+| **Sales** | **1** — `+5978942416` (SR) to TG-Lion at $0.70, sold and signed out by hand at 12:02Z. The sign-out was proved against Telegram (§75). Window corrected to the 6 hours TG-Lion stated; it closes 18:02Z |
 | **Earlier backup** | the pre-reset tree at `D:\projects\SB Pro\TGSell_data_backup_20260831_161530` |
 | **Schema in this db** | `e2f7a9c14d58` — at head |
 | **Safe mode** | on · **The app** running on `127.0.0.1:8765`, vault unlocked, worker on |
@@ -7002,3 +7002,69 @@ Full suite **680 run — 675 passed, 5 skipped, 0 failed**.
 **Files.** `main.py` · `features/imports/ImportsPage.tsx` ·
 `features/inventory/InventoryPage.tsx` · `tests/test_the_interface_updates_without_a_hard_reload.py`
 · docs: TODO, README.
+
+## 75 · 2026-08-31 — The first real sale on this stock, and the clock it counts down to
+
+**Asked:** `+5978942416` was sold to TG-Lion by hand and signed out. Prove the sign-out really
+happened. Then look at the Sales page, where a column beside *Verified* should be counting
+something down.
+
+**The sign-out worked, and it was proved rather than asserted.** Every record said so — the
+offer's `signed_out`, the audit's `settlement.intent_sign_out` → `settlement.signed_out` four
+seconds later, the archive manifest — but all of those are our own bookkeeping. The archive
+under `vault/accounts/5978942416/sold/` is the session as it stood *before* `log_out()`, so
+dialling a copy of it asks Telegram directly. Copied to a temp file first, because Telethon
+writes to a session on connect and the archive is evidence:
+
+```
+connected to Telegram through the exit
+is_user_authorized(): False   -> the auth key is dead at Telegram's end
+archive untouched: True       (sha256 still matches the manifest)
+```
+
+The connection *succeeded* and the refusal came after it, which is what makes it an answer
+rather than a network failure. The archived `account.session` still hashes to the manifest's
+`896cbff9…`, so nothing was disturbed to find out.
+
+**The countdown did not exist.** `UI-UX.md` has described this column as "Pending with
+countdown" for several revisions; the table drew a static amber pill. So the one fact a
+pending sale is *about* — how long until it is either money or gone — was on no screen. A
+**Window** column now counts it down beside *Verified*: `5.8h left`, amber under an hour, then
+`overdue 2h` in red, re-rendered by the page's existing 60s ticker.
+
+**And it would have counted down to the wrong time.** `buyers.verification_seconds` is one
+number for a whole buyer — TG-Lion's is 18 hours — but TG-Lion's receipt quotes a **per-country**
+wait, and this Suriname sale came back with *"Country wait time: 6 hrs"*. The deadline we
+stored was `2026-09-01T06:02Z`; the truth was `2026-08-31T18:02Z`. **Twelve hours too
+generous**, on the page whose job is to say when to start chasing.
+
+Everything needed already existed. `buyer_messages._TGLION_WAIT_HOURS` has always read that
+line — its own comment says "TG-Lion's per-country receipt" — and the automated path has always
+used the parsed reply's `verification_seconds`. Only the panel the operator actually sells
+through was guessing. `manual_sales.verification_window` now parses the note, which the drawer
+already asks for by placeholder (*"paste the buyer's confirmation line"*): a receipt carrying a
+window wins, because it is evidence; anything else falls back to the buyer's figure, so nothing
+regresses for an operator who does not paste it. The live sale's deadline was corrected to the
+stated six hours under an audited `sale.window_corrected`.
+
+**Two things removed on the operator's instruction.** The **Δ** column — a third money column
+for one subtraction. What it signalled stayed: a shortfall still paints the **Paid** figure
+amber, still warms the row, and is still counted by the *Paid under quote* tile, so the fact is
+on screen three ways without a column of its own. And the inventory table's summary line lost
+two redundancies: "sellable" repeats the selected tab, "to sell" repeats the Ready column, so
+it reads `15 accounts · $9.55 on this page · 15 ready`.
+
+**A missing directory took the whole server down.** Five tests errored in the full run with
+`RuntimeError: Directory '…/dist/assets' does not exist` — because a `npm run build` was
+running beside them, and vite empties `dist/` before rewriting it. `StaticFiles` raises at
+*construction*, so `create_app()` died and took the API and the worker with it, for a UI
+problem. The mount is now conditional on the directory actually being there. The interface
+degrading is survivable; the server refusing to exist is not.
+
+**Verified.** `ruff check` and `ruff format --check` clean; `tsc --noEmit` clean; the UI builds.
+Six new tests: five pinning the window (the receipt wins, no receipt falls back, a receipt with
+no wait time falls back, and the recorded deadline end to end) and one for the half-built
+`dist/`.
+
+**Files.** `services/manual_sales.py` · `main.py` · `features/sales/SalesPage.tsx` ·
+`features/inventory/InventoryPage.tsx` · docs: UI-UX.

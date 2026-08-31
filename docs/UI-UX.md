@@ -255,9 +255,17 @@ it into a live-price screen made a current-price surface read as half a stock re
   with "all time" one click away.
 - Totals: count, gross, promised, adjustments, net. Per-buyer cards with the buyer's **own**
   balance/pending beside our figure (**B31**).
-- Table: date · phone (masked) · country · buyer · **quoted** · **paid** · price source
-  (`bot` / `parsed` — legacy rows visibly different, **F4**) · verification (Verified ✓ /
-  Pending with countdown) · receipt.
+- Table: date · phone (masked) · country · buyer · **quoted** · **paid** · verification
+  (Verified ✓ / Pending) · **Window** · price source (`bot` / `parsed` — legacy rows visibly
+  different, **F4**) · receipt.
+- **Window** is what the buyer said it would take, counted down: *5.5h left*, amber under an
+  hour, then *overdue 2h* in red. Until it closes a paid figure is a promise, not a balance,
+  and a sale still pending after it is the one that needs a person. The column had been
+  described here as "Pending with countdown" for several revisions while the table drew a
+  static pill; it exists as of 2026-08-31.
+- The **Δ** column was removed the same day — a third money column for one subtraction. What
+  it signalled stayed: a shortfall paints the **Paid** figure amber, warms the row, and is
+  counted by the *Paid under quote* tile, so the fact is on screen three ways.
 - Receipt drawer: the verbatim confirmation, the matched marker, the offer timeline.
 - CSV export for the current range and filters.
 - The table carries no panel header and no footer note (removed 2026-08-31): it names itself

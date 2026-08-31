@@ -4,10 +4,16 @@
  * The date range is always visible and always applied; the predecessor hid history behind a
  * config date and nobody noticed (**C8**).
  *
- * Quoted, paid and the difference sit side by side. A buyer that quotes $0.65 and credits
- * $0.40 is a fact worth seeing rather than absorbing, and the Δ column is the whole reason
- * this screen is not just a list — it is the only place a buyer quietly paying less than it
- * promised becomes visible.
+ * Quoted and paid sit side by side. A buyer that quotes $0.65 and credits $0.40 is a fact
+ * worth seeing rather than absorbing, and this screen is the only place it becomes visible.
+ *
+ * The Δ column that used to carry that was removed on 2026-08-31 as a third money column
+ * for one subtraction. What it signalled did not go with it: a shortfall still paints the
+ * **Paid** figure amber, still warms the whole row, and is still counted by the *Paid under
+ * quote* tile above — so the fact is on screen three ways without a column of its own.
+ *
+ * The **Window** column is the other half of the money: what the buyer said it would take.
+ * Until it closes, a paid figure is a promise rather than a balance.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -234,46 +240,6 @@ export function SalesPage() {
       total: (shown) => money(shown.reduce((sum, row) => sum + row.net_cents, 0)),
     },
     {
-      key: "delta",
-      header: "Δ",
-      width: "74px",
-      align: "right",
-      sortable: true,
-      title:
-        "Paid minus quoted, after any correction. Negative means the buyer credited less " +
-        "than it promised.",
-      // Net, not gross — Paid shows the net, and a Δ measured against the gross made the
-      // two columns disagree on the same row the moment an adjustment was recorded.
-      value: (row) => (row.quoted_price_cents ? row.net_cents - row.quoted_price_cents : 0),
-      total: (shown) => {
-        const sum = shown.reduce(
-          (acc, row) => acc + (row.quoted_price_cents ? row.net_cents - row.quoted_price_cents : 0),
-          0,
-        );
-        return (
-          <span className={sum < 0 ? "text-bad" : sum > 0 ? "text-good" : "text-faint"}>
-            {sum === 0 ? "0" : `${sum > 0 ? "+" : ""}${money(sum)}`}
-          </span>
-        );
-      },
-      render: (row) => {
-        if (!row.quoted_price_cents) return <span className="text-faint">—</span>;
-        const difference = row.net_cents - row.quoted_price_cents;
-        if (difference === 0) return <span className="text-faint">0</span>;
-        return (
-          <span
-            className={cx(
-              "font-semibold tabular-nums",
-              difference < 0 ? "text-bad" : "text-good",
-            )}
-          >
-            {difference > 0 ? "+" : ""}
-            {money(difference)}
-          </span>
-        );
-      },
-    },
-    {
       key: "verification",
       header: "Verified",
       width: "96px",
@@ -285,6 +251,20 @@ export function SalesPage() {
         ) : (
           <Pill value="pending" kind="plain" tone="warn" />
         ),
+    },
+    {
+      key: "window",
+      header: "Window",
+      title:
+        "How long the buyer said it would take. Money inside the window is not yours yet; a sale still pending after it has run out is the one to chase.",
+      width: "112px",
+      // Sorts by how much time is left — overdue first, then the most urgent. `verified`
+      // sorts last because it no longer has a deadline worth watching.
+      value: (row) =>
+        row.verified_at || !row.verification_deadline_at
+          ? Number.MAX_SAFE_INTEGER
+          : Date.parse(row.verification_deadline_at),
+      render: (row) => <Window sale={row} nowMs={nowMs} />,
     },
     {
       key: "source",
@@ -504,6 +484,54 @@ export function SalesPage() {
       </PageFill>
     </Page>
   );
+}
+
+/** What is left of the window the buyer named, counted down.
+ *
+ *  `UI-UX.md` has described this column as "Pending with countdown" for several revisions
+ *  and the table only ever drew a static pill, so the one fact a pending sale is about —
+ *  *how long until this is either money or gone* — was on no screen. TG-Lion says "Country
+ *  wait time: 6 hrs" and then either credits the account or marks it deleted; a sale still
+ *  pending after that is the one that needs a person.
+ *
+ *  Re-rendered by the page's 60s ticker, so it stays honest without its own timer. */
+function Window({ sale, nowMs }: { sale: SaleRow; nowMs: number }) {
+  if (sale.verified_at) return <span className="text-[11px] text-faint">—</span>;
+  if (!sale.verification_deadline_at)
+    return (
+      <span className="text-[11px] text-faint" title="This buyer named no window.">
+        no window
+      </span>
+    );
+
+  const left = Date.parse(sale.verification_deadline_at) - nowMs;
+  const stamp = new Date(sale.verification_deadline_at).toLocaleString();
+  if (left <= 0)
+    return (
+      <span
+        className="text-[11.5px] font-semibold text-bad"
+        title={`The window closed at ${stamp}. Ask the buyer, or reconcile.`}
+      >
+        overdue {short(-left)}
+      </span>
+    );
+  return (
+    <span
+      className={cx("text-[11.5px] tabular-nums", left < 3_600_000 ? "text-warn" : "text-muted")}
+      title={`The buyer's window closes at ${stamp}.`}
+    >
+      {short(left)} left
+    </span>
+  );
+}
+
+/** A duration in the largest unit that still says something useful: 6h, 45m, 2d. */
+function short(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = minutes / 60;
+  if (hours < 48) return `${hours < 10 ? Math.round(hours * 10) / 10 : Math.round(hours)}h`;
+  return `${Math.round(hours / 24)}d`;
 }
 
 /** True when the buyer credited less than it quoted. */

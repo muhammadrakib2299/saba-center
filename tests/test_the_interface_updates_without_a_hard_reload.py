@@ -38,3 +38,23 @@ def test_a_hashed_asset_is_not_forced_to_revalidate(client) -> None:
     asset = client.get("/" + match.group(1))
     assert asset.status_code == 200
     assert "no-cache" not in asset.headers.get("cache-control", "")
+
+
+def test_the_server_survives_a_missing_assets_directory(tmp_path, monkeypatch) -> None:
+    """`npm run build` empties `dist/` before rewriting it.
+
+    `StaticFiles` raises at construction when its directory is absent, so a start during a
+    rebuild took down the API and the worker — not just the interface. Five tests errored
+    exactly that way on 2026-08-31 because a build was running beside them.
+    """
+    from app.server import main
+
+    half_built = tmp_path / "dist"
+    half_built.mkdir()
+    (half_built / "index.html").write_text("<!doctype html><title>x</title>", encoding="utf-8")
+    monkeypatch.setattr(main, "WEB_DIST", half_built)
+
+    app = main.create_app()  # must not raise
+
+    assert app is not None
+    assert not any(getattr(route, "name", "") == "assets" for route in app.routes)

@@ -156,7 +156,14 @@ def create_app() -> FastAPI:
     app.include_router(sellers.router, prefix=api_prefix)
 
     if WEB_DIST.is_dir():
-        app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
+        # Mounted only when it is really there. `StaticFiles` raises at *construction* if the
+        # directory is missing, so `create_app()` — and with it the API, the worker and the
+        # tests — died on a `dist/` that had an `index.html` but no `assets/`. That is not a
+        # hypothetical: `npm run build` empties the directory before rewriting it, so any
+        # start during a rebuild hit it, and five tests errored that way on 2026-08-31.
+        # The UI degrading is survivable; the server refusing to exist is not.
+        if (WEB_DIST / "assets").is_dir():
+            app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
 
         @app.get("/{full_path:path}", include_in_schema=False)
         async def spa(full_path: str):

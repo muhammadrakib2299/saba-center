@@ -109,12 +109,23 @@ Row actions: open drawer · verify · hold/release · quarantine · copy phone.
 Bulk: verify · hold · release · **Sell selected →**.
 
 State quick-tabs sit above the table with live counts:
-**All · Ready · Sellable · Unverified · [2FA] · [Offered] · Sold · [Set aside]**.
+**All · Ready · Sellable · [Awaiting proof] · [2FA] · [Offered] · Sold · [Set aside]**.
+
+In the ordinary case that is four tabs. The bracketed ones appear only when they hold
+something.
 
 *Ready* leads because it is the question the operator opens the page to ask, and it is not
 the same as *Sellable* — on a day when the exits are down, every sellable account is blocked.
 The bracketed tabs appear only when they hold something, which keeps the bar short without
 ever hiding a non-zero state.
+
+*Unverified* is not a standing tab either (2026-08-31). Imports are meant to produce accounts
+that sign in, so normally nothing is in it. It cannot be dropped outright, because under
+**D41** it is also where an account waits when Telegram could not be *reached* — a refusal
+removes the row, a network failure never does. With every exit rejecting on 2026-08-31 all
+seven accounts sat there, and with no tab an operator would import seven and read
+*Sellable 0 · Ready 0* with nothing on screen holding them. So it appears only when something
+is waiting, labelled **Awaiting proof** — the same words D41 and the import report use.
 
 *Held* has no tab (removed 2026-08-31): holding is still an action in each row's `…` menu and
 `held` is still an option in the Status column filter, so a held account is found there. The

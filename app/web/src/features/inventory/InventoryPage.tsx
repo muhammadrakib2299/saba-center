@@ -668,7 +668,19 @@ export function InventoryPage() {
                 { value: "", label: "All", count: stats.data?.total },
                 { value: "ready", label: "Ready", count: stats.data?.ready ?? 0 },
                 { value: "sellable", label: "Sellable", count: mix.sellable ?? 0 },
-                { value: "unverified", label: "Unverified", count: mix.unverified ?? 0 },
+                // Not a standing category. Imports are meant to produce accounts that sign
+                // in, so in the ordinary case this is empty and the tab is not there.
+                //
+                // It cannot be removed outright, because under D41 this is also where an
+                // account waits when Telegram could not be *reached* — a refusal removes the
+                // row, but a network failure never does. With every exit rejecting on
+                // 2026-08-31 all seven accounts sat here, and with no tab the operator would
+                // have imported seven and seen "Sellable 0 · Ready 0" with nothing on screen
+                // holding them. So it appears only when something is actually waiting, under
+                // the name D41 and the import report both use.
+                ...((mix.unverified ?? 0) > 0
+                  ? [{ value: "unverified", label: "Awaiting proof", count: mix.unverified ?? 0 }]
+                  : []),
                 ...((mix.locked_2fa ?? 0) > 0
                   ? [{ value: "locked_2fa", label: "2FA", count: mix.locked_2fa ?? 0 }]
                   : []),

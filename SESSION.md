@@ -24,7 +24,7 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at §71, **4 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
+| **Branch** | `main` at §72, **5 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
 | **Tests** | **677 run — 672 passed, 5 skipped, 0 failed** (`pytest -q`, 2026-08-31) |
 | **Gates** | `ruff check` and `ruff format --check app/ tests/` clean; `tsc --noEmit` clean; the UI builds |
 | **Schema head in code** | `e2f7a9c14d58` — `account_conversations.details`. §68 added no migration: the two new quarantine reasons need none, because `reason` is a plain `VARCHAR(32)` with no CHECK constraint |
@@ -6884,3 +6884,33 @@ and no checkboxes, Imports reads *Nothing imported yet*, and the sidebar has no 
 
 **Files.** `app/web/src/App.tsx` · `features/inventory/InventoryPage.tsx` ·
 `features/lab/AccountsLabPage.tsx` (deleted) · docs: UI-UX, README.
+
+## 72 · 2026-08-31 — Unverified stops being a category and becomes a condition
+
+**Asked:** remove the *Unverified* tab — "when we import accounts, that time we must be
+verified them, and only verified, those accounts whose session is active/live, that means
+sellable and ready, only those accounts we will import".
+
+That is **D41** restated, and it is right about the ordinary case: an import is supposed to
+produce accounts that sign in, so a permanent tab counting the ones that have not is a
+category the workflow does not have.
+
+**But it cannot simply go.** `unverified` is not only the gap between the copy and the verify
+task; under D41 it is also where an account *waits when Telegram could not be reached*. Only
+Telegram's own refusal removes a row — a network failure never does, deliberately, because
+otherwise one stale password empties the inventory. That is not hypothetical here: earlier the
+same day every exit on this desktop was rejecting our credentials, and all seven accounts would
+have sat exactly there. With no tab, the operator would import seven, read *Sellable 0 · Ready
+0*, and have nothing on screen holding the seven — the same "state with no tab" fault §69 fixed
+for `offered`.
+
+**So it is conditional rather than absent**, like `2FA`, `Offered` and `Set aside`: present
+only when something is actually waiting, and labelled **Awaiting proof**, which is the phrase
+D41 and the import report's tiles already use. In the ordinary case the bar is four tabs —
+**All · Ready · Sellable · Sold** — which is what the operator asked to see.
+
+**Verified.** `tsc --noEmit` clean; the UI builds; the suite is untouched at **677 run — 672
+passed, 5 skipped, 0 failed**. Confirmed on screen against the empty database: the bar reads
+*All 0 · Ready 0 · Sellable 0 · Sold 0*.
+
+**Files.** `features/inventory/InventoryPage.tsx` · docs: UI-UX.

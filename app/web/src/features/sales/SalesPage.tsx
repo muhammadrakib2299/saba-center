@@ -400,9 +400,9 @@ export function SalesPage() {
               busy={sales.isFetching}
               error={sales.error}
               onRetry={() => sales.refetch()}
-              skeleton={<SkeletonChart height={116} />}
+              skeleton={<SkeletonChart height={100} />}
             >
-              <AreaLine data={daily} height={118} format={(cents) => money(cents)} />
+              <AreaLine data={daily} height={102} format={(cents) => money(cents)} />
             </Panel>
 
             <Panel
@@ -413,7 +413,7 @@ export function SalesPage() {
               error={summary.error}
               onRetry={() => summary.refetch()}
               bodyClassName="scroll-area p-3"
-              className="max-h-[186px]"
+              className="max-h-[164px]"
             >
               {(summary.data?.per_buyer.length ?? 0) === 0 ? (
                 <EmptyState title="Nothing sold in this range" compact />
@@ -446,15 +446,11 @@ export function SalesPage() {
             </Panel>
           </div>
 
-          <Panel
-            title="Every sale"
-            icon={<Icon.Sales size={13} {...ICON} />}
-            fill
-            bodyClassName="p-0"
-            rise={3}
-            busy={sales.isFetching}
-            footer="Integer cents at the moment of sale, with the buyer's own line kept as evidence. Nothing here is re-derived from text."
-          >
+          {/* No panel header and no footer note: the table names itself in its own toolbar
+              ("0 sales"), and the two lines cost about seventy pixels that the rows want more
+              — the empty state was being clipped. `Panel` renders no header at all without a
+              title, so this is a removal rather than a blank bar. */}
+          <Panel fill bodyClassName="p-0" rise={3}>
             <DataTable
               id="sales"
               rows={rows}

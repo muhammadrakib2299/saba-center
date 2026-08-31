@@ -24,7 +24,7 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at §72, **5 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
+| **Branch** | `main` at §73, **6 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
 | **Tests** | **677 run — 672 passed, 5 skipped, 0 failed** (`pytest -q`, 2026-08-31) |
 | **Gates** | `ruff check` and `ruff format --check app/ tests/` clean; `tsc --noEmit` clean; the UI builds |
 | **Schema head in code** | `e2f7a9c14d58` — `account_conversations.details`. §68 added no migration: the two new quarantine reasons need none, because `reason` is a plain `VARCHAR(32)` with no CHECK constraint |
@@ -6914,3 +6914,26 @@ passed, 5 skipped, 0 failed**. Confirmed on screen against the empty database: t
 *All 0 · Ready 0 · Sellable 0 · Sold 0*.
 
 **Files.** `features/inventory/InventoryPage.tsx` · docs: UI-UX.
+
+## 73 · 2026-08-31 — Two lines off the Sales page, and the room they were taking
+
+**Asked:** remove the *Every sale* panel heading and the footer note — *"Integer cents at the
+moment of sale, with the buyer's own line kept as evidence. Nothing here is re-derived from
+text."* — and make the table taller.
+
+Both were doing the same thing: explaining the page to someone reading it for the first time,
+at the cost of the rows. The table already names itself in its own toolbar (*0 sales*), and
+`Panel` renders no header at all without a title, so the heading is a genuine removal rather
+than a blank bar. The footer said something true — **B12** and **F4** — but a screen the
+operator reads every day is not where an invariant needs restating; it stays in `PRODUCT.md`
+and `UI-UX.md`.
+
+Between them they were about seventy pixels, and the page is a three-row grid whose last row
+is the table, so the rows get all of it. The charts above gave up a little more: the revenue
+line 118px → 102px, the by-buyer panel 186px → 164px. The empty state had been clipped
+mid-sentence at the bottom of the panel; it now sits with its hint and room to spare.
+
+**Verified.** `tsc --noEmit` clean; the UI builds; the suite is untouched at **677 run — 672
+passed, 5 skipped, 0 failed**. Confirmed on screen.
+
+**Files.** `features/sales/SalesPage.tsx` · docs: UI-UX.

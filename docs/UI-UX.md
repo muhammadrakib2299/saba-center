@@ -260,6 +260,12 @@ it into a live-price screen made a current-price surface read as half a stock re
   Pending with countdown) · receipt.
 - Receipt drawer: the verbatim confirmation, the matched marker, the offer timeline.
 - CSV export for the current range and filters.
+- The table carries no panel header and no footer note (removed 2026-08-31): it names itself
+  in its own toolbar, and the two lines cost about seventy pixels the rows wanted — the empty
+  state was being clipped. The charts above it were trimmed for the same reason. That integer
+  cents are stored at the moment of sale, with the buyer's line kept as evidence and nothing
+  re-derived from text, remains true and is documented where it belongs
+  (**B12**, **F4**, `PRODUCT.md`); it was not something the screen needed to repeat.
 
 ### 4.6 Buyers
 

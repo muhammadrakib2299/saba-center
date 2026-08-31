@@ -51,6 +51,7 @@ import {
   SkeletonText,
   Stat,
   cx,
+  downloadFile,
   money,
   problemOf,
   useTicker,
@@ -88,6 +89,7 @@ export function AccountDetailPage() {
   const [reconnecting, setReconnecting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const seller = useQuery({
     queryKey: ["seller", phone],
@@ -122,6 +124,21 @@ export function AccountDetailPage() {
       navigate("/profile");
     },
     onError: (error) => toast.error("Could not disconnect", problemOf(error)?.detail),
+  });
+  const remove = useMutation({
+    mutationFn: () => api.sellerDelete(phone),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ["seller", phone] });
+      queryClient.invalidateQueries({ queryKey: ["sellers"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["buyers"] });
+      toast.success(
+        "Account deleted",
+        "It and everything recorded through it are gone from this app. Telegram was not signed out.",
+      );
+      navigate("/profile");
+    },
+    onError: (error) => toast.error("Could not delete", problemOf(error)?.detail),
   });
   const importHistory = useMutation({
     mutationFn: () => api.startSellerHistorySync(phone),
@@ -223,8 +240,11 @@ export function AccountDetailPage() {
                       Copy phone number
                     </MenuItem>
                     <MenuDivider />
-                    <MenuItem icon={<Icon.Delete size={13} {...ICON} />} tone="danger" onClick={() => { close(); setDisconnecting(true); }}>
-                      Disconnect
+                    <MenuItem icon={<Icon.Link size={13} {...ICON} />} tone="danger" onClick={() => { close(); setDisconnecting(true); }}>
+                      Disconnect (keep its record)
+                    </MenuItem>
+                    <MenuItem icon={<Icon.Delete size={13} {...ICON} />} tone="danger" onClick={() => { close(); setDeleting(true); }}>
+                      Delete account and its record
                     </MenuItem>
                   </div>
                 )}
@@ -323,6 +343,31 @@ export function AccountDetailPage() {
           loading={disconnect.isPending}
           onConfirm={() => disconnect.mutate()}
           onCancel={() => setDisconnecting(false)}
+        />
+      )}
+      {deleting && data && (
+        <ConfirmDialog
+          title="Delete this account?"
+          tone="danger"
+          icon={<Icon.Delete size={16} {...ICON} />}
+          body={
+            <>
+              {name} will be removed from this app together with everything recorded through it:
+              its {data.conversations.toLocaleString()} scanned conversations, the{" "}
+              {data.history_messages.toLocaleString()} buyer messages on record, its buyer books and
+              its sync history. Sales it took part in stay.
+              <span className="mt-2 block text-muted">
+                The Telegram account itself is untouched — nothing is signed out. Its local session
+                file is moved to <span className="font-mono">data/quarantine</span>, not destroyed.
+                You can connect the number again at any time.
+              </span>
+            </>
+          }
+          confirmLabel="Delete account"
+          cancelLabel="Keep it"
+          loading={remove.isPending}
+          onConfirm={() => remove.mutate()}
+          onCancel={() => setDeleting(false)}
         />
       )}
     </Page>
@@ -915,11 +960,10 @@ function ConversationsTab({ phone, onReconnect }: { phone: string; onReconnect: 
             className="w-56"
           />
           <Segmented value={type} onChange={(next) => { setType(next); setPage(1); }} options={TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} size="sm" />
-          {rows.length > 0 && (
-            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => window.open(api.sellerConversationsExportUrl(phone), "_blank")}>
-              <Icon.Export size={12} {...ICON} />
-              CSV
-            </Button>
+          {(rows.length > 0 || (scan.data?.total_conversations ?? 0) > 0) && (
+            <div className="ml-auto">
+              <ExportMenu phone={phone} total={scan.data?.total_conversations ?? total} />
+            </div>
           )}
         </div>
 
@@ -986,6 +1030,56 @@ function ConversationsTab({ phone, onReconnect }: { phone: string; onReconnect: 
         />
       )}
     </>
+  );
+}
+
+/** Every conversation of the latest scan as a file — the whole account, not the page or the
+ *  filter on screen. Three shapes because three readers: a workbook for a person in Excel (a
+ *  sheet per kind, names in any script, dates as dates, links clickable), CSV for whatever
+ *  else eats a spreadsheet, JSON for a program. The browser saves the file itself; nothing
+ *  here reads Telegram, and nothing in the file is a message. */
+function ExportMenu({ phone, total }: { phone: string; total: number }) {
+  return (
+    <Dropdown
+      width={264}
+      trigger={({ toggle }) => (
+        <Button size="sm" variant="ghost" onClick={toggle} title="Download every conversation of this account">
+          <Icon.Export size={12} {...ICON} />
+          Export
+          <Icon.ChevronDown size={11} {...ICON} />
+        </Button>
+      )}
+    >
+      {(close) => (
+        <div className="py-1">
+          <p className="px-3 pb-1.5 pt-1 text-[10.5px] leading-snug text-faint">
+            All {total.toLocaleString()} conversations of the latest scan — names, ids, usernames,
+            flags and counts. Never messages.
+          </p>
+          <MenuItem
+            icon={<Icon.Export size={13} {...ICON} />}
+            right={<span className="font-mono text-[10.5px] text-faint">.xlsx</span>}
+            onClick={() => { close(); downloadFile(api.sellerConversationsExportUrl(phone, "xlsx")); }}
+          >
+            Excel workbook — a sheet per kind
+          </MenuItem>
+          <MenuItem
+            icon={<Icon.Columns size={13} {...ICON} />}
+            right={<span className="font-mono text-[10.5px] text-faint">.csv</span>}
+            onClick={() => { close(); downloadFile(api.sellerConversationsExportUrl(phone, "csv")); }}
+          >
+            CSV — for another spreadsheet
+          </MenuItem>
+          <MenuItem
+            icon={<Icon.Document size={13} {...ICON} />}
+            right={<span className="font-mono text-[10.5px] text-faint">.json</span>}
+            onClick={() => { close(); downloadFile(api.sellerConversationsExportUrl(phone, "json")); }}
+          >
+            JSON — for a program
+          </MenuItem>
+        </div>
+      )}
+    </Dropdown>
   );
 }
 

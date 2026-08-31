@@ -451,6 +451,9 @@ class AccountConversationOut(BaseModel):
     last_activity_at: datetime | None
     member_count: int | None = None
     unread_count: int | None = None
+    details: dict | None = None
+    """The rest of what the scan read, keyed like ``DialogDetails`` plus ``verified``. Null
+    for rows stored before the scan kept it. Names, flags, counts and dates — never text."""
 
 
 class TaskOut(BaseModel):
@@ -1031,6 +1034,18 @@ class DialogOut(BaseModel):
     username: str | None = None
     participants: int | None = None
     verified: bool = False
+
+
+class SellerDeleteOut(BaseModel):
+    """What deleting a connected account removed, and where its session file went."""
+
+    deleted: str
+    removed: dict[str, int]
+    """``conversations`` · ``scans`` · ``buyer_messages`` · ``buyer_books`` · ``sync_runs``
+    · ``tasks`` — the rows that went with the account."""
+    session_file: str
+    """``quarantined`` (moved to ``data/quarantine/seller_session/``) · ``absent`` ·
+    ``left_in_place`` (a live client held it open; it is orphaned, not active)."""
 
 
 class SellerLoginOut(BaseModel):

@@ -97,6 +97,7 @@ export function ProfilePage() {
   const [browsing, setBrowsing] = useState<SellerRow | null>(null);
   const [editing, setEditing] = useState<SellerRow | null>(null);
   const [disconnecting, setDisconnecting] = useState<SellerRow | null>(null);
+  const [deleting, setDeleting] = useState<SellerRow | null>(null);
 
   const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
   const onboarding = useQuery({ queryKey: ["onboarding"], queryFn: api.onboarding });
@@ -125,6 +126,24 @@ export function ProfilePage() {
       toast.success("Forgotten locally", `${phone} is no longer used. Telegram was not signed out.`);
     },
     onError: (error) => toast.error("Could not disconnect", problemOf(error)?.detail),
+  });
+
+  // Delete is the other answer: the account and everything recorded through it leave the
+  // app. Telegram is still never signed out — the session file is quarantined, not destroyed.
+  const remove = useMutation({
+    mutationFn: (phone: string) => api.sellerDelete(phone),
+    onSuccess: (_result, phone) => {
+      queryClient.invalidateQueries({ queryKey: ["sellers"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["onboarding"] });
+      queryClient.invalidateQueries({ queryKey: ["buyers"] });
+      setDeleting(null);
+      toast.success(
+        "Account deleted",
+        `${phone} and everything recorded through it are gone from this app. Telegram was not signed out.`,
+      );
+    },
+    onError: (error) => toast.error("Could not delete", problemOf(error)?.detail),
   });
 
   const syncAll = useMutation({
@@ -222,13 +241,16 @@ export function ProfilePage() {
                     onBrowse={() => setBrowsing(seller)}
                     onEdit={() => setEditing(seller)}
                     onDisconnect={() => setDisconnecting(seller)}
+                    onDelete={() => setDeleting(seller)}
                   />
                 ))}
               </div>
 
               <p className="px-1 pb-2 text-[11px] leading-relaxed text-faint">
-                Disconnecting forgets an account here. It does not sign it out of Telegram — that is
-                reserved for Inventory, where signing out is what completes a sale.
+                Disconnecting forgets an account here and keeps its record for a reconnect. Deleting
+                removes the account with everything recorded through it — scans, conversations, buyer
+                history, books. Neither signs it out of Telegram — that is reserved for Inventory,
+                where signing out is what completes a sale.
               </p>
             </>
           )}
@@ -283,6 +305,33 @@ export function ProfilePage() {
           onCancel={() => setDisconnecting(null)}
         />
       )}
+
+      {deleting && (
+        <ConfirmDialog
+          title="Delete this account?"
+          tone="danger"
+          icon={<Icon.Delete size={16} {...ICON} />}
+          body={
+            <>
+              {deleting.label || deleting.phone_masked} will be removed from this app together with
+              everything recorded through it: its {deleting.conversations.toLocaleString()} scanned
+              conversations, the {deleting.history_messages.toLocaleString()} buyer messages on
+              record, its buyer books and its sync history. Sales it took part in stay.
+              <span className="mt-2 block text-muted">
+                The Telegram account itself is untouched — it stays signed in on your phone, and
+                nothing is signed out. Its local session file is moved to{" "}
+                <span className="font-mono">data/quarantine</span>, not destroyed. You can connect
+                the number again at any time.
+              </span>
+            </>
+          }
+          confirmLabel="Delete account"
+          cancelLabel="Keep it"
+          loading={remove.isPending}
+          onConfirm={() => remove.mutate(deleting.phone)}
+          onCancel={() => setDeleting(null)}
+        />
+      )}
     </Page>
   );
 }
@@ -311,6 +360,7 @@ function AccountCard({
   onBrowse,
   onEdit,
   onDisconnect,
+  onDelete,
 }: {
   seller: SellerRow;
   rise: 1 | 2 | 3 | 4;
@@ -319,6 +369,7 @@ function AccountCard({
   onBrowse: () => void;
   onEdit: () => void;
   onDisconnect: () => void;
+  onDelete: () => void;
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -503,9 +554,21 @@ function AccountCard({
           Buyers
         </Button>
 
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-1">
+          {/* On the card, not only behind ⋯: "remove this account" was the one thing the
+              page could not do at all — Disconnect keeps the card. Confirmed before it acts. */}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-bad hover:bg-bad-soft hover:text-bad"
+            title="Delete this account and everything recorded through it. Telegram is not signed out."
+            onClick={onDelete}
+          >
+            <Icon.Delete size={11} {...ICON} />
+            Delete
+          </Button>
           <Dropdown
-            width={220}
+            width={240}
             trigger={({ open, toggle }) => (
               <IconButton label="More actions" active={open} onClick={toggle} size="sm">
                 <Icon.More size={15} {...ICON} />
@@ -557,8 +620,11 @@ function AccountCard({
                   </MenuItem>
                 ) : null}
                 <MenuDivider />
-                <MenuItem icon={<Icon.Delete size={13} {...ICON} />} tone="danger" onClick={() => { close(); onDisconnect(); }}>
-                  Disconnect
+                <MenuItem icon={<Icon.Link size={13} {...ICON} />} tone="danger" onClick={() => { close(); onDisconnect(); }}>
+                  Disconnect (keep its record)
+                </MenuItem>
+                <MenuItem icon={<Icon.Delete size={13} {...ICON} />} tone="danger" onClick={() => { close(); onDelete(); }}>
+                  Delete account and its record
                 </MenuItem>
               </div>
             )}

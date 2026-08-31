@@ -313,8 +313,28 @@ export const api = {
     request<ConversationRead>(
       `/sellers/${encodeURIComponent(phone)}/conversations/${conversationId}/messages${qs(params)}`,
     ),
-  sellerConversationsExportUrl: (phone: string, scanId?: number) =>
-    `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/export.csv${qs({ scan_id: scanId })}`,
+  /** Every conversation of the latest scan as a file — `xlsx` (a workbook, a sheet per kind),
+   *  `csv` (UTF-8 with a BOM) or `json` (typed). Metadata only, like the table. A URL: the
+   *  browser saves the file itself, with the server's filename. */
+  sellerConversationsExportUrl: (phone: string, format: ConversationExportFormat = "xlsx", scanId?: number) =>
+    ({
+      xlsx: `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/export.xlsx${qs({ scan_id: scanId })}`,
+      csv: `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/export.csv${qs({ scan_id: scanId })}`,
+      json: `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/export.json${qs({ scan_id: scanId })}`,
+    })[format],
+  /** One chat's history as a file, read live from Telegram back to `days` ago (the server's
+   *  default is 90) — `txt` reads like the drawer, `json` keeps every field. Built on the
+   *  server, streamed to the browser, kept nowhere. */
+  sellerConversationExportUrl: (
+    phone: string,
+    conversationId: number,
+    format: ChatExportFormat = "txt",
+    days?: number,
+  ) =>
+    ({
+      txt: `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/${conversationId}/export.txt${qs({ days })}`,
+      json: `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/${conversationId}/export.json${qs({ days })}`,
+    })[format],
 
   sellerStart: (phone: string) =>
     request<SellerLogin>("/sellers/login/start", {
@@ -339,8 +359,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  /** Forget it locally, keeping the record for a reconnect. Telegram is not signed out. */
   sellerDisconnect: (phone: string) =>
-    request<Record<string, string>>(`/sellers/${encodeURIComponent(phone)}`, { method: "DELETE" }),
+    request<Record<string, string>>(`/sellers/${encodeURIComponent(phone)}/disconnect`, {
+      method: "POST",
+    }),
+  /** Delete it and everything recorded through it. Telegram is not signed out; the session
+   *  file is quarantined, not destroyed. 409 while a sale runs through it. */
+  sellerDelete: (phone: string) =>
+    request<SellerDeleted>(`/sellers/${encodeURIComponent(phone)}`, { method: "DELETE" }),
 
   sellOverview: (body: { countries?: string[]; phones?: string[] }) =>
     request<SellOverview>("/sell/overview", { method: "POST", body: JSON.stringify(body) }),
@@ -808,7 +835,52 @@ export type AccountConversation = {
   member_count: number | null;
   /** At scan time. */
   unread_count: number | null;
+  /** The rest of what the scan read — names, standing flags, shape, presence, the dialog's
+   *  own state — keyed like the server's `DialogDetails` plus `verified`. Null for rows
+   *  stored before the scan kept it. Never message content. */
+  details: ConversationDetails | null;
 };
+
+export type ConversationDetails = {
+  first_name?: string;
+  last_name?: string;
+  phone?: string;
+  is_contact?: boolean;
+  is_mutual_contact?: boolean;
+  is_premium?: boolean;
+  is_deleted?: boolean;
+  is_support?: boolean;
+  /** `online` · `recently` · `within_week` · `within_month` · an ISO moment · "" */
+  last_seen?: string;
+  scam?: boolean;
+  fake?: boolean;
+  restricted?: boolean;
+  restriction_reason?: string;
+  has_photo?: boolean;
+  /** `basic` · `supergroup` · `forum` · `gigagroup` · `broadcast`; "" for a person or bot. */
+  chat_kind?: string;
+  is_creator?: boolean;
+  is_admin?: boolean;
+  has_left?: boolean;
+  joined_at?: string | null;
+  has_linked_chat?: boolean;
+  protected_content?: boolean;
+  slow_mode?: boolean;
+  is_deactivated?: boolean;
+  mute_until?: string | null;
+  unread_mentions?: number | null;
+  unread_reactions?: number | null;
+  last_message_id?: number | null;
+  last_message_outgoing?: boolean | null;
+  has_draft?: boolean;
+  verified?: boolean;
+};
+
+/** The file shapes `sellerConversationsExportUrl` serves. */
+export type ConversationExportFormat = "xlsx" | "csv" | "json";
+
+/** The file shapes `sellerConversationExportUrl` — one chat's history — serves. */
+export type ChatExportFormat = "txt" | "json";
 
 /** One message, read live from Telegram. Never stored — see `sellerConversationMessages`. */
 export type ChatMessage = {
@@ -1031,6 +1103,14 @@ export type SellerRow = {
   /** Price-channel posts on record from the channels this account follows. */
   history_posts: number;
   history_synced_at: string | null;
+};
+
+/** What deleting a connected account removed, and where its session file went. */
+export type SellerDeleted = {
+  deleted: string;
+  /** `conversations` · `scans` · `buyer_messages` · `buyer_books` · `sync_runs` · `tasks` */
+  removed: Record<string, number>;
+  session_file: "quarantined" | "absent" | "left_in_place";
 };
 
 /** A buyer one connected account can reach, and how many of its price feeds it follows. */

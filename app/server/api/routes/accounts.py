@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from ...domain.errors import NotFoundError
 from ...domain.phones import country_name, mask
 from ...domain.states import Availability
-from ...infra.models import Proxy
+from ...infra.models import ConversationScan, Proxy
 from ...infra.secrets import secret_box
 from ...infra.vault import Vault
 from ...services import audit, conversations, inventory, manual_sales, readiness
@@ -547,50 +547,31 @@ def export_conversations_csv(
     scan_id: int | None = None,
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
-):
-    """The classified conversations, as a spreadsheet — metadata only, never content."""
-    import csv
-    import io
+) -> Response:
+    """The classified conversations, as a spreadsheet — metadata only, never content. Every
+    row of the latest scan (or of ``scan_id``), through the same builder the connected
+    accounts use."""
 
-    from fastapi.responses import StreamingResponse
+    from ...infra.db import utcnow
+    from ...services import conversation_export as export_service
 
     account = inventory.get_account(session, phone)
-    rows = conversations.list_conversations(session, account.id, scan_id=scan_id, limit=500)
-
-    def safe(value: object) -> str:
-        text = "" if value is None else str(value)
-        return "'" + text if text[:1] in ("=", "+", "-", "@") else text
-
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(
-        [
-            "conversation_type",
-            "title",
-            "username",
-            "external_conversation_id",
-            "is_archived",
-            "is_pinned",
-            "last_activity_at",
-        ]
+    rows = conversations.all_conversations(session, account_id=account.id, scan_id=scan_id)
+    scan = session.get(ConversationScan, rows[0].scan_id) if rows else None
+    context = export_service.ExportContext(
+        phone=phone,
+        generated_at=utcnow(),
+        scan_id=scan.id if scan is not None else None,
+        scanned_at=(scan.finished_at or scan.started_at) if scan is not None else None,
     )
-    for row in rows:
-        writer.writerow(
-            [
-                row.conversation_type.value,
-                safe(row.title),
-                safe(row.username),
-                row.external_conversation_id or "",
-                "yes" if row.is_archived else "",
-                "yes" if row.is_pinned else "",
-                row.last_activity_at.isoformat() if row.last_activity_at else "",
-            ]
-        )
-    buffer.seek(0)
-    return StreamingResponse(
-        iter([buffer.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="conversations-{phone}.csv"'},
+    body, media_type = export_service.render(rows, context, "csv")
+    return Response(
+        content=body,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="conversations-{phone}.csv"',
+            "Cache-Control": "no-store",
+        },
     )
 
 

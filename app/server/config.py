@@ -72,6 +72,16 @@ class Settings(BaseSettings):
     are read and kept on record, and the cap every later top-up keeps to. The operator asked
     for ninety days on 2026-08-29. Set via ``TGSELL_BUYER_HISTORY_DAYS``."""
 
+    chat_export_days: int = 90
+    """How far back the drawer's download reads one chat, live, when the request names no
+    window. The operator asked for at least three months on 2026-08-31. Set via
+    ``TGSELL_CHAT_EXPORT_DAYS``."""
+
+    chat_export_max_messages: int = 20000
+    """The most messages one chat download reads before it stops and says so at the foot of
+    the file — a busy buyer bot writes three thousand lines in eighteen days, and a request
+    has to end. Set via ``TGSELL_CHAT_EXPORT_MAX_MESSAGES``."""
+
     # --- proxy provider ------------------------------------------------------
     #
     # kookeey's residential gateway takes the whole proxy in the credential itself:

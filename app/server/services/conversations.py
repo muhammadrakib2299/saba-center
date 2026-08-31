@@ -193,14 +193,75 @@ def cancel_seller_scan(
     return _cancel(session, _active_scan(session, seller_account_id=seller_account_id))
 
 
+def _owner_rows(*, account_id: int | None = None, seller_account_id: int | None = None):
+    """The conversation rows that belong to one owner — exactly one of the two is passed."""
+    if seller_account_id is not None:
+        return AccountConversation.seller_account_id == seller_account_id
+    return AccountConversation.account_id == account_id
+
+
+def latest_detailed_scan_id(
+    session: Session, *, account_id: int | None = None, seller_account_id: int | None = None
+) -> int | None:
+    """The newest scan that left rows behind for this owner — what *the conversations*
+    means when no scan is named.
+
+    Before 2026-08-31 every scan stacked its rows on top of the last scan's, and a listing
+    that named no scan returned all of them: four scans of 97 chats read as 388
+    conversations. A database from before then can still hold the stack until its next
+    rescan clears it, so the default answers from the newest set rather than from all.
+    """
+    from sqlalchemy import func
+
+    return session.scalar(
+        select(func.max(AccountConversation.scan_id)).where(
+            _owner_rows(account_id=account_id, seller_account_id=seller_account_id)
+        )
+    )
+
+
 def list_conversations(
     session: Session, account_id: int, *, scan_id: int | None = None, limit: int = 200
 ) -> list[AccountConversation]:
-    stmt = select(AccountConversation).where(AccountConversation.account_id == account_id)
-    if scan_id is not None:
-        stmt = stmt.where(AccountConversation.scan_id == scan_id)
+    if scan_id is None:
+        scan_id = latest_detailed_scan_id(session, account_id=account_id)
+        if scan_id is None:
+            return []
+    stmt = select(AccountConversation).where(
+        AccountConversation.account_id == account_id, AccountConversation.scan_id == scan_id
+    )
     return list(
         session.scalars(stmt.order_by(AccountConversation.id.desc()).limit(min(limit, 500)))
+    )
+
+
+def all_conversations(
+    session: Session,
+    *,
+    account_id: int | None = None,
+    seller_account_id: int | None = None,
+    scan_id: int | None = None,
+) -> list[AccountConversation]:
+    """Every row of one scan — the latest by default — with no page bound.
+
+    The export reads this. It used to read the paged listing at its page bound and stop
+    there, so an account with more chats than a page got a file with a page's worth.
+    """
+    if scan_id is None:
+        scan_id = latest_detailed_scan_id(
+            session, account_id=account_id, seller_account_id=seller_account_id
+        )
+        if scan_id is None:
+            return []
+    return list(
+        session.scalars(
+            select(AccountConversation)
+            .where(
+                _owner_rows(account_id=account_id, seller_account_id=seller_account_id),
+                AccountConversation.scan_id == scan_id,
+            )
+            .order_by(AccountConversation.id)
+        )
     )
 
 
@@ -218,11 +279,14 @@ def page_seller_conversations(
     and the account endpoint's limit-only read would make that a scroll."""
     from sqlalchemy import func, or_
 
+    if scan_id is None:
+        scan_id = latest_detailed_scan_id(session, seller_account_id=seller_account_id)
+        if scan_id is None:
+            return [], 0
     base = select(AccountConversation).where(
-        AccountConversation.seller_account_id == seller_account_id
+        AccountConversation.seller_account_id == seller_account_id,
+        AccountConversation.scan_id == scan_id,
     )
-    if scan_id is not None:
-        base = base.where(AccountConversation.scan_id == scan_id)
     if ctype:
         base = base.where(AccountConversation.conversation_type == ctype)
     if q and q.strip():
@@ -290,12 +354,21 @@ def _store_results(
         scan.finished_at = utcnow()
         scan.error = None
         if store_details:
-            # Idempotent detail storage: a retried task reuses the same scan_id, so its
-            # previous rows are replaced wholesale — never duplicated.
+            # The table holds this account's chats *as of the latest scan* — not one copy
+            # per scan ever run. Left to accumulate, four scans of 97 chats read as 388
+            # conversations on the screen and in the export (2026-08-31). Replacing every
+            # row of the owner also keeps a retried task idempotent: the same scan_id's
+            # earlier rows go with the rest, never duplicated.
             session.execute(
-                delete(AccountConversation).where(AccountConversation.scan_id == scan_id)
+                delete(AccountConversation).where(
+                    _owner_rows(
+                        account_id=scan.account_id, seller_account_id=scan.seller_account_id
+                    )
+                )
             )
             for meta, kind in classified:
+                details = meta.details.as_dict()
+                details["verified"] = bool(meta.verified)
                 session.add(
                     AccountConversation(
                         # One of the two is set on the scan; the row inherits the same owner,
@@ -312,6 +385,7 @@ def _store_results(
                         last_activity_at=meta.last_activity_at,
                         member_count=meta.participants,
                         unread_count=meta.unread_count,
+                        details=details,
                     )
                 )
 

@@ -456,10 +456,20 @@ bodies or content — ever.** `id` · `account_id` (FK, CASCADE, **nullable**) �
 `external_conversation_id` (nullable 64-bit peer id) · `conversation_type`
 (`person · bot · group · supergroup · channel · unknown`, CHECK) · `title` · `username` ·
 `is_archived` · `is_pinned` · `last_activity_at` · `member_count` (nullable; groups and
-channels) · `unread_count` (nullable; at scan time) · `created_at` · `updated_at`. Index:
-`(seller_account_id, conversation_type)`. Same one-owner CHECK as `conversation_scans`.
+channels) · `unread_count` (nullable; at scan time) · `details` (nullable JSON — the rest of
+the same read: names, standing flags, shape, presence and the dialog's own state, keyed like
+the port's `DialogDetails` plus `verified`; still never content) · `created_at` · `updated_at`.
+Index: `(seller_account_id, conversation_type)`. Same one-owner CHECK as `conversation_scans`.
 The two counts arrived in `7b2e4c9f1a35`: Telethon reports both on every dialog, and the
-scan had been reading them and throwing them away.
+scan had been reading them and throwing them away. `details` followed in `e2f7a9c14d58`, for
+the same reason and for the export.
+
+**The table holds the latest scan's rows only** (2026-08-31). Every scan used to stack its
+rows on the last scan's, and a listing that named no scan returned the stack: four scans of
+97 chats read as 388 conversations on the screen and 200 in the CSV. A scan that stores
+details now replaces every row of its owner, and a listing with no `scan_id` answers from the
+newest scan that left rows — so a database from before still reads right until its next rescan
+clears the rest. The `conversation_scans` rows themselves stay: the counts are the history.
 
 ### 3.23 `sync_runs`
 

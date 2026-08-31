@@ -484,6 +484,19 @@ annotated with what it was read as (`sold`, `received`, `frozen` …), each post
 carried, and those prices also run back into `buyer_price_history` under their *posted* date.
 Nothing decides on the record yet: reconciliation, pricing and routing read what they read
 before. It is the evidence the next features are built on.
+
+### D40 — A chat's history leaves as a file, read live, and is stored nowhere
+
+The drawer reads a chat live and keeps nothing; its download used to save only the page on
+screen. On the operator's instruction of 2026-08-31 the download reads the last ninety days — or
+a year — through the same door: the server pages the chat a hundred messages at a time back to
+the window (`TGSELL_CHAT_EXPORT_DAYS`, capped at `TGSELL_CHAT_EXPORT_MAX_MESSAGES`), writes the
+file in the drawer's layout, streams it with `no-store`, and forgets it. Nothing lands in a
+table; the audit row says a read happened and how many lines. The no-stored-content rule is
+about *persistence* in this database, not about the operator holding their own conversations —
+a file on their disk is their business; a row here would be everyone's.
+**Cost:** a busy bot chat is a minute of paging per download, in one request.
+**Reconsider if:** downloads are wanted for many chats at once — that is a task, not a request.
 **Cost:** two tables that grow — 6,389 messages and 633 posts on the first live read, and a chat
 that fills the 3,000-message first read is paged back a hundred at a time until the floor; a
 `(seller, peer, message id)` key keeps a re-read from doubling them. History is read only along

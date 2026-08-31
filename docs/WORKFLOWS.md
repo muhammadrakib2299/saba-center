@@ -472,7 +472,13 @@ every pass     one sync_runs row — health, price pull or scan — so the card 
 Roles make a second account matter: `price_sync.sellers_for(PRICES)` and `selling`'s
 `sellers_for(OFFERS)` return an ordered, cooldown-aware list, so a second connected account is
 failover and load-spreading rather than decoration. Disconnecting forgets the account locally
-and never signs it out — that word is reserved for inventory settlement (**§6**).
+and never signs it out — that word is reserved for inventory settlement (**§6**). Deleting
+(`DELETE /sellers/{phone}`) removes it with everything recorded through it — scans,
+conversations, the buyer record, books, sync runs, queued tasks — and quarantines the session
+file; sales stay, and Telegram is still never signed out. The Conversations tab exports the
+latest scan whole as `.xlsx` · `.csv` · `.json`, metadata only; the drawer downloads one chat's
+last 90 days (or a year) as `.txt` · `.json` — read live, paged a hundred at a time on the
+server, streamed with `no-store`, stored nowhere.
 
 ---
 

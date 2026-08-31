@@ -347,7 +347,14 @@ GET    /sellers/{phone}/dialogs  bots, channels and groups this account can alre
                                  empty list a reader mistakes for "no bots"           (B13)
 POST   /sellers/{phone}/attach   {peer_id, key, display_name, …} → create a buyer from one
                                  of those dialogs, with its identity pinned from the start
-DELETE /sellers/{phone}          forget it locally; the Telegram session is not revoked
+POST   /sellers/{phone}/disconnect  forget it locally, keeping its record for a reconnect;
+                                 the Telegram session is not revoked
+DELETE /sellers/{phone}          delete it and everything recorded through it — scans,
+                                 conversations, the buyer record, buyer books, sync runs,
+                                 queued tasks. Sales stay. Telegram is not signed out; the
+                                 session file goes to data/quarantine/seller_session/, not
+                                 destroyed. 409 while a sale runs through the account.
+                                 → {deleted, removed:{…counts}, session_file}
 ```
 
 **The conversation scan, for a connected account.** The same background workflow inventory uses
@@ -363,7 +370,10 @@ POST   /sellers/{phone}/conversation-scan/cancel   soft-cancel: the queued task 
 GET    /sellers/{phone}/conversation-scan          the latest scan: status, the six counts.
                                  404 before the first one — "never scanned yet" is an answer
 GET    /sellers/{phone}/conversations              ?q=&type=&scan_id=&page=&page_size=  paged,
-                                 searchable, type-filterable per-conversation rows (metadata)
+                                 searchable, type-filterable per-conversation rows (metadata,
+                                 with the scan's `details` record). The **latest scan's** rows
+                                 unless `scan_id` names another — the table used to answer
+                                 with every scan's rows stacked, 4 × 97 = 388
 GET    /sellers/{phone}/conversations/{id}/messages  ?limit=50&before=&q=  one page of that
                                      chat, **read live from Telegram**, newest first:
                                      {conversation_id, title, items:[{id, at, outgoing,
@@ -374,8 +384,30 @@ GET    /sellers/{phone}/conversations/{id}/messages  ?limit=50&before=&q=  one p
                                      records that a read happened and how many, never
                                      the text. 404 unless the row belongs to that
                                      account; 409 when the session is no longer live
-GET    /sellers/{phone}/conversations/export.csv   ?scan_id=  the same rows as a spreadsheet,
-                                 phone masked, formula-injection guarded
+GET    /sellers/{phone}/conversations/{id}/export.txt   ?days=  the chat's last `days` days
+                                     (server default 90, `TGSELL_CHAT_EXPORT_DAYS`), **read
+                                     live from Telegram** a hundred messages at a time back
+                                     to the window and written as the drawer shows it — a
+                                     header, a line per day, `[HH:MM] Who: text`, times in
+                                     UTC. Capped at `TGSELL_CHAT_EXPORT_MAX_MESSAGES`
+                                     (20 000); a file the cap cut short says so at its
+                                     foot. The same door as the page read: `no-store`,
+                                     nothing lands in a table, the audit log records a
+                                     read and a count
+GET    /sellers/{phone}/conversations/{id}/export.json  ?days=  the same read, every field of
+                                     every message, with the window and whether the cap
+                                     cut it short
+GET    /sellers/{phone}/conversations/export.xlsx  ?scan_id=  every row of the latest scan as
+                                 an Excel workbook — Summary · All · People · Bots · Groups ·
+                                 Channels: names, ids, usernames, links, standing flags, size,
+                                 presence, mute/pin/archive state, whose the last message
+                                 was. Metadata only, never content; every row, not a page
+GET    /sellers/{phone}/conversations/export.csv   ?scan_id=  the same rows as UTF-8 CSV with
+                                 a byte-order mark (Excel reads the names right), formula-
+                                 injection guarded
+GET    /sellers/{phone}/conversations/export.json  ?scan_id=  the same rows typed — booleans,
+                                 nulls for what an older scan never read, ISO-8601 dates —
+                                 with the account and the scan alongside
 GET    /health                   version, safe mode, vault, worker, queue depth, accounts
 GET    /jobs                     every scheduled job with its age and whether it is due
 GET    /tasks/{id}               one task's state and result — what the UI polls

@@ -22,8 +22,8 @@ And one more, for the moment between "send me a code" and "here is the code":
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime
+from dataclasses import dataclass, field, fields
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -143,6 +143,82 @@ class Message:
     buttons: tuple[str, ...] = ()
 
 
+def iso_utc(value: datetime | None) -> str | None:
+    """A timestamp in the one shape the database and the API already use: UTC, millisecond
+    precision, ``Z``. A naive datetime is taken as UTC — Telethon's are aware."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+@dataclass(frozen=True, slots=True)
+class DialogDetails:
+    """Everything else Telegram says about a conversation on the same dialog read — who it
+    is, its standing, its shape, and the dialog's own state.
+
+    Still metadata. Every field is a name, a flag, a count or a date that Telegram attaches
+    to the *chat*; none of it is what anyone said in it. Kept apart from :class:`DialogMeta`
+    so the classifier's input stays the handful of booleans it needs, and so a scan that
+    keeps details keeps one record rather than thirty columns. Every field is defaulted: an
+    adapter that cannot say does not guess.
+    """
+
+    # -- who: people and bots
+    first_name: str = ""
+    last_name: str = ""
+    phone: str = ""
+    """Only when Telegram shows it to this account — a contact, or a number made public."""
+    is_contact: bool = False
+    is_mutual_contact: bool = False
+    is_premium: bool = False
+    is_deleted: bool = False
+    is_support: bool = False
+    last_seen: str = ""
+    """``online`` · ``recently`` · ``within_week`` · ``within_month`` · the ISO-8601 moment
+    they were last online · ``""`` when hidden, or not a person."""
+
+    # -- standing: everyone
+    scam: bool = False
+    fake: bool = False
+    restricted: bool = False
+    restriction_reason: str = ""
+    has_photo: bool = False
+
+    # -- shape: groups and channels
+    chat_kind: str = ""
+    """``basic`` · ``supergroup`` · ``forum`` · ``gigagroup`` · ``broadcast``; empty for a
+    person or a bot."""
+    is_creator: bool = False
+    is_admin: bool = False
+    has_left: bool = False
+    joined_at: datetime | None = None
+    """When this account joined — or, for a chat it created, when that was."""
+    has_linked_chat: bool = False
+    protected_content: bool = False
+    slow_mode: bool = False
+    is_deactivated: bool = False
+
+    # -- the dialog itself
+    mute_until: datetime | None = None
+    """Telegram says *forever* with a date at the end of 32-bit time (2038)."""
+    unread_mentions: int | None = None
+    unread_reactions: int | None = None
+    last_message_id: int | None = None
+    last_message_outgoing: bool | None = None
+    """Whether the newest message is this account's own. A direction, never a text."""
+    has_draft: bool = False
+
+    def as_dict(self) -> dict:
+        """What the scan stores: the same keys, dates as ISO-8601 text, nothing else changed."""
+        out: dict = {}
+        for spec in fields(self):
+            value = getattr(self, spec.name)
+            out[spec.name] = iso_utc(value) if isinstance(value, datetime) else value
+        return out
+
+
 @dataclass(frozen=True, slots=True)
 class DialogMeta:
     """One conversation's classification-relevant metadata, adapter-neutral.
@@ -171,6 +247,8 @@ class DialogMeta:
     """Telegram's own verified badge on the entity."""
     unread_count: int | None = None
     """Unread messages in this chat at scan time. A number, not what they say."""
+    details: DialogDetails = field(default_factory=DialogDetails)
+    """The rest of what the same read said about the chat — see :class:`DialogDetails`."""
 
 
 @dataclass(frozen=True, slots=True)

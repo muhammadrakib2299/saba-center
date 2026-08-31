@@ -7,11 +7,10 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-08-29** (SESSION.md §66 — the buyer record: 90 days of buyer-bot
-conversations and price-channel posts kept per connected account, topped up 6-hourly, paged
-back to the window floor; known price channels attached by pinned id on scan; a Buyer history
-tab and a fuller profile card). Every closed item that used to live here was moved out on the
-same day.
+Last updated: **2026-08-31** (SESSION.md §67 — a connected account can be deleted from its card
+with everything recorded through it; every conversation exports as a workbook, CSV or JSON with
+the rest of the dialog read; the drawer downloads ninety days of a chat, live; and the
+conversations table holds the latest scan only — the 388 was four scans of 97).
 
 > **This file describes the workstation it was written on.** `data/` is git-ignored — correctly,
 > it holds live credentials — so the database does **not** travel between machines with the code.
@@ -19,7 +18,7 @@ same day.
 >
 > | Machine | Stock, read from `data/app.db` | Schema |
 > |---|---|---|
-> | **This laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **50 accounts** — 4 sellable, 1 held, 7 sold (all by hand, 28–29 Aug), 7 unverified, 31 dead · 2 seller accounts connected · both price channels attached · **6,389 buyer messages and 633 channel posts on record** | `d9a4c2e7b1f3` (head) |
+> | **This laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **50 accounts** — 4 sellable, 1 held, 7 sold (all by hand, 28–29 Aug), 7 unverified, 31 dead · 2 seller accounts connected · both price channels attached · **6,389 buyer messages and 633 channel posts on record** | `d9a4c2e7b1f3` — `e2f7a9c14d58` (head) applies at the next restart (§67) |
 > | Office desktop, `D:\projects\SB Pro\TG_Sell_Automations` | reset to **0 accounts** on 2026-08-28; 1 seller connected; backups beside it | head as of §65 — one migration behind until it is pulled and started |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
 
@@ -135,6 +134,12 @@ same day.
       the Telethon `read()` has met real Telegram only through the history backfill, which uses
       the same call for bots and channels. A *person* chat has not been opened yet. One click
       settles it; a failure there is a mapping bug (`_peer_for`), not a design one.
+
+- [ ] **A scan stops at 500 dialogs (`DIALOG_LIMIT`), and the export inherits it.** Both
+      connected accounts are under a hundred chats, so nothing is missing today; an account past
+      five hundred would export a truncated list with no warning. The 500 is a cost decision for
+      *inventory* verification (`DIALOG_SCAN_LIMIT`), not for the operator's own accounts — raise
+      it for the seller scan, and say on the scan row when the bound was hit. (§67)
 
 - [ ] **The account-side conversations endpoint is still limit-only.** The seller side has the
       paged/searchable/type-filtered `GET /sellers/{phone}/conversations`;

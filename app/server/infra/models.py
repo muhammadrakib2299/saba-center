@@ -926,6 +926,10 @@ class AccountConversation(Base):
     """Groups and channels only. A size, never a membership list."""
     unread_count: Mapped[int | None] = mapped_column(Integer)
     """At scan time. A count of what is waiting, never what it says."""
+    details: Mapped[dict | None] = mapped_column(JSON)
+    """The rest of what the scan read — names, standing flags, shape, presence, the dialog's
+    own state — as one record keyed like ``DialogDetails``, plus ``verified``. Null for rows
+    stored before the scan kept it; a rescan fills it in. Still never message content."""
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 

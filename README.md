@@ -79,7 +79,9 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 **Profile / the accounts you sell *from***
 - [x] Connect an operator account by login (code, and cloud-password branch)
 - [x] **Auto-recognise** the operator's own buyers/channels among reachable chats and pre-select them ("Add all recognised")
-- [x] Conversation drawer — reads live from Telegram, nothing stored; readable **.txt chat download**, jump-to-newest, richer per-chat info
+- [x] Conversation drawer — reads live from Telegram, nothing stored; **download the last 90 days (or a year) of a chat** as text or JSON, built on the server and kept nowhere; jump-to-newest, richer per-chat info
+- [x] **Export every conversation** of an account — an Excel workbook (a sheet per kind), CSV or JSON; names, ids, usernames, standing flags, size, presence, mute/pin/archive state. Metadata only, every row, not a page
+- [x] **Delete** a connected account from its card — its scans, conversations, buyer record and books go with it; Telegram is never signed out (the session file is quarantined, not destroyed)
 - [x] First-sync on connect queues the four tasks that make an account useful
 
 **Security**
@@ -177,8 +179,9 @@ browser.
 * **Buyers** — one card per buyer with its markers, prices, sources and **own books**; the
   "by account" selector switches the books to the connected account you pick.
 * **Profile** — connect an account; browse its reachable chats with recognised buyers/channels
-  pre-selected; open the read-only conversation drawer (live, nothing stored) and download a
-  chat as text.
+  pre-selected; open the read-only conversation drawer (live, nothing stored) and download the
+  last 90 days of a chat as text or JSON; export every conversation as a workbook, CSV or
+  JSON; delete an account with its record.
 
 Every flow, end to end: [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md).
 

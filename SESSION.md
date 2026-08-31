@@ -6534,3 +6534,78 @@ this laptop from its own database.
 `api/routes/sellers.py` · `api/routes/buyers.py` · `app/web/src/api/client.ts` ·
 `features/profile/{ProfilePage,AccountDetailPage,ConnectAccount}.tsx` · docs: API, DATABASE,
 DECISIONS (D38, D39), WORKFLOWS, ARCHITECTURE, BUYERS, UI-UX, README, TODO.
+
+## 67 · 2026-08-31 — Delete from the card, export the whole account, download ninety days of a chat
+
+The operator opened `/profile` to remove the first account — disconnected since its session was
+rotated — and found there was no way to: **Disconnect** keeps the row so a reconnect picks up
+where it left off, and nothing else on the page touches it. On the second account's
+Conversations tab the CSV button gave 200 rows of what the tab called 388. And the drawer's
+download icon saved the page on screen — fifty lines of a bot chat that has written three
+thousand in eighteen days. Three asks, and a fourth thing found on the way.
+
+**The 388 was four scans of 97.** Every scan stored its rows on top of the last scan's, and a
+listing that named no scan returned all of them — `4 × 97 = 388` on one account, `4 × 48 = 192`
+on the other, the same bot five times in a search. The account has 97 chats. The scan now
+replaces every row of its owner (`_store_results`), and a listing with no `scan_id` answers from
+the newest scan that left rows (`latest_detailed_scan_id`), so a database from before reads right
+until its next rescan clears the stack. The scan rows themselves stay: the counts are the history.
+
+**Done.**
+
+- **Delete — the missing verb.** `DELETE /sellers/{phone}` now deletes: the account, its scans
+  and conversations, the buyer record read through it (`buyer_messages`), its buyer books, its
+  sync runs, and any task still queued for it — `sellers.delete_account`, with the counts in the
+  reply and in the audit row (`seller.deleted`). Sales stay; a channel's posts stay with a null
+  pointer. Telegram is not signed out: the session file is moved to
+  `data/quarantine/seller_session/`, not destroyed (a live client holding it open on Windows
+  leaves it in place, and the reply says so). Refused with a 409 while a sale runs through the
+  account. Disconnect moved to `POST /sellers/{phone}/disconnect`. On screen: a **Delete** button
+  on the card, and *Delete account and its record* in both ⋯ menus, each behind a confirm that
+  names what goes.
+- **Export every conversation, in three shapes.** `GET …/conversations/export.xlsx | .csv |
+  .json` read every row of the latest scan (`conversations.all_conversations`) through one
+  builder, `services/conversation_export.py`: an Excel workbook — *Summary · All · People · Bots
+  · Groups · Channels*, header frozen and filterable, dates as dates, links clickable,
+  `openpyxl==3.1.5` pinned for it — a UTF-8 CSV *with a byte-order mark* (without one, Excel on
+  Windows shows a Bengali chat name as line noise), and typed JSON. The inventory route's CSV
+  goes through the same builder and lost its 500 cap. **Export ▾** replaces the CSV button.
+- **The rest of the dialog read.** Telethon hands over far more than a title on the same
+  `iter_dialogs` pass, and the scan was throwing it away: `DialogDetails` on the port (names, the
+  phone when Telegram shows it, contact · premium · deleted · support, presence, scam · fake ·
+  restricted, photo, basic · supergroup · forum · gigagroup · broadcast, creator · admin · left,
+  joined date, linked chat, protected content, slow mode, mute-until, mentions, reactions, whose
+  the last message was, draft), stored as `account_conversations.details` (migration
+  `e2f7a9c14d58`, JSON, nullable — old rows export as *unknown*, not *no*) and flattened into 44
+  export columns. The drawer's meta strip shows verified · premium · scam · admin · muted · last
+  seen.
+- **Ninety days of a chat (D40).** The drawer's download icon opens a menu: *Last 90 days — text ·
+  JSON*, *Last year — text*, and *Only what is on screen*. The live entries are
+  `GET …/conversations/{id}/export.txt | .json?days=`: `sellers.export_conversation` pages the chat
+  through the port's `read` a hundred at a time back to the window (`TGSELL_CHAT_EXPORT_DAYS` =
+  90), capped at `TGSELL_CHAT_EXPORT_MAX_MESSAGES` (20 000) — a file the cap or a flood wait cut
+  short says so at its foot rather than failing — and `services/chat_export.py` writes it in the
+  drawer's own layout, times in UTC. `no-store`, nothing in a table, an audit row with a count
+  (`seller.conversation_exported`).
+
+**Verified.** `ruff check` and `ruff format --check` clean; `tsc -b` clean; the UI builds. Full
+suite **642 run — 637 passed, 5 skipped, 0 failed**. Twelve new tests in `tests/test_conversation_export_and_delete.py` and
+`tests/test_chat_export.py`: 250 rows in every shape, the details flattened, unknown-not-no for old
+rows, a rescan replacing the stack, the stack read from its newest scan, delete with its cascade
+and its quarantined file, the 409 during a sale, the adapter's mapping off Telethon-shaped objects,
+ninety days paged and audited without the text, the cap, the 404 for a foreign chat. The migration
+was dry-run on a backup copy of this laptop's database: `d9a4c2e7b1f3 → e2f7a9c14d58`, and the
+default listing answered 97 and 48 where the screen had said 388 and 192.
+
+**For the operator.** Restart the app (`run.cmd`) to pick up the migration and the new routes;
+then **Rescan** each account once so the detail columns fill — until then they export blank, and
+the workbook's Summary sheet says so. Then delete the first account from its card.
+
+**Files.** `infra/telegram/gateway.py` (`DialogDetails`, `iso_utc`) ·
+`infra/telegram/telethon_gateway.py` · `infra/models.py` ·
+`migrations/versions/e2f7a9c14d58_conversation_details.py` · `services/conversations.py` ·
+`services/conversation_export.py` (new) · `services/chat_export.py` (new) · `services/sellers.py` ·
+`api/schemas.py` · `api/routes/sellers.py` · `api/routes/accounts.py` · `config.py` ·
+`requirements.txt` · `app/web/src/api/client.ts` · `components/ui.tsx` ·
+`features/profile/{ProfilePage,AccountDetailPage,ConversationDrawer}.tsx` · docs: API, DATABASE,
+DECISIONS (D40), WORKFLOWS, ARCHITECTURE, UI-UX, README, TODO.

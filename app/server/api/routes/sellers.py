@@ -16,10 +16,18 @@ from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import mask
 from ...domain.states import SellerRole
 from ...infra.db import utcnow
-from ...infra.models import AccountConversation, Buyer, BuyerChannel, SellerAccount, Task
-from ...services import audit
+from ...infra.models import (
+    AccountConversation,
+    Buyer,
+    BuyerChannel,
+    ConversationScan,
+    SellerAccount,
+    Task,
+)
+from ...services import audit, chat_export
 from ...services import buyer_history as history_service
 from ...services import buyers as buyers_service
+from ...services import conversation_export as export_service
 from ...services import conversations as conversations_service
 from ...services import sellers as sellers_service
 from ...services import sync_runs as sync_runs_service
@@ -39,6 +47,7 @@ from ..schemas import (
     HistorySyncRequest,
     Page,
     SellerCodeRequest,
+    SellerDeleteOut,
     SellerHistoryOut,
     SellerLoginOut,
     SellerOut,
@@ -655,69 +664,164 @@ async def read_seller_conversation(
     return ConversationReadOut(**result)
 
 
+# -- one chat's history, as a file ---------------------------------------------------
+
+
+async def _export_chat(phone: str, conversation_id: int, days: int | None, fmt: str) -> Response:
+    export = await sellers_service.export_conversation(phone, conversation_id, days=days, fmt=fmt)
+    body, media_type = chat_export.render(export, fmt)
+    return Response(
+        content=body,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{chat_export.filename(export, fmt)}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/{phone}/conversations/{conversation_id}/export.txt")
+async def export_seller_conversation_txt(
+    phone: str,
+    conversation_id: int,
+    days: int | None = Query(None, ge=1, le=3650),
+    _: str = Depends(require_operator),
+) -> Response:
+    """The chat's last ``days`` days (the server's default is 90), **read live from
+    Telegram** a hundred messages at a time back to the window, and written as the drawer
+    shows it — a header, a line per day, ``[HH:MM] Who: text``, times in UTC.
+
+    The only other place message content passes through the API, and it passes the same way
+    as the page read: ``no-store``, nothing lands in a table, the audit log records that a
+    read happened and how many lines. Capped at ``TGSELL_CHAT_EXPORT_MAX_MESSAGES``; a file
+    the cap cut short says so at its foot.
+    """
+    return await _export_chat(phone, conversation_id, days, "txt")
+
+
+@router.get("/{phone}/conversations/{conversation_id}/export.json")
+async def export_seller_conversation_json(
+    phone: str,
+    conversation_id: int,
+    days: int | None = Query(None, ge=1, le=3650),
+    _: str = Depends(require_operator),
+) -> Response:
+    """The same read, every field of every message — with the window, and whether the cap
+    cut it short."""
+    return await _export_chat(phone, conversation_id, days, "json")
+
+
+# -- the export: every conversation, as a file --------------------------------------
+
+
+def _export(session: Session, phone: str, scan_id: int | None, fmt: str) -> Response:
+    """Every row of the scan — the latest by default — in one of three shapes. Metadata
+    only, like the table it reads; the audit log records that a file was made and how big,
+    never what was in it."""
+    row = _require(session, phone)
+    rows = conversations_service.all_conversations(
+        session, seller_account_id=row.id, scan_id=scan_id
+    )
+    scan = (
+        session.get(ConversationScan, rows[0].scan_id)
+        if rows
+        else conversations_service.latest_seller_scan(session, row.id)
+    )
+    context = export_service.ExportContext(
+        phone=phone,
+        generated_at=utcnow(),
+        label=row.label,
+        username=row.username,
+        telegram_user_id=row.telegram_user_id,
+        scan_id=scan.id if scan is not None else None,
+        scanned_at=(scan.finished_at or scan.started_at) if scan is not None else None,
+    )
+    body, media_type = export_service.render(rows, context, fmt)
+    audit.record(
+        session,
+        action="seller.conversations_exported",
+        entity_type="seller_account",
+        entity_id=phone,
+        after={
+            "phone_masked": mask(phone),
+            "format": fmt,
+            "rows": len(rows),
+            "scan_id": context.scan_id,
+        },
+    )
+    return Response(
+        content=body,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{export_service.filename(context, fmt)}"'
+            ),
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/{phone}/conversations/export.xlsx")
+def export_seller_conversations_xlsx(
+    phone: str,
+    scan_id: int | None = None,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> Response:
+    """An Excel workbook: a *Summary* sheet, every conversation on *All*, and a sheet per
+    kind — People · Bots · Groups · Channels. Names in any script, dates as dates, ids as
+    ids, links clickable. The shape a person opens."""
+    return _export(session, phone, scan_id, "xlsx")
+
+
 @router.get("/{phone}/conversations/export.csv")
 def export_seller_conversations_csv(
     phone: str,
     scan_id: int | None = None,
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
-):
-    """The classified conversations, as a spreadsheet — metadata only, never content."""
-    import csv
-    import io
-
-    from fastapi.responses import StreamingResponse
-
-    row = _require(session, phone)
-    rows, _total = conversations_service.page_seller_conversations(
-        session, row.id, scan_id=scan_id, page=1, page_size=200
-    )
-
-    def safe(value: object) -> str:
-        text = "" if value is None else str(value)
-        return "'" + text if text[:1] in ("=", "+", "-", "@") else text
-
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(
-        [
-            "conversation_type",
-            "title",
-            "username",
-            "external_conversation_id",
-            "is_archived",
-            "is_pinned",
-            "last_activity_at",
-        ]
-    )
-    for item in rows:
-        writer.writerow(
-            [
-                item.conversation_type.value,
-                safe(item.title),
-                safe(item.username),
-                item.external_conversation_id or "",
-                "yes" if item.is_archived else "",
-                "yes" if item.is_pinned else "",
-                item.last_activity_at.isoformat() if item.last_activity_at else "",
-            ]
-        )
-    buffer.seek(0)
-    return StreamingResponse(
-        iter([buffer.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="seller-conversations-{phone}.csv"'},
-    )
+) -> Response:
+    """The same rows as UTF-8 CSV with a byte-order mark, so Excel reads the names right.
+    Formula-injection guarded."""
+    return _export(session, phone, scan_id, "csv")
 
 
-@router.delete("/{phone}", response_model=dict)
+@router.get("/{phone}/conversations/export.json")
+def export_seller_conversations_json(
+    phone: str,
+    scan_id: int | None = None,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> Response:
+    """The same rows with their types intact — booleans, nulls, ISO-8601 dates — plus the
+    account and the scan they came from. The shape a program reads."""
+    return _export(session, phone, scan_id, "json")
+
+
+# -- forgetting an account, two ways --------------------------------------------
+
+
+@router.post("/{phone}/disconnect", response_model=dict)
 def disconnect(
     phone: str,
     session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
+    actor: str = Depends(require_operator),
 ) -> dict:
-    """Forget the account locally. The Telegram session itself is not revoked — signing out
-    is reserved for inventory, and doing it to your own account by accident would be a
-    bad surprise."""
-    sellers_service.disconnect(session, phone)
+    """Forget the account locally, keeping its record for a reconnect. The Telegram session
+    itself is not revoked — signing out is reserved for inventory, and doing it to your own
+    account by accident would be a bad surprise."""
+    sellers_service.disconnect(session, phone, actor=actor)
     return {"disconnected": phone}
+
+
+@router.delete("/{phone}", response_model=SellerDeleteOut)
+def delete_seller(
+    phone: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> SellerDeleteOut:
+    """Delete the account and everything recorded through it — scans and conversations,
+    the buyer record, the buyer books, sync history, queued tasks. Sales stay. Telegram is
+    not signed out; the session file is quarantined, not destroyed. 409 while a sale runs
+    through the account."""
+    return SellerDeleteOut(**sellers_service.delete_account(session, phone, actor=actor))

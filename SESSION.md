@@ -10,43 +10,36 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-08-31 (evening)
+## Where this stands · 2026-08-31 (night)
 
 *Read from `data/app.db` (read-only), not from memory. Replace this block each session
 rather than appending to it; the dated entries below are the history.*
 
 > ⚠️ **This block describes ONE workstation.** `data/` is git-ignored, so the database does not
-> travel with the code. **This reading is from the office desktop, `D:\projects\SB Pro\TG_Sell_Automations`
-> (`DESKTOP-1USL5GS`).** The previous block described the laptop, which holds 50 accounts and the
-> whole buyer record; none of that is here. Always re-read this block from the machine you are on.
+> travel with the code. **This reading is from the laptop, `D:\Projects\TG_Sell_Automation`.**
+> The previous block described the office desktop and its 19-account batch; none of that is
+> here. Always re-read this block from the machine you are on.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `main` at §77, pushed; `dev` fast-forwarded to match. Both branches identical. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
-| **Tests** | **677 run — 672 passed, 5 skipped, 0 failed** (`pytest -q`, 2026-08-31) |
-| **Gates** | `ruff check` and `ruff format --check app/ tests/` clean; `tsc --noEmit` clean; the UI builds |
-| **Schema head in code** | `e2f7a9c14d58` — `account_conversations.details`. §68 added no migration: the two new quarantine reasons need none, because `reason` is a plain `VARCHAR(32)` with no CHECK constraint |
-| **Runtime here** | **Python 3.14.3** — CI pins 3.12 and `ruff` targets `py312`. Undocumented drift; the suite passes on both |
-| **Secrets** | `.env` and `run.logs` untracked and gitignored. The kookeey identity **rotated again by 2026-08-31**; the live values were read from the dashboard and placed in `.env` here. Purge of both leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
+| **Branch** | `dev` and `main` at §78, identical, pushed. The §77 push turned CI red on both branches — three shell-cache tests that pass only where `app/web/dist` exists, which is every workstation and no CI runner. §78 makes them hermetic |
+| **Tests** | **693 run — 688 passed, 5 skipped, 0 failed** (`pytest -q`, laptop, 2026-08-31; the acceptance tests ran — the real folders are here) |
+| **Gates** | `ruff check` and `ruff format --check` clean on the changed file; CI re-runs on this push |
+| **Schema head in code** | `e2f7a9c14d58` — `account_conversations.details`. §78 added no migration |
+| **Runtime here** | **Python 3.12.10** — the pinned version. The office desktop runs 3.14; CI covers both |
+| **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of both leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
 
-**This desktop's data — one real batch, verified.**
+**This laptop's data — reset to fresh by request (§78).**
 
 | | |
 |---|---|
-| **Inventory** | **19 accounts** from `D:\Test\Accounts files\Kookeey\Active\Batch01` (40 taken in, §74) — **15 sellable and ready**, 4 awaiting proof. 21 were refused by Telegram and are not inventory |
-| **Countries** | SR 11 · FJ 2 · CU 1 · GY 1 · worth **$9.55** at today's best prices |
-| **Quarantine** | 21 refused pairs (42 rows) under `data/quarantine/dead_session/`, each with Telegram's verdict; the files still read |
-| **Exits** | 40 rows — **39 reachable**, 1 dead (`http`, `407 Proxy Authentication Required`, the Puerto Rico account). The rotation fix is confirmed: preview and health scan agree |
-| **Seller accounts** | **1 connected** — reconnected by the operator during the import, which is what let prices sync |
-| **Buyers** | 4 seeded, 3 active, 10 markers, `live_runs_enabled = 0` everywhere |
-| **Prices** | 410 rows — TG-Lion 184 · TG GET 197 · NewOne 29 |
-| **Sales** | **3**, all TG-Lion at $0.70 by hand: `5978942416` (12:02Z), `5978541510` (14:50Z), `5978240978` (14:56Z). The first's sign-out was proved against Telegram (§75); the later two picked up their **six-hour** window from the receipt automatically |
-| **Safe mode** | **OFF** — `TGSELL_SAFE_MODE=false` was added to `.env` for the first live run (§77) and **nothing resets it**. Put it back to `true` |
-| **Earlier backup** | the pre-reset tree at `D:\projects\SB Pro\TGSell_data_backup_20260831_161530` |
-| **Schema in this db** | `e2f7a9c14d58` — at head |
-| **Safe mode** | on · **The app** running on `127.0.0.1:8765`, vault unlocked, worker on |
+| **Database** | every table **empty**; only the schema stamp and the `settings` row `vault.key` remain. That row is the wrapped vault key — deleting it would brick every `.enc` backup, so a wipe keeps it. Same passphrase as before |
+| **Vault** | `accounts/` and `sellers/` empty. The 50 imported accounts and both seller logins are gone from the live tree; sellers must be re-linked (SMS) before anything dials |
+| **Quarantine · logs** | empty; `data/logs/app.jsonl` and `run.logs` truncated |
+| **Backups** | 8 encrypted pairs kept (newest 2026-08-31 13:26, restorable via `backup --restore`), **plus** a plaintext cold snapshot of the pre-wipe state at `data/backups/pre-fresh-20260831/` (`app.db` + `vault.zip`, verified to hold the 50 accounts and 7 sales). Delete that folder once the fresh start is confirmed. The pre-encryption plaintext leftovers (2026-08-25 pair, `app.db.bak-20260828-import-wipe`) are deleted |
+| **Safe mode** | **ON** — `TGSELL_SAFE_MODE=true` restored in this laptop's `.env`, closing §77's owed item *on this machine*. The office desktop's `.env` still carries `false` and still needs the same flip |
 
 **Next, in order.** See [`docs/TODO.md`](docs/TODO.md), where §74's five findings are now the
 top of the *found by the first real import* list. The two worth doing first are the worker's
@@ -7157,3 +7150,44 @@ sales; only automated runs are unwired. Both are in `TODO.md`.
 **Files.** `domain/buyer_messages.py` · `domain/states.py` · `services/buyers.py` ·
 `services/selling.py` · `services/manual_sales.py` · `api/routes/selling.py` ·
 `features/inventory/{SellSelection,InventoryPage}.tsx` · docs: TODO, UI-UX.
+
+## 78 · 2026-08-31 — A fresh laptop, and the tests that only passed where the shell was built
+
+**Asked:** wipe this laptop's data completely before the next build phase, then find out why
+the §77 push turned CI red on both branches, fix it, and get them green again.
+
+**The wipe kept exactly one row.** Every table emptied, the file vacuumed 5.4 MB → 479 KB,
+vault and quarantine cleared, logs truncated — and the `settings` row `vault.key` retained,
+because that row *is* the wrapped vault key. `auth.setup` stores the DEK there
+(`services/auth.py`), so "delete the database" taken literally would have bricked all eight
+encrypted backup pairs and been unrecoverable by design. The wipe therefore went row-wise
+rather than by deleting the file. Before touching anything: a cold `VACUUM INTO` snapshot plus
+a vault archive at `data/backups/pre-fresh-20260831/`, opened and counted (50 accounts,
+7 sales) before the deletes ran — their own doctrine, *a backup you cannot restore is a
+hypothesis*, applied to a wipe. `TGSELL_SAFE_MODE` went back to `true` in this machine's
+`.env`, closing §77's owed item here; the office desktop still owes its own flip.
+
+**CI was red for a reason no workstation could see.** The three failures in
+`test_the_interface_updates_without_a_hard_reload.py` were not about cache headers at all:
+`create_app()` mounts the SPA routes only when `app/web/dist` exists, and it exists on every
+workstation — `npm run build` has run on all of them — and on no CI runner, because the
+`server` job never builds the web app (the `web` job does, on a different machine). So in CI
+the suite exercised the *other* branch of `create_app()`: `/` answered the "frontend is not
+built yet" JSON — no ETag, no shell, `/inventory` 404 — and all three assertions failed
+against a route they were never written about. Both matrix legs, both branches, same three.
+
+**The fix is the fourth test's own move, promoted to the module.** That test already
+fabricates a half-built `dist/` and monkeypatches `main.WEB_DIST`; the module now carries a
+`client` fixture that does the same with a whole one — an `index.html` naming a single hashed
+bundle, and that bundle on disk. These tests assert the shell route's *cache contract*, which
+is the route's property, not the bundle's; whether the real bundle builds stays the `web`
+job's concern. Same philosophy as `make_session_file`: fabricate the real shape, skip the
+real artefact.
+
+**Verified.** The file: 4 passed. The suite: **693 — 688 passed, 5 skipped, 0 failed**
+(laptop, py3.12.10, the acceptance tests among the passes). `ruff check` and
+`ruff format --check` clean. Pushed to `dev` and `main` — identical again — to re-run the
+red workflows.
+
+**Files.** `tests/test_the_interface_updates_without_a_hard_reload.py` · SESSION.md; on this
+machine only (untracked): `.env`, `data/`.

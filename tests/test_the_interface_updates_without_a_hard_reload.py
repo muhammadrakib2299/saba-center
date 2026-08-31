@@ -11,6 +11,38 @@ until someone hard-reloaded it.
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture()
+def client(data_dir, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """The shared ``client``, carrying a shell of this module's own making.
+
+    These tests assert the *cache contract* of the shell route — the headers the route
+    sets — not the contents of the real bundle, which the web build job owns. The real
+    `dist/` exists on a workstation and not in CI, so the app quietly served its
+    "frontend is not built yet" JSON there and all three assertions failed against the
+    wrong route entirely. Fabricate the shape the route needs — an index naming one
+    hashed bundle, and that bundle on disk — the way the suite fabricates session files.
+    """
+    from fastapi.testclient import TestClient
+
+    from app.server import main
+
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text(
+        '<!doctype html><script type="module" src="/assets/index-8f3a1d20.js"></script>',
+        encoding="utf-8",
+    )
+    (dist / "assets" / "index-8f3a1d20.js").write_text("export {}\n", encoding="utf-8")
+    monkeypatch.setattr(main, "WEB_DIST", dist)
+
+    with TestClient(main.create_app(), base_url="http://127.0.0.1:8765") as test_client:
+        yield test_client
+
 
 def test_the_shell_is_always_revalidated(client) -> None:
     page = client.get("/inventory")

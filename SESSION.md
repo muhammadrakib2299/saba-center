@@ -24,7 +24,7 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at §75, **9 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
+| **Branch** | `main` at §77, pushed; `dev` fast-forwarded to match. Both branches identical. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
 | **Tests** | **677 run — 672 passed, 5 skipped, 0 failed** (`pytest -q`, 2026-08-31) |
 | **Gates** | `ruff check` and `ruff format --check app/ tests/` clean; `tsc --noEmit` clean; the UI builds |
 | **Schema head in code** | `e2f7a9c14d58` — `account_conversations.details`. §68 added no migration: the two new quarantine reasons need none, because `reason` is a plain `VARCHAR(32)` with no CHECK constraint |
@@ -42,7 +42,8 @@ rather than appending to it; the dated entries below are the history.*
 | **Seller accounts** | **1 connected** — reconnected by the operator during the import, which is what let prices sync |
 | **Buyers** | 4 seeded, 3 active, 10 markers, `live_runs_enabled = 0` everywhere |
 | **Prices** | 410 rows — TG-Lion 184 · TG GET 197 · NewOne 29 |
-| **Sales** | **1** — `+5978942416` (SR) to TG-Lion at $0.70, sold and signed out by hand at 12:02Z. The sign-out was proved against Telegram (§75). Window corrected to the 6 hours TG-Lion stated; it closes 18:02Z |
+| **Sales** | **3**, all TG-Lion at $0.70 by hand: `5978942416` (12:02Z), `5978541510` (14:50Z), `5978240978` (14:56Z). The first's sign-out was proved against Telegram (§75); the later two picked up their **six-hour** window from the receipt automatically |
+| **Safe mode** | **OFF** — `TGSELL_SAFE_MODE=false` was added to `.env` for the first live run (§77) and **nothing resets it**. Put it back to `true` |
 | **Earlier backup** | the pre-reset tree at `D:\projects\SB Pro\TGSell_data_backup_20260831_161530` |
 | **Schema in this db** | `e2f7a9c14d58` — at head |
 | **Safe mode** | on · **The app** running on `127.0.0.1:8765`, vault unlocked, worker on |
@@ -7068,3 +7069,91 @@ no wait time falls back, and the recorded deadline end to end) and one for the h
 
 **Files.** `services/manual_sales.py` · `main.py` · `features/sales/SalesPage.tsx` ·
 `features/inventory/InventoryPage.tsx` · docs: UI-UX.
+
+## 76 · 2026-08-31 — The selling modal, and the first rehearsal against a real buyer
+
+**Asked:** open the sell modal from Inventory with ten Suriname accounts selected, fix what is
+wrong with it, review the whole selling automation, and then sell them for real.
+
+**Three faults in the modal**, all on a screen whose next button is irreversible.
+
+- **It proposed the wrong buyer.** The ordering ended at the buyer's *name*, so ten accounts
+  whose every row read *TG-LioN | API* were offered to TG GET. Both pay $0.70 for Suriname,
+  which is why it showed as a tie broken alphabetically — the table and the modal were each
+  breaking it their own way and naming different buyers. Inventory now passes down the buyer
+  it has already named, so the two cannot disagree by construction.
+- **It demanded a rehearsal it did not offer.** *"dry-run first and read the transcripts"*,
+  with no dry-run control anywhere since the Sell page was removed in §57. There is a **Dry
+  run** button in the footer now; it needs no confirm token and no safe-mode change.
+- **Its blocker named a ritual, not the switch.** Reading a transcript sets `reviewed_at` on
+  an offer and never touches `live_runs_enabled`. The flag moves in exactly one place — the
+  Buyers page — and all three copies of the message now say so.
+
+**The rehearsal ran, against the real bot.** Two accounts: `/sell` went out, TG-Lion answered
+*"Send phone number"*, and neither the number nor the login code was sent. Both accounts came
+back untouched. Watched in the operator's own chat, which showed exactly two `/sell` commands
+and nothing else.
+
+**And it exposed a waste.** A dry run skips the submit and then waits out `await received`
+(180s) and `await_final` (45s) for an answer to a number it deliberately never sent. Measured:
+the useful part took **0.3 seconds**, the offer then sat for **3m45s**. Ten accounts would be
+forty minutes of a rehearsal that finished in the first second. It now stops at the skipped
+submit and says why.
+
+**Two more truths corrected.** A dry run was recorded as `unknown — no marker matched`, which
+reads as an unclassifiable reply; `Verdict.REHEARSED` says what happened, and is in
+`NON_DESTRUCTIVE` so it can never reach the one-way door. And `expects_otp` was read by
+*nothing* — the behaviour lives in the dialogue's `read_otp` step — while TG-Lion carried
+`expects_otp = False` beside a dialogue that reads one. It is derived from the dialogue now.
+
+## 77 · 2026-08-31 — The first live run, and the step it failed on
+
+**Both guards came down deliberately**: `live_runs_enabled` for TG-Lion through the Buyers
+page's typed confirmation, and `TGSELL_SAFE_MODE=false` in `.env` with a restart. Ten Suriname
+accounts, $7.00, no blockers.
+
+**It failed on one step, and the codebase had already named it.**
+
+```
+out  /sell
+in   Send phone number ⌕ Prices
+out  5978908652
+sys  no login code arrived          ← three attempts, 120s, all wasted
+in   [🇸🇷]-Send Code +5978908652    ← the request arrived after we gave up
+```
+
+Submitting the number does not make Telegram send a code. **The buyer asking for one does**,
+because that is the moment it starts the sign-in. Reading immediately after the submit hunts
+for something nobody has caused yet. Two faults, one failure:
+
+- **No pattern matched TG-Lion's phrasing.** `_TGGET_CODE_SENT` matches TG GET's *fact* —
+  *"The code sent to number +…"*. TG-Lion gives an *imperative* — *"[🇸🇷]-Send Code +…"* — so
+  `parse_event` returned `None` and `EventKind.CODE_REQUESTED` was never produced. Which is
+  precisely what the comment beside that enum has said since it was written: *"nothing has
+  ever produced it… That step could only ever time out. It is the moment the OTP becomes
+  worth reading."*
+- **TG-Lion's dialogue had no wait.** `submit_account → read_otp`, nothing between. TG GET's
+  has had `await kind=code_requested` since §24; TG-Lion's never did.
+
+Both fixed: a `_TGLION_CODE_REQUEST` pattern, and the missing `await` at 90s. Updating the
+live buyer row correctly reset `live_runs_enabled` (**C1**) — the script the operator reviewed
+is not the script that would now run.
+
+**Nothing was lost.** `unknown` is non-destructive, so the run produced **0 sales and 0
+sign-outs**; the three numbers it had handed over went back to `sellable` and the run was
+halted after three rather than ten. The layered guards did their job: the failure was
+expensive in minutes and free in stock.
+
+**The manual path proves the rest.** Three sales stand — `5978942416`, `5978541510`,
+`5978240978`, all TG-Lion at $0.70 — and the two made after §75 **picked up a six-hour window
+from the receipt** rather than the buyer-wide eighteen. That fix is working in production.
+
+**Owed.** `TGSELL_SAFE_MODE=false` is still in `.env` on this desktop and nothing resets it.
+And the better answer is the operator's own: make the guard **dynamic** — a run defuses
+exactly the accounts it is about to sell, for as long as it is selling them, and re-arms on
+completion, stop or crash. `safety.defuse`/`relock` already do this per account for manual
+sales; only automated runs are unwired. Both are in `TODO.md`.
+
+**Files.** `domain/buyer_messages.py` · `domain/states.py` · `services/buyers.py` ·
+`services/selling.py` · `services/manual_sales.py` · `api/routes/selling.py` ·
+`features/inventory/{SellSelection,InventoryPage}.tsx` · docs: TODO, UI-UX.

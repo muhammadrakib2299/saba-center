@@ -197,9 +197,8 @@ Ten screens behind one rail: **Dashboard** (a getting-started checklist until th
 sale), **Inventory** (the working table: country with flag, name and dial code; state; health;
 worth at today's best price; a pinned actions column, with a **Dead** tab), **Prices**,
 **Sales**, **Buyers**, **Imports**, **Activity log**, **Profile** (the Telegram accounts you
-sell *from* — connect one before anything else), **Settings**, and the **Accounts Lab**
-placeholder. `Help` in the topbar starts a spotlight tour; `Ctrl+K` jumps anywhere or finds a
-number.
+sell *from* — connect one before anything else) and **Settings**. `Help` in the topbar starts
+a spotlight tour; `Ctrl+K` jumps anywhere or finds a number.
 
 Two things you can do by hand, without a run:
 

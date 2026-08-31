@@ -44,7 +44,6 @@ import { BuyersPage } from "./features/buyers/BuyersPage";
 import { DashboardPage } from "./features/dashboard/DashboardPage";
 import { ImportsPage } from "./features/imports/ImportsPage";
 import { InventoryPage } from "./features/inventory/InventoryPage";
-import { AccountsLabPage } from "./features/lab/AccountsLabPage";
 import { HelpMenu, Shortcuts, WelcomeDialog } from "./features/onboarding/HelpMenu";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
 import { PricesPage } from "./features/prices/PricesPage";
@@ -58,15 +57,14 @@ type NavItem = {
   label: string;
   icon: typeof Icon.Dashboard;
   badge?: "attention" | "quarantine";
-  soon?: boolean;
   key: string;
 };
 
 /**
  * The navigation, grouped by what you are *doing* rather than listed flat.
  *
- * Ten equal-weight items is a list you re-read every time. Four short groups — the day's
- * work, the money, the machinery, the lab — is a shape you learn once.
+ * Ten equal-weight items is a list you re-read every time. Three short groups — the day's
+ * work, the money, the machinery — is a shape you learn once.
  */
 const NAV: { label: string; items: NavItem[] }[] = [
   {
@@ -97,10 +95,6 @@ const NAV: { label: string; items: NavItem[] }[] = [
       { to: "/settings", label: "Settings", icon: Icon.Settings, key: "," },
       { to: "/activity", label: "Activity log", icon: Icon.ActivityLog, key: "a" },
     ],
-  },
-  {
-    label: "Labs",
-    items: [{ to: "/lab", label: "Accounts Lab", icon: Icon.Lab, soon: true, key: "l" }],
   },
 ];
 
@@ -265,7 +259,7 @@ function Shell() {
         group.items.map<Command>((item) => ({
           id: `go:${item.to}`,
           label: item.label,
-          hint: item.soon ? "Coming soon" : `g ${item.key}`,
+          hint: `g ${item.key}`,
           icon: <item.icon size={14} {...ICON} />,
           group: "Go to",
           keywords: group.label,
@@ -370,7 +364,6 @@ function Shell() {
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/profile/:phone" element={<AccountDetailPage />} />
               <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/lab" element={<AccountsLabPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </main>
@@ -565,11 +558,6 @@ function NavRow({
               className={cx("shrink-0", isActive ? "text-rail-accent" : "")}
             />
             {!collapsed && <span className="truncate">{item.label}</span>}
-            {!collapsed && item.soon && (
-              <span className="ml-auto rounded-full bg-rail-raised px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-wide text-rail-accent ring-1 ring-rail-line">
-                soon
-              </span>
-            )}
             {!collapsed && badge > 0 && (
               <span
                 className={cx(

@@ -7,7 +7,7 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-08-31** (SESSION.md §68–§70 — the import path audited end to end: five
+Last updated: **2026-08-31** (SESSION.md §68–§71 — the import path audited end to end: five
 bugs fixed, and inventory now admits only accounts Telegram accepts (**D41**); then the
 inventory table itself, where the tab badges disagreed with the tabs; then the hand-sale
 panel, which now says what the row already knew before the number reaches a buyer. Earlier
@@ -22,8 +22,8 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 >
 > | Machine | Stock, read from `data/app.db` | Schema |
 > |---|---|---|
-> | **This laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **50 accounts** — 4 sellable, 1 held, 7 sold (all by hand, 28–29 Aug), 7 unverified, 31 dead · 2 seller accounts connected · both price channels attached · **6,389 buyer messages and 633 channel posts on record** | `d9a4c2e7b1f3` — `e2f7a9c14d58` (head) applies at the next restart (§67) |
-> | Office desktop, `D:\projects\SB Pro\TG_Sell_Automations` | reset to **0 accounts** on 2026-08-28; 1 seller connected; backups beside it | head as of §65 — one migration behind until it is pulled and started |
+> | **The laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **50 accounts** — 4 sellable, 1 held, 7 sold (all by hand, 28–29 Aug), 7 unverified, 31 dead · 2 seller accounts connected · both price channels attached · **6,389 buyer messages and 633 channel posts on record** | `d9a4c2e7b1f3` — `e2f7a9c14d58` (head) applies at the next restart (§67) |
+> | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automations` (`DESKTOP-1USL5GS`) | reset to **0 accounts** again on 2026-08-31 (§71) — no accounts, no sales, no exits, no seller connected. Backup at `..\TGSell_data_backup_20260831_161530`; source pairs at `..\Sellable-7` | `e2f7a9c14d58` — at head |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
 
 ---

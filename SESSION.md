@@ -24,33 +24,33 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at §70, **3 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
+| **Branch** | `main` at §71, **4 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
 | **Tests** | **677 run — 672 passed, 5 skipped, 0 failed** (`pytest -q`, 2026-08-31) |
 | **Gates** | `ruff check` and `ruff format --check app/ tests/` clean; `tsc --noEmit` clean; the UI builds |
 | **Schema head in code** | `e2f7a9c14d58` — `account_conversations.details`. §68 added no migration: the two new quarantine reasons need none, because `reason` is a plain `VARCHAR(32)` with no CHECK constraint |
 | **Runtime here** | **Python 3.14.3** — CI pins 3.12 and `ruff` targets `py312`. Undocumented drift; the suite passes on both |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. The kookeey identity **rotated again by 2026-08-31**; the live values were read from the dashboard and placed in `.env` here. Purge of both leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
 
-**This desktop's data.**
+**This desktop's data — deliberately empty.**
 
 | | |
 |---|---|
-| **Inventory** | **7 accounts**, one import (`D:\projects\SB Pro\Sellable-7`, 7 found, 7 imported) — **3 sellable**, **3 sold**, 1 unverified |
-| **Countries** | CU 3 · BA, DE, GB, SR 1 each |
-| **Exits** | 7 proxy rows, **all 7 `dead` / `auth_failed`** — the same `gate.kookeey.info:1000` and the same username `<devid>-<old name>`, differing only by password. The identity rotated and these rows still carry the old one; `.env` is now correct but the stored rows are not (see §68) |
-| **Seller accounts** | **1 connected** — `@Mdrakib5561` (Md. Rakib), authorised, active, role `both`, 87 dialogs scanned 28 Aug |
-| **Buyers** | 4 seeded, 3 active, `live_runs_enabled = 0` everywhere. **No price channel attached on this machine**, so NewOne has no prices here |
-| **Prices** | 382 rows — TG-Lion 184 · TG GET 189 · NewOne 0. No unacknowledged alerts |
-| **Sales** | **3, all by hand on 28 Aug** (§65): TG-Lion 2 ($0.95), TG GET 1 ($0.30) — $1.25 total. **None confirmed** (`verified_at` null), and all three are past their verification deadline |
+| **Inventory** | **0 accounts.** The operator asked for a clean slate on 2026-08-31 (§71); the 7 accounts, 1 import, 3 sales and 7 proxies were cleared |
+| **Backup of what went** | `D:\projects\SB Pro\TGSell_data_backup_20260831_161530` — the whole `data/` tree, 9.7 MB. Source pairs are still at `D:\projects\SB Pro\Sellable-7` |
+| **Exits** | none. The stale kookeey identity went with the proxy rows, so the next import builds its exits from the current `.env` — the cleanest test of the rotation fix |
+| **Seller accounts** | **0 connected.** The operator deleted `@Mdrakib5561` from its card at 10:08 on 08-31, exercising §67's Delete. One must be connected before anything can sell |
+| **Buyers** | 4 seeded, 3 active, 10 markers, `live_runs_enabled = 0` everywhere. No price channel attached on this machine |
+| **Prices** | 0 — they re-sync from the buyers on the schedule |
 | **Quarantine** | empty |
+| **Kept through the reset** | the schema head and two settings keys: `vault.key` and `settlement.token_secret`, so the passphrase still works and `data/backups/*.enc` stay readable |
 | **Schema in this db** | `e2f7a9c14d58` — at head |
-| **Safe mode** | on · **The app** was running throughout this session on `127.0.0.1:8765` |
+| **Safe mode** | on · **The app** running on `127.0.0.1:8765`, vault unlocked, worker on |
 
-**Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The immediate one is mechanical: run
-`tgsell proxy-refresh "D:\projects\SB Pro\Sellable-7" --apply` (it needs the vault passphrase) so
-the seven accounts point at proxy rows built from the *current* kookeey identity — until then
-nothing on this desktop can verify, and under **D41** nothing can be admitted either. Then the
-inventory page, which is the next thing the operator asked for.
+**Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The obvious first move is to re-import
+`D:\projects\SB Pro\Sellable-7`: it exercises the whole of §68–§70 end to end — custody and
+admission (**D41**), the corrected health scan, the new report tiles — and settles whether the
+kookeey rotation is really fixed, since the exits will be built fresh from `.env`. Connect a
+Telegram account first; there is none.
 
 ---
 
@@ -6831,3 +6831,56 @@ and the hard blockers it sits beside are unchanged. No migration.
 `components/ui.tsx` (`humanWindow`, `AVAILABILITY_LABEL`) ·
 `features/inventory/{ManualSell,InventoryPage}.tsx` · `features/buyers/BuyersPage.tsx` ·
 docs: API, UI-UX, TODO, README.
+
+## 71 · 2026-08-31 — A clean slate, and three controls the operator does not use
+
+**Asked:** remove the Accounts Lab page and its sidebar entry; then remove the *Held* tab and
+the *Stale* and *No country* checkboxes from Inventory; and empty the database so the project
+starts fresh.
+
+**The Lab is gone.** `features/lab/` deleted, the route and the whole *Labs* nav group with it,
+and the `soon` badge flag — the Lab was its only user, and a flag with no callers is a thing to
+maintain for nobody. `Icon.Lab` stays: the development-instance banner uses it.
+
+**Three controls off Inventory.** *Held* has no tab; holding is still an action in each row's
+`…` menu and `held` is still one of the Status column filter's options, so a held account is
+found there rather than costing a tab of its own. The *Stale* and *No country* checkboxes are
+off the toolbar; both filters still work from the URL and still render as removable chips, so a
+saved link is unaffected. The bar now reads **All · Ready · Sellable · Unverified · [2FA] ·
+[Offered] · Sold · [Set aside]**.
+
+**The reset.** Backed up first — the whole `data/` tree to
+`D:\projects\SB Pro\TGSell_data_backup_20260831_161530` (9.7 MB) — then the server was stopped
+so it released the file, and every business table emptied: 7 accounts, 1 import, 3 sales, 3
+offers, 3 runs, 3 transcripts, 7 proxies, 382 prices and 3,004 price-history rows, 326 tasks,
+55 audit rows. The vault's account directories, quarantine, exports, inbox and logs went with
+them, and the autoincrement counters were reset so the next import starts at id 1.
+
+Two things were kept on purpose. `alembic_version`, because clearing it would run every
+migration again over a schema that already has them. And exactly two settings keys —
+`vault.key` and `settlement.token_secret` — because the wrapped key is what decrypts the vault
+*and* the three encrypted backups in `data/backups/`; deleting the database would have meant a
+new passphrase and three files nobody could ever open. The `job.last_run.*` keys were dropped
+so the scheduler runs everything on the next start rather than waiting out an interval it
+believes it already served.
+
+`seller_accounts` was **already empty** before any of this: the operator had deleted the
+connected account from its card at 10:08 the same day, exercising §67's new Delete. Its session
+is in the backup and in `data/quarantine/seller_session/`.
+
+**On restart** the buyers re-seeded themselves (4 buyers, 10 markers) and ten jobs queued. The
+restart is also the first time this machine's *backend* ran §68–§70: until now the UI had been
+rebuilt but the Python process predated every change.
+
+**A side benefit worth naming.** The proxy rows went with everything else, so the stale kookeey
+identity baked into `proxies.password_enc` is gone too — the next import will build its exits
+from the current `.env`. That is the cleanest possible test of the rotation fix, and it removes
+the need for `proxy-refresh` on this machine.
+
+**Verified.** `ruff check` clean; `tsc --noEmit` clean; the UI builds. Full suite **677 run —
+672 passed, 5 skipped, 0 failed** — unchanged, because none of this touched behaviour the tests
+describe. Confirmed on screen: Inventory reads *0 accounts · 0 ready to sell* with no Held tab
+and no checkboxes, Imports reads *Nothing imported yet*, and the sidebar has no Labs group.
+
+**Files.** `app/web/src/App.tsx` · `features/inventory/InventoryPage.tsx` ·
+`features/lab/AccountsLabPage.tsx` (deleted) · docs: UI-UX, README.

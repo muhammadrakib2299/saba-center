@@ -109,12 +109,17 @@ Row actions: open drawer · verify · hold/release · quarantine · copy phone.
 Bulk: verify · hold · release · **Sell selected →**.
 
 State quick-tabs sit above the table with live counts:
-**All · Ready · Sellable · Unverified · [2FA] · Held · [Offered] · Sold · [Quarantined]**.
+**All · Ready · Sellable · Unverified · [2FA] · [Offered] · Sold · [Set aside]**.
 
 *Ready* leads because it is the question the operator opens the page to ask, and it is not
 the same as *Sellable* — on a day when the exits are down, every sellable account is blocked.
 The bracketed tabs appear only when they hold something, which keeps the bar short without
 ever hiding a non-zero state.
+
+*Held* has no tab (removed 2026-08-31): holding is still an action in each row's `…` menu and
+`held` is still an option in the Status column filter, so a held account is found there. The
+*Stale* and *No country* toolbar checkboxes went the same day; both filters still work from the
+URL and still render as removable chips, so a saved link is unaffected.
 
 Three things were wrong here before 2026-08-31 and are pinned by tests now: *Held* counted
 `held + locked_2fa` but filtered on `held` alone, so the badge and the tab disagreed;

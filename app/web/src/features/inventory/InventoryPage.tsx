@@ -28,7 +28,6 @@ import { DataTable, Pagination, type Column, type SortState } from "../../compon
 import { useToast } from "../../components/toast";
 import {
   Button,
-  Checkbox,
   ConfirmDialog,
   CopyButton,
   CountryCell,
@@ -639,20 +638,23 @@ export function InventoryPage() {
             search={params.get("q") ?? ""}
             onSearchChange={(value) => patch("q", value || null)}
             searchPlaceholder="Number or username"
-            /* Every state an account can actually be in, and a count that matches what
-               clicking shows.
+            /* A count that matches what clicking it shows.
 
-               Three things were wrong here. "Held" counted `held + locked_2fa` but filtered
-               on `held` alone, so the badge said 2 and the tab showed 1. "Dead" added
-               `mix.banned` — `banned` is a *liveness*, never an availability, so that term
-               was always zero. And `offered` had no tab at all: an account mid-sale was
-               invisible everywhere except All, so the tabs did not sum to the total.
+               Two of these used to lie. "Held" counted `held + locked_2fa` but filtered on
+               `held` alone, so the badge said 2 and the tab showed 1; "Dead" added
+               `mix.banned`, and `banned` is a *liveness* that can never appear in the
+               availability map, so that term was always zero. `offered` had no tab at all,
+               so an account mid-sale was invisible everywhere except All.
 
                `Ready` leads because it is the question the operator opens this page to ask.
                It is not an availability — a sellable account with a dead exit is still
                sellable — so it rides in its own URL parameter. The niche states appear only
                when they hold something, which keeps the bar short without ever hiding a
-               non-zero state. */
+               non-zero state.
+
+               `Held` has no tab (removed on the operator's instruction, 2026-08-31). Holding
+               is still an action in each row's menu, and `held` is still one of the Status
+               column filter's options, so a held account is found there rather than here. */
             quick={{
               value: readyOnly
                 ? "ready"
@@ -670,7 +672,6 @@ export function InventoryPage() {
                 ...((mix.locked_2fa ?? 0) > 0
                   ? [{ value: "locked_2fa", label: "2FA", count: mix.locked_2fa ?? 0 }]
                   : []),
-                { value: "held", label: "Held", count: mix.held ?? 0 },
                 ...((mix.offered ?? 0) > 0
                   ? [{ value: "offered", label: "Offered", count: mix.offered ?? 0 }]
                   : []),
@@ -684,20 +685,6 @@ export function InventoryPage() {
                 ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
               ],
             }}
-            toolbarLeft={
-              <>
-                <Checkbox
-                  checked={params.get("stale") === "true"}
-                  onChange={(next) => patch("stale", next ? "true" : null)}
-                  label="Stale"
-                />
-                <Checkbox
-                  checked={params.get("ambiguous") === "true"}
-                  onChange={(next) => patch("ambiguous", next ? "true" : null)}
-                  label="No country"
-                />
-              </>
-            }
             extraChips={extraChips}
             onClearAll={() => setParams(new URLSearchParams(), { replace: true })}
             /* Two actions, because this bar is now where a sale starts. Hold, Release and

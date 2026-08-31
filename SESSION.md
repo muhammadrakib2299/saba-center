@@ -7770,3 +7770,40 @@ offers the way back into a sale left open.
 `app/web/src/api/client.ts` · `features/inventory/ManualSell.tsx` ·
 `features/inventory/InventoryPage.tsx` · `tests/test_a_hand_sale_reserves_the_account.py` ·
 docs: API, UI-UX.
+
+---
+
+## 89 · 2026-09-01 — Two columns, said once each
+
+**Inventory's actions column loses its copy button.** Asked for directly, and it was already
+redundant twice over: the Number column carries a copy that fades in on hover (`PhoneCell copy`),
+and the hand-sale drawer opens on a large *Copy number* of its own. A third door to the same
+clipboard was spending width the real actions needed.
+
+**Sales' actions column becomes two icons and one question** — *is this money confirmed?* A
+pending row gets a green ✓ (mark verified); a verified row gets a dashed ○ (back to pending). The
+words went because they were already in the **Verified** column two cells to the left, said
+better.
+
+**The ○ is new, and it is deliberately not a rejection.** `POST /sales/{id}/unverify` clears
+`verified_at` and nothing else. Marking money confirmed is a claim about the buyer's balance, and
+until now the only way to withdraw one was the database. The buyer *refusing* is `rejected_at` —
+a different fact with a different cause — and an undo that could write it would let a mis-click
+become a rejection. Reconciliation may set `verified_at` again from the buyer's own message, which
+is right: this clears what a **person** asserted, not what a buyer said.
+
+**Adjust was removed from the column, by request, and that costs something.** `POST
+/sales/{id}/adjust` and its signed-row model (**B19** — revenue is
+`SUM(price_cents) + SUM(delta_cents)`, and a correction is a new row so the history stays
+truthful) are untouched on the server. What is gone is the only UI door to them, so a wrong figure
+now has no in-app correction. The option was put plainly before removing it — delete, keep as a
+third icon, or move behind a ⋯ menu — and *delete* was chosen. Written down here and in
+**API.md** so it is a decision rather than something rediscovered later.
+
+**Verified.** `ruff` clean, `tsc` clean, the UI builds, the full suite passes. One more test: a
+verification marked in error can be taken back, `rejected_at` stays null, and both the marking and
+the clearing are on the audit record.
+
+**Files.** `api/routes/sales.py` · `app/web/src/api/client.ts` ·
+`features/sales/SalesPage.tsx` (AdjustModal deleted) · `features/inventory/InventoryPage.tsx` ·
+`tests/test_a_hand_sale_reserves_the_account.py` · docs: API, UI-UX.

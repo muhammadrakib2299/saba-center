@@ -497,6 +497,10 @@ export const api = {
   /** Mark that the buyer's credit was seen (**B18**). */
   verifySale: (id: number) =>
     request<{ sale_id: number; verified_at: string }>(`/sales/${id}/verify`, { method: "POST" }),
+  /** Put a sale back to pending. The mirror of `verifySale`, for one marked in error — it does
+   *  not mean the buyer refused, which is a different fact (`rejected_at`). */
+  unverifySale: (id: number) =>
+    request<{ sale_id: number; verified_at: null }>(`/sales/${id}/unverify`, { method: "POST" }),
 
   // --- money and ops --------------------------------------------------------
   sales: (params: {

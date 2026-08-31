@@ -346,6 +346,38 @@ def test_the_reaper_leaves_a_fresh_reservation_alone(sellable) -> None:
     assert _availability() is Availability.OFFERED
 
 
+def test_a_verification_marked_in_error_can_be_taken_back(sellable) -> None:
+    """Marking money confirmed is a claim about the buyer's balance, and the only way to
+    withdraw one used to be the database. It is not a *rejection* — that is `rejected_at`, a
+    different fact with a different cause, and an undo must not be able to write it."""
+    reservation = _start(sellable).json()
+    recorded = sellable.post(
+        f"/api/v1/accounts/{PHONE}/manual-sale",
+        json={
+            "buyer": "tglion",
+            "price_cents": 250,
+            "sign_out": False,
+            "offer_id": reservation["offer_id"],
+        },
+        headers=CSRF,
+    ).json()
+    sale_id = recorded["sale_id"]
+
+    sellable.post(f"/api/v1/sales/{sale_id}/verify", headers=CSRF)
+    with session_scope() as session:
+        assert session.get(Sale, sale_id).verified_at is not None
+
+    back = sellable.post(f"/api/v1/sales/{sale_id}/unverify", headers=CSRF)
+
+    assert back.status_code == 200
+    with session_scope() as session:
+        sale = session.get(Sale, sale_id)
+        assert sale.verified_at is None
+        assert sale.rejected_at is None, "cleared, not rejected"
+        actions = set(session.scalars(select(AuditEvent.action)).all())
+    assert {"sale.verified", "sale.unverified"} <= actions, "both are on the record"
+
+
 def test_starting_and_cancelling_are_both_on_the_record(sellable) -> None:
     _start(sellable)
     sellable.post(f"/api/v1/accounts/{PHONE}/manual-sale/cancel", headers=CSRF)

@@ -313,6 +313,37 @@ def verify_sale(
     return {"sale_id": sale_id, "verified_at": sale.verified_at}
 
 
+@router.post("/sales/{sale_id}/unverify", response_model=dict)
+def unverify_sale(
+    sale_id: int,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> dict:
+    """Put a sale back to pending — the mirror of ``/verify``, for when it was marked in error.
+
+    Marking money confirmed is a claim about the buyer's balance, and the only way to withdraw
+    one was the database. Reconciliation may set ``verified_at`` again from the buyer's own
+    message, which is correct: this clears what a *person* asserted, not what a buyer said.
+
+    It does **not** mean the buyer refused — that is ``rejected_at``, a different fact with a
+    different cause, and nothing here should be able to write it by looking like an undo.
+    """
+    sale = session.get(Sale, sale_id)
+    if sale is None:
+        raise NotFoundError(f"No sale with id {sale_id}.")
+    before = sale.verified_at
+    sale.verified_at = None
+    audit.record(
+        session,
+        action="sale.unverified",
+        entity_type="sale",
+        entity_id=sale_id,
+        before={"verified_at": before.isoformat() if before else None},
+        after={"verified_at": None},
+    )
+    return {"sale_id": sale_id, "verified_at": None}
+
+
 @router.get("/sales/{sale_id}/receipt", response_model=dict)
 def receipt(
     sale_id: int,

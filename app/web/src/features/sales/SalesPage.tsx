@@ -32,6 +32,7 @@ import {
   Field,
   Flag,
   Grid,
+  IconButton,
   Modal,
   Page,
   PageFill,
@@ -44,7 +45,6 @@ import {
   Stat,
   cx,
   money,
-  inputClass,
   problemOf,
   selectClass,
   textareaClass,
@@ -65,7 +65,6 @@ export function SalesPage() {
 
   const [range, setRange] = useState<string>("30");
   const [reconciling, setReconciling] = useState(false);
-  const [adjusting, setAdjusting] = useState<SaleRow | null>(null);
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -79,6 +78,16 @@ export function SalesPage() {
     onSuccess: () => {
       refresh();
       toast.success("Marked verified", "The money is confirmed against this sale.");
+    },
+    onError: (error) => toast.error("Could not mark that", problemOf(error)?.detail),
+  });
+  // The way back. Marking money confirmed is a claim about the buyer's balance, and the only
+  // way to withdraw one used to be the database.
+  const unverify = useMutation({
+    mutationFn: (saleId: number) => api.unverifySale(saleId),
+    onSuccess: () => {
+      refresh();
+      toast.success("Back to pending", "The verification was cleared. The sale itself is unchanged.");
     },
     onError: (error) => toast.error("Could not mark that", problemOf(error)?.detail),
   });
@@ -286,9 +295,6 @@ export function SalesPage() {
   return (
     <Page>
       {reconciling && <ReconcileModal onClose={() => setReconciling(false)} />}
-      {adjusting && (
-        <AdjustModal sale={adjusting} onClose={() => setAdjusting(null)} onSaved={refresh} />
-      )}
       <PageHeader
         title="Sales"
         icon={<Icon.Sales size={17} {...ICON} />}
@@ -463,30 +469,45 @@ export function SalesPage() {
               // The table pins these right and gives them a header. As a column with
               // `pin: "right"` they landed between Verified and Source with a blank
               // heading — that option is declared on Column and does nothing.
-              actionsWidth="148px"
-              actions={(row) => (
-                <>
-                  {!row.verified_at && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      title="You have seen the buyer credit this. Reconciliation sets it too, from the buyer's own message."
-                      loading={verify.isPending && verify.variables === row.id}
-                      onClick={() => verify.mutate(row.id)}
-                    >
-                      Verified
-                    </Button>
-                  )}
-                  <Button
+              // One column, one question: is this money confirmed? The two actions are the
+              // answers to it, and they are mutually exclusive — a pending sale can be marked
+              // verified, a verified one can be put back. Icons because the words were already
+              // in the Verified column two cells to the left, said better.
+              actionsWidth="76px"
+              actions={(row) => {
+                const busy =
+                  (unverify.isPending && unverify.variables === row.id) ||
+                  (verify.isPending && verify.variables === row.id);
+                return row.verified_at ? (
+                  <IconButton
                     size="sm"
-                    variant="ghost"
-                    title="Correct the figure with a signed adjustment row. The sale itself is never edited (B19)."
-                    onClick={() => setAdjusting(row)}
+                    label="Back to pending — this was marked verified in error. It does not mean the buyer refused."
+                    disabled={busy}
+                    onClick={() => unverify.mutate(row.id)}
+                    className="text-muted hover:bg-sunken hover:text-ink"
                   >
-                    Adjust
-                  </Button>
-                </>
-              )}
+                    {busy ? (
+                      <Icon.Spinner size={14} {...ICON} className="animate-spin" />
+                    ) : (
+                      <Icon.Pending size={14} {...ICON} />
+                    )}
+                  </IconButton>
+                ) : (
+                  <IconButton
+                    size="sm"
+                    label="Mark verified — you have seen the buyer credit this. Reconciliation sets it too, from the buyer's own message."
+                    disabled={busy}
+                    onClick={() => verify.mutate(row.id)}
+                    className="text-good hover:bg-good-soft"
+                  >
+                    {busy ? (
+                      <Icon.Spinner size={14} {...ICON} className="animate-spin" />
+                    ) : (
+                      <Icon.Verify size={14} {...ICON} />
+                    )}
+                  </IconButton>
+                );
+              }}
               dense
               empty={
                 <EmptyState
@@ -733,114 +754,6 @@ function ReconcileModal({ onClose }: { onClose: () => void }) {
               </p>
             )}
           </div>
-        )}
-      </div>
-    </Modal>
-  );
-}
-
-
-/**
- * Correct a sale without editing it.
- *
- * **B19**: revenue is `SUM(price_cents) + SUM(delta_cents)`, and a correction is a new
- * signed row so the history stays truthful — the sale as first recorded is what the buyer
- * said at the time, and that is worth keeping even when it was wrong.
- *
- * `sale_adjustments` has existed since P1 and only reconciliation could write to it, so an
- * operator who spotted a wrong figure had nowhere to say so.
- */
-function AdjustModal({
-  sale,
-  onClose,
-  onSaved,
-}: {
-  sale: SaleRow;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const toast = useToast();
-  const [target, setTarget] = useState((sale.price_cents / 100).toFixed(2));
-  const [reason, setReason] = useState("");
-
-  const targetCents = Math.round((parseFloat(target || "0") || 0) * 100);
-  const delta = targetCents - sale.price_cents;
-
-  const save = useMutation({
-    mutationFn: () => api.adjustSale(sale.id, { delta_cents: delta, reason }),
-    onSuccess: (result) => {
-      onSaved();
-      toast.success(
-        "Adjustment recorded",
-        `This sale now nets ${money(result.net_cents)}. The original figure is still on record.`,
-      );
-      onClose();
-    },
-    onError: (error) => toast.error("Could not record that", problemOf(error)?.detail),
-  });
-
-  return (
-    <Modal
-      width="sm"
-      title="Correct this sale"
-      subtitle="The sale is never edited. A correction is a signed row beside it, so the history stays truthful."
-      icon={<Icon.Money size={16} {...ICON} />}
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button
-            variant="primary"
-            loading={save.isPending}
-            disabled={delta === 0 || !reason.trim()}
-            onClick={() => save.mutate()}
-          >
-            Record the correction
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-3">
-        <p className="text-[12.5px] leading-relaxed text-muted">
-          <span className="font-mono text-ink">{sale.phone_masked}</span> to{" "}
-          <span className="text-ink">{sale.buyer}</span>, recorded at{" "}
-          <span className="font-medium text-ink">{money(sale.price_cents)}</span>
-          {sale.quoted_price_cents !== null && (
-            <> against a quote of {money(sale.quoted_price_cents)}</>
-          )}
-          .
-        </p>
-
-        <Field label="What it should be (USD)">
-          <input
-            type="number"
-            step="0.01"
-            min={0}
-            autoFocus
-            className={cx(inputClass, "font-mono")}
-            value={target}
-            onChange={(event) => setTarget(event.target.value)}
-          />
-        </Field>
-
-        <Field label="Why" hint="Recorded verbatim on the adjustment. Say where the real figure came from.">
-          <textarea
-            className={cx(textareaClass, "min-h-[52px]")}
-            value={reason}
-            placeholder="e.g. the buyer's balance shows 0.45, not 0.55"
-            onChange={(event) => setReason(event.target.value)}
-          />
-        </Field>
-
-        {delta !== 0 && (
-          <p className="rounded-[8px] bg-sunken px-3 py-2 text-[12px] text-muted">
-            Writes an adjustment of{" "}
-            <span className={cx("font-medium", delta < 0 ? "text-bad" : "text-good")}>
-              {delta > 0 ? "+" : ""}
-              {money(delta)}
-            </span>
-            . The sale stays on record at {money(sale.price_cents)}.
-          </p>
         )}
       </div>
     </Modal>

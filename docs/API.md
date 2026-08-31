@@ -365,7 +365,15 @@ GET    /sales/summary            → {total_cents, count, per_buyer[], per_count
                                     promised_vs_paid_cents}
 GET    /sales/{id}/receipt       the raw buyer confirmation, verbatim
 POST   /sales/{id}/verify        marks the buyer's credit as observed               (B18)
-POST   /sales/{id}/adjust        {delta_cents, reason} — a signed row, never an edit (B19)
+POST   /sales/{id}/unverify      clears it again — the mirror, for one marked in error.
+                                 NOT "the buyer refused": that is `rejected_at`, a different
+                                 fact with a different cause, and no undo should write it.
+                                 Reconciliation may set `verified_at` back from the buyer's
+                                 own message, which is correct — this clears what a *person*
+                                 asserted, not what a buyer said
+POST   /sales/{id}/adjust        {delta_cents, reason} — a signed row, never an edit (B19).
+                                 No UI door since 2026-09-01: the Sales actions column is
+                                 verify/unverify only, by request
 GET    /sales/export.csv         ?from=&to=   (no secrets; phones masked by default)
 GET    /reports/reconciliation   sales without a sign-out, sign-outs without a sale
 GET    /reports/dashboard        the tiles: sold today/week, unreviewed, money outstanding

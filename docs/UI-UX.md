@@ -363,6 +363,18 @@ it into a live-price screen made a current-price surface read as half a stock re
 - The **Δ** column was removed the same day — a third money column for one subtraction. What
   it signalled stayed: a shortfall paints the **Paid** figure amber, warms the row, and is
   counted by the *Paid under quote* tile, so the fact is on screen three ways.
+- **Actions are two icons and one question** (2026-09-01): *is this money confirmed?* A pending
+  row gets a green ✓ (**mark verified**); a verified row gets a dashed ○ (**back to pending**),
+  which is the mirror the page never had — marking money confirmed is a claim about the buyer's
+  balance and the only way to withdraw one was the database. It is **not** a rejection: the buyer
+  refusing is `rejected_at`, a different fact with a different cause, and an undo must not be able
+  to write it. Reconciliation may set `verified_at` again from the buyer's own message, which is
+  right — this clears what a *person* asserted, not what a buyer said. They replace the two text
+  buttons, whose words duplicated the Verified column two cells to the left.
+- **Adjust was removed from the column** the same day, by request. `POST /sales/{id}/adjust` and
+  its signed-row model (**B19**) are untouched on the server; what is gone is the only UI door to
+  them, so a wrong figure now has no in-app correction. Recorded here rather than left to be
+  rediscovered.
 - Receipt drawer: the verbatim confirmation, the matched marker, the offer timeline.
 - CSV export for the current range and filters.
 - The table carries no panel header and no footer note (removed 2026-08-31): it names itself
@@ -624,9 +636,11 @@ count, **View** (columns, compact rows, stripes, row numbers, all remembered per
 
 Headings are menus: sort ascending or descending, a filter for that column, hide. The sort
 arrow is always drawn faintly; a filtered column shows a funnel. The identity column is
-pinned left and the **actions column is pinned right** — copy the number, sell by hand, and
-a menu with verify, hold and release — so a row stays recognisable and actionable while
-the middle scrolls. A floating bar over the table carries the bulk actions while rows are
+pinned left and the **actions column is pinned right** — sell by hand, and a menu with verify,
+hold and release — so a row stays recognisable and actionable while the middle scrolls. Copying
+the number is *not* there (removed 2026-09-01): the Number column already carries a copy button
+that fades in on hover, and the hand-sale drawer opens on a large *Copy number* of its own, so a
+third door to the same clipboard was spending width the real actions needed. A floating bar over the table carries the bulk actions while rows are
 ticked; the toolbar does not jump. `j`/`k`/`Enter` walk the rows.
 
 Country cells carry a real SVG flag (Windows draws no flag emoji), the country's **name**,

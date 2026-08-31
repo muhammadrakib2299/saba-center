@@ -29,7 +29,6 @@ import { useToast } from "../../components/toast";
 import {
   Button,
   ConfirmDialog,
-  CopyButton,
   CountryCell,
   Dropdown,
   EmptyState,
@@ -817,8 +816,11 @@ export function InventoryPage() {
               </>
             )}
             actions={(row) => (
+              /* No copy button here. The Number column already carries one (it fades in on
+                 hover, `PhoneCell copy`), and the hand-sale drawer opens on a big *Copy number*
+                 of its own — a third door to the same clipboard was spending width the real
+                 actions need. */
               <>
-                <CopyButton value={`+${row.phone}`} label="Copy the number" />
                 <IconButton
                   size="sm"
                   label={

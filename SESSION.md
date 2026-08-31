@@ -7353,3 +7353,63 @@ extension still cannot inspect `127.0.0.1` here, so both screens were confirmed 
 `api/schemas.py` · `api/routes/sales.py` · `app/web/src/api/client.ts` ·
 `features/inventory/InventoryPage.tsx` · `features/sales/SalesPage.tsx` ·
 `tests/test_a_blocked_sale_waits_on_the_sign_out.py` · docs: DATABASE, API, UI-UX, TODO, README.
+
+## 82 · 2026-09-01 — Why an account is unreachable, and the fresh exit that fixes it
+
+**Asked:** an import left accounts `unreachable`, sitting under *Unverified*. Why unreachable,
+why unverified? Then: *apply a new proxy to them, verify, and if it's sellable move it to the
+sellable table automatically.*
+
+**Why unreachable, why unverified.** `unreachable` is the one verify outcome that is **not** a
+fact about the account: the exit did not carry a sign-in to Telegram — either it never answered,
+or Telegram never finished the handshake through it. So **D41** keeps the account exactly where
+it was — `unverified`, never demoted, never removed — because a proxy outage that removed stock
+would empty the inventory over one bad afternoon. The account is fine; its *exit* is the
+question.
+
+**The fix is a fresh session, not a new provider call.** kookeey has no proxy objects — the
+credential *is* the proxy, and its `session str` segment picks the sticky exit IP; a different
+token draws a different IP (**docs/kookeey/DYNAMIC_PROXY.md**). So an account whose individual
+exit IP is dead is rescued by composing a **fresh session in its own country**, not by asking
+the provider for anything. `proxies.fresh_exit_candidates` composes them — only the session
+changes, the `iso code` is kept — and the new `services/reproxy.py` orchestrates the rest.
+
+**`reproxy_and_verify`, end to end (D43).** Read the account's own sidecar template → compose a
+handful of fresh sessions → **probe them off the event loop** and keep the first reachable →
+point the account at that row (`get_or_create`, audited `account.exit_refreshed`) → re-verify.
+A proved sign-in through the fresh exit makes the account `sellable` on its own
+(**verification.OUTCOME_MAP**) — there is no separate "move it to sellable" step, which was the
+operator's own point. Guards, each deliberate:
+
+- **Probe before verify** — an account is never moved onto another dead exit, and the slow
+  Telegram-facing verify is never spent through one. No reachable session → the account keeps its
+  exit and nothing is spent.
+- **It names what it cannot fix** — `auth_failed` across every fresh session is the stale kookeey
+  security identity (the 2026-08-27 outage), not a dead account, so it says *fix .env* rather
+  than retrying into the void.
+- **Recovery, not rotation** — a *dead* exit is repaired, a *working* one left alone; no schedule.
+
+**On screen.** A **Fresh exit · N** button appears in the Inventory header whenever a page holds
+unreachable accounts, handing exactly those to the re-proxy in one click — the direct answer to
+"why unreachable, and how do I fix it". The same action is in each row's `…` menu (*Try a fresh
+exit*) and on the selection bar (*Fresh exit*), and a worker task (`reproxy_and_verify`) runs it,
+so it never blocks a request. Non-kookeey exits fall through to a plain re-verify.
+
+**Verified.** `ruff check` and `ruff format --check app/ tests/` clean; `tsc -b` clean; the UI
+builds. Five new tests in `test_a_fresh_exit_rescues_an_unreachable_account.py` — the composition
+keeps the country and changes the session, a non-kookeey exit has none, a reachable fresh exit
+turns the account sellable, no reachable one leaves it unverified and un-moved, and an
+all-`auth_failed` probe names the stale identity. Full suite **709 — 704 passed, 5 skipped, 0
+failed**. No migration (the exit is a proxy row, not a new column). The Chrome extension still
+cannot inspect `127.0.0.1` here, so the screen was confirmed from the build.
+
+**Owed** (`TODO.md`): the header button acts on the current *page* of unreachable accounts (a
+server-side "re-proxy every unreachable" would make it one action whatever the paging); and
+nothing retries on its own yet — a bounded auto-retry after an import would close the loop
+without a click.
+
+**Files.** `services/proxies.py` (`fresh_exit_candidates`) · `services/reproxy.py` (new) ·
+`worker.py` · `api/routes/accounts.py` · `api/schemas.py` · `app/web/src/api/client.ts` ·
+`features/inventory/InventoryPage.tsx` ·
+`tests/test_a_fresh_exit_rescues_an_unreachable_account.py` · docs: DECISIONS (D43), WORKFLOWS,
+API, UI-UX, README, TODO, kookeey/DYNAMIC_PROXY.

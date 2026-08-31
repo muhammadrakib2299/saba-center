@@ -91,10 +91,12 @@ POST   /accounts/{phone}/reveal/{field}  one stored secret, by name — `api_has
                                  deliberate act, and it writes an audit line.
                                  Never a field on the account detail: a secret
                                  nobody asked for never crosses the wire
-POST   /accounts/bulk            {action, phones[], reason?}. action ∈ verify · hold ·
-                                 release · quarantine · frozen · banned · dead · deleted.
-                                 The four fates set an account aside with a `disposition`
-                                 (**D42**); `release` clears it, so a fate is reversible
+POST   /accounts/bulk            {action, phones[], reason?}. action ∈ verify · refresh_exit ·
+                                 hold · release · quarantine · frozen · banned · dead · deleted.
+                                 `refresh_exit` gives an unreachable account a fresh kookeey exit
+                                 (a new IP in its own country) and re-verifies it — a proved
+                                 sign-in turns it sellable on its own. The four fates set an
+                                 account aside with a `disposition` (**D42**); `release` clears it
 GET    /accounts/stats           {total, by_availability, by_liveness, by_disposition, ready,
                                  by_country, twofa_gap, stale, country_ambiguous,
                                  open_quarantine, imports}. `by_liveness` is the second axis —

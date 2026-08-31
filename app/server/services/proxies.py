@@ -464,6 +464,74 @@ def resolved_value(proxy: ProxyValue | None) -> ProxyValue | None:
     )
 
 
+#: How many random digits a fresh kookeey session token carries. The sidecars in this stock use
+#: eight (`…-CV-40343079`); the provider's required length is unconfirmed (**kookeey/DYNAMIC_PROXY
+#: [X]**), so matching the observed shape is the safe bet.
+_SESSION_LENGTH = 8
+
+
+def _split_kookeey_password(password: str) -> tuple[str, str, str, str | None] | None:
+    """``<security pass>-<iso code>-<session str>[-<rotate time>]`` → its four segments.
+
+    Returns ``None`` for anything that does not carry the three required segments — so a
+    non-kookeey password, already handled by the host guard, cannot be mangled here either.
+    """
+    parts = password.split("-")
+    if len(parts) < 3:
+        return None
+    return parts[0], parts[1], parts[2], (parts[3] if len(parts) > 3 else None)
+
+
+def _fresh_session(avoid: set[str]) -> str:
+    import secrets
+
+    while True:
+        token = "".join(secrets.choice("0123456789") for _ in range(_SESSION_LENGTH))
+        if token not in avoid:
+            return token
+
+
+def fresh_exit_candidates(template: ProxyValue | None, *, count: int = 4) -> list[ProxyValue]:
+    """Distinct fresh sticky sessions for a kookeey exit — same country, a different IP.
+
+    kookeey encodes the exit in the credential: the ``session str`` segment selects the sticky
+    IP, and a different token draws another (**kookeey/DYNAMIC_PROXY.md**). So a *fresh exit* for
+    an account whose current one is dead is composed, not requested — only that one segment
+    changes, which keeps the account in its **own** country (the ``iso code``) and moves only the
+    IP. Each candidate is returned **resolved** (both security halves substituted), ready to probe
+    and to store.
+
+    Empty for a non-kookeey exit, or a password that carries no session to replace — the caller
+    then falls back to a plain re-verify. Never touches the sidecar or the database; pure
+    composition.
+    """
+    if template is None or template.password is None or not is_kookeey(template.host):
+        return []
+    parsed = _split_kookeey_password(template.password)
+    if parsed is None:
+        return []
+    security_pass, iso, current, rotate = parsed
+    used = {current}
+    candidates: list[ProxyValue] = []
+    for _ in range(max(1, count)):
+        session = _fresh_session(used)
+        used.add(session)
+        segments = [security_pass, iso, session] + ([rotate] if rotate else [])
+        resolved = resolved_value(
+            ProxyValue(
+                kind=template.kind,
+                host=template.host,
+                port=template.port,
+                rdns=template.rdns,
+                username=template.username,
+                password="-".join(segments),
+            )
+        )
+        if resolved is not None:
+            candidates.append(resolved)
+    return candidates
+
+
 def get_or_create(session: Session, proxy: ProxyValue) -> Proxy:
     """Find the proxy row with this exact identity, or create it.
 

@@ -208,7 +208,7 @@ export function InventoryPage() {
     onSuccess: (result) => {
       setSelected(new Set());
       setConfirm(null);
-      refreshInventory({ worker: result.action === "verify" });
+      refreshInventory({ worker: result.action === "verify" || result.action === "refresh_exit" });
       const verb =
         result.action === "hold"
           ? "held"
@@ -216,13 +216,18 @@ export function InventoryPage() {
             ? "released"
             : result.action === "verify"
               ? "queued for verification"
-              : result.action === "quarantine"
-                ? "set aside"
-                : `moved to ${result.action}`;
-      toast.success(
-        `${result.changed} account${result.changed === 1 ? "" : "s"} ${verb}`,
-        result.skipped.length ? `${result.skipped.length} skipped: ${result.skipped[0].reason}` : undefined,
-      );
+              : result.action === "refresh_exit"
+                ? "queued for a fresh exit"
+                : result.action === "quarantine"
+                  ? "set aside"
+                  : `moved to ${result.action}`;
+      const hint =
+        result.action === "refresh_exit"
+          ? "Each gets a new exit IP in its own country, then is re-verified — a working one becomes sellable on its own."
+          : result.skipped.length
+            ? `${result.skipped.length} skipped: ${result.skipped[0].reason}`
+            : undefined;
+      toast.success(`${result.changed} account${result.changed === 1 ? "" : "s"} ${verb}`, hint);
     },
     onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
   });
@@ -257,6 +262,10 @@ export function InventoryPage() {
   };
 
   const rows = accounts.data?.items ?? [];
+  // Accounts whose exit could not carry a sign-in to Telegram — the ones a fresh exit is for.
+  // From the rows in view (a fresh import's unreachable accounts land together), so the header
+  // button can hand exactly them to a re-proxy without a second query.
+  const unreachable = rows.filter((row) => row.verify_result === "unreachable");
   const total = accounts.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const activeAvailability = params.getAll("availability");
@@ -593,6 +602,19 @@ export function InventoryPage() {
                 ]}
               />
             </div>
+            {unreachable.length > 0 && (
+              <Button
+                variant="primary"
+                onClick={() =>
+                  bulk.mutate({ action: "refresh_exit", phones: unreachable.map((row) => row.phone) })
+                }
+                loading={bulk.isPending}
+                title="Give each unreachable account a fresh exit IP in its own country, then re-verify. A working one becomes sellable on its own."
+              >
+                <Icon.Refresh size={12} {...ICON} />
+                Fresh exit · {unreachable.length}
+              </Button>
+            )}
             <Dropdown
               width={230}
               trigger={({ toggle }) => (
@@ -749,6 +771,15 @@ export function InventoryPage() {
                   <Icon.Verify size={12} {...ICON} />
                   Verify
                 </Button>
+                <Button
+                  size="sm"
+                  onClick={() => bulk.mutate({ action: "refresh_exit", phones: [...chosen] })}
+                  loading={bulk.isPending}
+                  title="Give each a fresh exit IP in its own country, then re-verify. Use it on unreachable accounts."
+                >
+                  <Icon.Refresh size={12} {...ICON} />
+                  Fresh exit
+                </Button>
                 <Button size="sm" variant="primary" onClick={() => setSellingBatch([...chosen])}>
                   <Icon.Sell size={12} {...ICON} />
                   Sell
@@ -807,6 +838,18 @@ export function InventoryPage() {
                         }}
                       >
                         Verify now
+                      </MenuItem>
+                      {/* For an unreachable account: a new exit IP in its own country, then a
+                          re-verify. A working one becomes sellable on its own. */}
+                      <MenuItem
+                        icon={<Icon.Refresh size={13} {...ICON} />}
+                        disabled={row.availability === "sold"}
+                        onClick={() => {
+                          close();
+                          bulk.mutate({ action: "refresh_exit", phones: [row.phone] });
+                        }}
+                      >
+                        Try a fresh exit
                       </MenuItem>
                       {row.availability === "held" || row.availability === "quarantined" ? (
                         <MenuItem

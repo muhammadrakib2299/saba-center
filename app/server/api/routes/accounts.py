@@ -653,6 +653,16 @@ def bulk(
             queued.append(phone)
         return {"action": "verify", "changed": len(queued), "skipped": []}
 
+    if payload.action == "refresh_exit":
+        # For an unreachable account: give it a fresh kookeey exit (a new IP in its own
+        # country) and re-verify. A proved sign-in promotes it to `sellable` on its own.
+        queued = []
+        for phone in payload.phones:
+            account = inventory.get_account(session, phone)
+            enqueue(session, "reproxy_and_verify", {"phone": account.phone}, account_id=account.id)
+            queued.append(phone)
+        return {"action": "refresh_exit", "changed": len(queued), "skipped": []}
+
     from ...domain.states import AccountDisposition
 
     # The four fates set an account aside with a recorded disposition; the standing three

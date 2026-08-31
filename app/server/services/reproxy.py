@@ -1,0 +1,125 @@
+"""Give an unreachable account a fresh exit, then re-verify it.
+
+An account comes back ``unreachable`` when its exit did not answer, or when Telegram never
+finished the handshake through it (**verification.py**). A dead individual kookeey IP is the
+first of those, and the fix is a fresh sticky session — a different exit IP in the **same**
+country (**kookeey/DYNAMIC_PROXY.md**). This composes a handful, keeps the first that probes
+reachable, points the account at it, and re-verifies: a proved sign-in makes the account
+``sellable`` on its own (**verification.OUTCOME_MAP**), which is the whole point.
+
+It never rotates a *working* exit and never touches a non-kookeey one — there it is just a
+re-verify. And it refuses to spend a verify through an exit it already knows is dead: if no
+fresh session is reachable, it says why (a stale security identity reads as ``auth_failed``; a
+down country pool reads as ``unreachable``) instead of blaming the account.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+from ..domain.errors import ConflictError
+from ..domain.sidecar import parse_sidecar
+from ..domain.states import Availability
+from ..infra.db import session_scope, utcnow
+from ..infra.logging import get_logger
+from ..infra.vault import Vault
+from . import audit, inventory
+from . import proxies as proxy_service
+from .verification import VerificationReport, verify_account
+
+log = get_logger("reproxy")
+
+#: How many fresh sessions to probe before giving up. Each is one exit IP; a handful is enough
+#: to get past a single dead one without turning a retry into a sweep.
+DEFAULT_TRIES = 4
+
+
+def _sidecar_proxy(phone: str):
+    """The account's own exit template, from the sidecar kept in the vault. Never raises."""
+    try:
+        raw = json.loads(Vault().sidecar_path(phone).read_text(encoding="utf-8-sig"))
+        return parse_sidecar(raw, fallback_phone=phone).proxy
+    except Exception:  # a missing or unreadable sidecar just means "no template to rotate"
+        return None
+
+
+async def reproxy_and_verify(
+    phone: str, *, owner: str = "worker", tries: int = DEFAULT_TRIES
+) -> VerificationReport:
+    """Rotate an unreachable account onto a fresh reachable exit, then verify it."""
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        if account.availability is Availability.SOLD:
+            raise ConflictError("A sold account is terminal and is never re-proxied.")
+
+    template = _sidecar_proxy(phone)
+    if template is None or not proxy_service.is_kookeey(template.host):
+        # No kookeey exit to rotate: a fresh session is meaningless. Re-verify as-is — the
+        # exit may simply have recovered, and verify retries a transient hang once on its own.
+        log.info("reproxy.not_kookeey", phone=phone)
+        return await verify_account(phone, owner=owner)
+
+    candidates = proxy_service.fresh_exit_candidates(template, count=tries)
+    if not candidates:
+        return await verify_account(phone, owner=owner)
+
+    # Probe every candidate off the event loop (probe opens a blocking socket), and keep the
+    # first that reaches Telegram. Probing before verifying means an account is never moved onto
+    # another dead exit, and a verify is never spent through one.
+    probes = await asyncio.to_thread(proxy_service.probe_many, candidates)
+    reachable = next(
+        (c for c in candidates if (p := probes.get(c.identity)) is not None and p.ok), None
+    )
+
+    if reachable is None:
+        codes = {p.code for p in probes.values()}
+        if "auth_failed" in codes:
+            detail = (
+                "every fresh exit was rejected (auth_failed) — the kookeey security identity in "
+                ".env looks stale, so no session will work until it is corrected"
+            )
+        else:
+            detail = (
+                "no fresh exit was reachable — the country's kookeey pool may be down; "
+                "the account keeps its current exit"
+            )
+        with session_scope() as session:
+            account = inventory.get_account(session, phone)
+            audit.record(
+                session,
+                action="account.exit_refresh_failed",
+                actor=owner,
+                entity_type="account",
+                entity_id=phone,
+                after={"detail": detail, "tried": len(candidates)},
+            )
+            report = VerificationReport(
+                phone,
+                "unreachable",
+                account.liveness.value,
+                account.availability.value,
+                detail,
+            )
+        log.warning("reproxy.no_exit", phone=phone, detail=detail)
+        return report
+
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        row = proxy_service.get_or_create(session, reachable)
+        previous = account.proxy_id
+        account.proxy_id = row.id
+        account.updated_at = utcnow()
+        audit.record(
+            session,
+            action="account.exit_refreshed",
+            actor=owner,
+            entity_type="account",
+            entity_id=phone,
+            before={"proxy_id": previous},
+            after={"proxy_id": row.id, "probe_ms": probes[reachable.identity].ms},
+        )
+    log.info("reproxy.assigned", phone=phone, proxy_id=row.id)
+
+    # A proved sign-in through the fresh exit promotes the account to `sellable` on its own.
+    return await verify_account(phone, owner=owner)

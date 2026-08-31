@@ -240,6 +240,22 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@handler("reproxy_and_verify")
+async def _reproxy_and_verify(payload: dict[str, Any]) -> dict[str, Any]:
+    """Give an unreachable account a fresh kookeey exit, then verify it. A proved sign-in
+    promotes it to `sellable` on its own, so no extra step is needed to "move it to sellable"."""
+    from .services.reproxy import reproxy_and_verify
+
+    report = await reproxy_and_verify(str(payload["phone"]), owner=worker_id())
+    return {
+        "phone": report.phone,
+        "outcome": report.outcome,
+        "liveness": report.liveness,
+        "availability": report.availability,
+        "detail": report.detail,
+    }
+
+
 @handler("conversation_scan")
 async def _conversation_scan(payload: dict[str, Any]) -> dict[str, Any]:
     """Classify one account's conversations. One account per task, so one failure is one

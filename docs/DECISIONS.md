@@ -583,6 +583,40 @@ remainder (`quarantined` minus the fated), so no account is counted under two ta
 overturns this: a buyer whose "frozen" is genuinely per-buyer rather than account-wide would want
 the fate scoped to the buyer, not the account.
 
+### D43 — An unreachable account is rescued with a fresh exit, not written off
+
+*2026-09-01, from the operator watching an import leave accounts `unreachable`: "those are
+unreachable — apply a new proxy, then verify, and if it's sellable move it automatically."*
+
+`unreachable` is the one verify outcome that is **not** a fact about the account (**D41**): the
+exit did not carry a sign-in to Telegram. Often that is the account's *individual* kookeey exit
+IP being dead while the rest of its country pool is fine — and kookeey encodes the exit IP in
+the credential's `session str`, so a different token draws a different IP
+(**kookeey/DYNAMIC_PROXY.md**). So the recovery is to **compose a fresh session**, not to write
+the account off.
+
+`services/reproxy.py` (`reproxy_and_verify`, the *Fresh exit* action) composes a handful of
+fresh sessions — a new IP in the account's **own** country, the `iso code` untouched — probes
+them, points the account at the first reachable one, and re-verifies. A proved sign-in makes it
+`sellable` on its own (**verification.OUTCOME_MAP**); there is no separate "move it to sellable"
+step, which is the operator's own point.
+
+Four properties, each deliberate:
+
+- **Probe before verify.** An account is never moved onto another dead exit, and a verify — the
+  slow, Telegram-facing step — is never spent through one. If no fresh session is reachable the
+  account keeps its current exit and nothing is spent.
+- **It names the failure it cannot fix.** `auth_failed` across every fresh session is the stale
+  kookeey security identity, not a dead account (the 2026-08-27 outage) — so it says *fix .env*
+  rather than retrying forever.
+- **Recovery, not rotation.** This is the one exception to "one stable exit per account, never
+  rotated": a *dead* exit is repaired, a *working* one is left alone. No schedule, no rotation of
+  live exits — that would defeat the sticky-IP identity the sidecar's own session gives.
+- **Country preserved.** Only the session token changes, so an account still dials from where its
+  number claims to live. What would overturn this: a provider whose IP is not addressable from
+  the credential (kookeey's is), where a fresh exit would need an API call this project does not
+  make.
+
 **Removed, not tombstoned.** `deleted_at` exists on `accounts` and has never been written by
 anything; there is no restore path, and the importer's duplicate check deliberately ignores it to
 protect the vault directory. A tombstone would therefore answer "previously deleted" for ever.

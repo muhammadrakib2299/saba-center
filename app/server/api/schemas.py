@@ -213,10 +213,13 @@ class AccountPatch(BaseModel):
 
 
 class BulkAction(BaseModel):
-    action: str = Field(pattern="^(hold|release|quarantine|verify|frozen|banned|dead|deleted)$")
-    """``hold`` · ``release`` · ``quarantine`` · ``verify`` are the standing actions; the four
-    fates — ``frozen`` · ``banned`` · ``dead`` · ``deleted`` — set an account aside with a
-    recorded disposition, and are reversed by ``release`` like any other set-aside."""
+    action: str = Field(
+        pattern="^(hold|release|quarantine|verify|refresh_exit|frozen|banned|dead|deleted)$"
+    )
+    """``hold`` · ``release`` · ``quarantine`` · ``verify`` are the standing actions;
+    ``refresh_exit`` gives an unreachable account a fresh kookeey exit (a new IP in its own
+    country) and re-verifies it; the four fates — ``frozen`` · ``banned`` · ``dead`` ·
+    ``deleted`` — set an account aside with a recorded disposition, reversed by ``release``."""
     phones: list[str] = Field(min_length=1, max_length=500)
     reason: str | None = None
 

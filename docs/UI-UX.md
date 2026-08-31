@@ -105,8 +105,14 @@ Columns: select · Phone (masked) · Country (flag + ISO, marked when `ambiguous
 Availability · Liveness · **Best price now** (buyer + $, from the matrix) · Last verified
 (relative + stale badge) · 2FA · Offers · Imported · Proxy dot.
 
-Row actions: open drawer · verify · hold/release · quarantine · copy phone.
-Bulk: verify · hold · release · **Sell selected →**.
+Row actions: open drawer · verify · **try a fresh exit** · hold/release · set a fate · copy phone.
+Bulk: verify · **fresh exit** · **Sell selected →**.
+
+**Fresh exit** is the recovery for an `unreachable` account: it gives the account a new exit IP
+in its own country and re-verifies it, and a proved sign-in turns it sellable on its own
+(**D43**, `services/reproxy.py`). When a page holds unreachable accounts the header carries a
+**Fresh exit · N** button that hands exactly those to the re-proxy in one click — the answer to
+"why is it unreachable, and how do I fix it".
 
 State quick-tabs sit above the table with live counts:
 **All · Ready · Sellable · [Unverified] · [2FA] · [Held] · [Offered] · Sold · [Banned] ·

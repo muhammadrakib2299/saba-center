@@ -13,7 +13,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > from buyer channels (every minute), hourly from the bots** — and **ninety days of every
 > buyer's bot conversation and channel posts are kept per connected account**, topped up every
 > six hours. The selling engine — pre-flight, dialogue, classifier, settlement, recovery — is
-> exercised by **704 tests (699 pass, 5 skipped)** against an in-memory Telegram. `safe_mode`
+> exercised by **709 tests (704 pass, 5 skipped)** against an in-memory Telegram. `safe_mode`
 > still gates the one destructive step (signing an account out) until you turn it off
 > deliberately.
 
@@ -59,6 +59,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] Preview gate — numbers already held, half-pairs and unreadable files flagged *before* anything is copied
 - [x] Forced full pipeline — every imported account is dialled to prove it still signs in, and its proxy exit is checked
 - [x] Verify bounded by a timeout, so one hung exit/proxy can't stall the whole import
+- [x] **Fresh exit** for an *unreachable* account — its individual kookeey exit IP is dead, so it draws a new IP in its **own** country and re-verifies; a working one becomes sellable on its own (**D43**). One click from the Inventory header when a page holds unreachable accounts
 
 **Inventory**
 - [x] Working table: country (flag · name · dial code), state, health, worth at today's best price, pinned actions
@@ -112,7 +113,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
 | Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 704 (699 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 709 (704 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
@@ -277,7 +278,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 704 tests
+.venv/Scripts/python.exe -m pytest                    # 709 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 
@@ -295,7 +296,7 @@ file would publish a live account.
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 704 tests, incl. acceptance against the real folders
+├── tests/                    # 709 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

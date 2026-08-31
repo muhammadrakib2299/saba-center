@@ -142,6 +142,21 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       *Buyer history* tab and the *on record* panel were verified from code, types and the
       built bundle; the browser extension could not render `127.0.0.1`. Open them once.
 
+### Fresh exit for unreachable accounts (SESSION §82)
+
+- [ ] **The header "Fresh exit · N" acts on the current page only.** It hands the *rows in view*
+      to the re-proxy (a fresh import's unreachable accounts land together, so this covers the
+      common case), but an import whose unreachable accounts span pages needs a click per page. A
+      server-side "re-proxy every `unreachable` account" — a small endpoint over
+      `verify_result = 'unreachable'`, no phone list — would make it one action whatever the
+      paging. The per-row and bulk-selection actions already cover any account.
+
+- [ ] **Nothing retries an unreachable account on its own.** `reproxy_and_verify` exists and is
+      one click; making it *automatic* (a bounded auto-retry after an import leaves accounts
+      unreachable, or a scheduled sweep that gives each a fresh exit before giving up) would close
+      the loop the operator asked for — "apply a new proxy, then verify" — without a click. Bound
+      it so a genuinely dead country pool does not become a retry storm.
+
 ### Found by the first real import of 40 accounts (SESSION §74)
 
 - [ ] **The worker runs one task at a time; the docs promise 4–8.** `run_once` claims and

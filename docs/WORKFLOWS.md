@@ -117,6 +117,17 @@ looks like dead stock, and one stale password would empty the inventory. Only Te
 refusal removes anything, and never for an account that is `offered` or `sold`: the ledger's
 record of what we did with a number outranks a later opinion of its session.
 
+**A fresh exit is the recovery for one.** `unreachable` often means the account's individual
+kookeey exit IP is dead while the rest of the country pool is fine, and kookeey encodes the exit
+IP in the credential's `session str` (**kookeey/DYNAMIC_PROXY.md**). So `reproxy_and_verify`
+(`services/reproxy.py`, the `Fresh exit` action on Inventory) composes a handful of fresh
+sessions — a new IP in the account's **own** country — probes them, points the account at the
+first reachable one, and re-verifies. A proved sign-in through it makes the account `sellable`
+on its own, which is the whole move. It never spends a verify through an exit it has already
+probed dead, and if *every* fresh session is rejected it says so — `auth_failed` across the
+board is the stale-security-identity signature (**kookeey/TROUBLESHOOTING.md**), not a dead
+account.
+
 Rejection keeps the evidence. The pair is copied into quarantine with Telegram's verdict in
 `note` *before* the vault directory goes, and `account.rejected` is audited against the phone,
 which outlives the row. Re-delivering the folder re-imports the number and asks again — the

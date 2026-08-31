@@ -569,7 +569,9 @@ export type Page<T> = { items: T[]; page: number; page_size: number; total: numb
 /** The four fates set an account aside with a recorded disposition; the standing three move
  *  availability; `release` reverses either. Named so the drawer and the row menu agree. */
 export type AccountFate = "frozen" | "banned" | "dead" | "deleted";
-export type BulkActionKind = "hold" | "release" | "quarantine" | "verify" | AccountFate;
+/** `refresh_exit`: give an unreachable account a fresh kookeey exit (a new IP in its own
+ *  country) and re-verify it — a proved sign-in promotes it to sellable on its own. */
+export type BulkActionKind = "hold" | "release" | "quarantine" | "verify" | "refresh_exit" | AccountFate;
 
 export type AccountQuery = {
   availability?: string[];

@@ -53,8 +53,13 @@ account should sign in from where it claims to live.
 - **`rotate time`** bounds how long that IP is held before kookeey draws another (dashboard
   default `5m`; "Rotate regularly" vs other modes).
 - This project stores **one credential per account, permanently**, so every account has a
-  stable, private exit. It never rotates, and it never needs to: rotation would defeat the
-  purpose. There is no rotation code, and none is wanted [P].
+  stable, private exit. It never rotates a *working* exit on a schedule, and it never needs to:
+  gratuitous rotation would defeat the purpose. **The one exception is recovery** [P]: when an
+  account comes back `unreachable`, its individual exit IP may simply be dead, and
+  `proxies.fresh_exit_candidates` composes a handful of fresh `session str` tokens — a new IP in
+  the account's **own** country, the `iso code` untouched — to dial through instead. That is a
+  targeted repair of a dead exit, not scheduled rotation of a live one; see
+  [`PROJECT_INTEGRATION.md`](PROJECT_INTEGRATION.md) and `services/reproxy.py`.
 
 ## What this means for the codebase
 

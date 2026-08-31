@@ -632,7 +632,10 @@ export function InventoryPage() {
             slStart={(page - 1) * pageSize}
             totals
             keyboard
-            title={`${total.toLocaleString()} account${total === 1 ? "" : "s"} · ${money(worthOnPage)} sellable on this page · ${readyOnPage} ready to sell`}
+            /* "sellable" repeats the tab that is already selected, and "to sell" repeats the
+               Ready column beside it. "on this page" stays: the figure sums the rows in view,
+               not the whole inventory, and dropping it would invite reading it as the total. */
+            title={`${total.toLocaleString()} account${total === 1 ? "" : "s"} · ${money(worthOnPage)} on this page · ${readyOnPage} ready`}
             search={params.get("q") ?? ""}
             onSearchChange={(value) => patch("q", value || null)}
             searchPlaceholder="Number or username"

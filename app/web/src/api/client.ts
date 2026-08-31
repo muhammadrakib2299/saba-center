@@ -696,6 +696,11 @@ export type ManualSalePreview = {
   display_name: string;
   buyer_handle: string;
   entry_hint: string;
+  /** Could this be sold right now? Not a blocker — recording never dials — but the ritual
+   *  hands the number to a buyer before it touches Telegram, so it belongs before step 1. */
+  ready: boolean;
+  readiness_blocker: string | null;
+  readiness_checks: ReadinessCheck[];
   phone: string;
   phone_masked: string;
   country_iso: string | null;

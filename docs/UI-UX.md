@@ -170,6 +170,21 @@ States: first-run → *"No accounts yet. Import a folder of `.session` + `.json`
 no-results → *"No accounts match these filters"* + clear · loading → skeleton rows · error →
 `ErrorState`.
 
+**Sell by hand** opens with the readiness verdict when the account is not ready: the same six
+checks in the same words as the account drawer and the import report, failures first, with the
+first one marked *fix this first*. It is a warning and not a blocker — recording a sale never
+dials, and a sale agreed out of band is still worth booking — but it is above step 1, because
+step 1 is "copy the number and paste it to the buyer" and nothing reaches Telegram until step 2.
+Without it an operator could hand over a number and only then be told the exit was down.
+
+On screen, `availability = quarantined` reads **set aside**. Since **D41** the *quarantine
+table* holds pairs Telegram refused (which have no account row at all) while this availability
+means an account a person deliberately withdrew; two tabs called "Quarantined" meaning different
+sets was one word doing two jobs. The wire value is unchanged.
+
+Durations are written the way a person says them (`humanWindow`): TG-Lion's 64,800-second
+window reads *18 hours*, not *1080 min*.
+
 ### 4.3 Selling — folded into Inventory
 
 There is no longer a dedicated Sell screen. Selling now begins where the stock already is:

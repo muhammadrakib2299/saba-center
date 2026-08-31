@@ -24,8 +24,8 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `main` at §69, **2 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
-| **Tests** | **672 run — 667 passed, 5 skipped, 0 failed** (`pytest -q`, 2026-08-31) |
+| **Branch** | `main` at §70, **3 commits ahead of `origin/main`, unpushed**. `dev` was pulled to `9453746`; `origin/main` gained its own merge of the same content (PR #2, `bb15ca2`) while this session ran, so the local merge was replayed onto it — identical trees, linear history |
+| **Tests** | **677 run — 672 passed, 5 skipped, 0 failed** (`pytest -q`, 2026-08-31) |
 | **Gates** | `ruff check` and `ruff format --check app/ tests/` clean; `tsc --noEmit` clean; the UI builds |
 | **Schema head in code** | `e2f7a9c14d58` — `account_conversations.details`. §68 added no migration: the two new quarantine reasons need none, because `reason` is a plain `VARCHAR(32)` with no CHECK constraint |
 | **Runtime here** | **Python 3.14.3** — CI pins 3.12 and `ruff` targets `py312`. Undocumented drift; the suite passes on both |
@@ -6780,3 +6780,54 @@ paging and composing correctly. No migration.
 **Files.** `services/inventory.py` (`AccountFilter.ready`, `list_accounts`, `stats`) ·
 `api/routes/accounts.py` · `api/schemas.py` · `app/web/src/api/client.ts` ·
 `features/inventory/InventoryPage.tsx` · docs: API, UI-UX, TODO, README.
+
+## 70 · 2026-08-31 — The hand-sale panel says what the row already knew
+
+**Asked:** the three things §69 found and left open — the sell-by-hand drawer starting without
+checking whether the account can be sold, the two different things now both called
+*quarantined*, and a verification window printed in minutes.
+
+**The ritual runs in the wrong order for a bad exit.** *Sell by hand* opens with **copy the
+number and paste it to the buyer**; nothing touches Telegram until step 2 reads the login
+code. So an account whose exit is down let the operator hand a number to a buyer and only
+then fail — the `sell_test` screenshot from earlier today shows exactly that: *"Could not
+connect as 5356417517: Connection to Telegram failed 5 time(s)"*, with the number already
+sent and the buyer waiting. The Inventory row beside it had said `blocked` all along; the
+panel simply never asked.
+
+`manual_sales.preview` now runs `readiness.for_account` and returns the six checks with the
+verdict, and the drawer draws them **above step 1** when the account is not ready: failures
+first, each with the reason the readiness service gives (*the exit rejected the credentials:
+SOCKS5 authentication failed*), the first one marked *fix this first*, and the passing checks
+folded into one grey line. Same vocabulary as the account drawer and the import report — an
+operator who has learned "exit not working" once should not have to learn it again here.
+
+**It is a warning and never a blocker**, which is the part worth being deliberate about.
+Recording a sale does not dial: `record()` writes the offer, the sale and the account's state,
+and only the optional sign-out touches Telegram. A sale agreed out of band is a real sale, and
+refusing to book it would put the ledger further from the truth, not closer. When the blocker
+*is* the exit the panel says so plainly — step 2 will fail, recording will not — so the choice
+to continue is made with the facts rather than discovered halfway through.
+
+**Two things called quarantined.** Since **D41** `quarantine_items` holds pairs Telegram
+refused, which have **no account row at all**, while `availability = quarantined` means an
+account a person deliberately withdrew. §69 renamed the Inventory tab *Dead → Quarantined* and
+in doing so put the same word on two different sets, one tab apart. The availability now reads
+**set aside** wherever it is shown — a new `AVAILABILITY_LABEL` map in `ui.tsx`, applied by
+`Pill` — and the wire value is untouched, so no migration and no API change.
+
+**1080 min.** TG-Lion's verification window is 64,800 seconds, and the panel divided by sixty.
+`humanWindow()` writes a wait the way a person says it — seconds under a minute, minutes under
+an hour, then hours, then days — so it reads **18 hours**. The Buyers page had the opposite
+problem, printing the same value as `64800s`; both use the helper now.
+
+**Verified.** `ruff check` and `ruff format --check app/ tests/` clean; `tsc --noEmit` clean;
+the UI builds. Full suite **677 run — 672 passed, 5 skipped, 0 failed**, with five new tests in
+`test_selling_by_hand_says_what_it_knows.py`: a dead exit reaches the panel before step 1, it
+does not become a blocker, a working exit is quiet, the details carry no credential (**I7**),
+and the hard blockers it sits beside are unchanged. No migration.
+
+**Files.** `services/manual_sales.py` · `api/schemas.py` · `app/web/src/api/client.ts` ·
+`components/ui.tsx` (`humanWindow`, `AVAILABILITY_LABEL`) ·
+`features/inventory/{ManualSell,InventoryPage}.tsx` · `features/buyers/BuyersPage.tsx` ·
+docs: API, UI-UX, TODO, README.

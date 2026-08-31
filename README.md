@@ -13,7 +13,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > from buyer channels (every minute), hourly from the bots** — and **ninety days of every
 > buyer's bot conversation and channel posts are kept per connected account**, topped up every
 > six hours. The selling engine — pre-flight, dialogue, classifier, settlement, recovery — is
-> exercised by **672 tests (667 pass, 5 skipped)** against an in-memory Telegram. `safe_mode`
+> exercised by **677 tests (672 pass, 5 skipped)** against an in-memory Telegram. `safe_mode`
 > still gates the one destructive step (signing an account out) until you turn it off
 > deliberately.
 
@@ -111,7 +111,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
 | Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 672 (667 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 677 (672 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
@@ -275,7 +275,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 672 tests
+.venv/Scripts/python.exe -m pytest                    # 677 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 

@@ -46,6 +46,7 @@ import {
   SkeletonText,
   Stat,
   cx,
+  humanWindow,
   inputClass,
   money,
   problemOf,
@@ -273,7 +274,7 @@ function BuyerCard({
         </Row>
         <Row label="Offers">{buyer.offers_count}</Row>
         <Row label="Verification">
-          {buyer.verification_seconds ? `${buyer.verification_seconds}s` : "immediate"}
+          {buyer.verification_seconds ? humanWindow(buyer.verification_seconds) : "immediate"}
         </Row>
         <Row label="Price command">
           {buyer.commands?.prices ? (

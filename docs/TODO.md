@@ -7,9 +7,11 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-08-31** (SESSION.md §68–§69 — the import path audited end to end: five
+Last updated: **2026-08-31** (SESSION.md §68–§70 — the import path audited end to end: five
 bugs fixed, and inventory now admits only accounts Telegram accepts (**D41**); then the
-inventory table itself, where the tab badges disagreed with the tabs. Earlier that day, §67 — a connected account can be deleted from its card
+inventory table itself, where the tab badges disagreed with the tabs; then the hand-sale
+panel, which now says what the row already knew before the number reaches a buyer. Earlier
+that day, §67 — a connected account can be deleted from its card
 with everything recorded through it; every conversation exports as a workbook, CSV or JSON with
 the rest of the dialog read; the drawer downloads ninety days of a chat, live; and the
 conversations table holds the latest scan only — the 388 was four scans of 97).
@@ -128,24 +130,6 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 - [ ] **A sighted check of the new screens.** The profile card's buyers and history rows, the
       *Buyer history* tab and the *on record* panel were verified from code, types and the
       built bundle; the browser extension could not render `127.0.0.1`. Open them once.
-
-### Still open on Inventory (SESSION §69)
-
-- [ ] **Sell by hand does not check readiness first.** The drawer opens for any account that
-      is not sold, quarantined or offered, so an operator can walk the whole ritual on an
-      account whose exit is dead — which is exactly what happened on the desktop: step 2
-      answered *"Could not connect as …: Connection to Telegram failed 5 time(s)"* after the
-      number had already been copied to the buyer. The readiness verdict is on the row
-      already; the drawer should lead with it and make starting anyway a deliberate choice.
-
-- [ ] **`Availability.QUARANTINED` and the quarantine *table* are two different things with
-      one name.** After **D41** a refused account has no row and its files sit in
-      `quarantine_items`; a manually set-aside account has a row with
-      `availability=quarantined` and no files. The Inventory tab and the Imports tab both
-      say "Quarantined" and mean different sets. Rename one.
-
-- [ ] **The verification window is shown in minutes.** The sell drawer says *"1080 min at
-      this buyer"*. That is eighteen hours.
 
 ### Opened 2026-08-28 — the Sell page removal left two things without a UI (SESSION §57)
 

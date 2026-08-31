@@ -805,6 +805,18 @@ export const AVAILABILITY_TONE: Record<string, Tone> = {
   quarantined: "bad",
 };
 
+/** What a state is called on screen, where the wire name would be misread.
+ *
+ *  `quarantined` is the one case. It is an *availability* — an account the operator set
+ *  aside by hand — and it shares its name with `quarantine_items`, the table of files held
+ *  back from an import. Since **D41** those are genuinely different sets: an account
+ *  Telegram refused has no row at all and lives only in that table, so a tab reading
+ *  "Quarantined" on Inventory and another on Imports meant two different things. The wire
+ *  value is unchanged; only the word a person reads is. */
+export const AVAILABILITY_LABEL: Record<string, string> = {
+  quarantined: "set aside",
+};
+
 export const LIVENESS_TONE: Record<string, Tone> = {
   alive: "good",
   unknown: "neutral",
@@ -844,7 +856,7 @@ export function Pill({
       )}
     >
       {dot && <span className="h-[6px] w-[6px] rounded-full bg-current" />}
-      {value.replace(/_/g, " ")}
+      {kind === "availability" ? (AVAILABILITY_LABEL[value] ?? value.replace(/_/g, " ")) : value.replace(/_/g, " ")}
     </span>
   );
 }
@@ -2091,6 +2103,30 @@ export function useWidth<T extends HTMLElement>() {
 }
 
 /** Re-render on an interval so relative times stay honest without a refetch. */
+/** A wait, in the units a person would say it in.
+ *
+ *  TG-Lion's window is 64,800 seconds. Printed as minutes that is "1080 min", which is
+ *  arithmetic rather than an answer — nobody holds eighteen hours in their head as a
+ *  four-digit number of minutes. Seconds below a minute, minutes below an hour, then hours,
+ *  then days, and never a decimal point where a whole unit will do. */
+export function humanWindow(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) {
+    const minutes = Math.round(seconds / 60);
+    return `${minutes} min`;
+  }
+  if (seconds < 86_400) {
+    const hours = seconds / 3600;
+    const rounded = Math.round(hours * 10) / 10;
+    const shown = Number.isInteger(rounded) ? rounded : rounded.toFixed(1);
+    return `${shown} ${rounded === 1 ? "hour" : "hours"}`;
+  }
+  const days = seconds / 86_400;
+  const rounded = Math.round(days * 10) / 10;
+  const shown = Number.isInteger(rounded) ? rounded : rounded.toFixed(1);
+  return `${shown} ${rounded === 1 ? "day" : "days"}`;
+}
+
 /** Save a same-origin URL as a file, under the name the server gives it. An anchor rather
  *  than `window.open`: no blank tab left behind, and the session cookie travels with it. */
 export function downloadFile(url: string): void {

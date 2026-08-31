@@ -98,7 +98,12 @@ GET    /accounts/export.csv      the current filter as CSV; phones masked unless
 POST   /accounts/{phone}/login-code          → 202 task; result {code, source, waited_s}
                                              reads the login code Telegram sends to the
                                              account while a buyer signs in (manual sale)
-POST   /accounts/{phone}/manual-sale/preview {buyer, sign_out} → entry hint, listed price,
+POST   /accounts/{phone}/manual-sale/preview
+                                 also returns {ready, readiness_blocker, readiness_checks[]}
+                                 — the same six checks as /accounts/{phone}/readiness. The
+                                 panel leads with them because its first step hands the
+                                 number to a buyer and only its third touches Telegram; they
+                                 are a warning, never a blocker, since recording never dials {buyer, sign_out} → entry hint, listed price,
                                              warnings, blockers, and — for a sign-out —
                                              the confirmation token and phrase
 POST   /accounts/{phone}/manual-sale         {buyer, price_cents, quoted_price_cents?, note?,

@@ -87,10 +87,28 @@ def preview(session: Session, phone: str, buyer_key: str, *, sign_out: bool) -> 
         phrase = buyer.display_name
         expires = utcnow() + settlement.CONFIRM_TTL
 
+    # What the row on Inventory already knew and this panel did not ask.
+    #
+    # The ritual below opens with "copy the number and paste it to the buyer" and only
+    # reaches Telegram at step 2. So an account whose exit is down let the operator hand a
+    # number to a buyer and *then* discover it: on 2026-08-31 step 2 answered "Could not
+    # connect as …: Connection to Telegram failed 5 time(s)" after the number was already
+    # sent. The verdict is not a blocker — a sale agreed out of band is still a sale worth
+    # recording, and `record()` never dials — but it must be on screen before step 1.
+    from . import readiness as readiness_service
+
+    health = readiness_service.for_account(session, account)
+
     return {
         "buyer": buyer.key,
         "display_name": buyer.display_name,
         "buyer_handle": buyer.bot_handle,
+        "ready": health.ready,
+        "readiness_blocker": health.blocker.key if health.blocker else None,
+        "readiness_checks": [
+            {"key": check.key, "label": check.label, "ok": check.ok, "detail": check.detail}
+            for check in health.checks
+        ],
         "entry_hint": ENTRY_HINTS.get(buyer.key, f"Open {buyer.bot_handle} and submit the number."),
         "phone": account.phone,
         "phone_masked": mask(account.phone),

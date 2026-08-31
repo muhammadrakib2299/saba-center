@@ -575,6 +575,12 @@ class ManualSalePreviewOut(BaseModel):
     display_name: str
     buyer_handle: str
     entry_hint: str
+    ready: bool = True
+    """Could this account be sold *right now*? Not a blocker — a sale agreed out of band is
+    still worth recording, and recording never dials — but the panel leads with it, because
+    the ritual sends the number to a buyer before it ever touches Telegram."""
+    readiness_blocker: str | None = None
+    readiness_checks: list[ReadinessCheckOut] = Field(default_factory=list)
     phone: str
     phone_masked: str
     country_iso: str | None

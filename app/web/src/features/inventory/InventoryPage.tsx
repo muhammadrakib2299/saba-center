@@ -579,7 +579,7 @@ export function InventoryPage() {
                   { label: "held", value: mix.held ?? 0, color: "var(--c-warn)" },
                   { label: "offered", value: mix.offered ?? 0, color: "var(--c-info)" },
                   { label: "sold", value: mix.sold ?? 0, color: "var(--c-info)" },
-                  { label: "quarantined", value: mix.quarantined ?? 0, color: "var(--c-bad)" },
+                  { label: "set aside", value: mix.quarantined ?? 0, color: "var(--c-bad)" },
                 ]}
               />
             </div>
@@ -679,7 +679,7 @@ export function InventoryPage() {
                 // `data/quarantine/` instead. What is left here is what an operator set
                 // aside by hand, so the tab appears only when there is something in it.
                 ...((mix.quarantined ?? 0) > 0
-                  ? [{ value: "quarantined", label: "Quarantined", count: mix.quarantined ?? 0 }]
+                  ? [{ value: "quarantined", label: "Set aside", count: mix.quarantined ?? 0 }]
                   : []),
                 ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
               ],

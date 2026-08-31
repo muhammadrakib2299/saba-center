@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type AccountSummary, type ManualSalePreview } from "../../api/client";
+import { api, type AccountSummary, type ManualSalePreview, type ReadinessCheck } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -31,6 +31,7 @@ import {
   Field,
   Pill,
   cx,
+  humanWindow,
   inputClass,
   money,
   problemOf,
@@ -248,6 +249,17 @@ export function ManualSellDrawer({
           </Callout>
         ))}
 
+        {/* Before step 1, because step 1 sends the number to a buyer.
+            This panel used to open with "copy the number and paste it to the buyer" and
+            reach Telegram only at step 2, so an account with a dead exit let the operator
+            hand over a number and *then* fail: "Could not connect as …: Connection to
+            Telegram failed 5 time(s)", with the number already sent (2026-08-31). The row
+            on Inventory knew; this panel never asked. It is a warning and not a blocker —
+            recording a sale never dials, and a sale agreed out of band is still a sale. */}
+        {shown && !shown.ready && shown.blockers.length === 0 && (
+          <NotReady checks={shown.readiness_checks} blocker={shown.readiness_blocker} />
+        )}
+
         {/* --------------------------------------------------------- step 1 */}
         <StepCard
           number={1}
@@ -358,7 +370,7 @@ export function ManualSellDrawer({
             <Field label="Verification" hint="Money inside the window is not yours yet.">
               <div className="flex h-[30px] items-center text-[12.5px] text-muted">
                 {shown?.verification_seconds
-                  ? `${Math.round(shown.verification_seconds / 60)} min at this buyer`
+                  ? `${humanWindow(shown.verification_seconds)} at this buyer`
                   : "immediate"}
               </div>
             </Field>
@@ -431,6 +443,51 @@ export function ManualSellDrawer({
         />
       )}
     </Drawer>
+  );
+}
+
+/** What stands between this account and a sale, before the number is handed to anyone.
+ *
+ *  The same six checks, in the same words, as the readiness panel in the account drawer and
+ *  the blocker rows in the import report — one vocabulary for one question, so an operator
+ *  who has read "exit not working" once does not have to learn it again here.
+ *
+ *  Failures first: the list exists to be acted on, and the first failure is the one worth
+ *  fixing (later ones are often consequences of it). */
+function NotReady({ checks, blocker }: { checks: ReadinessCheck[]; blocker: string | null }) {
+  const failed = checks.filter((check) => !check.ok);
+  const passed = checks.filter((check) => check.ok);
+  const exitIsDown = blocker === "exit";
+  return (
+    <section className="rounded-[11px] border border-line bg-warn-soft p-3.5">
+      <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+        <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
+        This account cannot be sold right now
+      </h3>
+      <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
+        {exitIsDown
+          ? "Step 2 reads the login code by connecting as this account, and its exit is not answering — that step will fail. Recording a sale still works if you agreed one another way."
+          : "You can still record a sale you agreed another way; recording never connects to Telegram."}
+      </p>
+      <ul className="mt-2.5 space-y-1.5">
+        {failed.map((check) => (
+          <li key={check.key} className="flex items-baseline gap-2 text-[12px]">
+            <Icon.Fail size={12} {...ICON} className="shrink-0 translate-y-[2px] text-bad" />
+            <span className="w-[104px] shrink-0 font-medium text-ink">{check.label}</span>
+            <span className="min-w-0 flex-1 text-muted">{check.detail}</span>
+            {check.key === blocker && failed.length > 1 && (
+              <span className="shrink-0 text-[11px] font-semibold text-warn">fix this first</span>
+            )}
+          </li>
+        ))}
+        {passed.length > 0 && (
+          <li className="flex items-baseline gap-2 pt-0.5 text-[11.5px] text-faint">
+            <Icon.Check size={11} {...ICON} className="shrink-0 translate-y-[2px] text-good" />
+            <span>{passed.map((check) => check.label).join(" · ")} — all fine</span>
+          </li>
+        )}
+      </ul>
+    </section>
   );
 }
 

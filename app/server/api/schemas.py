@@ -87,6 +87,12 @@ class AccountSummary(BaseModel):
     facts and the UI must never present one as the other."""
     blocker: str | None = None
     """The first readiness check that fails, when ``ready`` is False on a sellable account."""
+    hand_sale_offer_id: int | None = None
+    """The hand-sale holding this account, if one is open.
+
+    An `offered` account is normally a run mid-conversation, and the row refuses *Sell by hand*
+    on it for good reason. This distinguishes the other cause: a sale the operator started and has
+    not finished, which they must be able to walk back into."""
 
     @classmethod
     def from_account(
@@ -97,6 +103,7 @@ class AccountSummary(BaseModel):
         proxy_health: str | None = None,
         ready: bool = False,
         blocker: str | None = None,
+        hand_sale_offer_id: int | None = None,
     ) -> AccountSummary:
         return cls(
             phone=account.phone,
@@ -124,6 +131,7 @@ class AccountSummary(BaseModel):
             is_stale=(account.last_verified_at is None or account.last_verified_at < stale_before),
             ready=ready,
             blocker=blocker,
+            hand_sale_offer_id=hand_sale_offer_id,
         )
 
 

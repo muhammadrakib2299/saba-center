@@ -126,6 +126,9 @@ def list_accounts(
     # One source of truth for "ready to sell": the readiness service, evaluated once for
     # the whole page (one price index, one capacity pass — never one query per row).
     ready_map = readiness.evaluate(session, rows)
+    # Which of these an operator is already selling by hand — one query for the page, so the row
+    # can tell "a run is offering this" from "you left this sale open".
+    reserved = manual_sales.open_reservations_for(session, rows)
     return Page[AccountSummary](
         items=[
             AccountSummary.from_account(
@@ -134,6 +137,7 @@ def list_accounts(
                 proxy_health=health.get(a.proxy_id) if a.proxy_id else None,
                 ready=ready_map[a.id][0],
                 blocker=ready_map[a.id][1],
+                hand_sale_offer_id=reserved.get(a.phone),
             )
             for a in rows
         ],
@@ -283,8 +287,12 @@ def get_account(
     account = inventory.get_account(session, phone)
     cutoff: datetime = stale_before()  # type: ignore[assignment]
     row = session.get(Proxy, account.proxy_id) if account.proxy_id else None
+    held = manual_sales.open_reservation(session, account)
     base = AccountSummary.from_account(
-        account, stale_before=cutoff, proxy_health=row.health if row is not None else None
+        account,
+        stale_before=cutoff,
+        proxy_health=row.health if row is not None else None,
+        hand_sale_offer_id=held.id if held is not None else None,
     )
     proxy = (
         ProxyOut(

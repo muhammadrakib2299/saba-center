@@ -229,7 +229,10 @@ always meant — the subtitle reads *held for this sale* instead of a state pill
 it back to whatever it was (a *held* account returns *held*, not promoted). Starting is
 idempotent, so a reload or a second tab resumes the same sale; and the reservation *becomes* the
 sale on record, so one hand-sale is one row rather than two. A drawer abandoned with the tab
-rather than the button is released by `release_abandoned_sales` within the hour.
+rather than the button is released by `release_abandoned_sales` within the hour — and until then
+the row is still clickable, because `hand_sale_offer_id` tells *your* unfinished sale from a run
+mid-conversation: the button reads **“Back to the hand-sale you have open on this number”** for
+the first and stays disabled with **“A run is offering this to a buyer”** for the second.
 
 **Step 2 says whose turn it is.** The button used to read *Get the login code* from the moment
 the drawer opened — an invitation to click before the buyer had done anything. Telegram sends a

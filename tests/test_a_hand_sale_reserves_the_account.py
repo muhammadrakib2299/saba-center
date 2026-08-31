@@ -306,6 +306,22 @@ def test_asking_for_the_code_is_the_operator_saying_the_buyer_asked(sellable) ->
     assert resumed["stage"] == "otp_requested"
 
 
+def test_the_row_offers_the_way_back_into_a_sale_left_open(sellable) -> None:
+    """The reservation makes the account `offered`, and the inventory row refuses *Sell by hand*
+    on `offered` — correctly, since that is usually a run mid-conversation. Without telling the
+    two apart, a drawer closed by closing the tab could not be reopened until the reaper ran."""
+    reservation = _start(sellable).json()
+
+    row = sellable.get("/api/v1/accounts", params={"q": PHONE}).json()["items"][0]
+
+    assert row["availability"] == "offered"
+    assert row["hand_sale_offer_id"] == reservation["offer_id"]
+
+    sellable.post(f"/api/v1/accounts/{PHONE}/manual-sale/cancel", headers=CSRF)
+    back = sellable.get("/api/v1/accounts", params={"q": PHONE}).json()["items"][0]
+    assert back["hand_sale_offer_id"] is None, "and it is gone once the sale is given back"
+
+
 def test_the_reaper_gives_back_a_sale_nobody_finished(sellable) -> None:
     """An operator who closes the tab reserves an account by accident; it must come back."""
     _start(sellable)

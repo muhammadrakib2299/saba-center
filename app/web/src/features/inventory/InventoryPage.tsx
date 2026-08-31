@@ -587,8 +587,12 @@ export function InventoryPage() {
      session the run still believes it owns. `sold` and `quarantined` were already excluded;
      `unverified` is allowed on purpose — proving it is what the sale itself does. */
   const NOT_SELLABLE_BY_HAND = ["sold", "quarantined", "offered"];
+  /* …except when *we* are the ones offering it. Since the hand-sale reservation (D45) an open
+     drawer makes the account `offered`, so this rule — written against a run mid-conversation —
+     also disabled the operator's own unfinished sale, and a drawer closed by closing the tab
+     could not be reopened until the reaper ran. `hand_sale_offer_id` is the difference. */
   const canSellByHand = (row: AccountSummary) =>
-    !NOT_SELLABLE_BY_HAND.includes(row.availability);
+    !NOT_SELLABLE_BY_HAND.includes(row.availability) || row.hand_sale_offer_id !== null;
 
   return (
     <Page>
@@ -817,7 +821,15 @@ export function InventoryPage() {
                 <CopyButton value={`+${row.phone}`} label="Copy the number" />
                 <IconButton
                   size="sm"
-                  label={canSellByHand(row) ? "Sell by hand — copy, get the login code, record" : "Sold or quarantined"}
+                  label={
+                    row.hand_sale_offer_id !== null
+                      ? "Back to the hand-sale you have open on this number"
+                      : canSellByHand(row)
+                        ? "Sell by hand — copy, get the login code, record"
+                        : row.availability === "offered"
+                          ? "A run is offering this to a buyer"
+                          : "Sold or quarantined"
+                  }
                   disabled={!canSellByHand(row)}
                   onClick={() => setSelling(row)}
                   className="text-accent hover:bg-accent-soft"

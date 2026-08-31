@@ -7752,11 +7752,21 @@ step 2 instead of sending the operator back to "copy the number". Nothing else i
 bar lying about a sale. It does not resume a *code* either — codes are never persisted, and
 pretending one is still in hand would be worse than asking for another.
 
-**Verified.** `ruff` clean, `tsc` clean, the UI builds, the full suite passes. Five more tests:
+**A regression the reservation introduced, and the way back in.** Inventory's row refuses *Sell
+by hand* on an `offered` account — written against a run mid-conversation, and right for that.
+But a reservation makes the account `offered` too, so a drawer closed by closing the tab left a
+row the operator could not click until the reaper ran an hour later. `AccountSummary` now carries
+`hand_sale_offer_id` (one query for the page), the row allows it when that is set, and its tooltip
+tells the two apart: *"Back to the hand-sale you have open on this number"* against *"A run is
+offering this to a buyer"*.
+
+**Verified.** `ruff` clean, `tsc` clean, the UI builds, the full suite passes. Six more tests:
 recording the same reservation twice books one sale, a stale `offer_id` is refused, cancelling
 kills a pending code read and drops a held code, a sign-out the operator asked for is watched by
-the alert until it happens, and asking for the code advances the reservation's stage.
+the alert until it happens, asking for the code advances the reservation's stage, and the row
+offers the way back into a sale left open.
 
 **Files.** `services/manual_sales.py` · `api/routes/accounts.py` · `api/schemas.py` ·
 `app/web/src/api/client.ts` · `features/inventory/ManualSell.tsx` ·
-`tests/test_a_hand_sale_reserves_the_account.py` · docs: API, UI-UX.
+`features/inventory/InventoryPage.tsx` · `tests/test_a_hand_sale_reserves_the_account.py` ·
+docs: API, UI-UX.

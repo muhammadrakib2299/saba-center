@@ -644,6 +644,10 @@ export type AccountSummary = {
   /** Server-derived: the six readiness checks. sellable = in the pool; ready = sellable now. */
   ready: boolean;
   blocker: string | null;
+  /** The hand-sale holding this account, if one is open. An `offered` account is normally a run
+   *  mid-conversation; this distinguishes a sale the operator started and has not finished, so
+   *  the row can offer the way back into it. */
+  hand_sale_offer_id: number | null;
 };
 
 export type AccountEvent = {

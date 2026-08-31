@@ -92,6 +92,30 @@ def open_reservation(session: Session, account) -> Offer | None:
     )
 
 
+def open_reservations_for(session: Session, accounts) -> dict[str, int]:
+    """``{phone: offer_id}`` for every hand-sale open across these accounts, in one query.
+
+    The inventory row needs this. A reserved account is `offered`, and the row refuses to open
+    *Sell by hand* on `offered` — correctly, since that is usually a run talking to a buyer. But
+    a reservation of our own is the operator's own sale, and without this the drawer they closed
+    by closing the tab could not be reopened at all: the row was disabled until the reaper ran.
+    """
+    phones = [account.phone for account in accounts]
+    if not phones:
+        return {}
+    rows = session.execute(
+        select(Offer.account_phone, Offer.id)
+        .where(
+            Offer.account_phone.in_(phones),
+            Offer.source == "manual",
+            Offer.verdict.is_(None),
+            Offer.state.notin_(list(TERMINAL_OFFER_STATES)),
+        )
+        .order_by(Offer.id)
+    ).all()
+    return dict(rows)  # type: ignore[arg-type]
+
+
 def _availability_before_reservation(session: Session, account) -> Availability:
     """What the account was before it was reserved, read from its own history.
 

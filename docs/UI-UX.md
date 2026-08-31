@@ -291,22 +291,27 @@ count ever passes ~12 the same data goes into a `DataTable`; the grid is not loa
 ├── Banner      only when something is wrong, naming the account and the consequence
 ├── Stat row    Connected · Reading prices · Conversations · Last checked
 └── Card grid   2-up ≥1280px · 1-up below — avatar · label · @username · id · role chip ·
-                state pill · Chats/Bots/Groups/Channels · "Checked 2m ago · next in 13m" ·
-                [View] [Sync now→Reconnect when auth is gone] [⋯]
+                state pill · Chats/Bots/Groups/Channels · buyers reached (a chip per buyer,
+                a megaphone when a price feed is read through it) · buyer history on record
+                (messages · posts · synced) · "Checked 2m ago · next in 13m" ·
+                [View] [Sync now→Reconnect when auth is gone] [Buyers] [Delete] [⋯]
 
 /profile/:phone
 ├── Breadcrumb  Profile › Rakib · main
 ├── Identity    avatar · name · @username · id · state · [Sync now] [⋯]
-└── Tabs        Overview (checklist · stats) · Conversations (paged · search · type filter ·
-                scan) · Bots & channels (the picker, promoted out of its modal) · Sync history
+└── Tabs        Overview (identity · stats · health · buyers it reaches · buyer history on
+                record · sync history) · Conversations (paged · search · type filter · rescan ·
+                Export ▾ xlsx / csv / json) ·
+                Buyer history (messages | channel posts · by buyer · by meaning · search) ·
+                Bots & channels (the picker, promoted out of its modal)
 ```
 
 **State is one word, computed from four facts** — `authorized × active × last_error ×
 cooldown_until` → `connected` · `paused` · `needs_reconnect` · `cooldown` · `error`. Never a
 stored status column: two sources of truth for one fact is how the *3 connected / 2 connected*
 split happened. The overflow menu carries rename · set role · pause/resume · scan · bots &
-channels · copy id · disconnect; `Sync now` is disabled with a stated reason while cooling down,
-never silently absent. Only **Disconnect** confirms.
+channels · copy id · disconnect · delete; `Sync now` is disabled with a stated reason while
+cooling down, never silently absent. Only **Disconnect** and **Delete** confirm.
 
 **Disconnect ≠ sign out**, and the page says so. Disconnecting forgets the account here and
 leaves the Telegram session alone. Signing out destroys a credential and belongs to Inventory,
@@ -314,14 +319,36 @@ where it completes a sale — the same word for both operations is exactly the c
 separation exists to prevent. A dead session that fails a `whoami` flips to *reconnect* with a
 plain reason; it is never signed out to fix it.
 
+**Delete ≠ disconnect either** (2026-08-31). Disconnect keeps the row, so a reconnect picks up
+where it left off — which also meant a card could never be removed. **Delete**, on the card and
+in the menu, removes the account and everything recorded through it: scans, conversations, the
+buyer record, buyer books, sync history, queued tasks. Sales stay. Telegram is still never signed
+out: the session file is moved to `data/quarantine/seller_session/`, not destroyed, so a mistake
+costs a reconnect. The confirm names what goes, with the counts.
+
+**Exporting the conversations** (2026-08-31). The Conversations tab's **Export ▾** offers the
+latest scan as an **Excel workbook** (Summary · All · People · Bots · Groups · Channels — names in
+any script, dates as dates, links clickable, header frozen and filterable), **CSV** (UTF-8 with a
+byte-order mark, so Excel on Windows reads a Bengali name as a name) or **JSON** (typed, with the
+account and the scan alongside). Every row of the account, not the page or the filter on screen:
+the old CSV button stopped at 200 of what the tab called 388 — which was itself four scans' rows
+stacked; the table now holds the latest scan only, and the tab says 97. Every column is a name,
+an id, a flag, a count or a date; the no-stored-content rule holds for the file as for the table.
+
 **Reading a conversation** (2026-08-28). Opening a chat from the Conversations tab slides out a
 wider drawer (`max-w-3xl`) that lays the messages oldest-to-newest — the order a person reads a
 chat in — with a floating **Jump to newest** button that tracks how far the reader has scrolled
 and re-pins to the foot the moment a new page lands. A per-chat meta strip states what the chat
 *is*: type, members, unread, last active, pinned/archived; the bubbles are softened. A
-**download** saves the loaded chat as a readable `.txt`, built from what is on screen — the CSV
-export still carries only metadata, because the no-stored-content rule (P7) forbids a message
-body from ever being persisted.
+**download** used to save the loaded chat as a readable `.txt`, built from what is on screen.
+Since 2026-08-31 the icon opens a small menu: **Last 90 days — text**, **Last 90 days — JSON**,
+**Last year — text**, and *Only what is on screen* for a search result or when Telegram is not
+answering. The three live entries are built on the server (`…/{id}/export.txt|json?days=`): it
+pages the chat a hundred messages at a time back to the window, writes the file in the drawer's
+own layout — a header, a line per day, `[HH:MM] Who: text`, times in UTC — and streams it with
+`no-store`. Nothing lands in a table, and the audit log records a read and a count; the
+no-stored-content rule (P7) is about persistence, and a file on the operator's own disk is theirs.
+The Conversations tab's export still carries only metadata.
 
 **Connecting** (2026-08-28). The Bots & channels picker now recognises the operator's own buyers
 among the reachable chats and **pre-selects** them: an **exact** match for a bot (peer id or
@@ -331,6 +358,17 @@ top with a *recognised*/*suggested* badge, and an **Add all recognised** banner 
 one click — all inactive, live runs off. It is a pre-select, not a silent auto-attach: the
 operator still confirms, because a wrong channel-to-buyer link would feed the wrong prices
 (**D37**, and cf. **D22**).
+
+**Linking and the record** (2026-08-29). The scan now attaches on its own the price channels the
+account already follows — by the channel id the seeds know, never by title (**D38**); the picker
+shows such a channel as *prices for NewOne* rather than offering to attach it again — and the
+first sync goes on to read ninety days of the buyers' bot conversations and channel posts into
+the buyer record (**D39**). The card says which buyers the account reaches and how much is on
+record, with an *Import 90 days* / *Update* action; the detail page gains a **Buyer history**
+tab — messages and channel posts, by buyer, searchable, and filterable by what a message *meant*
+(sold · received · refused · frozen · code asked · balance) — and Overview a *Buyer history on
+record* panel summarising it per buyer and per channel. No gradients anywhere; the card grew two
+rows and no new colour.
 
 ### 4.9 Settings
 

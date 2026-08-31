@@ -387,7 +387,12 @@ async def _seller_conversation_scan(payload: dict[str, Any]) -> dict[str, Any]:
             processed=total,
             updated=total,
         )
-    return {"scan_id": report["scan_id"], "total": report["total"], "counts": report["counts"]}
+    return {
+        "scan_id": report["scan_id"],
+        "total": report["total"],
+        "counts": report["counts"],
+        "linked": report.get("linked", {}),
+    }
 
 
 @handler("sync_price_channels")
@@ -418,6 +423,25 @@ async def _sync_buyer_books(_payload: dict[str, Any]) -> dict[str, Any]:
 
     report = await sync_buyer_books()
     return report.as_dict()
+
+
+@handler("seller_history_sync")
+async def _seller_history_sync(payload: dict[str, Any]) -> dict[str, Any]:
+    """On connect, and on demand: put one connected account's buyer conversations and
+    price-channel posts on record — ninety days the first time, what is new after (D39)."""
+    from .services.buyer_history import sync_seller_history
+
+    days = payload.get("days")
+    report = await sync_seller_history(str(payload["phone"]), days=int(days) if days else None)
+    return report.as_dict()
+
+
+@handler("sync_buyer_history")
+async def _sync_buyer_history(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every six hours: top up the buyer record of every connected account."""
+    from .services.buyer_history import sync_all_history
+
+    return await sync_all_history()
 
 
 @handler("sync_prices")

@@ -16,9 +16,18 @@ from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import mask
 from ...domain.states import SellerRole
 from ...infra.db import utcnow
-from ...infra.models import Buyer, BuyerChannel, SellerAccount, Task
-from ...services import audit
+from ...infra.models import (
+    AccountConversation,
+    Buyer,
+    BuyerChannel,
+    ConversationScan,
+    SellerAccount,
+    Task,
+)
+from ...services import audit, chat_export
+from ...services import buyer_history as history_service
 from ...services import buyers as buyers_service
+from ...services import conversation_export as export_service
 from ...services import conversations as conversations_service
 from ...services import sellers as sellers_service
 from ...services import sync_runs as sync_runs_service
@@ -27,18 +36,24 @@ from ..deps import db_session, require_operator
 from ..schemas import (
     AccountConversationOut,
     AddBuyerFromDialogRequest,
+    BuyerChannelPostOut,
+    BuyerMessageOut,
     ConversationReadOut,
     ConversationScanCancelOut,
     ConversationScanOut,
     ConversationScanRequest,
     DialogOut,
     FirstSyncOut,
+    HistorySyncRequest,
     Page,
     SellerCodeRequest,
+    SellerDeleteOut,
+    SellerHistoryOut,
     SellerLoginOut,
     SellerOut,
     SellerPasswordRequest,
     SellerPatch,
+    SellerReachOut,
     SellerStartRequest,
     SyncRunOut,
     TaskOut,
@@ -48,8 +63,46 @@ from ..schemas import (
 router = APIRouter(prefix="/sellers", tags=["sellers"])
 
 
-def _to_out(row: SellerAccount) -> SellerOut:
-    return SellerOut.from_row(row, now=utcnow())
+def _reaches(session: Session, row: SellerAccount) -> list[SellerReachOut]:
+    """The buyers this account has an observed route to — its scan saw the buyer's bot — and
+    how many of each buyer's price feeds it follows. Observed, never assumed."""
+    seen = {
+        int(peer)
+        for peer in session.scalars(
+            select(AccountConversation.external_conversation_id)
+            .where(
+                AccountConversation.seller_account_id == row.id,
+                AccountConversation.external_conversation_id.is_not(None),
+            )
+            .distinct()
+        )
+    }
+    if not seen:
+        return []
+    feeds: dict[int, int] = {}
+    for channel in session.scalars(select(BuyerChannel).where(BuyerChannel.active.is_(True))):
+        if channel.channel_peer_id and int(channel.channel_peer_id) in seen:
+            feeds[channel.buyer_id] = feeds.get(channel.buyer_id, 0) + 1
+    return [
+        SellerReachOut(
+            key=buyer.key,
+            display_name=buyer.display_name,
+            bot_handle=buyer.bot_handle,
+            active=bool(buyer.active),
+            price_feeds=feeds.get(buyer.id, 0),
+        )
+        for buyer in buyers_service.list_buyers(session)
+        if buyer.peer_id and int(buyer.peer_id) in seen
+    ]
+
+
+def _to_out(session: Session, row: SellerAccount) -> SellerOut:
+    return SellerOut.from_row(
+        row,
+        now=utcnow(),
+        buyers_reached=_reaches(session, row),
+        history=history_service.counts_for(session, row),
+    )
 
 
 def _require(session: Session, phone: str) -> SellerAccount:
@@ -63,7 +116,7 @@ def _require(session: Session, phone: str) -> SellerAccount:
 def list_sellers(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
 ) -> list[SellerOut]:
-    return [_to_out(row) for row in sellers_service.list_sellers(session)]
+    return [_to_out(session, row) for row in sellers_service.list_sellers(session)]
 
 
 @router.post("/login/start", response_model=SellerLoginOut)
@@ -181,11 +234,14 @@ def attach(
 # -- one account, managed --------------------------------------------------------
 
 
-#: What a first synchronisation does, in the order the operator is shown it. Three real
-#: tasks — nothing here is a decorative step that waits on a timer.
+#: What a first synchronisation does, in the order the operator is shown it. Real tasks, every
+#: one — nothing here is a decorative step that waits on a timer. The history read sits
+#: after the scan because the scan is what records the account's routes to the buyers and
+#: attaches the price feeds it already follows (**D38**); the history is read along those.
 FIRST_SYNC_KINDS = (
     "seller_sync",
     "seller_conversation_scan",
+    "seller_history_sync",
     "sync_prices_all",
     "sync_buyer_books",
 )
@@ -237,6 +293,10 @@ def start_first_sync(
     except ConflictError:
         pass
 
+    # The buyer record: ninety days of bot conversations and price-channel posts, read after
+    # the scan so the account's routes to the buyers — and the feeds it follows — exist.
+    tasks.append(enqueue(session, "seller_history_sync", {"phone": phone}))
+
     tasks.append(enqueue(session, "sync_prices_all", {}))
     # Last, so the conversation scan above has stored this account's routes to the buyers before
     # we try to read its books through them.
@@ -272,7 +332,7 @@ def get_seller(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> SellerOut:
-    return _to_out(_require(session, phone))
+    return _to_out(session, _require(session, phone))
 
 
 @router.patch("/{phone}", response_model=SellerOut)
@@ -305,7 +365,7 @@ def patch_seller(
             after=changed,
         )
     session.flush()
-    return _to_out(row)
+    return _to_out(session, row)
 
 
 @router.post("/{phone}/sync", response_model=TaskOut, status_code=202)
@@ -338,6 +398,123 @@ def seller_sync_runs(
         page_size=page_size,
         total=total,
     )
+
+
+# -- the buyer record, per connected account (D39) --------------------------------
+
+
+@router.get("/{phone}/history", response_model=SellerHistoryOut)
+def seller_history(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> SellerHistoryOut:
+    """What is on record for this account: its buyer conversations and the posts of the price
+    channels it follows — how many, from whom, and how far back."""
+    row = _require(session, phone)
+    return SellerHistoryOut(**history_service.summary(session, row))
+
+
+@router.get("/{phone}/history/messages", response_model=Page[BuyerMessageOut])
+def seller_history_messages(
+    phone: str,
+    buyer: str | None = None,
+    q: str | None = None,
+    kind: str | None = None,
+    page: int = 1,
+    page_size: int = 50,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> Page[BuyerMessageOut]:
+    """The buyer-bot conversations on record for this account, newest first. `kind` filters
+    on what a message was read as — `sold`, `received`, `frozen` …"""
+    row = _require(session, phone)
+    rows, total = history_service.page_messages(
+        session, row.id, buyer_key=buyer, q=q, kind=kind, page=page, page_size=page_size
+    )
+    return Page[BuyerMessageOut](
+        items=[
+            BuyerMessageOut(
+                id=message.id,
+                buyer_key=owner.key,
+                buyer_name=owner.display_name,
+                peer_id=message.peer_id,
+                message_id=message.message_id,
+                sent_at=message.sent_at,
+                outgoing=message.outgoing,
+                text=message.text,
+                event_kind=message.event_kind,
+                event_phone=message.event_phone,
+                price_cents=message.price_cents,
+            )
+            for message, owner in rows
+        ],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+@router.get("/{phone}/history/posts", response_model=Page[BuyerChannelPostOut])
+def seller_history_posts(
+    phone: str,
+    buyer: str | None = None,
+    q: str | None = None,
+    page: int = 1,
+    page_size: int = 50,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> Page[BuyerChannelPostOut]:
+    """The price-channel posts on record from the channels this account follows, newest
+    first, each with the prices it carried."""
+    row = _require(session, phone)
+    rows, total = history_service.page_posts(
+        session, row.id, buyer_key=buyer, q=q, page=page, page_size=page_size
+    )
+    return Page[BuyerChannelPostOut](
+        items=[
+            BuyerChannelPostOut(
+                id=post.id,
+                channel_id=post.channel_id,
+                buyer_key=owner.key,
+                buyer_name=owner.display_name,
+                channel_title=channel.title or "",
+                message_id=post.message_id,
+                posted_at=post.posted_at,
+                text=post.text,
+                quotes=list(post.quotes or []),
+                quote_count=post.quote_count,
+            )
+            for post, channel, owner in rows
+        ],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+@router.post("/{phone}/history-sync", response_model=TaskOut, status_code=202)
+def start_history_sync(
+    phone: str,
+    payload: HistorySyncRequest | None = None,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> TaskOut:
+    """Read this account's buyer conversations and price-channel posts now — the configured
+    window (90 days) the first time, only what is new after. A task, because it dials."""
+    _require(session, phone)
+    body: dict = {"phone": phone}
+    if payload is not None and payload.days:
+        body["days"] = payload.days
+    task = enqueue(session, "seller_history_sync", body)
+    audit.record(
+        session,
+        action="seller.history_sync_requested",
+        entity_type="seller_account",
+        entity_id=phone,
+        after={"phone_masked": mask(phone), "days": body.get("days"), "task": task.id},
+    )
+    return TaskOut.model_validate(task)
 
 
 @router.get("/{phone}/photo")
@@ -487,69 +664,164 @@ async def read_seller_conversation(
     return ConversationReadOut(**result)
 
 
+# -- one chat's history, as a file ---------------------------------------------------
+
+
+async def _export_chat(phone: str, conversation_id: int, days: int | None, fmt: str) -> Response:
+    export = await sellers_service.export_conversation(phone, conversation_id, days=days, fmt=fmt)
+    body, media_type = chat_export.render(export, fmt)
+    return Response(
+        content=body,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{chat_export.filename(export, fmt)}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/{phone}/conversations/{conversation_id}/export.txt")
+async def export_seller_conversation_txt(
+    phone: str,
+    conversation_id: int,
+    days: int | None = Query(None, ge=1, le=3650),
+    _: str = Depends(require_operator),
+) -> Response:
+    """The chat's last ``days`` days (the server's default is 90), **read live from
+    Telegram** a hundred messages at a time back to the window, and written as the drawer
+    shows it — a header, a line per day, ``[HH:MM] Who: text``, times in UTC.
+
+    The only other place message content passes through the API, and it passes the same way
+    as the page read: ``no-store``, nothing lands in a table, the audit log records that a
+    read happened and how many lines. Capped at ``TGSELL_CHAT_EXPORT_MAX_MESSAGES``; a file
+    the cap cut short says so at its foot.
+    """
+    return await _export_chat(phone, conversation_id, days, "txt")
+
+
+@router.get("/{phone}/conversations/{conversation_id}/export.json")
+async def export_seller_conversation_json(
+    phone: str,
+    conversation_id: int,
+    days: int | None = Query(None, ge=1, le=3650),
+    _: str = Depends(require_operator),
+) -> Response:
+    """The same read, every field of every message — with the window, and whether the cap
+    cut it short."""
+    return await _export_chat(phone, conversation_id, days, "json")
+
+
+# -- the export: every conversation, as a file --------------------------------------
+
+
+def _export(session: Session, phone: str, scan_id: int | None, fmt: str) -> Response:
+    """Every row of the scan — the latest by default — in one of three shapes. Metadata
+    only, like the table it reads; the audit log records that a file was made and how big,
+    never what was in it."""
+    row = _require(session, phone)
+    rows = conversations_service.all_conversations(
+        session, seller_account_id=row.id, scan_id=scan_id
+    )
+    scan = (
+        session.get(ConversationScan, rows[0].scan_id)
+        if rows
+        else conversations_service.latest_seller_scan(session, row.id)
+    )
+    context = export_service.ExportContext(
+        phone=phone,
+        generated_at=utcnow(),
+        label=row.label,
+        username=row.username,
+        telegram_user_id=row.telegram_user_id,
+        scan_id=scan.id if scan is not None else None,
+        scanned_at=(scan.finished_at or scan.started_at) if scan is not None else None,
+    )
+    body, media_type = export_service.render(rows, context, fmt)
+    audit.record(
+        session,
+        action="seller.conversations_exported",
+        entity_type="seller_account",
+        entity_id=phone,
+        after={
+            "phone_masked": mask(phone),
+            "format": fmt,
+            "rows": len(rows),
+            "scan_id": context.scan_id,
+        },
+    )
+    return Response(
+        content=body,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{export_service.filename(context, fmt)}"'
+            ),
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/{phone}/conversations/export.xlsx")
+def export_seller_conversations_xlsx(
+    phone: str,
+    scan_id: int | None = None,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> Response:
+    """An Excel workbook: a *Summary* sheet, every conversation on *All*, and a sheet per
+    kind — People · Bots · Groups · Channels. Names in any script, dates as dates, ids as
+    ids, links clickable. The shape a person opens."""
+    return _export(session, phone, scan_id, "xlsx")
+
+
 @router.get("/{phone}/conversations/export.csv")
 def export_seller_conversations_csv(
     phone: str,
     scan_id: int | None = None,
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
-):
-    """The classified conversations, as a spreadsheet — metadata only, never content."""
-    import csv
-    import io
-
-    from fastapi.responses import StreamingResponse
-
-    row = _require(session, phone)
-    rows, _total = conversations_service.page_seller_conversations(
-        session, row.id, scan_id=scan_id, page=1, page_size=200
-    )
-
-    def safe(value: object) -> str:
-        text = "" if value is None else str(value)
-        return "'" + text if text[:1] in ("=", "+", "-", "@") else text
-
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(
-        [
-            "conversation_type",
-            "title",
-            "username",
-            "external_conversation_id",
-            "is_archived",
-            "is_pinned",
-            "last_activity_at",
-        ]
-    )
-    for item in rows:
-        writer.writerow(
-            [
-                item.conversation_type.value,
-                safe(item.title),
-                safe(item.username),
-                item.external_conversation_id or "",
-                "yes" if item.is_archived else "",
-                "yes" if item.is_pinned else "",
-                item.last_activity_at.isoformat() if item.last_activity_at else "",
-            ]
-        )
-    buffer.seek(0)
-    return StreamingResponse(
-        iter([buffer.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="seller-conversations-{phone}.csv"'},
-    )
+) -> Response:
+    """The same rows as UTF-8 CSV with a byte-order mark, so Excel reads the names right.
+    Formula-injection guarded."""
+    return _export(session, phone, scan_id, "csv")
 
 
-@router.delete("/{phone}", response_model=dict)
+@router.get("/{phone}/conversations/export.json")
+def export_seller_conversations_json(
+    phone: str,
+    scan_id: int | None = None,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> Response:
+    """The same rows with their types intact — booleans, nulls, ISO-8601 dates — plus the
+    account and the scan they came from. The shape a program reads."""
+    return _export(session, phone, scan_id, "json")
+
+
+# -- forgetting an account, two ways --------------------------------------------
+
+
+@router.post("/{phone}/disconnect", response_model=dict)
 def disconnect(
     phone: str,
     session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
+    actor: str = Depends(require_operator),
 ) -> dict:
-    """Forget the account locally. The Telegram session itself is not revoked — signing out
-    is reserved for inventory, and doing it to your own account by accident would be a
-    bad surprise."""
-    sellers_service.disconnect(session, phone)
+    """Forget the account locally, keeping its record for a reconnect. The Telegram session
+    itself is not revoked — signing out is reserved for inventory, and doing it to your own
+    account by accident would be a bad surprise."""
+    sellers_service.disconnect(session, phone, actor=actor)
     return {"disconnected": phone}
+
+
+@router.delete("/{phone}", response_model=SellerDeleteOut)
+def delete_seller(
+    phone: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> SellerDeleteOut:
+    """Delete the account and everything recorded through it — scans and conversations,
+    the buyer record, the buyer books, sync history, queued tasks. Sales stay. Telegram is
+    not signed out; the session file is quarantined, not destroyed. 409 while a sale runs
+    through the account."""
+    return SellerDeleteOut(**sellers_service.delete_account(session, phone, actor=actor))

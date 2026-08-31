@@ -13,6 +13,9 @@ argon2-cffi==25.1.0
 keyring==25.7.0
 httpx==0.28.1
 python-multipart==0.0.20
+openpyxl==3.1.5       # The conversations export as a real workbook: names in any script,
+                      # dates as dates, a sheet per kind. A UTF-8 CSV without a BOM opens as
+                      # mojibake in Excel on Windows, which is what the operator reads it in.
 
 # P1+ (present so the environment is stable across phases):
 telethon==1.43.2

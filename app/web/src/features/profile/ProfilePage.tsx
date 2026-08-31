@@ -19,7 +19,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api } from "../../api/client";
-import type { SellerHealth, SellerRole, SellerRow, SellerState } from "../../api/client";
+import type { SellerHealth, SellerReach, SellerRole, SellerRow, SellerState } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -97,6 +97,7 @@ export function ProfilePage() {
   const [browsing, setBrowsing] = useState<SellerRow | null>(null);
   const [editing, setEditing] = useState<SellerRow | null>(null);
   const [disconnecting, setDisconnecting] = useState<SellerRow | null>(null);
+  const [deleting, setDeleting] = useState<SellerRow | null>(null);
 
   const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
   const onboarding = useQuery({ queryKey: ["onboarding"], queryFn: api.onboarding });
@@ -125,6 +126,24 @@ export function ProfilePage() {
       toast.success("Forgotten locally", `${phone} is no longer used. Telegram was not signed out.`);
     },
     onError: (error) => toast.error("Could not disconnect", problemOf(error)?.detail),
+  });
+
+  // Delete is the other answer: the account and everything recorded through it leave the
+  // app. Telegram is still never signed out — the session file is quarantined, not destroyed.
+  const remove = useMutation({
+    mutationFn: (phone: string) => api.sellerDelete(phone),
+    onSuccess: (_result, phone) => {
+      queryClient.invalidateQueries({ queryKey: ["sellers"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["onboarding"] });
+      queryClient.invalidateQueries({ queryKey: ["buyers"] });
+      setDeleting(null);
+      toast.success(
+        "Account deleted",
+        `${phone} and everything recorded through it are gone from this app. Telegram was not signed out.`,
+      );
+    },
+    onError: (error) => toast.error("Could not delete", problemOf(error)?.detail),
   });
 
   const syncAll = useMutation({
@@ -222,13 +241,16 @@ export function ProfilePage() {
                     onBrowse={() => setBrowsing(seller)}
                     onEdit={() => setEditing(seller)}
                     onDisconnect={() => setDisconnecting(seller)}
+                    onDelete={() => setDeleting(seller)}
                   />
                 ))}
               </div>
 
               <p className="px-1 pb-2 text-[11px] leading-relaxed text-faint">
-                Disconnecting forgets an account here. It does not sign it out of Telegram — that is
-                reserved for Inventory, where signing out is what completes a sale.
+                Disconnecting forgets an account here and keeps its record for a reconnect. Deleting
+                removes the account with everything recorded through it — scans, conversations, buyer
+                history, books. Neither signs it out of Telegram — that is reserved for Inventory,
+                where signing out is what completes a sale.
               </p>
             </>
           )}
@@ -283,6 +305,33 @@ export function ProfilePage() {
           onCancel={() => setDisconnecting(null)}
         />
       )}
+
+      {deleting && (
+        <ConfirmDialog
+          title="Delete this account?"
+          tone="danger"
+          icon={<Icon.Delete size={16} {...ICON} />}
+          body={
+            <>
+              {deleting.label || deleting.phone_masked} will be removed from this app together with
+              everything recorded through it: its {deleting.conversations.toLocaleString()} scanned
+              conversations, the {deleting.history_messages.toLocaleString()} buyer messages on
+              record, its buyer books and its sync history. Sales it took part in stay.
+              <span className="mt-2 block text-muted">
+                The Telegram account itself is untouched — it stays signed in on your phone, and
+                nothing is signed out. Its local session file is moved to{" "}
+                <span className="font-mono">data/quarantine</span>, not destroyed. You can connect
+                the number again at any time.
+              </span>
+            </>
+          }
+          confirmLabel="Delete account"
+          cancelLabel="Keep it"
+          loading={remove.isPending}
+          onConfirm={() => remove.mutate(deleting.phone)}
+          onCancel={() => setDeleting(null)}
+        />
+      )}
     </Page>
   );
 }
@@ -311,6 +360,7 @@ function AccountCard({
   onBrowse,
   onEdit,
   onDisconnect,
+  onDelete,
 }: {
   seller: SellerRow;
   rise: 1 | 2 | 3 | 4;
@@ -319,6 +369,7 @@ function AccountCard({
   onBrowse: () => void;
   onEdit: () => void;
   onDisconnect: () => void;
+  onDelete: () => void;
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -346,9 +397,19 @@ function AccountCard({
     onSuccess: () => toast.success("Scan queued", "Classifying this account's conversations."),
     onError: (error) => toast.error("Could not scan", problemOf(error)?.detail),
   });
+  const history = useMutation({
+    mutationFn: () => api.startSellerHistorySync(seller.phone),
+    onSuccess: () =>
+      toast.success(
+        "Importing buyer history",
+        "Reading what the buyers said to this account — 90 days the first time, only what is new after.",
+      ),
+    onError: (error) => toast.error("Could not import", problemOf(error)?.detail),
+  });
 
   const needsReconnect = seller.state === "needs_reconnect";
   const busy = seller.state === "cooldown";
+  const onRecord = seller.history_messages + seller.history_posts;
 
   return (
     <section className={cx("panel flex min-w-0 flex-col overflow-hidden", `rise rise-${rise}`)}>
@@ -387,6 +448,55 @@ function AccountCard({
         <Figure label="Bots" value={seller.bots} />
         <Figure label="Groups" value={seller.groups} />
         <Figure label="Channels" value={seller.channels} />
+      </div>
+
+      {/* The question this page exists to answer, on the card itself: which buyers this
+          account can reach, and whether their price feeds are being read through it. */}
+      <div className="flex items-start gap-2 border-b border-line px-3.5 py-2 text-[11.5px]">
+        <Icon.Buyers size={13} {...ICON} className="mt-0.5 shrink-0 text-faint" />
+        {seller.buyers_reached.length ? (
+          <div className="flex min-w-0 flex-wrap gap-1">
+            {seller.buyers_reached.map((buyer) => (
+              <ReachChip key={buyer.key} buyer={buyer} />
+            ))}
+          </div>
+        ) : (
+          <span className="text-faint">
+            {seller.authorized
+              ? "No buyer found in its chats yet — scan its conversations."
+              : "Reconnect it to see which buyers it reaches."}
+          </span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-2 border-b border-line px-3.5 py-2 text-[11.5px] text-muted">
+        <Icon.History size={13} {...ICON} className="shrink-0 text-faint" />
+        {onRecord > 0 ? (
+          <span className="min-w-0 truncate">
+            <span className="font-medium text-ink">{seller.history_messages.toLocaleString()}</span>{" "}
+            buyer messages ·{" "}
+            <span className="font-medium text-ink">{seller.history_posts.toLocaleString()}</span>{" "}
+            channel posts on record
+            {seller.history_synced_at && (
+              <>
+                {" · synced "}
+                <RelativeTime value={seller.history_synced_at} />
+              </>
+            )}
+          </span>
+        ) : (
+          <span className="text-faint">No buyer history on record yet.</span>
+        )}
+        {seller.authorized && (
+          <button
+            type="button"
+            className="ml-auto shrink-0 font-medium text-accent hover:underline disabled:opacity-50"
+            disabled={history.isPending}
+            onClick={() => history.mutate()}
+          >
+            {onRecord > 0 ? "Update" : "Import 90 days"}
+          </button>
+        )}
       </div>
 
       <div className="flex items-center gap-1.5 px-3.5 py-2 text-[11.5px] text-muted">
@@ -444,9 +554,21 @@ function AccountCard({
           Buyers
         </Button>
 
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-1">
+          {/* On the card, not only behind ⋯: "remove this account" was the one thing the
+              page could not do at all — Disconnect keeps the card. Confirmed before it acts. */}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-bad hover:bg-bad-soft hover:text-bad"
+            title="Delete this account and everything recorded through it. Telegram is not signed out."
+            onClick={onDelete}
+          >
+            <Icon.Delete size={11} {...ICON} />
+            Delete
+          </Button>
           <Dropdown
-            width={220}
+            width={240}
             trigger={({ open, toggle }) => (
               <IconButton label="More actions" active={open} onClick={toggle} size="sm">
                 <Icon.More size={15} {...ICON} />
@@ -467,6 +589,13 @@ function AccountCard({
                 </MenuItem>
                 <MenuItem icon={<Icon.Scan size={13} {...ICON} />} disabled={!seller.authorized} onClick={() => { close(); scan.mutate(); }}>
                   Scan conversations
+                </MenuItem>
+                <MenuItem
+                  icon={<Icon.History size={13} {...ICON} />}
+                  disabled={!seller.authorized || history.isPending}
+                  onClick={() => { close(); history.mutate(); }}
+                >
+                  Import buyer history (90 days)
                 </MenuItem>
                 <MenuItem
                   icon={<Icon.Copy size={13} {...ICON} />}
@@ -491,8 +620,11 @@ function AccountCard({
                   </MenuItem>
                 ) : null}
                 <MenuDivider />
-                <MenuItem icon={<Icon.Delete size={13} {...ICON} />} tone="danger" onClick={() => { close(); onDisconnect(); }}>
-                  Disconnect
+                <MenuItem icon={<Icon.Link size={13} {...ICON} />} tone="danger" onClick={() => { close(); onDisconnect(); }}>
+                  Disconnect (keep its record)
+                </MenuItem>
+                <MenuItem icon={<Icon.Delete size={13} {...ICON} />} tone="danger" onClick={() => { close(); onDelete(); }}>
+                  Delete account and its record
                 </MenuItem>
               </div>
             )}
@@ -510,6 +642,21 @@ const HEALTH_DOT: Record<SellerHealth, string> = {
   failing: "bg-bad",
   never: "bg-line-strong",
 };
+
+/** One buyer this account reaches: a dot for whether the buyer is switched on, and whether a
+ *  price feed is read through this account. */
+function ReachChip({ buyer }: { buyer: SellerReach }) {
+  return (
+    <span
+      title={`${buyer.bot_handle}${buyer.price_feeds ? ` · ${buyer.price_feeds} price feed${buyer.price_feeds === 1 ? "" : "s"}` : ""}`}
+      className="inline-flex max-w-full items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-[10.5px] font-medium text-ink ring-1 ring-line"
+    >
+      <span className={cx("h-[6px] w-[6px] shrink-0 rounded-full", buyer.active ? "bg-good" : "bg-line-strong")} />
+      <span className="truncate">{buyer.display_name}</span>
+      {buyer.price_feeds > 0 && <Icon.Megaphone size={10} {...ICON} className="shrink-0 text-accent" />}
+    </span>
+  );
+}
 
 function Figure({ label, value }: { label: string; value: number }) {
   return (

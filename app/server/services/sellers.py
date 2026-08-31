@@ -392,6 +392,138 @@ async def read_conversation(
     }
 
 
+async def export_conversation(
+    phone: str, conversation_id: int, *, days: int | None = None, fmt: str = "txt"
+):
+    """One chat's history back to ``days`` ago, read live for a file — never for a table.
+
+    The same door as :func:`read_conversation` — the row looked up through the account, the
+    session checked before it is used, nothing kept — walked further: page after page of the
+    port's ``read``, newest first, until the window is covered, the chat is exhausted, or
+    the cap says stop. A page that fails after others succeeded ends the read rather than
+    the file: the operator gets what was read, and the foot of the file says where it
+    stopped and why. Returns a :class:`~.chat_export.ChatExport`, oldest message first.
+    """
+    from ..config import get_settings
+    from ..domain.phones import mask
+    from ..infra.models import AccountConversation
+    from .chat_export import PAGE, ChatExport, message_stamp
+
+    settings = get_settings()
+    days = days or settings.chat_export_days
+    cap = settings.chat_export_max_messages
+
+    with session_scope() as session:
+        row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
+        if row is None or not row.authorized:
+            raise NotFoundError(f"+{phone} is not connected.")
+        conversation = session.scalar(
+            select(AccountConversation).where(
+                AccountConversation.id == conversation_id,
+                AccountConversation.seller_account_id == row.id,
+            )
+        )
+        if conversation is None:
+            raise NotFoundError("No such conversation for this account.")
+        if conversation.external_conversation_id is None:
+            raise ConflictError("Telegram gave this chat no id to read from.")
+        peer_id = int(conversation.external_conversation_id)
+        kind = str(getattr(conversation.conversation_type, "value", conversation.conversation_type))
+        title = conversation.title or ""
+        username = conversation.username or ""
+        label = row.label or ""
+
+    until = utcnow()
+    since = until - timedelta(days=days)
+    messages: list = []
+    truncated = False
+    note = ""
+
+    client = await get_gateway().seller_session(phone, seller_session_path(phone))
+    try:
+        who = await client.whoami()
+        if who.outcome is not VerifyOutcome.ALIVE:
+            raise ConflictError(f"+{phone} is no longer authorised. Connect it again.")
+        before: int | None = None
+        while True:
+            try:
+                page = await client.read(peer_id, kind, limit=PAGE, before_id=before)
+            except Exception as exc:
+                if not messages:
+                    raise
+                truncated = True
+                note = (
+                    f"Telegram stopped answering after {len(messages)} messages "
+                    f"({type(exc).__name__}: {str(exc)[:120]})"
+                )
+                break
+            if not page:
+                break
+            reached_window = False
+            for message in page:
+                stamp = message_stamp(message)
+                # Newest first: the first message older than the window means the rest are.
+                if stamp is not None and stamp < since:
+                    reached_window = True
+                    break
+                messages.append(message)
+            if reached_window or len(page) < PAGE:
+                break
+            if len(messages) >= cap:
+                truncated = True
+                note = (
+                    f"the {cap:,}-message cap was reached before {_day(since)}; "
+                    "ask for fewer days, or raise TGSELL_CHAT_EXPORT_MAX_MESSAGES"
+                )
+                break
+            before = page[-1].id
+    finally:
+        await client.close()
+
+    messages.reverse()  # oldest first — the order a person reads a chat in
+    with session_scope() as session:
+        audit.record(
+            session,
+            action="seller.conversation_exported",
+            entity_type="seller_account",
+            entity_id=phone,
+            after={
+                "phone_masked": mask(phone),
+                "conversation_id": conversation_id,
+                "messages": len(messages),
+                "days": days,
+                "format": fmt,
+                "truncated": truncated,
+            },
+        )
+    log.info(
+        "seller.conversation_exported",
+        phone=mask(phone),
+        conversation_id=conversation_id,
+        messages=len(messages),
+        days=days,
+        truncated=truncated,
+    )
+    return ChatExport(
+        conversation_id=conversation_id,
+        title=title,
+        username=username,
+        kind=kind,
+        account_phone=phone,
+        account_label=label,
+        days=days,
+        since=since,
+        until=until,
+        messages=messages[:cap],
+        truncated=truncated,
+        note=note,
+    )
+
+
+def _day(stamp) -> str:
+    return stamp.strftime("%Y-%m-%d")
+
+
 def list_sellers(session: Session) -> list[SellerAccount]:
     return list(session.scalars(select(SellerAccount).order_by(SellerAccount.created_at)))
 
@@ -415,6 +547,164 @@ def disconnect(session: Session, phone: str, *, actor: str = "operator") -> None
         entity_id=phone,
         note="local record only; the Telegram session was not revoked",
     )
+
+
+def delete_account(session: Session, phone: str, *, actor: str = "operator") -> dict:
+    """Remove a connected account and everything the app recorded through it.
+
+    Disconnect keeps the row for a reconnect; this is the other answer — the account is
+    gone from the app. Its scans and conversations, the buyer record read through it, the
+    buyer books it read, its sync history and any task still queued for it go with it.
+    Sales it took part in stay: a run or an offer is the ledger's fact, and loses only its
+    pointer to this account. A channel's posts stay too — a price feed is one record
+    however many accounts follow it.
+
+    The Telegram account is untouched. Nothing is signed out, nothing revoked. The session
+    file is moved to ``data/quarantine/seller_session/`` rather than destroyed, so a mistake
+    costs a reconnect, not an authorisation. Refused while a sale runs through the account.
+    """
+    from sqlalchemy import delete, update
+
+    from ..domain.phones import mask
+    from ..domain.states import RunState
+    from ..infra.models import (
+        AccountConversation,
+        BuyerBalanceRow,
+        BuyerChannelPost,
+        BuyerMessage,
+        ConversationScan,
+        SellRun,
+        SyncRun,
+    )
+
+    row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
+    if row is None:
+        raise NotFoundError(f"No connected account {phone}.")
+    live = session.scalar(
+        select(SellRun.id)
+        .where(
+            SellRun.seller_account_id == row.id,
+            SellRun.state.in_(
+                [RunState.QUEUED, RunState.RUNNING, RunState.PAUSED, RunState.STOPPING]
+            ),
+        )
+        .limit(1)
+    )
+    if live is not None:
+        raise ConflictError(
+            f"A sale (run {live}) is still using {mask(phone)}. Let it finish, or stop it, "
+            "then delete the account."
+        )
+
+    scan_ids = list(
+        session.scalars(
+            select(ConversationScan.id).where(ConversationScan.seller_account_id == row.id)
+        )
+    )
+    removed = {
+        "conversations": _purge(
+            session,
+            delete(AccountConversation).where(AccountConversation.seller_account_id == row.id),
+        ),
+        "scans": _purge(
+            session, delete(ConversationScan).where(ConversationScan.seller_account_id == row.id)
+        ),
+        "buyer_messages": _purge(
+            session, delete(BuyerMessage).where(BuyerMessage.seller_account_id == row.id)
+        ),
+        "buyer_books": _purge(
+            session, delete(BuyerBalanceRow).where(BuyerBalanceRow.seller_account_id == row.id)
+        ),
+        "sync_runs": _purge(
+            session,
+            delete(SyncRun).where(SyncRun.target_type == "seller", SyncRun.target_id == phone),
+        ),
+        "tasks": _retire_tasks(session, phone, scan_ids),
+    }
+    for model in (BuyerChannelPost, SellRun):
+        session.execute(
+            update(model).where(model.seller_account_id == row.id).values(seller_account_id=None)
+        )
+    session.delete(row)
+    session.flush()
+
+    session_file = _retire_session_files(phone)
+    audit.record(
+        session,
+        action="seller.deleted",
+        actor=actor,
+        entity_type="seller",
+        entity_id=phone,
+        after={"phone_masked": mask(phone), "removed": removed, "session_file": session_file},
+        note="the Telegram session was not revoked; the session file was quarantined, not "
+        "destroyed",
+    )
+    log.info("seller.deleted", phone=mask(phone), removed=removed, session_file=session_file)
+    return {"deleted": phone, "removed": removed, "session_file": session_file}
+
+
+def _purge(session: Session, statement) -> int:
+    return int(session.execute(statement).rowcount or 0)
+
+
+def _retire_tasks(session: Session, phone: str, scan_ids: list[int]) -> int:
+    """Mark what is still queued for this account dead, so the worker never dials for an
+    account that no longer exists. The same soft-cancel the scan uses: a task is never
+    deleted, only closed with its reason."""
+    from ..domain.states import TaskState
+    from ..infra.models import Task
+
+    count = 0
+    for task in session.scalars(
+        select(Task).where(
+            Task.kind.in_(["seller_sync", "seller_history_sync", "seller_conversation_scan"]),
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    ):
+        payload = task.payload or {}
+        scan_id = payload.get("scan_id")
+        mine = payload.get("phone") == phone or (isinstance(scan_id, int) and scan_id in scan_ids)
+        if not mine:
+            continue
+        task.state = TaskState.DEAD
+        task.lease_owner = None
+        task.lease_until = None
+        task.last_error = "account deleted"
+        count += 1
+    return count
+
+
+def _retire_session_files(phone: str) -> str:
+    """Move the session out of the sellers directory, and drop the cached photo.
+
+    Moved, not deleted: the auth key inside a session file *is* an authorisation, and the
+    one rule of this codebase is that such a thing is destroyed exactly once, on a confirmed
+    sale, by one call site — not as a side effect of tidying a screen. Quarantine keeps it
+    inert and recoverable. Returns ``quarantined`` · ``absent`` · ``left_in_place`` (a
+    client still had the file open — Windows refuses the move; the row is gone regardless).
+    """
+    from contextlib import suppress
+    from pathlib import Path
+
+    from ..config import get_settings
+
+    with suppress(OSError):
+        seller_photo_path(phone).unlink(missing_ok=True)
+    source = Path(seller_session_path(phone))
+    if not source.exists():
+        return "absent"
+    target_dir = get_settings().quarantine_dir / "seller_session"
+    stamp = utcnow().strftime("%Y%m%d-%H%M%S")
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        for suffix in ("", "-journal"):
+            path = Path(f"{source}{suffix}")
+            if path.exists():
+                path.replace(target_dir / f"{phone}-{stamp}.session{suffix}")
+    except OSError as exc:
+        log.warning("seller.session_file_kept", phone=phone, error=str(exc)[:200])
+        return "left_in_place"
+    return "quarantined"
 
 
 def cancel_login(login_id: str) -> None:

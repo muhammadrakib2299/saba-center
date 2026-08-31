@@ -165,7 +165,7 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
             target_type="seller" if sellers else "all",
             target_id=sellers[0].phone if sellers else None,
         ).id
-        seller_choices = [(s.phone, s.session_path) for s in sellers]
+        seller_choices = [(s.id, s.phone, s.session_path) for s in sellers]
 
     if not seller_choices:
         report.skipped.append(
@@ -180,12 +180,13 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
     gateway = get_gateway()
     client = None
     used_phone: str | None = None
-    for phone, path in seller_choices:
+    used_seller_id: int | None = None
+    for seller_id, phone, path in seller_choices:
         try:
             candidate = await gateway.seller_session(phone, Path(path or ""))
             who = await candidate.whoami()
             if who.outcome is VerifyOutcome.ALIVE:
-                client, used_phone = candidate, phone
+                client, used_phone, used_seller_id = candidate, phone, seller_id
                 break
             await candidate.close()
             report.errors.append(f"seller {phone}: {who.detail or who.outcome.value}")
@@ -217,7 +218,13 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
             # and the channel only fills in what the list does not carry.
             for channel in target["channels"]:
                 await _listen(
-                    client, target, channel, report, actor=actor, incremental=channels_only
+                    client,
+                    target,
+                    channel,
+                    report,
+                    actor=actor,
+                    incremental=channels_only,
+                    seller_id=used_seller_id,
                 )
             if not channels_only:
                 await _ask(client, target, report, actor=actor)
@@ -442,6 +449,27 @@ async def _ask_balance(
         report.balances.append(target["key"])
 
 
+def _record_posts(channel_id: int, seller_id: int | None, messages: list[Message]) -> None:
+    """Keep the posts just read as the channel's own record (**D39**).
+
+    A storage failure never turns a price read into a failed pass: the table is the
+    deliverable, the record is kept beside it.
+    """
+    if not messages:
+        return
+    from . import buyer_history
+
+    try:
+        with session_scope() as session:
+            row = session.get(BuyerChannel, channel_id)
+            if row is not None:
+                buyer_history.store_channel_posts(
+                    session, channel=row, seller_id=seller_id, messages=messages
+                )
+    except Exception as exc:  # pragma: no cover - defensive
+        log.warning("price_sync.posts_not_recorded", channel=channel_id, error=str(exc)[:160])
+
+
 async def _listen(
     client,
     target: dict,
@@ -450,6 +478,7 @@ async def _listen(
     *,
     actor: str,
     incremental: bool = False,
+    seller_id: int | None = None,
 ) -> None:
     peer = PinnedPeer(peer_id=channel["peer_id"], handle="")
     # The near-realtime pass reads only what is new since the last parsed post; the first read
@@ -466,6 +495,10 @@ async def _listen(
     except Exception as exc:
         report.errors.append(f"{target['key']} channel {channel['title']}: {exc}")
         return
+
+    # Every post read is also kept, post by post with its real date — the channel's record,
+    # which the price table below deliberately flattens to one price per country.
+    _record_posts(channel["id"], seller_id, messages)
 
     # The whole window, oldest first, read as **one** list.
     #

@@ -22,12 +22,16 @@ import {
   Button,
   Callout,
   Drawer,
+  Dropdown,
   EmptyState,
   ErrorState,
   IconButton,
   Loading,
+  MenuDivider,
+  MenuItem,
   SearchInput,
   cx,
+  downloadFile,
   problemOf,
 } from "../../components/ui";
 
@@ -149,13 +153,55 @@ export function ConversationDrawer({
       bodyClassName="p-0"
       header={
         <>
-          <IconButton
-            label="Download this chat as a text file"
-            onClick={() => downloadChat(conversation, rows)}
-            disabled={rows.length === 0}
+          {/* The download reads the chat's history live, on the server, back to the window
+              chosen here — not the page on screen, which is all the old icon could save. */}
+          <Dropdown
+            width={276}
+            trigger={({ open, toggle }) => (
+              <IconButton label="Download this chat" active={open} onClick={toggle}>
+                <Icon.Download size={14} {...ICON} />
+              </IconButton>
+            )}
           >
-            <Icon.Download size={14} {...ICON} />
-          </IconButton>
+            {(close) => (
+              <div className="py-1">
+                <p className="px-3 pb-1.5 pt-1 text-[10.5px] leading-snug text-faint">
+                  Read live from Telegram, built on the server, kept nowhere. A busy chat takes
+                  a moment.
+                </p>
+                <MenuItem
+                  icon={<Icon.Document size={13} {...ICON} />}
+                  right={<span className="font-mono text-[10.5px] text-faint">.txt</span>}
+                  onClick={() => { close(); downloadFile(api.sellerConversationExportUrl(phone, conversation.id, "txt", 90)); }}
+                >
+                  Last 90 days — text
+                </MenuItem>
+                <MenuItem
+                  icon={<Icon.Document size={13} {...ICON} />}
+                  right={<span className="font-mono text-[10.5px] text-faint">.json</span>}
+                  onClick={() => { close(); downloadFile(api.sellerConversationExportUrl(phone, conversation.id, "json", 90)); }}
+                >
+                  Last 90 days — JSON
+                </MenuItem>
+                <MenuItem
+                  icon={<Icon.Calendar size={13} {...ICON} />}
+                  right={<span className="font-mono text-[10.5px] text-faint">.txt</span>}
+                  onClick={() => { close(); downloadFile(api.sellerConversationExportUrl(phone, conversation.id, "txt", 365)); }}
+                >
+                  Last year — text
+                </MenuItem>
+                <MenuDivider />
+                <MenuItem
+                  icon={<Icon.Download size={13} {...ICON} />}
+                  right={<span className="font-mono text-[10.5px] text-faint">.txt</span>}
+                  disabled={rows.length === 0}
+                  onClick={() => { close(); downloadChat(conversation, rows); }}
+                >
+                  Only what is on screen — text
+                </MenuItem>
+              </div>
+            )}
+          </Dropdown>
           <IconButton label="Reload" onClick={() => messages.refetch()} disabled={messages.isFetching}>
             <Icon.Refresh size={14} {...ICON} className={messages.isFetching ? "animate-spin" : undefined} />
           </IconButton>
@@ -246,9 +292,10 @@ export function ConversationDrawer({
 
 /* ================================================================= download */
 
-/** Save the loaded messages as a readable text file — the CSV only carries metadata (by the
- *  no-stored-content rule), so this is the way to keep the actual conversation. It formats
- *  exactly what the drawer shows, reads nothing new, and the browser writes the file locally. */
+/** Save the loaded messages as a readable text file — what is on screen, and only that. The
+ *  menu's other entries read the chat's last 90 days (or a year) live on the server through
+ *  `sellerConversationExportUrl`, in this same layout; this one reads nothing new, so it also
+ *  works as the way to keep a search result, and works when Telegram is not answering. */
 function downloadChat(conversation: AccountConversation, rows: ChatMessage[]): void {
   const title = conversation.title || (conversation.username ? `@${conversation.username}` : "chat");
   const header = [
@@ -295,7 +342,7 @@ function downloadChat(conversation: AccountConversation, rows: ChatMessage[]): v
  *  people, anything unread at scan time, when it last stirred, and the pinned/archived flags.
  *  Everything here is from the scan snapshot already in hand — it reads nothing new. */
 function ChatMeta({ conversation }: { conversation: AccountConversation }) {
-  const pills: { label: string; tone?: "accent" }[] = [{ label: conversation.conversation_type }];
+  const pills: { label: string; tone?: "accent" | "bad" }[] = [{ label: conversation.conversation_type }];
   if (conversation.member_count != null)
     pills.push({ label: `${conversation.member_count.toLocaleString()} members` });
   if (conversation.unread_count)
@@ -304,6 +351,19 @@ function ChatMeta({ conversation }: { conversation: AccountConversation }) {
     pills.push({ label: `active ${dayLabel(conversation.last_activity_at)}` });
   if (conversation.is_pinned) pills.push({ label: "pinned" });
   if (conversation.is_archived) pills.push({ label: "archived" });
+  // What the scan kept beyond the counts (rows from before 2026-08-31 have none of it).
+  const detail = conversation.details;
+  if (detail) {
+    if (detail.verified) pills.push({ label: "verified", tone: "accent" });
+    if (detail.is_premium) pills.push({ label: "premium" });
+    if (detail.scam) pills.push({ label: "scam", tone: "bad" });
+    if (detail.fake) pills.push({ label: "fake", tone: "bad" });
+    if (detail.restricted) pills.push({ label: "restricted", tone: "bad" });
+    if (detail.is_creator) pills.push({ label: "created by you" });
+    else if (detail.is_admin) pills.push({ label: "you are admin" });
+    if (detail.mute_until && new Date(detail.mute_until) > new Date()) pills.push({ label: "muted" });
+    if (detail.last_seen) pills.push({ label: lastSeen(detail.last_seen) });
+  }
   return (
     <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-sunken/40 px-3 py-2">
       {pills.map((pill, index) => (
@@ -313,7 +373,9 @@ function ChatMeta({ conversation }: { conversation: AccountConversation }) {
             "rounded-full px-2 py-0.5 text-[10.5px] font-medium capitalize",
             pill.tone === "accent"
               ? "bg-accent/12 text-accent"
-              : "bg-surface text-muted ring-1 ring-line",
+              : pill.tone === "bad"
+                ? "bg-bad-soft text-bad"
+                : "bg-surface text-muted ring-1 ring-line",
           )}
         >
           {pill.label}
@@ -321,6 +383,19 @@ function ChatMeta({ conversation }: { conversation: AccountConversation }) {
       ))}
     </div>
   );
+}
+
+/** A person's presence, from the port's vocabulary or an ISO moment, as one short pill. */
+function lastSeen(value: string): string {
+  const words: Record<string, string> = {
+    online: "online",
+    recently: "last seen recently",
+    within_week: "last seen within a week",
+    within_month: "last seen within a month",
+  };
+  if (words[value]) return words[value];
+  const day = dayLabel(value);
+  return day ? `last seen ${day.toLowerCase()}` : "";
 }
 
 /* ================================================================== bubbles */

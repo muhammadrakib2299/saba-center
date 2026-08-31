@@ -433,8 +433,11 @@ Profile → "Connect an account" → phone → code → (cloud password) → con
        └─ password_needed? → POST /sellers/login/password
   → authorized=1, active=1; the session is stored OUTSIDE the account vault
   on connect a first-sync chain is queued (FIRST_SYNC_KINDS): seller_sync →
-    seller_conversation_scan → sync_prices_all → sync_buyer_books — books LAST,
-    so the scan's observed routes exist before the books are asked along them
+    seller_conversation_scan (which also attaches the price channels the account
+    already follows, by pinned id — D38) → seller_history_sync (ninety days of the
+    buyers' bot conversations and channel posts, on record — D39) → sync_prices_all →
+    sync_buyer_books — books LAST, so the scan's observed routes exist before the
+    books are asked along them
 ```
 
 The login id is short-lived and in memory; codes are never logged (**I7**). The whole path goes
@@ -458,6 +461,9 @@ first check    the face and counts are also taken once automatically, the first 
                account is swept (dialogs_at is null), then never on the routine cadence
                POST /sellers/{phone}/conversation-scan   classify its chats (metadata only)
                PATCH /sellers/{phone}             rename · set role (prices/offers/both) · pause
+every 6 h      sync_buyer_history: top up each connected account's buyer record — only what
+               is new since; the ninety-day read happens once, on connect (D39)
+on demand      POST /sellers/{phone}/history-sync    read it now
 every pass     one sync_runs row — health, price pull or scan — so the card reads
                "Synced 2 min ago · next in 13 min · Healthy" and the detail page shows the
                full history behind a Retry
@@ -466,7 +472,13 @@ every pass     one sync_runs row — health, price pull or scan — so the card 
 Roles make a second account matter: `price_sync.sellers_for(PRICES)` and `selling`'s
 `sellers_for(OFFERS)` return an ordered, cooldown-aware list, so a second connected account is
 failover and load-spreading rather than decoration. Disconnecting forgets the account locally
-and never signs it out — that word is reserved for inventory settlement (**§6**).
+and never signs it out — that word is reserved for inventory settlement (**§6**). Deleting
+(`DELETE /sellers/{phone}`) removes it with everything recorded through it — scans,
+conversations, the buyer record, books, sync runs, queued tasks — and quarantines the session
+file; sales stay, and Telegram is still never signed out. The Conversations tab exports the
+latest scan whole as `.xlsx` · `.csv` · `.json`, metadata only; the drawer downloads one chat's
+last 90 days (or a year) as `.txt` · `.json` — read live, paged a hundred at a time on the
+server, streamed with `no-store`, stored nowhere.
 
 ---
 

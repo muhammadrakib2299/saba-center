@@ -25,6 +25,7 @@ from .gateway import (
     AccountCredential,
     AccountSnapshot,
     ChatMessage,
+    DialogDetails,
     DialogMeta,
     Identity,
     LoginOutcome,
@@ -36,6 +37,7 @@ from .gateway import (
     TelegramError,
     VerifyOutcome,
     VerifyResult,
+    iso_utc,
 )
 
 log = get_logger("telegram")
@@ -145,8 +147,104 @@ def _dialog_to_meta(dialog) -> DialogMeta:
         is_pinned=bool(getattr(dialog, "pinned", False)),
         last_activity_at=getattr(dialog, "date", None),
         participants=getattr(entity, "participants_count", None),
+        verified=bool(getattr(entity, "verified", False)),
         unread_count=getattr(dialog, "unread_count", None),
+        details=_dialog_details(
+            dialog, entity, is_user=is_user, is_group=is_group, is_channel=is_channel
+        ),
     )
+
+
+def _dialog_details(dialog, entity, *, is_user: bool, is_group: bool, is_channel: bool):
+    """The rest of what the same read said, field by field, every one guarded.
+
+    Telegram omits most of these most of the time (a ``User`` has no ``creator``, a
+    ``Channel`` no ``phone``, a basic ``Chat`` no ``megagroup``), the fake hands in bare
+    objects, and ``getattr`` with a default is the honest reading of all three: absent is
+    *not known*, and the default says so. Nothing here is a message.
+    """
+    raw = getattr(dialog, "dialog", None)  # the wire-level tl.Dialog under Telethon's wrapper
+    message = getattr(dialog, "message", None)
+    notify = getattr(raw, "notify_settings", None)
+    draft = getattr(dialog, "draft", None)
+    photo = getattr(entity, "photo", None)
+
+    def flag(name: str) -> bool:
+        return bool(getattr(entity, name, False))
+
+    if is_user:
+        chat_kind = ""
+    elif is_group and not is_channel:
+        chat_kind = "basic"
+    elif flag("gigagroup"):
+        chat_kind = "gigagroup"
+    elif flag("forum"):
+        chat_kind = "forum"
+    elif flag("megagroup") or is_group:
+        chat_kind = "supergroup"
+    else:
+        chat_kind = "broadcast"
+
+    outgoing = getattr(message, "out", None) if message is not None else None
+    return DialogDetails(
+        first_name=(getattr(entity, "first_name", "") or "") if is_user else "",
+        last_name=(getattr(entity, "last_name", "") or "") if is_user else "",
+        phone=(getattr(entity, "phone", "") or "") if is_user else "",
+        is_contact=is_user and flag("contact"),
+        is_mutual_contact=is_user and flag("mutual_contact"),
+        is_premium=is_user and flag("premium"),
+        is_deleted=is_user and flag("deleted"),
+        is_support=is_user and flag("support"),
+        last_seen=_last_seen(getattr(entity, "status", None)) if is_user else "",
+        scam=flag("scam"),
+        fake=flag("fake"),
+        restricted=flag("restricted"),
+        restriction_reason=_restriction_text(entity) if entity is not None else "",
+        has_photo=photo is not None and "Empty" not in type(photo).__name__,
+        chat_kind=chat_kind,
+        is_creator=not is_user and flag("creator"),
+        is_admin=not is_user
+        and (flag("creator") or getattr(entity, "admin_rights", None) is not None),
+        has_left=not is_user and flag("left"),
+        joined_at=_stamp(getattr(entity, "date", None)) if not is_user else None,
+        has_linked_chat=not is_user and flag("has_link"),
+        protected_content=not is_user and flag("noforwards"),
+        slow_mode=not is_user and flag("slowmode_enabled"),
+        is_deactivated=not is_user and flag("deactivated"),
+        mute_until=_stamp(getattr(notify, "mute_until", None)),
+        unread_mentions=_count(getattr(dialog, "unread_mentions_count", None)),
+        unread_reactions=_count(getattr(raw, "unread_reactions_count", None)),
+        last_message_id=_count(getattr(message, "id", None))
+        if message is not None
+        else _count(getattr(raw, "top_message", None)),
+        last_message_outgoing=bool(outgoing) if isinstance(outgoing, bool) else None,
+        has_draft=draft is not None and not getattr(draft, "is_empty", True),
+    )
+
+
+def _last_seen(status) -> str:
+    """A person's presence in the port's vocabulary — Telegram's status classes, flattened,
+    matched by name so the adapter needs no import to say ``recently``."""
+    if status is None:
+        return ""
+    name = type(status).__name__
+    if name == "UserStatusOnline":
+        return "online"
+    if name == "UserStatusOffline":
+        return iso_utc(_stamp(getattr(status, "was_online", None))) or ""
+    return {
+        "UserStatusRecently": "recently",
+        "UserStatusLastWeek": "within_week",
+        "UserStatusLastMonth": "within_month",
+    }.get(name, "")
+
+
+def _stamp(value) -> datetime | None:
+    return value if isinstance(value, datetime) else None
+
+
+def _count(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 async def _snapshot(client) -> AccountSnapshot:

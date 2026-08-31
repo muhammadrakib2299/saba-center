@@ -8,12 +8,14 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 `eel/bottle/gevent` on `127.0.0.1:7777`), audited 2026-08-23. That audit is preserved in
 [`docs/audit/2026-08-23/`](docs/audit/2026-08-23/).
 
-> **Status (2026-08-28): connected to live Telegram.** Real operator accounts sign in;
-> prices and each buyer's own books are read live — **near-real-time from buyer channels
-> (every minute), hourly from the bots**. The selling engine — pre-flight, dialogue,
-> classifier, settlement, recovery — is exercised by **482 tests (477 pass, 5 skipped)**
-> against an in-memory Telegram. `safe_mode` still gates the one destructive step
-> (signing an account out) until you turn it off deliberately.
+> **Status (2026-08-29): connected to live Telegram, selling by hand, keeping the record.** Real
+> operator accounts sign in; prices and each buyer's own books are read live — **near-real-time
+> from buyer channels (every minute), hourly from the bots** — and **ninety days of every
+> buyer's bot conversation and channel posts are kept per connected account**, topped up every
+> six hours. The selling engine — pre-flight, dialogue, classifier, settlement, recovery — is
+> exercised by **642 tests (637 pass, 5 skipped)** against an in-memory Telegram. `safe_mode`
+> still gates the one destructive step (signing an account out) until you turn it off
+> deliberately.
 
 ---
 
@@ -77,7 +79,9 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 **Profile / the accounts you sell *from***
 - [x] Connect an operator account by login (code, and cloud-password branch)
 - [x] **Auto-recognise** the operator's own buyers/channels among reachable chats and pre-select them ("Add all recognised")
-- [x] Conversation drawer — reads live from Telegram, nothing stored; readable **.txt chat download**, jump-to-newest, richer per-chat info
+- [x] Conversation drawer — reads live from Telegram, nothing stored; **download the last 90 days (or a year) of a chat** as text or JSON, built on the server and kept nowhere; jump-to-newest, richer per-chat info
+- [x] **Export every conversation** of an account — an Excel workbook (a sheet per kind), CSV or JSON; names, ids, usernames, standing flags, size, presence, mute/pin/archive state. Metadata only, every row, not a page
+- [x] **Delete** a connected account from its card — its scans, conversations, buyer record and books go with it; Telegram is never signed out (the session file is quarantined, not destroyed)
 - [x] First-sync on connect queues the four tasks that make an account useful
 
 **Security**
@@ -103,7 +107,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
 | Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 482 (477 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 642 (637 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
@@ -139,8 +143,10 @@ specification: [`docs/BUYERS.md`](docs/BUYERS.md).
 
 Everything side-effectful runs through the durable worker; the scheduler only enqueues.
 
-* **Connect an account** — login (code → optional cloud password) → **first sync** queues four
-  tasks in order: `seller_sync` → `seller_conversation_scan` → `sync_prices_all` →
+* **Connect an account** — login (code → optional cloud password) → **first sync** queues five
+  tasks in order: `seller_sync` → `seller_conversation_scan` (which also attaches the price
+  channels the account already follows, by pinned id) → `seller_history_sync` (90 days of the
+  buyers' bot conversations and channel posts, on record) → `sync_prices_all` →
   `sync_buyer_books` (books last, so the scan's routes to the buyers already exist).
 * **Import** — preview gate → copy pairs → per-account verify (bounded by a timeout) + proxy
   dial → the report fills in live.
@@ -173,8 +179,9 @@ browser.
 * **Buyers** — one card per buyer with its markers, prices, sources and **own books**; the
   "by account" selector switches the books to the connected account you pick.
 * **Profile** — connect an account; browse its reachable chats with recognised buyers/channels
-  pre-selected; open the read-only conversation drawer (live, nothing stored) and download a
-  chat as text.
+  pre-selected; open the read-only conversation drawer (live, nothing stored) and download the
+  last 90 days of a chat as text or JSON; export every conversation as a workbook, CSV or
+  JSON; delete an account with its record.
 
 Every flow, end to end: [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md).
 
@@ -264,7 +271,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 482 tests
+.venv/Scripts/python.exe -m pytest                    # 642 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 

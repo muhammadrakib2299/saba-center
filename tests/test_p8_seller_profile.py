@@ -406,6 +406,7 @@ def test_first_sync_queues_the_tasks_that_make_an_account_useful(client, fake_ga
     assert [task["kind"] for task in tasks] == [
         "seller_sync",
         "seller_conversation_scan",
+        "seller_history_sync",
         "sync_prices_all",
         "sync_buyer_books",
     ]
@@ -420,7 +421,7 @@ def test_first_sync_queues_the_tasks_that_make_an_account_useful(client, fake_ga
         if not run_once(owner="first-sync-test"):
             break
     done = client.get("/api/v1/sellers/447700900123/first-sync", params={"tasks": ids}).json()
-    assert [task["state"] for task in done["tasks"]] == ["done", "done", "done", "done"]
+    assert [task["state"] for task in done["tasks"]] == ["done"] * 5
 
     # And the account is genuinely no longer inert: its chats are known.
     assert client.get("/api/v1/sellers/447700900123/conversations").json()["total"] == 6

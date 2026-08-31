@@ -250,6 +250,31 @@ export const api = {
     ),
   sellerSyncRuns: (phone: string, page = 1, page_size = 50) =>
     request<Page<SyncRun>>(`/sellers/${encodeURIComponent(phone)}/sync-runs${qs({ page, page_size })}`),
+  /** The buyer record for one account: its buyer-bot conversations and the posts of the price
+   *  channels it follows — how much is on record, from whom, and how far back. */
+  sellerHistory: (phone: string) =>
+    request<SellerHistory>(`/sellers/${encodeURIComponent(phone)}/history`),
+  sellerHistoryMessages: (
+    phone: string,
+    params: { buyer?: string; q?: string; kind?: string; page?: number; page_size?: number } = {},
+  ) =>
+    request<Page<BuyerMessageRow>>(
+      `/sellers/${encodeURIComponent(phone)}/history/messages${qs(params)}`,
+    ),
+  sellerHistoryPosts: (
+    phone: string,
+    params: { buyer?: string; q?: string; page?: number; page_size?: number } = {},
+  ) =>
+    request<Page<BuyerChannelPostRow>>(
+      `/sellers/${encodeURIComponent(phone)}/history/posts${qs(params)}`,
+    ),
+  /** Read the buyer record now — the configured window (90 days) the first time, only what
+   *  is new after. A task, because it dials Telegram. */
+  startSellerHistorySync: (phone: string, days?: number) =>
+    request<Task>(`/sellers/${encodeURIComponent(phone)}/history-sync`, {
+      method: "POST",
+      body: JSON.stringify(days ? { days } : {}),
+    }),
   /** A URL, because the browser fetches the image itself. 404 when there is none. */
   sellerPhotoUrl: (phone: string, at: string | null) =>
     `${BASE}/sellers/${encodeURIComponent(phone)}/photo${at ? `?v=${encodeURIComponent(at)}` : ""}`,
@@ -288,8 +313,28 @@ export const api = {
     request<ConversationRead>(
       `/sellers/${encodeURIComponent(phone)}/conversations/${conversationId}/messages${qs(params)}`,
     ),
-  sellerConversationsExportUrl: (phone: string, scanId?: number) =>
-    `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/export.csv${qs({ scan_id: scanId })}`,
+  /** Every conversation of the latest scan as a file — `xlsx` (a workbook, a sheet per kind),
+   *  `csv` (UTF-8 with a BOM) or `json` (typed). Metadata only, like the table. A URL: the
+   *  browser saves the file itself, with the server's filename. */
+  sellerConversationsExportUrl: (phone: string, format: ConversationExportFormat = "xlsx", scanId?: number) =>
+    ({
+      xlsx: `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/export.xlsx${qs({ scan_id: scanId })}`,
+      csv: `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/export.csv${qs({ scan_id: scanId })}`,
+      json: `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/export.json${qs({ scan_id: scanId })}`,
+    })[format],
+  /** One chat's history as a file, read live from Telegram back to `days` ago (the server's
+   *  default is 90) — `txt` reads like the drawer, `json` keeps every field. Built on the
+   *  server, streamed to the browser, kept nowhere. */
+  sellerConversationExportUrl: (
+    phone: string,
+    conversationId: number,
+    format: ChatExportFormat = "txt",
+    days?: number,
+  ) =>
+    ({
+      txt: `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/${conversationId}/export.txt${qs({ days })}`,
+      json: `${BASE}/sellers/${encodeURIComponent(phone)}/conversations/${conversationId}/export.json${qs({ days })}`,
+    })[format],
 
   sellerStart: (phone: string) =>
     request<SellerLogin>("/sellers/login/start", {
@@ -314,8 +359,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  /** Forget it locally, keeping the record for a reconnect. Telegram is not signed out. */
   sellerDisconnect: (phone: string) =>
-    request<Record<string, string>>(`/sellers/${encodeURIComponent(phone)}`, { method: "DELETE" }),
+    request<Record<string, string>>(`/sellers/${encodeURIComponent(phone)}/disconnect`, {
+      method: "POST",
+    }),
+  /** Delete it and everything recorded through it. Telegram is not signed out; the session
+   *  file is quarantined, not destroyed. 409 while a sale runs through it. */
+  sellerDelete: (phone: string) =>
+    request<SellerDeleted>(`/sellers/${encodeURIComponent(phone)}`, { method: "DELETE" }),
 
   sellOverview: (body: { countries?: string[]; phones?: string[] }) =>
     request<SellOverview>("/sell/overview", { method: "POST", body: JSON.stringify(body) }),
@@ -783,7 +835,52 @@ export type AccountConversation = {
   member_count: number | null;
   /** At scan time. */
   unread_count: number | null;
+  /** The rest of what the scan read — names, standing flags, shape, presence, the dialog's
+   *  own state — keyed like the server's `DialogDetails` plus `verified`. Null for rows
+   *  stored before the scan kept it. Never message content. */
+  details: ConversationDetails | null;
 };
+
+export type ConversationDetails = {
+  first_name?: string;
+  last_name?: string;
+  phone?: string;
+  is_contact?: boolean;
+  is_mutual_contact?: boolean;
+  is_premium?: boolean;
+  is_deleted?: boolean;
+  is_support?: boolean;
+  /** `online` · `recently` · `within_week` · `within_month` · an ISO moment · "" */
+  last_seen?: string;
+  scam?: boolean;
+  fake?: boolean;
+  restricted?: boolean;
+  restriction_reason?: string;
+  has_photo?: boolean;
+  /** `basic` · `supergroup` · `forum` · `gigagroup` · `broadcast`; "" for a person or bot. */
+  chat_kind?: string;
+  is_creator?: boolean;
+  is_admin?: boolean;
+  has_left?: boolean;
+  joined_at?: string | null;
+  has_linked_chat?: boolean;
+  protected_content?: boolean;
+  slow_mode?: boolean;
+  is_deactivated?: boolean;
+  mute_until?: string | null;
+  unread_mentions?: number | null;
+  unread_reactions?: number | null;
+  last_message_id?: number | null;
+  last_message_outgoing?: boolean | null;
+  has_draft?: boolean;
+  verified?: boolean;
+};
+
+/** The file shapes `sellerConversationsExportUrl` serves. */
+export type ConversationExportFormat = "xlsx" | "csv" | "json";
+
+/** The file shapes `sellerConversationExportUrl` — one chat's history — serves. */
+export type ChatExportFormat = "txt" | "json";
 
 /** One message, read live from Telegram. Never stored — see `sellerConversationMessages`. */
 export type ChatMessage = {
@@ -897,6 +994,9 @@ export type BuyerSummary = {
   price_countries: number;
   best_price_cents: number | null;
   prices_observed_at: string | null;
+  /** The buyer's price feeds. A followed channel that is already here is shown as attached
+   *  by the picker rather than offered again. */
+  channels: BuyerChannel[];
 };
 
 /** The buyer's own books for one connected account. A buyer keeps a separate account per
@@ -923,6 +1023,18 @@ export type BuyerSource = {
   authorized: boolean;
   active: boolean;
   seen_at: string | null;
+};
+
+/** One of a buyer's price feeds — a channel pinned by id, never by link. */
+export type BuyerChannel = {
+  id: number;
+  peer_id: number | null;
+  title: string;
+  username: string | null;
+  active: boolean;
+  last_post_at: string | null;
+  /** Posts on record for this channel. */
+  posts: number;
 };
 
 export type TaskState = { id: number; kind: string; state: string; error: string | null };
@@ -984,6 +1096,96 @@ export type SellerRow = {
   groups: number;
   channels: number;
   created_at: string;
+  /** The buyers this account has an observed route to — its scan saw the buyer's bot. */
+  buyers_reached: SellerReach[];
+  /** Buyer-bot messages on record for this account. */
+  history_messages: number;
+  /** Price-channel posts on record from the channels this account follows. */
+  history_posts: number;
+  history_synced_at: string | null;
+};
+
+/** What deleting a connected account removed, and where its session file went. */
+export type SellerDeleted = {
+  deleted: string;
+  /** `conversations` · `scans` · `buyer_messages` · `buyer_books` · `sync_runs` · `tasks` */
+  removed: Record<string, number>;
+  session_file: "quarantined" | "absent" | "left_in_place";
+};
+
+/** A buyer one connected account can reach, and how many of its price feeds it follows. */
+export type SellerReach = {
+  key: string;
+  display_name: string;
+  bot_handle: string;
+  active: boolean;
+  price_feeds: number;
+};
+
+/** One message between a connected account and a buyer's bot, on record. */
+export type BuyerMessageRow = {
+  id: number;
+  buyer_key: string;
+  buyer_name: string;
+  peer_id: number;
+  message_id: number;
+  sent_at: string;
+  outgoing: boolean;
+  text: string;
+  /** What the message was read as: sold · received · rejected · frozen · blocked · full ·
+   *  secret_required · code_requested · balance — or null. */
+  event_kind: string | null;
+  event_phone: string | null;
+  price_cents: number | null;
+};
+
+/** One post of a buyer's price channel, with the prices it carried. */
+export type BuyerChannelPostRow = {
+  id: number;
+  channel_id: number;
+  buyer_key: string;
+  buyer_name: string;
+  channel_title: string;
+  message_id: number;
+  posted_at: string;
+  text: string;
+  quotes: {
+    country_iso: string;
+    dial_code: string | null;
+    price_cents: number;
+    capacity: string;
+    qty_wanted: number | null;
+  }[];
+  quote_count: number;
+};
+
+/** What is on record for one connected account: how much, from whom, how far back. */
+export type SellerHistory = {
+  phone: string;
+  days: number;
+  synced_at: string | null;
+  messages: number;
+  posts: number;
+  buyers: {
+    key: string;
+    display_name: string;
+    messages: number;
+    sold: number;
+    received: number;
+    rejected: number;
+    oldest_at: string | null;
+    newest_at: string | null;
+  }[];
+  channels: {
+    id: number;
+    buyer_key: string;
+    buyer_name: string;
+    title: string;
+    posts: number;
+    prices: number;
+    oldest_at: string | null;
+    newest_at: string | null;
+  }[];
 };
 
 /** One background synchronisation pass — health check, price pull or conversation scan. */

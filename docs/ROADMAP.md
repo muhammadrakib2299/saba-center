@@ -304,9 +304,29 @@ and "sellable" being shown without "can actually be sold" beside it. All three f
   toggle; Inventory gained a **Dead** tab (quarantined + banned); the profile conversation drawer
   and the connect picker were reworked (**D37**). See [`UI-UX.md`](UI-UX.md).
 
+## Since the phases — the buyer record · 2026-08-29
+
+*Also a refinement of P2–P6 rather than a phase: the evidence layer the next features read.*
+
+- **Known price channels attach themselves** (**D38**): the seeds carry each buyer's channel by
+  its bare id; a connected account's scan attaches any it follows, audited, and never guesses
+  from a title. A never-pinned buyer gains its id from an exact `@handle`.
+- **The buyer record** (**D39**): ninety days of every buyer bot's conversation with each
+  connected account (`buyer_messages`, annotated sold · received · frozen …) and every post of
+  the buyers' price channels (`buyer_channel_posts`, with the parsed prices; those prices also
+  run back into `buyer_price_history` under their posted dates). Read on connect by
+  `seller_history_sync`, topped up six-hourly by `sync_buyer_history`, paged back to the window
+  floor when a chat is busier than one read, and left behind by every channel pass of the price
+  sync. Migration `d9a4c2e7b1f3`.
+- **On the profile**: a fourth connect stage, a card that says which buyers an account reaches
+  and how much is on record, a *Buyer history* tab. The parser reads NewOne's `3.10` lines.
+- **First live run** (2026-08-29, the operator's restart): 6,389 messages and 633 posts across
+  two accounts in under a minute, 431 of them a buyer saying *sold*.
+
 **Still a placeholder:** `reconcile_all` runs on its 6-hour schedule and mirrors each buyer's
 *balances and counts* (**D24**), but it is not yet sale-**event** reconciliation — matching a
-buyer's own per-account confirmations back to individual offers. Tracked in
+buyer's own per-account confirmations back to individual offers. The record now holds those
+confirmations with their real dates; the ingest has to learn to use them. Tracked in
 [`TODO.md`](TODO.md).
 
 ---

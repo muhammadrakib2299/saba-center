@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..domain.errors import ConflictError, NotFoundError
 from ..domain.states import Transport
 from ..infra.db import utcnow
-from ..infra.models import Buyer
+from ..infra.models import Buyer, BuyerChannel
 from . import audit
 
 
@@ -37,6 +37,12 @@ class BuyerSeed:
     entry: str = ""
     price_source: str = ""
     dialogue: list = field(default_factory=list)
+    channel_peer_id: int | None = None
+    """The buyer's price channel, pinned by Telethon's **bare** channel id — `2335370166`, not
+    the `-1002335370166` a `t.me` link shows. Known here so a connected account that already
+    follows the channel gets it attached automatically when its chats are scanned, by exact id
+    and never by title (**D38**). None when the channel's id has not been observed yet."""
+    channel_title: str = ""
 
 
 SEEDS: tuple[BuyerSeed, ...] = (
@@ -68,6 +74,11 @@ SEEDS: tuple[BuyerSeed, ...] = (
         entry="/sell → 'Send phone number', then the number, then the login code",
         price_source="/list → Sell, and the @TGLion_API channel",
         channel="@TGLion_API",
+        # Read off the operator's own account on 2026-08-28; the channel shows in a chat list
+        # as "TG-Liои We buy frом you" — Cyrillic look-alikes in the title, which is exactly
+        # why it is matched by id.
+        channel_peer_id=2335370166,
+        channel_title="TG-Lion — We buy from you",
         notes=(
             "Confirms unprompted, one line per account: 'Congrats +<phone> Add 1$'. "
             "Rejects with 'Freeze +<phone> No Add' — a verdict the inherited audit never "
@@ -152,6 +163,10 @@ SEEDS: tuple[BuyerSeed, ...] = (
         entry="＋ Sell account, inside the mini app",
         price_source="in-app, plus its own channel",
         channel="https://t.me/+MiVkVkSFEgxiZjlk",
+        # *NewOne Receiver News* — the buyer's only price source, read off the operator's
+        # own account on 2026-08-28.
+        channel_peer_id=3962208686,
+        channel_title="NewOne Receiver News",
         notes=(
             "A Telegram mini app with Balance / Pending / Income / Orders and levels. "
             "Read-and-assist in v1 (D20): the app produces a work list, the operator "
@@ -278,3 +293,34 @@ def set_live_runs(session: Session, key: str, enabled: bool, *, actor: str = "op
         after={"live_runs_enabled": enabled},
     )
     return buyer
+
+
+# --------------------------------------------------------------- what is known
+
+
+#: Price channels pinned by id, straight from the seeds. A channel belongs to exactly one
+#: buyer (**D22**), so this is a plain map.
+KNOWN_PRICE_CHANNELS: dict[int, str] = {
+    seed.channel_peer_id: seed.key for seed in SEEDS if seed.channel_peer_id
+}
+
+
+def known_price_channels(session: Session) -> dict[int, str]:
+    """Every price channel the app can vouch for: ``channel peer id → buyer key``.
+
+    The seeds are the floor; every channel already attached to a buyer — by the operator, on
+    any connected account — extends it, so a second account that follows the same channel is
+    linked to the same buyer without anyone repeating the work.
+    """
+    known = dict(KNOWN_PRICE_CHANNELS)
+    for channel, key in session.execute(
+        select(BuyerChannel, Buyer.key).join(Buyer, Buyer.id == BuyerChannel.buyer_id)
+    ).all():
+        if channel.channel_peer_id:
+            known.setdefault(int(channel.channel_peer_id), key)
+    return known
+
+
+def handle_root(handle: str | None) -> str:
+    """``@TGLionAPI_bot`` and ``tglionapi_bot`` are the same handle."""
+    return (handle or "").strip().lstrip("@").lower()

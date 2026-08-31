@@ -348,10 +348,13 @@ export function ConnectAccountModal({
 
 /* ================================================================== first sync */
 
-/** The three tasks a first sync is made of, in the order they are shown. */
+/** The tasks a first sync is made of, in the order they are shown. The scan also links the
+ *  buyers and price channels the account already has to what the app knows; the history step
+ *  then reads the last 90 days of what those buyers said. */
 const SYNC_STAGES = [
   { kind: "seller_sync", label: "Checking the account" },
-  { kind: "seller_conversation_scan", label: "Reading bots and channels" },
+  { kind: "seller_conversation_scan", label: "Reading bots and channels, linking known buyers" },
+  { kind: "seller_history_sync", label: "Importing 90 days of buyer history" },
   { kind: "sync_prices_all", label: "Getting buyer prices" },
 ] as const;
 
@@ -437,7 +440,10 @@ function FirstSyncProgress({
         `${name} is connected. ${failures[0].error ?? "A sync step did not finish"} — you can retry it from the account's card.`,
       );
     } else {
-      toast.success("Account connected successfully", `${name} is connected. Your buyers and their latest prices are up to date.`);
+      toast.success(
+        "Account connected successfully",
+        `${name} is connected. Its buyers are linked, 90 days of their history are on record, and prices are up to date.`,
+      );
     }
     const timer = setTimeout(onFinished, 650); // let the last tick land before the screen changes
     return () => clearTimeout(timer);
@@ -853,15 +859,29 @@ export function DialogPicker({
     [buyers.data],
   );
 
+  // Price channels already attached to a buyer, by channel id: a followed channel the scan
+  // linked on its own shows as the feed it is, rather than being offered for attaching again.
+  const feedFor = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const buyer of buyers.data ?? [])
+      for (const channel of buyer.channels ?? [])
+        if (channel.peer_id) map.set(channel.peer_id, buyer.display_name);
+    return map;
+  }, [buyers.data]);
+
   // The recognised chats we have not already added — what the banner offers to add in one go.
   const recognized = useMemo(
     () =>
       (dialogs.data ?? [])
         .map((dialog) => ({ dialog, match: recognitionOf.get(dialog.peer_id) }))
         .filter((row): row is { dialog: Dialog; match: Recognition } => {
-          return Boolean(row.match) && !knownPeers.has(row.dialog.peer_id);
+          return (
+            Boolean(row.match) &&
+            !knownPeers.has(row.dialog.peer_id) &&
+            !feedFor.has(row.dialog.peer_id)
+          );
         }),
-    [dialogs.data, recognitionOf, knownPeers],
+    [dialogs.data, recognitionOf, knownPeers, feedFor],
   );
 
   // Pre-select the guessed buyer for each recognised channel, once, without ever overwriting a
@@ -1008,7 +1028,8 @@ export function DialogPicker({
         ) : (
           <ul>
             {filtered.map((dialog) => {
-              const already = knownPeers.has(dialog.peer_id);
+              const feed = feedFor.get(dialog.peer_id);
+              const already = knownPeers.has(dialog.peer_id) || !!feed;
               const needsBuyer = dialog.kind !== "bot";
               const chosen = buyerFor[dialog.peer_id] ?? "";
               return (
@@ -1039,7 +1060,11 @@ export function DialogPicker({
                     </p>
                   </div>
 
-                  {already && <Pill value="known" kind="plain" tone="info" />}
+                  {feed ? (
+                    <Pill value={`prices for ${feed}`} kind="plain" tone="info" />
+                  ) : already ? (
+                    <Pill value="known" kind="plain" tone="info" />
+                  ) : null}
                   {!already &&
                     (() => {
                       const match = recognitionOf.get(dialog.peer_id);
@@ -1054,7 +1079,7 @@ export function DialogPicker({
                   {/* The select is boxed rather than given a width class: `selectClass`
                       already carries `w-full`, and a second width utility on the same
                       element is a coin toss over which one the stylesheet emits last. */}
-                  {needsBuyer && (
+                  {needsBuyer && !feed && (
                     <div className="w-[160px] shrink-0">
                       <select
                         value={chosen}
@@ -1076,20 +1101,22 @@ export function DialogPicker({
                     </div>
                   )}
 
-                  <Button
-                    variant={needsBuyer ? "default" : "primary"}
-                    className="shrink-0"
-                    disabled={needsBuyer && !chosen}
-                    loading={
-                      attach.isPending && attach.variables?.dialog.peer_id === dialog.peer_id
-                    }
-                    onClick={() =>
-                      attach.mutate({ dialog, buyerKey: needsBuyer ? chosen : undefined })
-                    }
-                  >
-                    <Icon.Plus size={13} />
-                    {dialog.kind === "bot" ? "Add buyer" : "Attach"}
-                  </Button>
+                  {!feed && (
+                    <Button
+                      variant={needsBuyer ? "default" : "primary"}
+                      className="shrink-0"
+                      disabled={needsBuyer && !chosen}
+                      loading={
+                        attach.isPending && attach.variables?.dialog.peer_id === dialog.peer_id
+                      }
+                      onClick={() =>
+                        attach.mutate({ dialog, buyerKey: needsBuyer ? chosen : undefined })
+                      }
+                    >
+                      <Icon.Plus size={13} />
+                      {dialog.kind === "bot" ? "Add buyer" : "Attach"}
+                    </Button>
+                  )}
                 </li>
               );
             })}
@@ -1099,9 +1126,10 @@ export function DialogPicker({
 
       <p className="flex gap-2 text-[11.5px] leading-relaxed text-muted">
         <Icon.Info size={13} className="mt-px shrink-0 text-faint" />
-        A buyer added here starts inactive, with live runs off and no phrases learned, so
-        every reply classifies as unknown. Teach it on the Buyers screen, watch one dry run,
-        then turn it on.
+        The buyer bots and price channels the app already knows are linked on their own every
+        time this account is scanned — only a new one needs adding here. A buyer added here
+        starts inactive, with live runs off and no phrases learned, so every reply classifies
+        as unknown. Teach it on the Buyers screen, watch one dry run, then turn it on.
       </p>
     </div>
   );

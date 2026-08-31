@@ -62,6 +62,12 @@ _TGGET_CAP = re.compile(
 _CHANNEL_DIAL = re.compile(r"^\+?(?P<dial>\d{1,4})$")
 _CHANNEL_AMOUNT = re.compile(r"^(?P<amount>[\d.,]+)\s*\$$")
 
+#: ``+964 | Iraq | 3.10 | 🇮🇶`` — NewOne drops the currency mark now and then (Iraq at 3.10,
+#: 3.25 and 3.35 in the operator's own capture of 2026-08-29). A bare *decimal* is still
+#: unmistakably an amount, because a dial code has no point in it; a bare integer without a
+#: ``$`` stays ambiguous with the dial code — TG-Lion prints ``62 | 🇮🇩 | Indonesia`` — and is not.
+_CHANNEL_BARE_AMOUNT = re.compile(r"^(?P<amount>\d{1,4}[.,]\d{1,2})$")
+
 _FULL = re.compile(r"(?:→|->)\s*full\b", re.I)
 
 #: How many accounts a buyer still wants. A list that publishes a quantity is telling you
@@ -252,7 +258,9 @@ def _parse_pipe_line(raw: str, capacity: Capacity) -> PriceQuote | None:
         cleaned = _strip_flags(column)
         if dial is None and (m := _CHANNEL_DIAL.match(cleaned)) is not None:
             dial = m.group("dial")
-        elif amount is None and (m := _CHANNEL_AMOUNT.match(cleaned)) is not None:
+        elif (amount is None and (m := _CHANNEL_AMOUNT.match(cleaned)) is not None) or (
+            amount is None and (m := _CHANNEL_BARE_AMOUNT.match(cleaned)) is not None
+        ):
             amount = m.group("amount")
         else:
             rest.append(cleaned)

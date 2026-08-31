@@ -2091,6 +2091,18 @@ export function useWidth<T extends HTMLElement>() {
 }
 
 /** Re-render on an interval so relative times stay honest without a refetch. */
+/** Save a same-origin URL as a file, under the name the server gives it. An anchor rather
+ *  than `window.open`: no blank tab left behind, and the session cookie travels with it. */
+export function downloadFile(url: string): void {
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "";
+  anchor.rel = "noopener";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
 export function useTicker(ms = 30_000) {
   const [, setTick] = useState(0);
   useEffect(() => {

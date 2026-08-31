@@ -10,71 +10,49 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-08-28 (evening)
+## Where this stands · 2026-08-29
 
 *Read from `data/app.db` (read-only), not from memory. Replace this block each session
 rather than appending to it; the dated entries below are the history.*
 
 > ⚠️ **This block describes ONE workstation.** `data/` is git-ignored, so the database does not
-> travel with the code. **This reading is from the office desktop, `D:\projects\SB Pro\TG_Sell_Automations`
-> (`DESKTOP-1USL5GS`).** Earlier blocks in this file were written on the laptop
-> `D:\Projects\TG_Sell_Automation` and described a different machine's numbers. Always re-read
-> this block from the machine you are on.
+> travel with the code. **This reading is from the laptop, `D:\Projects\TG_Sell_Automation`
+> (`DESKTOP-IPQ2GLC`).** The previous block described the office desktop, which was reset to
+> zero accounts on 2026-08-28. Always re-read this block from the machine you are on.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `dev` at `4c3a573`, pushed. **`main` is at `5de70f1`, 16 commits behind** — the merge is owed |
-| **Tests** | **501 passed, 5 skipped, 0 failed** |
-| **Gates** | `ruff check` and `ruff format --check app/ tests/` clean; the UI builds |
-| **Schema head in code** | `b5e2a1c8f3d7` |
-| **Runtime here** | **Python 3.14.3** — CI pins 3.12 and `TECHNOLOGY.md` specifies 3.12. Undocumented drift; the suite passes on both |
-| **Secrets** | `.env` and `run.logs` untracked and gitignored. The kookeey **security pass** is still in history at `3de426f` — **rotation owed**, and it now costs a re-verify of the whole stock |
+| **Branch** | `dev` at `b9adcea` plus the **uncommitted** §66 work (28 files changed, 6 new); `origin/main` is a squash of the same `b9adcea` content. Commit and merge owed |
+| **Tests** | **630 run — 625 passed, 5 skipped, 0 failed** (`pytest -q`, 2026-08-29) |
+| **Gates** | `ruff check` and `ruff format --check app/ tests/` clean; `tsc --noEmit` clean; the UI builds |
+| **Schema head in code** | `d9a4c2e7b1f3` — the buyer record (`buyer_messages`, `buyer_channel_posts`, `seller_accounts.history_synced_at`) |
+| **Runtime here** | **Python 3.12.10** — the same minor CI pins and `ruff` targets |
+| **Secrets** | `.env` and `run.logs` untracked and gitignored. The kookeey security identity was **rotated on 2026-08-29**; the pass in history at `3de426f` is dead. Purge of both leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
 
-**This desktop's data — deliberately empty.**
+**This laptop's data.**
 
 | | |
 |---|---|
-| **Inventory** | **0** — the operator asked for a clean slate on 2026-08-28; the 8 imported accounts were cleared |
-| **Exits** | 0 proxies |
-| **Prices** | 369 rows, freshly synced · **Sales** 0 · **Offers** 0 · **Runs** 0 |
-| **Seller account** | **1 connected** — `@Mdrakib5561` (Md. Rakib), authorised, active, role `both`. Kept through the reset |
-| **Buyers** | 4 seeded, 10 markers |
-| **Schema in this db** | `b5e2a1c8f3d7` — at head |
+| **Inventory** | **50 accounts** across three imports (5 on 28 Aug 02:24Z · 17 → 14 on 28 Aug 19:13Z · 31 on 28 Aug 19:43Z) — **4 sellable**, 1 held, **7 sold**, 7 unverified, **31 dead** (`Telegram holds no authorisation` — sessions revoked; the numbers may still be good) |
+| **Countries** | GB 17 · ES 9 · CU 5 · FJ 5 · SY 5 · CV 2 · FR 2 · BA, DE, MX, SR, UA 1 each |
+| **Exits** | 38 proxy rows — **33 reachable**, 5 dead (the first import's rows, dialled under the old security name; one dead account each) |
+| **Seller accounts** | **2 connected** — `@Apdm1` (Adip Mahmud) and `@klmpopp` (labelled `..`), both authorised, active, role `both` |
+| **Buyers** | 4 seeded, 3 active, 10 markers, `live_runs_enabled = 0` everywhere. **Both price channels attached** — NewOne's *Receiver News* (`3962208686`) and TG-Lion's (`2335370166`) |
+| **Prices** | TG-Lion 184 · TG GET 188 · NewOne 26 countries, refreshed hourly (bots) and every minute (channels). 5 alerts unacknowledged: four stale `💩IL +972` parse failures from before the §59 fix, one `SA delisted by TG GET` |
+| **Sales** | **7, all by hand on 28–29 Aug**: TG-Lion 5 ($1.75), TG GET 2 ($0.60) — 7 offers settled `sold`, 7 runs, 7 transcripts, 7 sign-outs. **None yet confirmed** (`verified_at` null) |
+| **The buyer record** | **6,389 buyer-bot messages** and **633 channel posts** (717 prices under their posted dates), read on the 20:01Z restart by the first `sync_buyer_history`: account 1 — TG-Lion 326, TG GET 430, NewOne 4; account 2 — TG-Lion **3,000 (capped; oldest 10 Aug — the backfill in §66 pages the rest)**, TG GET 2,575, NewOne 54, **BOT-STAR 1,500** (a buyer the seeds call dormant). Read as: sold 431 · received 478 · blocked 189 · balance 127 · full 83 · code_requested 45 · frozen 26 · secret_required 19 · rejected 5 |
+| **Quarantine** | 3 orphan `.session` halves, open |
+| **Schema in this db** | `d9a4c2e7b1f3` — at head (migrated by the operator's restart at 20:01Z) |
 | **Safe mode** | on |
+| **The app** | not running at the time of writing (last `shutdown.complete` 20:25Z) |
 
-Backups of what was cleared: `D:\projects\SB Pro\TGSell_data_backup_20260828_161435` holds the
-full `data/` tree as it stood. The previous 31-account stock is at
-`TGSell_data_backup_20260827_194628`. Source `.session` + `.json` pairs are at
-`D:\projects\All Accounts Files\` — moved there from `SB Pro\` during this session.
-
-**kookeey — fixed, and understood for the first time.**
-
-The exits work: **9 of 9 real sidecars reach Telegram through their own country exit**. The
-credential is composed from `<developer id>-<security name>` and
-`<security pass>-<iso>-<session>`, and the two *security* halves are one account-wide setting.
-It had changed, and the code could only ever rewrite the password half. Both halves now resolve,
-at import **and** at dial. Documented in [`docs/kookeey/`](docs/kookeey/README.md).
-
-**Next, in order.**
-
-1. **The frozen numbers.** Three of five came back *"frozen by the company"*. The reply now
-   parses; what the workflow should *do* about it — retry, offer elsewhere, hold — is undecided.
-2. **The Sales page redesign**, and the manual-sale window bug behind it (a manual sale records
-   the buyer's default window, not the one the buyer stated for that number).
-3. **Rotate the kookeey security identity** at kookeey.net — the pass is in pushed history at
-   `3de426f` and in the CI log of every push before `e4609a4`. Then update `.env` **by hand on
-   every machine** (`TGSELL_KOOKEEY_MASTER_PASSWORD`, `TGSELL_KOOKEEY_SECURITY_NAME`), restart,
-   re-verify. Procedure: [`docs/kookeey/SECURITY.md`](docs/kookeey/SECURITY.md).
-4. ~~A pre-commit secret scan.~~ **Done** — `scripts/scan_secrets.py`, a `secrets` job in CI,
-   and `.githooks/pre-commit`. Verified against `3de426f`, the commit it exists for.
-5. **Purge both secrets from history** — `3de426f`'s `.env` and the vault passphrase in
-   `f3e3c49` — with `git filter-repo`, then force-push. Hygiene *after* rotation, never instead.
-   Every machine must re-clone or hard-reset afterwards.
-6. **Import a folder and verify it**, now that the exits work. Then refresh prices for those
-   countries, then the first deliberate dry run.
-7. **Decide the Python version**: add 3.14 to the CI matrix, or bring this venv to 3.12.
+**Next, in order.** See [`docs/TODO.md`](docs/TODO.md) — rewritten on 2026-08-29 with every closed
+item removed. The short version: purge the two leaked secrets now that rotation is done; let the
+seven sales confirm themselves by pointing reconciliation at the record (with the messages' own
+dates); read BOT-STAR's 1,500 messages before deciding whether it is a fourth active buyer; then
+the first deliberate dry run.
 
 ---
 
@@ -6463,3 +6441,171 @@ the pre-fix code — checked by stashing the source and re-running, not by asser
    guarantees a sign-out runs only for accounts named in a server-issued token after a
    hash-verified archive. One click without losing the guard, not the guard removed.
 5. **Rotate the kookeey security pass** — still in pushed history at `3de426f`.
+
+
+## 66 · 2026-08-29 — The buyer record, and the feeds that attach themselves
+
+**Asked:** on the laptop (`D:\Projects\TG_Sell_Automation`, two real accounts connected), explore
+the Profile page end to end — every tab, the conversation drawer, the connect flow — and make
+three changes without breaking any other workflow: when an account connects, the buyer bots and
+price channels the app already knows should be selected on their own; the previous **90 days** of
+each buyer bot's conversation and each price channel's posts should be migrated and kept in the
+database as a record; and the profile card should be tidied — no gradients. The operator also
+supplied verbatim captures of both price channels, including NewOne posts with several countries
+per message and prices with no `$` (`+964 | Iraq | 3.10 | 🇮🇶`).
+
+**Found first.** The picker already *recognised* buyers on connect but stopped at a pre-select
+(**D37**), and a title match could never have found TG-Lion's channel anyway — it shows in a chat
+list as *TG-Liои We buy frом you*, Cyrillic look-alikes included. Both channels were attached on
+this machine, by hand; a third account would have needed the same clicks. Nothing kept what a
+buyer's bot had ever said: `reconcile_all` was still the P2 placeholder ("buyer history is read
+by the seller client from P2; nothing to pull yet"), and a channel's history existed only as one
+price per country, stamped when read. The parser silently dropped NewOne's `3.10` lines.
+
+**Done.**
+
+- **Known feeds attach by id (D38).** `BuyerSeed` carries `channel_peer_id` — TG-Lion `2335370166`,
+  NewOne `3962208686`, read off the operator's account on 08-28 — and
+  `buyers.known_price_channels()` extends the seeds with every channel already attached. New
+  `services/buyer_links.py` runs after every seller scan: a followed channel whose id is known is
+  attached to its buyer and audited (`buyer.channel_auto_attached`); a known bot is noted as
+  reached; an unpinned buyer gains its id from an exact `@handle`, a pinned one is never moved.
+  Title matches stay suggestions. `SellerOut` gained `buyers_reached` (with a feed count per
+  buyer); `BuyerOut` gained `channels`, so the picker shows a followed channel as *prices for
+  NewOne* instead of offering to attach it again.
+- **The buyer record (D39).** Two tables, migration `d9a4c2e7b1f3`: `buyer_messages` (one row per
+  message between a connected account and a buyer's bot, unique on `(seller, peer, message id)`,
+  annotated by `parse_event` — sold · received · frozen …) and `buyer_channel_posts` (one row per
+  channel post, unique on `(channel, message id)`, with the parsed quotes as JSON; the prices also
+  land in `buyer_price_history` under the *posted* date, `source = channel_post`).
+  `services/buyer_history.py` reads `TGSELL_BUYER_HISTORY_DAYS` (90) the first time and only what is
+  new after, **only along observed routes** (**D36**), as the new `seller_history_sync` task —
+  third in `FIRST_SYNC_KINDS`, after the scan that creates the routes and the feeds — and as the
+  six-hourly `sync_buyer_history` job. Every channel pass of the price sync now leaves the posts it
+  read behind (`price_sync._record_posts`). `seller_accounts.history_synced_at` says when.
+- **API.** `GET /sellers/{phone}/history` (summary per buyer and per channel),
+  `…/history/messages` (`buyer`, `q`, `kind`), `…/history/posts` (`buyer`, `q`),
+  `POST …/history-sync` ({days?} → 202). API.md and DATABASE.md updated; the docs tests pass.
+- **Parser.** `_CHANNEL_BARE_AMOUNT`: a bare *decimal* column is an amount (`3.10`), a bare
+  integer stays ambiguous with the dial code (`62 | 🇮🇩 | Indonesia`) and is not.
+  `tests/test_price_channel_samples.py` holds the operator's captures verbatim — eleven NewOne
+  posts and six TG-Lion posts, noise included.
+- **UI.** Connect flow: a fourth stage, *Importing 90 days of buyer history*; the picker's
+  auto-link note. Profile card: a buyers row (a chip per buyer reached, a megaphone when a feed is
+  read through it), a history row (messages · posts · synced, with *Import 90 days* / *Update*),
+  and *Import buyer history* in the ⋯ menu. Account detail: a **Buyer history** tab (messages |
+  channel posts, by buyer, search, filter by meaning, paged) and a *Buyer history on record* panel
+  on Overview. No gradients; no new colour.
+
+**Not done, on purpose.** Reconciliation does not yet read the record — feeding 90 days of
+`Congrats` lines into `reconciliation.ingest` would book every old sale at *today's* date
+(`sold_at=utcnow()`), so the record is stored and shown, and the books are left as they were. The
+hourly price replay stays at 7 days; the 90-day read is the migration, not the maintenance pass.
+
+**Verified.** `ruff check` and `ruff format --check` clean; `tsc --noEmit` clean; the UI builds.
+Full suite **630 run — 625 passed, 5 skipped, 0 failed**. The migration was dry-run on a copy of
+this laptop's live database before the operator restarted. The Chrome extension could not render
+`127.0.0.1:8765` (site permission), so the screens were verified from code and the built bundle,
+not by eye.
+
+**Then it ran for real.** The operator restarted at 20:01Z — the live schema went
+`c8f3a1d20b47 → d9a4c2e7b1f3` — and the six-hourly job, due at once, read both accounts in 40
+seconds: **6,389 buyer-bot messages and 633 channel posts** (717 prices under their posted dates,
+back to 30 May). Read as: sold 431 · received 478 · blocked 189 · balance 127 · full 83 ·
+code_requested 45 · frozen 26 · secret_required 19 · rejected 5. Two findings from the numbers:
+
+- The second account's TG-Lion chat filled the 3,000-message read in **eighteen days**, so the
+  first pass reached 10 Aug, not 30 May. Fixed the same evening: `_backfill` pages older from
+  the oldest stored message, a hundred at a time, until the window floor, and stops at the floor,
+  an empty page or a page that brought nothing older; a re-run continues where it stopped.
+  `tests/test_buyer_record_backfill.py` pins it for a bot chat and for a channel.
+- **BOT-STAR is not dormant**: the second account holds 1,500 messages with `@STTAR1_BOT` since
+  10 Aug. The seeds and `BUYERS.md` call it "connected, never used". Tracked in `TODO.md`.
+
+Also on the same day: the kookeey security identity was rotated (both halves; the leaked pass is
+dead), `.env` on this laptop was completed and verified by dialling 5/5 exits, `TODO.md` was
+rewritten with every closed item removed, and the "Where this stands" block above now describes
+this laptop from its own database.
+
+**Files.** `app/server/services/buyer_links.py` · `app/server/services/buyer_history.py` ·
+`app/server/migrations/versions/d9a4c2e7b1f3_buyer_history_records.py` · `infra/models.py` ·
+`services/buyers.py` · `services/conversations.py` · `services/price_sync.py` ·
+`domain/price_parsers.py` · `worker.py` · `jobs.py` · `config.py` · `api/schemas.py` ·
+`api/routes/sellers.py` · `api/routes/buyers.py` · `app/web/src/api/client.ts` ·
+`features/profile/{ProfilePage,AccountDetailPage,ConnectAccount}.tsx` · docs: API, DATABASE,
+DECISIONS (D38, D39), WORKFLOWS, ARCHITECTURE, BUYERS, UI-UX, README, TODO.
+
+## 67 · 2026-08-31 — Delete from the card, export the whole account, download ninety days of a chat
+
+The operator opened `/profile` to remove the first account — disconnected since its session was
+rotated — and found there was no way to: **Disconnect** keeps the row so a reconnect picks up
+where it left off, and nothing else on the page touches it. On the second account's
+Conversations tab the CSV button gave 200 rows of what the tab called 388. And the drawer's
+download icon saved the page on screen — fifty lines of a bot chat that has written three
+thousand in eighteen days. Three asks, and a fourth thing found on the way.
+
+**The 388 was four scans of 97.** Every scan stored its rows on top of the last scan's, and a
+listing that named no scan returned all of them — `4 × 97 = 388` on one account, `4 × 48 = 192`
+on the other, the same bot five times in a search. The account has 97 chats. The scan now
+replaces every row of its owner (`_store_results`), and a listing with no `scan_id` answers from
+the newest scan that left rows (`latest_detailed_scan_id`), so a database from before reads right
+until its next rescan clears the stack. The scan rows themselves stay: the counts are the history.
+
+**Done.**
+
+- **Delete — the missing verb.** `DELETE /sellers/{phone}` now deletes: the account, its scans
+  and conversations, the buyer record read through it (`buyer_messages`), its buyer books, its
+  sync runs, and any task still queued for it — `sellers.delete_account`, with the counts in the
+  reply and in the audit row (`seller.deleted`). Sales stay; a channel's posts stay with a null
+  pointer. Telegram is not signed out: the session file is moved to
+  `data/quarantine/seller_session/`, not destroyed (a live client holding it open on Windows
+  leaves it in place, and the reply says so). Refused with a 409 while a sale runs through the
+  account. Disconnect moved to `POST /sellers/{phone}/disconnect`. On screen: a **Delete** button
+  on the card, and *Delete account and its record* in both ⋯ menus, each behind a confirm that
+  names what goes.
+- **Export every conversation, in three shapes.** `GET …/conversations/export.xlsx | .csv |
+  .json` read every row of the latest scan (`conversations.all_conversations`) through one
+  builder, `services/conversation_export.py`: an Excel workbook — *Summary · All · People · Bots
+  · Groups · Channels*, header frozen and filterable, dates as dates, links clickable,
+  `openpyxl==3.1.5` pinned for it — a UTF-8 CSV *with a byte-order mark* (without one, Excel on
+  Windows shows a Bengali chat name as line noise), and typed JSON. The inventory route's CSV
+  goes through the same builder and lost its 500 cap. **Export ▾** replaces the CSV button.
+- **The rest of the dialog read.** Telethon hands over far more than a title on the same
+  `iter_dialogs` pass, and the scan was throwing it away: `DialogDetails` on the port (names, the
+  phone when Telegram shows it, contact · premium · deleted · support, presence, scam · fake ·
+  restricted, photo, basic · supergroup · forum · gigagroup · broadcast, creator · admin · left,
+  joined date, linked chat, protected content, slow mode, mute-until, mentions, reactions, whose
+  the last message was, draft), stored as `account_conversations.details` (migration
+  `e2f7a9c14d58`, JSON, nullable — old rows export as *unknown*, not *no*) and flattened into 44
+  export columns. The drawer's meta strip shows verified · premium · scam · admin · muted · last
+  seen.
+- **Ninety days of a chat (D40).** The drawer's download icon opens a menu: *Last 90 days — text ·
+  JSON*, *Last year — text*, and *Only what is on screen*. The live entries are
+  `GET …/conversations/{id}/export.txt | .json?days=`: `sellers.export_conversation` pages the chat
+  through the port's `read` a hundred at a time back to the window (`TGSELL_CHAT_EXPORT_DAYS` =
+  90), capped at `TGSELL_CHAT_EXPORT_MAX_MESSAGES` (20 000) — a file the cap or a flood wait cut
+  short says so at its foot rather than failing — and `services/chat_export.py` writes it in the
+  drawer's own layout, times in UTC. `no-store`, nothing in a table, an audit row with a count
+  (`seller.conversation_exported`).
+
+**Verified.** `ruff check` and `ruff format --check` clean; `tsc -b` clean; the UI builds. Full
+suite **642 run — 637 passed, 5 skipped, 0 failed**. Twelve new tests in `tests/test_conversation_export_and_delete.py` and
+`tests/test_chat_export.py`: 250 rows in every shape, the details flattened, unknown-not-no for old
+rows, a rescan replacing the stack, the stack read from its newest scan, delete with its cascade
+and its quarantined file, the 409 during a sale, the adapter's mapping off Telethon-shaped objects,
+ninety days paged and audited without the text, the cap, the 404 for a foreign chat. The migration
+was dry-run on a backup copy of this laptop's database: `d9a4c2e7b1f3 → e2f7a9c14d58`, and the
+default listing answered 97 and 48 where the screen had said 388 and 192.
+
+**For the operator.** Restart the app (`run.cmd`) to pick up the migration and the new routes;
+then **Rescan** each account once so the detail columns fill — until then they export blank, and
+the workbook's Summary sheet says so. Then delete the first account from its card.
+
+**Files.** `infra/telegram/gateway.py` (`DialogDetails`, `iso_utc`) ·
+`infra/telegram/telethon_gateway.py` · `infra/models.py` ·
+`migrations/versions/e2f7a9c14d58_conversation_details.py` · `services/conversations.py` ·
+`services/conversation_export.py` (new) · `services/chat_export.py` (new) · `services/sellers.py` ·
+`api/schemas.py` · `api/routes/sellers.py` · `api/routes/accounts.py` · `config.py` ·
+`requirements.txt` · `app/web/src/api/client.ts` · `components/ui.tsx` ·
+`features/profile/{ProfilePage,AccountDetailPage,ConversationDrawer}.tsx` · docs: API, DATABASE,
+DECISIONS (D40), WORKFLOWS, ARCHITECTURE, UI-UX, README, TODO.

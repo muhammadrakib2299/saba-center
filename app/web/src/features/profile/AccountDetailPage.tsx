@@ -6,8 +6,10 @@
  * and because a route is linkable: the health banner on the accounts page deep-links to the
  * account that broke. Keyed by phone, because the whole API already is.
  *
- * Three tabs, not four. Sync history was a tab of its own and read like a log nobody opens;
- * it now sits at the foot of Overview, where "when did this last run" is asked.
+ * Four tabs. Sync history was a tab of its own and read like a log nobody opens; it now sits
+ * at the foot of Overview, where "when did this last run" is asked. Buyer history — what the
+ * buyers' bots said to this account and what their price channels posted, on record — is a
+ * tab because it is a table of its own with its own filters (**D39**).
  */
 
 import { useEffect, useState } from "react";
@@ -15,7 +17,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { api, ApiError } from "../../api/client";
-import type { AccountConversation, SellerRow, SyncRun } from "../../api/client";
+import type {
+  AccountConversation,
+  BuyerChannelPostRow,
+  BuyerMessageRow,
+  SellerRow,
+  SyncRun,
+} from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -43,6 +51,8 @@ import {
   SkeletonText,
   Stat,
   cx,
+  downloadFile,
+  money,
   problemOf,
   useTicker,
 } from "../../components/ui";
@@ -52,7 +62,7 @@ import { ConnectAccountModal, DialogPicker } from "./ConnectAccount";
 import { ConversationDrawer } from "./ConversationDrawer";
 import { EditSellerModal, SellerAvatar } from "./ProfilePage";
 
-type Tab = "overview" | "conversations" | "dialogs";
+type Tab = "overview" | "conversations" | "history" | "dialogs";
 
 const STATE_TONE: Record<string, Tone> = {
   connected: "good",
@@ -79,6 +89,7 @@ export function AccountDetailPage() {
   const [reconnecting, setReconnecting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const seller = useQuery({
     queryKey: ["seller", phone],
@@ -113,6 +124,32 @@ export function AccountDetailPage() {
       navigate("/profile");
     },
     onError: (error) => toast.error("Could not disconnect", problemOf(error)?.detail),
+  });
+  const remove = useMutation({
+    mutationFn: () => api.sellerDelete(phone),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ["seller", phone] });
+      queryClient.invalidateQueries({ queryKey: ["sellers"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["buyers"] });
+      toast.success(
+        "Account deleted",
+        "It and everything recorded through it are gone from this app. Telegram was not signed out.",
+      );
+      navigate("/profile");
+    },
+    onError: (error) => toast.error("Could not delete", problemOf(error)?.detail),
+  });
+  const importHistory = useMutation({
+    mutationFn: () => api.startSellerHistorySync(phone),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["seller-sync-runs", phone] });
+      toast.success(
+        "Importing buyer history",
+        "Reading what the buyers said to this account — 90 days the first time, only what is new after.",
+      );
+    },
+    onError: (error) => toast.error("Could not import", problemOf(error)?.detail),
   });
 
   if (seller.isError && seller.error instanceof ApiError && seller.error.problem.status === 404) {
@@ -186,6 +223,13 @@ export function AccountDetailPage() {
                       {data.active ? "Pause" : "Resume"}
                     </MenuItem>
                     <MenuItem
+                      icon={<Icon.History size={13} {...ICON} />}
+                      disabled={!data.authorized || importHistory.isPending}
+                      onClick={() => { close(); importHistory.mutate(); }}
+                    >
+                      Import buyer history (90 days)
+                    </MenuItem>
+                    <MenuItem
                       icon={<Icon.Copy size={13} {...ICON} />}
                       onClick={() => {
                         close();
@@ -196,8 +240,11 @@ export function AccountDetailPage() {
                       Copy phone number
                     </MenuItem>
                     <MenuDivider />
-                    <MenuItem icon={<Icon.Delete size={13} {...ICON} />} tone="danger" onClick={() => { close(); setDisconnecting(true); }}>
-                      Disconnect
+                    <MenuItem icon={<Icon.Link size={13} {...ICON} />} tone="danger" onClick={() => { close(); setDisconnecting(true); }}>
+                      Disconnect (keep its record)
+                    </MenuItem>
+                    <MenuItem icon={<Icon.Delete size={13} {...ICON} />} tone="danger" onClick={() => { close(); setDeleting(true); }}>
+                      Delete account and its record
                     </MenuItem>
                   </div>
                 )}
@@ -212,6 +259,7 @@ export function AccountDetailPage() {
           {([
             { value: "overview", label: "Overview", icon: <Icon.Dashboard size={13} {...ICON} /> },
             { value: "conversations", label: "Conversations", icon: <Icon.MessageSquare size={13} {...ICON} />, count: data?.conversations },
+            { value: "history", label: "Buyer history", icon: <Icon.History size={13} {...ICON} />, count: data ? data.history_messages + data.history_posts : undefined },
             { value: "dialogs", label: "Bots & channels", icon: <Icon.Link size={13} {...ICON} /> },
           ] as const).map((entry) => {
             const active = tab === entry.value;
@@ -252,10 +300,20 @@ export function AccountDetailPage() {
               onSyncNow={() => sync.mutate()}
               syncing={sync.isPending}
               onConversations={() => setTab("conversations")}
+              onImportHistory={() => importHistory.mutate()}
+              importing={importHistory.isPending}
+              onHistory={() => setTab("history")}
             />
           )}
           {data && tab === "conversations" && (
             <ConversationsTab phone={phone} onReconnect={() => setReconnecting(true)} />
+          )}
+          {data && tab === "history" && (
+            <HistoryTab
+              phone={phone}
+              onImport={() => importHistory.mutate()}
+              importing={importHistory.isPending}
+            />
           )}
           {data && tab === "dialogs" && (
             <Panel title="Bots, channels and groups this account can reach" icon={<Icon.Link size={13} {...ICON} />} rise={1}>
@@ -287,6 +345,31 @@ export function AccountDetailPage() {
           onCancel={() => setDisconnecting(false)}
         />
       )}
+      {deleting && data && (
+        <ConfirmDialog
+          title="Delete this account?"
+          tone="danger"
+          icon={<Icon.Delete size={16} {...ICON} />}
+          body={
+            <>
+              {name} will be removed from this app together with everything recorded through it:
+              its {data.conversations.toLocaleString()} scanned conversations, the{" "}
+              {data.history_messages.toLocaleString()} buyer messages on record, its buyer books and
+              its sync history. Sales it took part in stay.
+              <span className="mt-2 block text-muted">
+                The Telegram account itself is untouched — nothing is signed out. Its local session
+                file is moved to <span className="font-mono">data/quarantine</span>, not destroyed.
+                You can connect the number again at any time.
+              </span>
+            </>
+          }
+          confirmLabel="Delete account"
+          cancelLabel="Keep it"
+          loading={remove.isPending}
+          onConfirm={() => remove.mutate()}
+          onCancel={() => setDeleting(false)}
+        />
+      )}
     </Page>
   );
 }
@@ -299,12 +382,18 @@ function OverviewTab({
   onSyncNow,
   syncing,
   onConversations,
+  onImportHistory,
+  importing,
+  onHistory,
 }: {
   seller: SellerRow;
   onReconnect: () => void;
   onSyncNow: () => void;
   syncing: boolean;
   onConversations: () => void;
+  onImportHistory: () => void;
+  importing: boolean;
+  onHistory: () => void;
 }) {
   // Which buyers this account has actually been seen to reach — the same observed join
   // the Buyers page draws, filtered to this one account. Real, or absent.
@@ -312,6 +401,7 @@ function OverviewTab({
   const reached = (buyers.data ?? []).filter((buyer) =>
     buyer.sources.some((source) => source.phone === seller.phone),
   );
+  const feedsOf = new Map(seller.buyers_reached.map((buyer) => [buyer.key, buyer.price_feeds]));
 
   return (
     <div className="flex flex-col gap-3">
@@ -412,6 +502,9 @@ function OverviewTab({
                       ? `${buyer.price_countries} ${buyer.price_countries === 1 ? "country" : "countries"}`
                       : "no prices yet"}
                   </span>
+                  {(feedsOf.get(buyer.key) ?? 0) > 0 && (
+                    <Pill size="sm" kind="plain" tone="info" value="price feed" title="A price channel of this buyer is read through this account" />
+                  )}
                   <Pill size="sm" kind="plain" dot tone={buyer.active ? "good" : "neutral"} value={buyer.active ? "active" : "inactive"} />
                 </li>
               ))}
@@ -420,8 +513,365 @@ function OverviewTab({
         </Panel>
       </div>
 
+      <HistorySummaryPanel
+        phone={seller.phone}
+        onImport={onImportHistory}
+        importing={importing}
+        onOpen={onHistory}
+      />
+
       <SyncHistoryPanel phone={seller.phone} onSyncNow={onSyncNow} syncing={syncing} />
     </div>
+  );
+}
+
+/* ============================================================ buyer history */
+
+/** What is on record for this account, per buyer and per channel — and the one button that
+ *  brings it up to date. The history itself is a tab of its own. */
+function HistorySummaryPanel({
+  phone,
+  onImport,
+  importing,
+  onOpen,
+}: {
+  phone: string;
+  onImport: () => void;
+  importing: boolean;
+  onOpen: () => void;
+}) {
+  const history = useQuery({
+    queryKey: ["seller-history", phone],
+    queryFn: () => api.sellerHistory(phone),
+    refetchInterval: 15_000,
+  });
+  const data = history.data;
+  const empty = !data || (data.buyers.length === 0 && data.channels.length === 0);
+
+  return (
+    <Panel
+      title="Buyer history on record"
+      hint={data && !empty ? `${data.messages.toLocaleString()} messages · ${data.posts.toLocaleString()} posts` : undefined}
+      icon={<Icon.History size={13} {...ICON} />}
+      rise={4}
+      busy={history.isFetching}
+      bodyClassName={empty ? undefined : "p-0"}
+      actions={
+        <>
+          {!empty && (
+            <Button size="sm" variant="ghost" onClick={onOpen}>
+              <Icon.OpenExternal size={11} {...ICON} />
+              Open
+            </Button>
+          )}
+          <Button size="sm" loading={importing} onClick={onImport}>
+            <Icon.Refresh size={11} {...ICON} />
+            {empty ? `Import ${data?.days ?? 90} days` : "Update"}
+          </Button>
+        </>
+      }
+    >
+      {history.isLoading ? (
+        <SkeletonText lines={3} />
+      ) : history.isError ? (
+        <ErrorState error={history.error} onRetry={() => history.refetch()} />
+      ) : empty ? (
+        <EmptyState
+          title="Nothing on record yet"
+          hint={`The last ${data?.days ?? 90} days of what each buyer's bot said to this account, and every post in the price channels it follows, are read on connect and kept here.`}
+          icon={<Icon.History size={16} {...ICON} />}
+          compact
+        />
+      ) : (
+        <ul>
+          {data.buyers.map((buyer) => (
+            <li key={buyer.key} className="flex items-center gap-2.5 border-b border-line px-3 py-2 last:border-0">
+              <Icon.Buyers size={14} {...ICON} className="shrink-0 text-faint" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[12.5px] font-medium text-ink">{buyer.display_name}</p>
+                <p className="truncate text-[11px] text-faint">
+                  {buyer.messages.toLocaleString()} messages
+                  {buyer.oldest_at && (
+                    <>
+                      {" · since "}
+                      <RelativeTime value={buyer.oldest_at} />
+                    </>
+                  )}
+                </p>
+              </div>
+              <span className="flex items-center gap-1">
+                {buyer.sold > 0 && <Pill size="sm" kind="plain" tone="good" value={`${buyer.sold} sold`} />}
+                {buyer.received > 0 && <Pill size="sm" kind="plain" tone="info" value={`${buyer.received} received`} />}
+                {buyer.rejected > 0 && <Pill size="sm" kind="plain" tone="bad" value={`${buyer.rejected} refused`} />}
+              </span>
+            </li>
+          ))}
+          {data.channels.map((channel) => (
+            <li key={channel.id} className="flex items-center gap-2.5 border-b border-line px-3 py-2 last:border-0">
+              <Icon.Megaphone size={14} {...ICON} className="shrink-0 text-faint" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[12.5px] font-medium text-ink">{channel.title || channel.buyer_name}</p>
+                <p className="truncate text-[11px] text-faint">
+                  prices for {channel.buyer_name} · {channel.posts.toLocaleString()} posts
+                  {channel.newest_at && (
+                    <>
+                      {" · last "}
+                      <RelativeTime value={channel.newest_at} />
+                    </>
+                  )}
+                </p>
+              </div>
+              <span className="text-[11.5px] tabular-nums text-muted">
+                {channel.prices.toLocaleString()} {channel.prices === 1 ? "price" : "prices"}
+              </span>
+            </li>
+          ))}
+          <li className="px-3 py-1.5 text-[10.5px] text-faint">
+            {data.synced_at ? (
+              <>
+                Last brought up to date <RelativeTime value={data.synced_at} /> · topped up every six hours
+              </>
+            ) : (
+              "Not brought up to date yet"
+            )}
+          </li>
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+const HISTORY_ROWS = 50;
+
+const KIND_TONE: Record<string, Tone> = {
+  sold: "good",
+  received: "info",
+  rejected: "bad",
+  frozen: "bad",
+  blocked: "warn",
+  full: "warn",
+  secret_required: "warn",
+  code_requested: "info",
+  balance: "neutral",
+};
+
+const KIND_OPTIONS = [
+  { value: "", label: "Everything" },
+  { value: "sold", label: "Sold" },
+  { value: "received", label: "Received" },
+  { value: "rejected", label: "Refused" },
+  { value: "frozen", label: "Frozen" },
+  { value: "code_requested", label: "Code asked" },
+  { value: "balance", label: "Balance" },
+] as const;
+
+/** The record itself: what the buyers' bots said to this account, and what their price
+ *  channels posted — searchable, filterable by buyer, and by what a message meant. */
+function HistoryTab({ phone, onImport, importing }: { phone: string; onImport: () => void; importing: boolean }) {
+  const [view, setView] = useState<"messages" | "posts">("messages");
+  const [buyer, setBuyer] = useState("");
+  const [kind, setKind] = useState("");
+  const [q, setQ] = useState("");
+  const [needle, setNeedle] = useState("");
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setNeedle(q.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [q]);
+
+  const summary = useQuery({ queryKey: ["seller-history", phone], queryFn: () => api.sellerHistory(phone) });
+  const messages = useQuery({
+    queryKey: ["seller-history-messages", phone, buyer, kind, needle, page],
+    queryFn: () =>
+      api.sellerHistoryMessages(phone, {
+        buyer: buyer || undefined,
+        kind: kind || undefined,
+        q: needle || undefined,
+        page,
+        page_size: HISTORY_ROWS,
+      }),
+    enabled: view === "messages",
+  });
+  const posts = useQuery({
+    queryKey: ["seller-history-posts", phone, buyer, needle, page],
+    queryFn: () =>
+      api.sellerHistoryPosts(phone, { buyer: buyer || undefined, q: needle || undefined, page, page_size: HISTORY_ROWS }),
+    enabled: view === "posts",
+  });
+
+  const active = view === "messages" ? messages : posts;
+  const total = active.data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / HISTORY_ROWS));
+  const buyerOptions = summary.data
+    ? [...new Map([...summary.data.buyers.map((b) => [b.key, b.display_name] as const), ...summary.data.channels.map((c) => [c.buyer_key, c.buyer_name] as const)]).entries()]
+    : [];
+  const filtered = !!buyer || !!kind || !!needle;
+
+  return (
+    <Panel
+      title={view === "messages" ? "Buyer conversations" : "Price channel posts"}
+      hint={total ? total.toLocaleString() : undefined}
+      icon={<Icon.History size={13} {...ICON} />}
+      rise={1}
+      busy={active.isFetching}
+      bodyClassName="p-0"
+      actions={
+        <Button size="sm" loading={importing} onClick={onImport}>
+          <Icon.Refresh size={11} {...ICON} />
+          Update
+        </Button>
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+        <Segmented
+          value={view}
+          onChange={(next) => { setView(next); setPage(1); }}
+          options={[
+            { value: "messages", label: "Messages" },
+            { value: "posts", label: "Channel posts" },
+          ]}
+          size="sm"
+        />
+        <select
+          className="h-[26px] rounded-[6px] border border-line-strong bg-surface px-2 text-[12px] text-ink"
+          value={buyer}
+          onChange={(event) => { setBuyer(event.target.value); setPage(1); }}
+        >
+          <option value="">Every buyer</option>
+          {buyerOptions.map(([key, name]) => (
+            <option key={key} value={key}>{name}</option>
+          ))}
+        </select>
+        {view === "messages" && (
+          <Segmented
+            value={kind}
+            onChange={(next) => { setKind(next); setPage(1); }}
+            options={KIND_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+            size="sm"
+          />
+        )}
+        <SearchInput value={q} onChange={setQ} placeholder="Search the text" className="w-48" />
+      </div>
+
+      {active.isLoading ? (
+        <SkeletonText lines={6} />
+      ) : active.isError ? (
+        <ErrorState error={active.error} onRetry={() => active.refetch()} />
+      ) : total === 0 ? (
+        <EmptyState
+          title={filtered ? "Nothing matches" : "Nothing on record yet"}
+          hint={filtered ? "Clear the search or filters." : `Import the last ${summary.data?.days ?? 90} days to fill this in.`}
+          icon={<Icon.History size={16} {...ICON} />}
+          compact
+          action={
+            !filtered ? (
+              <Button size="sm" variant="primary" loading={importing} onClick={onImport}>
+                <Icon.Refresh size={11} {...ICON} />
+                Import
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : view === "messages" ? (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-[12.5px]" style={{ minWidth: 720 }}>
+            <thead className="thead sticky top-0">
+              <tr>
+                <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">When</th>
+                <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">Buyer</th>
+                <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">Read as</th>
+                <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">Message</th>
+                <th className="border-b border-line bg-surface px-3 py-2 text-right font-semibold">Price</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(messages.data?.items ?? []).map((row) => (
+                <MessageRow key={row.id} row={row} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-[12.5px]" style={{ minWidth: 720 }}>
+            <thead className="thead sticky top-0">
+              <tr>
+                <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">Posted</th>
+                <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">Channel</th>
+                <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">Prices</th>
+                <th className="border-b border-line bg-surface px-3 py-2 text-left font-semibold">Post</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(posts.data?.items ?? []).map((row) => (
+                <PostRow key={row.id} row={row} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {total > HISTORY_ROWS && (
+        <div className="border-t border-line px-3 py-2">
+          <Pagination page={page} pages={pages} total={total} onPage={setPage} pageSize={HISTORY_ROWS} unit={view === "messages" ? "message" : "post"} />
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function MessageRow({ row }: { row: BuyerMessageRow }) {
+  const kind = row.event_kind;
+  return (
+    <tr className="row-hover border-b border-line align-top">
+      <td className="whitespace-nowrap px-3 py-2 text-muted"><RelativeTime value={row.sent_at} /></td>
+      <td className="whitespace-nowrap px-3 py-2 text-ink">
+        {row.outgoing ? <span className="text-faint">you → </span> : null}
+        {row.buyer_name}
+      </td>
+      <td className="whitespace-nowrap px-3 py-2">
+        {kind ? <Pill size="sm" kind="plain" tone={KIND_TONE[kind] ?? "neutral"} value={kind} /> : <span className="text-faint">—</span>}
+      </td>
+      <td className="px-3 py-2">
+        <span className="line-clamp-2 whitespace-pre-wrap break-words text-ink" title={row.text}>{row.text}</span>
+        {row.event_phone && <span className="mt-0.5 block font-mono text-[11px] text-faint">+{row.event_phone}</span>}
+      </td>
+      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-muted">
+        {row.price_cents !== null ? money(row.price_cents) : <span className="text-faint">—</span>}
+      </td>
+    </tr>
+  );
+}
+
+function PostRow({ row }: { row: BuyerChannelPostRow }) {
+  return (
+    <tr className="row-hover border-b border-line align-top">
+      <td className="whitespace-nowrap px-3 py-2 text-muted"><RelativeTime value={row.posted_at} /></td>
+      <td className="px-3 py-2">
+        <span className="block truncate text-ink" style={{ maxWidth: 220 }} title={row.channel_title}>{row.channel_title || row.buyer_name}</span>
+        <span className="block truncate text-[11px] text-faint">{row.buyer_name}</span>
+      </td>
+      <td className="px-3 py-2">
+        {row.quotes.length ? (
+          <span className="flex flex-wrap gap-1">
+            {row.quotes.map((quote, index) => (
+              <span key={`${quote.country_iso}-${index}`} className="inline-flex items-center gap-1 rounded-full bg-sunken px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums text-ink ring-1 ring-line">
+                {quote.country_iso.toUpperCase()} {money(quote.price_cents)}
+                {quote.capacity === "full" ? <span className="text-warn">full</span> : null}
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span className="text-faint">—</span>
+        )}
+      </td>
+      <td className="px-3 py-2">
+        <span className="line-clamp-2 whitespace-pre-wrap break-words text-muted" title={row.text}>{row.text}</span>
+      </td>
+    </tr>
   );
 }
 
@@ -510,11 +960,10 @@ function ConversationsTab({ phone, onReconnect }: { phone: string; onReconnect: 
             className="w-56"
           />
           <Segmented value={type} onChange={(next) => { setType(next); setPage(1); }} options={TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} size="sm" />
-          {rows.length > 0 && (
-            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => window.open(api.sellerConversationsExportUrl(phone), "_blank")}>
-              <Icon.Export size={12} {...ICON} />
-              CSV
-            </Button>
+          {(rows.length > 0 || (scan.data?.total_conversations ?? 0) > 0) && (
+            <div className="ml-auto">
+              <ExportMenu phone={phone} total={scan.data?.total_conversations ?? total} />
+            </div>
           )}
         </div>
 
@@ -581,6 +1030,56 @@ function ConversationsTab({ phone, onReconnect }: { phone: string; onReconnect: 
         />
       )}
     </>
+  );
+}
+
+/** Every conversation of the latest scan as a file — the whole account, not the page or the
+ *  filter on screen. Three shapes because three readers: a workbook for a person in Excel (a
+ *  sheet per kind, names in any script, dates as dates, links clickable), CSV for whatever
+ *  else eats a spreadsheet, JSON for a program. The browser saves the file itself; nothing
+ *  here reads Telegram, and nothing in the file is a message. */
+function ExportMenu({ phone, total }: { phone: string; total: number }) {
+  return (
+    <Dropdown
+      width={264}
+      trigger={({ toggle }) => (
+        <Button size="sm" variant="ghost" onClick={toggle} title="Download every conversation of this account">
+          <Icon.Export size={12} {...ICON} />
+          Export
+          <Icon.ChevronDown size={11} {...ICON} />
+        </Button>
+      )}
+    >
+      {(close) => (
+        <div className="py-1">
+          <p className="px-3 pb-1.5 pt-1 text-[10.5px] leading-snug text-faint">
+            All {total.toLocaleString()} conversations of the latest scan — names, ids, usernames,
+            flags and counts. Never messages.
+          </p>
+          <MenuItem
+            icon={<Icon.Export size={13} {...ICON} />}
+            right={<span className="font-mono text-[10.5px] text-faint">.xlsx</span>}
+            onClick={() => { close(); downloadFile(api.sellerConversationsExportUrl(phone, "xlsx")); }}
+          >
+            Excel workbook — a sheet per kind
+          </MenuItem>
+          <MenuItem
+            icon={<Icon.Columns size={13} {...ICON} />}
+            right={<span className="font-mono text-[10.5px] text-faint">.csv</span>}
+            onClick={() => { close(); downloadFile(api.sellerConversationsExportUrl(phone, "csv")); }}
+          >
+            CSV — for another spreadsheet
+          </MenuItem>
+          <MenuItem
+            icon={<Icon.Document size={13} {...ICON} />}
+            right={<span className="font-mono text-[10.5px] text-faint">.json</span>}
+            onClick={() => { close(); downloadFile(api.sellerConversationsExportUrl(phone, "json")); }}
+          >
+            JSON — for a program
+          </MenuItem>
+        </div>
+      )}
+    </Dropdown>
   );
 }
 
@@ -713,6 +1212,7 @@ const KIND_LABEL: Record<string, string> = {
   seller_health: "Health check",
   price_sync: "Price pull",
   seller_conversations: "Conversation scan",
+  buyer_history: "Buyer history",
 };
 
 function SyncRunRow({ run }: { run: SyncRun }) {

@@ -11,6 +11,8 @@ from ...domain.phones import mask
 from ...infra.models import (
     AccountConversation,
     BuyerBalanceRow,
+    BuyerChannel,
+    BuyerChannelPost,
     BuyerCountryPrice,
     Offer,
     Sale,
@@ -22,6 +24,7 @@ from ...worker import enqueue
 from ..deps import db_session, require_operator
 from ..schemas import (
     BuyerBookOut,
+    BuyerChannelOut,
     BuyerOut,
     BuyerPatch,
     BuyerSourceOut,
@@ -115,6 +118,30 @@ def _books_for(session: Session, buyer) -> list[BuyerBookOut]:
     return books
 
 
+def _channels_for(session: Session, buyer) -> list[BuyerChannelOut]:
+    """The buyer's price feeds, with how many posts each has on record — so the picker can
+    show a followed channel as already attached instead of offering to attach it again."""
+    rows = session.execute(
+        select(BuyerChannel, func.count(BuyerChannelPost.id))
+        .join(BuyerChannelPost, BuyerChannelPost.channel_id == BuyerChannel.id, isouter=True)
+        .where(BuyerChannel.buyer_id == buyer.id)
+        .group_by(BuyerChannel.id)
+        .order_by(BuyerChannel.id)
+    ).all()
+    return [
+        BuyerChannelOut(
+            id=channel.id,
+            peer_id=channel.channel_peer_id,
+            title=channel.title or "",
+            username=channel.invite_or_handle or None,
+            active=bool(channel.active),
+            last_post_at=channel.last_post_at,
+            posts=int(posts or 0),
+        )
+        for channel, posts in rows
+    ]
+
+
 def _price_summary(session: Session, buyer) -> tuple[int, int | None, object | None]:
     """Live countries, the best price among them, and when they were last observed."""
     row = session.execute(
@@ -170,6 +197,7 @@ def _to_out(session: Session, buyer) -> BuyerOut:
         their_balance_at=balance.fetched_at if balance else None,
         their_books=_books_for(session, buyer),
         sources=_sources_for(session, buyer),
+        channels=_channels_for(session, buyer),
         price_countries=countries,
         best_price_cents=best,
         prices_observed_at=observed,

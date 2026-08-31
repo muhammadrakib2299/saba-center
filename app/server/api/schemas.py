@@ -451,6 +451,9 @@ class AccountConversationOut(BaseModel):
     last_activity_at: datetime | None
     member_count: int | None = None
     unread_count: int | None = None
+    details: dict | None = None
+    """The rest of what the scan read, keyed like ``DialogDetails`` plus ``verified``. Null
+    for rows stored before the scan kept it. Names, flags, counts and dates — never text."""
 
 
 class TaskOut(BaseModel):
@@ -652,6 +655,19 @@ class BuyerSourceOut(BaseModel):
     """When that account's scan last saw this chat."""
 
 
+class BuyerChannelOut(BaseModel):
+    """One of a buyer's price feeds — pinned by channel id, never by link (D22)."""
+
+    id: int
+    peer_id: int | None
+    title: str
+    username: str | None = None
+    active: bool
+    last_post_at: datetime | None = None
+    posts: int = 0
+    """Posts on record for this channel (`buyer_channel_posts`)."""
+
+
 class BuyerOut(BaseModel):
     key: str
     display_name: str
@@ -689,6 +705,9 @@ class BuyerOut(BaseModel):
     """Countries this buyer is currently quoting, delisted ones excluded."""
     best_price_cents: int | None = None
     prices_observed_at: datetime | None = None
+    channels: list[BuyerChannelOut] = []
+    """The buyer's price feeds. The picker uses these to show a followed channel as already
+    attached rather than offering to attach it again."""
 
 
 class TaskStateOut(BaseModel):
@@ -1017,6 +1036,18 @@ class DialogOut(BaseModel):
     verified: bool = False
 
 
+class SellerDeleteOut(BaseModel):
+    """What deleting a connected account removed, and where its session file went."""
+
+    deleted: str
+    removed: dict[str, int]
+    """``conversations`` · ``scans`` · ``buyer_messages`` · ``buyer_books`` · ``sync_runs``
+    · ``tasks`` — the rows that went with the account."""
+    session_file: str
+    """``quarantined`` (moved to ``data/quarantine/seller_session/``) · ``absent`` ·
+    ``left_in_place`` (a live client held it open; it is orphaned, not active)."""
+
+
 class SellerLoginOut(BaseModel):
     status: str
     """code_sent · password_needed · connected · already_authorized"""
@@ -1028,6 +1059,17 @@ class SellerLoginOut(BaseModel):
     hint: str | None = None
     expires_in_s: int | None = None
     dialogs: list[DialogOut] = Field(default_factory=list)
+
+
+class SellerReachOut(BaseModel):
+    """A buyer this connected account has an observed route to — its scan saw the buyer's
+    bot — and how many of that buyer's price feeds the account follows."""
+
+    key: str
+    display_name: str
+    bot_handle: str
+    active: bool
+    price_feeds: int = 0
 
 
 class SellerOut(BaseModel):
@@ -1069,9 +1111,23 @@ class SellerOut(BaseModel):
     channels: int
     created_at: datetime
 
+    buyers_reached: list[SellerReachOut] = Field(default_factory=list)
+    """The buyers this account can actually reach — observed, never assumed."""
+    history_messages: int = 0
+    """Buyer-bot messages on record for this account (`buyer_messages`)."""
+    history_posts: int = 0
+    """Price-channel posts on record from the channels this account follows."""
+    history_synced_at: datetime | None = None
+
     @classmethod
     def from_row(
-        cls, row: Any, *, now: datetime, conversations_total: int | None = None
+        cls,
+        row: Any,
+        *,
+        now: datetime,
+        conversations_total: int | None = None,
+        buyers_reached: list[SellerReachOut] | None = None,
+        history: dict | None = None,
     ) -> SellerOut:
         dialogs = dict(row.dialogs or {})
         if not row.authorized:
@@ -1129,6 +1185,10 @@ class SellerOut(BaseModel):
             groups=_n("groups"),
             channels=_n("channels"),
             created_at=row.created_at,
+            buyers_reached=list(buyers_reached or []),
+            history_messages=int((history or {}).get("messages", 0) or 0),
+            history_posts=int((history or {}).get("posts", 0) or 0),
+            history_synced_at=getattr(row, "history_synced_at", None),
         )
 
 
@@ -1161,6 +1221,76 @@ class SyncRunOut(BaseModel):
     failed: int
     error: str | None
     next_run_at: datetime | None
+
+
+class BuyerMessageOut(BaseModel):
+    """One message between a connected account and a buyer's bot, on record (D39)."""
+
+    id: int
+    buyer_key: str
+    buyer_name: str
+    peer_id: int
+    message_id: int
+    sent_at: datetime
+    outgoing: bool
+    text: str
+    event_kind: str | None = None
+    event_phone: str | None = None
+    price_cents: int | None = None
+
+
+class BuyerChannelPostOut(BaseModel):
+    """One post of a buyer's price channel, with the prices it carried."""
+
+    id: int
+    channel_id: int
+    buyer_key: str
+    buyer_name: str
+    channel_title: str
+    message_id: int
+    posted_at: datetime
+    text: str
+    quotes: list[dict] = Field(default_factory=list)
+    quote_count: int = 0
+
+
+class SellerHistoryBuyerOut(BaseModel):
+    key: str
+    display_name: str
+    messages: int
+    sold: int = 0
+    received: int = 0
+    rejected: int = 0
+    oldest_at: datetime | None = None
+    newest_at: datetime | None = None
+
+
+class SellerHistoryChannelOut(BaseModel):
+    id: int
+    buyer_key: str
+    buyer_name: str
+    title: str
+    posts: int
+    prices: int = 0
+    oldest_at: datetime | None = None
+    newest_at: datetime | None = None
+
+
+class SellerHistoryOut(BaseModel):
+    """What is on record for one connected account: how much, from whom, and how far back."""
+
+    phone: str
+    days: int
+    synced_at: datetime | None = None
+    messages: int = 0
+    posts: int = 0
+    buyers: list[SellerHistoryBuyerOut] = Field(default_factory=list)
+    channels: list[SellerHistoryChannelOut] = Field(default_factory=list)
+
+
+class HistorySyncRequest(BaseModel):
+    days: int | None = Field(default=None, ge=1, le=365)
+    """How far back to read. Unset means the configured window (90 days)."""
 
 
 class AddBuyerFromDialogRequest(BaseModel):

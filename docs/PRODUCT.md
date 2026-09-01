@@ -218,6 +218,17 @@ Numbered so code and tests can cite them.
   accepted knowingly: a later rejection means the account is gone unpaid (**D29**). **[R]**
 - **B30** Routing recommends; the operator decides; the confirmation token records the
   decision. **[R]**
+- **B35** **A sale in progress is held on the server, not in a browser tab.** Opening a hand-sale
+  reserves the account — it becomes `offered`, which is what `offered` has always meant — so a
+  reload, a second tab and an automated run cannot collide over one number. Starting is
+  idempotent and the reservation *becomes* the sale, so one hand-sale is one offer. It is given
+  back on cancel, by a reaper within the hour, and never on top of a fate recorded meanwhile
+  (**D45**). **[R]**
+- **B36** **The session that stops a buyer paying is usually not ours.** A resold account carries
+  the registrator's login; a buyer that requires sole possession refuses while any other session
+  is live. The count is read on the same dial that proves the account signs in, reported before
+  the number is handed over, and **never reset by this app** — after a sale the buyer's own
+  session is one of the "others" (**D46**, **Q10**). **[R]**
 
 ### Accounting
 

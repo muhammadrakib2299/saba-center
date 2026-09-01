@@ -109,8 +109,16 @@ tasks(id, kind, payload, state, attempts, max_attempts, next_run_at,
   `sign_out` are the latter — on ambiguity they stop and ask, because a double-send burns an
   account and a double-logout hides a failure.
 
-Task kinds: `import_path`, `verify_account`, `run_offer`, `settle_offer`, `sync_prices_all`,
-`sync_price_channels`, `sync_buyer_books`, `purge_session`, `check_proxy`, `reconcile`, `backup`.
+Task kinds: `import_path`, `verify_account`, `conversation_scan`, `reproxy_and_verify`,
+`read_login_code`, `run_offer`, `settle_offer`, `sync_prices_all`, `sync_price_channels`,
+`sync_buyer_books`, `sync_buyer_history`, `seller_health`, `release_abandoned_sales`,
+`purge_sessions`, `check_proxies`, `reconcile_all`, `verify_sweep`, `backup`.
+
+**A sold account is nobody's to dial.** Every handler that opens an `account_session` refuses one
+— `verify_account`, `read_login_code`, a run's pre-flight, and, since 2026-09-01,
+`conversation_scan`, which was the one that did not. A scan queued before a sale and leased after
+it would have signed us back in to an account the buyer was taking sole possession of, which is
+the exact condition that makes a buyer refuse to pay (**B7b**, **D46**).
 
 ## 5. The Telegram gateway
 
@@ -150,6 +158,19 @@ class AccountSession(Protocol):
   buyer or channel is configured. If the handle later resolves to a different id, the gateway
   raises and the run stops — deleted bots' handles can be re-registered, and this system hands
   out login codes.
+- **…but an id is not enough to *reach* a peer, and that is a separate problem.** Telethon needs
+  an `access_hash`, which an id does not carry; it maps a bare integer to `PeerUser`, so a price
+  *channel* asked for by its unmarked id becomes a request for a user who does not exist. The
+  peer therefore also carries its **kind** and, optionally, its public **`@name`**, and one
+  helper (`_fetch`) serves every read with two recoveries in cost order: prime the session's
+  entity cache with one `get_dialogs()` — which recovers a chat the account **has** and never
+  cached — then resolve the public name, which is the only thing that recovers a public channel
+  the account has **never joined**. Identity is untouched: the name *finds* the peer, and a
+  resolved id that is not the pinned one is refused as a hijack.
+- **`authorizations()` is the number a buyer refuses to pay for.** It lists the sessions that are
+  not ours, it is read on the same dial as `snapshot()`, and it can never change a verdict
+  (**D46**). It existed unused from P1 to 2026-09-01 — which is why two sales stalled on *"you
+  have an active session you haven't logged out from"* while our own session was provably gone.
 - **`wait_for_login_code` is event-driven** — an update handler awaited with a timeout, not a
   polling loop. The legacy ledgers contain *"no login code arrived"* and *"gave up after
   420s"* (**R3**); 40-second polling is part of why.

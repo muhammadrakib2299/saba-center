@@ -8043,3 +8043,60 @@ instruction rather than a docs URL.
 **Files.** `services/buyers.py` · `services/price_sync.py` · `services/sellers.py` · `main.py` ·
 `infra/telegram/gateway.py` · `infra/telegram/telethon_gateway.py` · `infra/telegram/fake.py` ·
 `tests/test_a_channel_is_read_as_a_channel.py`.
+
+---
+
+## 94 · 2026-09-01 — Reset to fresh, and the docs squared against it
+
+**Asked:** wipe the working data and start clean — *"I will re-import them."*
+
+**Looked before deleting.** 104 vault directories, 98 with a live `.session`; 89 sellable, 6 sold,
+5 quarantined, 4 unverified; six sales worth $4.45; 71 MB of backups. The source folders are all
+intact — `D:\Telegram Accounts\Active\` holds 320 `.session` files across eight batches — so the
+stock is re-importable, which is what made the wipe safe to do rather than merely possible.
+
+**Moved, not deleted.** `data/` → `data.wiped-20260901-071627/`, the app restarted once to rebuild
+the tree from nothing, verified empty (accounts 0 · sales 0 · offers 0 · imports 0 ·
+seller_accounts 0, buyers 4 from the seed), then stopped.
+
+**Why the whole directory and not just the tables.** OPERATIONS §5 says a reset *empties tables
+and never deletes the file*, because the wrapped vault key is a `settings` row inside `app.db` —
+delete it and every `credential.enc` and encrypted backup is permanently undecryptable. Moving the
+directory survives that trap for a different reason: the key travels **with** the vault, so the
+two never separate and recovery is one `mv` back. The arrangement to avoid is a *partial* move.
+Both procedures are now in OPERATIONS §5, with the pairing rule and the warning that old backups
+belong to the old key.
+
+**One gap the wipe exposed.** `.gitignore` had `data/`, which does not match `data.wiped-*/` — and
+that folder holds the same 98 live sessions as the live one. On a public repo the difference
+between an ignored directory and a published Telegram account is one glob. Both `data.wiped-*/`
+and `data.backup-*/` are ignored now.
+
+### Docs squared
+
+**Two files disagreed with each other about where the vault key lives**, and the wrong one was the
+security document: SECURITY §2 said *"OS keyring (DPAPI)"* while DATABASE §3.20 said
+`settings.vault.key`. The code settles it — the keyring holds a machine-bound **pepper**, the
+database holds the **wrapped key** — and the doc's version was exactly the belief that makes
+`app.db` look disposable. The row is now three rows and says so.
+
+**SECURITY §2 also asserted a control the code did not implement.** *"Login codes — memory only,
+never persisted"* was true of the automated path since §83 and false of the manual one until §86.
+It now records what was actually true, what fixed it, and that this is another **N24**.
+
+**And the rest, against the code as it stands:** README's status block (2026-08-29 → today, 727 →
+**777 tests**, and one line per lesson from §79–§93) · DATABASE gains `accounts.other_sessions`,
+the reservation's meaning for a verdict-less manual offer, what `sign_out_required` really means,
+and the migration head `d4a7f1b60e29` with the note that `c7d1e93a5b28` cannot be reversed ·
+ARCHITECTURE gains the real task-kind list, the rule that a sold account is nobody's to dial, and
+the peer-resolution layer beside the pin rule it qualifies · WORKFLOWS gains **B2, selling one
+account by hand** — the path every completed sale in this system has actually taken, and which had
+no section at all · PRODUCT gains **B35** (a sale is held on the server) and **B36** (the session
+that stops a buyer paying is usually not ours) · TODO strikes four items that were counts of rows
+on this laptop and keeps the gap each one exposed.
+
+**Verified.** The docs tests pass, `ruff` clean, the suite is 777 tests across 72 files.
+
+**Files.** README.md · SESSION.md · `.gitignore` · docs: SECURITY, DATABASE, ARCHITECTURE,
+WORKFLOWS, OPERATIONS, PRODUCT, TODO. On this machine only (untracked): `data/`,
+`data.wiped-20260901-071627/`.

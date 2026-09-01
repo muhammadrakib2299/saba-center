@@ -37,8 +37,9 @@ generic checklist.
 | Mini-app credentials (NewOne) | Memory, or `buyers.mini_app_secret_enc` if one must persist | Encrypted; sent only to that buyer's own origin over TLS; never in a log, an error, or a stored URL (**T10**) |
 | Mini-app `initData` | Memory only | Short-lived, never persisted, never logged |
 | Seller sessions | Outside the account vault | A separate path, so no inventory-wide operation can touch them |
-| Login codes (seller and account OTPs) | Memory only | Never persisted, redacted in transcripts |
-| The vault key | OS keyring (DPAPI), unwrapped at unlock | Process memory only; dropped on lock |
+| Login codes (seller and account OTPs) | Memory only (`services/login_codes`, 5 min) | Never persisted, redacted in transcripts. **True of the automated path since §83 and false of the manual one until 2026-09-01** (§86): a worker handler's return value *becomes* `tasks.result`, a JSON column on disk served by `GET /tasks/{id}` and purged by nothing, and `_read_login_code` returned the digits — so every code ever read for a hand-sale was recoverable from `app.db` for ever. Now the result says `code_available` and nothing more, `POST …/login-code/reveal` takes it **once** and audits the digit *count*, and migration `c7d1e93a5b28` scrubbed the history. Another **N24**: a stated control this file asserted and the code did not implement |
+| The vault **pepper** | OS keyring (DPAPI on Windows), created on first use | Machine-bound, so a copied `app.db` is useless on another machine. Falls back to a constant where no keyring exists (headless CI) |
+| The vault **key** (DEK) | `settings.vault.key`, **wrapped** — in the database | Unwrapped at unlock with passphrase + pepper; process memory only, dropped on lock. **It is in `app.db`, not the keyring** — this row said "OS keyring" until 2026-09-01, which is precisely the belief that makes the database look disposable. Delete `app.db` and every `credential.enc` and encrypted backup becomes permanently undecryptable ([`DATABASE.md §3.20`](DATABASE.md), [`OPERATIONS.md §5`](OPERATIONS.md)) |
 
 Phone numbers are not secrets, but they are the identity of the asset: masked by default in
 the UI and exports, revealed deliberately.

@@ -8,14 +8,27 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 `eel/bottle/gevent` on `127.0.0.1:7777`), audited 2026-08-23. That audit is preserved in
 [`docs/audit/2026-08-23/`](docs/audit/2026-08-23/).
 
-> **Status (2026-08-29): connected to live Telegram, selling by hand, keeping the record.** Real
+> **Status (2026-09-01): six accounts sold by hand and settled; the data reset to fresh.** Real
 > operator accounts sign in; prices and each buyer's own books are read live — **near-real-time
 > from buyer channels (every minute), hourly from the bots** — and **ninety days of every
 > buyer's bot conversation and channel posts are kept per connected account**, topped up every
 > six hours. The selling engine — pre-flight, dialogue, classifier, settlement, recovery — is
-> exercised by **727 tests (722 pass, 5 skipped)** against an in-memory Telegram. `safe_mode`
-> still gates the one destructive step (signing an account out) until you turn it off
+> exercised by **777 tests (772 pass, 5 skipped)** across 72 files against an in-memory Telegram.
+> `safe_mode` still gates the one destructive step (signing an account out) until you turn it off
 > deliberately.
+>
+> **What the first real selling day taught, in one line each** (§79–§93): a hand-sale is now
+> *reserved on the server*, so a reload, a second tab and an automated run cannot collide over one
+> number (**D45**); a login code never reaches the database, and the ones that had been sitting in
+> `tasks.result` were scrubbed (§86); a code is *held a beat* before it is sent, so a stop inside
+> that window actually stops the hand-over (**D44**); an account that did not sell gets a
+> reversible **fate** rather than staying `sellable` (**D42**); an *unreachable* account is
+> rescued with a fresh exit instead of being written off (**D43**); and the session a buyer
+> refuses to pay for turns out to be **not ours** — the registrator's login, now counted and
+> reported before the number is handed over (**D46**).
+>
+> **The working data was reset on 2026-09-01** ([`OPERATIONS.md §5`](docs/OPERATIONS.md)). The
+> tree starts empty: set a passphrase, connect a Telegram account, import a folder.
 
 ---
 
@@ -280,7 +293,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 727 tests
+.venv/Scripts/python.exe -m pytest                    # 777 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 
@@ -298,7 +311,7 @@ file would publish a live account.
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 727 tests, incl. acceptance against the real folders
+├── tests/                    # 777 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

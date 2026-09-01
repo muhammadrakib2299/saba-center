@@ -165,6 +165,27 @@ empties tables; it never deletes the file.
    re-mints itself, and `TGSELL_SAFE_MODE` should be `true` in `.env` — fresh means safe.
 6. Delete the `pre-fresh-<date>/` folder (it is plaintext) once the fresh start is confirmed.
 
+**Or: set the whole directory aside** — done 2026-09-01 (SESSION §94), and the better choice
+when the answer to *"do I need any of this?"* is **no**.
+
+```
+data/  →  data.wiped-<stamp>/          # then start the app; it rebuilds data/ from nothing
+```
+
+It survives the same trap for a different reason. The procedure above keeps `vault.key` because
+the vault stays put; this one moves the key **with** the vault, so the two never separate and
+recovery is one `mv` back. What it must never become is a *partial* move: `app.db` and `vault/`
+in different places is the one arrangement that destroys both.
+
+- **The old backups belong to the old key.** `data.wiped-*/backups/` can only be decrypted by
+  `data.wiped-*/app.db`. The fresh tree mints its own key, so never mix the two sets — restoring
+  an old backup means restoring the whole old directory.
+- **Ignore it in git.** `data/` does not match `data.wiped-*/`, and the folder holds the same
+  live `.session` files as the live one. Both patterns are in `.gitignore` as of 2026-09-01; on a
+  public repo that gap is the difference between an ignored directory and a published account.
+- **Afterward is step 5 above, plus one more:** the vault passphrase is *set*, not entered — the
+  fresh tree has no key, so the first screen is first-run setup rather than unlock.
+
 ## 6. Housekeeping
 
 | Task | Cadence | Note |

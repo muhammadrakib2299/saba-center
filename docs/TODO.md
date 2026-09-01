@@ -60,32 +60,29 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       identity; update it by hand or stop trusting it. Every rotation still means editing `.env`
       on **both** machines.
 
-- [ ] **Seven sales await the buyers' confirmation.** All seven (TG-Lion 5 · $1.75, TG GET 2 ·
-      $0.60) were sold by hand on 28–29 Aug and none has `verified_at` — TG GET credits within
-      the hour, TG-Lion within 18 hours. The buyers' `Congrats` / `has been verified` lines will
-      arrive in the buyer record (below); today nothing reads them back into `sales`. See *point
-      reconciliation at the record*.
+> **The machine state below was reset on 2026-09-01** (SESSION §94, OPERATIONS §5). Items that
+> were counts of rows on this laptop — seven unconfirmed sales, 31 dead accounts, five dead proxy
+> rows, four stale `+972` price alerts — went with the database and are struck from this list.
+> What survives is the *gap each one exposed*, which a fresh import will meet again.
 
-- [ ] **The laptop's 31 dead accounts now leave inventory on their next verification (D41).**
-      All 31 answered *"Telegram holds no authorisation"* through a completed connection — the
-      sessions are revoked, the numbers may not be. Their pairs will move to
-      `data/quarantine/dead_session/` with the verdict, and the stock counts will stop
-      including them. What is still open is the *commercial* question: re-registering is an
-      operator step outside this app, and a re-import verifies whatever comes back. Pair with
-      the dead-stock report below, which is now a query over quarantine rather than over
-      `accounts`.
+- [ ] **Nothing reads a buyer's confirmation back into `sales`.** Six hand-sales settled on
+      2026-08-31 and exactly **one** was ever marked verified by anything other than the operator
+      clicking it. TG GET credits within the hour and TG-Lion within 18, and both say so in
+      writing — the lines arrive in the buyer record and stop there. Until reconciliation reads
+      them (below), `verified_at` means *a person looked*, not *the money landed*, and the Sales
+      page cannot tell the two apart.
 
-- [ ] **Five dead proxy rows, one account each** — the first import's exits (`auth_failed` under
-      the old security name). Every one of those accounts is dead anyway; the rows are harmless.
-      Delete when convenient, or leave them as the record of the outage.
+- [ ] **A refused sale reads `overdue`, not `blocked`.** `sales.blocked_at` and the *blocked ·
+      sign out* Window exist (§81) and `parse_event` handles TG GET's refusal exactly — verified
+      against both real messages: `kind=blocked`, right phone, `verification_seconds=86400`. But
+      nothing ingests the buyer's words automatically, so the column stayed `NULL` on the two
+      sales it was built for and the page told the operator to chase the buyer instead of naming
+      what was owed. One more thing reconciliation would fix.
 
-- [ ] **Acknowledge the four stale `💩IL +972 → $0.20` alerts.** The parser fix landed on
-      2026-08-28 (§59); the alerts predate it and sit unacknowledged on the Prices screen.
-
-- [ ] **Then: the first deliberate dry run, and after it the first automated live one.** Safe
-      mode is on and `live_runs_enabled = 0` on every buyer — two independent switches, neither
-      of which moves by accident. Seven sales by hand have proved the manual path; the
-      automated one has still never signed anything out on this machine.
+- [ ] **The first deliberate dry run, and after it the first automated live one.** Safe mode is on
+      and `live_runs_enabled = 0` on every buyer — two independent switches, neither of which
+      moves by accident. Selling by hand is now proved end to end, twice over and with the
+      failures documented; the automated path has still never signed anything out on this machine.
 
 ---
 
@@ -121,11 +118,12 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       touches the safety-critical `log_out` path and wants its own careful session. Until then the
       operator signs out by other means; the Window at least says the sign-out is what is owed.
 
-- [ ] **BOT-STAR is not "connected, never used".** The second account has **1,500 messages**
+- [ ] **BOT-STAR is not "connected, never used".** The connected account had **1,500 messages**
       with `@STTAR1_BOT` since 10 Aug — real traffic with a buyer the seeds mark inactive and
       the docs call dormant. Read its replies out of the record, write its markers and
       dialogue, and decide whether it joins the active three (**D23**: a form, a marker set, a
-      dry run).
+      dry run). *The stored copy went with the 2026-09-01 reset; the chat itself is still in
+      Telegram, and `sync_buyer_history` pulls ninety days back on connect.*
 
 - [ ] **[Q15] NewOne's status words, from the record.** *Open*, *Open again*, *Risk control
       active for this country* and *Time 2h* now sit in `buyer_channel_posts.text` under the

@@ -13,6 +13,7 @@ Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
 |---|------|---------|-------------|
 | A | Import and verify | Operator gives a local path | Yes |
 | B | Sell a batch (dry or live) | Operator confirms a run | **Settlement is not** |
+| B2 | **Sell one account by hand** | Operator opens the drawer on a row | Until *Record sale*; **the sign-out is not** |
 | C | Country full → retarget | A buyer says a country is full | Yes |
 | D | Real-time prices | Channels every 60s, bots hourly, or on demand | Yes |
 | E | Teach the classifier | An unknown transcript | Yes |
@@ -283,6 +284,61 @@ on, and that account's timeline. `run.finished` carries totals, earned cents, pe
 breakdown, and every state change.
 
 ---
+
+## 4b. Workflow B2 — sell one account by hand
+
+**Every completed sale in this system's history went through this path**, not through Workflow B.
+It deserves the same treatment.
+
+```
+  open the drawer on a row
+        │  POST /accounts/{phone}/manual-sale/start   ← idempotent
+        ▼
+  RESERVED  · Offer(source=manual, verdict=NULL), account → offered      (D45)
+        │    no run's pre-flight and no second tab can take the number
+        │
+        │  step 1 — copy the number, paste it into the buyer's bot
+        ▼
+  the buyer starts a sign-in, and asks us for the code
+        │  step 2 — "The buyer asked — get the code"
+        │  POST …/login-code  → reservation stage = otp_requested
+        ▼
+  the reader dials the account through its own exit, and the code is
+  held in memory for five minutes — never in the database              (§86)
+        │  POST …/login-code/reveal   ← once, audited by digit count
+        ▼
+  step 3 — record what the buyer said
+        │  POST …/manual-sale {offer_id}   ← the reservation IS the key
+        ▼
+  SOLD · the reservation becomes the sale — one hand-sale, one offer
+        │
+        └─ sign_out? ─ yes → settlement's one-way door (§6): confirm token,
+                              archive, the single log_out call site
+                       no  → settled here
+
+  or, at any point before Record:
+      Close            → the account goes back to exactly what it was
+      a fate           → Frozen · Banned · Dead · Deleted, reversible   (D42)
+      neither (tab shut) → release_abandoned_sales gives it back within the hour
+```
+
+**Four rules this flow enforces that the batch flow gets for free.**
+
+1. **The account is spoken for while the drawer is open.** That is what `offered` has always
+   meant, so no new state was invented and no filter had to learn one. The cost is honest:
+   inventory counts move on a sale that may not happen.
+2. **Starting twice is one sale.** A reload, a double click and a second tab resume the same
+   reservation; recording twice replays the first answer rather than booking the number again.
+3. **The buyer's turn comes first.** Telegram sends a code only once the buyer starts the
+   sign-in, so the button says so and reading early spends a rate-limited attempt for nothing
+   (**D44**, §77).
+4. **Cancel never overrides a fate.** The drawer can end with *frozen* and then close; restoring
+   `sellable` on top of that would undo what the operator just recorded.
+
+**What still has to be true before step 1**, and is shown above it: the seven readiness checks —
+credentials → exit → **signs in** → **other sessions** → 2FA → country → buyer. The fourth is the
+one that decides whether the buyer will ever pay (**D46**), and none of them blocks the sale: a
+sale agreed out of band is still worth recording, and recording never dials.
 
 ## 5. Pre-flight
 

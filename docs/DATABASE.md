@@ -173,6 +173,7 @@ exit. Rows migrated from before the change carry the literal fingerprint `legacy
 | `cost_cents` | INTEGER | **[Q1]** — null until answered; the column exists from day one (**M1**) |
 | `register_time` / `imported_at` / `last_verified_at` | TEXT | |
 | `verify_result` | TEXT | `alive`/`dead`/`unreachable`/`needs_2fa` |
+| `other_sessions` / `other_sessions_at` | INTEGER / TEXT | How many authorizations **besides ours** were live at the last verification, and when that was counted. **This is what a buyer refuses to pay for** — TG GET's *"you have an active session you haven't logged out from"* is about the registrator's login, not ours (**D46**, **B7b**). Read on the same dial as the snapshot, never allowed to change a verdict. `NULL` means nobody has looked, which is a different fact from `0` and is drawn differently. Recorded, never reset: **Q10** |
 | `held_reason` | TEXT | the `keep/` policy, finally written down (**M7**) |
 | `disposition` | TEXT | CHECK enum, **nullable** — `frozen` \| `banned` \| `dead` \| `deleted`. *Why* an account was set aside by hand: the operator's own verdict on stock that did not sell (TG GET's `frozen by the company`, a session gone dead). Only ever non-null while `availability = quarantined`; `NULL` is the generic *Set aside*. Cleared on release. Distinct from Telegram's refusal at verification, which removes the row (**D41**) |
 | `sold_offer_id` | INTEGER | Which offer sold it. Documented from P3 and **not migrated until 2026-08-26** — settlement and reconciliation both assigned it and SQLAlchemy dropped it on every flush. No FK: a legacy ledger row may name an offer that predates this database |
@@ -374,6 +375,19 @@ written as the dialogue walks the script: `submitting_number` → `awaiting_otp_
 this — *the number has been submitted*, *the buyer has asked for the code* and *the buyer is
 holding the account* are three different facts, and the console needs all three (**D44**). An
 offer from before this column simply has none; no verdict changes.
+
+**A manual offer with no verdict is a hand-sale in progress** (**D45**). Opening *Sell by hand*
+inserts `Offer(source="manual", verdict=NULL)` and moves the account to `offered`; that row **is**
+the reservation, and `source='manual' AND verdict IS NULL AND state NOT IN (settled, aborted,
+needs_attention)` is the whole query behind it. It keeps a run's pre-flight and a second tab off
+the number, it makes starting idempotent, and on record it is **reused** rather than joined by a
+second offer — one hand-sale is one row. `release_abandoned_sales` aborts one older than an hour,
+because closing the browser tab makes a reservation by accident.
+
+`sign_out_required` means *a sign-out is owed on this offer*, not *this buyer demands one*: the
+automated path writes `interpreter.sign_out_required or requires_sign_out` and the manual path
+now writes `sign_out or buyer.requires_sign_out`. The *"Handed over, but still signed in"* alert
+keys on it, so an optional sign-out the operator asked for and that then failed is watched too.
 
 `handover_ack_at` is when the buyer acknowledged **this** number back to us. It is what
 lets a sign-out happen without a `sold` verdict (**D29**), and it is deliberately a fact
@@ -608,8 +622,13 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
 
 - Alembic from the first commit; never `create_all` outside tests. `schema.ensure_schema()`
   upgrades to head on every startup — a desktop tool has no separate migrate step — so a new
-  column ships and applies in one boot. Head is `b5e2a1c8f3d7` as of 2026-08-28 (the two
-  `buyer_balances` additions: `account_id`, then `seller_account_id`).
+  column ships and applies in one boot. Head is **`d4a7f1b60e29`** as of 2026-09-01
+  (`accounts.other_sessions`). The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`)
+  → `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →
+  `c7d1e93a5b28` (**scrub the login codes that were stored in `tasks.result`**) → `d4a7f1b60e29`.
+- **One of those cannot be reversed, and says so.** `c7d1e93a5b28` nulls `tasks.result` for every
+  historical `read_login_code` row; its `downgrade` is a deliberate no-op, because a migration
+  cannot un-forget a secret. The task rows stay, so *that* a code was read on some date survives.
 - Any migration that changes data ships with a reversible path or an explicit refusal, and is
   exercised against a **copy of the real database** first. This data cannot be regenerated.
 - **One use case, one transaction** — except settlement, which is deliberately split because

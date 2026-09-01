@@ -488,6 +488,13 @@ async def export_conversation(
     finally:
         await client.close()
 
+    # Trim to the cap *here*, while the list is still newest-first. The walk overshoots by up
+    # to a page — it appends a whole page and only then notices it is over — so a trim has to
+    # happen somewhere. Doing it after the reverse (`messages[:cap]`, as it was) kept the
+    # OLDEST `cap` and silently dropped the newest, which is the opposite of what "the last
+    # ninety days" means: the file stopped short of today, and the foot of it blamed the cap
+    # in a way that reads as though the far end had been cut.
+    del messages[cap:]
     messages.reverse()  # oldest first — the order a person reads a chat in
     with session_scope() as session:
         audit.record(
@@ -522,7 +529,7 @@ async def export_conversation(
         days=days,
         since=since,
         until=until,
-        messages=messages[:cap],
+        messages=messages,
         truncated=truncated,
         note=note,
     )

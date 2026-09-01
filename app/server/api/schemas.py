@@ -385,6 +385,17 @@ class ImportSummary(BaseModel):
     operator_note: str | None
     status: str
     """running · completed · failed — the import's own lifecycle, from the run row."""
+    admitted: int = 0
+    """How many of this import's accounts Telegram actually accepted, *now*.
+
+    `imported` is what the import did: it took custody of a pair and wrote a row. Admission
+    is a later and different question, and the two can disagree completely — Batch08 on
+    2026-09-01 imported 11 and was admitted 0, because every session had been revoked. The
+    history row said "Imported 11" and the operator would have read that as eleven accounts
+    gained (**D41**: custody and admission are separate)."""
+    refused: int = 0
+    """Distinct numbers this import put in quarantine and nobody has resolved — almost always
+    a session Telegram refused after the files were safely copied."""
 
 
 class ActiveImportOut(BaseModel):
@@ -860,9 +871,16 @@ class ReconcileResultOut(BaseModel):
 
 class SaleOut(BaseModel):
     id: int
+    phone: str = ""
+    """The number itself, so the row can offer the same reveal-and-copy the Inventory table
+    does. Masking is a display affordance here, not a boundary — `AccountSummary` has always
+    sent both, and a sale the operator made is a number they already hold."""
     phone_masked: str
     country_iso: str | None
     country_name: str | None = None
+    dial_code: str | None = None
+    """So the country reads `🇵🇹 Portugal +351` as it does on Inventory, rather than the
+    flag and name alone."""
     buyer: str
     price_cents: int
     price_display: str
@@ -875,6 +893,14 @@ class SaleOut(BaseModel):
     """When the buyer refused to verify while our session was still live (TG GET's active-session
     "wait 24 hours"). A blocked, unverified sale is pending on *our* sign-out, so its Window reads
     "blocked — sign out" rather than a countdown."""
+    rejected_at: datetime | None = None
+    """When the buyer refused this sale outright — TG GET's "Number verification expired ..
+    Nothing was added to your balance.. Reason: Number deleted or withdrawn".
+
+    A different fact from both `verified_at` and `blocked_at`: blocked is pending on *our*
+    sign-out and can still pay, refused is over and never will. The column was read by
+    `notifications` and `reporting` and written by nothing, so a refused sale showed as
+    *pending* for ever and was chased daily for money that could not come."""
     source: str
     adjustment_cents: int = 0
     """Signed total of this sale's corrections (**B19**). The sale itself is never edited,

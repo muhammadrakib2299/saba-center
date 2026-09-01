@@ -124,3 +124,214 @@ def test_active_imports_appears_after_starting_an_import_through_the_api(
 
     assert run_once() is True  # the import completes, so nothing stays active
     assert client.get("/api/v1/imports/active").json() == []
+
+
+# ------------------------------------------------- one import of a folder at a time
+
+
+def test_a_second_start_while_one_is_in_flight_returns_the_running_task(
+    data_dir: Path, client, tmp_path: Path
+) -> None:
+    """The page's own guard is React state and a courtesy, not a guarantee.
+
+    A second tab, a click before `/imports/active` has resolved, or a plain POST all used to
+    reach the enqueue and get a *second* worker task over the same folder. Nothing was
+    corrupted — `accounts.phone` is unique and each pair commits on its own — but the loser
+    of the race produced a second run in the history and a column of items quarantined as
+    "unexpected failure: UNIQUE constraint failed" for accounts that had imported perfectly
+    well a second earlier.
+    """
+    source = tmp_path / "delivery"
+    make_pair(source, PHONE_A)
+    _unlock(client)
+    body = {"source_path": str(source), "verify_after": False, "check_proxies": False}
+
+    first = client.post("/api/v1/imports", json=body, headers=CSRF)
+    second = client.post("/api/v1/imports", json=body, headers=CSRF)
+
+    assert first.status_code == 202 and second.status_code == 202
+    assert second.json()["id"] == first.json()["id"], "the caller gets the running task back"
+    with session_scope() as session:
+        tasks = session.scalars(select(Task).where(Task.kind == "import_path")).all()
+        assert len(tasks) == 1, f"one folder, one task in flight — found {len(tasks)}"
+
+
+def test_a_different_folder_is_never_blocked_by_one_already_running(
+    data_dir: Path, client, tmp_path: Path
+) -> None:
+    """The guard is about *this* folder. Two deliveries at once is not the problem."""
+    a, b = tmp_path / "a", tmp_path / "b"
+    make_pair(a, PHONE_A)
+    make_pair(b, "351960111222")
+    _unlock(client)
+
+    first = client.post(
+        "/api/v1/imports",
+        json={"source_path": str(a), "verify_after": False, "check_proxies": False},
+        headers=CSRF,
+    )
+    second = client.post(
+        "/api/v1/imports",
+        json={"source_path": str(b), "verify_after": False, "check_proxies": False},
+        headers=CSRF,
+    )
+    assert second.json()["id"] != first.json()["id"]
+    with session_scope() as session:
+        assert len(session.scalars(select(Task).where(Task.kind == "import_path")).all()) == 2
+
+
+def test_the_same_folder_can_be_imported_again_once_the_first_has_finished(
+    data_dir: Path, client, tmp_path: Path
+) -> None:
+    """**B1**: re-running over the same folder is the intended way to work, and a guard that
+    outlived the run would have made that impossible. This is why a static idempotency key
+    was wrong for it — `enqueue` would return the first task for ever."""
+    from app.server.worker import run_once
+
+    source = tmp_path / "delivery"
+    make_pair(source, PHONE_A)
+    _unlock(client)
+    body = {"source_path": str(source), "verify_after": False, "check_proxies": False}
+
+    first = client.post("/api/v1/imports", json=body, headers=CSRF)
+    assert run_once() is True  # it finishes
+
+    second = client.post("/api/v1/imports", json=body, headers=CSRF)
+    assert second.json()["id"] != first.json()["id"], "a finished run must not block the next"
+
+
+# ------------------------------------- what the import did vs what Telegram allowed
+
+
+def test_the_history_row_reports_admission_not_just_custody(
+    data_dir: Path, client, tmp_path: Path
+) -> None:
+    """`imported` is what the import did. `admitted` is what it was allowed to keep.
+
+    Batch08 on 2026-09-01 imported 11 and was admitted 0 — every session had been revoked,
+    and the health scan quarantined all eleven within two minutes. The history row still read
+    "Imported 11" in green, directly above a row reading "Imported 2" that really had gained
+    two, while the report modal one click away said "Taken in 11 · Admitted 0 · Refused by
+    Telegram 11". Custody and admission are separate (**D41**) and the row now says which.
+    """
+    from app.server.domain.states import QuarantineReason
+    from app.server.infra.models import Account, QuarantineItem
+    from app.server.worker import run_once
+
+    source = tmp_path / "delivery"
+    make_pair(source, PHONE_A)
+    make_pair(source, "351960111222")
+    _unlock(client)
+    client.post(
+        "/api/v1/imports",
+        json={"source_path": str(source), "verify_after": False, "check_proxies": False},
+        headers=CSRF,
+    )
+    assert run_once() is True
+
+    rows = client.get("/api/v1/imports").json()
+    assert rows[0]["imported"] == 2 and rows[0]["admitted"] == 2, "both admitted at first"
+    assert rows[0]["refused"] == 0
+    import_id = rows[0]["id"]
+
+    # Telegram refuses one of them after the fact — the pair is quarantined and the account
+    # taken back out of inventory, which is exactly what a dead session does.
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE_A))
+        session.add(
+            QuarantineItem(
+                import_id=import_id,
+                reason=QuarantineReason.DEAD_SESSION,
+                phone=PHONE_A,
+                filename=f"{PHONE_A}.session",
+                stored_path="x",
+                source_path="y",
+                note="Telegram answered dead",
+            )
+        )
+        session.delete(account)
+
+    rows = client.get("/api/v1/imports").json()
+    assert rows[0]["imported"] == 2, "what the import did does not change afterwards"
+    assert rows[0]["admitted"] == 1, "and what it kept does"
+    assert rows[0]["refused"] == 1
+
+
+def test_quarantined_counts_numbers_not_files(data_dir: Path, client, tmp_path: Path) -> None:
+    """A refused pair puts *two* rows in quarantine — the session and its sidecar. The
+    operator counts numbers, so eleven refused accounts must not read as twenty-two."""
+    from app.server.domain.states import QuarantineReason
+    from app.server.infra.models import QuarantineItem
+    from app.server.worker import run_once
+
+    source = tmp_path / "delivery"
+    make_pair(source, PHONE_A)
+    _unlock(client)
+    client.post(
+        "/api/v1/imports",
+        json={"source_path": str(source), "verify_after": False, "check_proxies": False},
+        headers=CSRF,
+    )
+    assert run_once() is True
+    import_id = client.get("/api/v1/imports").json()[0]["id"]
+
+    with session_scope() as session:
+        for name in (f"{PHONE_A}.session", f"{PHONE_A}.json"):
+            session.add(
+                QuarantineItem(
+                    import_id=import_id,
+                    reason=QuarantineReason.DEAD_SESSION,
+                    phone=PHONE_A,
+                    filename=name,
+                    stored_path="x",
+                    source_path="y",
+                )
+            )
+
+    assert client.get("/api/v1/imports").json()[0]["refused"] == 1, "one number, not two files"
+
+
+def test_quarantine_is_counted_in_numbers_everywhere_it_is_shown(
+    data_dir: Path, client, tmp_path: Path
+) -> None:
+    """One fact, three places, and they used to disagree.
+
+    A refused pair puts two rows in quarantine — the session and its sidecar. The eleven
+    accounts Telegram rejected out of Batch08 on 2026-09-01 were badged **22** in the sidebar
+    and on the Imports tab, while the History column beside them said **11**. The number an
+    operator reads as "how much of my stock is no good" is a count of numbers.
+    """
+    from app.server.domain.states import QuarantineReason
+    from app.server.infra.models import QuarantineItem
+    from app.server.services.importing import open_quarantine_count
+
+    _unlock(client)
+    with session_scope() as session:
+        for phone in (PHONE_A, "351960111222"):
+            for name in (f"{phone}.session", f"{phone}.json"):
+                session.add(
+                    QuarantineItem(
+                        reason=QuarantineReason.DEAD_SESSION,
+                        phone=phone,
+                        filename=name,
+                        stored_path="x",
+                        source_path="y",
+                    )
+                )
+        # A file with no number of its own still has to be counted, or it disappears.
+        session.add(
+            QuarantineItem(
+                reason=QuarantineReason.LEGACY_MARKER,
+                phone=None,
+                filename="49151.dead_session",
+                stored_path="x",
+                source_path="y",
+            )
+        )
+
+    with session_scope() as session:
+        assert open_quarantine_count(session) == 3, "two numbers and one nameless file"
+
+    # …and the badge the sidebar reads says the same thing, not "five files".
+    assert client.get("/api/v1/health").json()["open_quarantine"] == 3
+    assert len(client.get("/api/v1/quarantine").json()) == 5, "the list is still per file"

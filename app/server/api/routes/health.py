@@ -12,8 +12,9 @@ from sqlalchemy.orm import Session
 from ... import __version__
 from ...config import get_settings
 from ...domain.states import TaskState
-from ...infra.models import Account, QuarantineItem, Task
+from ...infra.models import Account, Task
 from ...infra.secrets import secret_box
+from ...services.importing import open_quarantine_count
 from ..deps import db_session, require_operator
 from ..schemas import HealthOut, JobStatusOut
 
@@ -43,10 +44,9 @@ def health(session: Session = Depends(db_session)) -> HealthOut:
         data_dir=str(settings.data_dir),
         accounts=session.scalar(select(func.count(Account.id)).where(Account.deleted_at.is_(None)))
         or 0,
-        open_quarantine=session.scalar(
-            select(func.count(QuarantineItem.id)).where(QuarantineItem.resolved_at.is_(None))
-        )
-        or 0,
+        # Numbers, not files. This badges the sidebar and the dashboard, and a refused pair
+        # puts two rows in quarantine — so eleven dead accounts read as 22.
+        open_quarantine=open_quarantine_count(session),
         pending_tasks=session.scalar(
             select(func.count(Task.id)).where(Task.state.in_([TaskState.PENDING, TaskState.LEASED]))
         )

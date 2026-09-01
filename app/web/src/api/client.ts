@@ -728,6 +728,10 @@ export type ImportProgress = {
   quarantined: number;
   failed: number;
   percentage: number;
+  /** The number of the pair just finished, masked. Empty before the first one lands. */
+  current: string;
+  /** What happened to it: imported · duplicate · quarantined · resolved. */
+  current_outcome: string;
 };
 
 export type Task = {
@@ -1030,6 +1034,12 @@ export type ImportSummary = {
   operator_note: string | null;
   /** running · completed · failed — the import's own lifecycle. */
   status: string;
+  /** Accounts Telegram accepted and that are still in inventory, counted now. `imported` is
+   *  what the import did; this is what it was allowed to keep, and they can differ entirely. */
+  admitted: number;
+  /** Distinct numbers from this import sitting in quarantine now — unreadable when copied, or
+   *  refused by Telegram afterwards. `quarantined` only ever knew about the first kind. */
+  refused: number;
 };
 
 export type ImportReport = {
@@ -1523,9 +1533,13 @@ export type MarkerTestResult = {
 
 export type SaleRow = {
   id: number;
+  /** The number itself, so the row can reveal and copy it the way Inventory does. */
+  phone: string;
   phone_masked: string;
   country_iso: string | null;
   country_name: string | null;
+  /** So the country cell reads `Portugal +351`, as Inventory's does. */
+  dial_code: string | null;
   buyer: string;
   price_cents: number;
   price_display: string;
@@ -1537,6 +1551,10 @@ export type SaleRow = {
   /** When the buyer refused to verify while our session was still live (TG GET's active-session
    *  "wait 24 hours"). A blocked, unverified sale is pending on our sign-out, not the clock. */
   blocked_at: string | null;
+  /** When the buyer refused this sale outright — "Number verification expired .. Nothing was
+   *  added to your balance". Distinct from `blocked_at`: blocked can still pay once we sign
+   *  out, refused never will. Without it a refused sale read *pending* for ever. */
+  rejected_at: string | null;
   source: string;
   /** Signed total of this sale's corrections. The sale itself is never edited (B19). */
   adjustment_cents: number;

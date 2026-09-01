@@ -107,7 +107,19 @@ def progress_payload(report: Any) -> dict[str, Any]:
     ``report`` is the importer's :class:`~app.server.services.importing.ImportReport`,
     which the worker's progress callback receives after the scan and after every pair.
     """
+    from .domain.phones import mask
+
     total = int(report.total or 0)
+    # The pair the importer has just finished with. The callback fires once per pair, so this
+    # is the newest item there is — "last done" rather than "in progress", and worth saying
+    # plainly: a bar that only moves tells the operator a folder is being read, and a number
+    # tells them *which* one, which is what they need when a big delivery slows down.
+    #
+    # It is deliberately not called "health checking". The import loop copies files; proving
+    # a sign-in happens afterwards, in its own tasks, and the report's Health scan is where
+    # that progress lives. Saying otherwise here would describe work that is not running yet.
+    items = getattr(report, "items", None) or []
+    last = items[-1] if items else None
     return {
         "status": "running",
         "total": total,
@@ -117,6 +129,8 @@ def progress_payload(report: Any) -> dict[str, Any]:
         "quarantined": int(report.quarantined),
         "failed": int(report.failed),
         "percentage": round((report.found * 100) / total) if total else 100,
+        "current": mask(last.phone) if last and last.phone else "",
+        "current_outcome": last.outcome.value if last else "",
     }
 
 

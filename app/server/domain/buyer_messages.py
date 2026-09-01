@@ -160,12 +160,77 @@ _TGGET_FROZEN = re.compile(
     r"account\s*\+?(?P<phone>\d{6,15})\s+is\s+frozen\s+by\s+the\s+company", re.I
 )
 
+#: ⚠️ Number verification expired..
+#:  - Number: +380964802015
+#:  - Nothing was added to your balance..
+#:  - Reason: Number deleted or withdrawn..
+#:
+#: The end of a sale, and it needs an *event* rather than only a marker. A marker serves
+#: `classify`, which reads a run's own dialogue; this message arrives unprompted hours later
+#: and is read by `reconciliation`, which works on `parse_event` alone. The marker added
+#: alongside it on 2026-09-01 was therefore never going to reach the sale — the fix that
+#: writes `rejected_at` could not fire without this pattern.
+#:
+#: The number is on its own line, so `re.S` and a bounded gap; "Nothing was added" is what
+#: distinguishes it from every other "expired" the bot says.
+_TGGET_EXPIRED = re.compile(
+    r"number\s+verification\s+expired.{0,80}?\+?(?P<phone>\d{6,15})", re.I | re.S
+)
+
 #: 🇨🇺 The code sent to number +5356621217 /cancel
 #:
 #: The buyer has started the sign-in and wants the login code. The country flag in front and
 #: the ``/cancel`` behind are noise; the sentence is the event.
+#:
+#: BOT - STAR's own wording — ``- Enter the code sent to the number 963982272117 🇸🇾 .`` —
+#: falls inside this pattern already, which is why that buyer needs no code-request pattern
+#: of its own. Two bots, one sentence; the "Enter" and the trailing flag are noise too.
 _TGGET_CODE_SENT = re.compile(
     r"code\s+sent\s+to\s+(?:the\s+)?number\s*\+?(?P<phone>\d{6,15})", re.I
+)
+
+# ---------------------------------------------------------------- BOT - STAR
+#
+# Read off 1,673 real messages (2026-06-03 → 09-01) plus the live chat. This buyer's shape
+# is unlike the other two in one way that matters: **the receipt is not the end of the
+# hand-over, it is the middle of it**. The account is acknowledged, the price is offered on
+# an inline button, and nothing is paid until our own session is gone:
+#
+#     🇹🇭 Account +66623499250 received!
+#     ❗️ To confirm the account, please log out
+#     then return to the bot and use the button below
+#     [ You will get 0.32$ ]
+#
+#: The receipt. ``Account`` and ``received`` sit either side of the number here, where TG
+#: GET writes them adjacent (``Account received - Number • +351…``) — so the two patterns
+#: cannot match each other's message, and neither needed loosening to fit the other.
+#: The price is **not** in the text: it is the label of the inline button, which is why this
+#: event carries no ``price_cents`` and the dialogue captures the quote separately.
+_BOTSTAR_RECEIVED = re.compile(r"account\s*\+(?P<phone>\d{6,15})\s+received", re.I)
+
+#: 🎉 Congratulations, number +66820937389 confirmed
+#:
+#: The credit, and it arrives **unprompted and hours later** — seven of them landed in a
+#: six-minute burst on 2026-09-01 for numbers handed over at 02:31. So it is reconciliation's
+#: to read, not a run's to wait for.
+_BOTSTAR_CONFIRMED = re.compile(
+    r"congratulations,?\s*(?:the\s+)?number\s*\+?(?P<phone>\d{6,15})\s+confirmed", re.I
+)
+
+#: 📵 | The number +584146015673 🇻🇪 is rejected due to spam!
+_BOTSTAR_SPAM = re.compile(
+    r"number\s*\+?(?P<phone>\d{6,15})[^\n]{0,24}?is\s+rejected\s+due\s+to\s+spam", re.I
+)
+
+#: ❕ The account cannot be confirmed because the bot session with the number has been
+#: removed +584248888865!
+#:
+#: The failure this buyer's protocol invites: "log out" means *our* session, and terminating
+#: every other session takes the buyer's newly created one with it. The account is already
+#: gone by the time this arrives, so it is a refusal and not something to retry.
+_BOTSTAR_SESSION_GONE = re.compile(
+    r"cannot\s+be\s+confirmed\s+because\s+the\s+bot\s+session.*?\+?(?P<phone>\d{6,15})",
+    re.I | re.S,
 )
 
 
@@ -268,6 +333,14 @@ def parse_event(text: str) -> BuyerEvent | None:
             raw=raw,
         )
 
+    if (m := _TGGET_EXPIRED.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.REJECTED,
+            normalise_phone(m.group("phone")),
+            detail="the verification window expired and nothing was credited",
+            raw=raw,
+        )
+
     if (m := _TGGET_RECEIVED.search(raw)) is not None:
         window = _TGGET_WINDOW.search(raw)
         return BuyerEvent(
@@ -294,6 +367,40 @@ def parse_event(text: str) -> BuyerEvent | None:
             normalise_phone(m.group("phone")),
             price_cents=to_cents(m.group("amount")) or bare_to_cents(m.group("amount")),
             detail="credited",
+            raw=raw,
+        )
+
+    # BOT - STAR, last: every pattern above is a different sentence, and putting these here
+    # means nothing that worked before can be shadowed by them.
+    if (m := _BOTSTAR_SESSION_GONE.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.REJECTED,
+            normalise_phone(m.group("phone")),
+            detail="the buyer's own session was signed out with ours; it cannot confirm",
+            raw=raw,
+        )
+
+    if (m := _BOTSTAR_SPAM.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.REJECTED,
+            normalise_phone(m.group("phone")),
+            detail="refused as spam",
+            raw=raw,
+        )
+
+    if (m := _BOTSTAR_CONFIRMED.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.SOLD,
+            normalise_phone(m.group("phone")),
+            detail="confirmed",
+            raw=raw,
+        )
+
+    if (m := _BOTSTAR_RECEIVED.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.RECEIVED,
+            normalise_phone(m.group("phone")),
+            detail="acknowledged; pays once our session is gone and the button is pressed",
             raw=raw,
         )
 

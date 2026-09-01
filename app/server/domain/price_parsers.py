@@ -56,6 +56,20 @@ _TGGET_CAP = re.compile(
     r"^(?P<iso>[A-Z]{2})\s*\+(?P<dial>\d{1,4})\s*(?:→|->)\s*\$?(?P<amount>[\d.,]+)\s*\$?"
 )
 
+#: ``1-🇫🇰 +500-FK: $8`` — BOT - STAR's ``/cap``.
+#:
+#: The same colon shape as TG-Lion's list, with two differences that were enough to make the
+#: whole list unreadable: every line is numbered (``1-``, ``29-``), and the currency mark sits
+#: *in front of* the amount. ``_strip_leading_junk`` already removes the ordinal, so only the
+#: dollar's side differs — ``$8`` where TG-Lion writes ``0.40$``. Kept as its own pattern
+#: rather than making the ``$`` optional on both sides of ``_TGLION_LIST``, because a regex
+#: that accepts a currency mark anywhere also accepts lines neither buyer sends, and this
+#: file's contract is that every format here was captured verbatim from a real chat.
+_BOTSTAR_CAP = re.compile(
+    r"^\+(?P<dial>\d{1,4})\s*[–\-—]\s*(?P<iso>[A-Z]{2})\s*[:：]\s*\$\s*(?P<amount>[\d.,]+)"
+    r"(?P<tail>.*)$"
+)
+
 #: ``+7 | 🇷🇺 | Russia | 1.4$`` — pipe-separated, with a variable number of fields. The dial
 #: code's ``+`` is optional: TG-Lion's channel prints ``62 | 🇮🇩 | Indonesia | 0.20$`` with the
 #: bare code. The ISO-agreement check downstream is what keeps a bare number honest.
@@ -222,6 +236,24 @@ def parse_line(line: str) -> PriceQuote | None:
         if qty == 0:
             tail_full = Capacity.FULL
         return PriceQuote(iso, code, cents, tail_full, qty, raw)
+
+    if (m := _BOTSTAR_CAP.match(text)) is not None:
+        iso, dial = m.group("iso").lower(), m.group("dial")
+        if (code := _agreed_dial(dial, iso)) is None:
+            return None
+        cents = to_cents(f"${m.group('amount')}")
+        if cents is None:
+            return None
+        tail = m.group("tail")
+        qty = _quantity(raw, after=tail)
+        return PriceQuote(
+            iso,
+            code,
+            cents,
+            Capacity.FULL if (qty == 0 or _FULL.search(tail)) else capacity,
+            qty,
+            raw,
+        )
 
     if (m := _TGGET_CAP.match(text)) is not None:
         iso, dial = m.group("iso").lower(), m.group("dial")

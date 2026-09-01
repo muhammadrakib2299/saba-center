@@ -678,6 +678,19 @@ class TelethonSellerSession:
         return out
 
     async def await_reply(self, peer: PinnedPeer, after_id: int, timeout_s: int) -> list[Message]:
+        """Wait for what the buyer says next — including when it says it by editing.
+
+        A bot's answer does not always arrive as a new message. TG GET posts **"🔄
+        Processing, please wait..."** the instant a number lands and then *edits that same
+        message* into the answer — "The code sent to number +351964263327". Listening for
+        `NewMessage` alone hears only the placeholder, and the acknowledgement the whole
+        sale turns on never arrives: watched live on 2026-09-01, one bubble at 08:35, two
+        different texts.
+
+        So edits count as replies. The caller sees a second `Message` carrying the same id
+        and the new text, which is exactly what happened from its point of view: the buyer
+        said something.
+        """
         from telethon import events
 
         collected: list[Message] = []
@@ -688,17 +701,26 @@ class TelethonSellerSession:
             if not future.done():
                 future.set_result(None)
 
-        self._client.add_event_handler(on_message, events.NewMessage(from_users=peer.peer_id))
+        handlers = (
+            (on_message, events.NewMessage(from_users=peer.peer_id)),
+            (on_message, events.MessageEdited(from_users=peer.peer_id)),
+        )
+        for handler, event_type in handlers:
+            self._client.add_event_handler(handler, event_type)
         try:
             await asyncio.wait_for(future, timeout=timeout_s)
         except TimeoutError:
             pass
         finally:
-            self._client.remove_event_handler(on_message)
+            for handler, event_type in handlers:
+                self._client.remove_event_handler(handler, event_type)
 
         if not collected:
+            # `>= after_id` is deliberate, not an off-by-one. An edit leaves the id where it
+            # was, so a message already seen once can still be carrying words we have not
+            # read. The caller drops what it has genuinely already read, by id *and* text.
             collected = [
-                m for m in await self.history(peer, limit=20) if m.id > after_id and not m.outgoing
+                m for m in await self.history(peer, limit=20) if m.id >= after_id and not m.outgoing
             ]
         return collected
 

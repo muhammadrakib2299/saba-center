@@ -195,12 +195,10 @@ def stats(session: Session) -> dict[str, Any]:
         )
         or 0
     )
-    open_quarantine = (
-        session.scalar(
-            select(func.count(QuarantineItem.id)).where(QuarantineItem.resolved_at.is_(None))
-        )
-        or 0
-    )
+    # Numbers, not files — the same count the sidebar badge and the Imports tab show.
+    from .importing import open_quarantine_count
+
+    open_quarantine = open_quarantine_count(session)
     # Liveness is a different axis from availability, and the table's quick filters used to
     # read `banned` out of the availability map — where it can never appear, so the count was
     # silently always zero. Both axes are now returned, and neither has to be guessed from

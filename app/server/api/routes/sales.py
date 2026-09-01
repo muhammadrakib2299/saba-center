@@ -14,11 +14,12 @@ from sqlalchemy.orm import Session
 
 from ...domain.errors import NotFoundError
 from ...domain.money import format_cents
-from ...domain.phones import country_name, mask
+from ...domain.phones import country_name, dial_code_for, mask
 from ...infra.db import utcnow
 from ...infra.models import Buyer, Offer, Sale, SaleAdjustment, Transcript
 from ...services import audit
 from ..deps import db_session, require_operator
+from ..downloads import attachment
 from ..schemas import Page, SaleAdjustRequest, SaleOut, SalesSummaryOut
 
 router = APIRouter(tags=["sales"])
@@ -72,9 +73,11 @@ def list_sales(
         items=[
             SaleOut(
                 id=sale.id,
+                phone=sale.account_phone,
                 phone_masked=mask(sale.account_phone),
                 country_iso=sale.account_country_iso,
                 country_name=country_name(sale.account_country_iso),
+                dial_code=dial_code_for(sale.account_country_iso),
                 buyer=buyer_key,
                 price_cents=sale.price_cents,
                 price_display=format_cents(sale.price_cents),
@@ -84,6 +87,7 @@ def list_sales(
                 verification_deadline_at=sale.verification_deadline_at,
                 verified_at=sale.verified_at,
                 blocked_at=sale.blocked_at,
+                rejected_at=sale.rejected_at,
                 source=sale.source,
                 adjustment_cents=int(adjustments.get(sale.id, 0)),
                 net_cents=sale.price_cents + int(adjustments.get(sale.id, 0)),
@@ -243,7 +247,7 @@ def export_csv(
     return StreamingResponse(
         iter([buffer.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="sales.csv"'},
+        headers={"Content-Disposition": attachment("sales.csv")},
     )
 
 

@@ -173,3 +173,49 @@ def test_a_chat_that_is_not_this_accounts_is_not_read(client, fake_gateway) -> N
     assert client.get(f"{BASE}/conversations/99999/export.txt").status_code == 404
     assert client.get("/api/v1/sellers/447700900999/conversations/1/export.txt").status_code == 404
     assert not any(call[0] == "read" for call in fake_gateway.calls)
+
+
+def _one_an_hour(now: datetime, count: int) -> list[ChatMessage]:
+    """``count`` messages an hour apart — close enough together that the ninety-day window
+    never cuts them, so the cap is the only thing that can."""
+    return [
+        ChatMessage(
+            id=10_000 - i,
+            at=(now - timedelta(hours=i + 1)).isoformat(),
+            outgoing=False,
+            sender="TG-Lion",
+            text=f"line {i}",
+        )
+        for i in range(count)
+    ]
+
+
+def test_the_cap_keeps_the_newest_messages_not_the_oldest(
+    client, fake_gateway, monkeypatch
+) -> None:
+    """A capped export must end at *today*, not stop short of it.
+
+    The walk is newest-first and overshoots the cap by up to a page, because it appends a
+    whole page before noticing it is over. The trim then has to pick an end to drop. It was
+    trimming after the reverse — keeping the oldest `cap` and losing the newest — so a busy
+    chat produced a file that stopped days before the request did, while the note at its foot
+    said only that the cap was reached. The existing cap test could not see this: it sets the
+    cap to exactly one page, which is the one size that never overshoots.
+    """
+    _connect()
+    _unlock(client)
+    row = _chat_row(client, fake_gateway)
+    fake_gateway.chat(BOT).messages = _one_an_hour(datetime.now(UTC), 300)
+    monkeypatch.setenv("TGSELL_CHAT_EXPORT_MAX_MESSAGES", "150")  # not a multiple of PAGE
+    config.reset_settings_cache()
+
+    payload = client.get(f"{BASE}/conversations/{row['id']}/export.json", params={"days": 90})
+    body = payload.json()
+    assert body["total"] == 150
+    assert body["truncated"] is True
+
+    texts = [m["text"] for m in body["messages"]]
+    # Oldest first, and the newest message in the chat is the last line of the file.
+    assert texts[-1] == "line 0", f"newest message missing; file ends at {texts[-1]!r}"
+    assert texts[0] == "line 149"
+    assert "line 150" not in texts  # the far end is what the cap drops

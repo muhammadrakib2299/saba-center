@@ -92,6 +92,8 @@ def test_progress_payload_matches_the_contract() -> None:
         "quarantined": 8,
         "failed": 6,
         "percentage": 72,
+        "current": "",
+        "current_outcome": "",
     }
 
 
@@ -142,3 +144,31 @@ def test_import_path_wires_the_existing_progress_callback(
     assert result["imported"] == 2
     assert writes[0] == (999, 0, 2), "the upfront snapshot writes total before any pair"
     assert writes[-1] == (999, 2, 2), "the final snapshot reports every pair processed"
+
+
+def test_progress_names_the_pair_it_has_just_finished() -> None:
+    """A bar that only moves says a folder is being read. A number says which one — which is
+    what is wanted when a delivery of five hundred slows down and nobody can tell whether it
+    is working or stuck."""
+    from app.server.domain.states import ImportItemOutcome
+    from app.server.services.importing import ImportItemResult
+
+    report = _report(1, total=3, found=2, imported=2)
+    report.items = [
+        ImportItemResult(phone=PHONE_A, outcome=ImportItemOutcome.IMPORTED),
+        ImportItemResult(phone=PHONE_C, outcome=ImportItemOutcome.QUARANTINED),
+    ]
+    payload = worker.progress_payload(report)
+
+    assert payload["current_outcome"] == "quarantined", "the newest item, not the first"
+    assert payload["current"], "a number is shown"
+    assert payload["current"] != PHONE_C, "and it is masked, like every other number on the page"
+    assert PHONE_C[:5] in payload["current"], "recognisably the same one, though"
+
+
+def test_progress_names_nothing_before_the_first_pair_is_done() -> None:
+    """The upfront snapshot fires before anything has been read. Naming a number there would
+    mean inventing one."""
+    payload = worker.progress_payload(_report(1, total=3, found=0))
+    assert payload["current"] == ""
+    assert payload["current_outcome"] == ""

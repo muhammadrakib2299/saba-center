@@ -16,7 +16,7 @@
  * Until it closes, a paid figure is a promise rather than a balance.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type SaleRow } from "../../api/client";
@@ -33,11 +33,13 @@ import {
   Flag,
   Grid,
   IconButton,
+  IdentityCell,
   Modal,
   Page,
   PageFill,
   PageHeader,
   Panel,
+  PhoneCell,
   Pill,
   RelativeTime,
   Segmented,
@@ -59,6 +61,14 @@ const RANGES = [
 ] as const;
 
 const DAY_MS = 86_400_000;
+
+/** A sale whose buyer confirmed it without naming an amount.
+ *
+ *  BOT - STAR's credit is "🎉 Congratulations, number +… confirmed" and nothing else — the
+ *  offer was on an inline button, which never reaches the message record. `price_cents` is 0
+ *  because there is no figure to put there, not because the sale was worth nothing, and the
+ *  two must not read the same on a page about money. */
+const unpriced = (row: SaleRow) => row.price_source === "unstated";
 
 export function SalesPage() {
   useTicker(60_000);
@@ -120,6 +130,13 @@ export function SalesPage() {
   });
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
 
+  /** A buyer's own name for its key, falling back to the key while the list is loading or
+   *  when a sale names a buyer that has since been removed. */
+  const buyerName = useCallback(
+    (key: string) => buyers.data?.find((b) => b.key === key)?.display_name ?? key,
+    [buyers.data],
+  );
+
   const all = sales.data?.items ?? [];
   const rows = all;
 
@@ -145,6 +162,11 @@ export function SalesPage() {
     return points;
   }, [all, days]);
 
+  // Sales that carry a figure at all. Everything about the *average* is computed over these
+  // — a sale with no stated price is not a cheap sale, and averaging it in says it was.
+  const priced = useMemo(() => all.filter((sale) => !unpriced(sale)), [all]);
+  const unpricedCount = all.length - priced.length;
+
   const shortfalls = useMemo(() => all.filter(delta), [all]);
   // No shortfall and no quote are different facts. Reporting "every sale paid what was
   // quoted" over a window where nothing carried a quote states a comparison that never
@@ -161,7 +183,11 @@ export function SalesPage() {
   // A sale past its deadline is the one that needs a person; a sale still inside it is
   // just money that has not landed yet.
   const nowMs = Date.now();
-  const unverified = all.filter((sale) => !sale.verified_at);
+  // A refused sale is not unverified, it is finished. Counting it as pending kept it in the
+  // "still inside the verification window" figure and then in *overdue*, which is the whole
+  // reason `notifications` and `reporting` both try to exclude rejected sales — they simply
+  // never could, because nothing wrote `rejected_at`.
+  const unverified = all.filter((sale) => !sale.verified_at && !sale.rejected_at);
   // Blocked is its own bucket, kept out of pending/overdue: a sale the buyer will not verify
   // while our session is live is not waiting on the clock, it is waiting on our sign-out, and
   // counting it as "overdue" (which is what happened once its 1-hour window elapsed) points
@@ -189,20 +215,52 @@ export function SalesPage() {
     {
       key: "phone",
       header: "Number",
-      width: "132px",
+      // The same cell Inventory uses, for the same reason: a number you cannot reveal is a
+      // number you cannot check against the buyer's chat, and a number you cannot copy has
+      // to be retyped. It was a plain masked span here — read-only in the one place the
+      // operator goes to reconcile money against a conversation.
+      //
+      // The tone follows this table's own question rather than Inventory's: is the money
+      // confirmed. Verified reads good, refused bad, still-waiting warn.
+      width: "184px",
       filter: "text",
       pin: true,
       required: true,
-      value: (row) => row.phone_masked,
-      render: (row) => <span className="font-mono text-[11.5px] text-ink">{row.phone_masked}</span>,
+      sortable: true,
+      // Filtered and sorted on the number that is actually on screen. It was the masked
+      // string, which no longer matches anything the eye can see — and a search box labelled
+      // "Number, buyer or country" that cannot find a number you are looking straight at is
+      // worse than no search at all.
+      value: (row) => row.phone,
+      render: (row) => (
+        <IdentityCell
+          mark={<Icon.Phone size={12} {...ICON} />}
+          tone={row.verified_at ? "good" : row.rejected_at ? "bad" : "warn"}
+          // Shown in full, with the `+`, rather than masked behind a click.
+          //
+          // Masking earns its place on Inventory, where the table is a working list of live
+          // credentials read over a shoulder. A sale is a finished record of a number that
+          // has already left, and this is the page where it gets matched against a line in a
+          // buyer's chat — where it appears as `+34600333214`. Half a number cannot be
+          // matched against anything, and clicking 456 rows to read them is not a workflow.
+          // The copy button still copies the same E.164 string.
+          primary={<PhoneCell phone={row.phone} masked={row.phone_masked} reveal />}
+        />
+      ),
     },
     {
       key: "country",
       header: "Country",
-      width: "170px",
+      // Flag · name · dial code, as Inventory shows it. The dial was missing here, so the
+      // same country read two different ways on two screens — and the dial is how an
+      // operator recognises a country in a buyer's chat, where the flag is often absent.
+      width: "176px",
       filter: "select",
+      sortable: true,
       value: (row) => (row.country_iso ?? "").toUpperCase(),
-      render: (row) => <CountryCell iso={row.country_iso} name={row.country_name} />,
+      render: (row) => (
+        <CountryCell iso={row.country_iso} name={row.country_name} dial={row.dial_code} />
+      ),
     },
     {
       key: "buyer",
@@ -210,8 +268,13 @@ export function SalesPage() {
       width: "116px",
       filter: "select",
       sortable: true,
-      value: (row) => row.buyer,
-      render: (row) => <span className="text-muted">{row.buyer}</span>,
+      // The buyer's own name, not its key. The chart two panels up already says
+      // "TG-LioN | API" while this column said `tglion`, and the CSV export below has always
+      // done this lookup — the table was the only place still showing the database's word.
+      // `row.buyer` stays the key underneath, because that is the identity everything else
+      // matches on.
+      value: (row) => buyerName(row.buyer),
+      render: (row) => <span className="text-muted">{buyerName(row.buyer)}</span>,
     },
     {
       key: "quoted",
@@ -240,7 +303,19 @@ export function SalesPage() {
       // a corrected row that keeps displaying the buyer's first figure makes this column
       // stop adding up to the total the summary shows above it.
       value: (row) => row.net_cents,
-      render: (row) => (
+      render: (row) =>
+        // "Nothing was said" is not "nothing was paid". BOT - STAR confirms a sale without
+        // ever naming a figure — its offer lives on an inline button, which is not message
+        // text and so is not in the record. Printing $0.00 there claims the sale earned
+        // nothing, which is false and is also what would drag the average down.
+        unpriced(row) ? (
+          <span
+            className="font-mono text-faint"
+            title="This buyer confirmed the sale without stating an amount, so no price was recorded. It is not zero — it is unknown."
+          >
+            —
+          </span>
+        ) : (
         <span className={cx("font-medium font-mono tabular-nums", delta(row) ? "text-warn" : "text-ink")}>
           {row.adjustment_cents ? (
             <span title={`recorded at ${money(row.price_cents)}, corrected by ${money(row.adjustment_cents)}`}>
@@ -251,7 +326,7 @@ export function SalesPage() {
             row.price_display
           )}
         </span>
-      ),
+        ),
       total: (shown) => money(shown.reduce((sum, row) => sum + row.net_cents, 0)),
     },
     {
@@ -259,10 +334,23 @@ export function SalesPage() {
       header: "Verified",
       width: "96px",
       filter: "select",
-      value: (row) => (row.verified_at ? "verified" : "pending"),
+      // Three states, because the fact has three. It read as two for as long as nothing
+      // wrote `rejected_at` — so a sale the buyer had refused outright ("Number verification
+      // expired .. Nothing was added to your balance") sat here saying *pending* for ever,
+      // was counted as unverified by `reporting`, and was chased daily by `notifications`
+      // for money that could never arrive. Both of those already excluded rejected sales;
+      // the exclusion simply could not fire.
+      value: (row) =>
+        row.verified_at ? "verified" : row.rejected_at ? "refused" : "pending",
       render: (row) =>
         row.verified_at ? (
           <Pill value="verified" kind="plain" tone="good" />
+        ) : row.rejected_at ? (
+          <span
+            title={`The buyer refused this sale on ${new Date(row.rejected_at).toLocaleString()}. Nothing was credited and nothing will be — this is not waiting on anything.`}
+          >
+            <Pill value="refused" kind="plain" tone="bad" />
+          </span>
         ) : (
           <Pill value="pending" kind="plain" tone="warn" />
         ),
@@ -382,14 +470,24 @@ export function SalesPage() {
             />
             <Stat
               label="Average sale"
+              // Averaged over the sales that *have* a price, not over every row.
+              //
+              // The server's `gross / count` divides real money by a count that includes
+              // sales whose buyer never stated an amount — 140 of them from BOT - STAR on
+              // this machine, which pulled the figure from $0.72 to $0.55 and made a
+              // parser's silence look like a collapse in what accounts are worth.
               value={money(
-                summary.data && summary.data.count
-                  ? Math.round(summary.data.gross_cents / summary.data.count)
+                priced.length
+                  ? Math.round(priced.reduce((sum, sale) => sum + sale.net_cents, 0) / priced.length)
                   : 0,
               )}
               icon={<Icon.Up size={13} {...ICON} />}
               loading={summary.isLoading}
-              sub="gross, across the whole window"
+              sub={
+                unpricedCount
+                  ? `gross, over ${priced.length} priced · ${unpricedCount} stated no amount`
+                  : "gross, across the whole window"
+              }
             />
           </Grid>
 
@@ -433,13 +531,26 @@ export function SalesPage() {
                   />
                   <div className="border-t border-line pt-2">
                     <HBars
-                      data={(summary.data?.per_country ?? []).slice(0, 6).map((row) => ({
-                        label: row.country.toUpperCase(),
-                        value: row.gross_cents,
-                        hint: `${row.sales} sale(s) · ${money(row.gross_cents)}`,
-                      }))}
+                      // The summary sends the literal "??" for a sale with no country, and
+                      // this drew it as the label *and* as a flag — a row reading "?? ??".
+                      // Every sale reconstructed from a buyer's credit message has no
+                      // country (the account was never in this machine's inventory), so on
+                      // a fresh install that is the only row there is. `CountryCell` has
+                      // always called this "Unknown"; the chart now says the same word.
+                      data={(summary.data?.per_country ?? []).slice(0, 6).map((row) => {
+                        const known = row.country !== "??";
+                        return {
+                          label: known ? row.country.toUpperCase() : "Unknown",
+                          value: row.gross_cents,
+                          hint: `${row.sales} sale(s) · ${money(row.gross_cents)}${
+                            known ? "" : " · no country on the sale — reconstructed from the buyer's own message"
+                          }`,
+                        };
+                      })}
                       format={(cents) => money(cents)}
-                      leading={(point) => <Flag iso={point.label} />}
+                      leading={(point) => (
+                        <Flag iso={point.label === "Unknown" ? null : point.label} />
+                      )}
                       labelWidth={62}
                     />
                   </div>
@@ -535,6 +646,19 @@ export function SalesPage() {
  *  Re-rendered by the page's 60s ticker, so it stays honest without its own timer. */
 function Window({ sale, nowMs }: { sale: SaleRow; nowMs: number }) {
   if (sale.verified_at) return <span className="text-[11px] text-faint">—</span>;
+
+  // A refusal ends the window. Counting down to a deadline for money the buyer has already
+  // said is not coming is the same false promise the blocked case below was written to stop,
+  // and it is worse: blocked can still pay once we sign out, refused never will.
+  if (sale.rejected_at)
+    return (
+      <span
+        className="text-[11px] text-faint"
+        title={`Refused on ${new Date(sale.rejected_at).toLocaleString()}. There is no window left to wait out.`}
+      >
+        —
+      </span>
+    );
 
   // Blocked takes precedence over the clock. The buyer will not verify while our session is
   // still live on the number (TG GET's "active session … wait 24 hours"), so a countdown is a

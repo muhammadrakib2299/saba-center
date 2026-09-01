@@ -7,6 +7,7 @@ correlation id the response carries.
 
 from __future__ import annotations
 
+import traceback
 import uuid
 
 from fastapi import FastAPI, Request
@@ -95,6 +96,19 @@ def install(app: FastAPI) -> None:
             path=request.url.path,
             correlation_id=correlation_id,
             error=type(exc).__name__,
+            # The module docstring above promises the trace "goes to the log, keyed by the
+            # correlation id". It did not: only the class name was recorded, so a 500 read
+            # as `{"error": "UnicodeEncodeError"}` with no file, line or message, and the
+            # operator's only route to a cause was to reproduce it. `OperationalError` is
+            # the case that proves the cost — SQLAlchemy and Telethon's own session file
+            # raise classes of that same name, and the log could not tell them apart.
+            # Formatted here rather than passed as `exc_info`, because the processor chain
+            # has no `format_exc_info` and because a string goes through `scrub`, which
+            # masks phone numbers and redacts secret keys inside the trace as well.
+            detail=str(exc),
+            traceback="".join(
+                traceback.format_exception(type(exc), exc, exc.__traceback__)
+            ).strip(),
         )
         return problem(
             status=500,

@@ -7,7 +7,24 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-08-31** (SESSION.md §68–§71 — the import path audited end to end: five
+Last updated: **2026-09-01** (SESSION.md §104 — plain words on the Imports page, and the
+same quarantine counted as 22 files in two places and 11 numbers in a third. §103 — the
+Imports domain audited against two
+real deliveries: the history row said *Imported 11* for a batch that gained zero accounts, and
+a folder could be imported twice at once. §102 — BOT - STAR's 1,673 messages produced no
+sales because `buyer_messages.event_kind` is a cache of the parser written once at store time
+and never re-derived; re-deriving it also recovered every sale's country from its own number.
+§101 — the Sales table keeps all nine of its
+columns, because the five that look dead are only empty on history-imported rows; what was
+actually wrong is that *Verified* showed two states over a three-state fact, and `rejected_at`
+was read in three places and written in none. §100 — BOT - STAR stops being inert: its
+protocol read off 1,673 real messages, a fifth price format, a dialogue, and the button press
+that has to happen after the sign-out. Ninety days of the other two buyers' chats then gave
+six more markers, including the seller-level ban that had been costing an offer per account.
+§99 — the 90-day chat download failed for four in
+five of this account's chats because a non-ASCII chat title went into a latin-1 response header;
+fixed per RFC 6266 at all six download sites, with a second bug found alongside it where a
+capped export kept the oldest messages instead of the newest. Earlier: §68–§71 — the import path audited end to end: five
 bugs fixed, and inventory now admits only accounts Telegram accepts (**D41**); then the
 inventory table itself, where the tab badges disagreed with the tabs; then the hand-sale
 panel, which now says what the row already knew before the number reaches a buyer. Earlier
@@ -22,8 +39,8 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 >
 > | Machine | Stock, read from `data/app.db` | Schema |
 > |---|---|---|
-> | **The laptop** (this one), `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
-> | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automations` (`DESKTOP-1USL5GS`) | reset to **0 accounts** again on 2026-08-31 (§71) — no accounts, no sales, no exits, no seller connected. Backup at `..\TGSell_data_backup_20260831_161530`; source pairs at `..\Sellable-7` | `e2f7a9c14d58` — at head |
+> | **The laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
+> | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | re-cloned 2026-09-01 at a **new path** (the old tree was `TG_Sell_Automation***s***`, trailing `s`, and is gone — it took the machine's `.env` with it). **2 accounts** (🇵🇹, 🇩🇪 — from `Two`), 22 quarantined files across 11 numbers, 2 imports. `Batch08` was 11 Syrian pairs and **every session was revoked** — dead stock, taken into custody and refused by Telegram within two minutes. One seller connected: `+8801351643115` (`@klmpopp`), 97 conversations · 40 bots · 13 groups · 38 channels, 8,771 buyer-history messages and 464 posts on record, reaching all four buyers. Source pairs: `D:\projects\SB Pro\Telegram Accounts\Active\` — **209 `.session` files** across seven batches, which the importer cannot read as one folder (see below), plus `Batch08` and `Two` beside it | `d6a2f04b8e15` — at head |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
 
 ---
@@ -72,12 +89,34 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       them (below), `verified_at` means *a person looked*, not *the money landed*, and the Sales
       page cannot tell the two apart.
 
-- [ ] **A refused sale reads `overdue`, not `blocked`.** `sales.blocked_at` and the *blocked ·
-      sign out* Window exist (§81) and `parse_event` handles TG GET's refusal exactly — verified
-      against both real messages: `kind=blocked`, right phone, `verification_seconds=86400`. But
-      nothing ingests the buyer's words automatically, so the column stayed `NULL` on the two
-      sales it was built for and the page told the operator to chase the buyer instead of naming
-      what was owed. One more thing reconciliation would fix.
+- [ ] **A stored `event_kind` is a snapshot of a parser that keeps changing.**
+      `buyer_messages.event_kind` is written once, by `_annotate`, at the moment a message is
+      stored — and `reconcile_from_record` selects on it. So a pattern added later reaches
+      nothing already on record: BOT - STAR's 1,673 messages sat with `event_kind = NULL` and
+      produced **zero sales** while its Buyer history tab showed 140 confirmations in plain
+      sight (§102). §102's migration re-derived the blanks once. Nothing stops it happening
+      again the next time a pattern is added — and the message that goes unread is, by
+      definition, one nobody is looking for. Options: stamp a parser version beside the kind
+      and re-derive when it moves; or drop the cached column and parse on read, which costs a
+      few thousand regex passes per reconcile and is probably cheap enough.
+
+- [ ] **140 BOT - STAR sales have no price, and never will.** Its confirmation names no amount
+      — the offer lives on an inline button, which is not message text and never reaches
+      `buyer_messages`. They are recorded `price_source = "unstated"` and read `—` rather than
+      `$0.00` (§102), and the average excludes them. The money was real: the bot's own button
+      said *You will get 0.32$*. Recovering it means capturing button labels into the record, or
+      pricing the sale from the offer at the time it was made — neither is done.
+
+- [ ] **A marker is not an event, and nothing checks that they agree.** §100 gave TG GET's
+      "Number verification expired.. Nothing was added to your balance.." a *marker*, which
+      serves `classify` and therefore only ever sees a run's own dialogue. That sentence arrives
+      unprompted hours later and is read by `reconciliation`, which works on `parse_event`
+      alone — so the marker reached nothing at all until §101 added the pattern beside it. Every
+      buyer sentence that matters *after* a run needs both halves, and the two vocabularies can
+      drift apart silently: `DEFAULT_MARKERS` and the `parse_event` patterns are written in
+      different files, in different shapes, with no test that either covers what the other does.
+      (§101 closed the *refused sale is chased for ever* half of this: `rejected_at` is written
+      now, and the Sales page shows *refused* as its own state.)
 
 - [ ] **The first deliberate dry run, and after it the first automated live one.** Live runs are
       off on every buyer, and since **D48** that switch — plus the token and the typed buyer
@@ -89,6 +128,50 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 ---
 
 ## 🟠 Next code work
+
+### From the first live run (SESSION §105)
+
+- [ ] **A failed offer burns the number at that buyer, for ever.** `preflight` counts any offer
+      that is not `aborted` and whose verdict is not `country_full`/`stopped` as spent — so
+      offer 814, `settled/unknown`, where nothing was acknowledged and nothing handed over,
+      permanently closed TG GET (**$1.10**, the best price) to `+4915905471498`. A verdict of
+      `unknown` means we do not know that anything happened; it should not read as a sale
+      attempt the buyer remembers.
+
+- [ ] **The operator's re-offer has no control in the UI.** B6 reserves the deliberate re-offer
+      to the operator and `StartRunRequest.retry_tried` already implements it, but nothing in
+      `app/web/src/` ever sends it. The sell modal should offer it where it already lists the
+      accounts it is skipping as *"already offered"*. Without it, the number above cannot be
+      recovered from inside the app at all.
+
+- [ ] **There is no standalone sign-out.** The row menu offers Verify / Fresh exit / Hold back /
+      Move to Banned·Frozen·Dead·Deleted; the drawer offers Verify now / Sell by hand. The only
+      path that signs an account out runs through *recording a hand sale*
+      (`accounts.py:578`), so an account whose number reached a buyer without selling cannot be
+      closed out without booking a sale that did not happen.
+
+- [ ] **BOT - STAR and NewOne still rehearse nothing.** Both dialogues open at `submit_account`,
+      which `dry_run` skips, so their dry runs transmit nothing while the console promises "The
+      buyer is greeted" and "read the transcript". TG GET was fixed with its own `/start`
+      opener (§105); these two need their own openers observed, not guessed (**D17**).
+
+- [ ] **A rehearsal reports the buyer "Answered".** `RunConsole.tsx:81` falls through to
+      `offer.verdict ? "Answered"`, and a dry run sets `verdict = "rehearsed"` — so a rehearsal
+      that contacted nobody claims the buyer replied. VERIFICATION reads "Rehearsed" correctly
+      from the same field.
+
+- [ ] **Safe mode says both things at once.** The banner reads *"Safe mode is off. A live run can
+      sign accounts out"*; the sell modal's footnote reads *"Safe mode stays on: the run opens
+      the door for these accounts only"*. Same words, two meanings, one screen.
+
+- [ ] **One buyer message can bury a whole run.** TG GET's `/cap` reply is ~200 country lines and
+      renders as a single timeline entry, pushing every real event off the screen. The console
+      needs to fold a long message behind a summary line.
+
+- [ ] **`serve.lock` refuses a restart for a few seconds after a hard stop.** `_pid_alive` uses
+      `OpenProcess`, which still succeeds while a killed process is being torn down, so an
+      immediate restart is told *"Another TG Sell instance is already running (pid …)"* when
+      nothing is. Costs a confusing minute after every forced stop.
 
 ### The buyer record is stored; nothing reads it yet (SESSION §66)
 
@@ -356,6 +439,132 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 ---
 
 ## 🟡 Smaller, and the known-unproven
+
+- [ ] **Dead & broken lists one row per file, so every number appears twice.** A refused pair
+      puts its `.session` and its `.json` in quarantine, so eleven dead accounts fill
+      twenty-two rows and the same masked number repeats down the table. The badge counts
+      numbers (§104) and the list counts files, which is defensible — resolving works per file
+      — but it reads as duplication. Grouping by number, with "2 files" on the row and the
+      actions folded in, is the obvious next step and changes what those actions mean, so it
+      was not done in passing.
+
+- [ ] **The Dead & broken columns truncate to nothing at narrow widths** — `File` renders as
+      "9…" and `Note` as "Te…", which is worse than not showing them. Either give them room,
+      drop `File` (the number and reason carry the meaning), or move both into a details row.
+
+- [ ] **A delivery folder of sub-folders imports nothing, and says nothing.**
+      `D:\projects\SB Pro\Telegram Accounts\Active\` holds **209 sessions across seven
+      batches**, and `importing.scan()` does `if entry.is_dir(): continue` — so pointing the box
+      at it reports *"Scanned 0 items"* with no hint that the stock is one level down. Recursing
+      changes what an import *is* (one folder, one run, one history row), so this is a product
+      decision rather than a bug to quietly fix. The cheap half is honest: when a folder has no
+      pairs but has sub-folders that do, say so and name them.
+
+- [ ] **The Import button announces itself as its own help text.** The accessibility tree read
+      its name as *"You can import without previewing; the same checks run either way"* rather
+      than "Import" — the `title` attribute, which is also the tooltip. Observed once (§103) and
+      the cause is unconfirmed, so it is written down rather than patched blind. Worth a pass
+      over every `title` on a button while someone is in there.
+
+- [ ] **"None of the 0 can be sold yet."** The import report says this when nothing was
+      admitted; it should name the number that was taken in.
+
+- [ ] **The import crash paths have never been fault-injected.** The code reads correctly — each
+      pair commits inside its own `try/except`, the archive precedes the destructive step, and
+      `_mark_failed` finishes the run row — but "the process dies at pair 24", "the row is
+      written and the copy fails" and "the copy lands and the row does not" were reviewed and
+      not *tested* (§103). The suite has fault-injection for settlement; imports have none.
+
+- [ ] **Five Sales columns have never been seen carrying anything.** `Country`, `Quoted`,
+      `Verified`'s pending branch, `Window` and `Source` are all constant across the 456 sales
+      on this machine, because every one of them was reconstructed from a buyer's credit message
+      rather than sold through a run. They were deliberately kept (§101) — each becomes
+      informative the moment the app sells something — but that means the page's own layout is
+      unproven against real selling. Look again after the first automated run.
+
+- [ ] **The `refused` pill has never been rendered.** Its logic is tested; no sale on this
+      machine is refused, so nothing has drawn it. Same for a `Quoted` that differs from `Paid`,
+      which is what the *Paid under quote* tile exists for.
+
+- [ ] **BOT - STAR has never had a dry run.** Everything about it was read from a transcript
+      and the live chat, not watched happening through this app: the dialogue, the markers,
+      the `/cap` prices and the confirm press are all *configured* and none is *proven*.
+      `live_runs_enabled` is off and stays off until a dry run against one or two accounts has
+      been read (**C1**). The first live sale to it is the thing to watch, in this order —
+      does the receipt arrive, does settlement sign out, does the prefix press find
+      `You will get …$`, and does the confirmation land.
+
+- [ ] **What makes BOT - STAR ask for a code instead of a sign-out?** It answers most numbers
+      with the receipt and some with *"Enter the code sent to the number …"*. The dialogue
+      handles only the common path, deliberately: a `read_otp` step would fire on both and
+      spend three rate-limited code requests and 120s on the majority case (**§77**). The code
+      branch is a hand-sale until somebody can say what decides it — probably whether the bot
+      already holds a session for that number, but that is a guess.
+
+- [ ] **`signout_on_duplicate` is off for all three buyers that can name a duplicate**, so
+      those verdicts are recorded and nothing is destroyed on them. What the sentence actually
+      means is still unknown: "already registered" / "Number already exists" says the number is
+      spent for that buyer, not that the buyer holds the account. Watch one, then decide. The
+      flag is one edit on the Buyers page, and `danger_report` says 107 historical replies turn
+      on it.
+
+- [ ] **A buyer's *dialogue* is the only part with no UI.** Markers have a good one — the
+      Buyers card opens *Markers*, which lists them with their evaluation order, adds one with
+      a regex toggle, retires one, and runs **Test against every transcript**, which is
+      `danger_report` wired to a button (`GET|POST|DELETE /buyers/{key}/markers`,
+      `POST …/markers:test` in `app/server/api/routes/selling.py`). The dialogue has none:
+      `PATCH /buyers/{key}` takes `active`, `live_runs_enabled`, `requires_sign_out` and
+      `notes` and nothing else, so a workflow can still only be changed by editing the seed and
+      writing a migration — which is what §100 had to do for BOT - STAR. For a system whose
+      premise is *buyers are data, not code* (**D17**), the dialogue is the half still missing.
+      (§100 first recorded this as "no UI for markers either", which was simply wrong: the
+      search had only looked in `routes/buyers.py`, and the marker endpoints live next door.)
+
+- [ ] **TG GET's `🔄 Processing, please wait...` is a spinner**, sent 303 times and followed by
+      another copy of itself 298 of those. Harmless today because `_handover_acknowledged`
+      searches the whole exchange rather than the last line — but an `await` window that closes
+      on nothing but spinners leaves `final` as the spinner and the verdict as *unknown*. Worth
+      skipping when picking the reply a verdict is read from.
+
+- [ ] **`OperationalError` on `/sellers/{phone}/conversations/{id}/messages`, three times on
+      2026-09-01.** Not reproduced, and the cause is now *recordable* rather than guessed:
+      §99 made `api.unhandled` log the message and traceback, which it never did. The
+      hypothesis to check against the next occurrence is **Telethon's own session file**:
+      `_connect_seller` builds a fresh `TelegramClient` per request, every one of them opening
+      the same `data/vault/sellers/<phone>.session` — a SQLite database — so an export, a
+      drawer read and the five-minute `seller_health` sweep can hold it at once. Both
+      SQLAlchemy and `sqlite3` raise a class called `OperationalError`, which is exactly why
+      the old one-word log could not settle it. Every logged instance sat beside a Telegram
+      `GetHistoryRequest flood wait`, so a long read is at least the trigger. If confirmed, the
+      fix is one shared seller client per phone, not one per request.
+
+- [ ] **A failed download is invisible.** `downloadFile` (`app/web/src/components/ui.tsx`) saves
+      by clicking a synthetic anchor, which is right for cookies and leaves no blank tab — but a
+      500 then lands in a navigation nobody watches: no toast, no console error, nothing. That is
+      why §99's export bug read to the operator as a button that did nothing, and why it survived
+      long enough to be reported as "failing" rather than "erroring". Fetch the file, check the
+      status, and surface a real error before saving the blob.
+
+- [ ] **Two timestamp shapes in one export document.** `chat_export.to_json` writes
+      `window.since`/`until` through `iso_utc` (`2026-06-03T08:57:22.181Z`) while each message's
+      `at` is whatever `telethon_gateway` put there — `str(raw.date)`, i.e.
+      `2026-08-10 09:04:14+00:00`, space-separated and `+00:00`. Both name the same instant and
+      both parse, so nothing is wrong today; a consumer that assumes one shape will be surprised.
+      One `iso_utc(...)` at the gateway would settle it — check the drawer's rendering first,
+      since `at` reaches the frontend too.
+
+- [ ] **`chat_export.to_text` filters its header with `line is head[-1]`** — an identity test on
+      a string, kept true only by CPython interning `""`. A chat with no `@username` therefore
+      keeps that blank line as well as the trailing one and the file gains a stray gap. Cosmetic
+      today; the construct changes behaviour on an implementation detail, which is not a thing to
+      leave in a file-format writer. Compare by index.
+
+- [ ] **README quotes the test count four times, and disagrees with itself.** Lines 16, 299 and
+      317 say **777** ("across 72 files"); line 134's technology table says **727**. The real
+      number is **806 across 76 files** (`pytest --collect-only -q`) as of §99. Three of the four
+      have drifted and one was never updated with the others, which is what a hand-maintained
+      count always does. Either stop quoting it or have `test_docs_match_the_build.py` assert
+      it — it already reads README for other claims.
 
 - [ ] **`FROZEN` at *verification* still reads as `ALIVE`.** `VerifyOutcome` has no
       representation for Telegram's frozen-but-not-banned state, so a `whoami` against a frozen

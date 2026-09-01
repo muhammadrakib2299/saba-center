@@ -480,7 +480,9 @@ async def _listen(
     incremental: bool = False,
     seller_id: int | None = None,
 ) -> None:
-    peer = PinnedPeer(peer_id=channel["peer_id"], handle="")
+    # `kind` matters: without it Telethon reads a bare id as a *user* and a channel read fails
+    # against a cold entity cache. The column is literally `channel_peer_id`, so we always knew.
+    peer = PinnedPeer(peer_id=channel["peer_id"], handle="", kind="channel")
     # The near-realtime pass reads only what is new since the last parsed post; the first read
     # of a channel (no ``last_post_at`` yet) and the hourly full pass replay the whole window.
     last_post = channel.get("last_post_at")

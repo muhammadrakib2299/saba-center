@@ -153,6 +153,20 @@ class PinnedPeer:
 
     peer_id: int
     handle: str = ""
+    kind: str = ""
+    """``channel`` · ``supergroup`` · ``group`` · ``bot``/``person``, or empty for "unknown".
+
+    The id alone is ambiguous, and Telethon resolves a bare integer as a **user**: reading a
+    price channel by its unmarked id therefore asked Telegram for `PeerUser(user_id=…)`, which
+    the account's session cache can only answer if some earlier call happened to have cached
+    that id. When it had not, the sync failed with Telethon's own
+    *"Could not find the input entity"* — the operator seeing a library docs URL on the Prices
+    page.
+
+    ``read()`` had this right from the start (`_peer_for(kind, peer_id)`); ``history()`` did
+    not, and the two paths disagreed about the same peer. Empty keeps the old behaviour, so a
+    caller that genuinely does not know the kind is unchanged.
+    """
 
 
 @dataclass(frozen=True, slots=True)

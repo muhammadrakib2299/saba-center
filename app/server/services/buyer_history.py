@@ -443,7 +443,7 @@ async def sync_seller_history(
                     )
                 try:
                     messages = await client.history(
-                        PinnedPeer(peer_id=peer_id), limit=limit, since=since
+                        PinnedPeer(peer_id=peer_id, kind="bot"), limit=limit, since=since
                     )
                 except Exception as exc:  # one chat failing must not lose the others
                     report.errors.append(f"{key}: {exc}")
@@ -489,7 +489,7 @@ async def sync_seller_history(
                     )
                 try:
                     messages = await client.history(
-                        PinnedPeer(peer_id=peer_id), limit=limit, since=since
+                        PinnedPeer(peer_id=peer_id, kind="channel"), limit=limit, since=since
                     )
                 except Exception as exc:
                     report.errors.append(f"{key} channel {title or peer_id}: {exc}")

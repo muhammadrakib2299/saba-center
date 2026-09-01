@@ -7942,3 +7942,55 @@ hours, and pasting the two messages into Reconcile so the Window reads *blocked 
 `services/verification.py` · `services/readiness.py` · `services/conversations.py` ·
 `api/schemas.py` · `infra/telegram/fake.py` · `app/web/src/api/client.ts` ·
 `tests/test_a_sold_account_is_not_ours_any_more.py` · docs: DECISIONS (**D46**), UI-UX, TODO.
+
+---
+
+## 92 · 2026-09-01 — A channel read as a user
+
+**Reported:** *Refresh all* on Prices answered *"416 prices read, with problems"* and printed a
+library docs URL at the operator:
+
+```
+tglion channel TG-Liои We buy frом you: Could not find the input entity for
+PeerUser(user_id=2335370166) (PeerUser). Please read https://docs.telethon.dev/...
+```
+
+**`2335370166` is a channel.** The column holding it is called `channel_peer_id`, `joined=1`, and
+160 of its posts were already in `buyer_channel_posts`. Nothing about the pin was wrong.
+
+**A bare integer is a `PeerUser` to Telethon.** `history()` passed `peer.peer_id` straight to
+`get_messages`, so every price-channel read asked Telegram for a *user* with that id. It worked
+only while the id happened to be sitting in the session's entity cache from some earlier call —
+a `get_dialogs()` during a buyer-history sync or a seller scan. Cold cache, no read, and the
+failure surfaces an hour later as a library exception on a page about prices.
+
+**The adapter already knew better in the other direction.** `read()` — the chat viewer — has
+always built its peer with `_peer_for(kind, peer_id)`, and has always translated this exact
+`ValueError` into a sentence. Two paths, one peer, different answers; the price sync took the one
+that guessed.
+
+**Done.** `PinnedPeer` gained an optional `kind` (empty keeps the old behaviour, so a caller that
+genuinely does not know is unchanged), and the callers that have always known now say so: the
+price sync reads a `channel`, and `sync_buyer_history` walks bots and channels in two separate
+loops and labels each. `history()` resolves through `_peer_for` when the kind is given, and when
+a lookup still misses it primes the cache the way Telethon documents — one `get_dialogs()` — and
+retries once. Priming is what repairs peers pinned before the kind existed, with no re-pin and no
+migration: the account is in the chat, so the chat is in its dialogs. What survives the retry is a
+real access problem and now says *"This account cannot reach chat N — it is not in its dialogs.
+Re-pin the channel from an account that has joined it."*
+
+**Not done.** Storing each peer's `access_hash` at pin time would remove the cache dependency
+altogether — `resolve()` has the entity in hand and drops the hash on the floor. It needs a
+migration and a re-pin of every peer to populate, and priming fixes the reported failure without
+either. Left as the deeper option rather than done halfway.
+
+**Verified.** `ruff` clean, the full suite passes. Eight tests in
+`test_a_channel_is_read_as_a_channel.py`, opening with the behaviour that caused it — a bare id
+resolves to `PeerUser` — so nobody restores it by accident. The adapter itself is proved only
+against live Telegram (its own module docstring), so these pin the shape: that the kind reaches
+it, that both syncs pass one, and that a cold cache is primed, retried, and then explained in
+words rather than a docs URL.
+
+**Files.** `infra/telegram/gateway.py` · `infra/telegram/telethon_gateway.py` ·
+`services/price_sync.py` · `services/buyer_history.py` ·
+`tests/test_a_channel_is_read_as_a_channel.py`.

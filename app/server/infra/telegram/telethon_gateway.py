@@ -593,10 +593,49 @@ class TelethonSellerSession:
         sent = await self._client.send_message(peer.peer_id, text)
         return _to_message(sent, peer.peer_id, outgoing=True)
 
+    async def _resolved(self, peer: PinnedPeer):
+        """The peer Telethon should be asked for, and a warmed cache if it needs one.
+
+        A bare integer is not enough. Telethon maps one to ``PeerUser``, so reading a price
+        *channel* by its unmarked id asks Telegram for a user that does not exist, and the
+        session's entity cache can only rescue it if some earlier call cached that id by
+        accident. When it had not, an hourly price sync died with the library's own
+        *"Could not find the input entity for PeerUser(user_id=…)"*, docs URL and all, printed
+        straight onto the Prices page.
+
+        So: use the kind when the caller knows it, and when the lookup still fails, prime the
+        cache the way Telethon documents — one `get_dialogs()` — and try once more. Priming is
+        what makes this work for peers pinned before the kind was recorded, with no re-pin and
+        no migration; the account is in the chat, so the chat is in its dialogs.
+        """
+        return _peer_for(peer.kind, peer.peer_id) if peer.kind else peer.peer_id
+
+    async def _prime_entity_cache(self) -> None:
+        """Make this session's entity cache remember what it can already reach. Never raises."""
+        with contextlib.suppress(Exception):
+            await self._client.get_dialogs(limit=DIALOG_SCAN_LIMIT)
+
     async def history(
         self, peer: PinnedPeer, limit: int = 100, since: datetime | None = None
     ) -> list[Message]:
-        messages = await self._client.get_messages(peer.peer_id, limit=limit)
+        from telethon import errors
+
+        target = await self._resolved(peer)
+        try:
+            messages = await self._client.get_messages(target, limit=limit)
+        except (errors.PeerIdInvalidError, ValueError):
+            # One retry, after priming. A cold cache is the ordinary cause and it is fixable
+            # here; anything else is a real access problem and is said in the operator's words
+            # rather than the library's.
+            log.info("telegram.entity_cache_miss", peer=peer.peer_id, kind=peer.kind or "unknown")
+            await self._prime_entity_cache()
+            try:
+                messages = await self._client.get_messages(target, limit=limit)
+            except (errors.PeerIdInvalidError, ValueError) as second:
+                raise TelegramError(
+                    f"This account cannot reach chat {peer.peer_id} — it is not in its dialogs. "
+                    "Re-pin the channel from an account that has joined it."
+                ) from second
         out = [_to_message(m, peer.peer_id, outgoing=bool(m.out)) for m in reversed(messages)]
         if since is not None:
             # Bound by time rather than by count: a channel posting sixty times a day is read

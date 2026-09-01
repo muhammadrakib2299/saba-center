@@ -517,7 +517,7 @@ function AccountCard({
       </div>
 
       {seller.last_error && (seller.state === "error" || seller.state === "needs_reconnect") && (
-        <p className="mx-3.5 mb-2 flex items-start gap-1.5 rounded-[7px] bg-bad-soft px-2.5 py-1.5 text-[11px] leading-relaxed text-bad">
+        <p className="mx-3.5 mb-2 flex items-start gap-1.5 rounded-[6px] bg-bad-soft px-2.5 py-1.5 text-[11px] leading-relaxed text-bad">
           <Icon.Alert size={12} className="mt-px shrink-0" />
           <span className="min-w-0">{seller.last_error}</span>
         </p>
@@ -661,7 +661,7 @@ function ReachChip({ buyer }: { buyer: SellerReach }) {
 function Figure({ label, value }: { label: string; value: number }) {
   return (
     <div className="bg-surface px-2 py-2 text-center">
-      <p className="text-[16px] font-semibold tabular-nums text-ink">{value}</p>
+      <p className="font-mono text-[16px] font-medium tabular-nums text-ink">{value}</p>
       <p className="text-[10px] uppercase tracking-[0.05em] text-faint">{label}</p>
     </div>
   );

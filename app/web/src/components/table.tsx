@@ -830,7 +830,7 @@ export function DataTable<T>({
                       <td
                         style={{ left: selectable ? CHECK_W : 0 }}
                         className={cx(
-                          "sticky z-[5] px-2 text-right text-[11px] tabular-nums",
+                          "sticky z-[5] px-2 text-right font-mono text-[11px] tabular-nums",
                           background,
                           tone === "bad"
                             ? "font-semibold text-bad"
@@ -887,14 +887,17 @@ export function DataTable<T>({
               })}
             </tbody>
 
+            {/* The totals row is ruled off the way a ledger rules off a sum: a double rule
+                above it. It is the one row on the screen that is arithmetic rather than a
+                record, and the rule says so. */}
             {showTotals && visible.length > 0 && (
               <tfoot className="sticky bottom-0 z-20">
                 <tr>
-                  {selectable && <td className="sticky left-0 z-[5] border-t border-line-strong bg-sunken px-3" />}
+                  {selectable && <td className="sticky left-0 z-[5] border-t-[3px] border-double border-line-strong bg-sunken px-3" />}
                   {numbers && (
                     <td
                       style={{ left: selectable ? CHECK_W : 0 }}
-                      className="sticky z-[5] border-t border-line-strong bg-sunken px-2 text-right text-[10px] font-semibold uppercase tracking-wide text-faint"
+                      className="sticky z-[5] border-t-[3px] border-double border-line-strong bg-sunken px-2 text-right text-[10px] font-semibold uppercase tracking-wide text-faint"
                     >
                       Σ
                     </td>
@@ -905,7 +908,7 @@ export function DataTable<T>({
                       style={{ left: leftOffsets.get(column.key) }}
                       className={cx(
                         pad,
-                        "border-t border-line-strong bg-sunken text-[12px] font-semibold text-ink",
+                        "border-t-[3px] border-double border-line-strong bg-sunken text-[12px] font-semibold text-ink",
                         ALIGN[column.align ?? "left"],
                         column.hideBelow && HIDE[column.hideBelow],
                         leftOffsets.has(column.key) && "sticky z-[5]",
@@ -914,8 +917,8 @@ export function DataTable<T>({
                       {column.total?.(visible) ?? ""}
                     </td>
                   ))}
-                  <td aria-hidden className={cx(spacer, "border-t border-line-strong bg-sunken")} />
-                  {hasRight && <td className="sticky right-0 z-[5] border-t border-line-strong bg-sunken" />}
+                  <td aria-hidden className={cx(spacer, "border-t-[3px] border-double border-line-strong bg-sunken")} />
+                  {hasRight && <td className="sticky right-0 z-[5] border-t-[3px] border-double border-line-strong bg-sunken" />}
                 </tr>
               </tfoot>
             )}

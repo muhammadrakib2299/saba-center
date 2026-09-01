@@ -512,7 +512,7 @@ export function InventoryPage() {
         if (!entry) return <span className="text-[11px] text-faint">no price</span>;
         return (
           <span className="inline-flex flex-col items-end">
-            <span className={cx("tabular-nums", row.availability === "sellable" ? "font-semibold text-good" : "text-muted")}>
+            <span className={cx("font-mono tabular-nums", row.availability === "sellable" ? "font-semibold text-good" : "text-muted")}>
               {money(entry.cents)}
             </span>
             <span className="max-w-[100px] truncate text-[10.5px] text-faint">{entry.name}</span>

@@ -304,7 +304,7 @@ function BuyerCard({
         </Row>
         <Row label="Their account">
           {book?.account_id != null ? (
-            <span className="tabular-nums">
+            <span className="font-mono tabular-nums">
               #{book.account_id}
               {book.rank && <span className="ml-1 text-faint">{book.rank}</span>}
             </span>
@@ -314,7 +314,7 @@ function BuyerCard({
         </Row>
         <Row label="Their balance">
           {book?.balance_cents != null ? (
-            <span className="tabular-nums">
+            <span className="font-mono tabular-nums">
               {money(book.balance_cents)}
               {book.sold_count !== null && (
                 <span className="ml-1 text-faint">· {book.sold_count} accts</span>
@@ -373,7 +373,7 @@ function BuyerCard({
 function SourceStrip({ sources }: { sources: BuyerSource[] }) {
   if (sources.length === 0) {
     return (
-      <p className="mt-2.5 flex items-center gap-1.5 rounded-[7px] bg-sunken px-2.5 py-1.5 text-[11px] text-muted">
+      <p className="mt-2.5 flex items-center gap-1.5 rounded-[6px] bg-sunken px-2.5 py-1.5 text-[11px] text-muted">
         <Icon.Alert size={12} {...ICON} className="shrink-0 text-warn" />
         No connected account has this chat yet
       </p>
@@ -392,7 +392,7 @@ function SourceStrip({ sources }: { sources: BuyerSource[] }) {
             onClick={toggle}
             aria-expanded={open}
             className={cx(
-              "press flex w-full items-center gap-2 rounded-[7px] px-2.5 py-1.5 text-left text-[11px] ring-1 transition-colors",
+              "press flex w-full items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-left text-[11px] ring-1 transition-colors",
               open ? "bg-accent-soft text-accent ring-accent" : "bg-sunken text-muted ring-line hover:text-ink",
             )}
           >
@@ -615,7 +615,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
       onClose={onClose}
       footer={<Button onClick={onClose}>Close</Button>}
     >
-      <div className="max-h-[240px] overflow-hidden rounded-[8px] border border-line">
+      <div className="max-h-[240px] overflow-hidden rounded-[6px] border border-line">
         <DataTable
           rows={markers.data ?? []}
           columns={columns}
@@ -635,7 +635,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
         />
       </div>
 
-      <section className="mt-3 rounded-[8px] border border-line p-3">
+      <section className="mt-3 rounded-[6px] border border-line p-3">
         <h3 className="text-[12.5px] font-semibold text-ink">Add a marker</h3>
         <div className="mt-2 grid gap-2.5 sm:grid-cols-[144px_1fr_auto]">
           <Field label="Kind">
@@ -699,7 +699,7 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
         {danger && (
           <div
             className={cx(
-              "mt-2.5 rounded-[8px] p-2.5",
+              "mt-2.5 rounded-[6px] p-2.5",
               danger.is_dangerous ? "bg-bad-soft" : "bg-sunken",
             )}
           >

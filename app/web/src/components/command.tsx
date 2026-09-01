@@ -164,7 +164,7 @@ export function CommandPalette({
                     >
                       <span
                         className={cx(
-                          "flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px]",
+                          "flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px]",
                           active ? "bg-accent text-accent-ink" : "bg-sunken text-muted",
                         )}
                       >

@@ -192,7 +192,7 @@ export function SellSelectionModal({
         </Field>
 
         {/* ---- what is actually going ------------------------------------ */}
-        <div className="rounded-[10px] border border-line bg-sunken px-3 py-2.5">
+        <div className="rounded-[8px] border border-line bg-sunken px-3 py-2.5">
           <div className="flex items-baseline justify-between">
             <span className="text-[12.5px] text-muted">
               <span className="font-mono text-[15px] font-medium text-ink">
@@ -232,7 +232,7 @@ export function SellSelectionModal({
 
         {/* ---- why it cannot start ---------------------------------------- */}
         {blockers.length > 0 && (
-          <div className="rounded-[10px] border border-bad-line bg-bad-soft px-3 py-2.5">
+          <div className="rounded-[8px] border border-bad-line bg-bad-soft px-3 py-2.5">
             <p className="text-[12px] font-medium text-bad">This run cannot start yet</p>
             <ul className="mt-1 space-y-0.5">
               {blockers.map((reason) => (
@@ -255,7 +255,7 @@ export function SellSelectionModal({
         ) : null}
 
         {/* ---- what will happen, in order --------------------------------- */}
-        <ol className="space-y-1 rounded-[10px] border border-line px-3 py-2.5 text-[11.5px] leading-relaxed text-muted">
+        <ol className="space-y-1 rounded-[8px] border border-line px-3 py-2.5 text-[11.5px] leading-relaxed text-muted">
           <li>
             <span className="text-ink">1.</span> Each number is sent to{" "}
             {data?.display_name ?? "the buyer"} in turn, and the login code is read and passed

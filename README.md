@@ -134,11 +134,11 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 
 | Layer | Choice | Why |
 |-------|--------|-----|
-| UI | **React 18** | Component model for eleven data-dense screens. |
+| UI | **React 19** | Component model for eleven data-dense screens. |
 | Build | **Vite 6** | Fast build to `app/web/dist/` (gitignored; served by the app). |
 | Language | **TypeScript** | The API's types, end to end. |
 | Server state | **TanStack Query v5** | Caching, refetch-on-focus, live tickers. |
-| Styling | **Tailwind** (v4 tokens) | Theme-aware, dense, consistent. |
+| Styling | **Tailwind** (v4 tokens) | Theme-aware, dense, consistent. The look is a ledger — green paper by day and the same sheet in ink-black by night, IBM Plex with every figure in the mono, states as stamps ([`docs/UI-UX.md §10`](docs/UI-UX.md)). |
 
 Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
 

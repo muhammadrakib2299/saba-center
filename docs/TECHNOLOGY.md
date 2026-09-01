@@ -106,6 +106,7 @@ irreversible button feel deliberate.
 | Forms | Plain controlled inputs | Eight screens, no form has more than five fields, and the server validates with Pydantic anyway. | react-hook-form + zod, at the point a form has branches. |
 | Charts | **`components/charts.tsx`**, hand-drawn SVG | Bars, donut, area, sparkline — they inherit the theme through `currentColor` and measure their own container, which is what makes one panel correct at 380px and 900px. | Recharts, if a chart ever needs interaction beyond a crosshair. |
 | Icons | **Lucide**, re-exported under semantic names | The picture can be reconsidered without touching eight screens. | — |
+| Type | **IBM Plex Sans** (variable, with a width axis) + **IBM Plex Mono**, bundled via `@fontsource` | Drawn as one family, so a phone number in the mono sits beside a country name in the sans without a change of voice; the mono's dotted zero settles `0`/`O` in a number; the width axis tightens column headings without shrinking them. Bundled, never fetched — the workstation may be offline (UI-UX §10). | Inter + JetBrains Mono, the pair every operator console ships with — and what this app wore until 2026-09-01. |
 | Toasts | **`components/toast.tsx`**, hand-rolled | Top-right, success 4.5s, errors 20s. Run progress is transient and must never be modal. | sonner. |
 | URL state | `useSearchParams` | Filters live in the URL, so a view survives a reload and a link. | `nuqs`, for typed parsing. |
 
@@ -114,7 +115,8 @@ irreversible button feel deliberate.
 > `app/web/package.json`. The design pass in SESSION.md §12–13 hand-rolled the table, the
 > charts, the toasts and the icon set deliberately and for good reasons, and this file was
 > never updated to say so. It says so now: the dependency list is React, React Router,
-> TanStack Query, Tailwind, Lucide, `country-flag-icons` and two bundled fonts.
+> TanStack Query, Tailwind, Lucide, `country-flag-icons` and two bundled fonts (IBM Plex Sans
+> and IBM Plex Mono).
 
 **Deliberately not used:** Redux, GraphQL clients, animation libraries, i18n, a theme
 builder — and, as it turns out, most component libraries. The rule that emerged from

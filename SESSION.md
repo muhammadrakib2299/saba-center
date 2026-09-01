@@ -8100,3 +8100,74 @@ on this laptop and keeps the gap each one exposed.
 **Files.** README.md · SESSION.md · `.gitignore` · docs: SECURITY, DATABASE, ARCHITECTURE,
 WORKFLOWS, OPERATIONS, PRODUCT, TODO. On this machine only (untracked): `data/`,
 `data.wiped-20260901-071627/`.
+
+---
+
+## 95 · 2026-09-01 — The look is a ledger, decided in one file
+
+**Asked:** `/frontend-design`, with no brief. So the brief was taken from the product itself: one
+operator, nights, tables read for an hour at a time, an app whose own vocabulary is *the books* —
+and which had worn, since §12, the identity every operator console ships with: Inter, an indigo
+accent, blue-grey surfaces, a navy rail, rounded pills. §14 records the operator's first review
+of the screens as *"looks normal"*, and every pass since answered with features. This one answers
+the sentence.
+
+**The direction.** The screen is a sheet of ledger paper. The pale green of accounting stock was
+engineered so that columns of figures could be read for hours under artificial light — which is
+this operator's job — so by day the canvas is that green and by night, where the work actually
+happens, the same sheet goes ink-black: one design under two lamps, not two designs. The
+interactive colour is the one colour a ledger has that is not a verdict — blue ink — and green,
+amber and red keep every meaning they had. IBM Plex, both halves: the sans for words and the mono
+for every figure, because in this app the numbers *are* the words; the mono's dotted zero settles
+`0` against `O` in a phone number, and the sans's width axis sets column headings at 92% so ten
+columns keep their headings on one line. States are **stamped** — mono, upper case, squared
+corners, a flat tint — so `SELLABLE` and `VERIFIED` read as marks put on the row rather than
+buttons. Every total sits under a **double rule**, the way a ledger rules off a sum. The mark is
+**№**. And the one thing the screen is remembered by: the open page's item in the rail is a **tab
+cut from the page itself** — the page's own paper, square where it meets the page, rounded where
+it does not, lying over the rail's edge — the thumb index of a ledger. Written up as **D47** and
+UI-UX §10.
+
+**What was subtracted.** The tinted icon tile beside every page title and inside every tile (a
+blue button that did nothing); a four-way spread of corner radii, now one step tighter everywhere
+(6px controls, 10px panels); and white text on the night theme's light green, amber and red,
+which measured ~2:1 — the strong tones now carry their own ink tokens. Every text-on-surface pair
+in both themes was computed before a hex was written: ≥ 4.5:1 throughout.
+
+**Why it took two files.** Everything visual was already decided once — tokens in `styles.css`,
+the vocabulary in `components/ui.tsx` — and this pass is the proof: ten screens changed identity
+through those two, the shell and the table, with no page rewritten. The page-level edits are
+mechanical — `text-white` on a tone → that tone's ink (10 sites), a tabular figure → the mono
+(≈40 sites), the radius census (`8→6 · 9→7 · 10→8 · 11→9 · 12→10`, 16 files by `sed`).
+
+**How it was looked at, since nobody can.** The browser extension cannot reach `127.0.0.1` and the
+operator's vault is never typed into. §32's answer — a throwaway instance with a middleware that
+mints a session token — had been lost with its scratchpad, so it is a file now:
+`scripts/serve_demo.py --seed`. Own data directory under `data.demo/` (ignored, same rule as
+`data/`), the in-memory fake, a fixture passphrase in the environment, and an in-process seed that
+walks the app's own API: 48 synthetic pairs across 17 countries (two dead, one banned, two behind
+a cloud password), three buyers' price lists from `tests/fixtures/prices` — 228 rows — holds, two
+fates, fourteen backdated sales, one blocked. Screens driven headlessly with Playwright on the
+installed Chrome: every route in both themes before and after, the lock screen, and 3× crops of
+the tab, the stamps, the tiles and the rule. The harness taught three things worth writing down:
+a seeded chat's messages must carry high ids or the inline *Sell* button lookup finds the wrong
+one and TG-Lion's `/list` returns nothing; a cp1252 stdout kills the seed thread on the first
+Cyrillic channel title, silently (`PYTHONIOENCODING=utf-8`, and the script now says so itself);
+and `run.logs` is a root-level sink **every** process appends to, so the demo's lines sit in it
+from 02:08 UTC, recognisable by `data_dir=…scratchpad` and the seller `88017…678`.
+
+**One thing this session did not do.** The real instance on 8765 stopped at **02:10:04 UTC** with
+its own `worker.stopped · shutdown.complete` (owner pid 13264) — a clean shutdown, not a kill from
+here; the only process killed here was the demo's on 8766, three minutes later. It was not
+restarted: that is `run.cmd` and the passphrase, and both are the operator's.
+
+**Verified.** `tsc -b` clean, the UI builds (57 kB of CSS; Plex bundled per subset), `ruff check`
+and `ruff format --check` clean across 152 files, the full suite 777 tests (772 pass, 5 skipped),
+the docs tests re-run after the documents changed. Every screen in both themes was read, not
+inferred.
+
+**Files.** `app/web/src/styles.css` · `components/ui.tsx` · `components/table.tsx` · `App.tsx` ·
+`components/{charts,notifications}.tsx` · every `features/**/*.tsx` (inks, mono figures, radii) ·
+`app/web/package.json` (+ `@fontsource-variable/ibm-plex-sans`, `@fontsource/ibm-plex-mono`;
+− `inter`, `jetbrains-mono`) · `scripts/serve_demo.py` · `.gitignore` · docs: UI-UX (§1, §3, **§10**),
+DECISIONS (**D47**), TECHNOLOGY, TODO · README.

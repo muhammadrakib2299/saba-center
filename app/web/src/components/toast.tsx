@@ -92,7 +92,7 @@ const TONE: Record<Tone, { bar: string; icon: ReactNode; ring: string }> = {
 function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
   const tone = TONE[toast.tone];
   return (
-    <div className="toast-in pointer-events-auto flex overflow-hidden rounded-[10px] border border-line bg-raised shadow-lg">
+    <div className="toast-in pointer-events-auto flex overflow-hidden rounded-[8px] border border-line bg-raised shadow-lg">
       <div className={`w-1 shrink-0 ${tone.bar}`} />
       <div className="flex min-w-0 flex-1 items-start gap-2.5 px-3 py-2.5">
         <span className={`mt-0.5 shrink-0 ${tone.ring}`}>{tone.icon}</span>

@@ -76,3 +76,7 @@ desktop.ini
 .idea/
 .vscode/
 !.vscode/extensions.json
+
+# A throwaway instance for reviewing the screens (scripts/serve_demo.py): fake sessions, a
+# fixture vault, its own database. Same rule as data/: never publish it.
+data.demo/

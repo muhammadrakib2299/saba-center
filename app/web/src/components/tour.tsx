@@ -267,7 +267,7 @@ function TourOverlay({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-[8px] bg-accent-soft text-accent">
+            <span className="flex h-7 w-7 items-center justify-center rounded-[6px] bg-accent-soft text-accent">
               <Icon.Tour size={15} {...ICON} />
             </span>
             <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-faint">

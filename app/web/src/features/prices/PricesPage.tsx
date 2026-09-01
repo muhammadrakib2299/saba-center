@@ -232,7 +232,7 @@ export function PricesPage() {
         row.bestBuyer ? (
           <span className="text-[12px]">
             <span className="font-medium text-ink">{row.bestBuyer}</span>
-            <span className="ml-1.5 font-semibold tabular-nums text-good">{money(row.best)}</span>
+            <span className="ml-1.5 font-semibold font-mono tabular-nums text-good">{money(row.best)}</span>
           </span>
         ) : (
           <span className="text-faint">no usable price</span>
@@ -251,7 +251,7 @@ export function PricesPage() {
         row.spread > 0 ? (
           <span
             className={cx(
-              "tabular-nums",
+              "font-mono tabular-nums",
               row.spread >= 20 ? "font-semibold text-warn" : "text-muted",
             )}
           >
@@ -434,10 +434,10 @@ export function PricesPage() {
           </Field>
 
           {result && (
-            <div className="mt-3 rounded-[8px] border border-line bg-sunken p-2.5 text-[12px]">
+            <div className="mt-3 rounded-[6px] border border-line bg-sunken p-2.5 text-[12px]">
               <p className="text-ink">
-                <strong className="tabular-nums">{String(result.parsed)}</strong> read ·{" "}
-                <strong className="tabular-nums">{String(result.updated)}</strong> changed ·{" "}
+                <strong className="font-mono tabular-nums">{String(result.parsed)}</strong> read ·{" "}
+                <strong className="font-mono tabular-nums">{String(result.updated)}</strong> changed ·{" "}
                 {(result.full_countries as string[])?.length ?? 0} full
               </p>
               {!!(result.unparsed as string[])?.length && (
@@ -483,7 +483,7 @@ function BuyerChip({
   const hasCommand = !!buyer.commands?.prices;
 
   return (
-    <span className="inline-flex items-center gap-1 rounded-[7px] border border-line-strong bg-surface py-[2px] pl-2 pr-[2px] text-[11.5px]">
+    <span className="inline-flex items-center gap-1 rounded-[6px] border border-line-strong bg-surface py-[2px] pl-2 pr-[2px] text-[11.5px]">
       <span className="font-medium text-ink">{buyer.display_name}</span>
       <Age seconds={age} />
       <button
@@ -537,14 +537,14 @@ function PriceCell({ row, isBest }: { row?: PriceRow; isBest: boolean }) {
       }
     >
       {row.qty_wanted !== null && !full && (
-        <span className="rounded bg-accent-soft px-1 text-[10px] font-semibold tabular-nums text-accent">
+        <span className="rounded bg-accent-soft px-1 text-[10px] font-semibold font-mono tabular-nums text-accent">
           ×{row.qty_wanted}
         </span>
       )}
       {ageSeconds > 6 * 3600 && !full && <Age seconds={ageSeconds} />}
       <span
         className={cx(
-          "tabular-nums",
+          "font-mono tabular-nums",
           full && "text-faint line-through",
           !full && isBest && "font-semibold text-good",
           !full && !isBest && "text-ink",

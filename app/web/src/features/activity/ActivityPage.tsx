@@ -169,7 +169,7 @@ export function ActivityPage() {
       value: (row) => row.run_id ?? "",
       render: (row) =>
         row.run_id ? (
-          <span className="tabular-nums text-muted">#{row.run_id}</span>
+          <span className="font-mono tabular-nums text-muted">#{row.run_id}</span>
         ) : (
           <span className="text-faint">—</span>
         ),
@@ -375,7 +375,7 @@ function EventDrawer({ event, onClose }: { event: AuditRow; onClose: () => void 
         </div>
 
         {event.note && (
-          <p className="rounded-[8px] bg-sunken px-3 py-2 text-[12px] leading-relaxed text-ink">
+          <p className="rounded-[6px] bg-sunken px-3 py-2 text-[12px] leading-relaxed text-ink">
             {event.note}
           </p>
         )}
@@ -400,7 +400,7 @@ function Payload({ title, value }: { title: string; value: Record<string, unknow
       <p className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint">
         {title}
       </p>
-      <pre className="scroll-area max-h-52 rounded-[8px] border border-line bg-sunken p-2.5 font-mono text-[11px] leading-relaxed text-ink">
+      <pre className="scroll-area max-h-52 rounded-[6px] border border-line bg-sunken p-2.5 font-mono text-[11px] leading-relaxed text-ink">
         {JSON.stringify(value, null, 2)}
       </pre>
     </div>

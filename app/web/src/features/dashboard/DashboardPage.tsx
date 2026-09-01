@@ -448,7 +448,7 @@ export function DashboardPage() {
                           </span>
                           <span
                             className={cx(
-                              "shrink-0 text-[12.5px] font-semibold tabular-nums",
+                              "shrink-0 text-[12.5px] font-semibold font-mono tabular-nums",
                               notice.severity === "critical"
                                 ? "text-bad"
                                 : notice.severity === "warning"

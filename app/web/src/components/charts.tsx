@@ -441,7 +441,7 @@ export function Donut({
           </g>
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-[20px] font-semibold leading-none tabular-nums text-ink">
+          <span className="font-mono text-[20px] font-medium leading-none tabular-nums text-ink">
             {hover !== null ? data[hover].value : centerValue}
           </span>
           <span className="mt-0.5 max-w-[80px] truncate text-[9.5px] capitalize text-faint">

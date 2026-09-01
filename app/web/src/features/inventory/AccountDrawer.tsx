@@ -348,12 +348,12 @@ function ConversationsSection({ account }: { account: AccountDetail }) {
                   {kind.icon}
                   {kind.label}
                 </p>
-                <p className="text-[16px] font-semibold tabular-nums text-ink">{kind.value ?? 0}</p>
+                <p className="font-mono text-[16px] font-medium tabular-nums text-ink">{kind.value ?? 0}</p>
               </div>
             ))}
           </div>
           <Row label="Total chats">
-            <span className="tabular-nums">{counts.total ?? 0}</span>
+            <span className="font-mono tabular-nums">{counts.total ?? 0}</span>
             {(counts.unread ?? 0) > 0 && (
               <span className="ml-2 text-warn">{counts.unread} unread</span>
             )}
@@ -526,7 +526,7 @@ function ConversationScanSection({ phone }: { phone: string }) {
                     {item.icon}
                     {item.label}
                   </p>
-                  <p className="text-[16px] font-semibold tabular-nums text-ink">
+                  <p className="font-mono text-[16px] font-medium tabular-nums text-ink">
                     {scan.data?.[item.key] ?? 0}
                   </p>
                 </div>

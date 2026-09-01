@@ -142,7 +142,7 @@ export function NotificationBell({
           aria-label={label}
           data-tour="bell"
           className={cx(
-            "press relative inline-flex h-[30px] w-[30px] items-center justify-center rounded-[8px]",
+            "press relative inline-flex h-[30px] w-[30px] items-center justify-center rounded-[6px]",
             open ? "bg-accent-soft text-accent" : "text-muted hover:bg-sunken hover:text-ink",
           )}
         >
@@ -150,8 +150,8 @@ export function NotificationBell({
           {count > 0 && (
             <span
               className={cx(
-                "absolute -right-0.5 -top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-[3px] text-[9px] font-bold text-white",
-                critical ? "bg-bad" : "bg-accent",
+                "absolute -right-0.5 -top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-[3px] font-mono text-[9px] font-semibold",
+                critical ? "bg-bad text-bad-ink" : "bg-accent text-accent-ink",
               )}
             >
               {count > 9 ? "9+" : count}

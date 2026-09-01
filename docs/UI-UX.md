@@ -9,7 +9,7 @@ one irreversible button feel deliberate. Everything else is subtraction.
 
 1. **Density over decoration.** Hundreds of numbers get scanned. 36px rows, tabular figures,
    monospace for phones and money. No card grids where a table belongs.
-2. **One accent colour.** Neutral slate surfaces, indigo for interactive; colour otherwise
+2. **One accent colour.** Ledger-green paper, blue ink for interactive (§10); colour otherwise
    reserved for meaning — green `sold`, amber `unknown`/pending/stale, red `failed`/
    destructive, grey `held`. If everything is coloured, the red button stops meaning anything.
 3. **Destructive actions look different and cost more.** Red, separated from safe actions, and
@@ -64,7 +64,7 @@ and scroll position survive.
 | Component | Behaviour |
 |-----------|-----------|
 | `DataTable` | Server-paged, virtualised past ~200 rows, sticky header, column visibility, multi-select with a sticky action bar, row click opens a drawer. Selection survives paging; "select all matching filter" is explicit and counted. |
-| `StatusPill` | Colour **and** text, never colour alone. |
+| `StatusPill` | Colour **and** text, never colour alone. Drawn as a **stamp** — the mono, upper case, squared corners, a flat tint — so a state reads as a mark put on the row rather than a button (§10). |
 | `PhoneCell` | Masked by default (`90537…445`), monospace, click to reveal for 10s, copy button. Screens get shared. |
 | `MoneyCell` | Integer cents, right-aligned, tabular numerals, `$0.00` never blank. |
 | `PriceCell` | Price + source icon (channel / API / command / manual) + age. Amber past the staleness window; strikethrough when a newer parse failed. |
@@ -683,3 +683,64 @@ proportionate: it is the only moment anyone reads the list. A hand-sale is one a
 operator picked, is looking at, and whose number is printed in the dialog — the phrase there
 bought no safety and cost real friction. The first operator to meet it typed `RG GET` for
 `TG GET`, which is the failure mode a phrase gate produces: not more care, just a retry.
+
+## 10. The look
+
+*2026-09-01. Everything visual is decided once, in `styles.css` (the tokens) and
+`components/ui.tsx` (the vocabulary); this section says what was decided and why (**D47**).*
+
+Until this date the app wore the default every operator console wears — Inter, an indigo
+accent, blue-grey surfaces, a dark navy rail, rounded pills — competent and belonging to no one.
+The operator's first review of the screens was *"looks normal"* (§9), and the answer then was a
+better table. This is the answer for the rest.
+
+**The paper is a ledger sheet.** The pale green of accounting stock was engineered so that
+columns of figures could be read for hours under artificial light, which is this screen's job.
+By day the canvas is that green (`#e3eae0`, panels `#f2f5f0`); by night — where the operator
+actually works — the same green goes to ink-black (`#0e1511`, panels `#141c17`), so the dark
+theme is the same sheet under a different lamp rather than a second design. Every surface is a
+flat, opaque token, as before: no gradients, no alpha.
+
+**The ink is blue.** A ledger has one colour that is not a verdict, and it is the ink you write
+in. Interactive things — the primary button, links, focus, the selected row, the open page's
+icon — are blue (`#2554a8`, `#86acf2` at night). Green, amber and red keep the meanings they
+have always had here (sold · pending/stale · failed/destructive); violet marks a sale posted and
+closed (`info`). Contrast is ≥ 4.5:1 for every text-on-surface pair in both themes, measured,
+and the strong tones now carry their own ink tokens (`good-ink`, `warn-ink`, `bad-ink`) so a
+tick on a green disc is dark on the light green of the night theme instead of white at 2:1.
+
+**The type is IBM Plex — both halves.** Plex Sans for words, Plex Mono for every figure: phone
+numbers, money, counts, ids, ages, the login code, the headline number of every tile. The two
+were drawn together, so a number beside a name does not change voice, and in this app the
+numbers *are* the words. The mono's dotted zero settles `0` against `O` in a phone number at a
+glance. The sans is the variable cut with a width axis, and column headings are set at 92% so a
+ten-column table keeps its headings on one line without dropping a size. Both are bundled
+(`@fontsource`), never fetched. The body stays 13px; the density rules in §1 are unchanged.
+
+**States are stamped.** A `Pill` is a stamp: the mono, upper case, letterspaced, on a flat tint
+with 4px corners — `SELLABLE`, `VERIFIED`, `EXIT NOT WORKING`. It reads as a mark put on the row,
+not as a button that might do something. This is the one place upper case is used for data;
+labels and meta stay sentence case (§1).
+
+**The open page is a tab cut from the page.** The rail is the ledger's binding, and the current
+item is drawn in the page's own paper — square on the side that meets the page, rounded on the
+other, lying over the rail's edge line so it reads as attached (the thumb index of a ledger, where
+the open section is the one whose tab shows the paper). It is the one structural device that says
+*where you are* rather than *what this is*, and it is the thing the screen is remembered by.
+
+**A sum is ruled off.** The totals row of every table sits under a double rule, the way a ledger
+rules off a total. It is the one row on the screen that is arithmetic rather than a record, and
+the rule says so.
+
+**The mark is №.** The stock this app keeps is numbers and the books it keeps are numbered rows;
+the numero sign says both, the buyers write it on their own receipts, and it is set in the mono
+like every other figure. It replaces a paper plane borrowed from the platform the buyers live on.
+
+**What was subtracted.** The tinted icon tile beside every page title and inside every stat tile
+(a blue button that did nothing); the four-way spread of corner radii (now 6px on controls, 10px
+on panels, one step tighter throughout); white-on-colour text in the night theme.
+
+**What would overturn it.** A second operator who reads the green as dated rather than as paper;
+a country whose figures the mono cannot set (Plex Mono covers Latin, Cyrillic and Greek, which is
+every buyer and every number seen so far); or a table where 92% headings prove too tight. Each of
+those is one token.

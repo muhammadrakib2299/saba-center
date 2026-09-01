@@ -222,7 +222,7 @@ export function SalesPage() {
       value: (row) => row.quoted_price_cents ?? 0,
       render: (row) =>
         row.quoted_price_cents !== null ? (
-          <span className="tabular-nums text-muted">{money(row.quoted_price_cents)}</span>
+          <span className="font-mono tabular-nums text-muted">{money(row.quoted_price_cents)}</span>
         ) : (
           <span className="text-faint">—</span>
         ),
@@ -241,7 +241,7 @@ export function SalesPage() {
       // stop adding up to the total the summary shows above it.
       value: (row) => row.net_cents,
       render: (row) => (
-        <span className={cx("font-medium tabular-nums", delta(row) ? "text-warn" : "text-ink")}>
+        <span className={cx("font-medium font-mono tabular-nums", delta(row) ? "text-warn" : "text-ink")}>
           {row.adjustment_cents ? (
             <span title={`recorded at ${money(row.price_cents)}, corrected by ${money(row.adjustment_cents)}`}>
               {money(row.net_cents)}
@@ -574,7 +574,7 @@ function Window({ sale, nowMs }: { sale: SaleRow; nowMs: number }) {
     );
   return (
     <span
-      className={cx("text-[11.5px] tabular-nums", left < 3_600_000 ? "text-warn" : "text-muted")}
+      className={cx("text-[11.5px] font-mono tabular-nums", left < 3_600_000 ? "text-warn" : "text-muted")}
       title={`The buyer's window closes at ${stamp}.`}
     >
       {short(left)} left
@@ -725,7 +725,7 @@ function ReconcileModal({ onClose }: { onClose: () => void }) {
         </div>
 
         {found && (
-          <div className="rounded-[9px] border border-line bg-sunken p-3 text-[12px] leading-relaxed">
+          <div className="rounded-[7px] border border-line bg-sunken p-3 text-[12px] leading-relaxed">
             <p className="text-ink">
               <strong>{found.events_parsed}</strong> of {found.messages_read} understood ·{" "}
               <strong>{found.sales_recorded}</strong> new sale

@@ -77,11 +77,10 @@ export function PageHeader({
     <header className="shrink-0 border-b border-line bg-surface" data-tour={tourId}>
       <div className="flex h-[56px] items-center justify-between gap-4 px-4">
         <div className="flex min-w-0 items-center gap-3">
-          {icon && (
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-soft text-accent">
-              {icon}
-            </span>
-          )}
+          {/* The icon is drawn plain, in the same ink as the subtitle. It used to sit in a
+              tinted tile, which made every page header start with a small blue button that
+              did nothing. */}
+          {icon && <span className="shrink-0 text-faint">{icon}</span>}
           <div className="min-w-0">
             <h1 className="truncate text-[15px] font-semibold leading-tight text-ink">{title}</h1>
             {subtitle && (
@@ -381,25 +380,19 @@ export function Stat({
     bad: "text-bad",
     accent: "text-accent",
   }[tone];
-  const toneTile = {
-    neutral: "bg-neutral-soft text-neutral",
-    good: "bg-good-soft text-good",
-    warn: "bg-warn-soft text-warn",
-    bad: "bg-bad-soft text-bad",
-    accent: "bg-accent-soft text-accent",
-  }[tone];
 
+  /* A tile is a ledger entry: the caption is a column heading — the mono, upper case,
+     letterspaced — and the figure under it is set in the mono at display size, because
+     the figure is the whole point of the tile. The icon sits plain in the tone's ink;
+     it used to be boxed in a tinted square, which is a button that does nothing. */
   const body = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <span className="truncate pt-0.5 text-[11.5px] font-medium text-muted">{label}</span>
+        <span className="truncate pt-0.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">
+          {label}
+        </span>
         {icon && (
-          <span
-            className={cx(
-              "flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px]",
-              toneTile,
-            )}
-          >
+          <span className={cx("shrink-0 pt-px", tone === "neutral" ? "text-faint" : toneText)}>
             {icon}
           </span>
         )}
@@ -408,8 +401,8 @@ export function Stat({
       {loading ? (
         <div className="mt-2 h-6 w-20 rounded shimmer" />
       ) : (
-        <div className="mt-1 flex items-baseline gap-1.5">
-          <p className={cx("text-[24px] font-semibold leading-none tabular-nums", toneText)}>
+        <div className="mt-1.5 flex items-baseline gap-1.5">
+          <p className={cx("font-mono text-[26px] font-medium leading-none tabular-nums", toneText)}>
             {value}
           </p>
           {delta && delta.value !== 0 && (
@@ -445,7 +438,7 @@ export function Stat({
               <span className="truncate text-faint">{line.label}</span>
               <span
                 className={cx(
-                  "shrink-0 font-medium tabular-nums",
+                  "shrink-0 font-mono font-medium tabular-nums",
                   line.tone === "good"
                     ? "text-good"
                     : line.tone === "warn"
@@ -576,7 +569,7 @@ export function Callout({
   return (
     <div
       className={cx(
-        "flex items-start gap-2.5 rounded-[9px]",
+        "flex items-start gap-2.5 rounded-[7px]",
         compact ? "px-2.5 py-2 text-[11.5px]" : "px-3 py-2.5 text-[12px]",
         styles,
         className,
@@ -670,7 +663,7 @@ export function IdentityCell({
       {mark !== undefined && (
         <span
           className={cx(
-            "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[8px] text-[10px] font-bold uppercase",
+            "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[6px] font-mono text-[10px] font-semibold uppercase",
             TONES[tone],
           )}
         >
@@ -853,12 +846,13 @@ export function Pill({
 }) {
   const resolved =
     tone ?? (kind === "liveness" ? LIVENESS_TONE[value] : AVAILABILITY_TONE[value]) ?? "neutral";
+  // A stamp, not a badge (`.stamp` in styles.css): the state is a mark put on the row.
   return (
     <span
       title={title}
       className={cx(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full font-semibold leading-none",
-        size === "sm" ? "h-[18px] px-1.5 text-[10px]" : "h-[21px] px-2 text-[11px]",
+        "stamp inline-flex items-center gap-1.5 whitespace-nowrap leading-none",
+        size === "sm" ? "h-[17px] px-1.5 text-[9.5px]" : "h-[20px] px-[7px] text-[10px]",
         TONES[resolved],
       )}
     >
@@ -1041,7 +1035,7 @@ export function Age({
         : seconds < 172800
           ? `${Math.round(seconds / 3600)}h`
           : `${Math.round(seconds / 86400)}d`;
-  return <span className={cx("tabular-nums", tone)}>{label}</span>;
+  return <span className={cx("font-mono tabular-nums", tone)}>{label}</span>;
 }
 
 /** Integer cents, formatted. The API never sends a float and neither does this. */
@@ -1095,7 +1089,7 @@ export function Steps({
               className={cx(
                 "relative z-10 flex h-[23px] w-[23px] shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
                 step.done
-                  ? "bg-good text-white"
+                  ? "bg-good text-good-ink"
                   : isActive
                     ? "bg-accent text-accent-ink"
                     : "bg-sunken text-faint ring-1 ring-line-strong",
@@ -1177,7 +1171,7 @@ export function EmptyState({
       )}
     >
       {icon && (
-        <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-[12px] bg-sunken text-faint ring-1 ring-line">
+        <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-[10px] bg-sunken text-faint ring-1 ring-line">
           {icon}
         </span>
       )}
@@ -1197,7 +1191,7 @@ export function problemOf(error: unknown): Problem | undefined {
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const problem = problemOf(error);
   return (
-    <div className="m-2 rounded-[9px] bg-bad-soft p-3">
+    <div className="m-2 rounded-[7px] bg-bad-soft p-3">
       <div className="flex items-start gap-2">
         <Icon.Alert size={14} {...ICON} className="mt-0.5 shrink-0 text-bad" />
         <div className="min-w-0 flex-1">
@@ -1293,7 +1287,7 @@ const BUTTON_VARIANTS = {
   primary: "bg-accent text-accent-ink hover:bg-accent-hover border border-transparent shadow-sm",
   default: "border border-line-strong bg-surface text-ink hover:bg-sunken shadow-sm",
   soft: "border border-transparent bg-accent-soft text-accent hover:bg-accent-line",
-  danger: "bg-bad text-white hover:opacity-90 border border-transparent shadow-sm",
+  danger: "bg-bad text-bad-ink hover:opacity-90 border border-transparent shadow-sm",
   subtle: "border border-transparent bg-sunken text-ink hover:bg-neutral-soft",
   ghost: "border border-transparent text-muted hover:bg-sunken hover:text-ink",
   link: "border border-transparent text-accent hover:underline px-0",
@@ -1323,7 +1317,7 @@ export function Button({
       {...props}
       disabled={props.disabled || loading}
       className={cx(
-        "press inline-flex items-center justify-center whitespace-nowrap rounded-[8px] font-medium",
+        "press inline-flex items-center justify-center whitespace-nowrap rounded-[6px] font-medium",
         "disabled:cursor-not-allowed disabled:opacity-45",
         BUTTON_SIZES[size],
         BUTTON_VARIANTS[variant],
@@ -1357,7 +1351,7 @@ export function IconButton({
       title={label}
       aria-label={label}
       className={cx(
-        "press inline-flex items-center justify-center rounded-[7px]",
+        "press inline-flex items-center justify-center rounded-[6px]",
         size === "sm" ? "h-[24px] w-[24px]" : "h-[30px] w-[30px]",
         active
           ? "bg-accent-soft text-accent"
@@ -1403,7 +1397,7 @@ export function Field({
 }
 
 export const inputClass =
-  "h-[30px] w-full rounded-[8px] border border-line-strong bg-surface px-2.5 text-[12.5px] text-ink " +
+  "h-[30px] w-full rounded-[6px] border border-line-strong bg-surface px-2.5 text-[12.5px] text-ink " +
   "placeholder:text-faint outline-none transition-[border-color,box-shadow] focus:border-accent " +
   "focus:shadow-[0_0_0_3px_var(--c-accent-soft)] disabled:cursor-not-allowed disabled:opacity-60";
 
@@ -1477,7 +1471,7 @@ export function Segmented<T extends string>({
   size?: "sm" | "md";
 }) {
   return (
-    <div className="inline-flex rounded-[8px] border border-line-strong bg-sunken p-[2px]">
+    <div className="inline-flex rounded-[6px] border border-line-strong bg-sunken p-[2px]">
       {options.map((option) => {
         const active = value === option.value;
         return (
@@ -1590,7 +1584,7 @@ export function Checkbox({
   return (
     <label
       className={cx(
-        "press inline-flex h-[28px] cursor-pointer select-none items-center gap-1.5 rounded-[8px] border px-2 text-[11.5px]",
+        "press inline-flex h-[28px] cursor-pointer select-none items-center gap-1.5 rounded-[6px] border px-2 text-[11.5px]",
         checked
           ? "border-accent bg-accent-soft text-accent"
           : "border-line-strong bg-surface text-muted hover:text-ink",
@@ -1904,7 +1898,7 @@ export function Modal({
             {icon && (
               <span
                 className={cx(
-                  "mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px]",
+                  "mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px]",
                   tone === "danger" ? "bg-bad-soft text-bad" : "bg-accent-soft text-accent",
                 )}
               >
@@ -1980,7 +1974,7 @@ export function Drawer({
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 py-3">
           <div className="flex min-w-0 items-start gap-3">
             {icon && (
-              <span className="mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-soft text-accent">
+              <span className="mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-accent-soft text-accent">
                 {icon}
               </span>
             )}

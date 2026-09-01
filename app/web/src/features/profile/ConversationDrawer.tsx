@@ -467,7 +467,7 @@ function Attachment({ message, mine }: { message: ChatMessage; mine: boolean }) 
   return (
     <p
       className={cx(
-        "mb-1 inline-flex max-w-full items-center gap-1.5 rounded-[8px] px-2 py-1 text-[11.5px] font-medium",
+        "mb-1 inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-2 py-1 text-[11.5px] font-medium",
         mine ? "bg-white/15" : "bg-surface ring-1 ring-line",
       )}
     >

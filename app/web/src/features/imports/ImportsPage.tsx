@@ -564,12 +564,12 @@ function AdmissionVerdict({ scan }: { scan: ImportScan }) {
   const blockers = Object.entries(r.blockers).sort((a, b) => b[1] - a[1]);
 
   return (
-    <div className="mt-3 rounded-[9px] border border-line bg-sunken px-3 py-2.5">
+    <div className="mt-3 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
       <div className="flex flex-wrap items-baseline gap-x-2 text-[12.5px]">
         <span className="font-semibold text-ink">
           {r.ready > 0 ? (
             <>
-              <span className="text-good tabular-nums">{r.ready}</span> of {r.total} can be sold now
+              <span className="text-good font-mono tabular-nums">{r.ready}</span> of {r.total} can be sold now
             </>
           ) : (
             <>None of the {r.total} can be sold yet</>
@@ -587,7 +587,7 @@ function AdmissionVerdict({ scan }: { scan: ImportScan }) {
         <div className="mt-2 flex flex-col gap-1">
           {blockers.map(([key, count]) => (
             <div key={key} className="flex items-baseline gap-2 text-[11.5px]">
-              <span className="w-[34px] shrink-0 text-right font-semibold tabular-nums text-warn">{count}</span>
+              <span className="w-[34px] shrink-0 text-right font-semibold font-mono tabular-nums text-warn">{count}</span>
               <span className="text-muted">{BLOCKER_LABEL[key] ?? key}</span>
               {/* Each account is counted once, against the first thing standing in its way —
                   so the top row is the single fix that unblocks the most stock. */}
@@ -651,12 +651,12 @@ function ImportRunning({
   }
 
   return (
-    <div className="mt-3 rounded-[10px] border border-line bg-sunken px-3 py-2.5">
+    <div className="mt-3 rounded-[8px] border border-line bg-sunken px-3 py-2.5">
       <div className="flex items-center gap-2 text-[12px] font-semibold text-ink">
         <Icon.Spinner size={13} {...ICON} className="animate-spin self-center text-accent" />
         <span className="flex items-baseline gap-2">
           Importing {progress.processed} of {progress.total}
-          <span className="font-normal tabular-nums text-muted">{progress.percentage}%</span>
+          <span className="font-normal font-mono tabular-nums text-muted">{progress.percentage}%</span>
         </span>
         <span className="ml-auto">{cancelButton}</span>
       </div>
@@ -686,7 +686,7 @@ function PreviewSummary({ preview, stale }: { preview: ImportPreview; stale: boo
     { key: "unreadable", label: "Unreadable", value: preview.unreadable, tone: preview.unreadable ? "text-bad" : "text-faint" },
   ];
   return (
-    <div className={cx("mt-3 rounded-[10px] border border-line bg-sunken", stale && "opacity-60")}>
+    <div className={cx("mt-3 rounded-[8px] border border-line bg-sunken", stale && "opacity-60")}>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-line px-3 py-2">
         <span className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
           <Icon.Scan size={13} {...ICON} className="text-accent" />
@@ -703,7 +703,7 @@ function PreviewSummary({ preview, stale }: { preview: ImportPreview; stale: boo
               filter === tile.key ? "bg-accent-soft text-accent" : "hover:bg-surface",
             )}
           >
-            <span className={cx("font-semibold tabular-nums", tile.tone)}>{tile.value}</span>{" "}
+            <span className={cx("font-semibold font-mono tabular-nums", tile.tone)}>{tile.value}</span>{" "}
             <span className="text-muted">{tile.label}</span>
           </button>
         ))}
@@ -972,7 +972,7 @@ function ImportReportModal({
           whose accounts were all refused still has a scan worth reading, and after D41 the
           rows it created may no longer exist to be counted. */}
       {(report.imported > 0 || (scanData?.total ?? 0) > 0) && (
-        <section className="mt-4 rounded-[10px] border border-line">
+        <section className="mt-4 rounded-[8px] border border-line">
           <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
             <span className="flex items-center gap-2 text-[12.5px] font-semibold text-ink">
               {scanData?.verification_skipped ? (
@@ -1060,11 +1060,11 @@ function ImportReportModal({
         />
       </div>
       {report.items.length === 0 ? (
-        <p className="mt-2 rounded-[8px] border border-line bg-sunken px-2.5 py-2 text-[11.5px] text-muted">
+        <p className="mt-2 rounded-[6px] border border-line bg-sunken px-2.5 py-2 text-[11.5px] text-muted">
           No per-file detail was recorded for this import.
         </p>
       ) : (
-        <div className="scroll-area mt-2 max-h-60 rounded-[8px] border border-line">
+        <div className="scroll-area mt-2 max-h-60 rounded-[6px] border border-line">
           <table className="w-full border-collapse">
             <thead className="thead sticky top-0">
               <tr>
@@ -1175,7 +1175,7 @@ function Exits({ rows }: { rows: ImportExit[] }) {
   return (
     <div className="mt-2.5 flex flex-col gap-1.5">
       {groups.map((group) => (
-        <div key={group.label} className="rounded-[8px] border border-line bg-sunken px-2.5 py-1.5">
+        <div key={group.label} className="rounded-[6px] border border-line bg-sunken px-2.5 py-1.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
             <span
               className={cx(
@@ -1234,9 +1234,9 @@ function Exits({ rows }: { rows: ImportExit[] }) {
 function Tile({ label, value, tone = "ink" }: { label: string; value: number; tone?: "ink" | "good" | "warn" | "neutral" | "faint" }) {
   const color = { ink: "text-ink", good: "text-good", warn: "text-warn", neutral: "text-muted", faint: "text-faint" }[tone];
   return (
-    <div className="rounded-[9px] border border-line bg-sunken px-3 py-2">
+    <div className="rounded-[7px] border border-line bg-sunken px-3 py-2">
       <p className="text-[11px] font-medium text-muted">{label}</p>
-      <p className={cx("mt-0.5 text-[22px] font-semibold leading-none tabular-nums", color)}>{value}</p>
+      <p className={cx("mt-0.5 font-mono text-[22px] font-medium leading-none tabular-nums", color)}>{value}</p>
     </div>
   );
 }
@@ -1244,7 +1244,7 @@ function Tile({ label, value, tone = "ink" }: { label: string; value: number; to
 function Outcome({ label, value, tone }: { label: string; value: number; tone: string }) {
   return (
     <span className="inline-flex items-center gap-1.5">
-      <span className={cx("font-semibold tabular-nums", value ? tone : "text-faint")}>{value}</span>
+      <span className={cx("font-semibold font-mono tabular-nums", value ? tone : "text-faint")}>{value}</span>
       <span className="text-muted">{label}</span>
     </span>
   );

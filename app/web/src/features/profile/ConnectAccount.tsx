@@ -259,7 +259,7 @@ export function ConnectAccountModal({
 
           {/* Each item is exactly two flex children — icon, then one span. Letting the
               sentence itself be several children would space its words apart by the gap. */}
-          <ul className="space-y-1.5 rounded-[8px] bg-sunken px-3.5 py-3 text-[12px] leading-relaxed text-muted">
+          <ul className="space-y-1.5 rounded-[6px] bg-sunken px-3.5 py-3 text-[12px] leading-relaxed text-muted">
             <li className="flex gap-2">
               <Icon.Info size={13} className="mt-0.5 shrink-0 text-faint" />
               <span>
@@ -325,7 +325,7 @@ export function ConnectAccountModal({
               </button>
             </div>
           </Field>
-          <p className="flex gap-2 rounded-[8px] bg-sunken px-3.5 py-3 text-[12px] leading-relaxed text-muted">
+          <p className="flex gap-2 rounded-[6px] bg-sunken px-3.5 py-3 text-[12px] leading-relaxed text-muted">
             <Icon.Secure size={13} className="mt-0.5 shrink-0 text-faint" />
             Telegram verifies this without the password itself leaving your machine in a
             readable form. It is not written to the database.
@@ -464,8 +464,8 @@ function FirstSyncProgress({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3 rounded-[8px] bg-sunken px-4 py-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-white">
+      <div className="flex items-center gap-3 rounded-[6px] bg-sunken px-4 py-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink">
           {settled && !failures.length ? <Icon.Check size={18} /> : <Icon.Refresh size={17} className="animate-spin" />}
         </span>
         <div className="min-w-0 flex-1">
@@ -484,7 +484,7 @@ function FirstSyncProgress({
         />
       </div>
 
-      <ul className="space-y-px overflow-hidden rounded-[8px] border border-line">
+      <ul className="space-y-px overflow-hidden rounded-[6px] border border-line">
         {SYNC_STAGES.map((stage) => {
           const state = statusOf(stage.kind);
           return (
@@ -513,14 +513,14 @@ function FirstSyncProgress({
 function StageMark({ state }: { state: StageStatus }) {
   if (state === "done") {
     return (
-      <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-good text-white">
+      <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-good text-good-ink">
         <Icon.Check size={11} />
       </span>
     );
   }
   if (state === "failed") {
     return (
-      <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-bad text-white">
+      <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-bad text-bad-ink">
         <Icon.Alert size={11} />
       </span>
     );
@@ -556,9 +556,9 @@ function Steps({ phase }: { phase: Phase }) {
               className={cx(
                 "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
                 done
-                  ? "bg-good text-white"
+                  ? "bg-good text-good-ink"
                   : active
-                    ? "bg-accent text-white"
+                    ? "bg-accent text-accent-ink"
                     : "bg-sunken text-faint",
               )}
             >
@@ -637,7 +637,7 @@ function CodeInput({
             }
           }}
           className={cx(
-            "h-[52px] w-[46px] rounded-[8px] border text-center font-mono text-[22px] font-semibold text-ink outline-none transition-colors",
+            "h-[52px] w-[46px] rounded-[6px] border text-center font-mono text-[22px] font-semibold text-ink outline-none transition-colors",
             "bg-surface disabled:opacity-60",
             value[index] ? "border-accent" : "border-line-strong",
             "focus:border-accent",
@@ -698,8 +698,8 @@ function Countdown({
 function ConnectedSummary({ login, phone }: { login: SellerLogin; phone: string }) {
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3 rounded-[8px] bg-good-soft px-4 py-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-good text-white">
+      <div className="flex items-center gap-3 rounded-[6px] bg-good-soft px-4 py-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-good text-good-ink">
           <Icon.Check size={18} />
         </span>
         <div className="min-w-0">
@@ -974,7 +974,7 @@ export function DialogPicker({
               )}
             >
               {option}
-              <span className="tabular-nums text-faint">{counts[option]}</span>
+              <span className="font-mono tabular-nums text-faint">{counts[option]}</span>
             </button>
           ))}
         </div>
@@ -990,7 +990,7 @@ export function DialogPicker({
       </div>
 
       {recognized.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-[8px] border border-accent/30 bg-accent-soft px-3 py-2">
+        <div className="flex flex-wrap items-center gap-2 rounded-[6px] border border-accent/30 bg-accent-soft px-3 py-2">
           <Icon.Check size={15} className="shrink-0 text-accent" />
           <p className="text-[12px] text-ink">
             Recognised <strong className="font-semibold">{recognized.length}</strong> from your
@@ -1017,7 +1017,7 @@ export function DialogPicker({
         </div>
       )}
 
-      <div className="max-h-[360px] overflow-auto rounded-[8px] border border-line">
+      <div className="max-h-[360px] overflow-auto rounded-[6px] border border-line">
         {filtered.length === 0 ? (
           <EmptyState
             title="Nothing matches"

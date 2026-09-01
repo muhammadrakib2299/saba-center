@@ -140,7 +140,7 @@ function Gate() {
         <button
           type="button"
           onClick={() => void session.refetch()}
-          className="rounded-[7px] bg-accent px-3 py-1.5 text-[12.5px] font-medium text-accent-ink"
+          className="rounded-[6px] bg-accent px-3 py-1.5 text-[12.5px] font-medium text-accent-ink"
         >
           Try again
         </button>
@@ -323,7 +323,7 @@ function Shell() {
           onClick={() => setPalette(true)}
           title="Search or jump anywhere (Ctrl+K)"
           data-tour="search"
-          className="press hidden h-[30px] items-center gap-2 rounded-[8px] border border-line-strong bg-surface pl-2.5 pr-1.5 text-[12px] text-muted hover:bg-sunken hover:text-ink lg:inline-flex"
+          className="press hidden h-[30px] items-center gap-2 rounded-[6px] border border-line-strong bg-surface pl-2.5 pr-1.5 text-[12px] text-muted hover:bg-sunken hover:text-ink lg:inline-flex"
         >
           <Icon.Search size={13} {...ICON} />
           <span className="w-[120px] text-left">Search or jump…</span>
@@ -471,8 +471,10 @@ function Sidebar({
   return (
     <nav
       data-tour="nav"
+      // The rail's edge is drawn by `.rail-edge` rather than a border, so the open page's
+      // tab can lie over it and read as attached to the page (styles.css).
       className={cx(
-        "flex shrink-0 flex-col border-r border-rail-line bg-rail text-rail-ink transition-[width] duration-150",
+        "rail-edge flex shrink-0 flex-col bg-rail text-rail-ink transition-[width] duration-150",
         collapsed ? "w-[60px]" : "w-[216px]",
       )}
     >
@@ -484,13 +486,13 @@ function Sidebar({
         )}
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[9px] bg-accent text-accent-ink shadow-sm">
-            <Icon.Sell size={15} {...ICON} />
-          </span>
+          <BrandMark />
           {!collapsed && canToggle && (
             <div className="min-w-0">
               <p className="truncate text-[13px] font-semibold leading-tight text-rail-ink">TG Sell</p>
-              <p className="truncate text-[10.5px] leading-tight text-rail-muted">Automations</p>
+              <p className="truncate font-mono text-[9.5px] uppercase leading-tight tracking-[0.1em] text-rail-muted">
+                Automations
+              </p>
             </div>
           )}
         </div>
@@ -525,6 +527,30 @@ function Sidebar({
   );
 }
 
+/**
+ * The mark: a numero sign on the ink-blue tile.
+ *
+ * The stock this app keeps is phone numbers, and the books it keeps are numbered rows — № is
+ * the one glyph that says both, and the buyers this operator deals with write it on their
+ * own receipts. Set in the mono, like every other figure on the screen.
+ */
+function BrandMark({ size = 30 }: { size?: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex shrink-0 select-none items-center justify-center rounded-[6px] bg-accent font-mono font-semibold leading-none text-accent-ink shadow-sm"
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.58) }}
+    >
+      №
+    </span>
+  );
+}
+
+/**
+ * One row of the rail. The open page's row is a tab cut from the page: the page's own
+ * paper, joined to it across the rail's edge — the thumb index of a ledger, where the open
+ * section is the one whose tab you can see the paper of.
+ */
 function NavRow({
   item,
   collapsed,
@@ -534,19 +560,25 @@ function NavRow({
   collapsed: boolean;
   badge: number;
 }) {
+  // The list has 10px of padding on its right (8px collapsed); the tab extends through it
+  // to the rail's edge. That is inside the scroll region's padding box, so it is not clipped.
+  const reach = collapsed ? 8 : 10;
   return (
     <li>
       <NavLink
         to={item.to}
         title={collapsed ? item.label : undefined}
         data-tour={`nav-${item.to.slice(1)}`}
+        style={({ isActive }) =>
+          isActive ? { marginRight: -reach, paddingRight: collapsed ? reach : 10 } : undefined
+        }
         className={({ isActive }) =>
           cx(
-            "press relative flex h-[34px] items-center gap-2.5 rounded-[8px] text-[12.5px] font-medium",
+            "press relative flex h-[34px] items-center gap-2.5 text-[12.5px] font-medium",
             collapsed ? "justify-center px-0" : "px-2.5",
             isActive
-              ? "bg-rail-raised text-rail-ink shadow-[inset_2px_0_0_var(--c-rail-accent)]"
-              : "text-rail-muted hover:bg-rail-raised hover:text-rail-ink",
+              ? "tab"
+              : "rounded-[6px] text-rail-muted hover:bg-rail-raised hover:text-rail-ink",
           )
         }
       >
@@ -555,14 +587,18 @@ function NavRow({
             <item.icon
               size={16}
               {...ICON}
-              className={cx("shrink-0", isActive ? "text-rail-accent" : "")}
+              className={cx("shrink-0", isActive ? "text-accent" : "")}
             />
             {!collapsed && <span className="truncate">{item.label}</span>}
             {!collapsed && badge > 0 && (
               <span
                 className={cx(
-                  "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10.5px] font-bold tabular-nums",
-                  item.badge === "attention" ? "bg-warn text-white" : "bg-rail-raised text-rail-ink ring-1 ring-rail-line",
+                  "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 font-mono text-[10.5px] font-semibold tabular-nums",
+                  item.badge === "attention"
+                    ? "bg-warn text-warn-ink"
+                    : isActive
+                      ? "bg-sunken text-muted ring-1 ring-line"
+                      : "bg-rail-raised text-rail-ink ring-1 ring-rail-line",
                 )}
               >
                 {badge > 99 ? "99+" : badge}
@@ -570,7 +606,10 @@ function NavRow({
             )}
             {collapsed && badge > 0 && (
               <span
-                className="absolute right-[7px] top-[6px] h-[7px] w-[7px] rounded-full bg-warn ring-2 ring-[var(--c-rail)]"
+                className={cx(
+                  "absolute right-[7px] top-[6px] h-[7px] w-[7px] rounded-full bg-warn ring-2",
+                  isActive ? "ring-[var(--c-surface)]" : "ring-[var(--c-rail)]",
+                )}
                 aria-hidden="true"
               />
             )}
@@ -767,9 +806,7 @@ function LockScreen({
       <div className="flex h-full items-center justify-center bg-app p-6">
         <div className="w-full max-w-[400px]">
           <div className="mb-5 flex items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-[12px] bg-accent text-accent-ink shadow-sm">
-              <Icon.Sell size={20} {...ICON} />
-            </span>
+            <BrandMark size={44} />
             <div>
               <p className="text-[16px] font-semibold leading-tight text-ink">TG Sell Automations</p>
               <p className="text-[11.5px] text-muted">Two-factor authentication</p>
@@ -777,7 +814,7 @@ function LockScreen({
           </div>
           <div className="panel dialog-in p-6">
             <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-accent-soft text-accent">
+              <span className="flex h-8 w-8 items-center justify-center rounded-[7px] bg-accent-soft text-accent">
                 <Icon.Secure size={16} {...ICON} />
               </span>
               <h1 className="text-[15px] font-semibold leading-tight text-ink">Enter your code</h1>
@@ -808,7 +845,7 @@ function LockScreen({
                 />
               </Field>
               {error && (
-                <p className="flex items-start gap-2 rounded-[8px] bg-bad-soft px-2.5 py-2 text-[11.5px] text-bad">
+                <p className="flex items-start gap-2 rounded-[6px] bg-bad-soft px-2.5 py-2 text-[11.5px] text-bad">
                   <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
                   {error}
                 </p>
@@ -841,9 +878,7 @@ function LockScreen({
     <div className="flex h-full items-center justify-center bg-app p-6">
       <div className="w-full max-w-[400px]">
         <div className="mb-5 flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-[12px] bg-accent text-accent-ink shadow-sm">
-            <Icon.Sell size={20} {...ICON} />
-          </span>
+          <BrandMark size={44} />
           <div>
             <p className="text-[16px] font-semibold leading-tight text-ink">TG Sell Automations</p>
             <p className="text-[11.5px] text-muted">Inventory · prices · recorded sales</p>
@@ -852,7 +887,7 @@ function LockScreen({
 
         <div className="panel dialog-in p-6">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-accent-soft text-accent">
+            <span className="flex h-8 w-8 items-center justify-center rounded-[7px] bg-accent-soft text-accent">
               {initialised ? <Icon.Lock size={16} {...ICON} /> : <Icon.Vault size={16} {...ICON} />}
             </span>
             <h1 className="text-[15px] font-semibold leading-tight text-ink">
@@ -884,7 +919,7 @@ function LockScreen({
               />
             </Field>
             {error && (
-              <p className="flex items-start gap-2 rounded-[8px] bg-bad-soft px-2.5 py-2 text-[11.5px] text-bad">
+              <p className="flex items-start gap-2 rounded-[6px] bg-bad-soft px-2.5 py-2 text-[11.5px] text-bad">
                 <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
                 {error}
               </p>

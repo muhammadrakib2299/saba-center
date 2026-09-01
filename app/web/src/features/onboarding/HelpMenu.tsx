@@ -45,7 +45,7 @@ export function HelpMenu() {
             title="Help"
             aria-label="Help"
             className={
-              "press inline-flex h-[30px] items-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium " +
+              "press inline-flex h-[30px] items-center gap-1.5 rounded-[6px] px-2 text-[12px] font-medium " +
               (open ? "bg-accent-soft text-accent" : "text-muted hover:bg-sunken hover:text-ink")
             }
           >
@@ -365,7 +365,7 @@ function WelcomeRow({
 }) {
   return (
     <div className="flex items-start gap-3">
-      <span className="mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-soft text-accent">
+      <span className="mt-px flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-accent-soft text-accent">
         {icon}
       </span>
       <div>

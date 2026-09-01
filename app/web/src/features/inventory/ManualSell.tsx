@@ -371,7 +371,7 @@ export function ManualSellDrawer({
           title="Copy the number and paste it to the buyer"
           done={phase !== "idle"}
         >
-          <div className="flex items-center justify-between gap-3 rounded-[9px] border border-line bg-sunken px-3 py-2.5">
+          <div className="flex items-center justify-between gap-3 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
             <span className="font-mono text-[18px] font-semibold tracking-wide text-ink">+{account.phone}</span>
             <CopyButton value={`+${account.phone}`}>Copy number</CopyButton>
           </div>
@@ -433,17 +433,17 @@ export function ManualSellDrawer({
                 </Button>
               </div>
             ) : phase === "waiting" ? (
-              <div className="flex items-center gap-2.5 rounded-[9px] border border-accent-line bg-accent-soft px-3 py-2.5 text-[12px] text-accent">
+              <div className="flex items-center gap-2.5 rounded-[7px] border border-accent-line bg-accent-soft px-3 py-2.5 text-[12px] text-accent">
                 <Icon.Spinner size={14} {...ICON} className="animate-spin" />
                 <span>
-                  Listening for the code… <span className="tabular-nums">{waitedSeconds}s</span>
+                  Listening for the code… <span className="font-mono tabular-nums">{waitedSeconds}s</span>
                 </span>
                 <span className="ml-auto text-[11px] opacity-70">the account is dialled through its own exit</span>
               </div>
             ) : (
               <div
                 className={cx(
-                  "rounded-[9px] border px-3 py-3",
+                  "rounded-[7px] border px-3 py-3",
                   codeIsStale ? "border-warn bg-warn-soft" : "border-good bg-good-soft",
                 )}
               >
@@ -461,7 +461,7 @@ export function ManualSellDrawer({
                         on minute six as on second one. */}
                     <span
                       className={cx(
-                        "tabular-nums text-[11.5px]",
+                        "font-mono tabular-nums text-[11.5px]",
                         codeIsStale ? "text-warn" : "text-muted",
                       )}
                     >
@@ -542,7 +542,7 @@ export function ManualSellDrawer({
             />
           </Field>
 
-          <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-[9px] border border-line bg-sunken px-3 py-2.5">
+          <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
             <input
               type="checkbox"
               className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--color-bad)]"
@@ -614,7 +614,7 @@ function NotReady({ checks, blocker }: { checks: ReadinessCheck[]; blocker: stri
   const passed = checks.filter((check) => check.ok);
   const exitIsDown = blocker === "exit";
   return (
-    <section className="rounded-[11px] border border-line bg-warn-soft p-3.5">
+    <section className="rounded-[9px] border border-line bg-warn-soft p-3.5">
       <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
         <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
         This account cannot be sold right now
@@ -660,12 +660,12 @@ function StepCard({
   children: React.ReactNode;
 }) {
   return (
-    <section className={cx("rounded-[11px] border p-3.5", active ? "border-accent-line bg-surface" : "border-line bg-surface")}>
+    <section className={cx("rounded-[9px] border p-3.5", active ? "border-accent-line bg-surface" : "border-line bg-surface")}>
       <h3 className="mb-2.5 flex items-center gap-2.5 text-[13px] font-semibold text-ink">
         <span
           className={cx(
             "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
-            done ? "bg-good text-white" : active ? "bg-accent text-accent-ink" : "bg-sunken text-faint ring-1 ring-line-strong",
+            done ? "bg-good text-good-ink" : active ? "bg-accent text-accent-ink" : "bg-sunken text-faint ring-1 ring-line-strong",
           )}
         >
           {done ? <Icon.Check size={12} {...ICON} /> : number}
@@ -728,7 +728,7 @@ function FateSection({
   });
 
   return (
-    <section className="rounded-[11px] border border-line bg-surface p-3.5">
+    <section className="rounded-[9px] border border-line bg-surface p-3.5">
       <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
         <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
         Didn&apos;t sell? Set what happened to it
@@ -745,7 +745,7 @@ function FateSection({
             disabled={setFate.isPending}
             onClick={() => setFate.mutate(opt.key)}
             className={cx(
-              "flex flex-col items-start gap-0.5 rounded-[9px] border px-3 py-2 text-left transition disabled:opacity-60",
+              "flex flex-col items-start gap-0.5 rounded-[7px] border px-3 py-2 text-left transition disabled:opacity-60",
               suggested === opt.key
                 ? "border-line-strong bg-warn-soft"
                 : "border-line bg-sunken hover:border-line-strong hover:bg-surface",

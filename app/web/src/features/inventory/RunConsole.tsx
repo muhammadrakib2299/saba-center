@@ -199,13 +199,13 @@ export function RunConsole({ runId, onClose }: { runId: number; onClose: () => v
     >
       <div className="space-y-3">
         {run?.dry_run && (
-          <p className="rounded-[9px] border border-line bg-sunken px-3 py-2 text-[11.5px] text-muted">
+          <p className="rounded-[7px] border border-line bg-sunken px-3 py-2 text-[11.5px] text-muted">
             A rehearsal. The buyer is greeted; the number and the login code are never sent.
           </p>
         )}
 
         {/* ---- the accounts, and where each one is ------------------------- */}
-        <div className="overflow-hidden rounded-[10px] border border-line">
+        <div className="overflow-hidden rounded-[8px] border border-line">
           <table className="w-full text-[12px]">
             <thead className="thead">
               <tr className="border-b border-line text-left text-[11px] text-faint">
@@ -235,7 +235,7 @@ export function RunConsole({ runId, onClose }: { runId: number; onClose: () => v
                       active ? "bg-accent-soft" : "hover:bg-sunken",
                     )}
                   >
-                    <td className="px-2 py-1.5 text-faint tabular-nums">{index + 1}</td>
+                    <td className="px-2 py-1.5 text-faint font-mono tabular-nums">{index + 1}</td>
                     <td className="px-2 py-1.5">
                       <span className="font-mono text-ink">{offer.phone_masked}</span>
                     </td>
@@ -264,7 +264,7 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
   const first = offer.timeline[0]?.at ? Date.parse(offer.timeline[0].at) : null;
 
   return (
-    <section className="rounded-[11px] border border-line bg-surface p-3.5">
+    <section className="rounded-[9px] border border-line bg-surface p-3.5">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-2.5">
           <CountryCell iso={offer.country_iso} name={offer.country_name} compact />
@@ -273,7 +273,7 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
         <span className="flex items-center gap-2 text-[11.5px] text-muted">
           <span className="text-ink">{label(offer.stage)}</span>
           {elapsed !== null && offer.stage !== "done" && (
-            <span className="tabular-nums text-faint">{mmss(elapsed)}</span>
+            <span className="font-mono tabular-nums text-faint">{mmss(elapsed)}</span>
           )}
         </span>
       </header>
@@ -292,7 +292,7 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
           ["Verification", dim.verification],
           ["Revenue", dim.revenue],
         ].map(([name, value]) => (
-          <div key={name} className="rounded-[9px] border border-line bg-sunken px-2.5 py-1.5">
+          <div key={name} className="rounded-[7px] border border-line bg-sunken px-2.5 py-1.5">
             <dt className="text-[10.5px] uppercase tracking-wide text-faint">{name}</dt>
             <dd className="mt-0.5 text-[12px] font-medium text-ink">{value}</dd>
           </div>
@@ -300,7 +300,7 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
       </dl>
 
       {offer.otp_received && (
-        <p className="mt-2.5 flex items-center gap-2 rounded-[9px] border border-good bg-good-soft px-3 py-2 text-[11.5px] text-good">
+        <p className="mt-2.5 flex items-center gap-2 rounded-[7px] border border-good bg-good-soft px-3 py-2 text-[11.5px] text-good">
           <Icon.Check size={12} {...ICON} />
           Code received and submitted through the authorized flow — the value is never shown or stored.
         </p>
@@ -319,7 +319,7 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
           const offset = first !== null && !Number.isNaN(at) ? mmss(at - first) : "";
           return (
             <li key={index} className="flex items-baseline gap-2 text-[11.5px]">
-              <span className="w-[42px] shrink-0 tabular-nums text-faint">{offset}</span>
+              <span className="w-[42px] shrink-0 font-mono tabular-nums text-faint">{offset}</span>
               <span
                 className={cx(
                   "w-[52px] shrink-0 text-[10.5px] uppercase tracking-wide",

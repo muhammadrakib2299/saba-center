@@ -149,7 +149,7 @@ export function GettingStarted({
             <li
               key={step.key}
               className={cx(
-                "flex items-start gap-3 rounded-[9px] px-2 py-2",
+                "flex items-start gap-3 rounded-[7px] px-2 py-2",
                 isNext && "bg-accent-soft",
               )}
             >
@@ -157,7 +157,7 @@ export function GettingStarted({
                 className={cx(
                   "mt-px flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
                   step.done
-                    ? "bg-good text-white"
+                    ? "bg-good text-good-ink"
                     : isNext
                       ? "bg-accent text-accent-ink"
                       : "bg-sunken text-faint ring-1 ring-line-strong",

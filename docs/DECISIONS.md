@@ -790,3 +790,36 @@ account imported before this reads *not checked* until it is verified again.
 **Reconsider if:** an observation shows a buyer tolerating other sessions — the check would
 become per-buyer rather than global. Or if **Q10** is ever revisited with a buyer's agreement,
 in which case resetting belongs *before* the hand-over and never after it.
+
+### D47 — The look is a ledger, and it is decided in one file
+
+*2026-09-01, the visual identity pass (SESSION §95, UI-UX §10).*
+
+**What it replaces.** Inter, an indigo accent, blue-grey surfaces, a navy rail and rounded
+pills — the default every operator console ships with, and the one this app wore from §12. It
+was competent and it belonged to no one; the operator's review of the first screens was *"looks
+normal"* (§14), and every pass since had answered with features rather than with an identity.
+
+**The choice.** The screen is a sheet of ledger paper: the pale green engineered for reading
+columns of figures under artificial light, which is the operator's job, and the same sheet at
+night as green-black — one design under two lamps, not two designs. Blue ink for anything
+interactive, because a ledger has one colour that is not a verdict. IBM Plex Sans and Mono,
+drawn together, with every figure in the mono. States drawn as stamps. The open page as a tab
+cut from the page itself, over the rail's edge. A double rule above every total. The numero
+sign for a mark. Each element is the accounting device that means the thing the screen is
+doing; nothing on the page is decoration.
+
+**Why one file.** Everything visual was already decided once — tokens in `styles.css`, the
+vocabulary in `components/ui.tsx` — and this pass proves the architecture: ten screens changed
+their identity through two files, the shell and the table, with no page rewritten. That is the
+property to protect; a page that sets its own colour or radius breaks it.
+
+**What it does not change.** Density (13px, 36px rows), the flat-colour rule (no gradients, no
+alpha), colour reserved for meaning, both themes from tokens, bundled fonts, and every state
+in §7. The green semantic stays green, the amber amber, the red red.
+
+**Cost:** two font packages instead of two others; a screenshot harness rather than a mockup to
+review it (`scripts/serve_demo.py`); one more thing a new reader has to be told — that the
+stamps are states and the tab is the page — which §10 tells them.
+**Reconsider if:** a second operator reads the green as dated rather than as paper, or a
+buyer's script arrives in a writing system Plex Mono does not set. Either is one token.

@@ -2,9 +2,16 @@
 
 /* Bundled, not fetched: this runs on a workstation that may be offline, and a table
    drawn in a fallback font for two seconds and then reflowed is the kind of thing an
-   operator notices without being able to say why. */
-@import "@fontsource-variable/inter/opsz.css";
-@import "@fontsource-variable/jetbrains-mono";
+   operator notices without being able to say why.
+
+   IBM Plex, both halves. The sans and the mono were drawn together, so a phone number
+   set in the mono sits beside a country name set in the sans without a change of voice —
+   and in this app the numbers *are* the words. The sans is the variable cut with a width
+   axis, which is what lets a column heading tighten without shrinking. */
+@import "@fontsource-variable/ibm-plex-sans/wdth.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource/ibm-plex-mono/600.css";
 
 /* ===========================================================================
    Design tokens.
@@ -18,9 +25,19 @@
    is one class that follows light, dark and system without a single `dark:`
    variant anywhere in the markup.
 
+   The palette is ledger paper. The pale green of accounting stock was not a
+   fashion: it was engineered so that columns of figures could be read for hours
+   under artificial light, which is exactly what this screen is for. By day the
+   paper is that green; by night — where the operator actually works — the same
+   green goes to ink-black, and the figures sit on it the way a green-screen
+   terminal's did. The interactive colour is the one colour a ledger has that
+   is not a verdict: blue ink. Green, amber and red stay what they have always
+   meant here — sold, pending, failed — and violet marks a sale posted and closed.
+
    Two families of surface: the **canvas** (app, surface, raised, sunken) where
-   the work happens, and the **rail** (sidebar) which is deliberately darker in
-   both themes so the navigation reads as the frame and the content as the page.
+   the work happens, and the **rail** (sidebar) — the binding — which is darker
+   in both themes so the navigation reads as the frame and the content as the
+   page. The open page's tab is cut from the page itself (`.tab`, in the shell).
    =========================================================================== */
 
 @theme {
@@ -44,10 +61,13 @@
 
   --color-good: var(--c-good);
   --color-good-soft: var(--c-good-soft);
+  --color-good-ink: var(--c-good-ink);
   --color-warn: var(--c-warn);
   --color-warn-soft: var(--c-warn-soft);
+  --color-warn-ink: var(--c-warn-ink);
   --color-bad: var(--c-bad);
   --color-bad-soft: var(--c-bad-soft);
+  --color-bad-ink: var(--c-bad-ink);
   --color-info: var(--c-info);
   --color-info-soft: var(--c-info-soft);
   --color-neutral: var(--c-neutral);
@@ -60,105 +80,110 @@
   --color-rail-muted: var(--c-rail-muted);
   --color-rail-accent: var(--c-rail-accent);
 
-  --radius-control: 8px;
-  --radius-panel: 12px;
+  --radius-control: 6px;
+  --radius-panel: 10px;
 
   --font-sans:
-    "Inter Variable", "Segoe UI Variable Text", "Segoe UI", Inter, -apple-system,
-    BlinkMacSystemFont, system-ui, sans-serif;
+    "IBM Plex Sans Variable", "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI",
+    system-ui, sans-serif;
   --font-mono:
-    "JetBrains Mono Variable", "Cascadia Mono", "JetBrains Mono", Consolas, "SF Mono",
-    ui-monospace, monospace;
+    "IBM Plex Mono", "Cascadia Mono", Consolas, "SF Mono", ui-monospace, monospace;
 }
 
-/* --- light (default, and what "system" resolves to in daylight) ----------- */
+/* --- light: the green ledger sheet (default, and what "system" resolves to by day) --- */
 :root {
-  --c-app: #f3f4f7;
-  --c-surface: #ffffff;
-  --c-raised: #ffffff;
-  --c-sunken: #f7f8fa;
-  --c-line: #e7e9ee;
-  --c-line-strong: #d3d7df;
+  --c-app: #e3eae0;
+  --c-surface: #f2f5f0;
+  --c-raised: #f8faf6;
+  --c-sunken: #e9efe6;
+  --c-line: #cbd6c8;
+  --c-line-strong: #aebfab;
 
-  --c-ink: #10141d;
-  --c-muted: #57627a;
-  --c-faint: #8b95a8;
-  --c-inverse: #ffffff;
+  --c-ink: #17211b;
+  --c-muted: #4f6156;
+  --c-faint: #7c8c82;
+  --c-inverse: #f8faf6;
 
-  --c-accent: #4f46e5;
-  --c-accent-hover: #4338ca;
-  --c-accent-soft: #eceefd;
-  --c-accent-line: #c5c9f7;
+  --c-accent: #2554a8;
+  --c-accent-hover: #1e4791;
+  --c-accent-soft: #d9e3f3;
+  --c-accent-line: #a9bedf;
   --c-accent-ink: #ffffff;
 
-  --c-good: #15803d;
-  --c-good-soft: #e3f5ea;
-  --c-warn: #b45309;
-  --c-warn-soft: #fdf0da;
-  --c-bad: #d1274a;
-  --c-bad-soft: #fde8ec;
-  --c-info: #0e7490;
-  --c-info-soft: #dff3f8;
-  --c-neutral: #5b6678;
-  --c-neutral-soft: #eef0f4;
+  --c-good: #1b6e37;
+  --c-good-soft: #d4e9d1;
+  --c-good-ink: #ffffff;
+  --c-warn: #8f5304;
+  --c-warn-soft: #f6e8c4;
+  --c-warn-ink: #ffffff;
+  --c-bad: #b8232f;
+  --c-bad-soft: #f4d3d2;
+  --c-bad-ink: #ffffff;
+  --c-info: #5b4bb8;
+  --c-info-soft: #e0dcf4;
+  --c-neutral: #566459;
+  --c-neutral-soft: #e1e8de;
 
-  --c-rail: #12172a;
-  --c-rail-raised: #1b2238;
-  --c-rail-line: #232b45;
-  --c-rail-ink: #e9ecf5;
-  --c-rail-muted: #8d97b3;
-  --c-rail-accent: #a5b4fc;
+  --c-rail: #101914;
+  --c-rail-raised: #1b2620;
+  --c-rail-line: #26332c;
+  --c-rail-ink: #e6ece4;
+  --c-rail-muted: #8a9c90;
+  --c-rail-accent: #a9c4f2;
 
-  --shadow-panel: 0 1px 2px rgba(16, 20, 28, 0.05), 0 0 0 1px rgba(16, 20, 28, 0.02);
-  --shadow-pop: 0 12px 32px rgba(16, 20, 28, 0.14), 0 2px 6px rgba(16, 20, 28, 0.06);
-  --shadow-float: 0 18px 48px rgba(16, 20, 28, 0.22), 0 2px 8px rgba(16, 20, 28, 0.1);
-  --scrim: rgba(12, 16, 26, 0.48);
+  --shadow-panel: 0 1px 2px rgba(16, 26, 20, 0.06), 0 0 0 1px rgba(16, 26, 20, 0.02);
+  --shadow-pop: 0 12px 32px rgba(16, 26, 20, 0.16), 0 2px 6px rgba(16, 26, 20, 0.07);
+  --shadow-float: 0 18px 48px rgba(16, 26, 20, 0.24), 0 2px 8px rgba(16, 26, 20, 0.1);
+  --scrim: rgba(10, 16, 12, 0.5);
 
   color-scheme: light;
 }
 
-/* --- dark ---------------------------------------------------------------- */
+/* --- dark: the same sheet at night ------------------------------------------ */
 :root[data-theme="dark"] {
-  --c-app: #0b0d12;
-  --c-surface: #12151c;
-  --c-raised: #181c25;
-  --c-sunken: #0f1218;
-  --c-line: #212633;
-  --c-line-strong: #323a4b;
+  --c-app: #0e1511;
+  --c-surface: #141c17;
+  --c-raised: #1b251f;
+  --c-sunken: #111814;
+  --c-line: #253129;
+  --c-line-strong: #37473c;
 
-  --c-ink: #e7eaf0;
-  --c-muted: #9aa4b6;
-  --c-faint: #6c7588;
-  --c-inverse: #0b0d12;
+  --c-ink: #e4ebe3;
+  --c-muted: #9daea2;
+  --c-faint: #6f8074;
+  --c-inverse: #0e1511;
 
-  --c-accent: #818cf8;
-  --c-accent-hover: #a5b4fc;
-  --c-accent-soft: #1d2242;
-  --c-accent-line: #364077;
-  --c-accent-ink: #0b0d12;
+  --c-accent: #86acf2;
+  --c-accent-hover: #a3c0f7;
+  --c-accent-soft: #1b2b45;
+  --c-accent-line: #34507f;
+  --c-accent-ink: #0e1511;
 
-  --c-good: #4ade80;
-  --c-good-soft: #12301e;
-  --c-warn: #fbbf24;
-  --c-warn-soft: #33260c;
-  --c-bad: #fb7185;
-  --c-bad-soft: #3a1520;
-  --c-info: #38bdf8;
-  --c-info-soft: #0f2b39;
-  --c-neutral: #9aa4b6;
-  --c-neutral-soft: #1d232e;
+  --c-good: #5ccb7e;
+  --c-good-soft: #15321f;
+  --c-good-ink: #0e1511;
+  --c-warn: #e9b949;
+  --c-warn-soft: #34290d;
+  --c-warn-ink: #0e1511;
+  --c-bad: #f27c84;
+  --c-bad-soft: #3b171b;
+  --c-bad-ink: #0e1511;
+  --c-info: #b7a6f6;
+  --c-info-soft: #262040;
+  --c-neutral: #9daea2;
+  --c-neutral-soft: #1c2620;
 
-  --c-rail: #0d1017;
-  --c-rail-raised: #161a24;
-  --c-rail-line: #1f2431;
-  --c-rail-ink: #e7eaf0;
-  --c-rail-muted: #7f899c;
-  --c-rail-accent: #a5b4fc;
+  --c-rail: #090e0b;
+  --c-rail-raised: #111814;
+  --c-rail-line: #1e2822;
+  --c-rail-ink: #e4ebe3;
+  --c-rail-muted: #7e9084;
+  --c-rail-accent: #a3c0f7;
 
   --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.45);
   --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
   --shadow-float: 0 20px 56px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.5);
-  --scrim: rgba(3, 5, 9, 0.66);
+  --scrim: rgba(3, 6, 4, 0.66);
 
   color-scheme: dark;
 }
@@ -166,46 +191,49 @@
 /* "System" is the absence of a choice — the media query decides. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
-    --c-app: #0b0d12;
-    --c-surface: #12151c;
-    --c-raised: #181c25;
-    --c-sunken: #0f1218;
-    --c-line: #212633;
-    --c-line-strong: #323a4b;
+    --c-app: #0e1511;
+    --c-surface: #141c17;
+    --c-raised: #1b251f;
+    --c-sunken: #111814;
+    --c-line: #253129;
+    --c-line-strong: #37473c;
 
-    --c-ink: #e7eaf0;
-    --c-muted: #9aa4b6;
-    --c-faint: #6c7588;
-    --c-inverse: #0b0d12;
+    --c-ink: #e4ebe3;
+    --c-muted: #9daea2;
+    --c-faint: #6f8074;
+    --c-inverse: #0e1511;
 
-    --c-accent: #818cf8;
-    --c-accent-hover: #a5b4fc;
-    --c-accent-soft: #1d2242;
-    --c-accent-line: #364077;
-    --c-accent-ink: #0b0d12;
+    --c-accent: #86acf2;
+    --c-accent-hover: #a3c0f7;
+    --c-accent-soft: #1b2b45;
+    --c-accent-line: #34507f;
+    --c-accent-ink: #0e1511;
 
-    --c-good: #4ade80;
-    --c-good-soft: #12301e;
-    --c-warn: #fbbf24;
-    --c-warn-soft: #33260c;
-    --c-bad: #fb7185;
-    --c-bad-soft: #3a1520;
-    --c-info: #38bdf8;
-    --c-info-soft: #0f2b39;
-    --c-neutral: #9aa4b6;
-    --c-neutral-soft: #1d232e;
+    --c-good: #5ccb7e;
+    --c-good-soft: #15321f;
+    --c-good-ink: #0e1511;
+    --c-warn: #e9b949;
+    --c-warn-soft: #34290d;
+    --c-warn-ink: #0e1511;
+    --c-bad: #f27c84;
+    --c-bad-soft: #3b171b;
+    --c-bad-ink: #0e1511;
+    --c-info: #b7a6f6;
+    --c-info-soft: #262040;
+    --c-neutral: #9daea2;
+    --c-neutral-soft: #1c2620;
 
-    --c-rail: #0d1017;
-    --c-rail-raised: #161a24;
-    --c-rail-line: #1f2431;
-    --c-rail-ink: #e7eaf0;
-    --c-rail-muted: #7f899c;
-    --c-rail-accent: #a5b4fc;
+    --c-rail: #090e0b;
+    --c-rail-raised: #111814;
+    --c-rail-line: #1e2822;
+    --c-rail-ink: #e4ebe3;
+    --c-rail-muted: #7e9084;
+    --c-rail-accent: #a3c0f7;
 
     --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.45);
     --shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
     --shadow-float: 0 20px 56px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.5);
-    --scrim: rgba(3, 5, 9, 0.66);
+    --scrim: rgba(3, 6, 4, 0.66);
 
     color-scheme: dark;
   }
@@ -227,19 +255,16 @@
     line-height: 1.45;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    /* Figures line up in the sans as well as in the mono, so a count beside a phone
+       number does not drift. */
     font-variant-numeric: tabular-nums;
-    /* Inter's alternates: the open digit four and the single-storey a read better in
-       dense tables of numbers and short codes. */
-    font-feature-settings:
-      "cv11" 1,
-      "ss01" 1,
-      "tnum" 1;
+    font-feature-settings: "tnum" 1;
   }
 
   h1,
   h2,
   h3 {
-    letter-spacing: -0.012em;
+    letter-spacing: -0.008em;
   }
 
   /* Numbers in a column must line up or they cannot be compared at a glance. */
@@ -298,8 +323,52 @@
   .float {
     background-color: var(--c-raised);
     border: 1px solid var(--c-line-strong);
-    border-radius: 14px;
+    border-radius: 12px;
     box-shadow: var(--shadow-float);
+  }
+
+  /* ------------------------------------------------------------------ rail
+     The rail is the ledger's binding and the open page has a tab cut from the page
+     itself: the same paper as the surface, joined to the page across the rail's edge,
+     square on the side that meets the page and rounded on the side that does not. The
+     edge line is drawn under the tabs so the open one can cover it, which is what makes
+     it read as attached rather than laid on top. */
+  .rail-edge {
+    position: relative;
+  }
+  .rail-edge::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 1px;
+    background: var(--c-rail-line);
+    z-index: 1;
+    pointer-events: none;
+  }
+  .tab {
+    position: relative;
+    z-index: 2;
+    background-color: var(--c-surface);
+    color: var(--c-ink);
+    border: 1px solid var(--c-line);
+    border-right: 0;
+    border-radius: 7px 0 0 7px;
+  }
+
+  /* --------------------------------------------------------------- stamps
+     A state is stamped, not badged: the mono, upper case, letterspaced, on a flat tint
+     with squared corners. It reads as a mark put on the row rather than a button that
+     might do something, and at eleven pixels capitals in a monospace are the most
+     legible thing on the screen. */
+  .stamp {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    border-radius: 4px;
+    font-feature-settings: "liga" 0;
   }
 
   /* --------------------------------------------------------------- scrolling
@@ -352,7 +421,6 @@
     background: var(--c-rail-muted);
     background-clip: content-box;
   }
-
 
   /* A strip that scrolls only when it has to, and never shows a bar for it. */
   .scroll-x {
@@ -408,11 +476,15 @@
 
   /* ----------------------------------------------------------------- tables */
 
+  /* Column headings are set a touch narrower on the width axis: the same letters in
+     less room, which keeps a ten-column table's headings on one line without dropping
+     to a smaller size. */
   .thead th {
     background-color: var(--c-surface);
     color: var(--c-muted);
     font-size: 11.5px;
     font-weight: 600;
+    font-stretch: 92%;
     letter-spacing: 0;
     text-transform: none;
     white-space: nowrap;
@@ -435,10 +507,10 @@
 
   /* Pinned columns need their own edge once the table scrolls under them. */
   .pin-left-shadow {
-    box-shadow: 4px 0 8px -6px rgba(16, 20, 28, 0.35);
+    box-shadow: 4px 0 8px -6px rgba(16, 26, 20, 0.35);
   }
   .pin-right-shadow {
-    box-shadow: -4px 0 8px -6px rgba(16, 20, 28, 0.35);
+    box-shadow: -4px 0 8px -6px rgba(16, 26, 20, 0.35);
   }
 
   /* ------------------------------------------------------------- keyboard */
@@ -452,11 +524,11 @@
     padding: 0 5px;
     border: 1px solid var(--c-line-strong);
     border-bottom-width: 2px;
-    border-radius: 5px;
+    border-radius: 4px;
     background: var(--c-sunken);
     color: var(--c-muted);
-    font-family: var(--font-sans);
-    font-size: 10.5px;
+    font-family: var(--font-mono);
+    font-size: 10px;
     font-weight: 600;
     line-height: 1;
   }

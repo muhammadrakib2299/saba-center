@@ -145,9 +145,11 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       the middle. The busiest chat here runs ~170 messages a day, so there is headroom — but
       confirm it on the logs (`buyer_history.synced`, `pages`) before trusting it.
 
-- [ ] **A sighted check of the new screens.** The profile card's buyers and history rows, the
-      *Buyer history* tab and the *on record* panel were verified from code, types and the
-      built bundle; the browser extension could not render `127.0.0.1`. Open them once.
+- [x] **A sighted check of the new screens.** Done 2026-09-01 (SESSION §95): every screen in
+      both themes, driven headlessly against a seeded throwaway instance — `scripts/serve_demo.py`
+      plus Playwright on the installed Chrome, which is the way round the browser extension not
+      rendering `127.0.0.1`. The profile card's buyers and history rows and the *on record*
+      panel were among them.
 
 ### Fresh exit for unreachable accounts (SESSION §82)
 

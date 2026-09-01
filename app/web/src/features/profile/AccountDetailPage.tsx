@@ -497,7 +497,7 @@ function OverviewTab({
                     <p className="truncate text-[12.5px] font-medium text-ink">{buyer.display_name}</p>
                     <p className="truncate text-[11px] text-faint">{buyer.bot_handle}</p>
                   </div>
-                  <span className="text-[11.5px] tabular-nums text-muted">
+                  <span className="text-[11.5px] font-mono tabular-nums text-muted">
                     {buyer.price_countries > 0
                       ? `${buyer.price_countries} ${buyer.price_countries === 1 ? "country" : "countries"}`
                       : "no prices yet"}
@@ -621,7 +621,7 @@ function HistorySummaryPanel({
                   )}
                 </p>
               </div>
-              <span className="text-[11.5px] tabular-nums text-muted">
+              <span className="text-[11.5px] font-mono tabular-nums text-muted">
                 {channel.prices.toLocaleString()} {channel.prices === 1 ? "price" : "prices"}
               </span>
             </li>
@@ -839,7 +839,7 @@ function MessageRow({ row }: { row: BuyerMessageRow }) {
         <span className="line-clamp-2 whitespace-pre-wrap break-words text-ink" title={row.text}>{row.text}</span>
         {row.event_phone && <span className="mt-0.5 block font-mono text-[11px] text-faint">+{row.event_phone}</span>}
       </td>
-      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-muted">
+      <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums text-muted">
         {row.price_cents !== null ? money(row.price_cents) : <span className="text-faint">—</span>}
       </td>
     </tr>
@@ -1118,10 +1118,10 @@ function ConversationRow({ row, onOpen }: { row: AccountConversation; onOpen: ()
       <td className="px-3 py-2">
         <Pill size="sm" kind="plain" value={row.conversation_type} />
       </td>
-      <td className="px-3 py-2 text-right tabular-nums text-muted">
+      <td className="px-3 py-2 text-right font-mono tabular-nums text-muted">
         {sized && row.member_count !== null ? row.member_count.toLocaleString() : <span className="text-faint">—</span>}
       </td>
-      <td className="px-3 py-2 text-right tabular-nums">
+      <td className="px-3 py-2 text-right font-mono tabular-nums">
         {row.unread_count ? (
           <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1.5 text-[10.5px] font-semibold text-accent-ink">
             {row.unread_count > 999 ? "999+" : row.unread_count}
@@ -1221,7 +1221,7 @@ function SyncRunRow({ run }: { run: SyncRun }) {
     <tr className="row-hover border-b border-line">
       <td className="px-3 py-2 text-ink">{KIND_LABEL[run.kind] ?? run.kind.replace(/_/g, " ")}</td>
       <td className="px-3 py-2 text-muted"><RelativeTime value={run.started_at} /></td>
-      <td className="px-3 py-2 text-right tabular-nums text-muted">
+      <td className="px-3 py-2 text-right font-mono tabular-nums text-muted">
         {run.duration_ms !== null ? <Age seconds={run.duration_ms / 1000} warnAfter={30} badAfter={120} /> : "—"}
       </td>
       <td className="px-3 py-2">
@@ -1230,7 +1230,7 @@ function SyncRunRow({ run }: { run: SyncRun }) {
           {run.error && <span className="truncate text-[11px] text-bad" title={run.error}>{run.error}</span>}
         </span>
       </td>
-      <td className="px-3 py-2 text-right tabular-nums text-muted">
+      <td className="px-3 py-2 text-right font-mono tabular-nums text-muted">
         {run.discovered} / <span className="text-good">{run.updated}</span> /{" "}
         <span className={run.failed ? "text-bad" : ""}>{run.failed}</span>
       </td>

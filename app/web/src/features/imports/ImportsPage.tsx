@@ -263,15 +263,37 @@ export function ImportsPage() {
         </span>
       ),
     },
-    { key: "found", header: "Found", width: "72px", align: "right", sortable: true, value: (row) => row.found_pairs },
     {
-      key: "imported",
-      header: "Imported",
-      width: "84px",
+      key: "found",
+      header: "Taken in",
+      title: "Pairs this import copied into the vault. Taking custody is not the same as being allowed to keep it — see Admitted.",
+      width: "82px",
       align: "right",
       sortable: true,
-      value: (row) => row.imported,
-      render: (row) => <span className="font-semibold text-good">{row.imported}</span>,
+      value: (row) => row.found_pairs,
+    },
+    {
+      key: "imported",
+      // Was "Imported", showing `row.imported` — what the import *did*, in green, for ever.
+      //
+      // Batch08 on 2026-09-01 imported 11 and was admitted 0: every session had been revoked,
+      // and the health scan quarantined all eleven within two minutes. The row still read
+      // "Imported 11" in green, which is the number an operator counts as stock gained, and
+      // it sat directly above a row reading "Imported 2" that really had gained two. The
+      // report modal one click away said "Taken in 11 · Admitted 0 · Refused by Telegram 11".
+      //
+      // Custody and admission are separate (**D41**); the row now says which it means.
+      header: "Admitted",
+      title: "Accounts from this import that Telegram accepted and are still in inventory. Counted now, not at import time.",
+      width: "92px",
+      align: "right",
+      sortable: true,
+      value: (row) => row.admitted,
+      render: (row) => (
+        <span className={row.admitted ? "font-semibold text-good" : "text-faint"}>
+          {row.admitted}
+        </span>
+      ),
     },
     {
       key: "duplicates",
@@ -286,11 +308,18 @@ export function ImportsPage() {
     {
       key: "quarantined",
       header: "Quarantined",
+      // The live count, not the one frozen at import time. `row.quarantined` only ever knew
+      // about pairs that were unreadable *while copying*; a session Telegram refuses is
+      // quarantined minutes later by the health scan and never reached this column, which is
+      // why Batch08 showed 0 beside eleven quarantined numbers.
+      title: "Numbers from this import sitting in quarantine now — unreadable when copied, or refused by Telegram afterwards.",
       width: "104px",
       align: "right",
       sortable: true,
-      value: (row) => row.quarantined,
-      render: (row) => <span className={row.quarantined ? "font-semibold text-warn" : "text-faint"}>{row.quarantined}</span>,
+      value: (row) => row.refused,
+      render: (row) => (
+        <span className={row.refused ? "font-semibold text-warn" : "text-faint"}>{row.refused}</span>
+      ),
     },
     {
       key: "resolved",

@@ -8814,3 +8814,93 @@ that keeps changing, with nothing that notices when they diverge.
 d6a2f04b8e15_a_stored_message_kind_is_a_cache_of_the_parser}.py` ·
 `app/web/src/api/client.ts` · `app/web/src/features/sales/SalesPage.tsx` ·
 `tests/test_a_refused_sale_stops_being_pending.py` · SESSION.md · docs/TODO.md.
+
+---
+
+## 103 · 2026-09-01 — The Imports page, audited against two real deliveries
+
+**Asked:** a full audit of the Import/Take Delivery domain — frontend, backend, database,
+filesystem, Telegram, modals, tables, per-account presentation, edge states — and improve the
+page. Then, mid-audit: import `Batch08`, and a second folder.
+
+### The finding that matters, and it came from the real import
+
+`Batch08` is 11 Syrian pairs. The import took all 11 into the vault, the health scan dialled
+each through `gate.kookeey.info:1000`, and **every one came back dead** — *"Telegram holds no
+authorisation"*. Eleven numbers, twenty-two files, straight to quarantine.
+
+The history row said **Imported 11**, in green, directly above a row reading **Imported 2** for
+a folder that really had gained two accounts. Both looked like the same kind of success. The
+report modal one click away said the truth — *Taken in 11 · Admitted 0 · Refused by Telegram
+11* — and the row contradicted it.
+
+`ImportSummary` carried only what the import *did*. Custody and admission are separate
+(**D41**) and the row conflated them; the `Quarantined` column was worse than useless, showing
+**0**, because it only ever knew about pairs unreadable *while copying* — a session Telegram
+refuses is quarantined minutes later by the health scan and never reached that column.
+
+Now computed live, from two grouped queries rather than `scan_status` per row (that walks every
+account and every verify task for one import: right for a modal, N+1 for a list):
+
+```
+Batch08   taken_in=11  imported=11  ->  admitted=0   refused=11
+Two       taken_in=2   imported=2   ->  admitted=2   refused=0
+```
+
+The columns are **Taken in · Admitted · Quarantined**, the vocabulary the modal already used.
+
+### One import of a folder at a time
+
+`enqueue("import_path", …)` carried no idempotency key while `verify_account` beside it does.
+The page disables its own button and recovers the task id from `/imports/active` after a
+refresh — React state and a courtesy. A second tab, a click before that query resolves, or a
+plain POST all got a second worker task over the same folder. Nothing was corrupted —
+`accounts.phone` is unique and each pair commits inside its own `try/except` — but it produced
+a second run in the history and items quarantined as *"unexpected failure: UNIQUE constraint
+failed"* for accounts that had imported perfectly well a second earlier.
+
+Guarded **while in flight only**. A static key cannot express this: `enqueue` returns the first
+task for ever, and re-running a folder is the documented way to work (**B1**).
+
+### What the audit found working, which is most of it
+
+The page is not the upload form the brief assumed. Exercised with a synthetic folder carrying
+every edge case, preview named each one in plain language: *"sidecar file is missing — would
+wait in quarantine for it"*, *"bad sidecar: Expecting property name … line 1 column 3"*,
+*"sidecar has no api_id, api_hash — cannot be dialled"*, *"a legacy state marker — quarantined
+as evidence, never read as state"*. Preview is genuinely read-only: `probe_many` takes value
+objects and writes nothing. The result modal already has summary tiles, a live health scan,
+per-account rows with filters, CSV export and *"1 of 2 can be sold now — worth $0.65"*.
+`validate_source` resolves strictly, refuses the vault and honours the allowed roots.
+
+Nothing there was redesigned. It did not need it.
+
+### Left open, deliberately
+
+* **Nested folders are silently unsupported.** `Telegram Accounts\Active\` holds **209 sessions
+  across seven batches**; `scan()` does `if entry.is_dir(): continue`, so pointing at it reports
+  "Scanned 0 items" with no hint. Recursing changes import semantics — it is a product decision,
+  not a bug to quietly fix.
+* The Import button's accessible name came back as its help text rather than "Import". Observed
+  once in the accessibility tree; the cause is unconfirmed, so it is reported, not patched.
+* The Batch08 modal reads *"None of the 0 can be sold yet"*.
+* The crash scenarios (process dies mid-import, DB write succeeds and the copy fails) were read
+  in code and **not** fault-injected.
+
+### Verified
+
+862 tests, `ruff` and `tsc` clean, UI rebuilt. Both new guards checked against the code without
+them first: two tasks instead of one, and a row claiming two admitted after one was refused.
+
+Live afterwards: 2 accounts, 22 quarantined files across 11 numbers, and every exit answering
+`REACHABLE` on `gate.kookeey.info:1000` in 432 ms — the first proof this session that the
+kookeey credentials in `.env` authenticate against the live gateway.
+
+**Batch08 is dead stock.** 11 of 11 sessions revoked. That is a fact about the delivery, not
+about this app.
+
+### Files
+
+`app/server/api/routes/imports.py` · `app/server/api/schemas.py` ·
+`app/web/src/api/client.ts` · `app/web/src/features/imports/ImportsPage.tsx` ·
+`tests/test_import_active.py` · SESSION.md · docs/TODO.md.

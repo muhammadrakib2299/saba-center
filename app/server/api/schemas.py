@@ -385,6 +385,17 @@ class ImportSummary(BaseModel):
     operator_note: str | None
     status: str
     """running · completed · failed — the import's own lifecycle, from the run row."""
+    admitted: int = 0
+    """How many of this import's accounts Telegram actually accepted, *now*.
+
+    `imported` is what the import did: it took custody of a pair and wrote a row. Admission
+    is a later and different question, and the two can disagree completely — Batch08 on
+    2026-09-01 imported 11 and was admitted 0, because every session had been revoked. The
+    history row said "Imported 11" and the operator would have read that as eleven accounts
+    gained (**D41**: custody and admission are separate)."""
+    refused: int = 0
+    """Distinct numbers this import put in quarantine and nobody has resolved — almost always
+    a session Telegram refused after the files were safely copied."""
 
 
 class ActiveImportOut(BaseModel):

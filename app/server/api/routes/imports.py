@@ -9,14 +9,22 @@ faithful.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import mask
 from ...domain.states import ConversationScanStatus, ImportItemOutcome, TaskState
 from ...infra.db import utcnow
-from ...infra.models import ConversationScan, ImportItem, ImportRun, QuarantineItem, Task
+from ...infra.logging import get_logger
+from ...infra.models import (
+    Account,
+    ConversationScan,
+    ImportItem,
+    ImportRun,
+    QuarantineItem,
+    Task,
+)
 from ...services import audit
 from ...services.importing import preview, scan_status, schedule_scan, validate_source
 from ...worker import enqueue
@@ -35,6 +43,8 @@ from ..schemas import (
     QuarantineOut,
     TaskOut,
 )
+
+log = get_logger("imports")
 
 router = APIRouter(tags=["imports"])
 
@@ -89,6 +99,37 @@ def start_import(
     _: str = Depends(require_operator),
 ) -> TaskOut:
     source = validate_source(payload.source_path)  # fails fast, before a task exists
+
+    # One import of a folder at a time.
+    #
+    # The page disables its own button while a run is live and recovers the task id from
+    # `/imports/active` after a refresh — but that is React state and a courtesy, not a
+    # guarantee. A second browser tab, a click in the moment before that query resolves, or
+    # a direct POST all reached this line and got a second worker task over the same folder.
+    #
+    # Nothing was corrupted by that: `accounts.phone` is unique and each pair commits on its
+    # own, so the loser of the race is caught per-pair. What it produced was noise dressed as
+    # failure — a second `ImportRun` in the history and a column of items quarantined as
+    # "unexpected failure: UNIQUE constraint failed" for accounts that had in fact imported
+    # perfectly well a second earlier.
+    #
+    # A static idempotency key cannot express this: `enqueue` would return that first task
+    # for ever, and re-running a folder later is the documented way to work (**B1**). The
+    # constraint is only "while one is in flight", so it is asked as such — and the caller
+    # gets the running task back rather than an error, which is what the page is already
+    # built to poll.
+    running = session.scalar(
+        select(Task)
+        .where(
+            Task.kind == "import_path",
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+        .order_by(Task.id.desc())
+    )
+    if running is not None and (running.payload or {}).get("source_path") == str(source):
+        log.info("import.already_running", task_id=running.id, source_path=str(source))
+        return TaskOut.model_validate(running)
+
     # Every import runs the full pipeline. Verification, the exit check and the conversation
     # scan are no longer operator choices — a half-checked import is a half-trusted account,
     # and the three switches only ever invited someone to skip the checks that catch a dead
@@ -197,7 +238,38 @@ def list_imports(
     rows = session.scalars(
         select(ImportRun).order_by(ImportRun.started_at.desc()).limit(limit)
     ).all()
-    return [ImportSummary.model_validate(r) for r in rows]
+
+    # What the import *did* and what Telegram then *allowed* are different facts, and the
+    # row used to carry only the first. Batch08 on 2026-09-01 imported 11 and was admitted
+    # 0 — every session had been revoked — and the history read "Imported 11", which is the
+    # number an operator counts as stock gained. The report modal has always told the truth
+    # (Taken in 11 · Admitted 0 · Refused by Telegram 11); it was one click away and the row
+    # contradicted it.
+    #
+    # Two grouped queries rather than `scan_status` per row: that walks every account and
+    # every verify task for one import, which is right for a modal and N+1 for a list.
+    ids = [r.id for r in rows] or [0]
+    admitted = dict(
+        session.execute(
+            select(Account.import_id, func.count(Account.id))
+            .where(Account.import_id.in_(ids), Account.deleted_at.is_(None))
+            .group_by(Account.import_id)
+        ).all()  # type: ignore[arg-type]
+    )
+    refused = dict(
+        session.execute(
+            select(QuarantineItem.import_id, func.count(func.distinct(QuarantineItem.phone)))
+            .where(QuarantineItem.import_id.in_(ids), QuarantineItem.resolved_at.is_(None))
+            .group_by(QuarantineItem.import_id)
+        ).all()  # type: ignore[arg-type]
+    )
+    out: list[ImportSummary] = []
+    for run in rows:
+        summary = ImportSummary.model_validate(run)
+        summary.admitted = int(admitted.get(run.id, 0))
+        summary.refused = int(refused.get(run.id, 0))
+        out.append(summary)
+    return out
 
 
 @router.get("/imports/{import_id}/report", response_model=ImportReportOut)

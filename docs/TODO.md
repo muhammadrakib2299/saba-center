@@ -7,7 +7,9 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-01** (SESSION.md §102 — BOT - STAR's 1,673 messages produced no
+Last updated: **2026-09-01** (SESSION.md §103 — the Imports domain audited against two
+real deliveries: the history row said *Imported 11* for a batch that gained zero accounts, and
+a folder could be imported twice at once. §102 — BOT - STAR's 1,673 messages produced no
 sales because `buyer_messages.event_kind` is a cache of the parser written once at store time
 and never re-derived; re-deriving it also recovered every sale's country from its own number.
 §101 — the Sales table keeps all nine of its
@@ -36,7 +38,7 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 > | Machine | Stock, read from `data/app.db` | Schema |
 > |---|---|---|
 > | **The laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
-> | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | re-cloned 2026-09-01 at a **new path** (the old tree was `TG_Sell_Automation***s***`, trailing `s`, and is gone — it took the machine's `.env` with it). **0 accounts, 0 sales, 0 offers, 0 imports, 0 exits.** One seller connected: `+8801351643115` (`@klmpopp`), 97 conversations · 40 bots · 13 groups · 38 channels, 8,771 buyer-history messages and 464 posts on record, reaching all four buyers. No source pairs on this machine — `D:\Telegram Accounts\` does not exist here | `d6a2f04b8e15` — at head |
+> | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | re-cloned 2026-09-01 at a **new path** (the old tree was `TG_Sell_Automation***s***`, trailing `s`, and is gone — it took the machine's `.env` with it). **2 accounts** (🇵🇹, 🇩🇪 — from `Two`), 22 quarantined files across 11 numbers, 2 imports. `Batch08` was 11 Syrian pairs and **every session was revoked** — dead stock, taken into custody and refused by Telegram within two minutes. One seller connected: `+8801351643115` (`@klmpopp`), 97 conversations · 40 bots · 13 groups · 38 channels, 8,771 buyer-history messages and 464 posts on record, reaching all four buyers. Source pairs: `D:\projects\SB Pro\Telegram Accounts\Active\` — **209 `.session` files** across seven batches, which the importer cannot read as one folder (see below), plus `Batch08` and `Two` beside it | `d6a2f04b8e15` — at head |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
 
 ---
@@ -391,6 +393,29 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 ---
 
 ## 🟡 Smaller, and the known-unproven
+
+- [ ] **A delivery folder of sub-folders imports nothing, and says nothing.**
+      `D:\projects\SB Pro\Telegram Accounts\Active\` holds **209 sessions across seven
+      batches**, and `importing.scan()` does `if entry.is_dir(): continue` — so pointing the box
+      at it reports *"Scanned 0 items"* with no hint that the stock is one level down. Recursing
+      changes what an import *is* (one folder, one run, one history row), so this is a product
+      decision rather than a bug to quietly fix. The cheap half is honest: when a folder has no
+      pairs but has sub-folders that do, say so and name them.
+
+- [ ] **The Import button announces itself as its own help text.** The accessibility tree read
+      its name as *"You can import without previewing; the same checks run either way"* rather
+      than "Import" — the `title` attribute, which is also the tooltip. Observed once (§103) and
+      the cause is unconfirmed, so it is written down rather than patched blind. Worth a pass
+      over every `title` on a button while someone is in there.
+
+- [ ] **"None of the 0 can be sold yet."** The import report says this when nothing was
+      admitted; it should name the number that was taken in.
+
+- [ ] **The import crash paths have never been fault-injected.** The code reads correctly — each
+      pair commits inside its own `try/except`, the archive precedes the destructive step, and
+      `_mark_failed` finishes the run row — but "the process dies at pair 24", "the row is
+      written and the copy fails" and "the copy lands and the row does not" were reviewed and
+      not *tested* (§103). The suite has fault-injection for settlement; imports have none.
 
 - [ ] **Five Sales columns have never been seen carrying anything.** `Country`, `Quoted`,
       `Verified`'s pending branch, `Window` and `Source` are all constant across the 456 sales

@@ -1030,6 +1030,12 @@ export type ImportSummary = {
   operator_note: string | null;
   /** running · completed · failed — the import's own lifecycle. */
   status: string;
+  /** Accounts Telegram accepted and that are still in inventory, counted now. `imported` is
+   *  what the import did; this is what it was allowed to keep, and they can differ entirely. */
+  admitted: number;
+  /** Distinct numbers from this import sitting in quarantine now — unreadable when copied, or
+   *  refused by Telegram afterwards. `quarantined` only ever knew about the first kind. */
+  refused: number;
 };
 
 export type ImportReport = {

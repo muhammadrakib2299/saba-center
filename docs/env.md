@@ -1,0 +1,295 @@
+# The environment
+
+Every setting the application reads, what it does, what it defaults to, and where the two
+that are secret come from. Written 2026-09-01 against `app/server/config.py`, which is the
+only authority — if this file and that one disagree, the code is right.
+
+## How configuration reaches the app
+
+Settings are read by pydantic-settings with the prefix **`TGSELL_`**, from the process
+environment first and then from a `.env` file at the repository root. A field named
+`kookeey_master_password` is therefore set by `TGSELL_KOOKEEY_MASTER_PASSWORD`. Unknown
+keys are ignored rather than rejected (`extra="ignore"`), which is worth remembering: a
+misspelled variable is silently no variable at all.
+
+**Nothing safety-critical is decided here.** A run's dry/live nature and its account set
+come from the request and the server-issued confirmation token, never from configuration.
+
+### `.env` does not travel with the code
+
+It is gitignored (`.gitignore:38`) and must be placed **by hand on every machine**. This is
+not an oversight; it is the reason a cloned repository cannot dial anybody's proxies. Two
+consequences that have each cost a session:
+
+- A fresh clone, or a clone at a **new path**, starts with no `.env` at all. That is exactly
+  what happened on this desktop on 2026-09-01: the repo moved from
+  `D:\projects\SB Pro\TG_Sell_Automations` to `D:\projects\SB Pro\TG_Sell_Automation`
+  (no trailing `s`) and the old file stayed behind with the old folder.
+- A rotation at kookeey must be applied to `.env` on **every** machine, or the machine you
+  did not edit reports every exit failing at once.
+
+### No real value belongs in this document
+
+This file lives in `docs/`, which **is** committed. `.env` is not. Putting a live value here
+would repeat `3de426f`, the commit that published the kookeey security pass to a branch that
+is an ancestor of both `main` and `dev` — see [`kookeey/SECURITY.md`](kookeey/SECURITY.md).
+
+`scripts/scan_secrets.py` enforces this. Its content-exemption list covers `docs/kookeey/`
+and `.env.example`; **it does not cover this file**, so a populated `PASSWORD=` assignment
+here fails the pre-commit hook and the `secrets` job in CI. That is deliberate. Placeholders
+in angle brackets — `<like-this>` — are recognised as placeholders and pass.
+
+---
+
+## Every variable
+
+Defaults are the code's own. Blank means unset, and unset is meaningful for the last two.
+
+### Required before an account can verify
+
+| Variable | Default | What it is |
+|---|---|---|
+| `TGSELL_KOOKEEY_MASTER_PASSWORD` | *(unset)* | The **security pass** — the first segment of a kookeey gateway password. **Secret.** |
+| `TGSELL_KOOKEEY_SECURITY_NAME` | *(unset)* | The **security name** — the segment after the developer id in a gateway username. **Treat as secret.** |
+
+### Selling and safety
+
+| Variable | Default | What it is |
+|---|---|---|
+| `TGSELL_SAFE_MODE` | `true` | While true, no code path can sign an account out: settlement refuses, a live run refuses before sending anything, and the gateway refuses at `log_out` itself. |
+| `TGSELL_OTP_SUBMIT_DELAY_SECONDS` | `1.0` | How long a login code is **held** after it arrives, before it goes to the buyer. A code not yet submitted is an account not yet handed over, so a stop inside this window still stops the hand-over. `0` sends immediately. A dialogue step may override it per buyer. |
+| `TGSELL_LOGIN_CODE_WAIT_SECONDS` | `120` | How long the manual-sale login-code reader listens before giving up. |
+| `TGSELL_LOGIN_CODE_RECENT_SECONDS` | `300` | How old a code already sitting in the service chat may be and still be offered. Was a hard-coded 90 s, which is shorter than the gap between a buyer pressing *Send Code* and an operator finishing the paste. |
+
+### Paths
+
+| Variable | Default | What it is |
+|---|---|---|
+| `TGSELL_DATA_DIR` | `<repo>/data` | Root of everything the app owns at runtime: `app.db`, `vault/`, `logs/`, `backups/`, `quarantine/`, `inbox/`, `exports/`. Resolved to an absolute path at load. |
+| `TGSELL_IMPORT_ALLOWED_ROOTS` | `[]` | Optional allow-list of folders the importer may read. Empty means any readable path outside the vault. **Parsed as JSON**, so a Windows path needs doubled backslashes or forward slashes. |
+
+> **Moving `data_dir` is not a path edit.** The wrapped vault key is a `settings` row *inside*
+> `app.db`, so the database and the vault must travel together or every `credential.enc` and
+> every encrypted backup becomes permanently undecryptable. The arrangement to avoid is a
+> *partial* move. See [`OPERATIONS.md`](OPERATIONS.md) §5.
+
+### Server
+
+| Variable | Default | What it is |
+|---|---|---|
+| `TGSELL_HOST` | `127.0.0.1` | |
+| `TGSELL_PORT` | `8765` | |
+| `TGSELL_ALLOW_REMOTE` | `false` | Refuse to bind anywhere but loopback unless explicitly overridden. |
+| `TGSELL_WORKER_ENABLED` | `true` | Run the durable worker in this process. **Only the test suite turns it off** — a background loop polling the same lease table turns an explicit `run_once` into a race, which is how CI once failed on a slow runner while every workstation stayed green. |
+| `TGSELL_SESSION_TTL_MINUTES` | `60` | How long an authenticated UI session lasts. |
+
+### Telegram
+
+| Variable | Default | What it is |
+|---|---|---|
+| `TGSELL_SELLER_API_ID` | `2040` | Telegram Desktop's published application id, used for the operator's **own** seller accounts. Inventory accounts always dial with the `api_id` in their own sidecar. |
+| `TGSELL_SELLER_API_HASH` | *(the published hash)* | As above. Public, not a credential of yours. |
+| `TGSELL_TELEGRAM_FAKE` | `false` | Development only. Routes every Telegram call to the in-memory fake so the UI can be exercised end to end against a throwaway data directory. Reported by `/api/v1/health`. |
+
+### Behaviour
+
+| Variable | Default | What it is |
+|---|---|---|
+| `TGSELL_PRICE_REFRESH_SECONDS` | `3600` | How often buyer **bots** are asked for prices. Buyer price **channels** are read every 60 s on a separate job. |
+| `TGSELL_VERIFICATION_STALE_DAYS` | `7` | An account verified longer ago than this shows as stale. |
+| `TGSELL_VERIFY_CONCURRENCY` | `4` | How many accounts verify at once. |
+| `TGSELL_VERIFY_TIMEOUT_S` | `45` | How long one dial may take before it is abandoned, so a single hung exit cannot stall a whole import. |
+| `TGSELL_BUYER_HISTORY_DAYS` | `90` | How far back a freshly connected account's buyer conversations and channel posts are read and kept, and the cap every later top-up keeps to. |
+| `TGSELL_CHAT_EXPORT_DAYS` | `90` | How far back the drawer's download reads one chat, live, when the request names no window. |
+| `TGSELL_CHAT_EXPORT_MAX_MESSAGES` | `20000` | The most messages one download reads before it stops and says so at the foot of the file. |
+| `TGSELL_RETENTION_DAYS` | `30` | How long a revoked session copy is kept after a sale. |
+
+> **Expect the first history sync to book old sales.** Reading ninety days of a newly
+> connected account's buyer conversations meets the buyers' own credit messages, and those
+> are real settlements — 477 of them, worth $344.04, appeared this way on 2026-08-31 and
+> prompted a reset. It is the feature working. Look at the Sales page once after connecting
+> an account, not after a hundred rows have accumulated.
+
+### Auth and logging
+
+| Variable | Default | What it is |
+|---|---|---|
+| `TGSELL_PASSPHRASE` | *(unset)* | **Development convenience only.** Unlocks the vault at startup without a prompt — which means the passphrase sits in plaintext beside the data it protects. Leave unset: a locked app can read no secret. |
+| `TGSELL_LOG_LEVEL` | `INFO` | |
+| `TGSELL_LOG_JSON` | `true` | |
+
+---
+
+## The kookeey pair, in detail
+
+This is the only configuration without which the application cannot do its job, so it gets
+its own section. The full treatment is in [`kookeey/`](kookeey/README.md); this is what an
+operator editing `.env` needs.
+
+### Why two values and not one
+
+kookeey's residential product has no per-account provisioning. **The credential *is* the
+proxy**:
+
+```text
+host     gate.kookeey.info
+port     1000
+username <developer id>-<security name>
+password <security pass>-<iso code>-<session>[-<rotate time>]
+```
+
+The developer id (`8851089` — an account identifier, not a secret, and the first segment of
+every proxy username), the country and the session all come from each account's own sidecar.
+The two **security** halves are a single account-wide identity, found at
+**kookeey.net → Residential → Proxy Generator → Security**:
+
+| Shown in the dashboard as | Is really the | Carried by |
+|---|---|---|
+| Proxy **username** | security *name* | `TGSELL_KOOKEEY_SECURITY_NAME` |
+| Proxy **password** | security *pass* | `TGSELL_KOOKEEY_MASTER_PASSWORD` |
+
+kookeey constrains them: username 6–16 alphanumeric, password 8–24 alphanumeric.
+
+`TGSELL_KOOKEEY_MASTER_PASSWORD` keeps its historical name so existing `.env` files keep
+working. It has always been the security pass; the name predates understanding that.
+
+### What the code does with them
+
+Registrators commonly write the literal template `KOOKEEY_AUTHPWD-<iso>-<session>` into a
+sidecar instead of a usable password, and a sidecar's username is a snapshot that never hears
+about a rotation. `app/server/services/proxies.py` repairs both:
+
+```text
+sidecar:   8851089-SABAMOBELA   KOOKEEY_AUTHPWD-ES-40343079
+              │                    │
+              │ resolve_username   │ resolve_password
+              ▼                    ▼
+dialled:   8851089-<name>       <pass>-ES-40343079
+```
+
+The developer id in front is the account's own and is always kept; only the security segment
+is replaced. Both functions are **idempotent** and `resolve_username` is **scoped to kookeey
+hosts**, so no other provider's credential can be mangled. Resolution runs twice on purpose —
+at import in `app/server/services/importing.py` so the stored row is right, and again at dial
+time in `app/server/services/verification.py` so a row stored under an older configuration
+still works.
+
+**Unset is not an error, it is a no-op.** With no master password the template is returned
+untouched, so the failure stays visible as `auth_failed` from the probe rather than a silent
+dial with a placeholder.
+
+### Setting them, on a machine that has none
+
+1. Read both values from kookeey → Residential → Proxy Generator → **Security**.
+2. Put them in `.env` at the repository root:
+   ```text
+   TGSELL_KOOKEEY_MASTER_PASSWORD=<security-pass>
+   TGSELL_KOOKEEY_SECURITY_NAME=<security-name>
+   ```
+3. Restart the app — settings are read once, at startup.
+4. Inventory → select all → **Verify**. Exits should report reachable and accounts `alive`.
+
+### Rotating them, on a machine that already has accounts
+
+**Editing `.env` is not enough once accounts are imported.** `_upsert_proxy` resolves both
+halves *before* storing, and the dial path reads the stored values back verbatim, so existing
+`proxies` rows keep the old identity. Two steps, in order:
+
+1. Update `.env` on **every** machine.
+2. Re-associate every account to a proxy row built from the new identity:
+   ```bash
+   .venv/Scripts/python.exe -m app.server.cli proxy-refresh "<the delivery folder>"
+   .venv/Scripts/python.exe -m app.server.cli proxy-refresh "<the delivery folder>" --apply
+   ```
+   The dry run prints the plan; `--apply` prompts for the vault passphrase and moves only
+   `Account.proxy_id`, leaving availability, verification and history untouched.
+
+Expect a window where everything reports `auth_failed` — kookeey documents up to three
+minutes for a security change to propagate. That is the change landing, not a failure.
+
+This is a design gap, not merely a procedure: storing the *resolved* credential is what makes
+a rotation an inventory-wide repair instead of a one-line edit, and it has caused the same
+total outage twice (2026-08-27, 2026-08-31). Tracked in [`TODO.md`](TODO.md).
+
+### The variables that deliberately do not exist
+
+There is **no `TGSELL_KOOKEEY_DEVELOPER_ID` and no `TGSELL_KOOKEEY_DEVELOPER_TOKEN`**,
+because this project never calls kookeey's HTTP API — there is no HTTP client, no API key and
+no provider SDK anywhere in the codebase. `config.py` has no field for either, so setting
+them in `.env` does nothing at all (`extra="ignore"`).
+
+The Developer Token is worth naming precisely because it is tempting to store: it can read
+**and change** the security identity, the whitelist and the PAC list, which makes it the
+highest-value secret on the account — a larger blast radius than the two values above. It is
+not needed here and belongs nowhere in this repository. It rotates freely from Account
+setting → *Refresh* with no effect on proxy dialling.
+
+---
+
+## Safe mode
+
+`TGSELL_SAFE_MODE` defaults to `true` and the sane state is `true`.
+
+It was turned off deliberately for the first live selling run (SESSION §77) and put back when
+that machine's data was reset (§78). Since **D48**, however, it no longer has to be off to
+sell anything: a sale the operator confirmed — a hand-sale, or a live run whose buyer name was
+typed — opens the sign-out for **its own accounts only**, one at a time, while they sell.
+There is nothing to switch, no `.env` edit and no restart in the selling path.
+
+So `false` now buys nothing that selling needs. What it does is remove the guard for
+everything, permanently, until someone edits the file again. It is read **once, at startup**,
+which is the property that makes it easy to leave off by accident: the machine that sold
+something last week is still unguarded today.
+
+---
+
+## Verifying what this machine actually reads
+
+Presence and length only — never print a secret, and never paste one into a terminal, where
+it lands in shell history and process listings.
+
+```bash
+.venv/Scripts/python.exe -c "from app.server.config import get_settings as g; s=g(); \
+print('master pass:', 'set' if s.kookeey_master_password else 'UNSET'); \
+print('security name:', 'set' if s.kookeey_security_name else 'UNSET'); \
+print('safe_mode:', s.safe_mode, '| data_dir:', s.data_dir)"
+```
+
+The running app reports the same facts over HTTP, with no secret among them:
+
+```bash
+curl -s http://127.0.0.1:8765/api/v1/health
+```
+
+```json
+{"status":"ok","safe_mode":true,"vault_unlocked":true,"data_dir":"…","accounts":0,
+ "worker_running":true,"telegram_fake":false}
+```
+
+And before committing anything:
+
+```bash
+python scripts/scan_secrets.py --staged   # the real check
+git status --porcelain                    # .env must not appear
+git check-ignore -v .env                  # must print a .gitignore rule
+```
+
+The suite is insulated from whatever is in your file: `tests/conftest.py` sets
+`Settings.model_config["env_file"] = None` for the whole session, because a dotenv value
+outranks `monkeypatch.delenv` — a test asserting behaviour *without* a setting would
+otherwise silently assert the operator's real value, and fail only on the machine that is
+configured.
+
+---
+
+## Related
+
+| Document | What it adds |
+|---|---|
+| [`../.env.example`](../.env.example) | The template to copy. Commented placeholders only. |
+| [`kookeey/ACCOUNT_CONFIGURATION.md`](kookeey/ACCOUNT_CONFIGURATION.md) | The live kookeey account: plan, gateway, where each value sits in the UI. |
+| [`kookeey/SECURITY.md`](kookeey/SECURITY.md) | What is secret, the known git exposure, rotation, masking rules. |
+| [`kookeey/PROJECT_INTEGRATION.md`](kookeey/PROJECT_INTEGRATION.md) | Every file in this codebase that knows kookeey exists. |
+| [`kookeey/TROUBLESHOOTING.md`](kookeey/TROUBLESHOOTING.md) | Symptom → cause → fix, starting with every exit failing at once. |
+| [`SECURITY.md`](SECURITY.md) | The application's own threat model, vault design and audit trail. |
+| [`OPERATIONS.md`](OPERATIONS.md) | The runbook, including the reset procedure and the vault-key pairing rule. |

@@ -1,6 +1,10 @@
 # ── Credentials and data — NEVER commit ───────────────────────────────────────
 # A single committed .session file publishes a live Telegram account.
 data/
+# A wiped data directory kept aside for recovery holds exactly the same live sessions as the
+# live one, and `data/` alone does not match it. Anything set aside stays ignored.
+data.wiped-*/
+data.backup-*/
 vault/
 inbox/
 quarantine/

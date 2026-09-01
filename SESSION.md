@@ -9237,11 +9237,27 @@ does not rest on telling that green from that amber.
 page, so it reads before that page's own actions rather than competing with them — and the
 right-hand cluster is the state of the machine, worst first: guard, help, bell.
 
+On a second reading the indicator lost its label too, and is a glyph like the bell beside it.
+A word in a row of icons is the only thing in the header shouting, and the state is already
+carried three ways without it: the shield changes shape (guarded, or struck through), the
+colour changes, and `title`/`aria-label` say it in full for a pointer and a screen reader.
+
 The Dashboard's two header buttons went at the same time. *Prices* and *Plan a run* were each a
 click to a page the rail already reaches in one, so the header's most valuable corner was
 spending itself on navigation that existed twice over already. The route into a run that is
 **not** a duplicate — from the country actually worth running — is still on *Where the money
 is*, and stayed.
+
+Inventory's header got the same treatment. **Export** and **Runs** are gone and *Refresh* is
+now its glyph alone, which leaves the bar carrying the state mix, the conditional *Fresh exit*
+and one icon. Two things worth writing down rather than discovering later:
+
+* Deleting the Runs menu also deleted the `["runs"]` poll that fed only it — a request every
+  three seconds while a run was going, every thirty otherwise, on a page that no longer showed
+  the answer. The console still opens by itself when a run starts (`startedRun`), and the
+  Dashboard still carries the last run.
+* What genuinely went with it is **the way back into a console that was closed**. That was the
+  menu's stated job. Nothing else reopens a finished run's transcript from this page.
 
 ### Verified
 
@@ -9279,5 +9295,6 @@ through its own HTTP surface rather than by clicking it.
 `app/web/src/components/ui.tsx` · `app/web/src/api/client.ts` ·
 `app/web/src/features/settings/SettingsPage.tsx` · `app/web/src/App.tsx` ·
 `app/web/src/features/dashboard/DashboardPage.tsx` ·
+`app/web/src/features/inventory/InventoryPage.tsx` ·
 `app/web/src/features/onboarding/tourSteps.tsx` · `tests/conftest.py` · `.githooks/pre-commit` ·
 `.env.example` · `docs/env.md` · `docs/API.md` · SESSION.md · docs/TODO.md.

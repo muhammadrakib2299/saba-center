@@ -453,9 +453,11 @@ function SystemBanner() {
 /**
  * Safe mode, in the frame rather than across it.
  *
- * Colour is deliberately not the only signal — the shield changes shape as well as hue, and
- * the accessible name says which state it is in, so the control still reads for someone who
- * cannot separate this green from this amber.
+ * A glyph, not a word: it sits in a row of icons and a label made it the only thing in the
+ * header shouting. Colour is deliberately not the only signal — the shield changes shape as
+ * well as hue (guarded vs struck through), and the title and accessible name say which state
+ * it is in outright, so it still reads for someone who cannot separate this green from this
+ * amber, and for a screen reader.
  *
  * Clicking it goes to the switch. That is the point of putting it here: the old banner
  * announced the problem on every screen and offered no way to fix it, because until now
@@ -479,14 +481,13 @@ function SafeModeIndicator() {
       aria-label={label}
       data-tour="safe-mode"
       className={cx(
-        "press inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-[6px] px-2 text-[11.5px] font-medium",
+        "press inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[6px]",
         on
           ? "text-good hover:bg-good-soft"
-          : "border border-warn bg-warn-soft text-warn hover:bg-warn-soft",
+          : "border border-warn bg-warn-soft text-warn",
       )}
     >
-      {on ? <Icon.Secure size={15} {...ICON} /> : <Icon.Insecure size={15} {...ICON} />}
-      <span className="hidden xl:inline">{on ? "Safe mode on" : "Safe mode off"}</span>
+      {on ? <Icon.Secure size={16} {...ICON} /> : <Icon.Insecure size={16} {...ICON} />}
     </button>
   );
 }

@@ -41,6 +41,13 @@ from . import audit
 
 log = get_logger("reconcile")
 
+#: ``Offer.source`` for a row this module *reconstructed* from a buyer's own chat, rather
+#: than one a run or a hand-sale performed. The distinction is load-bearing outside this
+#: file: such an offer records a hand-over somebody already completed, often months ago and
+#: often on another machine, so nothing here will ever set ``signed_out`` on it and nothing
+#: about it is an action anyone can still take. `notifications` reads this name.
+RECONSTRUCTED = "buyer_history"
+
 #: A buyer event maps to a verdict. Nothing here signs anything out: these are records of
 #: things that already happened elsewhere.
 EVENT_VERDICT: dict[EventKind, Verdict] = {
@@ -148,7 +155,7 @@ def ingest(
     buyer: Buyer,
     messages: list[Dated],
     *,
-    source: str = "buyer_history",
+    source: str = RECONSTRUCTED,
     actor: str = "operator",
     seller_account_id: int | None = None,
 ) -> ReconcileReport:
@@ -357,7 +364,7 @@ def _apply(
     # verdict below — and least of all fall through to the sold branch. From the record it
     # is always stale (the run that asked has long finished), so it moves nothing there.
     if event.kind is EventKind.CODE_REQUESTED:
-        if source != "buyer_history" and offer.state in _IN_FLIGHT:
+        if source != RECONSTRUCTED and offer.state in _IN_FLIGHT:
             offer.state = OfferState.AWAITING_REPLY
         return
 
@@ -563,7 +570,7 @@ def reconcile_from_record(
             session,
             buyer,
             [(row.text, row.sent_at) for row in batch],
-            source="buyer_history",
+            source=RECONSTRUCTED,
             actor=actor,
             seller_account_id=seller_id,
         )

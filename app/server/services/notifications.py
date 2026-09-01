@@ -34,11 +34,11 @@ from ..infra.models import (
     Offer,
     PriceAlert,
     Proxy,
-    QuarantineItem,
     Sale,
     SellerAccount,
     Task,
 )
+from .reconciliation import RECONSTRUCTED
 
 #: Highest first. A feed sorted by time alone buries the one thing that matters.
 SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
@@ -86,11 +86,32 @@ def collect(session: Session) -> list[dict]:
     # not signed out. Neither buyer credits an account it cannot take over, so this is money
     # sitting still — and it is *not* keyed on a `sold` verdict, because that verdict is
     # eighteen hours away.
+    #
+    # Two conditions below say "and this is a sale we can still do something about".
+    #
+    # A **reconstructed** offer is not. It records a hand-over somebody already completed —
+    # `reconciliation` writes it from the buyer's own chat, months after the fact and often
+    # from another machine — and it names no credential this installation can revoke. It can
+    # also never clear: nothing sets `signed_out` on a row reconciliation wrote, so once TG
+    # GET's *"you have an active session you haven't logged out from"* set
+    # `sign_out_required` on it (the BLOCKED branch of `_apply`), the alarm was permanent.
+    # On the operator's own database that was **168 critical alerts, every one a sale the
+    # buyer had already paid for** — 168 of 168 carrying a verified sale row, 0 of 168 naming
+    # an account still held. The same shape as §108: a reconstructed record read as a live
+    # fact.
+    #
+    # A **verified** sale is not either. Whatever became of the session, the money landed —
+    # so the harm this notice names, *"will not pay until our session is gone"*, did not
+    # happen. Its mirror image, a sign-out with no sale at all, is the next notice down.
     signed_in = session.scalar(
         select(func.count(Offer.id)).where(
             Offer.signed_out.is_(False),
             Offer.dry_run.is_(False),
             Offer.sign_out_required.is_(True),
+            Offer.source != RECONSTRUCTED,
+            ~select(Sale.id)
+            .where(Sale.offer_id == Offer.id, Sale.verified_at.is_not(None))
+            .exists(),
             or_(Offer.handover_ack_at.is_not(None), Offer.verdict == Verdict.SOLD),
         )
     )
@@ -198,16 +219,25 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
-    quarantined = session.scalar(
-        select(func.count(QuarantineItem.id)).where(QuarantineItem.resolved_at.is_(None))
-    )
+    # In **numbers**, not files — the count §104 settled on after the same quarantine was
+    # reported as 22 files in two places and 11 numbers in a third. A refused pair leaves two
+    # rows here, so counting rows put "296 artefact(s)" in this feed beside a rail badge
+    # reading 144 about the one quarantine. `open_quarantine_count` is what /health, the
+    # Imports page and `cli stats` already use; imported here rather than at module scope
+    # because `importing` is a heavy module and this is the only line that needs it.
+    from .importing import open_quarantine_count
+
+    quarantined = open_quarantine_count(session)
     if quarantined:
         out.append(
             Notice(
                 key="quarantine",
                 severity="warning",
                 title="Files that could not become accounts",
-                detail=f"{quarantined} artefact(s) are in quarantine.",
+                # "number(s)", because that is what is now being counted. Saying "artefact"
+                # over a count of numbers is how the two readings drifted apart in the first
+                # place.
+                detail=f"{quarantined} number(s) could not become accounts.",
                 to="/imports",
                 count=quarantined,
             )
@@ -327,12 +357,34 @@ def collect(session: Session) -> list[dict]:
 
     total_exits = session.scalar(select(func.count(Proxy.id))) or 0
 
+    # "Is *everything* down" is the question this escalation exists to answer, and it has to
+    # be asked of the exits that actually carry stock. A number Telegram refused leaves its
+    # proxy row behind — custody and admission are separate (**D41**) — so the operator's 97
+    # accounts sit beside 254 exit rows, 157 of them belonging to numbers that never became
+    # accounts. Measured against 254, every exit in use could be dead and this would still
+    # read "warning": the sixteen-hour silence of §64, rebuilt out of leftovers.
+    #
+    # Where nothing is attached yet — a fresh import, and every fixture in
+    # `test_outage_is_announced` — there is no stock to measure, so the total stands.
+    in_use = set(
+        session.scalars(
+            select(Account.proxy_id).where(
+                Account.deleted_at.is_(None), Account.proxy_id.is_not(None)
+            )
+        )
+    )
+    carrying = len(in_use) or total_exits
+
+    def _all_of_the_ones_that_matter(rows: list[Proxy]) -> bool:
+        relevant = [p for p in rows if p.id in in_use] if in_use else rows
+        return bool(relevant) and len(relevant) == carrying
+
     dead_exits = list(session.scalars(select(Proxy).where(Proxy.health == "dead")))
     if dead_exits:
         out.append(
             Notice(
                 key="dead_exits",
-                severity="critical" if len(dead_exits) == total_exits else "warning",
+                severity="critical" if _all_of_the_ones_that_matter(dead_exits) else "warning",
                 title="An exit is not answering",
                 detail=(
                     f"{len(dead_exits)} of {total_exits} exit(s) are down. "
@@ -349,7 +401,9 @@ def collect(session: Session) -> list[dict]:
     # outage sat behind a green dashboard for sixteen hours (**R5**).
     unproven_exits = list(session.scalars(select(Proxy).where(Proxy.health == "unknown")))
     if unproven_exits:
-        everything = len(unproven_exits) + len(dead_exits) == total_exits
+        # Nothing is *proved* to work: unproven and dead together account for every exit
+        # carrying stock.
+        everything = _all_of_the_ones_that_matter(unproven_exits + dead_exits)
         out.append(
             Notice(
                 key="unproven_exits",

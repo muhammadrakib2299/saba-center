@@ -16,8 +16,11 @@ from sqlalchemy.orm import Session
 from ..domain.errors import ConflictError, NotFoundError
 from ..domain.states import Transport
 from ..infra.db import utcnow
+from ..infra.logging import get_logger
 from ..infra.models import Buyer, BuyerChannel
 from . import audit
+
+log = get_logger("buyers")
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +33,10 @@ class BuyerSeed:
     commands: dict
     active: bool
     requires_sign_out: bool = False
+    signout_on_duplicate: bool = True
+    """Whether a `duplicate` verdict may reach the one-way door (**B8**). True for the
+    buyers whose duplicate wording has been observed to mean *we already hold this*;
+    False where it only means *you have sent this before*, which is not a sale."""
     supports_automated_settlement: bool = True
     verification_seconds: int | None = None
     notes: str = ""
@@ -82,6 +89,12 @@ SEEDS: tuple[BuyerSeed, ...] = (
         # "Country wait time: 18 hrs" on the receipt, and the Congrats line lands about that
         # much later — +380969539213 was received 16:58 and credited 11:02 the next day.
         verification_seconds=18 * 3600,
+        # Its duplicate wording ("Number already exists" / "the sent number is already
+        # registered") was captured on 2026-09-01 and given a marker, so the verdict is now
+        # honest. What it *means* is not established: it says the number is spent for this
+        # buyer, not that the buyer holds the account — and DUPLICATE reaches the one-way
+        # door. Off until a real run shows otherwise; one edit on the Buyers page to change.
+        signout_on_duplicate=False,
         entry="/sell → 'Send phone number', then the number, then the login code",
         price_source="/list → Sell, and the @TGLion_API channel",
         channel="@TGLion_API",
@@ -139,6 +152,12 @@ SEEDS: tuple[BuyerSeed, ...] = (
         active=True,
         requires_sign_out=True,
         verification_seconds=3600,
+        # Its duplicate wording ("Number already exists" / "the sent number is already
+        # registered") was captured on 2026-09-01 and given a marker, so the verdict is now
+        # honest. What it *means* is not established: it says the number is spent for this
+        # buyer, not that the buyer holds the account — and DUPLICATE reaches the one-way
+        # door. Off until a real run shows otherwise; one edit on the Buyers page to change.
+        signout_on_duplicate=False,
         entry="send the account — /start answers 'To start, send the default account'",
         price_source="/cap",
         notes=(
@@ -201,12 +220,68 @@ SEEDS: tuple[BuyerSeed, ...] = (
         bot_handle="@STTAR1_BOT",
         peer_id=7791593059,
         transport=Transport.BOT_CHAT,
-        commands={"start": "/start", "cancel": "/cancel"},
-        active=False,
-        entry="unknown — connected but never used",
-        price_source="its channel",
+        commands={
+            "start": "/start",
+            "cancel": "/cancel",
+            "prices": "/cap",
+            "help": "/help",
+            "wallet": "/coin",
+            # Not a command — the *stable half* of an inline button's label. This buyer
+            # writes the offer into the button (`You will get 0.32$`), so the price cannot
+            # be known before the receipt arrives and the run matches on the prefix. Kept
+            # here because `commands` is already the per-buyer bag of named strings the run
+            # looks up by name (`prices`, `settings`, `account`), and one string did not
+            # justify a column.
+            "confirm_button": "You will get",
+        },
+        active=True,
+        requires_sign_out=True,
+        # Read off the operator's own chat on 2026-09-01: seven numbers handed over at
+        # 02:31–02:32 were all confirmed between 10:28 and 10:34 — a burst about eight hours
+        # later. Seeded at 12h so a sale is not chased as late before this buyer has had its
+        # normal amount of time; it is a deadline for *us*, not a promise from the bot.
+        verification_seconds=12 * 3600,
+        entry="send the number — /sell is not a command here, the bot echoes it back",
+        price_source="/cap",
         channel="https://t.me/+WvuURnelU2kzM2Rk",
-        notes="Configured, never used. Inert until someone gives it markers and a dry run.",
+        notes=(
+            "Reads the number, acknowledges it, and pays only once our session is gone: "
+            "'To confirm the account, please log out then return to the bot and use the "
+            "button below'. The button carries the price. So the receipt is the middle of "
+            "the hand-over, not the end — sign out, then press. The credit arrives "
+            "unprompted hours later and reconciliation reads it. 2FA must be OFF (the "
+            "opposite of TG-Lion): it refuses the account until two-step is cancelled. "
+            "Sometimes asks for the login code instead of a sign-out, when it holds no "
+            "session for the number yet."
+        ),
+        # Mapped from 1,673 real messages (2026-06-03 → 09-01) plus the live chat.
+        #
+        # There is no opening command: `/sell` is echoed back as unknown input, so the
+        # number *is* the greeting, exactly as with TG GET.
+        #
+        # `read_otp` is deliberately absent. This bot takes two paths depending on whether
+        # it already holds a session for the number: usually it answers the number with the
+        # receipt, and only sometimes with 'Enter the code sent to…'. A `read_otp` step
+        # would fire on both — spending three rate-limited code requests and 120 seconds on
+        # the common path where no code was ever asked for, which is the §77 failure exactly.
+        # The code branch stays a hand-sale until it has been watched often enough to know
+        # what decides it (**Q**: what makes this bot ask?).
+        dialogue=[
+            {"step": "submit_account"},
+            {"step": "await", "kind": "received", "timeout_s": 120},
+            {"step": "capture", "field": "quoted_price"},
+            # A flag, not an action: the actual sign-out is settlement's, after the sale is
+            # written and the archive verified. The button is pressed after that — see
+            # `commands.confirm_button` and the confirm step in `run_offers`.
+            {"step": "sign_out_required"},
+            {"step": "classify"},
+        ],
+        # "⚠️ ⚠️ Error, the number is already registered." is the single most common reply
+        # in the whole transcript (30×), and it is ambiguous: it means this number has been
+        # submitted before, not that this buyer bought it. `DUPLICATE` reaches the one-way
+        # door, so until a real run shows what it means here, a duplicate must not be able
+        # to destroy a credential. Settlement honours this and refuses.
+        signout_on_duplicate=False,
     ),
 )
 
@@ -217,6 +292,16 @@ def seed_buyers(session: Session, *, actor: str = "system") -> dict[str, int]:
     for seed in SEEDS:
         existing = session.scalar(select(Buyer).where(Buyer.key == seed.key))
         if existing is not None:
+            # Operator edits win, so the row itself is never touched — but a buyer seeded
+            # before its wording was captured has *no markers at all*, and a buyer with no
+            # markers classifies every reply as `unknown`: safe, and unable to sell anything
+            # ever. `seed_markers` returns 0 the moment there is one live marker, so this
+            # only ever fills an empty set and can never overwrite an edit. BOT - STAR sat
+            # in exactly that state from the first seed until 2026-09-01.
+            from .selling import seed_markers
+
+            if seed_markers(session, existing):
+                log.info("buyer.markers_backfilled", buyer=seed.key)
             continue
         buyer = Buyer(
             key=seed.key,
@@ -234,6 +319,7 @@ def seed_buyers(session: Session, *, actor: str = "system") -> dict[str, int]:
                 str(step.get("step", "")) == "read_otp" for step in (seed.dialogue or [])
             ),
             requires_sign_out=seed.requires_sign_out,
+            signout_on_duplicate=seed.signout_on_duplicate,
             supports_automated_settlement=seed.supports_automated_settlement,
             verification_seconds=seed.verification_seconds,
             active=seed.active,

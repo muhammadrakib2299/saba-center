@@ -203,6 +203,15 @@ def danger_report(
 #: operator edits — never a hardcoded classifier.
 DEFAULT_MARKERS: dict[str, list[dict]] = {
     "tglion": [
+        # "👎 Number already exists" — 40 times in 4,076 messages, and it classified as
+        # nothing at all.
+        #
+        # It says the number is *spent for this buyer*, not that the buyer holds the account.
+        # `DUPLICATE` reaches the one-way door, so this marker ships alongside
+        # `signout_on_duplicate=False`: the verdict becomes honest, and nothing can be
+        # destroyed on the strength of a sentence nobody has yet watched happen. Turning the
+        # flag back on is one edit on the Buyers page, once a real run shows what it means.
+        {"kind": "duplicate", "pattern": "Number already exists", "is_regex": False},
         {"kind": "rejected", "pattern": r"\bfreeze\b.*\bno\s*add\b", "is_regex": True},
         {"kind": "sold", "pattern": r"\bcongrats\b.*\badd\b", "is_regex": True},
         {"kind": "country_full", "pattern": "→ full", "is_regex": False},
@@ -227,7 +236,86 @@ DEFAULT_MARKERS: dict[str, list[dict]] = {
         # is ours to fix and the account survives it; this one is a refusal.
         {"kind": "rejected", "pattern": "cannot verify the number", "is_regex": False},
         {"kind": "sold", "pattern": r"has been verified and .* has been added", "is_regex": True},
+        # The three below were read off 90 days of the operator's own TG GET chat on
+        # 2026-09-01 (2,991 messages). Each is a real outcome that classified as `unknown`,
+        # which means the offer went to the review queue and a person had to read it.
+        #
+        # All three are **non-destructive** by KIND_VERDICT, and `danger_report` over the
+        # whole transcript confirms it: 172 replies change verdict, 0 become destructive.
+        #
+        # "⚠️ Error, the entered code is incorrect" — 134 times, the single most common
+        # outcome in the file after the receipt. Ours to fix, not a refusal.
+        {"kind": "failed", "pattern": "the entered code is incorrect", "is_regex": False},
+        # "❕- Sorry, you must cancel two-step verification before adding the account…" — 14
+        # times. TG GET wants 2FA **off**, where TG-Lion asks for the password; same verdict
+        # either way, because the run must stop rather than improvise (**R2**).
+        {"kind": "needs_2fa", "pattern": "cancel two-step verification", "is_regex": False},
+        # "⚠️ Number verification expired.. / - Nothing was added to your balance.. /
+        # - Reason: Number deleted or withdrawn.." — 24 times. The window closed and no money
+        # came: a refusal after the buyer had the account, which is exactly `rejected`. It
+        # names the number, so `expect_phone` keeps it from being read as somebody else's.
+        {"kind": "rejected", "pattern": "Number verification expired", "is_regex": False},
+        # "📵 | You are banned due to too many incorrect code requests! / Your ban will end
+        # in : 2026-08-26 02:08:29 AM" and its softer twin "🖐| Your account has been
+        # temporarily banned due to excessive code requests".
+        #
+        # The costliest thing in the whole transcript. It is not about one account at all —
+        # the *seller* is shut out, and every number sent while it lasts is answered the same
+        # way. On 2026-08-25 four more numbers went over after the first ban notice, and
+        # under **B6** each of those spent that account's one offer to this buyer for
+        # nothing. `blocked` is the right verdict (ours to wait out, account untouched), and
+        # `run_offers` stops after two in a row so an automated run cannot feed a wall.
+        {"kind": "blocked", "pattern": "banned due to too many incorrect code", "is_regex": False},
+        {"kind": "blocked", "pattern": "temporarily banned due to excessive code", "is_regex": False},
+        # "⚠️ ⚠️ Error, the sent number is already registered !⚠️" — 67 times. The same
+        # reading and the same guard as TG-Lion's above: recorded as a duplicate, with
+        # `signout_on_duplicate` off so it cannot reach the door.
+        {"kind": "duplicate", "pattern": "sent number is already registered", "is_regex": False},
     ],
     "newone": [],
-    "botstar": [],
+    # Read off 1,673 real messages (2026-06-03 → 09-01) and the live chat. Every pattern
+    # below is a sentence this bot actually sent; the counts are how often, which is also
+    # the argument for having them at all — 30 duplicates and 13 two-step refusals is a
+    # third of the exchange going unclassified.
+    #
+    # **The receipt deliberately gets no marker.** `Account +… received!` is the middle of
+    # this buyer's hand-over, not the end: it pays only once our session is gone and the
+    # button is pressed. It is recognised as a RECEIVED *event*, which is what
+    # `_handover_acknowledged` reads — giving it a `sold` marker would open the one-way
+    # door on an acknowledgement.
+    "botstar": [
+        # "⚠️ ⚠️ Error, the number is already registered." (30×) — names no number, which
+        # `classify` judges on its words alone. Paired with `signout_on_duplicate=False` on
+        # the buyer, so this can never reach the door until a real run has been watched.
+        {"kind": "duplicate", "pattern": "number is already registered", "is_regex": False},
+        {"kind": "blocked", "pattern": "you must join the following channel", "is_regex": False},
+        # "❕- Sorry, you must cancel two-step verification before adding the account…" (13×).
+        # The *opposite* of TG-Lion, which asks for the cloud password: this buyer refuses the
+        # account until 2FA is off. Same verdict either way — the run stops rather than
+        # improvising (**R2**).
+        {"kind": "needs_2fa", "pattern": "cancel two-step verification", "is_regex": False},
+        {
+            "kind": "country_full",
+            "pattern": "capacity for this country is full",
+            "is_regex": False,
+        },
+        # "- ⚠️ Error, the sent code is incorrect" (10×). Ours to fix, not a refusal.
+        {"kind": "failed", "pattern": "the sent code is incorrect", "is_regex": False},
+        {"kind": "rejected", "pattern": "is rejected due to spam", "is_regex": False},
+        # The account is already signed out by the time this lands, so it is a loss, not a
+        # retry. See `_BOTSTAR_SESSION_GONE` for why this buyer invites it.
+        {
+            "kind": "rejected",
+            "pattern": "cannot be confirmed because the bot session",
+            "is_regex": False,
+        },
+        # "🎉 Congratulations, number +66820937389 confirmed". Anchored on the number so an
+        # unprompted confirmation about somebody else's account cannot be read as ours —
+        # this bot sends those constantly, and `classify(expect_phone=…)` is the guard.
+        {
+            "kind": "sold",
+            "pattern": r"congratulations,?\s*(?:the\s+)?number\s*\+?\d{6,15}\s+confirmed",
+            "is_regex": True,
+        },
+    ],
 }

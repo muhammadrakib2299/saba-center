@@ -405,8 +405,15 @@ class TestBuyerSeed:
             assert rows["tg_get2"].requires_sign_out is True
             # Live runs are earned, never defaulted (C1).
             assert all(not b.live_runs_enabled for b in rows.values())
-            # BOT-STAR is connected but unused.
-            assert rows["botstar"].active is False
+            # BOT - STAR is a working buyer since 2026-09-01: its protocol was read off
+            # 1,673 real messages and the live chat, and it pays only after a sign-out and
+            # a button press. It was `active = False` for as long as nobody had looked.
+            assert rows["botstar"].active is True
+            assert rows["botstar"].requires_sign_out is True
+            # "Error, the number is already registered" is its most common reply and it is
+            # ambiguous. DUPLICATE reaches the one-way door, so it must not, until a real
+            # run shows what it means here.
+            assert rows["botstar"].signout_on_duplicate is False
 
     def test_seeding_twice_changes_nothing(self, data_dir: Path) -> None:
         with session_scope() as session:

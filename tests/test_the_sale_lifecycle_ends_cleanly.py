@@ -90,16 +90,19 @@ def test_every_active_buyer_that_credits_later_has_a_window(imported):
     assert windows["newone"] == 24 * 3600, "NewOne verifies 24h after the sale, flat"
     assert windows["tglion"] == 18 * 3600, "'Country wait time: 18 hrs' on the receipt"
     assert windows["tg_get2"] == 3600
-    # botstar is dormant and has never been sold to; a window would be invented, not observed.
-    assert windows["botstar"] is None
+    # botstar was dormant, and a window would have been invented. It is not invented now:
+    # on 2026-09-01 seven numbers handed over at 02:31-02:32 were all confirmed between
+    # 10:28 and 10:34 — about eight hours. 12h is that, with room, and it is a deadline for
+    # us rather than a promise from the bot.
+    assert windows["botstar"] == 12 * 3600
 
 
 def test_the_windows_are_per_buyer_and_not_one_number(imported):
-    """The deadline follows the buyer, not a global constant — 1h, 18h and 24h all exist."""
+    """The deadline follows the buyer, not a global constant — 1h, 12h, 18h and 24h."""
     with session_scope() as session:
         windows = {
             b.key: b.verification_seconds
             for b in session.scalars(session.query(Buyer).statement)
             if b.verification_seconds
         }
-    assert len(set(windows.values())) == 3, windows
+    assert len(set(windows.values())) == 4, windows

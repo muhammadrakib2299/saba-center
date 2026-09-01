@@ -526,18 +526,39 @@ class DialogueInterpreter:
                 # TG-Lion keeps a persistent *Sell Account* keyboard/menu — and click
                 # it. The click returns the bot's next reply.
                 label = str(step.get("button") or step.get("text") or "").replace("{phone}", phone)
-                target = next(
-                    (
-                        m
-                        for m in await self.seller.history(self.peer, limit=20)
-                        if not m.outgoing and label in m.buttons
-                    ),
-                    None,
-                )
-                if target is not None:
-                    pressed = await self.seller.click(self.peer, target.id, label)
+
+                # A button whose label is not knowable in advance.
+                #
+                # BOT - STAR puts the offer *in* the button: the receipt for one account
+                # carries `You will get 0.32$` and for the next `You will get 1.50$`. An
+                # exact label can never match that, and hardcoding a price would be worse
+                # than not matching. `{"match": "prefix"}` says the script knows the stable
+                # half of the label and nothing more; the click still uses the button's own
+                # full text, so what is pressed is whatever the buyer actually offered.
+                #
+                # Default stays exact, so every existing dialogue behaves as it always did.
+                prefix = str(step.get("match", "exact")).lower() == "prefix"
+
+                found: str | None = None
+                target = None
+                for m in await self.seller.history(self.peer, limit=20):
+                    if m.outgoing:
+                        continue
+                    hit = (
+                        next((b for b in m.buttons if b.startswith(label)), None)
+                        if prefix
+                        else (label if label in m.buttons else None)
+                    )
+                    if hit is not None:
+                        target, found = m, hit
+                        break
+
+                if target is not None and found is not None:
+                    pressed = await self.seller.click(self.peer, target.id, found)
                     self.last_message_id = target.id
-                    self._log("system", f"pressed {label!r}")
+                    # The full label is logged, not the pattern: for this buyer the label is
+                    # the price, and the transcript is where the quote is read back from.
+                    self._log("system", f"pressed {found!r}")
                     if pressed is not None and (pressed.text or "").strip():
                         self._log("in", pressed.text)
                 else:
@@ -754,6 +775,10 @@ async def run_offers(
         session.add(run)
         session.flush()
         run_id, buyer_id, peer_id, handle = run.id, buyer.id, buyer.peer_id, buyer.bot_handle
+        # The stable half of an inline button's label, for a buyer that only pays once it
+        # has been told to look after the sign-out. Empty for everyone else, and an empty
+        # label presses nothing.
+        confirm_button = str((buyer.commands or {}).get("confirm_button") or "")
         audit.record(
             session,
             action="run.started",
@@ -778,6 +803,7 @@ async def run_offers(
     seller_client = None
     failure: str | None = None
     errors_in_a_row = 0
+    blocked_in_a_row = 0
     try:
         seller_client = await gateway.seller_session(
             seller_phone, seller_session_path(seller_phone)
@@ -814,6 +840,13 @@ async def run_offers(
                     try:
                         settled = await settle(result.offer_id, actor=actor)
                         result.detail = f"settled: sale #{settled.sale_id}"
+                        # Some buyers only look once they are told to. BOT - STAR holds the
+                        # number, says "log out then use the button below", and pays
+                        # nothing until both have happened — so the press belongs *here*,
+                        # after the door closed, and not in the dialogue that ran before it.
+                        await _confirm_after_sign_out(
+                            seller_client, peer, confirm_button, result, run_id
+                        )
                     except SettlementRefused as exc:
                         # The door refused. The verdict stands and the account is untouched —
                         # but if the buyer has acknowledged it, it is *held*, not sellable,
@@ -834,6 +867,22 @@ async def run_offers(
                 outcome.stop_reason = "error"
                 failure = f"stopped after two consecutive errors: {result.detail}"[:300]
                 log.error("run.stopped_on_errors", run_id=run_id, error=failure)
+                break
+
+            # The same argument, for a refusal that is about the *seller* rather than the
+            # account. TG GET answers every number with "📵 You are banned due to too many
+            # incorrect code requests" once it has shut us out, and on 2026-08-25 four more
+            # numbers went over after the first notice — each one spending that account's
+            # single offer to this buyer (**B6**) for a reply that could not be anything
+            # else. `blocked` never destroys anything, so nothing was lost but the offers;
+            # this is what stops them being lost.
+            blocked_in_a_row = (
+                blocked_in_a_row + 1 if result.verdict is Verdict.BLOCKED else 0
+            )
+            if blocked_in_a_row >= 2:
+                outcome.stop_reason = "blocked"
+                failure = f"stopped after two blocked in a row: {result.detail}"[:300]
+                log.error("run.stopped_on_blocked", run_id=run_id, error=failure)
                 break
             # The operator asked it to stop. Checked *between* accounts, never inside one:
             # OPERATIONS §3 promises a run "finishes the current offer and halts, never
@@ -944,6 +993,74 @@ def _stop_requested(run_id: int) -> bool:
     with session_scope() as session:
         run = session.get(SellRun, run_id)
         return run is not None and run.state is RunState.STOPPING
+
+
+async def _confirm_after_sign_out(
+    seller_client, peer: PinnedPeer, button: str, result: OfferOutcome, run_id: int
+) -> None:
+    """Tell a buyer to look, now that our session is gone.
+
+    BOT - STAR acknowledges a number and then waits: *"To confirm the account, please log out
+    then return to the bot and use the button below"*. The button is the whole hand-over's
+    last step, and it cannot happen inside the dialogue, because the dialogue runs before
+    settlement and settlement is what signs the account out.
+
+    Deliberately best-effort. By the time this runs the sale is written, the archive is
+    verified and the credential is already destroyed — so a press that fails costs a delay,
+    not an account, and raising here would turn a completed sale into a failed one. The
+    operator can press it by hand, and the buyer confirms on its own schedule anyway. What
+    matters is that the transcript says which happened.
+
+    The label is matched by **prefix**: this buyer writes the price into the button
+    (`You will get 0.32$`), so the exact text is not knowable until the receipt arrives.
+    """
+    # The offer id is only needed to write the note; it must never gate the press itself.
+    if not button or seller_client is None:
+        return
+    pressed: str | None = None
+    try:
+        for message in await seller_client.history(peer, limit=20):
+            if message.outgoing:
+                continue
+            hit = next((b for b in message.buttons if b.startswith(button)), None)
+            if hit is None:
+                continue
+            await seller_client.click(peer, message.id, hit)
+            pressed = hit
+            break
+    except Exception as exc:
+        # Never fail a settled sale over a button: the credential is already gone.
+        log.error(
+            "run.confirm_press_failed", phone=result.phone, run_id=run_id, error=str(exc)[:200]
+        )
+        _append_transcript_note(result.offer_id, f"confirm button not pressed: {str(exc)[:160]}")
+        return
+
+    if pressed is None:
+        log.warning("run.confirm_button_missing", phone=result.phone, run_id=run_id, want=button)
+        _append_transcript_note(
+            result.offer_id,
+            f"no {button!r} button found after signing out; press it by hand to confirm",
+        )
+        return
+
+    # The label is the quote, so it is worth keeping verbatim.
+    log.info("run.confirm_pressed", phone=result.phone, run_id=run_id, button=pressed)
+    _append_transcript_note(result.offer_id, f"pressed {pressed!r} after signing out")
+    result.detail = f"{result.detail}; confirmed with {pressed!r}"
+
+
+def _append_transcript_note(offer_id: int | None, text: str) -> None:
+    """One more line on an offer's transcript, after the dialogue has finished with it."""
+    if offer_id is None:
+        return
+    with session_scope() as session:
+        row = session.scalar(select(Transcript).where(Transcript.offer_id == offer_id))
+        if row is None:
+            return
+        messages = list(row.messages or [])
+        messages.append({"direction": "system", "text": text, "at": utcnow().isoformat()})
+        row.messages = messages
 
 
 def _handover_acknowledged(transcript: list[dict], phone: str) -> BuyerEvent | None:

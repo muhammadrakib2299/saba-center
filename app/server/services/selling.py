@@ -60,6 +60,35 @@ from .inventory import get_account
 
 log = get_logger("selling")
 
+
+def _e164(phone: str) -> str:
+    """The number as a buyer must be given it: ``+`` and the digits.
+
+    The database stores digits without the ``+`` — that is the account's identity (**B1**) —
+    and every buyer wants E.164 on the wire. One place converts, so a number can never reach
+    a bot in the storage form again.
+    """
+    return f"+{phone.lstrip('+')}"
+
+
+def _was_submitted(transcript: list[dict], phone: str) -> bool:
+    """Did this number actually reach the buyer?
+
+    Matched on the digits appearing in something we sent, not on equality with the stored
+    identity: the wire form carries a ``+`` and a dialogue may wrap the number in words. The
+    answer decides whether a failed offer is safe to return to `sellable` or has to be held,
+    so it must not be fooled by formatting.
+    """
+    digits = phone.lstrip("+")
+    for entry in transcript or []:
+        if entry.get("direction") != "out":
+            continue
+        text = str(entry.get("text") or "")
+        if digits in "".join(ch for ch in text if ch.isdigit()):
+            return True
+    return False
+
+
 #: Verdicts that leave the account exactly where it was.
 NON_DESTRUCTIVE = frozenset(
     {
@@ -443,7 +472,21 @@ class DialogueInterpreter:
                 break
 
             if verb in ("send", "submit_account"):
-                text = str(step.get("text") or step.get("button") or phone).replace(
+                # A number is handed over the way a person hands it over: **E.164, with the
+                # plus**. `accounts.phone` stores digits only — that is the identity (**B1**)
+                # and it is deliberate — but it is not the wire format, and sending the
+                # identity is what TG GET refused on 2026-09-01: *"The number you sent is not
+                # a phone number, you must use a valid phone number. Number : 5592981390291"*.
+                #
+                # The evidence was always there. **Q6**'s own capture (§24) shows the operator
+                # typing `+18733740378` into TG-Lion, and the hand-sale drawer — the path every
+                # completed sale in this system has taken — copies `+{phone}`. The note under
+                # that capture said "the bare number as plain text", meaning *text rather than
+                # a button*; the code read "bare" as "without the plus".
+                #
+                # `{phone}` still interpolates the digits, so a buyer that genuinely wants them
+                # bare is one `{"text": "{phone}"}` away — data, not a branch (**D17**).
+                text = str(step.get("text") or step.get("button") or _e164(phone)).replace(
                     "{phone}", phone
                 )
                 self._stage(
@@ -460,7 +503,7 @@ class DialogueInterpreter:
                 # A command like `/sell` still goes out: opening the conversation is the
                 # thing being rehearsed, and it costs nothing. The number does not.
                 if self.dry_run and verb == "submit_account":
-                    self._log("system", f"dry run — would submit {phone}, and did not")
+                    self._log("system", f"dry run — would submit {text}, and did not")
                     # Everything after this waits on an answer to a number nobody sent.
                     #
                     # The rehearsal is finished the moment the buyer answers `/sell`: that
@@ -1003,10 +1046,7 @@ def _offer_failed_mid_dialogue(
     never quietly back to ``sellable`` where the next run would offer it again. If it had not,
     nothing was spent and the account goes back to where it was.
     """
-    submitted = not dry_run and any(
-        entry.get("direction") == "out" and entry.get("text") == phone
-        for entry in interpreter.transcript
-    )
+    submitted = not dry_run and _was_submitted(interpreter.transcript, phone)
     transcript = [
         *interpreter.transcript,
         {"direction": "system", "text": f"run failed: {detail}"[:500], "at": utcnow().isoformat()},

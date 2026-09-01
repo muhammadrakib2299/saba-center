@@ -169,7 +169,11 @@ def test_import_verify_price_sell_sign_out_and_get_paid(world, client, tmp_path,
 
     # The buyer acknowledged the number, so the sign-out is owed (D29) and happened.
     sent = [text for _peer, text in world.sent]
-    assert PHONE in sent and "55555" in sent, "a live run does submit, and does send the code"
+    # E.164 on the wire, never the stored identity — what TG GET refused on 2026-09-01 (§97).
+    assert f"+{PHONE}" in sent and "55555" in sent, (
+        "a live run does submit — with the plus — and does send the code"
+    )
+    assert PHONE not in sent, "the bare digits are the database's identity, not the buyer's"
     assert world.logged_out == [PHONE], "D29 — signed out on the receipt, not on the credit"
     assert safety.active(PHONE), "the window shut the moment the account was done"
 

@@ -57,7 +57,7 @@ code, API and UI.
 
 | Term | Meaning |
 |------|---------|
-| **Account** | One sellable Telegram identity. Identified by phone in E.164 digits, no `+`. Physically a **pair**. |
+| **Account** | One sellable Telegram identity. Identified by phone in E.164 digits, no `+` — that is the *identity*, and the storage form. On the wire a buyer is always given the number as `+`-prefixed E.164, which is how a person types it (§97). |
 | **Pair** | `<phone>.session` + `<phone>.json`. Atomic: never separated, never half-moved. **[E]** |
 | **Sidecar** | The `.json`: metadata, device fingerprint, proxy, provenance. Not the credential. |
 | **Credential** | The 256-byte auth key inside the `.session` SQLite database (Telethon schema v8 **[V]**). Losing it loses the account. |

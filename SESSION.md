@@ -8315,3 +8315,64 @@ safe-mode copy) · `scripts/serve_demo.py` · `tests/test_a_run_looks_after_itse
 `tests/test_the_exit_sweep_holds_no_lock.py` (new) · `tests/{test_audit_fixes,
 test_selling_a_selection,test_the_whole_flow,test_p2_selling}.py` · docs: DECISIONS (**D48**),
 WORKFLOWS, API, DATABASE, UI-UX, TODO · README.
+
+---
+
+## 97 · 2026-09-01 — The number went over as the database's identity, not as a phone number
+
+**Reported, mid-run**, from `/inventory?availability=sellable` against TG GET:
+
+```
+out  5592981390291
+in   ❌ | The number you sent is not a phone number, you must use a valid phone number.
+     Number : 5592981390291
+```
+
+**One line, and it had been wrong since the dialogue interpreter was written.**
+`{"step": "submit_account"}` carries no text, and the fallback was the account's phone:
+
+```python
+text = str(step.get("text") or step.get("button") or phone)   # → 5592981390291
+```
+
+`accounts.phone` is stored as **E.164 digits with no `+`** — deliberately, because that is the
+account's *identity* (**B1**), the unique key, the thing a filename is named after. It is not
+the wire format. The interpreter sent the identity.
+
+**Why it survived four live attempts.** Every completed sale in this system's history went
+through the **hand-sale drawer**, and that copies `` `+${account.phone}` `` — with the plus. The
+automated path was the only one that ever sent the digits alone, and TG-Lion happens to accept
+them (§77's transcript shows it answering `[🇸🇷]-Send Code +5978908652` to a bare number). TG GET
+does not, and says so precisely.
+
+**The evidence was in the documents the whole time.** **Q6** was closed on 2026-08-25 with a
+verbatim capture of the operator's own chat: `/sell` → *Send phone number* → **`+18733740378`**
+→ `84316` → the receipt. The sentence written under that capture was *"Both bots take the **bare
+number as plain text**"* — and it meant *plain text rather than a button or a command*, which was
+the finding that mattered that day (the seeded `press "Sell Account"` step was wrong). The code
+read "bare" as *without the plus*. One word, two readings, four months apart.
+
+**Done.** `_e164(phone)` is the one place the conversion happens, and `submit_account` defaults
+to it, so a number cannot reach a bot in the storage form again. `{phone}` still interpolates the
+digits, so a buyer that genuinely wants them bare is one `{"text": "{phone}"}` away — data, not a
+branch (**D17**). No migration: neither seeded dialogue overrides the submission text, so the
+default reaches both bots at runtime; a test asserts that stays true for every seeded buyer,
+including ones added later.
+
+**And the guard that reads it back.** `_offer_failed_mid_dialogue` decided whether a failed offer
+was safe to return to `sellable` by comparing the transcript to the stored identity —
+`entry["text"] == phone`. With the plus that comparison is always false, so **every** mid-run
+failure after a hand-over would have read as "never sent" and put an account the buyer may be
+holding straight back into the pool for the next run to offer again. It is `_was_submitted` now:
+the digits appearing in anything *we* sent, whatever the formatting around them.
+
+**Verified.** Eight tests in `test_the_number_is_handed_over_in_e164.py` — the wire form for
+TG-Lion and for TG GET, the transcript recording what actually went over, the bare-digits escape
+hatch still working, a dry run still sending neither form, the detector against five shapes, and
+the end-to-end consequence that a failure after the plus-form hand-over still parks the account.
+`test_the_whole_flow` now asserts the plus *and* that the bare digits never appear. `ruff` and
+`tsc` clean, the UI builds, the suite is **792 passed, 5 skipped, 0 failed**.
+
+**Files.** `services/selling.py` (`_e164`, `_was_submitted`, the `submit_account` default) ·
+`tests/test_the_number_is_handed_over_in_e164.py` (new) · `tests/test_the_whole_flow.py` ·
+docs: ANALYSIS (**Q6** corrected), ROADMAP, BUYERS (§5), WORKFLOWS (§4.3), PRODUCT (glossary).

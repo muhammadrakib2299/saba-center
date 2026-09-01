@@ -370,6 +370,13 @@ exactly the combination this design exists to prevent.
 The two chat buyers need genuinely different scripts, which is the point of expressing them as
 data:
 
+> **`submit_account` sends the number in E.164 — `+` and the digits** (§97). `accounts.phone`
+> stores the digits alone, because that is the account's identity (**B1**); the wire format is
+> not the identity, and sending the identity is what TG GET refused with *"The number you sent
+> is not a phone number"*. A buyer that genuinely wants the digits bare says so in its own
+> script — `{"step": "submit_account", "text": "{phone}"}` — which is what "buyers are data"
+> is for. `{phone}` always interpolates the digits.
+
 ```jsonc
 // TG GET — no command; the account is submitted and the bot narrates
 [

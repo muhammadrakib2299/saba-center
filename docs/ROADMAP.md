@@ -164,8 +164,9 @@ Recorded here because it is the honest gate on live automated selling (see SESSI
    Telethon will not follow one — the press did nothing and the sync read the menu as the
    answer. And the sell side no longer presses anything: `/sell` is the same door with a
    handle on it.
-3. **The submission format (Q6) is ANSWERED** (SESSION.md §24, observed 2026-08-25). Both bots
-   take the **bare number as plain text**, then the **login code as a second message** — TG GET
+3. **The submission format (Q6) is ANSWERED** (SESSION.md §24, observed 2026-08-25; the wire
+   format corrected in §97). Both bots take the number **as plain text rather than a button**,
+   in **E.164 with the `+`**, then the **login code as a second message** — TG GET
    replies *"The code sent to number …"*, TG-Lion replies *"Account Received completed …"* with
    the price and the country wait time. Two corrections follow: TG-Lion's flow contains **no
    *Sell Account* button at all**, so the seed's `press` step should be dropped; and nothing yet

@@ -217,6 +217,9 @@ Sequential, one account at a time. Each offer:
    next one is offered                                             exit not working
                    ▼
    run THIS BUYER'S dialogue on the seller client (BUYERS.md §5)
+   the number goes over in E.164 — `+` and the digits, the form a person
+   types. `accounts.phone` stores the digits alone: that is the identity
+   (B1), not the wire format                                          [§97]
                    ▼
    bot asks for the login code → THE OTP HANDOVER (below)
                    ▼

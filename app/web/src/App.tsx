@@ -514,9 +514,26 @@ function Sidebar({
     refetchInterval: 60_000,
   });
 
+  const flagged = dashboard.data?.needs_attention ?? 0;
+  const unread = dashboard.data?.unreviewed_unknowns ?? 0;
+  const quarantine = health.data?.open_quarantine ?? 0;
+
   const badges: Record<string, number> = {
-    attention: (dashboard.data?.needs_attention ?? 0) + (dashboard.data?.unreviewed_unknowns ?? 0),
-    quarantine: health.data?.open_quarantine ?? 0,
+    attention: flagged + unread,
+    quarantine,
+  };
+
+  // A bare amber number beside "Inventory" reads as a count of accounts, and it is not one:
+  // it counts runs that stopped and replies nobody has read, while the page's own header
+  // says "97 accounts · 53 sellable". The operator asked what the 1 meant. Say so on hover.
+  const badgeTitles: Record<string, string> = {
+    attention: [
+      flagged > 0 && `${flagged} offer(s) stopped and asked for a human`,
+      unread > 0 && `${unread} reply(ies) nobody has read`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    quarantine: `${quarantine} number(s) in quarantine`,
   };
 
   return (
@@ -566,6 +583,7 @@ function Sidebar({
                   item={item}
                   collapsed={collapsed}
                   badge={item.badge ? badges[item.badge] : 0}
+                  badgeTitle={item.badge ? badgeTitles[item.badge] : undefined}
                 />
               ))}
             </ul>
@@ -606,10 +624,13 @@ function NavRow({
   item,
   collapsed,
   badge,
+  badgeTitle,
 }: {
   item: NavItem;
   collapsed: boolean;
   badge: number;
+  /** What the number is a count of. Without it an amber 1 is just an amber 1. */
+  badgeTitle?: string;
 }) {
   // The list has 10px of padding on its right (8px collapsed); the tab extends through it
   // to the rail's edge. That is inside the scroll region's padding box, so it is not clipped.
@@ -643,6 +664,7 @@ function NavRow({
             {!collapsed && <span className="truncate">{item.label}</span>}
             {!collapsed && badge > 0 && (
               <span
+                title={badgeTitle || undefined}
                 className={cx(
                   "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 font-mono text-[10.5px] font-semibold tabular-nums",
                   item.badge === "attention"
@@ -657,6 +679,7 @@ function NavRow({
             )}
             {collapsed && badge > 0 && (
               <span
+                title={badgeTitle || undefined}
                 className={cx(
                   "absolute right-[7px] top-[6px] h-[7px] w-[7px] rounded-full bg-warn ring-2",
                   isActive ? "ring-[var(--c-surface)]" : "ring-[var(--c-rail)]",

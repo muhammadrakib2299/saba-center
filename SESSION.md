@@ -9604,3 +9604,96 @@ test file is empty; nothing fails.
 
 `app/server/services/selling.py` · `tests/test_the_buyer_is_heard_out_before_the_code.py` ·
 `docs/TODO.md` · SESSION.md · `Reports/…Prompt.md` → `Bin/`.
+
+## 111 · 2026-09-02 — Three counts about rows, on a screen the operator reads for facts
+
+The operator opened Inventory — *97 accounts · 53 sellable · 52 ready to sell* — saw a **1**
+on the Inventory row of the rail, opened the bell, and found seven notices. Two of the numbers
+in them were about database rows rather than about the business, and one was a permanent
+critical alarm about work nobody could do.
+
+### "Handed over, but still signed in — 168 account(s)"
+
+On a machine with 97 accounts and **zero** sold. Read from the live database, all 168 are the
+same row:
+
+| | |
+|---|---|
+| `source` | `buyer_history` — all 168 |
+| `account_id` | NULL — all 168 |
+| sale row | present — all 168 |
+| `verified_at` | set — **all 168** |
+
+They are sales `reconciliation` reconstructed from TG GET's own chat: hand-overs somebody
+already completed, months ago, on the machine that held the stock. The money landed and was
+verified. There is no credential here to revoke.
+
+The mechanism is worth writing down, because it is a trap and not a typo. `_apply`'s BLOCKED
+branch sets `sign_out_required = True` when the buyer says *"you have an active session you
+haven't logged out from"* — correct, that is what the message means. The number was later
+signed out **by hand**, the buyer verified, and a `sold` message arrived; the offer's verdict
+became `sold` and a verified sale was written. But `signed_out` stayed false, because nothing
+in this app ever performed that sign-out and **no code path sets `signed_out` on a row
+reconciliation wrote**. So the alarm was not merely wrong, it was unclearable: a critical the
+operator could look at every day for ever and never make go away.
+
+The same shape as §108, one alert over: a reconstructed record read as a live fact.
+
+Two conditions now stand in front of it, and they are different claims. A reconstructed offer
+is not a hand-over *we* can settle — `reconciliation.RECONSTRUCTED` is now a named constant so
+the reader and the writer of that string cannot drift apart. And a **verified** sale is money
+that landed, whatever became of the session; the harm the notice names has not occurred. Its
+mirror image, a sign-out with no sale at all, is the next notice down and still fires.
+
+### "296 artefact(s) are in quarantine", beside a badge reading 144
+
+§104 settled that quarantine is counted in **numbers**, not files: a refused pair leaves two
+rows, so eleven refused accounts were being reported as twenty-two. `open_quarantine_count`
+was written for it, and `/health`, the Imports page, the rail badge and `cli stats` all use it.
+The notification feed did not — it counted rows — so the same quarantine was 296 in the bell
+and 144 on the rail, four inches apart. Its test asserted "everywhere it is shown" and did not
+look here.
+
+Fixed, and the sentence now says *number(s)* rather than *artefact(s)*: describing a count of
+numbers in the language of files is how the two readings drifted in the first place.
+
+### "14 of 254 exit(s) are down" — of which 157 carry nothing
+
+A number Telegram refuses still leaves its proxy row behind (custody and admission are
+separate, **D41**), so 97 accounts sit beside 254 exit rows. The count is not the problem; the
+**escalation** is. `critical` fires only when every exit is dead, and measured against 254 it
+never can: every exit in use could be dead and 157 leftovers would keep the notice at
+*warning*. That is the sixteen-hour silence of §64, rebuilt out of rubbish.
+
+The question "is everything down" is now asked of the exits an account we still hold dials
+through. Where nothing is attached yet — a fresh install, and every fixture in
+`test_outage_is_announced` — there is no stock to measure and the total stands, so those five
+tests still say what they were written to say.
+
+### The 1 on the rail
+
+Not a bug, and not a count of accounts. The rail's *attention* badge sums offers flagged
+during a run (0) and replies nobody has read (1). It is rendered as a bare amber number beside
+the word **Inventory**, whose own page header says *97 accounts*, and there was nothing to
+hover. Both badges now carry a title naming what they count.
+
+### Verified
+
+Eight new tests, including the 168 rebuilt row for row, the control that the alarm still
+fires for a run and a hand-sale, and the escalation with leftovers standing beside it. Run
+against a **copy** of the operator's live database, never the original, the feed loses its
+critical entirely and quarantine reads 144 — the number on the rail. `npm run build` clean.
+Full suite green.
+
+### Not fixed, deliberately
+
+**157 proxy rows belong to numbers that are no longer accounts.** Nothing collects them, and
+they will keep accumulating with every import that Telegram refuses. That is a data-hygiene
+decision with a destructive edge — a proxy row holds a sealed credential — so it is on the
+TODO for the operator, not done here.
+
+### Files
+
+`app/server/services/notifications.py` · `app/server/services/reconciliation.py` ·
+`app/web/src/App.tsx` · `tests/test_a_notice_is_about_this_installation.py` (new) ·
+`docs/TODO.md` · SESSION.md.

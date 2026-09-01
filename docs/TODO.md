@@ -7,7 +7,15 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §110 — CI's `server` job took twenty-three minutes
+Last updated: **2026-09-02** (SESSION.md §111 — three counts in the notification feed were
+about database rows rather than about the business: **168 critical** "handed over, but still
+signed in" on a machine with 97 accounts and zero sold (every one a sale reconciliation had
+reconstructed from the buyer's own chat, already paid and already verified, and unclearable
+because nothing sets `signed_out` on such a row); quarantine counted in files (296) beside a
+rail badge counting numbers (144) about the same quarantine; and the dead-exit escalation
+measured against 254 exit rows of which 157 carry nothing, so a total outage could never
+read critical. The rail's amber **1** beside *Inventory* is not a count of accounts and now
+says so on hover. §110 — CI's `server` job took twenty-three minutes
 instead of six from the §105 push on: the patient wait in the dialogue interpreter spun in
 real time against a fake that answers "nothing" at once — eleven older tests at 90 s each,
 TG-Lion's `code_requested` timeout. An empty answer is now charged as the slice it stood
@@ -72,6 +80,16 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 ---
 
 ## 🔴 Now — security, then this machine's stock
+
+- [ ] **Nothing collects a proxy row whose number never became an account.** 97 accounts on
+      this machine sit beside **254** `proxies` rows: a refused pair is taken into custody,
+      Telegram rejects it, the account row goes and the exit row stays (**D41**). 157 of them
+      carry nothing, and they will accumulate with every import. Two reasons it is not
+      cosmetic: each row holds a sealed credential, and until §111 they were silently
+      inflating the denominator of the "an exit is not answering" notice — which is now
+      measured against the exits that carry stock, so the count is honest even while the rows
+      remain. Deleting them is destructive (a proxy is referenced by offers and by history),
+      so the safe form is probably a `retired_at` stamp and a filter, not a `DELETE`.
 
 - [!] **Purge the two leaked secrets from git history, now that rotation is done.** The kookeey
       security identity was rotated at kookeey.net on 2026-08-29 (both halves; the pass that sat

@@ -8542,3 +8542,108 @@ filters, and the drawer's live message read — which was never broken, only its
 `app/server/services/sellers.py` · `tests/test_a_chat_title_is_not_a_header.py` (new) ·
 `tests/test_chat_export.py` · SESSION.md · docs/TODO.md · docs/env.md (new, earlier this
 session) · `.env` on this machine only.
+
+---
+
+## 100 · 2026-09-01 — BOT - STAR stops being inert, and ninety days of chat is read back
+
+**Asked:** the Buyers page shows *BOT - STAR — inactive* while the account is connected and
+selling to that bot by hand. Make it work. Then: all three buyer chats are exported into
+`Conversation_history/`, read them, they may help the automatic selling workflow.
+
+They did. Every finding below is a real message, counted.
+
+### BOT - STAR, from 1,673 messages and the live chat
+
+The row had carried `active = 0`, `dialogue = NULL` and *"Entry: unknown — connected but
+never used"* since the first seed. It was never unused: seven numbers were sold to it on the
+morning of 09-01 alone. What it actually does is unlike the other two:
+
+```
+→  +66623499250
+←  🇹🇭 Account +66623499250 received!
+   ❗️ To confirm the account, please log out
+   then return to the bot and use the button below
+   [ You will get 0.32$ ]          ← the offer is IN the button
+→  (sign out) then press
+←  🎉 Congratulations, number +66623499250 confirmed     — hours later, unprompted
+```
+
+**The receipt is the middle of the hand-over, not the end**, and that one fact decided
+everything. The press cannot live in the dialogue, because the dialogue runs *before*
+settlement and settlement is what signs the account out. It runs after the door closes, in
+`run_offers`, where the seller client and the pinned peer are already in hand — so
+`settlement.py`, the one-way door, was not touched at all.
+
+Also read off the same file: the entry is the bare number (`/sell` is echoed back as unknown
+input); prices come from `/cap` in a **fifth** format the parser had never seen —
+`1-🇫🇰 +500-FK: $8`, numbered, with the dollar in front of the amount, which is exactly why
+the card said *no prices yet*; and two-step must be **off**, the opposite of TG-Lion.
+
+Two things deliberately not done. There is no `read_otp` step: the bot only *sometimes* asks
+for a code, and a step that fires on both paths spends three rate-limited code requests and
+120 seconds on the common one — the §77 failure exactly. And `signout_on_duplicate` is off,
+because *"Error, the number is already registered"* is its most common reply and says the
+number is spent for this buyer, not that the buyer holds the account.
+
+The button label carries the price, so no script can name it: `press` gained
+`{"match": "prefix"}`, which names the stable half and clicks the button's own full text.
+Default stays exact, so every existing dialogue behaves as it did.
+
+### What ninety days said about the two buyers that were already live
+
+Their dialogues were built from a single observation on 2026-08-25 and had never been checked
+against real traffic. TG-Lion's turned out to be right step for step. The **markers** were not:
+TG GET could name **27%** of what it was told.
+
+| Reply | Seen | Was | Now |
+|---|---|---|---|
+| `⚠️ Error, the entered code is incorrect` | 134 | *unknown* | failed |
+| `⚠️ ⚠️ Error, the sent number is already registered` | 67 | *unknown* | duplicate |
+| `👎 Number already exists` (TG-Lion) | 40 | *unknown* | duplicate |
+| `⚠️ Number verification expired.. / Nothing was added` | 24 | *unknown* | rejected |
+| `❕- Sorry, you must cancel two-step verification` | 14 | *unknown* | needs_2fa |
+| `📵 You are banned due to too many incorrect code requests!` | 5 | *unknown* | blocked |
+
+The last one is the expensive one, and it is not about an account at all — the **seller** is
+shut out, and every number sent while it lasts gets the same answer. Four more went over after
+the first notice on 2026-08-25, and under **B6** each spent that account's single offer to that
+buyer for a reply that could not have been anything else. `run_offers` now stops after two
+`blocked` in a row, the same argument as the two-consecutive-errors guard beside it.
+
+### The duplicate, decided rather than guessed
+
+`danger_report` — which exists for precisely this — was run over all 3,635 real replies before
+anything was added: **107 would newly have reached the one-way door**, because both buyers had
+`signout_on_duplicate` on. Put to the operator with that number. The answer was to name the
+verdict honestly and shut the door on it, so the markers ship *with* `signout_on_duplicate =
+False` on all three buyers that carry one. The flag is one edit on the Buyers page once a real
+run shows what the sentence means.
+
+### Verified
+
+Migrations tested against a **copy of the live database** before being applied to it, and both
+guards proved against the real marker sets — the TG-Lion one had been silently mangled into
+literal backspace bytes by shell escaping, which would have made it match nothing and do
+nothing. All 13 real `/cap` lines parse and the four older formats still read. Every real
+reply classifies correctly, including the guard that refuses a confirmation naming somebody
+else's number — which this bot sends constantly.
+
+Applied live: `a7f3c81e40d2` then `b2e6d90a5c31`. tglion 5→6 markers, tg_get2 5→11, botstar
+0→8, newone untouched; every one now `signout_on_duplicate = 0` except newone, which has no
+duplicate marker to fire.
+
+**`live_runs_enabled` stays off for all four.** It is earned by a reviewed dry run, and the
+operator asked to do that themselves.
+
+### Files
+
+`app/server/domain/{price_parsers,buyer_messages,classifier}.py` ·
+`app/server/services/{buyers,selling}.py` ·
+`app/server/migrations/versions/{a7f3c81e40d2_botstar_becomes_a_working_buyer,
+b2e6d90a5c31_tg_get_markers_read_off_ninety_days}.py` ·
+`tests/test_botstar_is_a_working_buyer.py` (new) ·
+`tests/test_ninety_days_of_real_replies.py` (new) ·
+`tests/{test_p1_reconciliation,test_the_sale_lifecycle_ends_cleanly}.py` (three assertions
+re-recorded: botstar is no longer dormant, and there are four verification windows now, not
+three) · SESSION.md · docs/TODO.md.

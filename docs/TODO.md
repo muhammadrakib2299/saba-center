@@ -7,7 +7,11 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-01** (SESSION.md §99 — the 90-day chat download failed for four in
+Last updated: **2026-09-01** (SESSION.md §100 — BOT - STAR stops being inert: its
+protocol read off 1,673 real messages, a fifth price format, a dialogue, and the button press
+that has to happen after the sign-out. Ninety days of the other two buyers' chats then gave
+six more markers, including the seller-level ban that had been costing an offer per account.
+§99 — the 90-day chat download failed for four in
 five of this account's chats because a non-ASCII chat title went into a latin-1 response header;
 fixed per RFC 6266 at all six download sites, with a second bug found alongside it where a
 capped export kept the oldest messages instead of the newest. Earlier: §68–§71 — the import path audited end to end: five
@@ -26,7 +30,7 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 > | Machine | Stock, read from `data/app.db` | Schema |
 > |---|---|---|
 > | **The laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
-> | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | re-cloned 2026-09-01 at a **new path** (the old tree was `TG_Sell_Automation***s***`, trailing `s`, and is gone — it took the machine's `.env` with it). **0 accounts, 0 sales, 0 offers, 0 imports, 0 exits.** One seller connected: `+8801351643115` (`@klmpopp`), 97 conversations · 40 bots · 13 groups · 38 channels, 8,771 buyer-history messages and 464 posts on record, reaching all four buyers. No source pairs on this machine — `D:\Telegram Accounts\` does not exist here | `d4a7f1b60e29` — at head |
+> | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | re-cloned 2026-09-01 at a **new path** (the old tree was `TG_Sell_Automation***s***`, trailing `s`, and is gone — it took the machine's `.env` with it). **0 accounts, 0 sales, 0 offers, 0 imports, 0 exits.** One seller connected: `+8801351643115` (`@klmpopp`), 97 conversations · 40 bots · 13 groups · 38 channels, 8,771 buyer-history messages and 464 posts on record, reaching all four buyers. No source pairs on this machine — `D:\Telegram Accounts\` does not exist here | `b2e6d90a5c31` — at head |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
 
 ---
@@ -359,6 +363,46 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 ---
 
 ## 🟡 Smaller, and the known-unproven
+
+- [ ] **BOT - STAR has never had a dry run.** Everything about it was read from a transcript
+      and the live chat, not watched happening through this app: the dialogue, the markers,
+      the `/cap` prices and the confirm press are all *configured* and none is *proven*.
+      `live_runs_enabled` is off and stays off until a dry run against one or two accounts has
+      been read (**C1**). The first live sale to it is the thing to watch, in this order —
+      does the receipt arrive, does settlement sign out, does the prefix press find
+      `You will get …$`, and does the confirmation land.
+
+- [ ] **What makes BOT - STAR ask for a code instead of a sign-out?** It answers most numbers
+      with the receipt and some with *"Enter the code sent to the number …"*. The dialogue
+      handles only the common path, deliberately: a `read_otp` step would fire on both and
+      spend three rate-limited code requests and 120s on the majority case (**§77**). The code
+      branch is a hand-sale until somebody can say what decides it — probably whether the bot
+      already holds a session for that number, but that is a guess.
+
+- [ ] **`signout_on_duplicate` is off for all three buyers that can name a duplicate**, so
+      those verdicts are recorded and nothing is destroyed on them. What the sentence actually
+      means is still unknown: "already registered" / "Number already exists" says the number is
+      spent for that buyer, not that the buyer holds the account. Watch one, then decide. The
+      flag is one edit on the Buyers page, and `danger_report` says 107 historical replies turn
+      on it.
+
+- [ ] **A buyer's *dialogue* is the only part with no UI.** Markers have a good one — the
+      Buyers card opens *Markers*, which lists them with their evaluation order, adds one with
+      a regex toggle, retires one, and runs **Test against every transcript**, which is
+      `danger_report` wired to a button (`GET|POST|DELETE /buyers/{key}/markers`,
+      `POST …/markers:test` in `app/server/api/routes/selling.py`). The dialogue has none:
+      `PATCH /buyers/{key}` takes `active`, `live_runs_enabled`, `requires_sign_out` and
+      `notes` and nothing else, so a workflow can still only be changed by editing the seed and
+      writing a migration — which is what §100 had to do for BOT - STAR. For a system whose
+      premise is *buyers are data, not code* (**D17**), the dialogue is the half still missing.
+      (§100 first recorded this as "no UI for markers either", which was simply wrong: the
+      search had only looked in `routes/buyers.py`, and the marker endpoints live next door.)
+
+- [ ] **TG GET's `🔄 Processing, please wait...` is a spinner**, sent 303 times and followed by
+      another copy of itself 298 of those. Harmless today because `_handover_acknowledged`
+      searches the whole exchange rather than the last line — but an `await` window that closes
+      on nothing but spinners leaves `final` as the spinner and the verdict as *unknown*. Worth
+      skipping when picking the reply a verdict is read from.
 
 - [ ] **`OperationalError` on `/sellers/{phone}/conversations/{id}/messages`, three times on
       2026-09-01.** Not reproduced, and the cause is now *recordable* rather than guessed:

@@ -630,9 +630,10 @@ def _purge_sessions(_payload: dict[str, Any]) -> dict[str, Any]:
 
 @handler("backup")
 def _backup(_payload: dict[str, Any]) -> dict[str, Any]:
+    from .services.app_settings import value
     from .services.backup import run_backup
 
-    return run_backup()
+    return run_backup(keep=int(value("backup_keep")))
 
 
 # --- the loop --------------------------------------------------------------

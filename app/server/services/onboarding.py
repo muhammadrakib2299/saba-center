@@ -16,6 +16,7 @@ from ..config import get_settings
 from ..domain.states import Availability, Liveness, RunState
 from ..infra.db import utcnow
 from ..infra.models import Account, Buyer, BuyerCountryPrice, SellerAccount, SellRun
+from . import app_settings
 
 
 def status(session: Session) -> dict:
@@ -112,10 +113,10 @@ def status(session: Session) -> dict:
         },
         {
             "key": "live",
-            "done": live_buyers > 0 and not settings.safe_mode,
+            "done": live_buyers > 0 and not app_settings.safe_mode(),
             "count": live_sales,
             "live_buyers": live_buyers,
-            "safe_mode": settings.safe_mode,
+            "safe_mode": app_settings.safe_mode(),
             "to": "/buyers",
         },
     ]

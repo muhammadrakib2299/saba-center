@@ -21,14 +21,24 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, worker
 from .api import errors
-from .api.routes import accounts, buyers, health, imports, ops, sales, sellers, selling
+from .api.routes import (
+    accounts,
+    buyers,
+    health,
+    imports,
+    ops,
+    sales,
+    sellers,
+    selling,
+    site_settings,
+)
 from .api.routes import auth as auth_routes
 from .config import get_settings
 from .infra.db import session_scope
 from .infra.logging import configure_logging, get_logger
 from .schema import ensure_schema
+from .services import app_settings, settlement
 from .services import auth as auth_service
-from .services import settlement
 from .services.buyers import seed_buyers
 
 log = get_logger("app")
@@ -123,7 +133,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         "startup.ready",
         version=__version__,
         data_dir=str(settings.data_dir),
-        safe_mode=settings.safe_mode,
+        safe_mode=app_settings.safe_mode(),
     )
 
     try:
@@ -163,6 +173,7 @@ def create_app() -> FastAPI:
     app.include_router(selling.router, prefix=api_prefix)
     app.include_router(ops.router, prefix=api_prefix)
     app.include_router(sellers.router, prefix=api_prefix)
+    app.include_router(site_settings.router, prefix=api_prefix)
 
     if WEB_DIST.is_dir():
         # Mounted only when it is really there. `StaticFiles` raises at *construction* if the

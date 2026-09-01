@@ -17,7 +17,7 @@ from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Sale
 from ..infra.vault import Vault
-from . import audit
+from . import app_settings, audit
 
 log = get_logger("retention")
 
@@ -39,7 +39,8 @@ def shred(path) -> bool:
 
 def purge_due() -> dict:
     settings = get_settings()
-    cutoff = utcnow() - timedelta(days=settings.retention_days)
+    keep_days = int(app_settings.value("retention_days"))
+    cutoff = utcnow() - timedelta(days=keep_days)
     vault = Vault(settings)
     purged: list[str] = []
 
@@ -57,7 +58,7 @@ def purge_due() -> dict:
                     actor="retention",
                     entity_type="account",
                     entity_id=sale.account_phone,
-                    note=f"revoked session shredded after {settings.retention_days} days",
+                    note=f"revoked session shredded after {keep_days} days",
                 )
         # A live session file for a sold account should not exist at all.
         for account in session.scalars(select(Account).where(Account.availability == "sold")).all():
@@ -67,4 +68,4 @@ def purge_due() -> dict:
 
     if purged:
         log.info("retention.purged", count=len(purged))
-    return {"purged": len(purged), "phones": purged[:50], "retention_days": settings.retention_days}
+    return {"purged": len(purged), "phones": purged[:50], "retention_days": keep_days}

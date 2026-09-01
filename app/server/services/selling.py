@@ -29,7 +29,6 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
 from ..domain.buyer_messages import BuyerEvent, EventKind, parse_event
 from ..domain.classifier import Classification, Marker, classify, rules_version
 from ..domain.errors import ConflictError
@@ -55,7 +54,7 @@ from ..infra.models import (
     Transcript,
 )
 from ..infra.telegram import PinnedPeer, get_gateway
-from . import audit, verification
+from . import app_settings, audit, verification
 from .inventory import get_account
 
 log = get_logger("selling")
@@ -261,7 +260,7 @@ def preflight(
         ):
             return PreflightResult(False, Verdict.COUNTRY_FULL, "country is full for this buyer")
 
-    stale_days = get_settings().verification_stale_days
+    stale_days = int(app_settings.value("verification_stale_days"))
     if account.last_verified_at is None:
         return PreflightResult(False, Verdict.FAILED, "never verified — prove it signs in first")
     if account.last_verified_at < utcnow() - timedelta(days=stale_days):
@@ -685,7 +684,9 @@ class DialogueInterpreter:
                     # and that pause is the last moment at which being wrong is still free: a
                     # code that has not been submitted is an account that has not been handed
                     # over. A stop landing inside the window therefore actually stops it.
-                    delay = float(step.get("delay_s", get_settings().otp_submit_delay_seconds))
+                    delay = float(
+                        step.get("delay_s", app_settings.value("otp_submit_delay_seconds"))
+                    )
                     if delay > 0:
                         self._log("system", f"login code received; holding it {delay:g}s")
                         await asyncio.sleep(delay)

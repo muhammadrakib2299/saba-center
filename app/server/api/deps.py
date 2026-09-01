@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from ..config import Settings, get_settings
 from ..domain.errors import AppError, LockedError
 from ..infra.db import get_session_factory, utcnow
-from ..services import auth
+from ..services import app_settings, auth
 
 SESSION_COOKIE = "tgsell_session"
 CSRF_HEADER = "x-requested-with"
@@ -42,7 +42,7 @@ def settings_dep() -> Settings:
 
 
 def stale_before() -> object:
-    return utcnow() - timedelta(days=get_settings().verification_stale_days)
+    return utcnow() - timedelta(days=int(app_settings.value("verification_stale_days")))
 
 
 class CsrfError(AppError):

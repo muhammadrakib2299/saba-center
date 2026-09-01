@@ -526,6 +526,27 @@ GET    /audit/actions            the action names actually present, for the filt
 POST   /backup                   → 202 task: an **encrypted** database + vault snapshot
 ```
 
+### Site settings
+
+The values an operator may change without editing `.env`. The list is an **allow-list**, held
+in `services/app_settings.DEFINITIONS`: a key with no definition there has no route here at
+all, which is why the kookeey pair, `TGSELL_PASSPHRASE` and the seller api hash cannot be read
+or written through this API — `PUT /settings/kookeey_master_password` is a 404, not a
+redaction. Resolution order is **database override → `.env` → the code's default**, so an
+installation nobody has touched still behaves exactly as its file says.
+
+```
+GET    /settings                 every changeable setting: its value now, the `.env` default
+                                 behind it, `source` (database | environment), the range it
+                                 accepts, and the name — never the value — of its variable
+PUT    /settings/{key}           {value} → the setting. Validated against the definition's
+                                 own type and bounds (422 with the reason, and no row
+                                 written); audited in the same transaction as the change.
+                                 Takes effect immediately — `safe_mode` moves the guard in
+                                 `services/safety.active()`, not just the display
+DELETE /settings/{key}           drop the override, so `.env` decides again
+```
+
 ## 5. Destructive endpoints and the confirmation token
 
 Exactly one endpoint can destroy credentials: `POST /sell/runs` with `dry_run=false`.

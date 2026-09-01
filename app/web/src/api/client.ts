@@ -531,6 +531,15 @@ export const api = {
   dashboard: () => request<DashboardOut>("/reports/dashboard"),
   reconciliation: () => request<ReconciliationOut>("/reports/reconciliation"),
   backup: () => request<Task>("/backup", { method: "POST" }),
+
+  // --- site settings: the values an operator changes instead of editing .env ---
+  siteSettings: () => request<SiteSetting[]>("/settings"),
+  updateSetting: (key: string, value: boolean | number) =>
+    request<SiteSetting>(`/settings/${key}`, {
+      method: "PUT",
+      body: JSON.stringify({ value }),
+    }),
+  resetSetting: (key: string) => request<SiteSetting>(`/settings/${key}`, { method: "DELETE" }),
 };
 
 // --- types (hand-written; generated from OpenAPI when the surface grows) ---
@@ -562,6 +571,32 @@ export type TwoFactorSetup = {
 };
 
 export type TwoFactorStatus = { enrolled: boolean; recovery_codes_left: number | null };
+
+/**
+ * One operator-changeable setting.
+ *
+ * `source` is the honest field: `environment` means `.env` (or the code default) is still
+ * deciding this one, `database` means it was changed here and now outranks the file.
+ */
+export type SiteSetting = {
+  key: string;
+  kind: "bool" | "int" | "float";
+  section: "safety" | "security" | "backup";
+  label: string;
+  description: string;
+  env_var: string;
+  unit: string;
+  minimum: number | null;
+  maximum: number | null;
+  /** Turning this one off removes a protection, so the UI confirms first. */
+  danger_off: boolean;
+  restart_required: boolean;
+  value: boolean | number;
+  default: boolean | number;
+  source: "database" | "environment";
+  updated_at: string | null;
+  updated_by: string | null;
+};
 
 export type Health = {
   status: string;
@@ -1611,6 +1646,8 @@ export type JobRow = {
   last_run: string | null;
   age_seconds: number | null;
   due: boolean;
+  /** False when an operator switched this job off from Site Settings. */
+  enabled: boolean;
 };
 
 export type DashboardOut = {

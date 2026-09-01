@@ -21,7 +21,7 @@ from ..domain.errors import ConflictError, LockedError
 from ..infra.db import utcnow
 from ..infra.models import SettingRow
 from ..infra.secrets import SETTINGS_KEY, WrappedKey, create_wrapped_key, secret_box, unwrap_key
-from . import audit, twofa
+from . import app_settings, audit, twofa
 
 MAX_FAILED_UNLOCKS = 5
 MAX_FAILED_2FA = 5
@@ -50,7 +50,7 @@ _pending_enrolments: dict[str, twofa.Enrolment] = {}
 def _issue_token() -> str:
     token = pysecrets.token_urlsafe(32)
     _tokens[token] = _SessionToken(
-        expires_at=utcnow() + timedelta(minutes=get_settings().session_ttl_minutes)
+        expires_at=utcnow() + timedelta(minutes=int(app_settings.value("session_ttl_minutes")))
     )
     return token
 
@@ -274,7 +274,7 @@ def touch(token: str | None) -> bool:
         if not _tokens:
             secret_box.lock()
         return False
-    entry.expires_at = utcnow() + timedelta(minutes=get_settings().session_ttl_minutes)
+    entry.expires_at = utcnow() + timedelta(minutes=int(app_settings.value("session_ttl_minutes")))
     return True
 
 

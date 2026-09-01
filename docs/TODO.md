@@ -7,7 +7,15 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-01** (SESSION.md §104 — plain words on the Imports page, and the
+Last updated: **2026-09-01** (SESSION.md §106 — **Site Settings**: Safety, Security and
+Backup are one page, and seven settings that were read once at startup from `.env` are now
+changeable at runtime and stored in the `settings` table, safe mode among them. Safe
+mode also left the top-of-screen banner for an indicator in the header — a standing
+state is not an event — and that indicator is one click from the switch. The
+pre-commit hook runs the formatter now, because the push before it went red on
+`ruff format --check` and the gate sits *above* the tests — so the branch failed without a
+single test having run. §105 — the first live sale, and the three doors it had to get
+through. §104 — plain words on the Imports page, and the
 same quarantine counted as 22 files in two places and 11 numbers in a third. §103 — the
 Imports domain audited against two
 real deliveries: the history row said *Imported 11* for a batch that gained zero accounts, and
@@ -291,9 +299,16 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 ### Found by the first real *live* run against TG-Lion (SESSION §77)
 
 - [!] **Safe mode is off on the office desktop.** `TGSELL_SAFE_MODE=false` was added to its
-      `.env` for the first live run (§77); the laptop's went back to `true` in §78. Put the
-      desktop's back too. Since **D48** it is never needed to sell — off now only means the
-      guard is gone for everything, which is the opposite of what it was set for.
+      `.env` for the first live run (§77); the laptop's went back to `true` in §78. Since
+      **D48** it is never needed to sell — off now only means the guard is gone for
+      everything, which is the opposite of what it was set for.
+
+      **Now a click, not an edit** (§106). Settings → Site Settings → Safety has the switch,
+      and the answer is stored in the database, so it no longer matters that `.env` is
+      machine-local or that the value is read at startup. Still `[!]`: the desktop's own
+      `.env` says `false` and no override has been set *there*, so that machine is still
+      unguarded until somebody throws the switch on it. This laptop's `.env` was set back to
+      `true` when it was copied across.
 
 - [x] **Make the guard dynamic instead of a session-wide switch** (done §96, **D48**). A live
       run defuses exactly the account it is offering, for as long as it is offering it, and
@@ -596,7 +611,9 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 - [ ] **Re-open per machine:** the venv against CI's Python (this laptop: **3.12.10**, matching
       CI and `ruff`'s `py312`; the desktop ran 3.14.3), and `.env` — it is machine-local by
-      design, so both `TGSELL_KOOKEEY_*` values return as `[!]` on every fresh clone.
+      design, so both `TGSELL_KOOKEEY_*` values return as `[!]` on every fresh clone. Since
+      §106, also `git config core.hooksPath .githooks` — without it the pre-commit hook does
+      not exist on that clone, and the formatter gate is only CI again.
 
 ---
 

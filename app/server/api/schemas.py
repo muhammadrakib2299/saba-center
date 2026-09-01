@@ -1010,6 +1010,42 @@ class JobStatusOut(BaseModel):
     last_run: str | None
     age_seconds: int | None
     due: bool
+    enabled: bool = True
+    """False when an operator has switched this job off from Site Settings. Only the jobs in
+    ``jobs.SWITCHES`` can be off; everything else is always true."""
+
+
+# --- site settings ----------------------------------------------------------
+
+
+class SiteSettingOut(BaseModel):
+    """One operator-changeable setting, with enough context for the UI to render it alone.
+
+    ``source`` is the honest part: ``environment`` means ``.env`` or the code default is
+    still deciding, ``database`` means somebody changed it here. Nothing secret is ever
+    described by this model — only the keys in ``services/app_settings.DEFINITIONS`` exist.
+    """
+
+    key: str
+    kind: str
+    section: str
+    label: str
+    description: str
+    env_var: str
+    unit: str
+    minimum: float | None
+    maximum: float | None
+    danger_off: bool
+    restart_required: bool
+    value: bool | float | int
+    default: bool | float | int
+    source: str
+    updated_at: datetime | None
+    updated_by: str | None
+
+
+class SiteSettingUpdate(BaseModel):
+    value: bool | float | int
 
 
 # --- P2: prices, runs, markers ---------------------------------------------

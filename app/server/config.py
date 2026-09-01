@@ -137,6 +137,21 @@ class Settings(BaseSettings):
     verification_stale_days: int = 7
     retention_days: int = 30
     """How long a revoked session copy is kept after a sale (**B22**)."""
+
+    backup_keep: int = 14
+    """How many of each backup artefact — database and vault — survive a prune.
+
+    Was a bare default on ``services.backup.run_backup`` that nothing could reach: the
+    scheduled job and the API both called it with no argument, so the number was a literal
+    in a signature. It is configuration, so it is here, and the Site Settings page can
+    change it without an edit and a restart."""
+
+    backup_daily_enabled: bool = True
+    """Whether the daily backup job is scheduled at all.
+
+    The job itself is unconditional in ``jobs.JOBS``; this is the switch that lets an
+    operator stop it from the UI — on a machine with no vault to protect yet, or while
+    the disk it writes to is being moved — without commenting a job out of the source."""
     import_allowed_roots: list[str] = Field(default_factory=list)
     """Optional allow-list of directories the importer may read from. Empty = any
     readable path outside the vault."""

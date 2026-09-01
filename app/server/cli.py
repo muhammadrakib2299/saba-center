@@ -28,7 +28,7 @@ from .infra.models import Account, ImportRun, QuarantineItem
 from .infra.secrets import secret_box
 from .infra.vault import Vault
 from .schema import current_revision, ensure_schema, head_revision
-from .services import auth, inventory
+from .services import app_settings, auth, inventory
 from .services.importing import Importer, validate_source
 from .services.inventory import AccountFilter
 
@@ -114,7 +114,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     print(f"data dir        : {settings.data_dir}")
     print(f"database        : {settings.db_path}")
     print(f"schema revision : {current_revision()} (head: {head_revision()})")
-    print(f"safe mode       : {settings.safe_mode}")
+    print(f"safe mode       : {app_settings.safe_mode()}")
 
     vault = Vault(settings)
     # Missing *and* degraded. `doctor` used to print Telethon's own "falling back to

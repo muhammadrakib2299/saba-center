@@ -48,7 +48,17 @@ export function Page({ children }: { children: ReactNode }) {
 
 /** What the shell wants drawn at the right-hand end of every page header: help, the
  *  bell, the theme, the lock. Provided once by the shell; every page inherits it. */
-export const HeaderToolsContext = createContext<ReactNode>(null);
+/**
+ * The chrome every page header carries, in two clusters.
+ *
+ * `lead` sits on the left, beside the page's own title: search belongs there because it is
+ * how you *leave* this page, and reading order puts it before the page's actions rather
+ * than after them. `trail` sits on the right with the state of the machine — safe mode,
+ * help, the bell — which is what you glance at, not what you reach for.
+ */
+export type HeaderTools = { lead?: ReactNode; trail?: ReactNode };
+
+export const HeaderToolsContext = createContext<HeaderTools>({});
 
 /**
  * The topbar: the bar across the top of every screen.
@@ -87,13 +97,19 @@ export function PageHeader({
               <p className="truncate text-[11.5px] leading-tight text-muted">{subtitle}</p>
             )}
           </div>
+          {global.lead && (
+            <>
+              <span className="mx-0.5 hidden h-5 w-px shrink-0 bg-line lg:block" />
+              {global.lead}
+            </>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {actions}
-          {global && (
+          {global.trail && (
             <>
               {actions && <span className="mx-1.5 h-5 w-px bg-line" />}
-              {global}
+              {global.trail}
             </>
           )}
         </div>
@@ -1505,41 +1521,6 @@ export function Segmented<T extends string>({
   );
 }
 
-export function Toggle({
-  checked,
-  onChange,
-  label,
-  disabled,
-}: {
-  checked: boolean;
-  onChange: (next: boolean) => void;
-  label?: string;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={cx(
-        "relative inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full transition-colors",
-        checked ? "bg-accent" : "bg-line-strong",
-        disabled && "cursor-not-allowed opacity-45",
-      )}
-    >
-      <span
-        className={cx(
-          "inline-block h-[14px] w-[14px] rounded-full bg-white shadow-sm transition-transform",
-          checked ? "translate-x-[16px]" : "translate-x-[2px]",
-        )}
-      />
-    </button>
-  );
-}
-
 export function Checkbox({
   checked,
   onChange,
@@ -1593,6 +1574,102 @@ export function Checkbox({
       {input}
       {label}
     </label>
+  );
+}
+
+/* ====================================================================== toggle */
+
+/**
+ * An on/off switch for a setting that takes effect the moment it is thrown.
+ *
+ * A checkbox says "this will be true when you submit". A setting has no submit — it saves
+ * itself — so the control should read as a *state*, not as a pending intention. Hence a
+ * switch, and hence the colour: green with a tick when the thing is on, red with a cross
+ * when it is off. That pairing comes from the operator's own reference image; what is
+ * adapted is everything else, so it belongs to this app rather than to iOS — the ledger's
+ * own `--c-good`/`--c-bad`, a 1px rule like every other control, the same 120ms `press`
+ * timing, no gloss and no bounce.
+ *
+ * The glyph is the point of the colour pairing. Roughly one man in twelve cannot separate
+ * this green from this red, so the tick and the cross carry the meaning and the colour
+ * merely agrees with them.
+ *
+ * It replaces an earlier accent-on-grey switch that nothing had adopted: with no glyph and
+ * no colour distinction, its only signal was knob position, which is the one thing a settings
+ * page cannot afford to have misread.
+ *
+ * `pending` is a real state, not a cosmetic one: while a save is in flight the switch shows
+ * the value it is *moving to*, dims, and stops accepting input. If the save fails the caller
+ * puts the old value back, and because this component is controlled, that is all it takes.
+ */
+export function Toggle({
+  checked,
+  onChange,
+  disabled,
+  pending,
+  label,
+  size = "md",
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+  pending?: boolean;
+  /** Screen-reader name. Required — a switch with no name is a switch nobody can use. */
+  label: string;
+  size?: "sm" | "md";
+}) {
+  const locked = disabled || pending;
+  const track = size === "sm" ? "h-[20px] w-[36px]" : "h-[24px] w-[44px]";
+  const knob = size === "sm" ? "size-[14px]" : "size-[18px]";
+  const travel = size === "sm" ? "translate-x-[16px]" : "translate-x-[20px]";
+  const glyph = size === "sm" ? 9 : 11;
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      aria-busy={pending || undefined}
+      disabled={locked}
+      onClick={() => !locked && onChange(!checked)}
+      className={cx(
+        "relative inline-flex shrink-0 items-center rounded-full border",
+        "transition-[background-color,border-color,opacity] duration-150 ease-out",
+        track,
+        checked ? "border-good bg-good" : "border-bad bg-bad",
+        locked ? "cursor-not-allowed opacity-55" : "cursor-pointer",
+      )}
+    >
+      {/* The glyphs sit in the track, on the side the knob is not covering. */}
+      <span
+        className={cx(
+          "pointer-events-none absolute inset-y-0 flex items-center transition-opacity duration-150",
+          checked ? "left-[6px] opacity-100" : "left-[6px] opacity-0",
+        )}
+        aria-hidden="true"
+      >
+        <Icon.Check size={glyph} strokeWidth={3} className="text-good-ink" />
+      </span>
+      <span
+        className={cx(
+          "pointer-events-none absolute inset-y-0 flex items-center transition-opacity duration-150",
+          checked ? "right-[6px] opacity-0" : "right-[6px] opacity-100",
+        )}
+        aria-hidden="true"
+      >
+        <Icon.X size={glyph} strokeWidth={3} className="text-bad-ink" />
+      </span>
+
+      <span
+        className={cx(
+          "pointer-events-none relative ml-[2px] rounded-full bg-raised shadow-[0_1px_2px_rgba(16,26,20,0.35)]",
+          "transition-transform duration-150 ease-out",
+          knob,
+          checked ? travel : "translate-x-0",
+        )}
+      />
+    </button>
   );
 }
 

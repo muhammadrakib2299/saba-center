@@ -9126,3 +9126,158 @@ reproduces the placeholder-then-edit exactly, and one that pins the refusal.
 `app/server/migrations/versions/e8c3a51d97f4_tg_get_opens_with_start.py` ·
 `tests/test_the_buyer_is_heard_out_before_the_code.py` ·
 `tests/test_the_login_code_is_held_before_it_is_sent.py` · SESSION.md · docs/TODO.md.
+
+## 106 · 2026-09-01 — Site Settings, and the switch safe mode never had
+
+Two things happened, and the first explains why the second was worth doing properly.
+
+### The branch was red, and the suite had never run
+
+The push before this one failed `ruff format --check` on both 3.12 and 3.14. Four files were
+wrapped by hand where ruff 0.16.4 wraps its own way — a marker dict one column past the limit
+in `classifier.py`, a parenthesised conditional in `reconciliation.py`, call arguments aligned
+under an opening paren, and two long buyer strings the formatter parenthesises rather than
+splits. Parsing each file before and after and comparing the dumped AST gives an exact match,
+so the fix was whitespace and nothing else (`6766650`).
+
+The interesting part is not the wrapping, it is the *position of the gate*. Format sits above
+Test in the `server` job, so the run died at 24 seconds having executed **no tests at all**.
+The branch was red for a reason that had nothing to do with whether the code worked, and the
+answer to whether the code worked was never computed. `main` is now merged and green on all
+four jobs; the suite takes about 23 minutes, which is the first time anyone has measured it.
+
+`.githooks/pre-commit` scanned for secrets and only for secrets, so nothing local ran the
+formatter and CI was the first place a hand-wrapped line could be noticed — on a push, on
+another machine, minutes later. It now runs `ruff format --check` and `ruff check` over the
+staged Python, using `.venv/Scripts/ruff.exe` when there is one so it agrees with the pinned
+version CI installs. Enable it per clone: `git config core.hooksPath .githooks`.
+
+### Safe mode was a line in a file nobody could reach
+
+`docs/env.md` had already written the indictment and left it standing:
+
+> It is read **once, at startup**, which is the property that makes it easy to leave off by
+> accident: the machine that sold something last week is still unguarded today.
+
+Every word of that was true. `safety.active()` asked `get_settings().safe_mode`, which is
+`lru_cache`d over a `.env` that does not travel with the code, so putting the one guard against
+an irreversible sign-out back meant editing a file on that specific machine and restarting the
+app. The office desktop's `.env`, copied to this one, arrived with `TGSELL_SAFE_MODE=false` —
+carried over from the 08-31 live run, still off, on a clone with no accounts to protect.
+
+**`services/app_settings.py`** is the answer, and it is deliberately small. A registry of
+`Definition`s, an override row per key in the `settings` table that already holds the wrapped
+vault key and the 2FA enrolment, and one resolution order:
+
+```text
+database override  →  .env / process environment  →  the code's own default
+```
+
+An untouched installation is unaffected: with no row, `.env` still decides, which is why
+`conftest.safe_mode_off` still tests the environment path unchanged. Seven settings moved —
+`safe_mode`, `otp_submit_delay_seconds`, `verification_stale_days`, `session_ttl_minutes`,
+`backup_daily_enabled`, `backup_keep`, `retention_days`. Two of those did not previously exist
+as configuration at all: `backup_keep` was a literal `14` in `run_backup`'s signature that
+neither caller passed, and `backup_daily_enabled` is new (`jobs.SWITCHES` — the only job an
+operator can stop, because a stopped price sync is indistinguishable from a broken one).
+
+Three properties are load-bearing:
+
+**It is an allow-list, not a filter.** A key with no `Definition` cannot be read or written
+through the API — `PUT /settings/kookeey_master_password` is a 404, not a redaction. The two
+kookeey secrets, `TGSELL_PASSPHRASE` and the seller api hash stay out of the UI by
+construction. The page shows the *name* of the environment variable behind each setting and
+never a value it did not receive.
+
+**A change is an event.** `set_value` writes the audit row in the same transaction as the
+change, so *who turned the guard off, and when* is answerable from the Activity page.
+
+**The cache is written through, not invalidated.** `safety.active()` is asked before every
+sign-out, so it cannot mean a query each time; values are held for 2 seconds, and `set_value`
+puts the new value straight into the cache because the route's transaction has not committed
+yet and a re-read would still see the old row.
+
+### One page instead of three
+
+Safety, Security and Backup were three tabs over one question — *is this machine in a state
+worth trusting?* — which meant visiting three screens and holding two answers in your head
+while reading the third. They are now sections of **Site Settings**, and `?tab=safety`,
+`?tab=security` and `?tab=backup` all still resolve there so bookmarks and the tour survive.
+Exits and Scheduled work stayed their own tabs: they are status, not configuration.
+
+`ui.Toggle` was rebuilt from the operator's reference image — green with a tick for on, red
+with a cross for off. The glyphs are not decoration: roughly one man in twelve cannot separate
+that green from that red, so the tick and the cross carry the meaning and the colour agrees
+with them. It replaced an accent-on-grey switch nothing had adopted, whose only signal was
+knob position. Saving is optimistic with a real rollback — the switch moves, says *Saving*,
+then *Saved*; if the write fails it moves back and the toast says why. Turning off anything
+marked `danger_off` confirms first.
+
+On the operator's reading, the page then lost the three panels that were status rather than
+settings — Reconciliation, This machine, Where things live — and `Discrepancy` went with them.
+Nothing is hidden by that: the dangerous case, *handed over but still signed in*, already
+raises a **critical** notice pointing at `/sell`, independently of this page.
+
+### The banner that said the same thing for a fortnight
+
+Safe mode had a third home: a warning strip across the top of every screen reading *"Safe mode
+is off. A live run can sign accounts out, and that cannot be undone."* It was correct and it
+was useless. A banner is for an event; this was a standing state, so it said the same sentence
+on every page for as long as the guard was down — and a strip that never changes is a strip
+people stop seeing. It also offered no way to act on itself, because until this session there
+was none short of editing `.env` and restarting.
+
+It is now **`SafeModeIndicator`** in the header: always present, a green shield when the guard
+is on, an amber shield-off in a filled chip when it is not, and one click to the switch. The
+shape changes as well as the colour and the accessible name states the mode outright, so it
+does not rest on telling that green from that amber.
+
+`PageHeader` grew a second slot to hold it well. `HeaderToolsContext` now carries
+`{ lead, trail }`: search leads on the **left**, beside the page title — it is how you *leave* a
+page, so it reads before that page's own actions rather than competing with them — and the
+right-hand cluster is the state of the machine, worst first: guard, help, bell.
+
+The Dashboard's two header buttons went at the same time. *Prices* and *Plan a run* were each a
+click to a page the rail already reaches in one, so the header's most valuable corner was
+spending itself on navigation that existed twice over already. The route into a run that is
+**not** a duplicate — from the country actually worth running — is still on *Where the money
+is*, and stayed.
+
+### Verified
+
+No migration: the `settings` table has existed since the beginning, and this adds rows under a
+`config.` prefix rather than columns.
+
+The full suite caught the one thing this had missed. `test_docs_match_the_build` asks *is
+what is real written down?* and named all three new routes: **"3 endpoint(s) exist and API.md
+does not list them"**. That check exists because 27 documented-and-absent endpoints once
+accumulated unnoticed (**N26**), and it works in the other direction just as well — they are
+now in `API.md` §4 under *Site settings*.
+
+26 tests in `test_the_safety_guard_is_a_switch_not_a_file_edit.py`, and 28 checks driven
+against a **live server** over HTTP with the same URLs, cookie and CSRF header the page uses.
+The one that matters is the restart: with the guard switched off, the process stopped and
+started again, a brand-new server logs `startup.ready safe_mode=False` while `.env` still says
+`true`. Out-of-range values are refused with a 422 and leave no row behind; `True` is refused
+for a number, because `bool` is an `int` in Python and would otherwise have quietly meant one
+day. `ruff` clean, `tsc -b && vite build` clean, full suite green.
+
+Not verified in a browser: the Chrome extension in this session could not load a loopback page
+— it errored on the app's own port as readily as on the test one — so the UI was exercised
+through its own HTTP surface rather than by clicking it.
+
+### Files
+
+`app/server/services/app_settings.py` (new) · `app/server/api/routes/site_settings.py` (new) ·
+`app/web/src/features/settings/SiteSettings.tsx` (new) ·
+`tests/test_the_safety_guard_is_a_switch_not_a_file_edit.py` (new) ·
+`app/server/services/safety.py` · `app/server/config.py` · `app/server/jobs.py` ·
+`app/server/worker.py` · `app/server/main.py` · `app/server/cli.py` ·
+`app/server/api/schemas.py` · `app/server/api/deps.py` · `app/server/api/routes/health.py` ·
+`app/server/api/routes/auth.py` · `app/server/infra/models.py` ·
+`app/server/services/{auth,inventory,onboarding,retention,selling,verification}.py` ·
+`app/web/src/components/ui.tsx` · `app/web/src/api/client.ts` ·
+`app/web/src/features/settings/SettingsPage.tsx` · `app/web/src/App.tsx` ·
+`app/web/src/features/dashboard/DashboardPage.tsx` ·
+`app/web/src/features/onboarding/tourSteps.tsx` · `tests/conftest.py` · `.githooks/pre-commit` ·
+`.env.example` · `docs/env.md` · `docs/API.md` · SESSION.md · docs/TODO.md.

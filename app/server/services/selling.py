@@ -22,6 +22,7 @@ Rules enforced in this module:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
@@ -49,6 +50,7 @@ from ..infra.models import (
     BuyerMarker,
     CountryCapacity,
     Offer,
+    Proxy,
     SellRun,
     Transcript,
 )
@@ -84,6 +86,11 @@ class OfferOutcome:
     handover_ack: bool = False
     """The buyer acknowledged this number back to us, so the sign-out is owed whatever the
     verdict says. What makes a run settle without a `sold` classification."""
+    error: bool = False
+    """The offer ended on an exception rather than a verdict — the account's exit would not
+    connect, the seller's client threw mid-script. Recorded on the offer, never raised out of
+    the run: one account's failure is one account's failure, and a run that dies on it leaves
+    every account behind it unoffered and a `running` row nobody can act on."""
 
 
 @dataclass
@@ -190,6 +197,11 @@ def preflight(
                 Offer.buyer_id == buyer.id,
                 Offer.dry_run.is_(False),
                 Offer.verdict.notin_([Verdict.COUNTRY_FULL, Verdict.STOPPED]),
+                # Only an offer that reached the buyer counts. A pre-flight stop also writes a
+                # row — `aborted`, with the reason as its verdict — and that row used to count
+                # too: an account skipped once as *held* was "already offered to this buyer"
+                # for ever after it was released.
+                Offer.state != OfferState.ABORTED,
             )
         )
         if already is not None:
@@ -226,7 +238,95 @@ def preflight(
     if account.last_verified_at < utcnow() - timedelta(days=stale_days):
         return PreflightResult(False, Verdict.FAILED, f"last verified over {stale_days} days ago")
 
+    # The exit, before a single byte. A live offer opens the account's own connection through
+    # its exit to read the login code, and an exit the last probe found dead — or a dial that
+    # never reached Telegram — used to be discovered *there*, as an exception that took the
+    # whole run down with it. Inventory already names this blocker ("exit not working"); the
+    # run now says the same thing about the same account and moves on to the next one.
+    if account.proxy_id is None:
+        return PreflightResult(
+            False, Verdict.FAILED, "no exit configured — it would dial from your own IP"
+        )
+    proxy = session.get(Proxy, account.proxy_id)
+    if proxy is not None and proxy.health == "dead":
+        return PreflightResult(
+            False, Verdict.FAILED, "exit not working — give it a fresh exit, then re-verify"
+        )
+    if (account.verify_result or "") == "unreachable":
+        return PreflightResult(
+            False, Verdict.FAILED, "the last dial never reached Telegram — fix the exit first"
+        )
+
     return PreflightResult(True)
+
+
+#: Why an account the operator ticked will not be offered, in the words the preview shows.
+SkipReason = str
+
+
+def eligible(
+    session: Session, buyer: Buyer, phones: list[str], *, retry_tried: bool = False
+) -> tuple[list[Account], list[tuple[str, SkipReason]]]:
+    """The accounts a run would actually take from a ticked set, and why the rest will not go.
+
+    One function, used by the preview *and* by the run, because the confirm token binds the
+    run to exactly this set (**B15**). The preview used to filter and the run did not: the token
+    was issued over the sellable subset while the run verified it against every phone ticked —
+    so a selection containing one held, sold or already-offered account could never start live
+    ("the accounts changed since you confirmed"), and the modal's own line *"N of the M you
+    ticked will be skipped"* described the very case that broke it.
+
+    Skipped, in order: not in inventory · not sellable · already offered to this buyer (**B6**)
+    · a country this buyer has full (**B27**) · an exit the last probe found dead.
+    """
+    known = {
+        a.phone: a
+        for a in session.scalars(
+            select(Account).where(Account.phone.in_(phones), Account.deleted_at.is_(None))
+        )
+    }
+    already_offered: set[str] = set()
+    if not retry_tried:
+        already_offered = set(
+            session.scalars(
+                select(Offer.account_phone).where(
+                    Offer.account_phone.in_(list(known)),
+                    Offer.buyer_id == buyer.id,
+                    Offer.dry_run.is_(False),
+                    Offer.verdict.notin_([Verdict.COUNTRY_FULL, Verdict.STOPPED]),
+                    Offer.state != OfferState.ABORTED,  # a pre-flight stop is not an offer
+                )
+            )
+        )
+    now = utcnow()
+    full = {
+        row.country_iso
+        for row in session.scalars(
+            select(CountryCapacity).where(CountryCapacity.buyer_id == buyer.id)
+        )
+        if row.reopen_after_at is None or row.reopen_after_at > now
+    }
+    dead_exits = set(session.scalars(select(Proxy.id).where(Proxy.health == "dead")))
+
+    taken: list[Account] = []
+    skipped: list[tuple[str, SkipReason]] = []
+    for phone in dict.fromkeys(phones):  # the operator's order, once each
+        account = known.get(phone)
+        if account is None:
+            skipped.append((phone, "not in inventory"))
+        elif account.availability not in (Availability.SELLABLE, Availability.UNVERIFIED):
+            skipped.append((phone, f"is {account.availability.value}"))
+        elif phone in already_offered:
+            skipped.append((phone, f"already offered to {buyer.display_name}"))
+        elif account.country_iso and account.country_iso in full:
+            skipped.append(
+                (phone, f"{buyer.display_name} is full for {account.country_iso.upper()}")
+            )
+        elif account.proxy_id is not None and account.proxy_id in dead_exits:
+            skipped.append((phone, "exit not working"))
+        else:
+            taken.append(account)
+    return taken, skipped
 
 
 # ------------------------------------------------------------ the dialogue run
@@ -502,9 +602,25 @@ async def run_offers(
 ) -> RunOutcome:
     """Offer a batch, one account at a time (**D15**).
 
-    P2 never settles. A `sold` verdict is recorded, the money is noted, and the account is
-    left exactly as it was — signing out is P3, behind the confirmation token.
+    A run is a ledger event before it is a Telegram event. The row exists before the first
+    message and is *finished* — completed, stopped by the operator, or failed — whatever
+    happens in between: nothing raised inside one account escapes the loop (`_offer_one`
+    records it), and nothing raised around the loop leaves a ``running`` row behind, because
+    the worker's retry of a failed task would start a second run over the same numbers, and a
+    second run is a re-offer nobody asked for.
+
+    A live run opens the one-way door for **exactly the accounts it was confirmed for**, one
+    at a time, for as long as each is being sold, and shuts it again after each — the same
+    account-scoped window a hand-sale uses (`safety.defuse` / `safety.relock`). Safe mode
+    therefore stays on; what stands between a reviewed dry run and a sale is the buyer's
+    live-runs switch, the confirm token over this exact set, and the buyer's name typed into
+    the modal — three deliberate acts, all in the app (**D48**).
+
+    A country the buyer reports full is recorded and *skipped*, not fatal: the capacity row
+    stops that country's remaining accounts at pre-flight and every other country goes on.
     """
+    from . import safety
+
     with session_scope() as session:
         buyer = session.scalar(select(Buyer).where(Buyer.key == buyer_key))
         if buyer is None:
@@ -522,23 +638,6 @@ async def run_offers(
             raise ConflictError(
                 f"{buyer.display_name} is a mini-app buyer: settlement is manual in v1 (D20)."
             )
-        # Safe mode has to be checked *here*, not only at the door.
-        #
-        # A run gives the account away long before it signs it out: it sends the number and
-        # then the login code, and from that moment the buyer can take the account over.
-        # Letting the dialogue finish and refusing at `settle()` leaves the worst possible
-        # state — the buyer holding a working credential we have not signed out of, which is
-        # exactly the state neither buyer will pay for (**B7b**, **D29**). Refuse before a
-        # single message is sent.
-        from . import safety
-
-        if not dry_run and safety.active():
-            raise ConflictError(
-                "Safe mode is on, so this run could not sign anything out — and a run that "
-                "cannot sign out still hands the account and its login code to the buyer. "
-                "Turn safe mode off deliberately before running live.",
-                code="telegram.safe_mode",
-            )
 
         # R5: refuse rather than convert stock into `unknown` during an outage.
         from .proxies import breaker_open
@@ -550,10 +649,14 @@ async def run_offers(
                 code="proxy.breaker_open",
             )
 
+        # What the run will actually touch, and why the rest of the ticked set will not go —
+        # the same filter the preview showed, so the confirm token describes this set (B15).
         selected = phones[:limit] if limit else phones
+        taken, skipped = eligible(session, buyer, selected, retry_tried=retry_tried)
+        eligible_phones = [account.phone for account in taken]
+
         token_hash = None
         if not dry_run:
-            # B15: a live run may only touch the accounts the operator was shown.
             from .settlement import account_set_hash, verify_confirm_token
 
             if not confirm_token:
@@ -561,8 +664,10 @@ async def run_offers(
                     "A live run needs a confirmation token naming the exact accounts.",
                     code="run.confirm_token_invalid",
                 )
-            verify_confirm_token(session, confirm_token, buyer_key=buyer_key, phones=selected)
-            token_hash = account_set_hash(selected)
+            verify_confirm_token(
+                session, confirm_token, buyer_key=buyer_key, phones=eligible_phones
+            )
+            token_hash = account_set_hash(eligible_phones)
 
         # The run talks to the buyer *through the operator's own connected account*. Pick
         # the one named, or the first offers-capable one, and refuse cleanly if there is none
@@ -594,8 +699,13 @@ async def run_offers(
             state=RunState.RUNNING,
             dry_run=dry_run,
             confirm_token_hash=token_hash,
-            params={"phones": selected, "limit": limit, "retry_tried": retry_tried},
-            candidate_count=len(phones),
+            params={
+                "phones": eligible_phones,
+                "skipped": [{"phone": phone, "reason": reason} for phone, reason in skipped],
+                "limit": limit,
+                "retry_tried": retry_tried,
+            },
+            candidate_count=len(eligible_phones),
             rules_version=version,
         )
         session.add(run)
@@ -607,58 +717,80 @@ async def run_offers(
             actor=actor,
             entity_type="run",
             entity_id=run_id,
-            after={"buyer": buyer_key, "dry_run": dry_run, "candidates": len(phones)},
+            after={
+                "buyer": buyer_key,
+                "dry_run": dry_run,
+                "candidates": len(eligible_phones),
+                "skipped": len(skipped),
+            },
         )
 
     outcome = RunOutcome(run_id=run_id, buyer_key=buyer_key, dry_run=dry_run)
-    selected = phones[:limit] if limit else phones
     peer = PinnedPeer(peer_id=peer_id, handle=handle)
     gateway = get_gateway()
     # The connected account's session lives under vault/sellers/<phone>.session — the same
     # path sellers.py writes on connect. Opening anything else connects as nobody.
     from .sellers import seller_session_path
 
-    seller_client = await gateway.seller_session(seller_phone, seller_session_path(seller_phone))
-
+    seller_client = None
+    failure: str | None = None
+    errors_in_a_row = 0
     try:
-        for phone in selected:
-            result = await _offer_one(
-                gateway,
-                seller_client,
-                peer,
-                buyer_id,
-                run_id,
-                phone,
-                dry_run,
-                markers,
-                version,
-                actor,
-                retry_tried=retry_tried,
-            )
-            # One account through the door before the next one is offered. A batch that
-            # handed over five numbers and then signed out five times would leave every one
-            # of them live during the others' dialogues, which is the exact state both
-            # buyers refuse to pay under.
-            if (
-                not dry_run
-                and result.offer_id is not None
-                and (result.verdict in DESTRUCTIVE_VERDICTS or result.handover_ack)
-            ):
-                from .settlement import SettlementRefused, settle
+        seller_client = await gateway.seller_session(
+            seller_phone, seller_session_path(seller_phone)
+        )
+        for phone in eligible_phones:
+            if not dry_run:
+                # The door opens for this account, now, for as long as selling it takes.
+                safety.defuse(phone, seconds=safety.RUN_ACCOUNT_SECONDS)
+            try:
+                result = await _offer_one(
+                    gateway,
+                    seller_client,
+                    peer,
+                    buyer_id,
+                    run_id,
+                    phone,
+                    dry_run,
+                    markers,
+                    version,
+                    actor,
+                    retry_tried=retry_tried,
+                )
+                # One account through the door before the next one is offered. A batch that
+                # handed over five numbers and then signed out five times would leave every
+                # one of them live during the others' dialogues, which is the exact state
+                # both buyers refuse to pay under.
+                if (
+                    not dry_run
+                    and result.offer_id is not None
+                    and (result.verdict in DESTRUCTIVE_VERDICTS or result.handover_ack)
+                ):
+                    from .settlement import SettlementRefused, settle
 
-                try:
-                    settled = await settle(result.offer_id, actor=actor)
-                    result.detail = f"settled: sale #{settled.sale_id}"
-                except SettlementRefused as exc:
-                    # The door refused. The verdict stands and the account is untouched —
-                    # but if the buyer has acknowledged it, it is *held*, not sellable, and
-                    # `_offer_one` has already said so. The offer waits for a human.
-                    result.detail = f"settlement refused: {exc.message}"
-                    log.error("run.settlement_refused", phone=result.phone, error=exc.code)
+                    try:
+                        settled = await settle(result.offer_id, actor=actor)
+                        result.detail = f"settled: sale #{settled.sale_id}"
+                    except SettlementRefused as exc:
+                        # The door refused. The verdict stands and the account is untouched —
+                        # but if the buyer has acknowledged it, it is *held*, not sellable,
+                        # and `_offer_one` has already said so. The offer waits for a human,
+                        # and the row says why, so the console can too.
+                        result.detail = f"settlement refused: {exc.message}"
+                        _note_refusal(result.offer_id, exc.code, result.detail)
+                        log.error("run.settlement_refused", phone=result.phone, error=exc.code)
+            finally:
+                if not dry_run:
+                    safety.relock(phone)
 
             outcome.offers.append(result)
-            if result.verdict is Verdict.COUNTRY_FULL:
-                outcome.stop_reason = "country_full"
+            errors_in_a_row = errors_in_a_row + 1 if result.error else 0
+            if errors_in_a_row >= 2:
+                # One account's exit can be down; two in a row is the seller's connection or
+                # the buyer, and burning through the batch would only produce more of the same.
+                outcome.stop_reason = "error"
+                failure = f"stopped after two consecutive errors: {result.detail}"[:300]
+                log.error("run.stopped_on_errors", run_id=run_id, error=failure)
                 break
             # The operator asked it to stop. Checked *between* accounts, never inside one:
             # OPERATIONS §3 promises a run "finishes the current offer and halts, never
@@ -668,14 +800,30 @@ async def run_offers(
                 outcome.stop_reason = "stopped_by_operator"
                 log.info("run.stopped", run_id=run_id, done=len(outcome.offers))
                 break
+    except Exception as exc:
+        outcome.stop_reason = "error"
+        failure = str(exc)[:300] or exc.__class__.__name__
+        log.error("run.failed", run_id=run_id, buyer=buyer_key, error=failure)
     finally:
-        await seller_client.close()
+        if seller_client is not None:
+            with contextlib.suppress(Exception):
+                await seller_client.close()
+        if not dry_run:
+            # Belt and braces: every window this run opened is shut, crash or no crash.
+            for phone in eligible_phones:
+                safety.relock(phone)
 
     with session_scope() as session:
         run = session.get(SellRun, run_id)
         assert run is not None
         counts = outcome.counts()
-        run.state = RunState.COMPLETED if outcome.stop_reason == "completed" else RunState.STOPPED
+        if outcome.stop_reason == "completed":
+            run.state = RunState.COMPLETED
+        elif outcome.stop_reason == "error":
+            run.state = RunState.FAILED
+            run.params = {**(run.params or {}), "error": failure}
+        else:
+            run.state = RunState.STOPPED
         run.stop_reason = outcome.stop_reason
         run.offered = len(outcome.offers)
         run.sold = counts.get("sold", 0)
@@ -686,7 +834,7 @@ async def run_offers(
         run.ended_at = utcnow()
         audit.record(
             session,
-            action="run.finished",
+            action="run.finished" if run.state is not RunState.FAILED else "run.failed",
             actor=actor,
             entity_type="run",
             entity_id=run_id,
@@ -694,6 +842,7 @@ async def run_offers(
                 "counts": counts,
                 "earned_cents": outcome.earned_cents,
                 "stop": outcome.stop_reason,
+                "error": failure,
             },
         )
 
@@ -702,10 +851,22 @@ async def run_offers(
         run_id=run_id,
         buyer=buyer_key,
         dry_run=dry_run,
+        state=str(run.state),
         counts=str(outcome.counts()),
         earned_cents=outcome.earned_cents,
     )
     return outcome
+
+
+def _note_refusal(offer_id: int, code: str, detail: str) -> None:
+    """Write the door's refusal onto the offer, so the console and the review queue can
+    show *why* an acknowledged hand-over is still waiting on a person."""
+    with session_scope() as session:
+        offer = session.get(Offer, offer_id)
+        if offer is None:
+            return
+        offer.error_code = code
+        offer.error_detail = detail[:500]
 
 
 def request_stop(session: Session, run_id: int, *, actor: str = "operator") -> SellRun:
@@ -780,6 +941,119 @@ def _upsert_transcript(
     row.messages = list(messages)
     if raw_reply is not None:
         row.raw_reply = raw_reply
+
+
+def _offer_failed_before_contact(
+    offer_id: int, phone: str, detail: str, *, actor: str, run_id: int
+) -> OfferOutcome:
+    """Record an offer that failed before a single message reached the buyer.
+
+    Nothing was handed over, so the account goes straight back to ``sellable`` and the offer
+    is ``aborted`` with the reason — which keeps it out of **B6**'s "already offered" count.
+    """
+    with session_scope() as session:
+        offer = session.get(Offer, offer_id)
+        account = get_account(session, phone)
+        assert offer is not None
+        offer.verdict = Verdict.FAILED
+        offer.state = OfferState.ABORTED
+        offer.stage = OfferStage.DONE
+        offer.stage_at = utcnow()
+        offer.error_code = "run.offer_error"
+        offer.error_detail = detail[:500]
+        offer.settled_at = utcnow()
+        _upsert_transcript(
+            session,
+            offer_id,
+            [{"direction": "system", "text": detail[:500], "at": utcnow().isoformat()}],
+        )
+        if account.availability is Availability.OFFERED:
+            account.availability = Availability.SELLABLE
+        audit.record(
+            session,
+            action="offer.failed",
+            actor=actor,
+            entity_type="offer",
+            entity_id=offer_id,
+            run_id=run_id,
+            after={"phone": phone, "error": detail[:200], "handed_over": False},
+        )
+    log.error("offer.failed", phone=phone, error=detail[:200], handed_over=False)
+    return OfferOutcome(
+        phone=phone, verdict=Verdict.FAILED, detail=detail, offer_id=offer_id, error=True
+    )
+
+
+def _offer_failed_mid_dialogue(
+    offer_id: int,
+    phone: str,
+    interpreter: DialogueInterpreter,
+    detail: str,
+    *,
+    buyer_display: str,
+    dry_run: bool,
+    actor: str,
+    run_id: int,
+) -> OfferOutcome:
+    """Record an offer whose dialogue threw part-way.
+
+    The one question that matters is whether the number had already gone over. If it had, the
+    buyer may be holding the account: the offer waits for a person (``needs_attention``) and
+    the account is parked ``held`` with the reason, exactly as an acknowledged hand-over is —
+    never quietly back to ``sellable`` where the next run would offer it again. If it had not,
+    nothing was spent and the account goes back to where it was.
+    """
+    submitted = not dry_run and any(
+        entry.get("direction") == "out" and entry.get("text") == phone
+        for entry in interpreter.transcript
+    )
+    transcript = [
+        *interpreter.transcript,
+        {"direction": "system", "text": f"run failed: {detail}"[:500], "at": utcnow().isoformat()},
+    ]
+    with session_scope() as session:
+        offer = session.get(Offer, offer_id)
+        account = get_account(session, phone)
+        assert offer is not None
+        offer.verdict = Verdict.FAILED
+        offer.stage = OfferStage.DONE
+        offer.stage_at = utcnow()
+        offer.error_code = "run.offer_error"
+        offer.error_detail = detail[:500]
+        offer.otp_attempts = interpreter.otp_attempts
+        offer.otp_received = interpreter.otp_received
+        offer.sent_at = utcnow()
+        _upsert_transcript(session, offer_id, transcript)
+        if submitted:
+            offer.state = OfferState.NEEDS_ATTENTION
+            account.availability = Availability.HELD
+            account.held_reason = (
+                f"the run failed after the number was sent to {buyer_display}; check the "
+                "buyer's chat before offering it again"
+            )
+        else:
+            offer.state = OfferState.ABORTED
+            offer.settled_at = utcnow()
+            if account.availability is Availability.OFFERED:
+                account.availability = Availability.SELLABLE
+        audit.record(
+            session,
+            action="offer.failed",
+            actor=actor,
+            entity_type="offer",
+            entity_id=offer_id,
+            run_id=run_id,
+            after={"phone": phone, "error": detail[:200], "handed_over": submitted},
+        )
+    log.error("offer.failed", phone=phone, error=detail[:200], handed_over=submitted)
+    return OfferOutcome(
+        phone=phone,
+        verdict=Verdict.FAILED,
+        detail=detail,
+        offer_id=offer_id,
+        transcript=transcript,
+        error=True,
+    )
 
 
 def _stage_writer(offer_id: int):
@@ -875,7 +1149,25 @@ async def _offer_one(
         dialogue = list(buyer.dialogue or [])
         account.availability = Availability.OFFERED
 
-    account_client = await gateway.account_session(credential)
+    # The account's own connection, through its own exit: the login code is read there, and
+    # nowhere else. A dry run never reads one, so it never opens one — it used to, and an exit
+    # that was down turned a rehearsal into a crash that took the rest of the batch with it.
+    # Live, the connect happens *before* the first message, so an exit that will not carry a
+    # sign-in is found while being wrong is still free — and is recorded as this account's
+    # failure rather than raised as the run's.
+    account_client = None
+    if not dry_run:
+        try:
+            account_client = await gateway.account_session(credential)
+        except Exception as exc:
+            return _offer_failed_before_contact(
+                offer_id,
+                phone,
+                f"could not connect through its exit: {str(exc)[:300] or exc.__class__.__name__}",
+                actor=actor,
+                run_id=run_id,
+            )
+
     interpreter = DialogueInterpreter(
         seller_client,
         account_client,
@@ -890,8 +1182,21 @@ async def _offer_one(
     )
     try:
         reply = await interpreter.run(dialogue, phone)
+    except Exception as exc:
+        return _offer_failed_mid_dialogue(
+            offer_id,
+            phone,
+            interpreter,
+            f"{exc.__class__.__name__}: {str(exc)[:300]}",
+            buyer_display=buyer_display,
+            dry_run=dry_run,
+            actor=actor,
+            run_id=run_id,
+        )
     finally:
-        await account_client.close()
+        if account_client is not None:
+            with contextlib.suppress(Exception):
+                await account_client.close()
 
     # The reply is judged *against this account's number*. Both bots confirm other accounts
     # unprompted, so a `Congrats +<someone else> Add 1$` can land in our await window; read
@@ -949,10 +1254,11 @@ async def _offer_one(
         if owed_sign_out:
             offer.handover_ack_at = utcnow()
 
-        # P2 stops here. Nothing below the door.
+        # P2 stops here. Nothing below the door. `settlement.pending` is what the row says
+        # until the door either opens (settle clears it) or refuses (the run writes why).
         if result.verdict in DESTRUCTIVE_VERDICTS or owed_sign_out:
             offer.state = OfferState.NEEDS_ATTENTION
-            offer.error_code = "settlement.not_implemented" if not dry_run else None
+            offer.error_code = "settlement.pending" if not dry_run else None
             if owed_sign_out and not dry_run:
                 # The buyer is holding it. Nobody else may be offered it, and if the door
                 # refuses below, it must stay that way rather than falling back to sellable.

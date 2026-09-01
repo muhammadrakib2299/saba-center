@@ -483,6 +483,8 @@ async def _seller_history_sync(payload: dict[str, Any]) -> dict[str, Any]:
 
     days = payload.get("days")
     report = await sync_seller_history(str(payload["phone"]), days=int(days) if days else None)
+    if report.messages_stored:
+        _reconcile_after_history()
     return report.as_dict()
 
 
@@ -491,7 +493,10 @@ async def _sync_buyer_history(_payload: dict[str, Any]) -> dict[str, Any]:
     """Every six hours: top up the buyer record of every connected account."""
     from .services.buyer_history import sync_all_history
 
-    return await sync_all_history()
+    result = await sync_all_history()
+    if result.get("messages_stored"):
+        _reconcile_after_history()
+    return result
 
 
 @handler("sync_prices")
@@ -543,19 +548,54 @@ def _reconcile_buyer(payload: dict[str, Any]) -> dict[str, Any]:
 
 @handler("reconcile_all")
 def _reconcile_all(_payload: dict[str, Any]) -> dict[str, Any]:
-    """Placeholder until the seller client can read buyer history itself (P2).
+    """Make the books agree with what every buyer has said since we last looked.
 
-    It reports rather than pretending: a job that silently does nothing is worse than one
-    that says it has nothing to read.
+    Reads the buyer record the history sync keeps (**D39**) — every credit, receipt and
+    refusal, with the time it was sent — and applies what is new. This is what turns a sale
+    from *pending* into *verified* without a person clicking ✓, books the money on the day
+    the buyer paid, and flags a number the buyer paid for that we never recorded (**D24**).
     """
     from .services import buyers as buyers_service
+    from .services.reconciliation import reconcile_from_record
 
-    with session_scope() as session:
-        active = [b.key for b in buyers_service.list_buyers(session, active_only=True)]
-    return {
-        "buyers": active,
-        "note": "buyer history is read by the seller client from P2; nothing to pull yet",
+    out: dict[str, Any] = {
+        "buyers": [],
+        "messages": 0,
+        "events": 0,
+        "verified": [],
+        "new_sales": 0,
+        "blocked": [],
+        "rejected": [],
+        "unknown_to_us": [],
     }
+    with session_scope() as session:
+        for buyer in buyers_service.list_buyers(session, active_only=True):
+            report = reconcile_from_record(session, buyer)
+            if report is None:
+                continue
+            out["buyers"].append(buyer.key)
+            out["messages"] += report.messages_read
+            out["events"] += report.events_parsed
+            out["verified"] += report.sales_verified
+            out["new_sales"] += report.sales_recorded
+            out["blocked"] += report.accounts_blocked
+            out["rejected"] += report.accounts_rejected
+            out["unknown_to_us"] += report.unknown_to_us
+    if not out["buyers"]:
+        out["note"] = "nothing new on record since the last pass"
+    return out
+
+
+def _reconcile_after_history() -> None:
+    """A history sync just brought new buyer messages in; read them now rather than in six
+    hours. One task per minute at most, whichever sync asks."""
+    with session_scope() as session:
+        enqueue(
+            session,
+            "reconcile_all",
+            {},
+            idempotency_key=f"reconcile:after-history:{utcnow().strftime('%Y%m%d%H%M')}",
+        )
 
 
 @handler("release_abandoned_sales")

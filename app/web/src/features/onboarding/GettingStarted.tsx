@@ -90,14 +90,14 @@ const COPY: Record<OnboardingStep["key"], StepCopy> = {
     detail: (step) => (step.done ? `${step.count} dry run(s) done` : "No dry run yet"),
   },
   live: {
-    title: "Turn live runs on, then safe mode off",
-    what: "Live runs per buyer after a reviewed dry run; safe mode off per session, deliberately.",
+    title: "Turn live runs on for the buyer",
+    what: "Per buyer, after a reviewed dry run. Safe mode stays on; each live run opens the door for its own accounts only.",
     action: "Buyers",
     detail: (step) =>
       step.done
         ? `${step.count} live run(s) completed`
         : step.live_buyers
-          ? "Live runs allowed — safe mode is still on"
+          ? "Live runs allowed — sell from Inventory"
           : "No buyer is allowed to sell live yet",
   },
 };

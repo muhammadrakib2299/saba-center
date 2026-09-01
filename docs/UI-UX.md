@@ -316,11 +316,24 @@ which halts after the current offer settles and never mid-settlement. The run id
 when the run is requested (the worker creates the row when it claims the task), so the page
 watches the run list briefly and opens on the newest run that began after the click.
 
-**Still without a UI home** (the backend is intact and still serves it): **the transcript-review
-gate** — *read the dry run before you enable live* — which lived on the removed page's *Needs
-reading* tab. The offers and transcripts are recorded, and the console now shows a dry run's
-transcript while it happens; a durable review surface is still the follow-up in TODO. Safe mode
-is on and `live_runs_enabled` is off on every buyer, so nothing runs live by accident meanwhile.
+**Every run has a way back** (2026-09-01, §96). The run the console watches lives in the URL
+(`/inventory?run=<id>`), so a reload mid-run comes straight back to it and a closed console is
+one click away: **Runs** in the Inventory header lists every run newest first — dry or live, the
+buyer, when, `sold/offered` — with a live dot while one is going; the Dashboard's *last run* line
+opens the same console. That is where the dry-run ritual's reading happens: the timeline of any
+account, and **Mark as read** on a reply the classifier could not place (`POST
+/offers/{id}/review`), so *Replies unread* on the Dashboard can go down as well as up. The
+console also says which ticked accounts were never offered and why (held, already offered to this
+buyer, a full country, a dead exit), and why a *failed* run failed.
+
+**The modal, since §96.** *Dry run* is offered whenever the run itself is possible; what still
+stands between a rehearsal and a sale — live runs off for this buyer, a buyer that settles
+manually — is shown as *"A dry run can start now. Before it can run live:"* rather than as a wall,
+because the modal used to paint those as *"This run cannot start"* and send the operator away
+from the one button that was the next step. The ticked accounts that will not go are named with
+their reasons, not counted. **Start selling** asks for the buyer's name, typed (§9: a run destroys
+a batch, so the phrase is proportionate); safe mode is not mentioned, because it is not a
+precondition any more — the confirmed run opens the door for its own accounts only (**D48**).
 
 **Mini-app buyers (NewOne, v1).** Unchanged at the backend: a run produces a **work list**
 rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.45"* — with a

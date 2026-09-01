@@ -823,3 +823,42 @@ review it (`scripts/serve_demo.py`); one more thing a new reader has to be told 
 stamps are states and the tab is the page — which §10 tells them.
 **Reconsider if:** a second operator reads the green as dated rather than as paper, or a
 buyer's script arrives in a writing system Plex Mono does not set. Either is one token.
+
+### D48 — A confirmed run opens the door for its own accounts; safe mode stays on
+
+*2026-09-01, the end-to-end review of the automated path (SESSION §96).*
+
+**The problem it replaces.** Safe mode was a session-wide switch: `TGSELL_SAFE_MODE=false` in
+`.env`, then a restart, before any live run could start — and nothing turned it back on. The
+operator's first live run (§77) was made that way, the desktop is still owed its flip back
+(TODO), and every screen that mentioned it sent the operator out of the app to a text file. From
+the operator's chair the automated workflow read as *missing*: the modal said "safe mode is on",
+the Settings tab said "edit `.env`", and a reviewed dry run led nowhere.
+
+**The choice.** The hand-sale already had the right mechanism (§18): `safety.defuse(phone)`
+opens a short, account-scoped window right before a sign-out and `relock(phone)` shuts it the
+moment the sign-out finishes, so the guard is never left off. A live run now does exactly that,
+per account, for as long as each is being offered — the window is opened before `_offer_one`
+and shut in its `finally`, and every window a run opened is shut again when the run ends,
+crash or no crash. Settlement is unchanged: it still asks `safety.active(phone)` and refuses
+without a window. What makes the run a deliberate act is everything upstream of the window: the
+buyer's live-runs switch (typed name on the Buyers page, reset by any marker change — **C1**),
+the confirm token issued over exactly this set (**B15**), and the buyer's name typed again in
+the sell modal. Three acts, all in the app, none of them an environment variable.
+
+**What `TGSELL_SAFE_MODE` means now.** Still the baseline, still on by default, still what
+`/health` and the banner report. *Off* removes the guard altogether, as before, and is never
+needed to sell. The Settings tab says so.
+
+**Why not keep the switch as a fourth act.** Because it was not an act, it was a state — set
+once, forgotten, and reported by a banner people learn to ignore. A guard that has to be off
+for an hour to sell ten accounts is off for the hour, for every account, including the ones
+nobody asked to sell. The window is on for one account for as long as it is being sold.
+
+**Cost:** a live run no longer fails fast on safe mode; it fails, if it fails, on the token or
+the switch, which say what they are. The suite's three "refused under safe mode" tests became
+three "sold under safe mode through its own window" tests.
+**Reconsider if:** a run is ever observed signing out an account outside its confirmed set —
+which the token and the per-account window are both there to make impossible — or if a
+second operator needs a kill switch that is not per run, in which case the switch comes back
+as a *pause*, not as a precondition.

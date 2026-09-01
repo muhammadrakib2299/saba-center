@@ -792,7 +792,7 @@ function LiveRunsSwitch({ buyer }: { buyer: BuyerSummary }) {
       toast.success(
         updated.live_runs_enabled ? "Live runs are on" : "Live runs are off",
         updated.live_runs_enabled
-          ? `${buyer.display_name} runs can now sign accounts out. Safe mode still has to be off as well.`
+          ? `${buyer.display_name} runs can now sign accounts out. Each live run still asks you to type the buyer's name.`
           : `Runs against ${buyer.display_name} destroy nothing.`,
       );
     },
@@ -843,9 +843,9 @@ function LiveRunsSwitch({ buyer }: { buyer: BuyerSummary }) {
                 permanently.</span>
               </p>
               <p className="text-muted">
-                Do this only after a dry run whose transcripts you have read. Safe mode must
-                also be off before a live run will start, and any marker or dialogue change
-                turns this back off (**C1**).
+                Do this only after a dry run whose transcripts you have read. Every live run
+                still asks you to type the buyer's name, and any marker or dialogue change turns
+                this back off (**C1**).
               </p>
             </div>
           }

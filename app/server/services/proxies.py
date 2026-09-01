@@ -218,10 +218,47 @@ def check_one(session: Session, proxy: Proxy) -> ProxyHealth:
     on a test that cannot see authentication is how the silent outage happened in the first
     place, and so is letting an older claim stand unchallenged.
     """
+    return _apply(session, proxy, _probe_row(proxy))
+
+
+def _probe_row(proxy: Proxy) -> ProxyProbe:
+    """Dial one stored exit. Pure network: no session is touched, so it can run for as long
+    as an unreachable exit takes without holding a lock anybody else needs."""
     authenticated = secret_box.unlocked or proxy.password_enc is None
-    result = (
-        probe(_as_value(proxy), timeout_s=DIAL_TIMEOUT_S) if authenticated else _tcp_only(proxy)
-    )
+    return probe(_as_value(proxy), timeout_s=DIAL_TIMEOUT_S) if authenticated else _tcp_only(proxy)
+
+
+def _probe_rows(rows: list[Proxy]) -> list[tuple[Proxy, ProxyProbe]]:
+    """Dial every exit first, concurrently, and only then hand the results back to be written.
+
+    The sweep used to dial one exit and write its verdict, dial the next and write, on one
+    session — so from the first write to the last dial the database's single write lock was
+    held for the whole sweep: four unreachable exits at eight seconds each is half a minute,
+    and every write the operator made in that window (starting a run, holding an account,
+    recording a sale) waited out SQLite's busy timeout and failed with *database is locked*.
+    A real inventory has more exits and deader ones. Now the dials happen with nothing held,
+    and the writes take milliseconds at the end.
+    """
+    authenticated = [row for row in rows if secret_box.unlocked or row.password_enc is None]
+    checked_ids = {row.id for row in authenticated}
+    unauthenticated = [row for row in rows if row.id not in checked_ids]
+    results: dict[int, ProxyProbe] = {}
+    if authenticated:
+        values = {row.id: _as_value(row) for row in authenticated}
+        probed = probe_many(list(values.values()), timeout_s=DIAL_TIMEOUT_S)
+        for row in authenticated:
+            key = probe_key(values[row.id])
+            results[row.id] = probed.get(
+                key, ProxyProbe(False, "unreachable", "the probe returned no result")
+            )
+    for row in unauthenticated:
+        results[row.id] = _tcp_only(row)
+    return [(row, results[row.id]) for row in rows]
+
+
+def _apply(session: Session, proxy: Proxy, result: ProxyProbe) -> ProxyHealth:
+    """Write one probe's verdict onto its row. The only part of a check that touches the
+    database, kept apart from the dial so the two never share a transaction."""
     ok, detail = result.ok, result.detail
 
     proxy.last_check_at = utcnow()
@@ -308,7 +345,9 @@ def record_dial_success(session: Session, proxy_id: int | None) -> None:
 
 
 def check_all(session: Session) -> list[ProxyHealth]:
-    return [check_one(session, proxy) for proxy in session.scalars(select(Proxy))]
+    """Every configured exit — the hourly job. Dials first, writes last (see `_probe_rows`)."""
+    rows = list(session.scalars(select(Proxy)))
+    return [_apply(session, proxy, result) for proxy, result in _probe_rows(rows)]
 
 
 def check_ids(session: Session, proxy_ids: list[int]) -> list[ProxyHealth]:
@@ -321,7 +360,7 @@ def check_ids(session: Session, proxy_ids: list[int]) -> list[ProxyHealth]:
     if not proxy_ids:
         return []
     rows = session.scalars(select(Proxy).where(Proxy.id.in_(proxy_ids))).all()
-    return [check_one(session, proxy) for proxy in rows]
+    return [_apply(session, proxy, result) for proxy, result in _probe_rows(list(rows))]
 
 
 def breaker_open(session: Session) -> tuple[bool, str]:

@@ -8171,3 +8171,147 @@ inferred.
 `app/web/package.json` (+ `@fontsource-variable/ibm-plex-sans`, `@fontsource/ibm-plex-mono`;
 − `inter`, `jetbrains-mono`) · `scripts/serve_demo.py` · `.gitignore` · docs: UI-UX (§1, §3, **§10**),
 DECISIONS (**D47**), TECHNOLOGY, TODO · README.
+
+---
+
+## 96 · 2026-09-01 — "The automatic selling workflow is missing"
+
+**Reported:** the operator ran the app by hand, ticked accounts on Inventory, opened the sell
+modal — and the automated path was not there. Asked for an end-to-end review of the project and
+the UI workflows, the branch state, and every gap fixed one by one.
+
+**It was not missing. It was unreachable, and then fragile.** The engine has been complete since
+P2: pre-flight, the buyer's own dialogue, the classifier, the one-way door, the live console
+(§83). What stood in front of it was a **session-wide switch in a text file** — a live run was
+refused unless `TGSELL_SAFE_MODE=false` was in `.env` and the app restarted — so the modal's
+last word to an operator who had done everything right was *"safe mode is on"*, and the Settings
+tab's advice was to edit a file and restart. That is the whole of what "missing" meant. Six more
+faults were behind it, three of which could lose stock.
+
+### The gate: safe mode becomes per sale, not per session (**D48**)
+
+The hand-sale has had the right mechanism since §18 — `safety.defuse(phone)` opens a window for
+**one account** right before a sign-out and `relock(phone)` shuts it the moment the sign-out
+ends. A live run now does exactly that, per account, for as long as each is offered, and every
+window it opened is shut when the run ends, crash or no crash. Settlement is unchanged: it still
+asks `active(phone)` and refuses without a window. What makes a run deliberate is what it always
+should have been — the buyer's live-runs switch (typed name, reset by any marker change, **C1**),
+the confirm token over exactly this set (**B15**), and the buyer's name typed again in the modal.
+Three acts, all in the app. `TGSELL_SAFE_MODE=false` still exists and now means only *remove the
+guard altogether*; it is never needed to sell, and every screen that told the operator to set it
+now says so.
+
+**And the modal asks.** It had a red *Start selling* that fired immediately — the automated path,
+which destroys a batch chosen by a filter, was the one place with no typed confirmation, while a
+hand-sale (one number, on screen) has asked since §14. It now goes through the same
+`ConfirmDialog` with the buyer's name, naming the count, the countries and the money.
+
+### The token and the preview were two different filters
+
+The preview issued the token over the *sellable subset* of what was ticked; `run_offers` verified
+it against **every phone ticked**. So a selection containing one held, sold or already-offered
+account could never start live — *"the accounts changed since you confirmed"* — and the modal's
+own line, *"1 of the 4 you ticked will be skipped"*, described the very case that broke it. There
+is now one function, `selling.eligible`, used by both: not in inventory · not sellable · already
+offered to this buyer (**B6**) · a country this buyer has full (**B27**) · an exit the last probe
+found dead. The preview names each skipped number with its reason instead of counting them, the
+token covers what is left, and the run stores the same list on `sell_runs.params.skipped` so the
+console can say where the other numbers went.
+
+### Five ways a run could be lost, and what each does now
+
+- **A dry run opened the account's own Telegram connection.** That connection exists only to read
+  a login code, which a rehearsal never does — so an exit that was down turned a rehearsal into a
+  crash. It is opened live only, *before* the first message, so a bad exit is found while being
+  wrong is still free.
+- **One account's exception took the whole run with it.** Anything thrown inside an offer is now
+  recorded on that offer (`run.offer_error`) and the batch goes on. The question that decides what
+  happens to the account is whether the number had already gone over: if not, `aborted` and back to
+  `sellable`; if it had, `needs_attention` and the account is parked **held** with *"the run failed
+  after the number was sent to <buyer>; check the buyer's chat before offering it again"* — never
+  quietly sellable, where the next run would offer it again. Two consecutive errors stop the run.
+- **A run could be left `running` for ever, and then retried.** Anything thrown around the loop
+  finishes the row as `failed` with the reason in `params.error`, and the task carries
+  `max_attempts = 1` — a worker retry would have been a *second run over the same numbers*.
+- **A full country killed the batch.** It stopped at the first `country_full`. The capacity row it
+  writes already stops that country's remaining accounts at pre-flight; every other country now
+  goes on.
+- **A pre-flight stop counted as an offer.** `aborted` rows carry the reason as their verdict, and
+  **B6**'s "already offered to this buyer" query counted them — so an account skipped once as
+  *held* was permanently unofferable to that buyer. Only offers that reached the buyer count now.
+
+### The exit sweep held the database's write lock for half a minute
+
+Found by driving the modal on the throwaway instance: *Dry run* answered **500 — database is
+locked**. `check_proxies` dialled one exit and wrote its verdict, dialled the next and wrote, on
+one session — so from the first write to the last dial SQLite's single write lock was held for
+the whole sweep. Four unreachable exits at eight seconds each is half a minute in which *every*
+operator write fails: starting a run, holding an account, recording a sale. The sweep now dials
+every exit first (concurrently, nothing held) and writes the verdicts at the end, in
+milliseconds; the busy timeout went 5s → 15s as a second line of defence. Two tests pin the
+ordering, because it is invisible in any single-writer test.
+
+### The credit that was already on record
+
+`reconcile_all` was still the P2 placeholder — *"nothing to pull yet"* — while `buyer_messages`
+has held every `Congrats`, receipt and refusal since **D39**, each with the time it was sent. So a
+sale sat *pending* until a person clicked ✓, and the modal's own promise that a sale "is marked
+verified once the buyer's own credit message is reconciled" was a promise about a job that did
+nothing. It now reads the record incrementally per buyer (a watermark on `buyer_messages.id`),
+applies each message **with its own timestamp** — a credit that landed at 11:02 verifies the sale
+at 11:02, and a sale nobody recorded is booked on the day the buyer paid, not the day it was read
+— and runs six-hourly plus once after every history sync. `ingest` takes `(text, sent_at)` pairs;
+the paste path is unchanged. A stale `code_requested` from the record no longer walks a settled
+offer backwards into `awaiting_reply`, which is what made startup recovery invent false alarms.
+
+### What the screens gained
+
+**Runs**, in the Inventory header: every run newest first, a live dot while one is going, one
+click to its console — which is also the answer to *"the console cannot be re-opened"* (§83's own
+owed item). The run being watched lives in the URL (`/inventory?run=<id>`), so a reload mid-run
+comes back to it, and the Dashboard's last-run line opens the same console. **Mark as read** on a
+reply the classifier could not place, so *Replies unread* can finally go down — `api.reviewOffer`
+had no caller since it was written. The console names the ticked accounts that were never offered
+and why, and says why a failed run failed. And its header no longer contradicts itself: it read
+*"0 sold · $0.00"* beside a row reading **SIGNED OUT** with $0.55 pending, because `run.sold`
+counts a *sold verdict* and both chat buyers credit hours later — it now counts the sales the run
+actually booked.
+
+### Verified
+
+Not by reading. `scripts/serve_demo.py` grew a scripted selling dialogue for both bots (a code
+per account, the buyer's real receipt wording), and the whole path was driven **through the real
+UI** with Playwright, safe mode **on** the entire time: tick two Polish accounts → Sell → *Dry
+run* → the console opens → close it → **Runs** → reopen it → tick one → *Start selling* → type
+`TG GET` → the console shows `Signed out · Answered · Pending · Pending $0.55`, the timeline
+carrying `«login code»` and never the digits. Then a history sync, and that sale verified itself
+from the buyer's own credit line — no ✓ clicked. Screenshots at every step.
+
+Two things the demo taught about itself, not about the product: its exits are TEST-NET addresses
+that can never answer (so pre-flight correctly skipped every account until the harness stubbed
+the probe), and its seeded credit line read *"was Added,"* where TG-Lion writes *"Add 0.65$"* —
+the parser was right and the fixture was wrong.
+
+**Verified.** `ruff check` and `ruff format --check` clean across 154 files; `tsc -b` clean; the
+UI builds; the suite is **784 passed, 5 skipped, 0 failed** — twelve new tests in
+`test_a_run_looks_after_itself.py` (one per fault above, plus the door opening for its own
+accounts only) and `test_the_exit_sweep_holds_no_lock.py`. Three existing tests changed meaning
+deliberately: "a live run is refused under safe mode" is now "a live run *completes* under safe
+mode through its own window", in `test_audit_fixes`, `test_selling_a_selection` and
+`test_the_whole_flow`.
+
+**Branches.** `dev` is 21 commits ahead of `main` and identical to `origin/dev` apart from this
+work; nothing has been merged to `main` since `5cd7189`. Not merged here — that is the operator's
+call, and the first real automated live run should come first.
+
+**Files.** `services/selling.py` (eligible · per-account safety window · failure handling ·
+`_offer_failed_*`) · `services/safety.py` (`RUN_ACCOUNT_SECONDS`) · `services/settlement.py` ·
+`services/reconciliation.py` (`reconcile_from_record`, dated ingest) · `services/proxies.py`
+(dial first, write last) · `services/onboarding.py` · `worker.py` · `infra/db.py` ·
+`api/routes/selling.py` · `api/schemas.py` · `app/web/src/api/client.ts` ·
+`features/inventory/{SellSelection,RunConsole,InventoryPage}.tsx` ·
+`features/dashboard/DashboardPage.tsx` · `features/{buyers,settings,onboarding}/*.tsx` (the
+safe-mode copy) · `scripts/serve_demo.py` · `tests/test_a_run_looks_after_itself.py` (new) ·
+`tests/test_the_exit_sweep_holds_no_lock.py` (new) · `tests/{test_audit_fixes,
+test_selling_a_selection,test_the_whole_flow,test_p2_selling}.py` · docs: DECISIONS (**D48**),
+WORKFLOWS, API, DATABASE, UI-UX, TODO · README.

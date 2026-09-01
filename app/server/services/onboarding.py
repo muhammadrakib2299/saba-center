@@ -101,7 +101,15 @@ def status(session: Session) -> dict:
             ),
             "to": "/prices",
         },
-        {"key": "dry_run", "done": dry_runs > 0, "count": dry_runs, "to": "/sell"},
+        # Selling starts on Inventory since the Sell page went (§57): tick rows, *Sell*, then
+        # *Dry run* in the modal. `/sell` still redirects there, but a step should say where
+        # it is actually sending you.
+        {
+            "key": "dry_run",
+            "done": dry_runs > 0,
+            "count": dry_runs,
+            "to": "/inventory?availability=sellable",
+        },
         {
             "key": "live",
             "done": live_buyers > 0 and not settings.safe_mode,

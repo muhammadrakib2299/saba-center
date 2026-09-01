@@ -181,24 +181,26 @@ afterwards (**B6**).
 ### 4.2 Phase 2 — the gate
 
 ```
-click a cell → RunWizard
-   dry-run toggle DEFAULTS TO DRY                                    [C1]
-   limit pre-filled small (10); typed confirmation above 25          [C2]
-   a LIVE run is refused while safe mode is on — checked before the
-   first message, because a run hands the account over long before
-   it signs out, and a run that cannot sign out is the one state
-   neither buyer pays for                                     [B7b, D29]
+tick rows on Inventory → Sell → the modal
+   Dry run is offered whenever the run itself is possible               [C1]
         ▼  POST /sell/runs/preview
-   returns: candidates (masked), per-country counts, expected revenue,
-            rules_version, warnings, and — for a live run — a confirm_token
-            bound to that exact account set                          [B15]
+   returns: what the run will take (`selling.eligible` — not sold, held, already
+            offered to this buyer, in a full country, or behind a dead exit), each
+            skipped number with its reason, per-country counts, expected revenue,
+            rules_version, blockers (nothing can run), live_blockers (a dry run
+            still can), and — for a live run with nothing in the way — a
+            confirm_token bound to exactly that set                          [B15]
         ▼  live only: the modal states the loss in plain words
    "18 accounts will be offered to TG-Lion. Each confirmed sale SIGNS THAT ACCOUNT
     OUT and DELETES its session file. This cannot be undone."   type the buyer name
         ▼  POST /sell/runs {..., confirm_token}
    refused unless: seller authorised · peer pinned and matching (B13) ·
-                   buyer.live_runs_enabled · token valid and matching ·
-                   proxy breaker closed · price fresh · no other run active
+                   buyer.live_runs_enabled · token valid and matching the
+                   eligible set · proxy breaker closed
+   safe mode is NOT a precondition: it stays on, and the run opens the one-way
+   door for each confirmed account only while that account is being sold, the
+   way a hand-sale does (safety.defuse / relock)                              [D48]
+   the task is never retried by the worker — a retry would be a second run
 ```
 
 ### 4.3 Phase 3 — the run
@@ -209,10 +211,12 @@ Sequential, one account at a time. Each offer:
 ┌ pre-flight (free — see §5) ──────────────────────────────┬─ fail ─────────────┐
 └──────────────────┬───────────────────────────────────────┘                    │
                    ▼ pass                                          record verdict
-   run THIS BUYER'S dialogue on the seller client                   without messaging
-   (BUYERS.md §5) — normally: send the sell command to the          the buyer:
-   pinned peer, then wait                                           needs_2fa / dead /
-                   │                                                proxy_unreachable
+   live only: open the ACCOUNT's own connection through its       without messaging
+   exit — the login code is read there. A dry run never opens      the buyer:
+   it. If the exit will not connect: this account FAILS, the       needs_2fa / dead /
+   next one is offered                                             exit not working
+                   ▼
+   run THIS BUYER'S dialogue on the seller client (BUYERS.md §5)
                    ▼
    bot asks for the login code → THE OTP HANDOVER (below)
                    ▼
@@ -222,9 +226,15 @@ Sequential, one account at a time. Each offer:
    ┌──────────┬───────────┬──────────┬─────────────┬──────────────┐
   sold     duplicate    failed     unknown     country_full
    │           │           │          │              │
- price→cents  price 0   no signout  NO ACTION    stop run, record capacity,
- [B12]        [B8]      stays       review        offer retarget (§7)
-   └── settlement (§6) ──┘ sellable  queue [B9]
+ price→cents  price 0   no signout  NO ACTION    record capacity; that country's
+ [B12]        [B8]      stays       review        remaining accounts stop at
+   └── settlement (§6) ──┘ sellable  queue [B9]   pre-flight, every other goes on
+
+   an exception inside one account is that account's failure, on its offer row
+   (`run.offer_error`): before the number went over → aborted, back to sellable;
+   after → needs_attention, and the account is parked `held` with the reason.
+   Two consecutive errors stop the run (`error`). Nothing escapes: the run row is
+   always finished — completed · stopped · failed — never left `running`.
 ```
 
 #### 4.3 The OTP handover
@@ -394,7 +404,9 @@ verdict ∈ {sold, duplicate}                    ← the ONLY entry condition (B
   │
   1. ASSERT  account ∈ run.confirm_token set                      (B15)
              reply came from buyer.peer_id                        (B13)
-             not dry_run, not safe_mode, buyer supports automated settlement
+             not dry_run, buyer supports automated settlement, and the
+             door is open for THIS account — the window the run (or the
+             hand-sale) defused right before this step                (D48)
      ──► any failure: verdict recorded, NOTHING signed out, run pauses
   │
   2. WRITE THE SALE FIRST  (one DB transaction)                   (B12, I5)
@@ -435,7 +447,8 @@ the mini app and recorded afterwards; no automated sign-out (**D20**).
 
 ```
 reply matches a country_full marker
-  │ run stops (stop_reason=country_full); remaining candidates untouched
+  │ that account's verdict is country_full; the run goes ON — the remaining
+  │ accounts of that country stop at pre-flight, every other country is offered
   │ country_capacity(buyer, country): last_full_at=now, reopen_after_at=now+24h
   ▼
 UI: "TH is full for TG GET. 18 accounts were not offered."

@@ -23,7 +23,7 @@ from ...infra.models import (
 )
 from ...services import audit as audit_service
 from ...services import buyers as buyers_service
-from ...services import pricing, safety, selling
+from ...services import pricing, selling
 from ...worker import enqueue
 from ..deps import db_session, require_operator
 from ..schemas import (
@@ -45,6 +45,7 @@ from ..schemas import (
     RunRequest,
     SellOverviewOut,
     SellOverviewRequest,
+    SkippedOut,
     TaskOut,
 )
 
@@ -193,39 +194,12 @@ def preview_run(
     buyer = buyers_service.get_buyer(session, payload.buyer)
     phones = payload.phones[: payload.limit] if payload.limit else payload.phones
 
-    # Only accounts `preflight` would actually take.
-    #
-    # This used to select on the phone number alone, so a held, sold, quarantined or
-    # already-offered account counted as a candidate, was priced into the expected revenue,
-    # and went into the confirm token's set — and was then skipped at offer time with no
-    # word to anyone. On the Sell page, whose list comes from a filter, that mostly hid
-    # itself. On a hand-picked selection it means the dialog says "4 numbers, $2.20" and
-    # sells three. The preview is the operator's last look before an irreversible run; it
-    # has to count what will happen.
-    known = list(
-        session.scalars(
-            select(Account).where(Account.phone.in_(phones), Account.deleted_at.is_(None))
-        )
-    )
-    sellable_states = (Availability.SELLABLE, Availability.UNVERIFIED)
-    # **B6** — one number, one offer. A live offer already made to this buyer blocks another.
-    already_offered = set(
-        session.scalars(
-            select(Offer.account_phone).where(
-                Offer.account_phone.in_([a.phone for a in known]),
-                Offer.buyer_id == buyer.id,
-                Offer.dry_run.is_(False),
-                Offer.verdict.notin_([Verdict.COUNTRY_FULL, Verdict.STOPPED]),
-            )
-        )
-    )
-    accounts = [
-        account
-        for account in known
-        if account.availability in sellable_states and account.phone not in already_offered
-    ]
-    skipped_state = [a for a in known if a.availability not in sellable_states]
-    skipped_offered = [a for a in known if a.phone in already_offered]
+    # Exactly what the run would take, through the one filter the run itself applies
+    # (`selling.eligible`), so the token issued here covers the set the run will verify it
+    # against. The two used to be different filters: the token was minted over the sellable
+    # subset and the run checked it against every phone ticked, so a selection with one held
+    # or already-offered account in it could never start live.
+    accounts, skipped = selling.eligible(session, buyer, phones)
     per_country: dict[str, int] = {}
     for account in accounts:
         iso = account.country_iso or "??"
@@ -241,14 +215,11 @@ def preview_run(
 
     warnings: list[str] = []
     blockers: list[str] = []
-    missing = sorted(set(phones) - {a.phone for a in known})
-    if missing:
-        warnings.append(f"{len(missing)} number(s) are not in inventory and will be skipped")
-    if skipped_state:
-        states = sorted({str(a.availability) for a in skipped_state})
-        warnings.append(f"{len(skipped_state)} will be skipped — {', '.join(states)}")
-    if skipped_offered:
-        warnings.append(f"{len(skipped_offered)} already offered to {buyer.display_name} (B6)")
+    by_reason: dict[str, int] = {}
+    for _phone, reason in skipped:
+        by_reason[reason] = by_reason.get(reason, 0) + 1
+    for reason, count in by_reason.items():
+        warnings.append(f"{count} skipped — {reason}")
     unpriced = [iso for iso in per_country if iso not in prices]
     if unpriced:
         warnings.append(f"no price for {', '.join(sorted(unpriced))}")
@@ -268,35 +239,44 @@ def preview_run(
             SellerAccount.authorized.is_(True), SellerAccount.active.is_(True)
         )
     ):
-        blockers.append("no connected Telegram account to sell through — connect one in Settings")
+        blockers.append(
+            "no connected Telegram account to sell through — connect one under Telegram accounts"
+        )
+
+    if not accounts:
+        blockers.append("none of the ticked accounts can be offered right now")
+
+    # What stops a *live* run only. Kept apart from `blockers` because a dry run is the
+    # answer to both of them, and a modal that painted them as "this run cannot start" sent
+    # the operator away from the one button that was the next step.
+    live_blockers: list[str] = []
+    if not buyer.live_runs_enabled:
+        # Name the switch, not just the ritual.
+        #
+        # This used to read "dry-run first and read the transcripts", which describes what
+        # an operator *should* do and not what actually lifts the block: reading a
+        # transcript sets `reviewed_at` on an offer and never touches `live_runs_enabled`.
+        # The flag moves in exactly one place — Buyers → the buyer's live-runs toggle — and
+        # saying so is the difference between a blocker and a riddle.
+        live_blockers.append(
+            f"live runs are off for {buyer.display_name} — dry-run first, read the "
+            "transcripts, then turn them on from the Buyers page"
+        )
+    if not buyer.supports_automated_settlement:
+        live_blockers.append(f"{buyer.display_name} settles manually in v1")
+    # Safe mode is not a blocker here any more: a confirmed live run opens the door for
+    # its own accounts, one at a time, the way a hand-sale does (**D48**). What gates it
+    # is the buyer's live-runs switch above, this token, and the buyer's name typed in.
 
     token = None
     expires = None
     phrase = None
-    if not payload.dry_run:
-        if not buyer.live_runs_enabled:
-            # Name the switch, not just the ritual.
-            #
-            # This used to read "dry-run first and read the transcripts", which describes
-            # what an operator *should* do and not what actually lifts the block: reading a
-            # transcript sets `reviewed_at` on an offer and never touches
-            # `live_runs_enabled`. The flag moves in exactly one place — Buyers → the
-            # buyer's live-runs toggle — and saying so is the difference between a blocker
-            # and a riddle.
-            blockers.append(
-                f"live runs are off for {buyer.display_name} — dry-run first, read the "
-                "transcripts, then turn them on from the Buyers page"
-            )
-        if not buyer.supports_automated_settlement:
-            blockers.append(f"{buyer.display_name} settles manually in v1")
-        if safety.active():
-            blockers.append("safe mode is on")
-        if not blockers:
-            token, _hash = settlement.issue_confirm_token(
-                session, buyer_key=buyer.key, phones=[a.phone for a in accounts]
-            )
-            expires = utcnow() + settlement.CONFIRM_TTL
-            phrase = buyer.display_name
+    if not payload.dry_run and not blockers and not live_blockers:
+        token, _hash = settlement.issue_confirm_token(
+            session, buyer_key=buyer.key, phones=[a.phone for a in accounts]
+        )
+        expires = utcnow() + settlement.CONFIRM_TTL
+        phrase = buyer.display_name
 
     return RunPreviewOut(
         buyer=buyer.key,
@@ -309,6 +289,8 @@ def preview_run(
         rules_version=buyer.rules_version,
         warnings=warnings,
         blockers=blockers,
+        live_blockers=live_blockers if not payload.dry_run else [],
+        skipped=[SkippedOut(phone_masked=mask(phone), reason=reason) for phone, reason in skipped],
         confirm_token=token,
         confirm_expires_at=expires,
         confirmation_phrase=phrase,
@@ -365,14 +347,10 @@ def start_run(
             "transcripts, then turn them on from the Buyers page.",
             code="run.buyer_not_live_enabled",
         )
-    # The preview reports safe mode as a blocker, but a blocker on a preview is advice. The
-    # run refuses on it, here and again inside `run_offers`, because a run that cannot sign
-    # out still hands the account over.
-    if not payload.dry_run and safety.active():
+    if not payload.dry_run and not payload.confirm_token:
         raise ConflictError(
-            "Safe mode is on. A live run would hand the account and its login code to the "
-            "buyer and then be unable to sign out — turn safe mode off deliberately first.",
-            code="telegram.safe_mode",
+            "A live run needs the confirmation the preview issued for exactly these accounts.",
+            code="run.confirm_token_invalid",
         )
     task = enqueue(
         session,
@@ -386,6 +364,10 @@ def start_run(
             "retry_tried": payload.retry_tried,
         },
     )
+    # A run is never retried by the worker. `run_offers` finishes its own row whatever
+    # happens, and a second attempt would be a second run over the same numbers — a
+    # re-offer, with a token that no longer matches.
+    task.max_attempts = 1
     return TaskOut.model_validate(task)
 
 
@@ -501,6 +483,7 @@ def live_run(
             )
         )
 
+    params = run.params or {}
     return LiveRunOut(
         id=run.id,
         buyer=buyer.key if buyer else "?",
@@ -518,6 +501,14 @@ def live_run(
         started_at=run.started_at,
         ended_at=run.ended_at,
         offers=items,
+        skipped=[
+            SkippedOut(
+                phone_masked=mask(str(entry.get("phone", ""))), reason=str(entry.get("reason", ""))
+            )
+            for entry in (params.get("skipped") or [])
+            if isinstance(entry, dict)
+        ],
+        error=params.get("error") or None,
     )
 
 

@@ -300,7 +300,8 @@ class TestPreflight:
 
         second = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
 
-        assert second.offers[0].verdict is Verdict.SKIPPED_ALREADY_TRIED
+        # Filtered out before the loop (§96): no offer row, no message, and the run says why.
+        assert second.offers == []
         assert len(selling_world.sent) == after_first  # not one further message
 
     async def test_a_dry_run_never_hands_the_account_over(self, selling_world) -> None:
@@ -339,8 +340,17 @@ class TestPreflight:
 
         outcome = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
 
-        assert outcome.offers[0].verdict is Verdict.COUNTRY_FULL
+        # Known full before the run starts, so it is filtered out before the loop (§96): no
+        # offer row, no message, and the run names the reason.
+        assert outcome.offers == []
         assert selling_world.sent == []
+        from app.server.infra.models import SellRun
+
+        with session_scope() as session:
+            run = session.scalar(select(SellRun))
+            assert run.params["skipped"] == [
+                {"phone": PHONE, "reason": "TG-LioN | API is full for ES"}
+            ]
 
     async def test_a_2fa_gap_is_caught_before_a_message_is_spent(
         self, selling_world, tmp_path
@@ -427,10 +437,15 @@ class TestRunSafety:
             buyer_key="tglion", phones=[PHONE, "963992400915"], dry_run=True
         )
 
-        assert outcome.stop_reason == "country_full"
-        assert len(outcome.offers) == 1  # stopped before the second
+        # A full country is recorded and *skipped*, not fatal (§96): the Spanish number's
+        # verdict closes Spain for this buyer, and the Syrian number is still offered — the
+        # bot's reply here is the same for every send, so it reads full too, and that closes
+        # Syria as well. What must not happen is the batch stopping at the first.
+        assert outcome.stop_reason == "completed"
+        assert [o.verdict for o in outcome.offers] == [Verdict.COUNTRY_FULL, Verdict.COUNTRY_FULL]
         with session_scope() as session:
-            assert session.scalar(select(CountryCapacity)) is not None
+            closed = {row.country_iso for row in session.scalars(select(CountryCapacity))}
+            assert closed == {"es", "sy"}
 
 
 class TestDialogueInterpreter:

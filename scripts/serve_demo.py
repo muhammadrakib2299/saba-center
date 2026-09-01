@@ -29,7 +29,7 @@ os.environ.update(
         "TGSELL_PORT": str(PORT),
         "TGSELL_PASSPHRASE": "demo-throwaway-vault-2026",
         "TGSELL_LOG_JSON": "0",
-        "TGSELL_SAFE_MODE": "1",
+        "TGSELL_SAFE_MODE": os.environ.get("DEMO_SAFE_MODE", "1"),
         "TGSELL_IMPORT_ALLOWED_ROOTS": "[]",
     }
 )
@@ -201,6 +201,21 @@ def write_pairs() -> None:
 
 
 # ----------------------------------------------------------------- the fake
+def script_the_exits() -> None:
+    """The demo's exits answer.
+
+    Its sidecars carry TEST-NET addresses (203.0.113.x), which by definition never answer, so
+    the hourly sweep marks them dead and pre-flight then skips every account as *exit not
+    working* — correct in the product, useless in a demo whose Telegram is already a fake.
+    The probe is stubbed here, in the harness, for the same reason the gateway is.
+    """
+    from app.server.services import proxies
+
+    proxies.probe = lambda value, *, timeout_s=0.0: proxies.ProxyProbe(
+        True, "reachable", "the demo's exits always answer", 12
+    )
+
+
 def script_fake() -> None:
     fake = get_gateway()
     now = datetime.now(UTC)
@@ -231,11 +246,9 @@ def script_fake() -> None:
                 text="Account received +48501234501 ✅\nPrice (0.65$)",
                 at=stamp(9),
             ),
+            # The buyer's real wording — the credit that finishes a sale (_TGLION_SOLD).
             Message(
-                id=900004,
-                peer_id=TGLION,
-                text="Congrats +48501234501 was Added, 0.65$ added to your balance",
-                at=stamp(8, 6),
+                id=900004, peer_id=TGLION, text="🎉 Congrats +48501234501 Add 0.65$", at=stamp(8, 6)
             ),
             Message(id=900005, peer_id=TGLION, text="/sell", at=stamp(4), outgoing=True),
             Message(
@@ -265,6 +278,14 @@ def script_fake() -> None:
                 peer_id=TGGET,
                 text="Cannot verify the account with number +34612345601, you have an active session you haven't logged out from. Please wait 24 hours",
                 at=stamp(1, 22),
+            ),
+            # The credit for the number the UI's live run sold, so the whole chain — run →
+            # receipt → sign-out → the buyer's own credit, read from the record — is visible.
+            Message(
+                id=900004,
+                peer_id=TGGET,
+                text="Congratulations, the number +48501234505 has been verified and 0.55$ has been added to your account ✅",
+                at=stamp(0),
             ),
         ]
     )
@@ -383,8 +404,13 @@ def script_fake() -> None:
         conversations=conversations[:3],
     )
 
+    # The selling dialogue, both bots, keyed on what we send. Each account gets its own login
+    # code (its last five digits) so the receipt that answers the code can name the number —
+    # `_handover_acknowledged` refuses a receipt about someone else.
+    lion.replies["/sell"] = ["Send phone number"]
     index = 0
-    for _iso, phones in COUNTRIES.items():
+    for iso, phones in COUNTRIES.items():
+        flag = "".join(chr(0x1F1E6 + ord(c) - 65) for c in iso.upper())
         for phone in phones:
             first, _last = NAMES[index % len(NAMES)]
             outcome = VerifyOutcome.ALIVE
@@ -394,11 +420,15 @@ def script_fake() -> None:
                 outcome = VerifyOutcome.BANNED
             elif phone in TWOFA:
                 outcome = VerifyOutcome.NEEDS_2FA
+            # Unique per account: the last five digits repeat across countries, and a code that
+            # two numbers share answers with a receipt naming the wrong one.
+            code = f"7{index:04d}"
             fake.set_account(
                 phone,
                 outcome=outcome,
                 user_id=8700000000 + index * 7919,
                 username=("" if index % 3 else f"{first.lower()}{index}"),
+                login_code=code,
                 dialogs={
                     "users": index % 5,
                     "bots": 1 + index % 3,
@@ -410,6 +440,14 @@ def script_fake() -> None:
                 ),
                 detail=("dead session" if outcome is VerifyOutcome.DEAD else ""),
             )
+            lion.replies[phone] = [f"[{flag}]-Send Code +{phone}"]
+            lion.replies[code] = [
+                f"Account Received completed-[ {flag} ]\n• Number: +{phone}\n• Sell price: 0.65 USD ✓\n• Country wait time: 6 hrs"
+            ]
+            get2.replies[phone] = [f"The code sent to number +{phone}"]
+            get2.replies[code] = [
+                f"📥 - Account received - Number • +{phone} [ {flag} ] - Price ( 0.55 ) !\nIt will be verified after 3600 seconds."
+            ]
             index += 1
 
 
@@ -608,6 +646,7 @@ if __name__ == "__main__":
             response.set_cookie(SESSION_COOKIE, minted, httponly=True, samesite="strict")
         return response
 
+    script_the_exits()
     script_fake()
     if "--seed" in sys.argv:
         threading.Thread(target=seed, daemon=True).start()

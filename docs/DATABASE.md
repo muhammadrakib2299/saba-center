@@ -344,7 +344,9 @@ to one seller, which nothing requires yet.
 *Rules: B15, B30*
 
 `id` · `buyer_id` · `seller_account_id` · `state` · `dry_run` (no DB default — always
-explicit, **C1**) · `params` (JSON: filter, countries, limit, retry_tried) ·
+explicit, **C1**) · `params` (JSON: `phones` — the accounts the run actually took, which is
+also the set its `confirm_token_hash` covers; `skipped` — `[{phone, reason}]`, the ticked
+accounts it did not take and why; `limit`; `retry_tried`; `error` on a failed run) ·
 `confirm_token_hash` · `routing_reason` (JSON — why this buyer was chosen) ·
 `expected_revenue_cents` · `candidate_count` · `offered` · `sold` · `duplicate` · `failed` ·
 `unknown` · `earned_cents` · `stop_reason` · `rules_version` · `started_at` · `ended_at` ·
@@ -352,6 +354,16 @@ explicit, **C1**) · `params` (JSON: filter, countries, limit, retry_tried) ·
 
 `expected_revenue_cents` beside `earned_cents` is how "the price list said $0.70 and we got
 $0.40" becomes visible per run.
+
+`state` is always finished: `completed` · `stopped` (the operator, or two consecutive account
+errors) · `failed` (something around the loop threw — the reason is in `params.error`). A run
+left `running` used to be possible and meant the worker had died mid-batch with the task queued
+for a retry, which would have started a **second** run over the same numbers; the task now
+carries `max_attempts = 1` and the run finishes its own row in a `finally` (§96).
+
+`sold` counts a **sold verdict** and nothing else, so a run that handed accounts over and booked
+pending sales legitimately reads `sold = 0`. What the operator sees is derived from the offers
+(UI-UX §4.3) — the ledger's counter is right about what it counts.
 
 ### 3.12 `offers`
 

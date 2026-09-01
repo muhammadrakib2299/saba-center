@@ -174,13 +174,36 @@ export function RunConsole({ runId, onClose }: { runId: number; onClose: () => v
 
   const running = run?.state === "running" || run?.state === "queued" || run?.state === "stopping";
 
+  /* What actually happened, counted from the offers rather than from `run.sold`.
+     `sold` counts a **sold verdict**, and both chat buyers acknowledge a number long before
+     they credit it — so a run that handed over an account, signed it out and booked $0.55
+     pending reported "0 sold · $0.00" next to a row reading SIGNED OUT. The ledger's counter
+     is right about what it counts; the header was asking it the wrong question. */
+  const booked = offers.filter((offer) => offer.sale);
+  const money_cents = booked.reduce((sum, offer) => sum + (offer.sale?.price_cents ?? 0), 0);
+  const confirmed = booked.filter((offer) => offer.sale?.verified_at).length;
+
   return (
     <Modal
       width="lg"
       title={run ? `${run.dry_run ? "Dry run" : "Selling"} · ${run.display_name ?? run.buyer}` : "Run"}
       subtitle={
         run
-          ? `${run.offered} of ${run.candidate_count} offered · ${run.sold} sold · ${money(run.earned_cents)}${run.stop_reason && run.stop_reason !== "completed" ? ` · ${run.stop_reason.replace(/_/g, " ")}` : ""}`
+          ? [
+              `${run.offered} of ${run.candidate_count} offered`,
+              booked.length
+                ? `${booked.length} sold · ${money(money_cents)}${confirmed < booked.length ? " pending" : " confirmed"}`
+                : run.dry_run
+                  ? "a rehearsal — nothing sold"
+                  : "nothing sold",
+              run.stop_reason && run.stop_reason !== "completed"
+                ? run.stop_reason === "error"
+                  ? "stopped on an error"
+                  : run.stop_reason.replace(/_/g, " ")
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")
           : "Loading the run"
       }
       icon={<Icon.Sell size={16} {...ICON} />}
@@ -199,9 +222,35 @@ export function RunConsole({ runId, onClose }: { runId: number; onClose: () => v
     >
       <div className="space-y-3">
         {run?.dry_run && (
-          <p className="rounded-[7px] border border-line bg-sunken px-3 py-2 text-[11.5px] text-muted">
+          <p className="rounded-[6px] border border-line bg-sunken px-3 py-2 text-[11.5px] text-muted">
             A rehearsal. The buyer is greeted; the number and the login code are never sent.
+            Read the timeline below, then allow live runs for this buyer from the Buyers page.
           </p>
+        )}
+
+        {run?.state === "failed" && (
+          <p className="rounded-[6px] border border-bad-line bg-bad-soft px-3 py-2 text-[11.5px] text-bad">
+            <span className="font-semibold">The run failed.</span>{" "}
+            {run.error ?? "Every account below says where it got to; nothing was handed over after the error."}
+          </p>
+        )}
+
+        {/* Ticked, but never taken — the console would otherwise show three rows for five
+            numbers and leave the operator to guess where the other two went. */}
+        {(run?.skipped?.length ?? 0) > 0 && (
+          <div className="rounded-[6px] border border-line bg-sunken px-3 py-2 text-[11.5px]">
+            <p className="text-muted">
+              {run!.skipped.length} ticked account{run!.skipped.length === 1 ? " was" : "s were"} not offered:
+            </p>
+            <ul className="mt-1 space-y-0.5">
+              {run!.skipped.map((entry) => (
+                <li key={entry.phone_masked} className="flex items-baseline justify-between gap-3">
+                  <span className="font-mono text-ink">{entry.phone_masked}</span>
+                  <span className="truncate text-faint">{entry.reason}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
         {/* ---- the accounts, and where each one is ------------------------- */}
@@ -259,12 +308,32 @@ export function RunConsole({ runId, onClose }: { runId: number; onClose: () => v
 
 function CurrentAccount({ offer }: { offer: LiveOffer }) {
   const dim = dimensions(offer);
+  const toast = useToast();
+  const queryClient = useQueryClient();
   const elapsed = offer.stage_at ? Date.now() - Date.parse(offer.stage_at) : null;
   const waiting = offer.stage ? WAITING.has(offer.stage) : false;
   const first = offer.timeline[0]?.at ? Date.parse(offer.timeline[0].at) : null;
 
+  /* The review the dry-run ritual asks for, where the transcript actually is. A reply the
+     classifier could not place, or an offer that ended flagged, is "waiting on a person"
+     until somebody says they have read it — and until now nothing in the UI could say so,
+     so the Dashboard's *Replies unread* count only ever grew. */
+  const [read, setRead] = useState(false);
+  const needsReading =
+    !read && !offer.dry_run && (offer.verdict === "unknown" || offer.state === "needs_attention");
+  const review = useMutation({
+    mutationFn: () => api.reviewOffer(offer.offer_id),
+    onSuccess: () => {
+      setRead(true);
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success("Marked as read", "It no longer counts as a reply nobody has looked at.");
+    },
+    onError: (error) => toast.error("Could not mark it", problemOf(error)?.detail),
+  });
+
   return (
-    <section className="rounded-[9px] border border-line bg-surface p-3.5">
+    <section className="rounded-[7px] border border-line bg-surface p-3.5">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-2.5">
           <CountryCell iso={offer.country_iso} name={offer.country_name} compact />
@@ -274,6 +343,12 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
           <span className="text-ink">{label(offer.stage)}</span>
           {elapsed !== null && offer.stage !== "done" && (
             <span className="font-mono tabular-nums text-faint">{mmss(elapsed)}</span>
+          )}
+          {needsReading && (
+            <Button size="sm" loading={review.isPending} onClick={() => review.mutate()}>
+              <Icon.Check size={11} {...ICON} />
+              Mark as read
+            </Button>
           )}
         </span>
       </header>

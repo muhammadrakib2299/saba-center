@@ -17,16 +17,25 @@ P2 the seller client reads the same history directly. The parsing is identical e
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..domain.buyer_messages import BuyerEvent, EventKind, parse_balance, parse_events
+from ..domain.buyer_messages import BuyerEvent, EventKind, parse_balance, parse_event
 from ..domain.states import AccountEventKind, Availability, Liveness, OfferState, Verdict
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Account, Buyer, BuyerBalanceRow, Offer, Sale, SaleAdjustment
+from ..infra.models import (
+    Account,
+    Buyer,
+    BuyerBalanceRow,
+    BuyerMessage,
+    Offer,
+    Sale,
+    SaleAdjustment,
+    SettingRow,
+)
 from . import audit
 
 log = get_logger("reconcile")
@@ -128,10 +137,15 @@ def record_balance(
     }
 
 
+#: A message with the moment it was sent. A bare string is "now" — the paste path, where the
+#: operator is reading the buyer's chat as it stands; the record supplies real timestamps.
+Dated = str | tuple[str, datetime | None]
+
+
 def ingest(
     session: Session,
     buyer: Buyer,
-    messages: list[str],
+    messages: list[Dated],
     *,
     source: str = "buyer_history",
     actor: str = "operator",
@@ -141,23 +155,30 @@ def ingest(
 
     Idempotent: re-running over the same messages records nothing twice, because a sale is
     keyed on (buyer, phone).
-    """
-    report = ReconcileReport(buyer_key=buyer.key, messages_read=len(messages))
 
-    for text in messages:
+    A message may carry the time it was sent. A credit that landed at 11:02 verifies the sale
+    *at 11:02*, and a sale we never recorded is booked on the day the buyer paid — not on the
+    day somebody got round to reading the record.
+    """
+    dated: list[tuple[str, datetime | None]] = [
+        (item, None) if isinstance(item, str) else (item[0], item[1]) for item in messages
+    ]
+    report = ReconcileReport(buyer_key=buyer.key, messages_read=len(dated))
+
+    for text, _at in dated:
         mirrored = record_balance(
             session, buyer, text, source=source, seller_account_id=seller_account_id
         )
         if mirrored is not None:
             report.balance = mirrored
 
-    events = parse_events(messages)
+    events = [(event, at) for text, at in dated if (event := parse_event(text)) is not None]
     report.events_parsed = len(events)
 
-    for event in events:
+    for event, at in events:
         if not event.phone:
             continue
-        _apply(session, buyer, event, report, source=source, actor=actor)
+        _apply(session, buyer, event, report, source=source, actor=actor, at=at)
 
     audit.record(
         session,
@@ -184,16 +205,17 @@ def _finalize_sale(
     event: BuyerEvent,
     *,
     source: str,
+    at: datetime | None = None,
 ) -> bool:
     """Finalise a recorded sale from the buyer's confirming message.
 
     TG-Lion's ``Congrats +phone Add $X`` is the money-credited event for a country that
     waited (Fiji: 18 hrs). A sale we already hold therefore flips from *pending* to
-    *verified* here, and if the credited amount differs from what was booked, the
-    difference is written as a SaleAdjustment (B19: corrections are new rows, history
-    stays truthful).
+    *verified* here — at the moment the buyer said so, when the message carries one — and if
+    the credited amount differs from what was booked, the difference is written as a
+    SaleAdjustment (B19: corrections are new rows, history stays truthful).
     """
-    now = utcnow()
+    now = at or utcnow()
     was_pending = sale.verified_at is None
     sale.verified_at = sale.verified_at or now
     # A credited sale is no longer blocked on our sign-out, whatever the buyer said before it
@@ -221,6 +243,22 @@ def _finalize_sale(
     return was_pending
 
 
+#: Offer states a buyer's later message may still move. A settled, aborted or flagged offer
+#: is history; the record replays our own runs' receipts and code requests back at us, and
+#: those must not walk a finished offer backwards (a `settled` row read as `awaiting_reply`
+#: becomes a false alarm at the next restart).
+_IN_FLIGHT = frozenset(
+    {
+        OfferState.QUEUED,
+        OfferState.PRECHECK,
+        OfferState.DIALING,
+        OfferState.OFFERED,
+        OfferState.AWAITING_REPLY,
+        OfferState.REPLIED,
+    }
+)
+
+
 def _apply(
     session: Session,
     buyer: Buyer,
@@ -229,7 +267,9 @@ def _apply(
     *,
     source: str,
     actor: str,
+    at: datetime | None = None,
 ) -> None:
+    when = at or utcnow()
     account = session.scalar(
         select(Account).where(Account.phone == event.phone, Account.deleted_at.is_(None))
     )
@@ -245,8 +285,8 @@ def _apply(
             state=OfferState.SETTLED,
             dry_run=False,
             source=source,
-            queued_at=utcnow(),
-            settled_at=utcnow(),
+            queued_at=when,
+            settled_at=when,
         )
         session.add(offer)
         session.flush()
@@ -260,15 +300,13 @@ def _apply(
     sale = _find_sale(session, buyer.id, event.phone)
 
     if event.kind is EventKind.RECEIVED:
-        offer.quoted_price_cents = event.price_cents
+        offer.quoted_price_cents = offer.quoted_price_cents or event.price_cents
         if event.verification_seconds:
             # The receipt states how long the buyer holds the account before crediting
             # (TG GET's verification window; TG-Lion's per-country "wait time: 18 hrs").
-            # The deadline is that far *ahead* — booking it as `now` would make every
-            # waiting sale look overdue the instant it was received.
-            offer.verification_deadline_at = utcnow() + timedelta(
-                seconds=event.verification_seconds
-            )
+            # The deadline is that far *ahead* of the receipt — booking it as `now` would
+            # make every waiting sale look overdue the instant it was received.
+            offer.verification_deadline_at = when + timedelta(seconds=event.verification_seconds)
             # …and the sale's deadline moves with it, anchored to the sale rather than to now
             # so a receipt read a day after the sale does not push the window a day out.
             if sale is not None and sale.verified_at is None:
@@ -278,14 +316,18 @@ def _apply(
         # Not `AWAITING_REPLY`: nothing of ours is in flight. Startup recovery turns every
         # awaiting-reply offer into `needs_attention` ("run.interrupted_awaiting_reply"), so
         # every reconcile used to manufacture a fresh crop of false alarms at the next boot.
-        offer.state = OfferState.CLASSIFIED
+        # And only an offer that is still open moves at all — a settled one is history.
+        if offer.state in _IN_FLIGHT:
+            offer.state = OfferState.CLASSIFIED
         return
 
     # A progress signal, not an outcome: the buyer has started signing in and wants the
     # login code. It says nothing about whether the sale completed, so it must not reach the
-    # verdict below — and least of all fall through to the sold branch.
+    # verdict below — and least of all fall through to the sold branch. From the record it
+    # is always stale (the run that asked has long finished), so it moves nothing there.
     if event.kind is EventKind.CODE_REQUESTED:
-        offer.state = OfferState.AWAITING_REPLY
+        if source != "buyer_history" and offer.state in _IN_FLIGHT:
+            offer.state = OfferState.AWAITING_REPLY
         return
 
     # `.get`, not `[...]`. Every branch below returns except the last, so an unmapped kind
@@ -302,11 +344,9 @@ def _apply(
         report.accounts_blocked.append(event.phone)
         offer.sign_out_required = True
         if sale is not None and sale.verified_at is None:
-            sale.blocked_at = utcnow()
+            sale.blocked_at = when
             if event.verification_seconds:
-                sale.verification_deadline_at = utcnow() + timedelta(
-                    seconds=event.verification_seconds
-                )
+                sale.verification_deadline_at = when + timedelta(seconds=event.verification_seconds)
         return
 
     if event.kind in (EventKind.REJECTED, EventKind.FROZEN):
@@ -327,7 +367,7 @@ def _apply(
         # moment the buyer's confirming message arrives: mark it verified and, if the
         # credited amount differs from what we recorded, keep the difference as a
         # truthful SaleAdjustment (B19) rather than silently rewriting history.
-        if _finalize_sale(session, sale, offer, event, source=source):
+        if _finalize_sale(session, sale, offer, event, source=source, at=when):
             report.sales_verified.append(event.phone)
     else:
         price = event.price_cents or 0
@@ -341,8 +381,8 @@ def _apply(
                 quoted_price_cents=offer.quoted_price_cents,
                 price_source="bot_field",
                 raw_price_line=event.raw[:500],
-                sold_at=utcnow(),
-                verified_at=utcnow(),
+                sold_at=when,
+                verified_at=when,
                 source=source,
             )
         )
@@ -367,3 +407,98 @@ def _apply(
             detail={"buyer": buyer.key, "price_cents": offer.price_cents, "source": source},
         )
         report.accounts_marked_sold.append(event.phone)
+
+
+# ------------------------------------------------------------- from the record
+
+#: What a buyer's own messages have been telling us, kept by the six-hourly history sync and
+#: read from here. Only the kinds that move a sale or an account; a `/account` mirror is a
+#: balance, not an event about a number.
+_RECORD_KINDS = ("sold", "received", "rejected", "blocked", "frozen")
+
+
+def _watermark_key(buyer: Buyer) -> str:
+    return f"reconcile.watermark:{buyer.key}"
+
+
+def watermark(session: Session, buyer: Buyer) -> int:
+    """The last ``buyer_messages.id`` reconciliation has read for this buyer. ``0`` = never."""
+    row = session.get(SettingRow, _watermark_key(buyer))
+    if row is None or not isinstance(row.value, dict):
+        return 0
+    return int(row.value.get("message_id") or 0)
+
+
+def reconcile_from_record(
+    session: Session, buyer: Buyer, *, actor: str = "scheduler"
+) -> ReconcileReport | None:
+    """Make the books agree with what the buyer has said since the last time we looked.
+
+    This is the piece that used to be a placeholder. The record has held every ``Congrats``,
+    receipt and refusal since **D39**, with the time each was sent, and nothing read it — so
+    a sale sat *pending* until a person clicked ✓, and the modal's promise that a sale "is
+    marked verified once the buyer's own credit message is reconciled" was a promise about a
+    job that did nothing.
+
+    Incremental by message id per buyer, so a message is applied once; ``ingest`` is
+    idempotent on top of that. Messages are applied in the order they were sent, with their
+    own timestamps, per connected account (a buyer keeps a separate chat and a separate
+    balance with each). Returns ``None`` when there is nothing new.
+    """
+    since = watermark(session, buyer)
+    rows = session.scalars(
+        select(BuyerMessage)
+        .where(
+            BuyerMessage.buyer_id == buyer.id,
+            BuyerMessage.outgoing.is_(False),
+            BuyerMessage.id > since,
+            BuyerMessage.event_kind.in_(_RECORD_KINDS),
+        )
+        .order_by(BuyerMessage.sent_at, BuyerMessage.id)
+    ).all()
+    if not rows:
+        return None
+
+    merged = ReconcileReport(buyer_key=buyer.key)
+    by_seller: dict[int, list[BuyerMessage]] = {}
+    for row in rows:
+        by_seller.setdefault(row.seller_account_id, []).append(row)
+    for seller_id, batch in by_seller.items():
+        report = ingest(
+            session,
+            buyer,
+            [(row.text, row.sent_at) for row in batch],
+            source="buyer_history",
+            actor=actor,
+            seller_account_id=seller_id,
+        )
+        merged.messages_read += report.messages_read
+        merged.events_parsed += report.events_parsed
+        merged.sales_recorded += report.sales_recorded
+        merged.sales_already_known += report.sales_already_known
+        merged.sales_verified += report.sales_verified
+        merged.accounts_marked_sold += report.accounts_marked_sold
+        merged.accounts_rejected += report.accounts_rejected
+        merged.accounts_blocked += report.accounts_blocked
+        merged.unknown_to_us += report.unknown_to_us
+        merged.revenue_cents += report.revenue_cents
+        merged.balance = report.balance or merged.balance
+
+    newest = max(row.id for row in rows)
+    key = _watermark_key(buyer)
+    setting = session.get(SettingRow, key)
+    value = {"message_id": newest, "at": utcnow().isoformat()}
+    if setting is None:
+        session.add(SettingRow(key=key, value=value, updated_by="system"))
+    else:
+        setting.value = value
+    log.info(
+        "reconcile.record",
+        buyer=buyer.key,
+        messages=len(rows),
+        verified=len(merged.sales_verified),
+        new_sales=merged.sales_recorded,
+        blocked=len(merged.accounts_blocked),
+        unknown_to_us=len(merged.unknown_to_us),
+    )
+    return merged

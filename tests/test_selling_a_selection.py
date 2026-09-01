@@ -241,25 +241,51 @@ def test_the_preview_says_when_a_ticked_account_will_be_skipped(world, client):
     assert len(PHONES) - preview["count"] == 1
 
 
-def test_safe_mode_blocks_the_selection_path_too(world, client, monkeypatch):
-    """The entry point is new; the one-way door's guard is not optional on it."""
+def test_the_selection_path_sells_under_safe_mode_through_its_own_window(
+    world, client, monkeypatch
+):
+    """The entry point is new; the one-way door's guard is not optional on it — and since
+    **D48** the guard is per account and per sale, not an ``.env`` edit. Safe mode is ON
+    here throughout: the confirmed run defuses the account it is selling while it sells it,
+    and nothing else."""
     from app.server import config
 
     monkeypatch.setenv("TGSELL_SAFE_MODE", "true")
     config.reset_settings_cache()
     safety.reset()
+    phone = TICKED[0]
+    world.chat(TGGET_PEER).replies[phone] = [RECEIVED.format(phone=phone)]
 
-    preview = _preview(client, TICKED)
-    assert "safe mode is on" in preview["blockers"], preview["blockers"]
+    preview = _preview(client, [phone])
+    assert "safe mode is on" not in preview["blockers"], preview["blockers"]
+    assert preview["confirm_token"], "the token, not an environment variable, is the gate"
 
+    # Without the token it is refused before it is even queued (B15).
     refused = client.post(
         "/api/v1/sell/runs",
-        json={"buyer": "tg_get2", "phones": TICKED, "dry_run": False, "limit": 2},
+        json={"buyer": "tg_get2", "phones": [phone], "dry_run": False, "limit": 1},
         headers=HEADERS,
     )
     assert refused.status_code == 409
-    assert refused.json()["code"] == "telegram.safe_mode"
-    assert world.logged_out == []
+    assert refused.json()["code"] == "run.confirm_token_invalid"
+
+    started = client.post(
+        "/api/v1/sell/runs",
+        json={
+            "buyer": "tg_get2",
+            "phones": [phone],
+            "dry_run": False,
+            "limit": 1,
+            "confirm_token": preview["confirm_token"],
+        },
+        headers=HEADERS,
+    )
+    assert started.status_code == 202, started.text
+    _drain()
+
+    assert world.logged_out == [phone], "sold and signed out, with safe mode on"
+    assert safety.active(phone), "the window shut again"
+    assert safety.active(TICKED[1]), "and was never open for an account not in the run"
 
 
 def test_a_buyer_that_settles_manually_cannot_be_started_from_here(world, client):
@@ -275,4 +301,6 @@ def test_a_buyer_that_settles_manually_cannot_be_started_from_here(world, client
         json={"buyer": "newone", "phones": TICKED, "dry_run": False, "limit": 2},
         headers=HEADERS,
     ).json()
-    assert any("manually" in reason for reason in preview["blockers"]), preview["blockers"]
+    assert preview["blockers"] == [], "a dry run is still possible"
+    assert any("manually" in reason for reason in preview["live_blockers"]), preview
+    assert preview["confirm_token"] is None

@@ -126,31 +126,25 @@ def test_import_verify_price_sell_sign_out_and_get_paid(world, client, tmp_path,
     assert "55555" not in [text for _peer, text in world.sent], "nor send the login code"
     assert world.logged_out == []
 
-    # -- 5. a live run is refused while safe mode is on -----------------------
+    # -- 5. a live run without its token is refused before it is queued (B15) -------
     with session_scope() as session:
         from app.server.services import buyers as buyers_service
 
         buyers_service.set_live_runs(session, "tg_get2", True)
 
-    blocked = client.post(
+    untokened = client.post(
         "/api/v1/sell/runs",
         json={"buyer": "tg_get2", "phones": [PHONE], "dry_run": False, "limit": 1},
         headers=HEADERS,
     )
-    assert blocked.status_code == 409
-    assert blocked.json()["code"] == "telegram.safe_mode"
+    assert untokened.status_code == 409
+    assert untokened.json()["code"] == "run.confirm_token_invalid"
     assert world.logged_out == [], "and nothing was handed over on the way to being refused"
 
-    # -- 6. live, deliberately ------------------------------------------------
-    from app.server import config
-
-    monkeypatch.setenv("TGSELL_SAFE_MODE", "false")
-    config.reset_settings_cache()
-    safety.reset()
-
-    with session_scope() as session:
-        inv = session.scalar(select(Account).where(Account.phone == PHONE))
-        inv.availability = Availability.SELLABLE
+    # -- 6. live, deliberately — with safe mode ON the whole way (D48) ----------
+    # No .env edit and no restart: the confirmed run opens the one-way door for exactly this
+    # account, for as long as it is selling it, and shuts it again after.
+    assert safety.active(PHONE), "safe mode is on, and stays on"
 
     live_preview = client.post(
         "/api/v1/sell/runs/preview",
@@ -177,6 +171,7 @@ def test_import_verify_price_sell_sign_out_and_get_paid(world, client, tmp_path,
     sent = [text for _peer, text in world.sent]
     assert PHONE in sent and "55555" in sent, "a live run does submit, and does send the code"
     assert world.logged_out == [PHONE], "D29 — signed out on the receipt, not on the credit"
+    assert safety.active(PHONE), "the window shut the moment the account was done"
 
     with session_scope() as session:
         offer = session.scalar(select(Offer).where(Offer.dry_run.is_(False)))

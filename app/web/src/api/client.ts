@@ -1391,11 +1391,18 @@ export type RunPreview = {
   expected_revenue_cents: number;
   rules_version: string | null;
   warnings: string[];
+  /** What stops any run, dry or live. */
   blockers: string[];
+  /** What stops a live run only — a dry run is still the next step while these stand. */
+  live_blockers: string[];
+  /** Ticked but not going, each with its reason — the set the token does *not* cover. */
+  skipped: SkippedAccount[];
   confirm_token: string | null;
   confirm_expires_at: string | null;
   confirmation_phrase: string | null;
 };
+
+export type SkippedAccount = { phone_masked: string; reason: string };
 
 export type TimelineEntry = { direction: string; text: string; at: string };
 
@@ -1451,6 +1458,10 @@ export type LiveRun = {
   started_at: string | null;
   ended_at: string | null;
   offers: LiveOffer[];
+  /** Ticked accounts the run never took, with the reason. */
+  skipped: SkippedAccount[];
+  /** Why a `failed` run failed, in one line. */
+  error: string | null;
 };
 
 export type RunRow = {

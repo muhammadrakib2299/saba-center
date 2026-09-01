@@ -422,6 +422,9 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
         account.availability = Availability.SOLD
         account.liveness = Liveness.DEAD
         account.sold_offer_id = offer.id
+        # The run parks an acknowledged account as *held* with "awaiting sign-out" while the
+        # door is open; the sign-out just happened, and a sold row must not go on saying so.
+        account.held_reason = None
         account.updated_at = utcnow()
 
         audit.account_event(

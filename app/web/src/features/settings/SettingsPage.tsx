@@ -250,17 +250,18 @@ function SafetyTab({
                   )}
                 >
                   {health.safe_mode
-                    ? "No code path can sign an account out. Turn it off deliberately, per session, when you are ready to sell live."
+                    ? "No code path can sign an account out except a sale you confirmed — a hand-sale, or a live run whose buyer name you typed — and only for those accounts while they sell."
                     : "Settlement can sign accounts out. Every sale is irreversible."}
                 </p>
               </div>
             </div>
 
             <p className="mt-2.5 text-[11.5px] leading-relaxed text-muted">
-              Safe mode is decided when the app starts:{" "}
+              There is nothing to switch. A confirmed sale opens the one-way door for its own accounts,
+              one at a time, and shuts it again after each; nothing else can open it. Setting{" "}
               <code className="rounded bg-sunken px-1 font-mono text-[11px]">TGSELL_SAFE_MODE=false</code> in{" "}
-              <code className="rounded bg-sunken px-1 font-mono text-[11px]">.env</code>, then restart. Keeping it
-              out of the UI is deliberate — a live run should never be one accidental click away from a dry one.
+              <code className="rounded bg-sunken px-1 font-mono text-[11px]">.env</code> removes the guard
+              altogether and is never needed to sell.
             </p>
 
             <div className="mt-2.5">

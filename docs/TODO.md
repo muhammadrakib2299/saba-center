@@ -79,10 +79,12 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       sales it was built for and the page told the operator to chase the buyer instead of naming
       what was owed. One more thing reconciliation would fix.
 
-- [ ] **The first deliberate dry run, and after it the first automated live one.** Safe mode is on
-      and `live_runs_enabled = 0` on every buyer — two independent switches, neither of which
-      moves by accident. Selling by hand is now proved end to end, twice over and with the
-      failures documented; the automated path has still never signed anything out on this machine.
+- [ ] **The first deliberate dry run, and after it the first automated live one.** Live runs are
+      off on every buyer, and since **D48** that switch — plus the token and the typed buyer
+      name — is the whole gate: safe mode stays on and a run opens the door for its own
+      accounts only. Selling by hand is proved end to end; the automated path is proved end to
+      end against the fake (§96: dry → live → receipt → sign-out → the credit read from the
+      record) and has still never signed anything out against a real buyer on this machine.
 
 ---
 
@@ -90,15 +92,14 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ### The buyer record is stored; nothing reads it yet (SESSION §66)
 
-- [ ] **Point reconciliation at the record.** `reconcile_all` is still the P2 placeholder
-      ("nothing to pull yet") while `buyer_messages` now holds 431 messages read as `sold`,
-      478 as `received`, 26 as `frozen`, each with its phone and its **real date**. Feeding them
-      to `reconciliation.ingest` as it stands would book every old sale at *today's* date
-      (`sold_at = utcnow()`), so the ingest must learn to take a message's own timestamp first.
-      Then the seven unconfirmed sales above verify themselves, and a sold account nobody
-      recorded gets noticed (**D24**, **D39**). *Now also carries the sale's window and its
-      blocked state (§81):* the seller reading buyer history would drive those automatically
-      instead of the operator pasting into the Reconcile modal.
+- [x] **Point reconciliation at the record** (done §96). `reconcile_all` reads `buyer_messages`
+      incrementally per buyer — each message with its own timestamp, so a credit verifies the
+      sale *when it landed* and a sale nobody recorded is booked on the day the buyer paid —
+      and runs six-hourly plus once after every history sync. What to watch on the first pass
+      over a freshly connected account: ninety days of `Congrats` lines will book every sale
+      the buyer ever paid this account for, including ones the reset wiped, as
+      `source = buyer_history`. That is **D24** working, not a bug — read the Sales page once
+      afterwards.
 
 - [ ] **Other sessions are counted but nothing can clear them (D46).** `accounts.other_sessions`
       now records what a buyer refuses to pay for, and the readiness check says so before the
@@ -206,43 +207,34 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ### Found by the first real *live* run against TG-Lion (SESSION §77)
 
-- [!] **Safe mode is off on this machine.** `TGSELL_SAFE_MODE=false` was added to `.env` for
-      the first live run. Put it back to `true` — nothing resets it, and it is the guard that
-      stops an accidental run signing out real stock.
+- [!] **Safe mode is off on the office desktop.** `TGSELL_SAFE_MODE=false` was added to its
+      `.env` for the first live run (§77); the laptop's went back to `true` in §78. Put the
+      desktop's back too. Since **D48** it is never needed to sell — off now only means the
+      guard is gone for everything, which is the opposite of what it was set for.
 
-- [ ] **Make the guard dynamic instead of a session-wide switch** (the operator's idea, and a
-      better design than either the `.env` dance or removing it). The mechanism already
-      exists: `safety.defuse(phone)` / `safety.relock(phone)` open an account-scoped window,
-      and the manual sale already uses it. Wire it to automated runs — a run defuses exactly
-      the accounts it is about to sell, for as long as it is selling them, and re-arms on
-      completion, stop or crash. Safe mode then needs no `.env` edit and no restart, and it
-      is never off for anything the operator did not just ask to sell.
+- [x] **Make the guard dynamic instead of a session-wide switch** (done §96, **D48**). A live
+      run defuses exactly the account it is offering, for as long as it is offering it, and
+      relocks it after — and every window it opened is shut when the run ends, crash or no
+      crash. No `.env` edit, no restart, and never off for an account nobody asked to sell.
 
-- [ ] **Three numbers were handed to TG-Lion with no code and left pending** (`5978908652`,
-      `5978714812`, `5978682913`) when the run was halted. They are back to `sellable` here,
-      but the buyer may still be holding them; `/cancel` in the chat clears its side. A run
-      that stops should tell the operator which numbers are mid-conversation.
+- [x] **A run that stops says which numbers are mid-conversation** (done §96). An offer that
+      fails *after* the number went over is parked `held` with the reason on the row and
+      `needs_attention` on the offer — never quietly back to `sellable`, where the next run
+      would offer it again. The three Suriname numbers from §77 pre-date this and were
+      released by hand.
 
 ### Found by the first real dry run against TG-Lion (SESSION §76)
 
-- [ ] **A dry run always ends `unknown` — "no marker matched".** It is the right answer (no
-      receipt can come when no number was sent) and it still reads as a failure on every
-      screen that shows a verdict. A dry run's result is its *transcript*; give it a verdict
-      of its own — `rehearsed` — rather than borrowing the one that means "the buyer said
-      something we could not classify".
+- [x] **A dry run always ended `unknown`** — done in §76 (`Verdict.REHEARSED`); this entry
+      had outlived its fix.
 
-- [ ] **`expects_otp` is a dead column.** Nothing in `app/server/` reads it: the OTP
-      behaviour comes from the buyer's dialogue (`{"step": "read_otp"}`). TG-Lion has
-      `expects_otp = 0` and a dialogue that reads one, so the flag currently states the
-      opposite of what happens. Wire it or drop it; a switch that controls nothing is worse
-      than no switch.
+- [x] **`expects_otp` was a dead column** — done in §76 (derived from the dialogue's
+      `read_otp` step at seed time); likewise outlived its fix.
 
-- [ ] **The transcripts a dry run produces still have nowhere to be read.** The blocker now
-      says where the live-runs switch is, but "read the transcripts" remains a step with no
-      surface — `api.reviewOffer` exists in the client and no component calls it. This is the
-      same gap as *the transcript-review gate* below, and the dry run has now made it
-      concrete: there are real transcripts sitting in the database that the operator can only
-      reach through SQL.
+- [x] **The transcripts a dry run produces have somewhere to be read** (done §96). Every run
+      is one click away under **Runs** in the Inventory header, the console reads the timeline
+      of any account in it, and *Mark as read* calls `api.reviewOffer` for a reply the
+      classifier could not place — so *Replies unread* can finally go down.
 
 - [ ] **The seller connection reconnect-loops during a run.** `run.logs` fills with "Server
       closed the connection: 0 bytes read" / "Closing current connection to begin reconnect"
@@ -258,18 +250,15 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       stage, the account it is on with its four dimensions and elapsed time, the timeline from
       the transcript, and **Stop after this account** wired to `POST /sell/runs/{id}/stop`.
 
-- [ ] **The console is opened by starting a run, and cannot be re-opened later.** It finds the
-      run by watching the run list after the click, so closing it (or a reload mid-run) leaves a
-      run in flight with no way back to it. A **Runs** entry — a small list on the Dashboard, or
-      a row action — that opens the console on any run id would close that gap; the endpoint
-      already takes one.
+- [x] **The console can be re-opened** (done §96). The run it watches lives in the URL
+      (`/inventory?run=<id>`), so a reload mid-run comes straight back to it; **Runs** in the
+      Inventory header lists every run newest first with a live dot while one is going; and
+      the Dashboard's *last run* line opens it.
 
-- [ ] **The transcript-review gate has no durable home, and it should land before any live run.**
-      The *Needs reading* tab was where a dry run's transcripts are read before
-      `live_runs_enabled` is turned on for a buyer — the safety step the whole selling workflow
-      assumes. The console now shows a dry run's transcript *while it happens*, and
-      `api.reviewOffer` still has no caller, so nothing marks a transcript read. Re-home it (an
-      Inventory or Buyers drawer) **before** anyone enables a buyer's live runs.
+- [x] **The transcript-review gate has a home** (done §96): the console, reached from Runs,
+      with *Mark as read* on any reply the classifier could not place. What is still true is
+      that nothing *enforces* reading before `live_runs_enabled` is switched on — the
+      Buyers page asks for the buyer's name and says to read first; it does not check.
 
 ### Open from the account page (SESSION §50, §55)
 

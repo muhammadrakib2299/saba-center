@@ -950,6 +950,11 @@ class LiveRunOut(BaseModel):
     started_at: datetime | None = None
     ended_at: datetime | None = None
     offers: list[LiveOfferOut] = Field(default_factory=list)
+    skipped: list[SkippedOut] = Field(default_factory=list)
+    """Ticked accounts the run never took, with the reason — so a console showing three rows
+    for five ticked numbers can say where the other two went."""
+    error: str | None = None
+    """Why a `failed` run failed, in one line."""
 
 
 class SalesSummaryOut(BaseModel):
@@ -1101,6 +1106,13 @@ class RunPreviewRequest(BaseModel):
     limit: int | None = Field(default=None, ge=1, le=1000)
 
 
+class SkippedOut(BaseModel):
+    """A ticked account the run will not take, and the reason in the operator's words."""
+
+    phone_masked: str
+    reason: str
+
+
 class RunPreviewOut(BaseModel):
     buyer: str
     display_name: str
@@ -1113,7 +1125,13 @@ class RunPreviewOut(BaseModel):
     rules_version: str | None
     warnings: list[str]
     blockers: list[str]
-    """Non-empty means this run cannot start; the UI shows these instead of the button."""
+    """Non-empty means no run — dry or live — can start; the UI shows these instead of the
+    buttons."""
+    live_blockers: list[str] = Field(default_factory=list)
+    """What stops a *live* run only. A dry run is still available while these stand; the UI
+    shows them as the next steps rather than as a wall."""
+    skipped: list[SkippedOut] = Field(default_factory=list)
+    """Ticked but not going, each with its reason — the set the token does *not* cover."""
     confirm_token: str | None = None
     confirm_expires_at: datetime | None = None
     confirmation_phrase: str | None = None

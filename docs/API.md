@@ -326,9 +326,16 @@ POST   /sell/overview            {filter | account_ids}
                                     qty_available, expected_cents, blocked_reason?}}}],
                                     best_buyer_per_country, expected_total_cents,
                                     price_staleness}
-POST   /sell/runs/preview        {buyer, seller_account_id, filter|account_ids, limit, dry_run}
+POST   /sell/runs/preview        {buyer, phones[], limit, dry_run}
                                  → {candidates[], count, per_country, expected_revenue_cents,
-                                    rules_version, warnings[], confirm_token?, expires_at}
+                                    rules_version, warnings[], blockers[] (nothing can run),
+                                    live_blockers[] (a dry run still can), skipped[] (each ticked
+                                    account the run will not take, with its reason — the set the
+                                    token does not cover), confirm_token?, confirm_expires_at?,
+                                    confirmation_phrase?}. The token is issued over exactly the
+                                    accounts `selling.eligible` would take, and the run verifies
+                                    it against the same set (B15). Safe mode is not a blocker: a
+                                    confirmed run opens the door for its own accounts (D48)
 POST   /sell/runs                {buyer, seller_account_id, account_ids, limit, dry_run,
                                   retry_tried, confirm_token}          → 202 run
 GET    /sell/runs                ?state=&buyer=&page=
@@ -340,7 +347,9 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  lifecycle), `verdict`, `handover_ack`/`signed_out`, the `sale`
                                  (deadline, verified, blocked) and the `timeline` — the
                                  transcript written as it goes. Five dimensions, kept apart on
-                                 purpose; the login code is never in any of them
+                                 purpose; the login code is never in any of them. Per run:
+                                 `skipped[]` (ticked, never taken, with reasons) and `error`
+                                 (why a `failed` run failed, one line)
 POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement
 GET    /sell/recovery            what the last restart found; nothing is ever re-sent
 GET    /offers                   ?verdict=&run=&unreviewed=&limit=

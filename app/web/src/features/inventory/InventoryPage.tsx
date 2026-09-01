@@ -91,11 +91,20 @@ export function InventoryPage() {
   const [confirm, setConfirm] = useState<"hold" | "release" | "quarantine" | null>(null);
   /** The numbers the operator ticked, once they have asked to sell them. */
   const [sellingBatch, setSellingBatch] = useState<string[] | null>(null);
-  /** When a run was asked for, and the run the console ended up watching. `POST /sell/runs`
-   *  answers with the *task*; the run row is created by the worker when it claims it, so the
-   *  id has to be discovered rather than returned. */
+  /** When a run was asked for. `POST /sell/runs` answers with the *task*; the run row is
+   *  created by the worker when it claims it, so the id has to be discovered rather than
+   *  returned. */
   const [watchSince, setWatchSince] = useState<number | null>(null);
-  const [consoleRunId, setConsoleRunId] = useState<number | null>(null);
+  /** The run the console is watching lives in the URL (`?run=`), so a reload mid-run — or a
+   *  console closed too soon — comes straight back to it, and Runs in the header can open any
+   *  run by id. It used to be component state, which is how a run in flight could be lost. */
+  const consoleRunId = params.get("run") ? Number(params.get("run")) : null;
+  const openConsole = (id: number | null) => {
+    const next = new URLSearchParams(params);
+    if (id === null) next.delete("run");
+    else next.set("run", String(id));
+    setParams(next, { replace: true });
+  };
   /** Until when to poll quickly. Verifying and bulk actions only *queue* work — the verdict
    *  lands seconds later, from the worker, and at the resting 20s cadence the operator
    *  watches a row they just acted on sit unchanged for most of a minute. */
@@ -161,19 +170,35 @@ export function InventoryPage() {
   const startedRun = useQuery({
     queryKey: ["runs", "latest"],
     queryFn: () => api.runs(),
-    enabled: watchSince !== null && consoleRunId === null,
+    enabled: watchSince !== null,
     refetchInterval: 1200,
   });
   useEffect(() => {
-    if (watchSince === null || consoleRunId !== null) return;
+    if (watchSince === null) return;
     const newest = startedRun.data?.[0];
     if (!newest?.started_at) return;
     // A little slack: `started_at` is stamped server-side and the request took a moment.
     if (Date.parse(newest.started_at) >= watchSince - 10_000) {
-      setConsoleRunId(newest.id);
       setWatchSince(null);
+      openConsole(newest.id);
     }
-  }, [startedRun.data, watchSince, consoleRunId]);
+    // `openConsole` closes over the current params; the effect keys on the run data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startedRun.data, watchSince]);
+
+  /* Every run, newest first — the way back into a console that was closed, and the answer
+     to "what happened last night". Fast while one is going, slow the rest of the time. */
+  const runs = useQuery({
+    queryKey: ["runs"],
+    queryFn: api.runs,
+    refetchInterval: (query) =>
+      query.state.data?.some((run) => ["running", "queued", "stopping"].includes(run.state))
+        ? 3_000
+        : 30_000,
+  });
+  const runningCount = (runs.data ?? []).filter((run) =>
+    ["running", "queued", "stopping"].includes(run.state),
+  ).length;
 
   // Arriving here asks "what can I sell?", so the page prefers to open on Sellable. But a
   // fresh import has nothing sellable yet, and a blank "no accounts match" would hide the
@@ -645,6 +670,67 @@ export function InventoryPage() {
               </Button>
             )}
             <Dropdown
+              width={340}
+              trigger={({ toggle }) => (
+                <Button onClick={toggle} title="Every run, newest first. Open one to watch it or read its transcript.">
+                  {runningCount > 0 ? (
+                    <span className="live-dot h-[7px] w-[7px] rounded-full bg-accent" aria-hidden="true" />
+                  ) : (
+                    <Icon.Sell size={12} {...ICON} />
+                  )}
+                  Runs
+                  {runningCount > 0 && <span className="font-mono text-[11px] text-accent">{runningCount} going</span>}
+                </Button>
+              )}
+            >
+              {(close) => (
+                <div className="py-1">
+                  <MenuLabel>Recent runs</MenuLabel>
+                  {(runs.data ?? []).length === 0 && (
+                    <p className="px-2.5 pb-2 text-[11.5px] text-muted">
+                      No runs yet. Tick accounts and press Sell to start one.
+                    </p>
+                  )}
+                  {(runs.data ?? []).slice(0, 8).map((run) => {
+                    const going = ["running", "queued", "stopping"].includes(run.state);
+                    const name = buyers.data?.find((b) => b.key === run.buyer)?.display_name ?? run.buyer;
+                    return (
+                      <MenuItem
+                        key={run.id}
+                        icon={run.dry_run ? <Icon.Scan size={13} {...ICON} /> : <Icon.Sell size={13} {...ICON} />}
+                        active={going}
+                        onClick={() => {
+                          close();
+                          openConsole(run.id);
+                        }}
+                        right={
+                          /* What it did, not `sold/offered`: a run that handed over an account
+                             and booked a pending sale has a `sold` count of 0 (the verdict is
+                             the buyer's later credit), and `0/1` beside a signed-out account
+                             read as a failure. */
+                          <span className={cx("font-mono text-[10.5px]", going ? "text-accent" : "text-faint")}>
+                            {going
+                              ? run.state
+                              : run.state === "failed"
+                                ? "failed"
+                                : run.earned_cents
+                                  ? money(run.earned_cents)
+                                  : `${run.offered} offered`}
+                          </span>
+                        }
+                      >
+                        <span className="text-ink">{run.dry_run ? "Dry run" : "Selling"}</span>
+                        <span className="text-muted"> · {name} · </span>
+                        <span className="text-faint">
+                          <RelativeTime value={run.started_at} />
+                        </span>
+                      </MenuItem>
+                    );
+                  })}
+                </div>
+              )}
+            </Dropdown>
+            <Dropdown
               width={230}
               trigger={({ toggle }) => (
                 <Button onClick={toggle}>
@@ -1042,8 +1128,8 @@ export function InventoryPage() {
         />
       )}
 
-      {consoleRunId !== null && (
-        <RunConsole runId={consoleRunId} onClose={() => setConsoleRunId(null)} />
+      {consoleRunId !== null && !Number.isNaN(consoleRunId) && (
+        <RunConsole runId={consoleRunId} onClose={() => openConsole(null)} />
       )}
 
       {confirm && (

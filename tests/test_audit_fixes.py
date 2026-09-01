@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import select
 
 from app.server.domain.classifier import DEFAULT_MARKERS, Marker, classify
-from app.server.domain.errors import ConflictError, LockedError
+from app.server.domain.errors import LockedError
 from app.server.domain.states import Availability, OfferState, TaskState, Verdict
 from app.server.infra.db import session_scope
 from app.server.infra.models import Account, Buyer, Offer, Sale, Task
@@ -117,19 +117,29 @@ class TestSafeModeGuardsTheHandover:
     """Safe mode used to guard only ``log_out``. But a run gives the account away long
     before it signs out — it sends the number, then the login code — so refusing at the
     door left the buyer holding a live credential nobody had signed out of, which is the
-    one state neither buyer pays for."""
+    one state neither buyer pays for.
 
-    async def test_a_live_run_is_refused_before_a_single_message(self, selling_world) -> None:
+    Since **D48** the answer is not to refuse the run but to make it able to finish: a
+    confirmed live run opens the door for exactly the account it is offering, for as long
+    as it is offering it, the way a hand-sale does — so it can never hand over what it could
+    not sign out, and safe mode stays on for everything else."""
+
+    async def test_a_live_run_completes_under_safe_mode_through_its_own_window(
+        self, selling_world
+    ) -> None:
+        from app.server.services import safety
+
+        assert safety.active(PHONE), "safe mode is on, and stays on"
         _script(selling_world, f"\U0001f389 Congrats +{PHONE} Add 1$")
         token = await _token([PHONE])
 
-        with pytest.raises(ConflictError) as refused:
-            await selling.run_offers(
-                buyer_key="tglion", phones=[PHONE], dry_run=False, confirm_token=token
-            )
+        outcome = await selling.run_offers(
+            buyer_key="tglion", phones=[PHONE], dry_run=False, confirm_token=token
+        )
 
-        assert refused.value.code == "telegram.safe_mode"
-        assert selling_world.sent == [], "nothing may reach the buyer"
+        assert outcome.offers[0].verdict is Verdict.SOLD
+        assert selling_world.logged_out == [PHONE], "handed over *and* signed out"
+        assert safety.active(PHONE), "and the guard is back the moment the account is done"
 
     async def test_a_dry_run_is_unaffected(self, selling_world) -> None:
         """Safe mode is about what a run destroys. A dry run destroys nothing."""
@@ -188,7 +198,16 @@ class TestADryRunIsDry:
             inventory.get_account(session, PHONE).availability = Availability.SELLABLE
 
         second = await selling.run_offers(buyer_key="tglion", phones=[PHONE], dry_run=True)
-        assert second.offers[0].verdict is Verdict.SKIPPED_ALREADY_TRIED
+        # Filtered out *before* the loop now (§96): the run never reaches it, writes no offer
+        # row for it, and says why on the run itself.
+        assert second.offers == []
+        from app.server.infra.models import SellRun
+
+        with session_scope() as session:
+            latest = session.scalar(select(SellRun).order_by(SellRun.id.desc()))
+            assert latest.params["skipped"] == [
+                {"phone": PHONE, "reason": "already offered to TG-LioN | API"}
+            ]
 
     async def test_retry_tried_is_the_documented_way_past_it(
         self, selling_world, monkeypatch

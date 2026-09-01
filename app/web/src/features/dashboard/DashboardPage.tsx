@@ -408,9 +408,20 @@ export function DashboardPage() {
                 error={notices.error}
                 onRetry={() => notices.refetch()}
                 footer={
-                  lastRun
-                    ? `Last run: ${lastRun.buyer} #${lastRun.id}, ${lastRun.dry_run ? "dry" : "live"}, ${lastRun.state} — ${lastRun.sold}/${lastRun.candidate_count} sold`
-                    : "No runs yet."
+                  lastRun ? (
+                    <button
+                      type="button"
+                      className="press text-left hover:text-ink"
+                      title="Open this run in the console"
+                      onClick={() => navigate(`/inventory?run=${lastRun.id}`)}
+                    >
+                      Last run: {lastRun.buyer} #{lastRun.id}, {lastRun.dry_run ? "dry" : "live"},{" "}
+                      {lastRun.state} — {lastRun.sold}/{lastRun.candidate_count} sold
+                      <Icon.ChevronRight size={11} {...ICON} className="ml-0.5 inline align-[-1px] text-faint" />
+                    </button>
+                  ) : (
+                    "No runs yet."
+                  )
                 }
               >
                 {(notices.data?.length ?? 0) === 0 ? (

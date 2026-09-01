@@ -205,8 +205,9 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
             title: "Settle — the one-way door",
             body: (
               <>
-                Only a confirmed sale goes through it, only in a live run, only with safe mode off:
-                write the sale in cents, archive the pair with hashes, then sign the account out.
+                Only a confirmed sale goes through it, only in a live run, only for an account the run
+                was confirmed for: write the sale in cents, archive the pair with hashes, then sign
+                the account out.
                 The sign-out deletes the credential — and for TG GET it is what releases the
                 payment (“you have an active session you haven't logged out from”).
               </>
@@ -224,8 +225,9 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
           for a buyer until that has happened, and any marker change turns them off again.
         </Callout>
         <Callout tone="info" compact>
-          <strong>Safe mode stays on until you turn it off.</strong> While it is on, no code path
-          can sign an account out — a live run is refused, not degraded.
+          <strong>Safe mode stays on.</strong> No code path can sign an account out except a sale you
+          confirmed — a hand-sale, or a live run whose buyer name you typed — and only for those
+          accounts, one at a time, for as long as each takes.
         </Callout>
         <Callout tone="neutral" compact>
           <strong>Selling by hand works the same way.</strong> Copy the number from Inventory, get
@@ -338,7 +340,7 @@ export function WelcomeDialog() {
         <WelcomeRow
           icon={<Icon.Sell size={15} {...ICON} />}
           title="Sell in a dry run first, live when you say so"
-          body="A dry run talks to the buyer and signs nothing out. A live run signs sold accounts out — which is what makes buyers pay — only with safe mode off and a typed confirmation."
+          body="A dry run talks to the buyer and signs nothing out. A live run signs sold accounts out — which is what makes buyers pay — only after live runs are switched on for that buyer and you type its name."
         />
         <WelcomeRow
           icon={<Icon.SellByHand size={15} {...ICON} />}

@@ -177,9 +177,9 @@ export const MAIN_TOUR: TourStep[] = [
     body: (
       <>
         <p>
-          <strong className="text-ink">Safe mode</strong> is on by default: no code path can sign
-          an account out. Turn it off deliberately, per session, when you are ready — the banner
-          at the top of every screen shows which state you are in.
+          <strong className="text-ink">Safe mode</strong> is on, and stays on: no code path can
+          sign an account out except a sale you confirmed — a hand-sale, or a live run whose
+          buyer name you typed — and only for those accounts while they sell. Nothing to switch.
         </p>
         <p className="mt-2">
           The checklist on the Dashboard tracks the six steps to the first live sale. Everything

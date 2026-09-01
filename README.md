@@ -14,8 +14,9 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > buyer's bot conversation and channel posts are kept per connected account**, topped up every
 > six hours. The selling engine — pre-flight, dialogue, classifier, settlement, recovery — is
 > exercised by **777 tests (772 pass, 5 skipped)** across 72 files against an in-memory Telegram.
-> `safe_mode` still gates the one destructive step (signing an account out) until you turn it off
-> deliberately.
+> `safe_mode` stays on: the one destructive step (signing an account out) opens only for a sale
+> the operator confirmed — a hand-sale, or a live run whose buyer name was typed — and only for
+> those accounts while they sell (**D48**, §96).
 >
 > **What the first real selling day taught, in one line each** (§79–§93): a hand-sale is now
 > *reserved on the server*, so a reload, a second tab and an automated run cannot collide over one
@@ -107,7 +108,9 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 **Security**
 - [x] Passphrase-sealed vault for every stored secret (no recovery — write it down)
 - [x] Passphrase-sealed **TOTP two-factor**
-- [x] `safe_mode` blocks any sign-out until deliberately disabled
+- [x] `safe_mode` stays on: no code path can sign an account out except a sale the operator confirmed — a hand-sale, or a live run whose buyer name was typed — and only for those accounts, one at a time, while each sells (**D48**). Nothing to switch, no `.env` edit, no restart
+- [x] **A run looks after itself** — one account's failure is recorded on that account and the next is offered; a failure after the number went over parks the account *held* with the reason; a full country is skipped, not fatal; the run row is always finished, and the worker never retries a run. **Runs** in the Inventory header reopens any run's console (`/inventory?run=<id>` survives a reload); *Mark as read* clears a reply nobody had looked at
+- [x] **The buyer's own credit finishes the sale** — `reconcile_all` reads the buyer record (six-hourly, and after every history sync) and verifies a pending sale at the moment the buyer said so; a sale nobody recorded is booked on the day the buyer paid (**D24**)
 - [x] The login code is **held** a beat (1 s, configurable) before it goes to the buyer, is never written down (the transcript records `«login code»`), and is never submitted twice — a code not yet submitted is an account not yet handed over, so a stop inside that window still stops it (**D44**)
 - [x] Full audit trail; **no message content is ever stored**
 

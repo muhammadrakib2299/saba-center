@@ -10,8 +10,14 @@ sign-out finishes (success or failure). Expiry is only a backstop for a process 
 mid-operation, so safe mode can never be accidentally left off.
 
 Guards are asked with the phone they are about to destroy (``active(phone)``). Guards that are
-not tied to one account — an automated run preview — ask ``active()`` with no phone, so an
-automated live run can never slip through a manual sign-out window.
+not tied to one account ask ``active()`` with no phone and see the baseline.
+
+An automated live run uses the same window, per account (**D48**): `run_offers` defuses each
+account of its confirmed set right before offering it and relocks it the moment that account
+is done, so a run can settle under safe mode without an ``.env`` edit — and can still only ever
+sign out the numbers it was confirmed for, one at a time. What makes that a deliberate act is
+everything upstream of it: the buyer's live-runs switch, the confirm token over the exact set,
+and the buyer's name typed into the modal.
 """
 
 from __future__ import annotations
@@ -30,6 +36,13 @@ DEFUSE_SECONDS = 90.0
 #: archive copy plus a Telegram connect through a SOCKS5 exit routinely outlast the queue
 #: budget, and failing *there* would abort a sale after the money side is already written.
 OPERATION_SECONDS = 120.0
+
+#: The window an automated run opens for **one** account, right before offering it, and
+#: shuts the moment that account is done. It has to outlast the whole dialogue — the buyer's
+#: prompt, the wait to be asked for the code, the code itself, the receipt, the final wait —
+#: which the seeded scripts bound at about eight minutes; the door then renews its own
+#: `OPERATION_SECONDS` on top. Expiry is only the backstop for a process that dies mid-offer.
+RUN_ACCOUNT_SECONDS = 20 * 60.0
 
 _lock = threading.Lock()
 #: {phone: monotonic deadline}. Empty = everything locked.

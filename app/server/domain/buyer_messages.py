@@ -160,6 +160,23 @@ _TGGET_FROZEN = re.compile(
     r"account\s*\+?(?P<phone>\d{6,15})\s+is\s+frozen\s+by\s+the\s+company", re.I
 )
 
+#: ⚠️ Number verification expired..
+#:  - Number: +380964802015
+#:  - Nothing was added to your balance..
+#:  - Reason: Number deleted or withdrawn..
+#:
+#: The end of a sale, and it needs an *event* rather than only a marker. A marker serves
+#: `classify`, which reads a run's own dialogue; this message arrives unprompted hours later
+#: and is read by `reconciliation`, which works on `parse_event` alone. The marker added
+#: alongside it on 2026-09-01 was therefore never going to reach the sale — the fix that
+#: writes `rejected_at` could not fire without this pattern.
+#:
+#: The number is on its own line, so `re.S` and a bounded gap; "Nothing was added" is what
+#: distinguishes it from every other "expired" the bot says.
+_TGGET_EXPIRED = re.compile(
+    r"number\s+verification\s+expired.{0,80}?\+?(?P<phone>\d{6,15})", re.I | re.S
+)
+
 #: 🇨🇺 The code sent to number +5356621217 /cancel
 #:
 #: The buyer has started the sign-in and wants the login code. The country flag in front and
@@ -313,6 +330,14 @@ def parse_event(text: str) -> BuyerEvent | None:
             EventKind.CODE_REQUESTED,
             normalise_phone(m.group("phone")),
             detail="the buyer is signing in and wants the login code",
+            raw=raw,
+        )
+
+    if (m := _TGGET_EXPIRED.search(raw)) is not None:
+        return BuyerEvent(
+            EventKind.REJECTED,
+            normalise_phone(m.group("phone")),
+            detail="the verification window expired and nothing was credited",
             raw=raw,
         )
 

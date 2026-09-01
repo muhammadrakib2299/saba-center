@@ -8647,3 +8647,83 @@ b2e6d90a5c31_tg_get_markers_read_off_ninety_days}.py` ·
 `tests/{test_p1_reconciliation,test_the_sale_lifecycle_ends_cleanly}.py` (three assertions
 re-recorded: botstar is no longer dormant, and there are four verification windows now, not
 three) · SESSION.md · docs/TODO.md.
+
+---
+
+## 101 · 2026-09-01 — The Sales table, and the column that was lying
+
+**Asked:** look at the Sales page and its columns — *When · Number · Country · Buyer · Quoted ·
+Paid · Verified · Window · Source · Actions* — and remove any that are not needed, add any that
+are.
+
+### Nothing was removed, and the reason matters
+
+Five of the nine look dead on this machine. Across all 456 sales: `country_iso` is NULL 456
+times, `quoted_price_cents` equals `price_cents` 456 times, every row is verified, every
+`verification_deadline_at` is NULL, and `source` is `buyer_history` 456 times.
+
+That is **where the data came from, not a fault in the columns.** Every one of these sales was
+reconstructed by reconciliation from the buyers' own credit messages (§98). Such a sale never
+had a country — the account was never in this machine's inventory — never had a separate quote,
+and was verified by definition. All five carry real information the moment a run sells
+something. Removing a column because a *history import* has nothing to put in it would break
+the page for the selling it exists for.
+
+### The Verified column showed two states over a fact that has three
+
+```python
+if event.kind is EventKind.BLOCKED:
+    ...
+    sale.blocked_at = when          # the sale learns about it
+
+if event.kind in (EventKind.REJECTED, EventKind.FROZEN):
+    report.accounts_rejected.append(event.phone)
+    offer.price_cents = 0
+    return                          # the sale never does
+```
+
+`sales.rejected_at` has existed since P1 and was **read in three places and written in none** —
+`notifications` excludes rejected sales from its overdue notice, `reporting` from its unverified
+count, and neither exclusion could ever fire. A sale the buyer refused therefore sat at
+*pending* for ever: money that will never come, shown as money still expected, and chased once
+a day for it. Exactly the shape §81 fixed for *blocked*, one branch further down the same
+function.
+
+Reconciliation now records it, and only on a sale that is not already verified — a credit read
+is a fact, and a later refusal about the same number does not unmake it.
+
+**And a correction to §100 while fixing it.** That session added a `rejected` *marker* for TG
+GET's "Number verification expired.. Nothing was added to your balance.." — which could never
+have reached a sale. **Markers and events are separate vocabularies**: a marker serves
+`classify`, which reads a run's own dialogue, while this message arrives unprompted hours later
+and is read by `reconciliation`, which works on `parse_event` alone. The marker was not wrong,
+it was not sufficient. `parse_event` now recognises the sentence too, and the test that proves
+the fix starts by asserting exactly that.
+
+### What changed on screen
+
+* **Verified** — three states: `verified` · `refused` (with the date the buyer said so) ·
+  `pending`.
+* **Window** — a refused sale reads `—` rather than counting down to money that is not coming.
+  Blocked already had this treatment; refused is the worse case, because blocked can still pay.
+* **The summary tiles** — a refused sale is no longer counted as pending or overdue.
+* **Buyer** — the buyer's own name (`TG GET`, `TG-LioN | API`) instead of its key (`tg_get2`,
+  `tglion`). The chart two panels up already said the name and the CSV export already did the
+  lookup; the table was the only place still showing the database's word.
+
+### Verified
+
+Six new tests, each checked against the old code first — they fail with *"the sale was refused
+and nothing said so"*. 852 pass. `ruff` clean, `tsc --noEmit` clean, UI rebuilt and the Buyer
+column confirmed in the browser.
+
+The `refused` pill itself is **proved by test, not seen on screen**: every sale on this machine
+is verified, so there is nothing to render it against yet. It will appear the first time a buyer
+refuses one.
+
+### Files
+
+`app/server/services/reconciliation.py` · `app/server/domain/buyer_messages.py` ·
+`app/server/api/schemas.py` · `app/server/api/routes/sales.py` ·
+`app/web/src/api/client.ts` · `app/web/src/features/sales/SalesPage.tsx` ·
+`tests/test_a_refused_sale_stops_being_pending.py` (new) · SESSION.md · docs/TODO.md.

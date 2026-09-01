@@ -85,6 +85,7 @@ def list_sales(
                 verification_deadline_at=sale.verification_deadline_at,
                 verified_at=sale.verified_at,
                 blocked_at=sale.blocked_at,
+                rejected_at=sale.rejected_at,
                 source=sale.source,
                 adjustment_cents=int(adjustments.get(sale.id, 0)),
                 net_cents=sale.price_cents + int(adjustments.get(sale.id, 0)),

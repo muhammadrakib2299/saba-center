@@ -16,7 +16,7 @@
  * Until it closes, a paid figure is a promise rather than a balance.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type SaleRow } from "../../api/client";
@@ -120,6 +120,13 @@ export function SalesPage() {
   });
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
 
+  /** A buyer's own name for its key, falling back to the key while the list is loading or
+   *  when a sale names a buyer that has since been removed. */
+  const buyerName = useCallback(
+    (key: string) => buyers.data?.find((b) => b.key === key)?.display_name ?? key,
+    [buyers.data],
+  );
+
   const all = sales.data?.items ?? [];
   const rows = all;
 
@@ -161,7 +168,11 @@ export function SalesPage() {
   // A sale past its deadline is the one that needs a person; a sale still inside it is
   // just money that has not landed yet.
   const nowMs = Date.now();
-  const unverified = all.filter((sale) => !sale.verified_at);
+  // A refused sale is not unverified, it is finished. Counting it as pending kept it in the
+  // "still inside the verification window" figure and then in *overdue*, which is the whole
+  // reason `notifications` and `reporting` both try to exclude rejected sales — they simply
+  // never could, because nothing wrote `rejected_at`.
+  const unverified = all.filter((sale) => !sale.verified_at && !sale.rejected_at);
   // Blocked is its own bucket, kept out of pending/overdue: a sale the buyer will not verify
   // while our session is live is not waiting on the clock, it is waiting on our sign-out, and
   // counting it as "overdue" (which is what happened once its 1-hour window elapsed) points
@@ -210,8 +221,13 @@ export function SalesPage() {
       width: "116px",
       filter: "select",
       sortable: true,
-      value: (row) => row.buyer,
-      render: (row) => <span className="text-muted">{row.buyer}</span>,
+      // The buyer's own name, not its key. The chart two panels up already says
+      // "TG-LioN | API" while this column said `tglion`, and the CSV export below has always
+      // done this lookup — the table was the only place still showing the database's word.
+      // `row.buyer` stays the key underneath, because that is the identity everything else
+      // matches on.
+      value: (row) => buyerName(row.buyer),
+      render: (row) => <span className="text-muted">{buyerName(row.buyer)}</span>,
     },
     {
       key: "quoted",
@@ -259,10 +275,23 @@ export function SalesPage() {
       header: "Verified",
       width: "96px",
       filter: "select",
-      value: (row) => (row.verified_at ? "verified" : "pending"),
+      // Three states, because the fact has three. It read as two for as long as nothing
+      // wrote `rejected_at` — so a sale the buyer had refused outright ("Number verification
+      // expired .. Nothing was added to your balance") sat here saying *pending* for ever,
+      // was counted as unverified by `reporting`, and was chased daily by `notifications`
+      // for money that could never arrive. Both of those already excluded rejected sales;
+      // the exclusion simply could not fire.
+      value: (row) =>
+        row.verified_at ? "verified" : row.rejected_at ? "refused" : "pending",
       render: (row) =>
         row.verified_at ? (
           <Pill value="verified" kind="plain" tone="good" />
+        ) : row.rejected_at ? (
+          <span
+            title={`The buyer refused this sale on ${new Date(row.rejected_at).toLocaleString()}. Nothing was credited and nothing will be — this is not waiting on anything.`}
+          >
+            <Pill value="refused" kind="plain" tone="bad" />
+          </span>
         ) : (
           <Pill value="pending" kind="plain" tone="warn" />
         ),
@@ -535,6 +564,19 @@ export function SalesPage() {
  *  Re-rendered by the page's 60s ticker, so it stays honest without its own timer. */
 function Window({ sale, nowMs }: { sale: SaleRow; nowMs: number }) {
   if (sale.verified_at) return <span className="text-[11px] text-faint">—</span>;
+
+  // A refusal ends the window. Counting down to a deadline for money the buyer has already
+  // said is not coming is the same false promise the blocked case below was written to stop,
+  // and it is worse: blocked can still pay once we sign out, refused never will.
+  if (sale.rejected_at)
+    return (
+      <span
+        className="text-[11px] text-faint"
+        title={`Refused on ${new Date(sale.rejected_at).toLocaleString()}. There is no window left to wait out.`}
+      >
+        —
+      </span>
+    );
 
   // Blocked takes precedence over the clock. The buyer will not verify while our session is
   // still live on the number (TG GET's "active session … wait 24 hours"), so a countdown is a

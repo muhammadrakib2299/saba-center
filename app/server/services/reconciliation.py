@@ -352,6 +352,22 @@ def _apply(
     if event.kind in (EventKind.REJECTED, EventKind.FROZEN):
         report.accounts_rejected.append(event.phone)
         offer.price_cents = 0
+        # Tell the *sale*, not just the offer. `rejected_at` was read in three places and
+        # written in none: `notifications` excludes rejected sales from its overdue notice
+        # and `reporting` from its unverified count, and neither exclusion could ever fire.
+        # So a sale the buyer had refused sat `pending` for ever — money that will never
+        # come, shown as money still expected, and chased once a day for it.
+        #
+        # This is the same shape as the blocked branch immediately above, which does record
+        # it, and it became reachable the moment TG GET's "Number verification expired ..
+        # Nothing was added to your balance.. Reason: Number deleted or withdrawn" got a
+        # marker (24 of them in ninety days).
+        #
+        # Only ever set on a sale that has not been verified: a credit already read is a
+        # fact, and a later refusal about the same number does not unmake it.
+        if sale is not None and sale.verified_at is None and sale.rejected_at is None:
+            sale.rejected_at = when
+            sale.blocked_at = None  # not waiting on our sign-out any more; it is over
         return
 
     if event.kind is not EventKind.SOLD:

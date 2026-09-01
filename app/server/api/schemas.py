@@ -875,6 +875,14 @@ class SaleOut(BaseModel):
     """When the buyer refused to verify while our session was still live (TG GET's active-session
     "wait 24 hours"). A blocked, unverified sale is pending on *our* sign-out, so its Window reads
     "blocked — sign out" rather than a countdown."""
+    rejected_at: datetime | None = None
+    """When the buyer refused this sale outright — TG GET's "Number verification expired ..
+    Nothing was added to your balance.. Reason: Number deleted or withdrawn".
+
+    A different fact from both `verified_at` and `blocked_at`: blocked is pending on *our*
+    sign-out and can still pay, refused is over and never will. The column was read by
+    `notifications` and `reporting` and written by nothing, so a refused sale showed as
+    *pending* for ever and was chased daily for money that could not come."""
     source: str
     adjustment_cents: int = 0
     """Signed total of this sale's corrections (**B19**). The sale itself is never edited,

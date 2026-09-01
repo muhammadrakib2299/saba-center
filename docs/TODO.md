@@ -7,7 +7,10 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-01** (SESSION.md §100 — BOT - STAR stops being inert: its
+Last updated: **2026-09-01** (SESSION.md §101 — the Sales table keeps all nine of its
+columns, because the five that look dead are only empty on history-imported rows; what was
+actually wrong is that *Verified* showed two states over a three-state fact, and `rejected_at`
+was read in three places and written in none. §100 — BOT - STAR stops being inert: its
 protocol read off 1,673 real messages, a fifth price format, a dialogue, and the button press
 that has to happen after the sign-out. Ninety days of the other two buyers' chats then gave
 six more markers, including the seller-level ban that had been costing an offer per account.
@@ -79,12 +82,16 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       them (below), `verified_at` means *a person looked*, not *the money landed*, and the Sales
       page cannot tell the two apart.
 
-- [ ] **A refused sale reads `overdue`, not `blocked`.** `sales.blocked_at` and the *blocked ·
-      sign out* Window exist (§81) and `parse_event` handles TG GET's refusal exactly — verified
-      against both real messages: `kind=blocked`, right phone, `verification_seconds=86400`. But
-      nothing ingests the buyer's words automatically, so the column stayed `NULL` on the two
-      sales it was built for and the page told the operator to chase the buyer instead of naming
-      what was owed. One more thing reconciliation would fix.
+- [ ] **A marker is not an event, and nothing checks that they agree.** §100 gave TG GET's
+      "Number verification expired.. Nothing was added to your balance.." a *marker*, which
+      serves `classify` and therefore only ever sees a run's own dialogue. That sentence arrives
+      unprompted hours later and is read by `reconciliation`, which works on `parse_event`
+      alone — so the marker reached nothing at all until §101 added the pattern beside it. Every
+      buyer sentence that matters *after* a run needs both halves, and the two vocabularies can
+      drift apart silently: `DEFAULT_MARKERS` and the `parse_event` patterns are written in
+      different files, in different shapes, with no test that either covers what the other does.
+      (§101 closed the *refused sale is chased for ever* half of this: `rejected_at` is written
+      now, and the Sales page shows *refused* as its own state.)
 
 - [ ] **The first deliberate dry run, and after it the first automated live one.** Live runs are
       off on every buyer, and since **D48** that switch — plus the token and the typed buyer
@@ -363,6 +370,17 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 ---
 
 ## 🟡 Smaller, and the known-unproven
+
+- [ ] **Five Sales columns have never been seen carrying anything.** `Country`, `Quoted`,
+      `Verified`'s pending branch, `Window` and `Source` are all constant across the 456 sales
+      on this machine, because every one of them was reconstructed from a buyer's credit message
+      rather than sold through a run. They were deliberately kept (§101) — each becomes
+      informative the moment the app sells something — but that means the page's own layout is
+      unproven against real selling. Look again after the first automated run.
+
+- [ ] **The `refused` pill has never been rendered.** Its logic is tested; no sale on this
+      machine is refused, so nothing has drawn it. Same for a `Quoted` that differs from `Paid`,
+      which is what the *Paid under quote* tile exists for.
 
 - [ ] **BOT - STAR has never had a dry run.** Everything about it was read from a transcript
       and the live chat, not watched happening through this app: the dialogue, the markers,

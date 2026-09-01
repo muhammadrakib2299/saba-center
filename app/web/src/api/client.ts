@@ -1537,6 +1537,10 @@ export type SaleRow = {
   /** When the buyer refused to verify while our session was still live (TG GET's active-session
    *  "wait 24 hours"). A blocked, unverified sale is pending on our sign-out, not the clock. */
   blocked_at: string | null;
+  /** When the buyer refused this sale outright — "Number verification expired .. Nothing was
+   *  added to your balance". Distinct from `blocked_at`: blocked can still pay once we sign
+   *  out, refused never will. Without it a refused sale read *pending* for ever. */
+  rejected_at: string | null;
   source: string;
   /** Signed total of this sale's corrections. The sale itself is never edited (B19). */
   adjustment_cents: number;

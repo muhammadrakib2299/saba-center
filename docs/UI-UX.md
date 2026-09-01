@@ -212,9 +212,14 @@ States: first-run → *"No accounts yet. Import a folder of `.session` + `.json`
 no-results → *"No accounts match these filters"* + clear · loading → skeleton rows · error →
 `ErrorState`.
 
-**Sell by hand** opens with the readiness verdict when the account is not ready: the same six
+**Sell by hand** opens with the readiness verdict when the account is not ready: the same
 checks in the same words as the account drawer and the import report, failures first, with the
-first one marked *fix this first*. It is a warning and not a blocker — recording a sale never
+first one marked *fix this first*. Since 2026-09-01 there are **seven**, and the new one is
+**Other sessions** — how many authorizations besides ours were live at the last verification.
+It sits under *Signs in* because it is learned on the same dial, and it is the check that
+answers *"why did the buyer refuse to pay?"*: TG GET will not credit an account it cannot take
+sole possession of (**D46**, **B7b**). *Not checked* is drawn as a pass, because nobody having
+looked is not the same as a problem. It is a warning and not a blocker — recording a sale never
 dials, and a sale agreed out of band is still worth booking — but it is above step 1, because
 step 1 is "copy the number and paste it to the buyer" and nothing reaches Telegram until step 2.
 Without it an operator could hand over a number and only then be told the exit was down.

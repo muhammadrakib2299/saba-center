@@ -152,6 +152,35 @@ def for_account(
         }[account.liveness]
     report.checks.append(Check("alive", "Signs in", alive, alive_detail))
 
+    # 3b. Is anyone else signed in? This is what a refused sale actually looks like.
+    #
+    # A buyer will not credit an account it cannot take sole possession of, and says so in
+    # those words: *"you have an active session you haven't logged out from. Please wait 24
+    # hours to verify the number"* (**B7b**). It is not our session — settlement revokes that
+    # seconds after the sale, provably — it is the registrator's login, or an earlier buyer's
+    # attempt, still authorized on the number.
+    #
+    # It sits directly below `alive` because it is learned on the same dial and means nothing
+    # without one. It is deliberately **not** a hard blocker in the drawer: the sale is still
+    # worth recording if it happens, some buyers do not check, and only the operator can weigh
+    # that. What it must not do is stay invisible until the buyer refuses an hour later.
+    others = account.other_sessions
+    if others is None:
+        # Never looked ≠ none, and drawing them the same way is how a number nobody has
+        # checked reads as clean. Not a failure either — it is an absence of evidence, and
+        # every account verified before this existed has one.
+        sessions_ok, sessions_detail = True, "not checked — verify the account to find out"
+    elif others == 0:
+        sessions_ok = True
+        sessions_detail = "no other sessions at the last check"
+    else:
+        sessions_ok = False
+        sessions_detail = (
+            f"{others} other session(s) were live at the last check — a buyer that requires "
+            "sole possession will refuse to verify this number"
+        )
+    report.checks.append(Check("other_sessions", "Other sessions", sessions_ok, sessions_detail))
+
     # 4. R2: a cloud password we do not hold means the buyer cannot finish the sale.
     gap = bool(account.twofa_present) and account.twofa_password_enc is None
     report.checks.append(

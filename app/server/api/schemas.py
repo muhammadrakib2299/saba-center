@@ -87,6 +87,9 @@ class AccountSummary(BaseModel):
     facts and the UI must never present one as the other."""
     blocker: str | None = None
     """The first readiness check that fails, when ``ready`` is False on a sellable account."""
+    other_sessions: int | None = None
+    """Authorizations besides ours at the last verification — what a buyer refuses to pay for
+    (**B7b**). ``None`` is "nobody has looked", which is not the same as ``0``."""
     hand_sale_offer_id: int | None = None
     """The hand-sale holding this account, if one is open.
 
@@ -131,6 +134,7 @@ class AccountSummary(BaseModel):
             is_stale=(account.last_verified_at is None or account.last_verified_at < stale_before),
             ready=ready,
             blocker=blocker,
+            other_sessions=account.other_sessions,
             hand_sale_offer_id=hand_sale_offer_id,
         )
 

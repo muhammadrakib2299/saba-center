@@ -103,6 +103,15 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       blocked state (§81):* the seller reading buyer history would drive those automatically
       instead of the operator pasting into the Reconcile modal.
 
+- [ ] **Other sessions are counted but nothing can clear them (D46).** `accounts.other_sessions`
+      now records what a buyer refuses to pay for, and the readiness check says so before the
+      number is handed over. What an operator still cannot do from the app is *act* on it —
+      **Q10** answered *no* to resetting an account's other authorizations, and the forensics
+      say why: after a sale the buyer's own session is one of the "others". The open question is
+      whether there is a safe moment **before** the hand-over to offer it, with the buyer's
+      agreement. Until then the count is advice, and the operator's remedy is to sell that number
+      to a buyer that does not check.
+
 - [ ] **A blocked sale has no sign-out action (SESSION §81).** When TG GET answers a hand-sale
       with *"active session … Please wait 24 hours"*, the Sales row now reads **blocked · sign
       out** — but there is nowhere on the page to *do* it. The account was marked `sold` by the

@@ -648,6 +648,9 @@ export type AccountSummary = {
   /** Server-derived: the six readiness checks. sellable = in the pool; ready = sellable now. */
   ready: boolean;
   blocker: string | null;
+  /** Authorizations besides ours at the last verification — what a buyer refuses to pay for.
+   *  `null` is "nobody has looked", which is not the same as `0`. */
+  other_sessions: number | null;
   /** The hand-sale holding this account, if one is open. An `offered` account is normally a run
    *  mid-conversation; this distinguishes a sale the operator started and has not finished, so
    *  the row can offer the way back into it. */

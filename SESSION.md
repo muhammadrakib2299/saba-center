@@ -7858,3 +7858,87 @@ all — the evidence is for a miss; a hit needs no defence.
 **Files.** `infra/telegram/gateway.py` (`ServiceChatState`) · `infra/telegram/telethon_gateway.py`
 · `infra/telegram/fake.py` · `services/verification.py` · `config.py` ·
 `features/inventory/ManualSell.tsx` · `tests/test_a_missing_login_code_says_why.py`.
+
+---
+
+## 91 · 2026-09-01 — The session that blocks a sale is the one nobody was counting
+
+**Asked:** a forensic investigation of two sales TG GET refused with *"Cannot verify the account
+with number +…, you have an active session you haven't logged out from. Please wait 24 hours"* —
+`+34691448320` and `+5977438119`. Trace everything before changing anything.
+
+### What the record actually says
+
+**Our own session was not the problem, and this is provable.** For both offers:
+`sign_out_required=1`, `signed_out=1`, an archive manifest listing `account.session` ·
+`sidecar.json` · `credential.enc`, and a `settlement.signed_out` audit line **five seconds** after
+the sale (`20:02:13 → 20:02:18` and `17:03:30 → 17:03:35`). The vault holds no `account.session`
+for either number — `log_out()` deleted it. TG GET's window is 3600s, so our authorization had
+been revoked for an hour before the buyer's check.
+
+**Nothing in this process can hold or resurrect a session.** There is no client cache, no pool, no
+reconnect and no keep-alive: all five `account_session()` call sites open a client per operation
+and close it in a `finally`. `seller_health` touches `SellerAccount` only. `verify_sweep`'s
+`stale_candidates` excludes `sold`. The task history for both numbers is identical and clean —
+`verify_account` → `conversation_scan` → `read_login_code` → `settle_offer` → `purge_sessions`,
+every one `done`, one attempt, no errors. The archived `.session` copy is of a **revoked** auth
+key and cannot sign in.
+
+**The frontend was not lying either.** Sale #2 reading *verified* on screen while the DB said
+otherwise turned out to be the operator's own verify → unverify → verify → unverify sequence
+across the day, each with an audit row. Backend and screen agree.
+
+### Root cause
+
+**`authorizations()` had no callers.** It has existed in the port, the Telethon adapter and the
+fake since P1, carrying the docstring *"Other live sessions. TG GET refuses to pay while one
+exists (**B7b**)"*, and returning exactly the sessions where `not a.current`. Nothing in the
+product has ever called it. A resold account carries the registrator's login and often an earlier
+buyer's attempt; the number that decides whether a sale can complete was never read, never
+stored, never shown. **N22** again — a capability with no control is not a feature.
+
+Both accounts failed for that one reason, and their common path is every hand-sale's path.
+
+### Secondary findings
+
+- **The operator finds out too late, and from the wrong place.** The six readiness checks are
+  deliberately network-free, so none could see this. The drawer said *ready* about numbers that
+  could not verify.
+- **The Sales page says `overdue`, not `blocked`.** `sales.blocked_at` and the *blocked · sign
+  out* Window exist (§81), and `parse_event` handles both messages exactly — I ran them:
+  `kind=blocked`, right phone, `verification_seconds=86400`. But nothing ingests the buyer's words
+  automatically and reconciliation has never run on this machine, so `blocked_at` is NULL on both
+  and the column tells the operator to chase the buyer.
+- **One real reconnection hole, not yet triggered.** `conversations.run_scan` was the only
+  `account_session()` caller with no `sold` guard. A scan queued before a sale and leased after it
+  would sign us back in to the buyer's account. Both scans here ran before their sale; nothing
+  prevented the other order.
+
+### Done
+
+`accounts.other_sessions` / `other_sessions_at` (migration `d4a7f1b60e29`), read during
+`verify_account` beside the snapshot — the one moment the account is open and the connection is
+already paid for. It can never change a verdict: the read has its own guard, and a failure leaves
+the previous count alone. `NULL` means nobody looked, which is not `0`.
+
+A **seventh readiness check**, network-free like the other six, under *Signs in* because it is
+learned on the same dial — so the hand-sale drawer says a number will be refused *above step 1*,
+which is where the number is handed to the buyer. And the `sold` guard on `run_scan`.
+
+**Counted, not killed** (**D46**). **Q10** answered *no* to resetting other authorizations, and
+the forensics show why that is right rather than merely cautious: after a sale the buyer's own
+session is one of the "others", so resetting would revoke the credential we just sold.
+
+### Not done, deliberately
+
+The blocked-sale sign-out action stays open (TODO, §81) — it touches the `log_out` path and wants
+its own session. Nothing was done to the two affected sales: their remedy is TG GET's own 24
+hours, and pasting the two messages into Reconcile so the Window reads *blocked · sign out*.
+
+**Verified.** `ruff` clean, `tsc` clean, the UI builds, the full suite passes. Eight tests in
+`test_a_sold_account_is_not_ours_any_more.py`, both affected numbers parameterised.
+
+**Files.** `infra/models.py` · `migrations/versions/d4a7f1b60e29_account_other_sessions.py` ·
+`services/verification.py` · `services/readiness.py` · `services/conversations.py` ·
+`api/schemas.py` · `infra/telegram/fake.py` · `app/web/src/api/client.ts` ·
+`tests/test_a_sold_account_is_not_ours_any_more.py` · docs: DECISIONS (**D46**), UI-UX, TODO.

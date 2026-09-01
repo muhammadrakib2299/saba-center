@@ -24,7 +24,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..domain.errors import ConflictError, NotFoundError
-from ..domain.states import ConversationScanStatus, ConversationType
+from ..domain.states import Availability, ConversationScanStatus, ConversationType
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, AccountConversation, ConversationScan, SellerAccount
@@ -431,6 +431,18 @@ async def run_scan(scan_id: int, *, store_details: bool = False, owner: str = "w
             account = session.get(Account, scan.account_id)
             if account is None or account.deleted_at is not None:
                 raise NotFoundError("The account for this scan no longer exists.")
+            # A sold account belongs to the buyer, and connecting as one would put a fresh
+            # authorization on a number they are trying to take sole possession of — the exact
+            # condition that makes a buyer refuse to pay (**B7b**).
+            #
+            # This was the only `account_session()` caller without the guard: `verify_account`
+            # refuses a sold account, `read_login_code` refuses one, a run's pre-flight refuses
+            # one. A scan queued before a sale and leased after it had nothing to stop it.
+            if account.availability is Availability.SOLD:
+                raise ConflictError(
+                    "That account is sold; scanning it would sign us back in to the buyer's "
+                    "account."
+                )
             if not _acquire_lease(session, account, owner, seconds=SCAN_LEASE_SECONDS):
                 raise ConflictError(f"{account.phone} is already in use by {account.lease_owner}.")
             credential = build_credential(session, account)

@@ -308,6 +308,26 @@ class Account(Base):
     imported_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     last_verified_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
     verify_result: Mapped[str | None] = mapped_column(String(24))
+    other_sessions: Mapped[int | None] = mapped_column(Integer)
+    """How many authorizations besides ours were live at the last verification.
+
+    **This is what a buyer refuses to pay for.** TG GET's *"you have an active session you
+    haven't logged out from. Please wait 24 hours"* is not about our session — settlement
+    revokes that, provably, seconds after the sale — it is about every *other* session the
+    account still carries, typically the registrator's. `authorizations()` has existed since P1
+    with that exact docstring (**B7b**) and was called by nothing, so the number that decides
+    whether a sale can complete was never once read (**M11**).
+
+    Recorded, never acted on: **Q10** asked whether the app may reset an account's other
+    authorizations and answered *no*. Terminating them after the buyer has signed in would
+    revoke the **buyer's** session, and before the sale it destroys sessions we do not own. So
+    this is reported to the operator and the decision stays theirs.
+
+    ``None`` means nobody has looked — an account verified before this existed — which is a
+    different fact from ``0`` and is drawn differently."""
+    other_sessions_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When that count was taken. It ages: a number clean an hour ago can have been signed
+    into since, so the drawer shows the age rather than implying it is live."""
 
     held_reason: Mapped[str | None] = mapped_column(Text)
     disposition: Mapped[AccountDisposition | None] = mapped_column(

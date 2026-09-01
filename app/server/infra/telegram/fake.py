@@ -48,6 +48,9 @@ class FakeAccount:
     service_chat: ServiceChatState = field(default_factory=lambda: ServiceChatState())
     """What the service chat holds when no code is found — the evidence a miss reports."""
     other_authorizations: list[str] = field(default_factory=list)
+    authorizations_raise: str | None = None
+    """Make ``authorizations()`` fail. Telegram does refuse this call sometimes, and a fact the
+    verifier could not read must never become a verdict about the account."""
     detail: str = ""
     retry_after_s: int | None = None
     photo: bytes | None = None
@@ -192,6 +195,9 @@ class FakeAccountSession:
         return self._state.service_chat
 
     async def authorizations(self) -> list[str]:
+        self._gateway.calls.append(("authorizations", self._credential.phone))
+        if self._state.authorizations_raise:
+            raise RuntimeError(self._state.authorizations_raise)
         return list(self._state.other_authorizations)
 
     async def log_out(self) -> None:

@@ -240,6 +240,7 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
     # So one pass under-reports the sellable inventory, and the operator has no way to tell a
     # transient hang from a real one by looking. Retry once, and only for UNREACHABLE — every
     # other outcome is Telegram's answer and re-asking would just cost a dial.
+    other_sessions: int | None = None
     for attempt in range(1 + UNREACHABLE_RETRIES):
         client = None
         try:
@@ -251,6 +252,26 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             # face is on the number they are about to sell.
             if result.outcome in (VerifyOutcome.ALIVE, VerifyOutcome.NEEDS_2FA):
                 snapshot = await asyncio.wait_for(client.snapshot(), timeout=timeout)
+                # And the number that decides whether the sale can complete at all.
+                #
+                # A buyer refuses to credit an account it cannot take sole possession of —
+                # TG GET says it outright, *"you have an active session you haven't logged
+                # out from"* (**B7b**) — and that is not about our session: settlement
+                # revokes ours seconds after the sale. It is about the registrator's login,
+                # or an earlier buyer's attempt, still authorized on the number.
+                #
+                # `authorizations()` was written for exactly this and had no callers, so the
+                # fact was unobtainable anywhere in the product. Read here because this is
+                # the one moment the account is open and the connection is already paid for
+                # — the same argument the snapshot above makes. It must never change the
+                # verdict, so it gets its own guard: an account is not unreachable because
+                # Telegram would not list its sessions.
+                try:
+                    others = await asyncio.wait_for(client.authorizations(), timeout=timeout)
+                except Exception as exc:  # never a verdict, only a fact
+                    log.info("verify.authorizations_unreadable", phone=phone, detail=str(exc)[:120])
+                else:
+                    other_sessions = len(others)
         except TimeoutError:
             # Same correction as the connect path: this timeout covers `whoami` and
             # `snapshot`, both of which happen *after* the exit has already carried a
@@ -322,6 +343,14 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
 
         if snapshot is not None:
             _store_snapshot(account, snapshot)
+
+        # Only when it was actually read. A failed read leaves the previous count and its
+        # timestamp alone, so an unreadable answer never masquerades as "clean now".
+        if other_sessions is not None:
+            account.other_sessions = other_sessions
+            account.other_sessions_at = utcnow()
+            if other_sessions:
+                log.info("verify.other_sessions", phone=phone, count=other_sessions)
 
         # D41 — an account Telegram refuses is not inventory. The verdict is recorded first,
         # so the account's own history says why it went, and then the row goes and the pair

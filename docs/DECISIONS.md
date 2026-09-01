@@ -744,3 +744,49 @@ anything is agreed. That is the honest reading — it *is* spoken for — and it
 guarantee that nothing else takes it.
 **Reconsider if:** hand-sales are ever run by more than one operator against one server, where
 the reservation should name *who* holds it rather than only *that* it is held.
+
+---
+
+### D46 — The session that blocks a sale is the one we do not own, and we count it rather than kill it
+
+*2026-09-01, from the forensics on two refused sales.*
+
+**The evidence first.** TG GET refused `+34691448320` and `+5977438119` with *"you have an active
+session you haven't logged out from. Please wait 24 hours"*. Our own session was not the cause,
+and the record proves it: `offers.signed_out` is true for both, each carries an archive manifest
+and a `settlement.signed_out` audit line **five seconds** after the sale, the vault holds no
+`account.session` for either (`log_out()` deleted it), and TG GET's window did not close until an
+hour later. There is no client cache, no pool, no reconnect and no keep-alive anywhere in the
+process — every client is opened per operation and closed in a `finally`.
+
+**So the session was one nobody was counting.** A resold account carries the registrator's login,
+and often an earlier buyer's attempt. `authorizations()` — *"Other live sessions. TG GET refuses
+to pay while one exists (**B7b**)"* — has existed in the port, the Telethon adapter and the fake
+since P1 and had **no callers**. The one number that decides whether a sale can complete was
+never read, never stored and never shown. **N22** again: a capability with no control is not a
+feature.
+
+**Counted, not killed.** **Q10** asked whether the app may reset an account's other
+authorizations and answered *no*, and the forensics say why that answer is right rather than
+merely cautious: by the time a sale is settled the buyer has signed in, so *their* session is one
+of the "others" — resetting would revoke the credential we just sold. Before the sale it destroys
+sessions we do not own and cannot account for. So `accounts.other_sessions` records what was
+live at the last verification and the operator decides.
+
+**Read where the connection is already paid for.** The count is taken during `verify_account`,
+beside the snapshot, for the same reason: it is the one moment the account is open. It can never
+change a verdict — an account is not unreachable because Telegram would not list its sessions —
+so the read has its own guard and a failure leaves the previous count untouched. `NULL` means
+nobody has looked, which is a different fact from `0` and is drawn differently.
+
+**And it is shown before the number is handed over.** A seventh readiness check, network-free
+like the other six because it reads the stored fact. The hand-sale drawer already leads with
+readiness above step 1 — precisely because step 1 sends the number to a buyer and nothing reaches
+Telegram until step 2.
+
+**Cost:** the count is as old as the last verification, and a number clean an hour ago can have
+been signed into since; the check says "at the last check" rather than implying it is live. Every
+account imported before this reads *not checked* until it is verified again.
+**Reconsider if:** an observation shows a buyer tolerating other sessions — the check would
+become per-buyer rather than global. Or if **Q10** is ever revisited with a buyer's agreement,
+in which case resetting belongs *before* the hand-over and never after it.

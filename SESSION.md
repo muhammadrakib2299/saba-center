@@ -8376,3 +8376,48 @@ the end-to-end consequence that a failure after the plus-form hand-over still pa
 **Files.** `services/selling.py` (`_e164`, `_was_submitted`, the `submit_account` default) ·
 `tests/test_the_number_is_handed_over_in_e164.py` (new) · `tests/test_the_whole_flow.py` ·
 docs: ANALYSIS (**Q6** corrected), ROADMAP, BUYERS (§5), WORKFLOWS (§4.3), PRODUCT (glossary).
+
+---
+
+## 98 · 2026-09-01 — Reset to fresh again, and what the Sales page was actually showing
+
+**Asked:** wipe everything showing on Dashboard, Inventory, Sales and Imports — *"make the
+database fully fresh, then i will re run the project and imports accounts again"*.
+
+**Looked before deleting**, per OPERATIONS §5. What was there: **14 accounts** (11 sellable, 2
+set aside, 1 unverified), **689 offers**, 4 runs, **2 imports** — `D:\Telegram Accounts\Active\`
+`Batch08` (12 pairs) and `Batch07` (73) — **142 quarantine rows** (71 refused pairs, all
+`dead_session`), 86 exits, one seller account (`Adip Mahmud`, already unauthorised), and 87
+`.session` files in the vault. The source folders are intact — **320 `.session` files** across
+eight batches — which is what made the wipe safe rather than merely possible.
+
+**And 477 sales worth $344.04, every one of them `source = buyer_history`.** Not one came from
+this machine's own selling. They are the buyers' own credit messages from 2026-08-04 to 08-31,
+booked when the connected account's ninety days of history met the record-reader that §96 wired
+up (**D24**). TODO warned this exact thing would happen on the first pass over a freshly
+connected account, and it did; the operator saw a Sales page full of money it had not made
+today, which is what prompted the reset. It is the feature working, and it is also a good reason
+to look at that page once after connecting an account rather than after a hundred rows have
+accumulated.
+
+**Moved, not deleted.** `data/` → `data.wiped-20260901-111433/`, the whole directory, for the
+reason §94 gives: the wrapped vault key is a `settings` row *inside* `app.db`, so key and vault
+have to travel together or every `credential.enc` and every encrypted backup becomes
+permanently undecryptable. A *partial* move is the arrangement to avoid. 19 MB, 87 session files
+and five encrypted backups went with it, and recovery is one `mv` back.
+
+**Then the real startup path, once.** Schema rebuilt to head `d4a7f1b60e29`, the four buyers
+re-seeded with their ten markers, and the vault reads `initialised: false` — a **new passphrase**
+on first unlock, and the old backups belong to the old key. Verified table by table: accounts,
+sales, offers, runs, imports, quarantine, sellers, proxies, buyer messages, account events and
+transcripts all **0**, and the vault holds no session file. What is left is what a fresh install
+has: four buyers, their markers, the scheduler's job clocks. The app was stopped again and its
+lock removed, so the operator's own `run.cmd` starts clean.
+
+**Owed, and unchanged by this.** `.env` on this machine still carries `TGSELL_SAFE_MODE=false`
+from §77's live run. Since **D48** that is never needed to sell — a confirmed sale opens the door
+for its own accounts — so *off* now means only that the guard is gone for everything. It should
+go back to `true`; left alone here because a machine's `.env` is the operator's, not a session's.
+
+**Files.** On this machine only (untracked): `data/` rebuilt, `data.wiped-20260901-111433/`.
+Tracked: SESSION.md · docs/TODO.md (the machine-state table).

@@ -22,7 +22,7 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 >
 > | Machine | Stock, read from `data/app.db` | Schema |
 > |---|---|---|
-> | **The laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **50 accounts** — 4 sellable, 1 held, 7 sold (all by hand, 28–29 Aug), 7 unverified, 31 dead · 2 seller accounts connected · both price channels attached · **6,389 buyer messages and 633 channel posts on record** | `d9a4c2e7b1f3` — `e2f7a9c14d58` (head) applies at the next restart (§67) |
+> | **The laptop** (this one), `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
 > | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automations` (`DESKTOP-1USL5GS`) | reset to **0 accounts** again on 2026-08-31 (§71) — no accounts, no sales, no exits, no seller connected. Backup at `..\TGSell_data_backup_20260831_161530`; source pairs at `..\Sellable-7` | `e2f7a9c14d58` — at head |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
 

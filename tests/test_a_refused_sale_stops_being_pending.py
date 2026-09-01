@@ -139,3 +139,129 @@ def test_a_refused_sale_is_no_longer_chased(sold_by_hand: int) -> None:
     with session_scope() as session:
         keys = {notice["key"] for notice in notifications.collect(session)}
         assert "sales_overdue" not in keys, "a refused sale is not overdue, it is finished"
+
+
+# ------------------------------------------- the row carries what the cell needs
+
+
+def test_a_sale_row_carries_the_number_and_the_dial_code(sold_by_hand: int, client) -> None:
+    """The Sales table draws the same Number and Country cells as Inventory, and those need
+    more than the masked string the row used to carry.
+
+    `PhoneCell` reveals and copies, so it needs the number itself; `CountryCell` prints
+    `🇺🇦 Ukraine +380`, so it needs the dial code. Neither was in `SaleOut`, which is why the
+    same account read two different ways on two screens.
+    """
+    client.post("/api/v1/auth/unlock", json={"passphrase": "test-passphrase-123"},
+                headers={"X-Requested-With": "tg-sell"})
+    body = client.get("/api/v1/sales").json()
+    row = next(item for item in body["items"] if item["id"] == sold_by_hand)
+
+    assert row["phone"] == PHONE, "the number itself, for reveal-and-copy"
+    assert row["phone_masked"] != PHONE, "and still masked by default"
+    assert row["country_iso"] == "ua"
+    assert row["dial_code"] == "+380", "so the country reads the way Inventory prints it"
+
+
+def test_a_sale_reconstructed_from_a_credit_message_still_knows_its_country(
+    data_dir, tmp_path
+) -> None:
+    """The number *is* the country, and it is there whether the account is or not.
+
+    A sale rebuilt from a buyer's own credit message names a number this machine may never
+    have held, so `account` is None — and the country was simply left NULL. On a freshly
+    connected account that is every sale there is: 456 of them read *Unknown · no country*
+    while their numbers said Greece and Ukraine in plain sight, and the by-country chart
+    collapsed to a single "??" bar.
+
+    Inventory's column has always been "resolved from the number itself; the sidecar is only
+    a fallback". This is the same rule where there is no sidecar.
+    """
+    from sqlalchemy import select as _select
+
+    with session_scope() as session:
+        seed_buyers(session)
+
+    # +380… Ukraine, and no account for it anywhere in inventory.
+    with session_scope() as session:
+        reconciliation.ingest(
+            session,
+            get_buyer(session, BUYER),
+            [
+                "🎉 Congratulations, the number +380964802015 has been verified and 0.70$ "
+                "has been added to your account ✅"
+            ],
+        )
+
+    with session_scope() as session:
+        sale = session.scalar(_select(Sale).where(Sale.account_phone == "380964802015"))
+        assert sale is not None, "the credit should have booked a sale"
+        assert sale.account_country_iso == "ua", "the country was in the number"
+
+
+def test_a_number_e164_cannot_place_stays_honestly_unknown(data_dir, tmp_path) -> None:
+    """`resolve_country` returns None rather than guessing, and that must survive to the row —
+    an invented country is worse than none, because routing acts on it (**R4**)."""
+    from sqlalchemy import select as _select
+
+    with session_scope() as session:
+        seed_buyers(session)
+    with session_scope() as session:
+        reconciliation.ingest(
+            session,
+            get_buyer(session, BUYER),
+            [
+                "🎉 Congratulations, the number +9999999999 has been verified and 0.10$ "
+                "has been added to your account ✅"
+            ],
+        )
+    with session_scope() as session:
+        sale = session.scalar(_select(Sale).where(Sale.account_phone == "9999999999"))
+        assert sale is not None
+        assert sale.account_country_iso is None, "unplaceable is not a country"
+
+
+def test_a_confirmation_with_no_amount_is_unpriced_rather_than_free(data_dir, tmp_path) -> None:
+    """BOT - STAR confirms without ever naming a figure.
+
+        🎉 Congratulations, number +66820937389 confirmed
+
+    Its offer was on an inline button, which is not message text and never reaches the
+    record. Booking that at zero says the sale earned nothing — on this machine it would
+    have added 140 sales worth $0.00 and pulled the average sale from $0.72 to $0.55, all
+    from a parser's silence rather than anything a buyer did.
+    """
+    from sqlalchemy import select as _select
+
+    with session_scope() as session:
+        seed_buyers(session)
+    with session_scope() as session:
+        reconciliation.ingest(
+            session,
+            get_buyer(session, "botstar"),
+            ["🎉 Congratulations, number +66820937389 confirmed\n\nSend command /help to view the guide."],
+        )
+
+    with session_scope() as session:
+        sale = session.scalar(_select(Sale).where(Sale.account_phone == "66820937389"))
+        assert sale is not None, "the buyer confirmed it; it is a sale"
+        assert sale.price_cents == 0, "there is no figure to record"
+        assert sale.price_source == "unstated", (
+            "and the row has to say the price is unknown, not zero"
+        )
+        assert sale.account_country_iso == "th", "the number is Thai"
+
+
+def test_a_buyer_that_states_its_price_is_untouched(data_dir, tmp_path) -> None:
+    """The other two name the amount, and must keep saying so."""
+    from sqlalchemy import select as _select
+
+    with session_scope() as session:
+        seed_buyers(session)
+    with session_scope() as session:
+        reconciliation.ingest(session, get_buyer(session, BUYER), [CREDITED])
+
+    with session_scope() as session:
+        sale = session.scalar(_select(Sale).where(Sale.account_phone == PHONE))
+        assert sale.price_cents == 70
+        assert sale.price_source == "bot_field"

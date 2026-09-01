@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..domain.buyer_messages import BuyerEvent, EventKind, parse_balance, parse_event
+from ..domain.phones import resolve_country
 from ..domain.states import AccountEventKind, Availability, Liveness, OfferState, Verdict
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
@@ -386,16 +387,45 @@ def _apply(
         if _finalize_sale(session, sale, offer, event, source=source, at=when):
             report.sales_verified.append(event.phone)
     else:
+        # "Nothing was said" and "nothing was paid" are different facts, and this used to
+        # write both as 0.
+        #
+        # TG GET and TG-Lion put the amount in the credit itself ("… and 0.70$ has been
+        # added"). BOT - STAR does not: its confirmation is "🎉 Congratulations, number
+        # +66820937389 confirmed" and the offer was only ever on an inline button — which is
+        # not message text, so it is not in the record at all. Booking those at zero would
+        # have added 140 sales worth $0.00 to this machine's books, understating the money
+        # and pulling the average sale from $0.72 to $0.55 for no reason but a parser's
+        # silence.
+        #
+        # The price is not guessed from the price list either: a quote today is not what a
+        # buyer paid three weeks ago, and this file's whole purpose is to make the books
+        # agree with what the buyer actually said.
         price = event.price_cents or 0
+        price_source = "bot_field" if event.price_cents is not None else "unstated"
         session.add(
             Sale(
                 offer_id=offer.id,
                 buyer_id=buyer.id,
                 account_phone=event.phone,
-                account_country_iso=account.country_iso if account else None,
+                # The number is the country, and it is here whether the account is or not.
+                #
+                # A sale reconstructed from a buyer's own credit message names an account
+                # this machine may never have held — `account` is then None and this was
+                # simply NULL, which is how 456 sales came to read *Unknown · no country* on
+                # the Sales page while their numbers said Greece, Ukraine and Swaziland in
+                # plain sight. The Inventory column has always been documented as "resolved
+                # from the number itself; the sidecar is only a fallback"; this is the same
+                # rule, applied where there is no sidecar to fall back to.
+                #
+                # `resolve_country` returns None rather than guessing when E.164 cannot place
+                # the number, so an unresolvable one still reads *Unknown* honestly.
+                account_country_iso=(
+                    account.country_iso if account else None
+                ) or resolve_country(event.phone).iso,
                 price_cents=price,
                 quoted_price_cents=offer.quoted_price_cents,
-                price_source="bot_field",
+                price_source=price_source,
                 raw_price_line=event.raw[:500],
                 sold_at=when,
                 verified_at=when,
@@ -403,7 +433,7 @@ def _apply(
             )
         )
         offer.price_cents = price
-        offer.price_source = "bot_field"
+        offer.price_source = price_source
         report.sales_recorded += 1
         report.revenue_cents += price
 

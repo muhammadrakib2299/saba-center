@@ -860,9 +860,16 @@ class ReconcileResultOut(BaseModel):
 
 class SaleOut(BaseModel):
     id: int
+    phone: str = ""
+    """The number itself, so the row can offer the same reveal-and-copy the Inventory table
+    does. Masking is a display affordance here, not a boundary — `AccountSummary` has always
+    sent both, and a sale the operator made is a number they already hold."""
     phone_masked: str
     country_iso: str | None
     country_name: str | None = None
+    dial_code: str | None = None
+    """So the country reads `🇵🇹 Portugal +351` as it does on Inventory, rather than the
+    flag and name alone."""
     buyer: str
     price_cents: int
     price_display: str

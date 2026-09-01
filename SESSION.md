@@ -8727,3 +8727,90 @@ refuses one.
 `app/server/api/schemas.py` · `app/server/api/routes/sales.py` ·
 `app/web/src/api/client.ts` · `app/web/src/features/sales/SalesPage.tsx` ·
 `tests/test_a_refused_sale_stops_being_pending.py` (new) · SESSION.md · docs/TODO.md.
+
+---
+
+## 102 · 2026-09-01 — The Number column, and why BOT - STAR had no sales
+
+**Asked:** show the full number with a `+` in the Sales table; make Number and Country read the
+way Inventory's do; the *By buyer, and by country* panel should show real names. Then: BOT -
+STAR has a huge Buyer history full of `🎉 Congratulations, number +66820937389 confirmed` and
+the Sales page shows nothing for it — find the bug.
+
+### The cells
+
+`PhoneCell` already rendered `+<number>` and copied `+<number>`; it only needed forcing open,
+and the column now filters and sorts on the number that is actually on screen rather than the
+masked string. Masking earns its place on Inventory, a working list of live credentials; a sale
+is a finished record of a number that has already gone, and this is the page where it gets
+matched against a line in a buyer's chat — where it appears in full.
+
+The first render came out **`+undefined`**. The frontend is served from `dist/` per request but
+the Python process was still the one started before `SaleOut` gained `phone`, so the field was
+not there. Worth recording because the previous check had *looked* fine: the masked string
+rendered, and the missing field hid behind it.
+
+Country now passes `dial`, as Inventory does. The by-country bars said `?? ??` — the summary
+sends the literal `"??"` for a sale with no country and the chart drew it as both label and
+flag; it says **Unknown** now, the word `CountryCell` has always used.
+
+### The full numbers made a bug visible
+
+`+306934197512` is Greece. `+26879671116` is Swaziland. **Every one of 456 sales read *Unknown ·
+no country*** while its number said otherwise, because `reconciliation` set the country from the
+*account* — and a sale rebuilt from a buyer's credit message names a number this machine never
+held, so it was NULL. Inventory's column has always been documented as *"resolved from the
+number itself; the sidecar is only a fallback"*. Fixed at the root, and a migration recovered
+all 456. A number E.164 cannot place still reads *Unknown* rather than being guessed at.
+
+### Why BOT - STAR had no sales
+
+`buyer_messages.event_kind` is a **cache of `parse_event` written once, when the message is
+stored**, and nothing has ever re-derived it. `reconcile_from_record` then selects on
+`event_kind IN ('sold','received','rejected','blocked','frozen')`.
+
+BOT - STAR's 1,673 messages were stored while it was inactive and the parser had no BOT - STAR
+patterns at all, so every confirmation carries `event_kind = NULL`:
+
+```
+botstar   (NULL)   731      ← the 🎉 Congratulations lines
+botstar   sold       0
+```
+
+Giving the parser its patterns in §100 did not, and could not, reach them. **Any** parser
+improvement is dead for messages already stored — this is structural, not about one buyer. The
+migration re-derives the blanks (it also picked up the 24 TG GET refusals §101 had just taught
+the parser to read). Watermarks are deliberately not rewound: BOT - STAR has none, and TG GET's
+24 refusals name no sale to mark.
+
+### The trap in the fix
+
+Applying it produced **140 BOT - STAR sales at $0.00**, and that was nearly shipped. BOT - STAR
+confirms without naming a figure — its offer is on an inline button, which is not message text
+and never reaches the record. Zero would have understated the money and pulled **Average sale
+from $0.72 to $0.55**, a collapse caused by a parser's silence rather than anything a buyer did.
+
+So a SOLD event with no amount is recorded `price_source = "unstated"`: the row shows **`—`**
+rather than `$0.00`, and the average is taken over priced sales with the tile saying how many
+stated no amount. The price is *not* inferred from the price list — a quote today is not what a
+buyer paid three weeks ago, and this file's whole job is to make the books agree with what the
+buyer actually said.
+
+### Verified
+
+Three migrations, each run against a **copy** of the live database before the live one. Live
+afterwards: 596 sales, BOT - STAR 140 (all `unstated`), 0 sales without a country, average
+holding at $0.72. 11 tests on this file, each checked against the old code.
+
+**Left open, and recorded:** those 140 are all *unrecognised* — numbers BOT - STAR paid for that
+this machine has no account for, which is expected on a fresh install and is still real
+information. And the general shape of the bug: a stored `event_kind` is a snapshot of a parser
+that keeps changing, with nothing that notices when they diverge.
+
+### Files
+
+`app/server/services/reconciliation.py` · `app/server/api/{schemas,routes/sales}.py` ·
+`app/server/migrations/versions/{c4d8b1e73f20_sales_recover_their_country_from_the_number,
+d6a2f04b8e15_a_stored_message_kind_is_a_cache_of_the_parser}.py` ·
+`app/web/src/api/client.ts` · `app/web/src/features/sales/SalesPage.tsx` ·
+`tests/test_a_refused_sale_stops_being_pending.py` · SESSION.md · docs/TODO.md.

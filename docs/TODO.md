@@ -7,7 +7,10 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-01** (SESSION.md §101 — the Sales table keeps all nine of its
+Last updated: **2026-09-01** (SESSION.md §102 — BOT - STAR's 1,673 messages produced no
+sales because `buyer_messages.event_kind` is a cache of the parser written once at store time
+and never re-derived; re-deriving it also recovered every sale's country from its own number.
+§101 — the Sales table keeps all nine of its
 columns, because the five that look dead are only empty on history-imported rows; what was
 actually wrong is that *Verified* showed two states over a three-state fact, and `rejected_at`
 was read in three places and written in none. §100 — BOT - STAR stops being inert: its
@@ -33,7 +36,7 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 > | Machine | Stock, read from `data/app.db` | Schema |
 > |---|---|---|
 > | **The laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
-> | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | re-cloned 2026-09-01 at a **new path** (the old tree was `TG_Sell_Automation***s***`, trailing `s`, and is gone — it took the machine's `.env` with it). **0 accounts, 0 sales, 0 offers, 0 imports, 0 exits.** One seller connected: `+8801351643115` (`@klmpopp`), 97 conversations · 40 bots · 13 groups · 38 channels, 8,771 buyer-history messages and 464 posts on record, reaching all four buyers. No source pairs on this machine — `D:\Telegram Accounts\` does not exist here | `b2e6d90a5c31` — at head |
+> | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | re-cloned 2026-09-01 at a **new path** (the old tree was `TG_Sell_Automation***s***`, trailing `s`, and is gone — it took the machine's `.env` with it). **0 accounts, 0 sales, 0 offers, 0 imports, 0 exits.** One seller connected: `+8801351643115` (`@klmpopp`), 97 conversations · 40 bots · 13 groups · 38 channels, 8,771 buyer-history messages and 464 posts on record, reaching all four buyers. No source pairs on this machine — `D:\Telegram Accounts\` does not exist here | `d6a2f04b8e15` — at head |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
 
 ---
@@ -81,6 +84,24 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       writing — the lines arrive in the buyer record and stop there. Until reconciliation reads
       them (below), `verified_at` means *a person looked*, not *the money landed*, and the Sales
       page cannot tell the two apart.
+
+- [ ] **A stored `event_kind` is a snapshot of a parser that keeps changing.**
+      `buyer_messages.event_kind` is written once, by `_annotate`, at the moment a message is
+      stored — and `reconcile_from_record` selects on it. So a pattern added later reaches
+      nothing already on record: BOT - STAR's 1,673 messages sat with `event_kind = NULL` and
+      produced **zero sales** while its Buyer history tab showed 140 confirmations in plain
+      sight (§102). §102's migration re-derived the blanks once. Nothing stops it happening
+      again the next time a pattern is added — and the message that goes unread is, by
+      definition, one nobody is looking for. Options: stamp a parser version beside the kind
+      and re-derive when it moves; or drop the cached column and parse on read, which costs a
+      few thousand regex passes per reconcile and is probably cheap enough.
+
+- [ ] **140 BOT - STAR sales have no price, and never will.** Its confirmation names no amount
+      — the offer lives on an inline button, which is not message text and never reaches
+      `buyer_messages`. They are recorded `price_source = "unstated"` and read `—` rather than
+      `$0.00` (§102), and the average excludes them. The money was real: the bot's own button
+      said *You will get 0.32$*. Recovering it means capturing button labels into the record, or
+      pricing the sale from the offer at the time it was made — neither is done.
 
 - [ ] **A marker is not an event, and nothing checks that they agree.** §100 gave TG GET's
       "Number verification expired.. Nothing was added to your balance.." a *marker*, which

@@ -1523,9 +1523,13 @@ export type MarkerTestResult = {
 
 export type SaleRow = {
   id: number;
+  /** The number itself, so the row can reveal and copy it the way Inventory does. */
+  phone: string;
   phone_masked: string;
   country_iso: string | null;
   country_name: string | null;
+  /** So the country cell reads `Portugal +351`, as Inventory's does. */
+  dial_code: string | null;
   buyer: string;
   price_cents: number;
   price_display: string;

@@ -7,7 +7,9 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-01** (SESSION.md §103 — the Imports domain audited against two
+Last updated: **2026-09-01** (SESSION.md §104 — plain words on the Imports page, and the
+same quarantine counted as 22 files in two places and 11 numbers in a third. §103 — the
+Imports domain audited against two
 real deliveries: the history row said *Imported 11* for a batch that gained zero accounts, and
 a folder could be imported twice at once. §102 — BOT - STAR's 1,673 messages produced no
 sales because `buyer_messages.event_kind` is a cache of the parser written once at store time
@@ -393,6 +395,18 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 ---
 
 ## 🟡 Smaller, and the known-unproven
+
+- [ ] **Dead & broken lists one row per file, so every number appears twice.** A refused pair
+      puts its `.session` and its `.json` in quarantine, so eleven dead accounts fill
+      twenty-two rows and the same masked number repeats down the table. The badge counts
+      numbers (§104) and the list counts files, which is defensible — resolving works per file
+      — but it reads as duplication. Grouping by number, with "2 files" on the row and the
+      actions folded in, is the obvious next step and changes what those actions mean, so it
+      was not done in passing.
+
+- [ ] **The Dead & broken columns truncate to nothing at narrow widths** — `File` renders as
+      "9…" and `Note` as "Te…", which is worse than not showing them. Either give them room,
+      drop `File` (the number and reason carry the meaning), or move both into a details row.
 
 - [ ] **A delivery folder of sub-folders imports nothing, and says nothing.**
       `D:\projects\SB Pro\Telegram Accounts\Active\` holds **209 sessions across seven

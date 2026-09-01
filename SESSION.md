@@ -8904,3 +8904,88 @@ about this app.
 `app/server/api/routes/imports.py` · `app/server/api/schemas.py` ·
 `app/web/src/api/client.ts` · `app/web/src/features/imports/ImportsPage.tsx` ·
 `tests/test_import_active.py` · SESSION.md · docs/TODO.md.
+
+---
+
+## 104 · 2026-09-01 — Plain words on the Imports page, and one number counted three ways
+
+**Asked:** cut the unnecessary text and fields, rename *Quarantine* to something like *Dead
+accounts*, use simple English, look at the history columns for duplicates and things that mean
+the same, and rebuild the import progress so it says something.
+
+### One fact, three answers
+
+The sidebar badged **Imports 22**. The *Quarantine* tab badged **22**. The history column
+beside them said **11**. All three were counting the same thing: what Batch08 left behind when
+Telegram refused every session in it.
+
+A refused pair puts **two** rows in quarantine — the session and its sidecar — and every count
+in the app was a `count(QuarantineItem.id)`. Eleven dead accounts read as twenty-two. The number
+an operator reads as *how much of my stock is no good* is a count of numbers, so
+`open_quarantine_count()` now answers it in one place and `health`, `inventory` and the tab all
+ask it. A file with no number of its own — a legacy marker, a sidecar too broken to name — counts
+as itself rather than vanishing into a `NULL` group.
+
+### The words
+
+*Quarantine* is the database's word. What sits there is mostly accounts Telegram refused, beside
+a few broken or half-delivered files, so the tab is **Dead & broken** and the history column is
+**Dead**.
+
+The progress panel says **broken**, not dead, and that is deliberate: while the folder is being
+read, Telegram has not been asked about anything. A pair set aside *there* is unreadable, half a
+delivery, or a legacy marker. Accounts Telegram refuses are found by the health scan afterwards,
+which is what fills the Dead column up. Two moments, two true words.
+
+The rest is shorter. *"Point at any local folder of .session and .json pairs. Files are copied,
+never moved; re-running over the same folder is safe."* → *"Take a folder of .session and .json
+pairs into stock. Your files are copied, never moved."* The field's three examples of the same
+thing became one. *"health-checked"* is gone.
+
+### The columns
+
+**Resolved** is dropped: it counts half-pairs completed by this import, which needs a *previous*
+import to have left an orphan behind, so it was a column of dashes. The report modal still
+counts it.
+
+**Status** stopped stamping a green COMPLETED on every row. An import that finished is the
+ordinary case and the counts beside it already say how it went; the column now speaks only when
+a run failed or is still going.
+
+What is left is **When · Source · Taken in · Admitted · Already held · Dead**, and the arithmetic
+holds: taken in = admitted + already held + dead.
+
+### The progress panel
+
+It already had a bar and live counts. What it could not say was *which number*, so
+`progress_payload` now carries the pair just finished and the panel shows it under a rule:
+
+```
+Importing 18 of 47                    38%
+████████████░░░░░░░
+18 taken in · 2 already held · 1 broken
+Just done  +8801…389  taken in
+```
+
+Not "health checking". The import loop copies files; proving a sign-in happens afterwards in its
+own tasks, and the report's Health scan is where that progress already lives. Saying otherwise
+would describe work that is not running yet.
+
+### Left as it is, deliberately
+
+The Dead & broken list stays **one row per file**: eleven numbers render as twenty-two rows, and
+each number appears twice. That reads as duplication and it is the obvious next thing to group —
+but resolving works per file, so folding the rows changes what the actions on them mean. Noted
+rather than half-done.
+
+### Verified
+
+Both counts agree on the operator's own data: sidebar 11, tab 11, column 11, against 22 files in
+the table. `ruff` and `tsc` clean, UI rebuilt, page walked through in the browser.
+
+### Files
+
+`app/server/services/importing.py` · `app/server/services/inventory.py` ·
+`app/server/api/routes/health.py` · `app/server/worker.py` · `app/web/src/api/client.ts` ·
+`app/web/src/features/imports/ImportsPage.tsx` · `tests/test_import_active.py` ·
+SESSION.md · docs/TODO.md.

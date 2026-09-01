@@ -652,6 +652,36 @@ def scan_status(session: Session, import_id: int) -> dict:
     }
 
 
+def open_quarantine_count(session: Session) -> int:
+    """How many *numbers* are sitting in quarantine, not how many files.
+
+    A refused pair puts two rows here — the session and its sidecar — so the eleven accounts
+    Telegram rejected out of Batch08 were counted, badged and reported as **22** while the
+    Imports history column beside them said 11. One of those had to be wrong, and it was the
+    one an operator reads as "how much of my stock is no good".
+
+    A file with no number of its own — a legacy marker, a sidecar too broken to name — has no
+    number to group by, so it counts as itself rather than vanishing.
+    """
+    numbered = (
+        session.scalar(
+            select(func.count(func.distinct(QuarantineItem.phone))).where(
+                QuarantineItem.resolved_at.is_(None), QuarantineItem.phone.is_not(None)
+            )
+        )
+        or 0
+    )
+    nameless = (
+        session.scalar(
+            select(func.count(QuarantineItem.id)).where(
+                QuarantineItem.resolved_at.is_(None), QuarantineItem.phone.is_(None)
+            )
+        )
+        or 0
+    )
+    return int(numbered) + int(nameless)
+
+
 def validate_source(path_str: str, settings: Settings | None = None) -> Path:
     settings = settings or get_settings()
     if not path_str or not path_str.strip():

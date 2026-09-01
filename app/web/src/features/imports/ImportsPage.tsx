@@ -222,18 +222,24 @@ export function ImportsPage() {
   const historyColumns: Column<ImportSummary>[] = [
     {
       key: "status",
-      header: "Status",
-      width: "92px",
+      header: "",
+      // A green COMPLETED stamp on every row is a column of noise: an import that finished
+      // is the ordinary case, and the counts beside it already say how it went. What is worth
+      // interrupting for is a run that failed or is still going, so only those say anything.
+      width: "76px",
       sortable: true,
       value: (row) => row.status,
-      render: (row) => (
-        <Pill
-          size="sm"
-          kind="plain"
-          value={row.status}
-          tone={row.status === "failed" ? "bad" : row.status === "completed" ? "good" : "neutral"}
-        />
-      ),
+      render: (row) =>
+        row.status === "completed" ? (
+          <span className="text-faint">—</span>
+        ) : (
+          <Pill
+            size="sm"
+            kind="plain"
+            value={row.status === "failed" ? "failed" : "running"}
+            tone={row.status === "failed" ? "bad" : "neutral"}
+          />
+        ),
     },
     {
       key: "when",
@@ -307,12 +313,12 @@ export function ImportsPage() {
     },
     {
       key: "quarantined",
-      header: "Quarantined",
+      header: "Dead",
       // The live count, not the one frozen at import time. `row.quarantined` only ever knew
       // about pairs that were unreadable *while copying*; a session Telegram refuses is
       // quarantined minutes later by the health scan and never reached this column, which is
       // why Batch08 showed 0 beside eleven quarantined numbers.
-      title: "Numbers from this import sitting in quarantine now — unreadable when copied, or refused by Telegram afterwards.",
+      title: "Numbers from this delivery that are no good: refused by Telegram, or broken when they arrived. Counted now, not at import time.",
       width: "104px",
       align: "right",
       sortable: true,
@@ -321,15 +327,9 @@ export function ImportsPage() {
         <span className={row.refused ? "font-semibold text-warn" : "text-faint"}>{row.refused}</span>
       ),
     },
-    {
-      key: "resolved",
-      header: "Resolved",
-      width: "84px",
-      align: "right",
-      value: (row) => row.orphans_resolved,
-      render: (row) => <span className="text-muted">{row.orphans_resolved || "—"}</span>,
-      hideBelow: "lg",
-    },
+    // "Resolved" was here — half-pairs completed by this import. It is 0 on essentially every
+    // delivery (it needs a *previous* import to have left an orphan behind), so it was a column
+    // of dashes. The report modal still counts it, where it belongs.
   ];
 
   const quarantineColumns: Column<QuarantineItem>[] = [
@@ -383,7 +383,7 @@ export function ImportsPage() {
       <PageHeader
         title="Imports"
         icon={<Icon.Imports size={17} {...ICON} />}
-        subtitle="Point at any local folder of .session and .json pairs. Files are copied, never moved; re-running over the same folder is safe."
+        subtitle="Take a folder of .session and .json pairs into stock. Your files are copied, never moved."
       />
 
       <PageFill>
@@ -391,13 +391,13 @@ export function ImportsPage() {
           <Panel
             title="Take delivery"
             icon={<Icon.Imports size={13} {...ICON} />}
-            hint="preview first, then import — every new account is health-checked afterwards"
+            hint="see what a folder holds before you take it"
             rise={1}
             tourId="import-form"
           >
             <div className="flex flex-wrap items-end gap-2.5">
               <div className="min-w-[300px] flex-1">
-                <Field label="Folder" hint="e.g. D:\SB Pro\TG AC - Session & Json — the registrator's output, a delivery folder, a USB stick">
+                <Field label="Folder" hint="e.g. D:\Deliveries\Batch08">
                   <input
                     className={cx(inputClass, "font-mono text-[12px]")}
                     value={path}
@@ -430,8 +430,8 @@ export function ImportsPage() {
 
             <p className="mt-2.5 flex items-center gap-1.5 text-[11.5px] text-muted">
               <Icon.Verify size={12} {...ICON} className="shrink-0 text-good" />
-              Every new account is checked automatically — its exit dialled, its sign-in proved,
-              and its conversations classified.
+              Every account is checked after it arrives: its proxy is dialled, its sign-in is
+              tested, and only the ones Telegram still accepts become stock.
             </p>
 
             {running && (
@@ -476,7 +476,24 @@ export function ImportsPage() {
               onChange={setTab}
               tabs={[
                 { value: "history", label: "History", icon: <Icon.History size={13} {...ICON} />, count: imports.data?.length ?? 0 },
-                { value: "quarantine", label: "Quarantine", icon: <Icon.Alert size={13} {...ICON} />, count: quarantine.data?.length ?? 0 },
+                {
+                  value: "quarantine",
+                  // "Quarantine" is the word the database uses. What sits here is mostly
+                  // accounts Telegram refused — eleven of them on 2026-09-01 — beside a few
+                  // broken or half-delivered files, so it is named for the common case.
+                  label: "Dead & broken",
+                  icon: <Icon.Alert size={13} {...ICON} />,
+                  // Numbers, not files. A refused pair puts *two* rows here — the session and
+                  // its sidecar — so eleven dead accounts were badged as 22 while the History
+                  // column beside it said 11. One of them had to be wrong.
+                  count: (() => {
+                    const rows = quarantine.data ?? [];
+                    // A file with no number of its own — a legacy marker, an unreadable
+                    // sidecar — counts as itself; everything else counts once per number.
+                    const numbered = new Set(rows.filter((r) => r.phone_masked).map((r) => r.phone_masked));
+                    return numbered.size + rows.filter((r) => !r.phone_masked).length;
+                  })(),
+                },
               ]}
             />
 
@@ -491,7 +508,7 @@ export function ImportsPage() {
                   error={imports.error}
                   onRetry={() => imports.refetch()}
                   onRowClick={(row) => openReport(row.id)}
-                  rowTone={(row) => (row.status === "failed" ? "bad" : row.quarantined ? "warn" : undefined)}
+                  rowTone={(row) => (row.status === "failed" ? "bad" : row.refused ? "warn" : undefined)}
                   dense
                   searchPlaceholder="Folder or note"
                   actions={(row) => (
@@ -504,7 +521,7 @@ export function ImportsPage() {
                   empty={
                     <EmptyState
                       title="Nothing imported yet"
-                      hint="Point the box above at a folder and every readable pair becomes an account."
+                      hint="Point the box above at a folder of .session and .json pairs."
                       icon={<Icon.Imports size={16} {...ICON} />}
                     />
                   }
@@ -522,8 +539,8 @@ export function ImportsPage() {
                   searchPlaceholder="File or number"
                   empty={
                     <EmptyState
-                      title="Nothing in quarantine"
-                      hint="Orphans and unreadable files would appear here. An orphan session with no sidecar is often the residue of a completed sale, not a broken file."
+                      title="Nothing set aside"
+                      hint="Accounts Telegram refused, and files that arrived broken or half a pair, wait here. A session with no .json is often what a finished sale leaves behind, not a fault."
                       icon={<Icon.Ok size={16} {...ICON} />}
                     />
                   }
@@ -631,6 +648,14 @@ function AdmissionVerdict({ scan }: { scan: ImportScan }) {
   );
 }
 
+/** The database's word for an outcome, and the operator's. */
+const OUTCOME_WORD: Record<string, string> = {
+  imported: "taken in",
+  duplicate: "already held",
+  quarantined: "broken",
+  resolved: "completed a pair",
+};
+
 /** What a running import has done so far, from `Task.result.progress`.
 
  *  Before the worker's first progress write lands, or while an older task runs, there is
@@ -691,11 +716,29 @@ function ImportRunning({
       </div>
       <Progress className="mt-2" value={progress.processed} max={progress.total} />
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px]">
-        <Outcome label="imported" value={progress.imported} tone="text-good" />
-        <Outcome label="duplicate" value={progress.duplicate} tone="text-muted" />
-        <Outcome label="quarantined" value={progress.quarantined} tone="text-warn" />
+        {/* Plain words. "duplicate" and "quarantined" are what the database calls these; the
+            operator calls them "already held" and "set aside", and the rest of this page
+            already does too. */}
+        <Outcome label="taken in" value={progress.imported} tone="text-good" />
+        <Outcome label="already held" value={progress.duplicate} tone="text-muted" />
+        {/* "broken", not "dead": while the folder is being read, Telegram has not been asked
+            about anything yet. A pair set aside here is unreadable, half-delivered, or a
+            legacy marker. Accounts *Telegram* refuses are found by the health scan afterwards,
+            and those are what the Dead column and the Dead & broken tab fill up with. */}
+        <Outcome label="broken" value={progress.quarantined} tone="text-warn" />
         <Outcome label="failed" value={progress.failed} tone="text-bad" />
       </div>
+      {/* Which number it has just done. A bar that only moves says a folder is being read; a
+          number says which one, which is what is wanted when a big delivery slows down. */}
+      {progress.current && (
+        <div className="mt-2 flex items-baseline gap-2 border-t border-line pt-2 text-[11.5px]">
+          <span className="text-faint">Just done</span>
+          <span className="font-mono tabular-nums text-ink">{progress.current}</span>
+          {progress.current_outcome && (
+            <span className="text-muted">{OUTCOME_WORD[progress.current_outcome] ?? progress.current_outcome}</span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

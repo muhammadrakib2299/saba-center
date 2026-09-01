@@ -728,6 +728,10 @@ export type ImportProgress = {
   quarantined: number;
   failed: number;
   percentage: number;
+  /** The number of the pair just finished, masked. Empty before the first one lands. */
+  current: string;
+  /** What happened to it: imported · duplicate · quarantined · resolved. */
+  current_outcome: string;
 };
 
 export type Task = {

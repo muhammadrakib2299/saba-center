@@ -289,3 +289,49 @@ def test_quarantined_counts_numbers_not_files(data_dir: Path, client, tmp_path: 
             )
 
     assert client.get("/api/v1/imports").json()[0]["refused"] == 1, "one number, not two files"
+
+
+def test_quarantine_is_counted_in_numbers_everywhere_it_is_shown(
+    data_dir: Path, client, tmp_path: Path
+) -> None:
+    """One fact, three places, and they used to disagree.
+
+    A refused pair puts two rows in quarantine — the session and its sidecar. The eleven
+    accounts Telegram rejected out of Batch08 on 2026-09-01 were badged **22** in the sidebar
+    and on the Imports tab, while the History column beside them said **11**. The number an
+    operator reads as "how much of my stock is no good" is a count of numbers.
+    """
+    from app.server.domain.states import QuarantineReason
+    from app.server.infra.models import QuarantineItem
+    from app.server.services.importing import open_quarantine_count
+
+    _unlock(client)
+    with session_scope() as session:
+        for phone in (PHONE_A, "351960111222"):
+            for name in (f"{phone}.session", f"{phone}.json"):
+                session.add(
+                    QuarantineItem(
+                        reason=QuarantineReason.DEAD_SESSION,
+                        phone=phone,
+                        filename=name,
+                        stored_path="x",
+                        source_path="y",
+                    )
+                )
+        # A file with no number of its own still has to be counted, or it disappears.
+        session.add(
+            QuarantineItem(
+                reason=QuarantineReason.LEGACY_MARKER,
+                phone=None,
+                filename="49151.dead_session",
+                stored_path="x",
+                source_path="y",
+            )
+        )
+
+    with session_scope() as session:
+        assert open_quarantine_count(session) == 3, "two numbers and one nameless file"
+
+    # …and the badge the sidebar reads says the same thing, not "five files".
+    assert client.get("/api/v1/health").json()["open_quarantine"] == 3
+    assert len(client.get("/api/v1/quarantine").json()) == 5, "the list is still per file"

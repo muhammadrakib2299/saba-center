@@ -9465,3 +9465,79 @@ Seven tests across two files, and the full suite green.
 `app/server/api/schemas.py` · `app/web/src/api/client.ts` ·
 `app/web/src/features/buyers/BuyersPage.tsx` · `app/web/src/features/sales/SalesPage.tsx` ·
 `tests/test_a_refused_sale_stops_being_pending.py` · SESSION.md · docs/TODO.md.
+
+## 109 · 2026-09-02 — "Dry run started", and then nothing for fifteen minutes
+
+The operator ticked one number on Inventory, pressed **Sell**, chose **Dry run**, and was told:
+
+> **Dry run started** — The buyer is greeted; no number and no login code are sent. Read the
+> transcript in the console before turning live runs on.
+
+The modal closed. Nothing else happened. No console, no run, no error. So they pressed it
+again, and again, and again.
+
+The database says exactly what went wrong:
+
+```
+sell_run   pending  4          <- four presses
+sell_runs  (empty)             <- not one of them ever started
+verify_account     leased 1, pending 15
+reproxy_and_verify pending 17
+```
+
+### Nothing was broken; the queue had the wrong idea of who is waiting
+
+`POST /sell/runs` **enqueues** a task. The worker creates the `sell_runs` row when it *claims*
+that task. An import had just been run, so the queue in front of it was 15 `verify_account`
+and 17 `reproxy_and_verify`, each dialling a SOCKS5 exit with a 45-second timeout — roughly
+twenty minutes of work, all of it ahead of a run the operator was standing over.
+
+`worker.INTERACTIVE_KINDS` exists for exactly this, and its own comment says so — *"tasks a
+person is watching a spinner for. They are claimed before scheduled work, so a login-code read
+never queues behind an hourly proxy sweep."* It listed `read_login_code` and `settle_offer`.
+Not `sell_run`, which is the one an operator watches hardest.
+
+One entry. The regression test reverts it to prove it bites: with the old tuple the claim
+returns `verify_account` (task 1) instead of the run (task 33).
+
+### Four things made the silence total
+
+**The toast overclaimed.** *"Dry run started"* — it had been queued. Saying a thing began when
+it has not is how fifteen quiet minutes read as a broken button. Both toasts now say *queued*,
+and say the console opens when the worker picks it up.
+
+**There was nothing to look at.** The console opens on the run once the run *exists*, so while
+the task waits there is no console, and — since §106 removed the Runs menu — nothing else
+either. Inventory now shows a strip while a run is queued, with the queue depth on it and a
+*Stop waiting* button. `pending_tasks` had also stopped appearing anywhere in the UI when the
+*This machine* panel was folded into Site Settings; this is where it earns its place.
+
+**A toast named a control that no longer exists.** The live-run message still said *"Runs in
+the header brings it back"*. It was removed in §106 and the sentence went stale with it. Mine
+to have caught then.
+
+**Pressing again queued another run.** `start_run` had no duplicate guard at all, while
+`settle_offer` three lines above it has had an idempotency key since it was written. A second
+run over numbers a queued run already covers is now a 409 with the reason. Keyed on the
+*numbers*, not an idempotency key: a key is matched by `enqueue` for ever, including against
+runs that finished hours ago, and a deliberate re-offer of the same number is a thing **B6**
+reserves to the operator. Only work that has not run yet can block new work.
+
+### Not fixed, and deliberately
+
+The four dry runs already queued on the operator's machine stay queued. They are all
+`dry_run=true` over the same Guyanese number to TG GET — a dry run greets the buyer and sends
+neither the number nor a login code — so the cost of letting them run is four hellos. Clearing
+another operator's queue by hand is not something to do without being asked.
+
+### Verified
+
+Eight tests across the new file, including the reverted-fix proof and a check that background
+work is still claimed when nobody is waiting — the priority is an ordering, not a gate. Full
+suite green.
+
+### Files
+
+`tests/test_a_run_does_not_queue_behind_an_import.py` (new) · `app/server/worker.py` ·
+`app/server/api/routes/selling.py` · `app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/features/inventory/SellSelection.tsx` · SESSION.md · docs/TODO.md.

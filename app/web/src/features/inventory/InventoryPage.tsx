@@ -27,6 +27,7 @@ import { ICON } from "../../components/icons";
 import { DataTable, Pagination, type Column, type SortState } from "../../components/table";
 import { useToast } from "../../components/toast";
 import {
+  Banner,
   Button,
   ConfirmDialog,
   CountryCell,
@@ -96,7 +97,7 @@ export function InventoryPage() {
    *  returned. */
   const [watchSince, setWatchSince] = useState<number | null>(null);
   /** The run the console is watching lives in the URL (`?run=`), so a reload mid-run — or a
-   *  console closed too soon — comes straight back to it, and Runs in the header can open any
+   *  console closed too soon — comes straight back to it while the run is still going
    *  run by id. It used to be component state, which is how a run in flight could be lost. */
   const consoleRunId = params.get("run") ? Number(params.get("run")) : null;
   const openConsole = (id: number | null) => {
@@ -163,6 +164,9 @@ export function InventoryPage() {
   const readySummary = useQuery({ queryKey: ["readiness-summary"], queryFn: api.readinessSummary, refetchInterval: beat });
   const prices = useQuery({ queryKey: ["prices"], queryFn: () => api.prices() });
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  // Shared with the frame's own poll (same key), so this costs nothing extra. It is here for
+  // one line of text: how much work is in front of a run that has not started yet.
+  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
 
   /* Find the run the operator just started, so the console can watch it. It exists only once
      the worker claims the task, so this polls the run list briefly and takes the newest one
@@ -673,6 +677,31 @@ export function InventoryPage() {
           </>
         }
       />
+
+      {/* Between "Start selling" and the console opening there is a gap, and it is not always
+          short: the API enqueues a task and the worker creates the run when it claims it. On a
+          machine that has just imported a folder that can be minutes, and until now the screen
+          said nothing at all for the whole of it — the toast claimed the run had started, the
+          console was waiting for a run that did not exist yet, and there was no third thing to
+          look at. This is that third thing. */}
+      {watchSince !== null && consoleRunId === null && (
+        <Banner
+          tone="info"
+          icon={<Icon.Clock size={13} {...ICON} />}
+          action={
+            <Button size="sm" variant="ghost" onClick={() => setWatchSince(null)}>
+              Stop waiting
+            </Button>
+          }
+          onDismiss={() => setWatchSince(null)}
+        >
+          Waiting for the worker to pick the run up
+          {(health.data?.pending_tasks ?? 0) > 1
+            ? ` — ${health.data?.pending_tasks} task(s) in the queue`
+            : ""}
+          . The console opens by itself the moment it starts.
+        </Banner>
+      )}
 
       <PageFill>
         <Panel fill bodyClassName="p-0" rise={1}>

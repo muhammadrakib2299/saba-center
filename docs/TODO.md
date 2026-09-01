@@ -7,7 +7,11 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §108 — a deleted Telegram account went on
+Last updated: **2026-09-02** (SESSION.md §109 — a dry run said *started* and then did
+nothing for fifteen minutes: `sell_run` was not in `INTERACTIVE_KINDS`, so a run the operator
+was standing over queued behind an import's 32 proxy dials. Queue jump, honest toasts, a
+visible "queued" strip carrying the queue depth, and a duplicate-run guard — pressing Sell
+again had simply queued another. §108 — a deleted Telegram account went on
 trading: its 615 sales stayed on the books (correctly — they are the ledger's fact) but
 nothing could tell them from the new account's 60, because reconciliation was handed the
 account whose history it read and dropped it before writing the offer. Attribution restored,

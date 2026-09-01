@@ -420,9 +420,8 @@ def _apply(
                 #
                 # `resolve_country` returns None rather than guessing when E.164 cannot place
                 # the number, so an unresolvable one still reads *Unknown* honestly.
-                account_country_iso=(
-                    account.country_iso if account else None
-                ) or resolve_country(event.phone).iso,
+                account_country_iso=(account.country_iso if account else None)
+                or resolve_country(event.phone).iso,
                 price_cents=price,
                 quoted_price_cents=offer.quoted_price_cents,
                 price_source=price_source,

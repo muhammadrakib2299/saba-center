@@ -152,8 +152,11 @@ def test_a_sale_row_carries_the_number_and_the_dial_code(sold_by_hand: int, clie
     `🇺🇦 Ukraine +380`, so it needs the dial code. Neither was in `SaleOut`, which is why the
     same account read two different ways on two screens.
     """
-    client.post("/api/v1/auth/unlock", json={"passphrase": "test-passphrase-123"},
-                headers={"X-Requested-With": "tg-sell"})
+    client.post(
+        "/api/v1/auth/unlock",
+        json={"passphrase": "test-passphrase-123"},
+        headers={"X-Requested-With": "tg-sell"},
+    )
     body = client.get("/api/v1/sales").json()
     row = next(item for item in body["items"] if item["id"] == sold_by_hand)
 
@@ -239,7 +242,9 @@ def test_a_confirmation_with_no_amount_is_unpriced_rather_than_free(data_dir, tm
         reconciliation.ingest(
             session,
             get_buyer(session, "botstar"),
-            ["🎉 Congratulations, number +66820937389 confirmed\n\nSend command /help to view the guide."],
+            [
+                "🎉 Congratulations, number +66820937389 confirmed\n\nSend command /help to view the guide."
+            ],
         )
 
     with session_scope() as session:

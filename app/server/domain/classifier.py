@@ -266,7 +266,11 @@ DEFAULT_MARKERS: dict[str, list[dict]] = {
         # nothing. `blocked` is the right verdict (ours to wait out, account untouched), and
         # `run_offers` stops after two in a row so an automated run cannot feed a wall.
         {"kind": "blocked", "pattern": "banned due to too many incorrect code", "is_regex": False},
-        {"kind": "blocked", "pattern": "temporarily banned due to excessive code", "is_regex": False},
+        {
+            "kind": "blocked",
+            "pattern": "temporarily banned due to excessive code",
+            "is_regex": False,
+        },
         # "⚠️ ⚠️ Error, the sent number is already registered !⚠️" — 67 times. The same
         # reading and the same guard as TG-Lion's above: recorded as a duplicate, with
         # `signout_on_duplicate` off so it cannot reach the door.

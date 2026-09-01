@@ -41,7 +41,9 @@ RECEIPT = (
     "❗️ To confirm the account, please log out\n"
     "then return to the bot and use the button below"
 )
-CONFIRMED = "\U0001f389 Congratulations, number +{phone} confirmed\nSend command /help to view the guide."
+CONFIRMED = (
+    "\U0001f389 Congratulations, number +{phone} confirmed\nSend command /help to view the guide."
+)
 
 #: The first lines of a real ``/cap`` reply, numbered exactly as the bot numbers them.
 CAP = "\n".join(
@@ -101,8 +103,14 @@ def test_the_four_older_formats_still_read(line: str) -> None:
         (RECEIPT.format(phone=PHONE), EventKind.RECEIVED),
         (CONFIRMED.format(phone=PHONE), EventKind.SOLD),
         # Already covered by TG GET's pattern — two bots, one sentence.
-        ("- Enter the code sent to the number 963982272117 \U0001f1f8\U0001f1fe .\n/cancel", EventKind.CODE_REQUESTED),
-        ("\U0001f4f5 | The number +584146015673 \U0001f1fb\U0001f1ea is rejected due to spam!", EventKind.REJECTED),
+        (
+            "- Enter the code sent to the number 963982272117 \U0001f1f8\U0001f1fe .\n/cancel",
+            EventKind.CODE_REQUESTED,
+        ),
+        (
+            "\U0001f4f5 | The number +584146015673 \U0001f1fb\U0001f1ea is rejected due to spam!",
+            EventKind.REJECTED,
+        ),
         (
             "❕ The account cannot be confirmed because the bot session with the number "
             "has been removed +584248888865!",
@@ -209,9 +217,7 @@ def test_the_seed_configures_a_buyer_that_can_actually_sell(data_dir) -> None:
         # one-way door. Until a real run shows what it means here, it must not destroy one.
         assert buyer.signout_on_duplicate is False
 
-        markers = session.scalars(
-            select(BuyerMarker).where(BuyerMarker.buyer_id == buyer.id)
-        ).all()
+        markers = session.scalars(select(BuyerMarker).where(BuyerMarker.buyer_id == buyer.id)).all()
         assert len(markers) == len(DEFAULT_MARKERS["botstar"])
         assert buyer.live_runs_enabled is False, "earned by a reviewed dry run, never seeded"
 
@@ -243,9 +249,7 @@ def test_an_edited_marker_set_is_never_topped_up(data_dir) -> None:
     with session_scope() as session:
         buyers_service.seed_buyers(session)
         buyer = session.scalar(select(Buyer).where(Buyer.key == "botstar"))
-        markers = session.scalars(
-            select(BuyerMarker).where(BuyerMarker.buyer_id == buyer.id)
-        ).all()
+        markers = session.scalars(select(BuyerMarker).where(BuyerMarker.buyer_id == buyer.id)).all()
         for marker in markers[1:]:
             session.delete(marker)
 

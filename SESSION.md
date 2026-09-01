@@ -7994,3 +7994,52 @@ words rather than a docs URL.
 **Files.** `infra/telegram/gateway.py` · `infra/telegram/telethon_gateway.py` ·
 `services/price_sync.py` · `services/buyer_history.py` ·
 `tests/test_a_channel_is_read_as_a_channel.py`.
+
+---
+
+## 93 · 2026-09-01 — The name the row never stored
+
+**§92 fixed half of it.** The price pull stopped printing a Telethon docs URL and started saying
+*"This account cannot reach chat 2335370166 — it is not in its dialogs"* — which was **true**, and
+still a failure. The chat export for `@STTAR1_BOT` was not working either.
+
+**The account is not in that channel.** Its 96 scanned dialogs include *TG-Liои Abouт новости*
+(2482662293) and **not** *TG-Liои We buy frом you* (2335370166). So priming the dialog cache could
+never help: there is no access hash to find. The row exists because the channel was **seeded**
+(migration `d5e2b9a17c40`, from an observation on the operator's own account), not attached from
+this account's chats.
+
+**And the seed always knew its public name.** `@TGLion_API` — in `BuyerSeed.channel`, in the
+migration's `CHANNEL_HANDLE`, in the buyer's notes. The row's `invite_or_handle` was `''`, because
+an auto-attach from a chat scan takes `meta.username or ""` and a channel dialog often carries
+none; the migration then saw a row already there and skipped its insert. A public channel can be
+read **without joining it** — but only by name. The one thing that would have worked was loaded
+into memory and dropped on the floor, which is the third time this pattern has turned up this
+session.
+
+**Done.** `BuyerSeed.channel_handle`, `KNOWN_CHANNEL_HANDLES`, and `backfill_channel_handles()`
+at startup — idempotent, and it only ever fills a blank, because a handle an operator typed is
+theirs. The price sync carries `invite_or_handle` through to the peer.
+
+**One recovery, two paths, in one place.** `_fetch()` now serves both `history()` and `read()`:
+try the peer → on a cache miss prime the dialog list and retry → then resolve the public `@name`
+and retry. The steps fix different things and are ordered by cost: priming recovers a chat the
+account *has* and never cached; the name recovers one it has *never joined*.
+
+`read()` gained the same, and the reason it needed it is the export: `sellers.read_chat` loads
+`conversation.username` and passed only the id and kind, so a 90-day export could fail on a bot
+sitting in the very list it was opened from. It now passes the name it already had.
+
+**Identity is unchanged.** The name *finds* the channel; the id is what it **is**. A handle that
+resolves to a different id is refused — *"@X now resolves to N, not the pinned M. Refusing to read
+it"* — because a re-registered handle is exactly the hijack **D9**/**B13**/**N1** exist for.
+
+**The adapter has tests now.** Its docstring says nothing in it is exercised by the suite, and
+that was true. Ten tests drive `TelethonSellerSession` against a scripted client and pin the
+behaviour that matters: an ordinary read primes nothing, one miss is fixed by priming, two are
+fixed by the name, a mismatched handle raises, and a miss with no name gives the operator an
+instruction rather than a docs URL.
+
+**Files.** `services/buyers.py` · `services/price_sync.py` · `services/sellers.py` · `main.py` ·
+`infra/telegram/gateway.py` · `infra/telegram/telethon_gateway.py` · `infra/telegram/fake.py` ·
+`tests/test_a_channel_is_read_as_a_channel.py`.

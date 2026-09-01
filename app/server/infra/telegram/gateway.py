@@ -424,6 +424,7 @@ class SellerSession(Protocol):
         limit: int = 50,
         before_id: int | None = None,
         query: str = "",
+        handle: str = "",
     ) -> list[ChatMessage]:
         """The newest ``limit`` messages of one chat, newest first, for a person to read.
 

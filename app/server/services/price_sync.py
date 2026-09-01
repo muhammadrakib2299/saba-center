@@ -343,6 +343,10 @@ def _price_targets(session: Session) -> list[dict]:
                         "title": c.title,
                         "id": c.id,
                         "last_post_at": c.last_post_at,
+                        # The public name, when the channel has one. A public channel can be
+                        # read without joining it — but only by name, because a bare id needs
+                        # an access hash the account only has after seeing the channel.
+                        "handle": c.invite_or_handle or "",
                     }
                     for c in channels
                     if c.channel_peer_id
@@ -482,7 +486,7 @@ async def _listen(
 ) -> None:
     # `kind` matters: without it Telethon reads a bare id as a *user* and a channel read fails
     # against a cold entity cache. The column is literally `channel_peer_id`, so we always knew.
-    peer = PinnedPeer(peer_id=channel["peer_id"], handle="", kind="channel")
+    peer = PinnedPeer(peer_id=channel["peer_id"], handle=channel.get("handle", ""), kind="channel")
     # The near-realtime pass reads only what is new since the last parsed post; the first read
     # of a channel (no ``last_post_at`` yet) and the hourly full pass replay the whole window.
     last_post = channel.get("last_post_at")

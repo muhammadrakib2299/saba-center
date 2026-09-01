@@ -569,24 +569,19 @@ class TelethonSellerSession:
         limit: int = 50,
         before_id: int | None = None,
         query: str = "",
+        handle: str = "",
     ) -> list[ChatMessage]:
         from telethon import errors
 
-        peer = _peer_for(kind, peer_id)
+        peer = PinnedPeer(peer_id=peer_id, handle=handle, kind=kind)
         try:
             # One request. getHistory / search return the senders alongside the messages,
             # so `sender` below resolves from the response — no per-message round trip.
-            raw = await self._client.get_messages(
+            raw = await self._fetch(
                 peer, limit=limit, offset_id=before_id or 0, search=query or None
             )
         except (errors.ChannelPrivateError, errors.ChatForbiddenError) as exc:
             raise TelegramError("This account no longer has access to that chat.") from exc
-        except (errors.PeerIdInvalidError, ValueError) as exc:
-            # Telethon raises ValueError for "could not find the input entity": an older
-            # scan saw the chat and its access hash is gone. A rescan puts it back.
-            raise TelegramError(
-                "Telegram cannot find that chat from this account any more. Rescan, then retry."
-            ) from exc
         return [_to_chat_message(m) for m in raw]
 
     async def send(self, peer: PinnedPeer, text: str) -> Message:
@@ -594,19 +589,12 @@ class TelethonSellerSession:
         return _to_message(sent, peer.peer_id, outgoing=True)
 
     async def _resolved(self, peer: PinnedPeer):
-        """The peer Telethon should be asked for, and a warmed cache if it needs one.
+        """What Telethon should be asked for, given what the caller actually knows.
 
         A bare integer is not enough. Telethon maps one to ``PeerUser``, so reading a price
         *channel* by its unmarked id asks Telegram for a user that does not exist, and the
         session's entity cache can only rescue it if some earlier call cached that id by
-        accident. When it had not, an hourly price sync died with the library's own
-        *"Could not find the input entity for PeerUser(user_id=…)"*, docs URL and all, printed
-        straight onto the Prices page.
-
-        So: use the kind when the caller knows it, and when the lookup still fails, prime the
-        cache the way Telethon documents — one `get_dialogs()` — and try once more. Priming is
-        what makes this work for peers pinned before the kind was recorded, with no re-pin and
-        no migration; the account is in the chat, so the chat is in its dialogs.
+        accident.
         """
         return _peer_for(peer.kind, peer.peer_id) if peer.kind else peer.peer_id
 
@@ -615,27 +603,73 @@ class TelethonSellerSession:
         with contextlib.suppress(Exception):
             await self._client.get_dialogs(limit=DIALOG_SCAN_LIMIT)
 
-    async def history(
-        self, peer: PinnedPeer, limit: int = 100, since: datetime | None = None
-    ) -> list[Message]:
+    async def _by_handle(self, peer: PinnedPeer):
+        """Find a peer by its public name, and refuse it if it is not the peer we pinned.
+
+        This is the path for a **public channel the account has not joined** — which is the
+        ordinary case for a price channel: the operator follows *TG-Liои Abouт новости* and not
+        *TG-Liои We buy frом you*, so nothing ever cached the latter and priming the dialog list
+        could not either. Telegram will hand over a public channel by name to anyone.
+
+        The name is a way to *find* it and never a way to *identify* it. A handle is
+        re-registerable and this system hands login codes to whatever answers (**D9**, **B13**,
+        **N1**), so the resolved id must equal the pinned one — and when it does not, that is a
+        hijack to report, not a pin to update.
+        """
+        if not peer.handle:
+            return None
+        entity = await self._client.get_entity(
+            peer.handle if peer.handle.startswith("@") else f"@{peer.handle}"
+        )
+        found = int(getattr(entity, "id", 0) or 0)
+        if found != int(peer.peer_id):
+            raise TelegramError(
+                f"@{peer.handle.lstrip('@')} now resolves to {found}, not the pinned "
+                f"{peer.peer_id}. Refusing to read it — re-pin it deliberately if this is right."
+            )
+        return entity
+
+    async def _fetch(self, peer: PinnedPeer, **kwargs):
+        """``get_messages`` with the two recoveries a bare peer id needs. One place, both paths.
+
+        Telethon cannot read a peer it has no ``access_hash`` for, and an id alone carries
+        none. Two different situations produce that, and they need different answers:
+
+        * the account **has** the chat but this session never cached it — priming the dialog
+          list fixes it, and costs one call;
+        * the account has **never joined** it, which is the ordinary case for a public price
+          channel — no amount of priming helps, and only the public `@name` will do.
+
+        Both were missing. `history()` did not even pass the kind, so a channel was asked for
+        as a user (*"Could not find the input entity for PeerUser(…)"* on the Prices page), and
+        `read()` had the kind but answered a cache miss with *"Rescan, then retry"* — advice
+        that cannot work for a chat that is already in the scan.
+        """
         from telethon import errors
 
-        target = await self._resolved(peer)
+        target = _peer_for(peer.kind, peer.peer_id) if peer.kind else peer.peer_id
         try:
-            messages = await self._client.get_messages(target, limit=limit)
+            return await self._client.get_messages(target, **kwargs)
         except (errors.PeerIdInvalidError, ValueError):
-            # One retry, after priming. A cold cache is the ordinary cause and it is fixable
-            # here; anything else is a real access problem and is said in the operator's words
-            # rather than the library's.
             log.info("telegram.entity_cache_miss", peer=peer.peer_id, kind=peer.kind or "unknown")
             await self._prime_entity_cache()
             try:
-                messages = await self._client.get_messages(target, limit=limit)
+                return await self._client.get_messages(target, **kwargs)
             except (errors.PeerIdInvalidError, ValueError) as second:
-                raise TelegramError(
-                    f"This account cannot reach chat {peer.peer_id} — it is not in its dialogs. "
-                    "Re-pin the channel from an account that has joined it."
-                ) from second
+                entity = await self._by_handle(peer)
+                if entity is None:
+                    raise TelegramError(
+                        f"This account cannot reach chat {peer.peer_id}: it is not in its "
+                        "dialogs and no public @name is recorded for it. Re-scan this "
+                        "account's chats, or attach the channel from an account that follows it."
+                    ) from second
+                log.info("telegram.resolved_by_handle", peer=peer.peer_id, handle=peer.handle)
+                return await self._client.get_messages(entity, **kwargs)
+
+    async def history(
+        self, peer: PinnedPeer, limit: int = 100, since: datetime | None = None
+    ) -> list[Message]:
+        messages = await self._fetch(peer, limit=limit)
         out = [_to_message(m, peer.peer_id, outgoing=bool(m.out)) for m in reversed(messages)]
         if since is not None:
             # Bound by time rather than by count: a channel posting sixty times a day is read

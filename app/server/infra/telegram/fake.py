@@ -270,6 +270,7 @@ class FakeSellerSession:
         limit: int = 50,
         before_id: int | None = None,
         query: str = "",
+        handle: str = "",
     ) -> list[ChatMessage]:
         self._gateway.calls.append(("read", self._phone, peer_id))
         chat = self._gateway.chat(peer_id)

@@ -43,6 +43,17 @@ class BuyerSeed:
     follows the channel gets it attached automatically when its chats are scanned, by exact id
     and never by title (**D38**). None when the channel's id has not been observed yet."""
     channel_title: str = ""
+    channel_handle: str = ""
+    """The channel's public `@name`, when it has one — a **resolution hint**, never an identity.
+
+    A public channel can be read without joining it, but only if Telegram can be asked for it by
+    name; a bare id needs an `access_hash` the account only has after seeing the channel
+    somewhere. That is why the tglion price pull failed on an account that follows *TG-Liои
+    Abouт новости* and not *TG-Liои We buy frом you*: nothing had ever cached the entity.
+
+    Identity is still the id (**D9**, **B13**, **N1**). The handle is used to *find* the
+    channel and the resolved id must match the pinned one, or the read is refused — a handle
+    that resolves elsewhere is a hijack, not a routine update."""
 
 
 SEEDS: tuple[BuyerSeed, ...] = (
@@ -79,6 +90,7 @@ SEEDS: tuple[BuyerSeed, ...] = (
         # why it is matched by id.
         channel_peer_id=2335370166,
         channel_title="TG-Lion — We buy from you",
+        channel_handle="TGLion_API",
         notes=(
             "Confirms unprompted, one line per account: 'Congrats +<phone> Add 1$'. "
             "Rejects with 'Freeze +<phone> No Add' — a verdict the inherited audit never "
@@ -318,6 +330,39 @@ def set_live_runs(session: Session, key: str, enabled: bool, *, actor: str = "op
 KNOWN_PRICE_CHANNELS: dict[int, str] = {
     seed.channel_peer_id: seed.key for seed in SEEDS if seed.channel_peer_id
 }
+
+#: ``channel peer id → public @name``, for the channels a seed knows one for.
+KNOWN_CHANNEL_HANDLES: dict[int, str] = {
+    seed.channel_peer_id: seed.channel_handle
+    for seed in SEEDS
+    if seed.channel_peer_id and seed.channel_handle
+}
+
+
+def backfill_channel_handles(session: Session) -> int:
+    """Give a pinned channel back the public name the seed has always known.
+
+    A row auto-attached from a chat scan takes its handle from the dialog
+    (``meta.username or ""``), and a channel dialog often carries none — so the tglion price
+    channel sat with an empty ``invite_or_handle`` while `BuyerSeed.channel_handle` knew it was
+    `@TGLion_API`. Without a name there is only the bare id, and a bare id cannot be resolved by
+    an account that has never seen the channel: the hourly price pull failed for days.
+
+    Only ever *fills a blank*. A handle an operator typed is theirs, and the id remains the
+    identity either way (**D9**).
+    """
+    filled = 0
+    for row in session.scalars(
+        select(BuyerChannel).where(BuyerChannel.channel_peer_id.is_not(None))
+    ):
+        if (row.invite_or_handle or "").strip():
+            continue
+        handle = KNOWN_CHANNEL_HANDLES.get(int(row.channel_peer_id))
+        if not handle:
+            continue
+        row.invite_or_handle = handle
+        filled += 1
+    return filled
 
 
 def known_price_channels(session: Session) -> dict[int, str]:

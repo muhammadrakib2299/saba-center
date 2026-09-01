@@ -360,14 +360,17 @@ async def read_conversation(
             raise ConflictError("Telegram gave this chat no id to read from.")
         peer_id = int(conversation.external_conversation_id)
         kind = str(getattr(conversation.conversation_type, "value", conversation.conversation_type))
-        title = conversation.title or (f"@{conversation.username}" if conversation.username else "")
+        username = conversation.username or ""
+        title = conversation.title or (f"@{username}" if username else "")
 
     client = await get_gateway().seller_session(phone, seller_session_path(phone))
     try:
         who = await client.whoami()
         if who.outcome is not VerifyOutcome.ALIVE:
             raise ConflictError(f"+{phone} is no longer authorised. Connect it again.")
-        messages = await client.read(peer_id, kind, limit=limit, before_id=before_id, query=query)
+        messages = await client.read(
+            peer_id, kind, limit=limit, before_id=before_id, query=query, handle=username
+        )
     finally:
         await client.close()
 
@@ -447,7 +450,12 @@ async def export_conversation(
         before: int | None = None
         while True:
             try:
-                page = await client.read(peer_id, kind, limit=PAGE, before_id=before)
+                # The @name the scan already stored. A chat Telegram will not hand over by
+                # bare id is often still public by name, and dropping it here was why a
+                # 90-day export could fail on a bot sitting in the very list it was opened from.
+                page = await client.read(
+                    peer_id, kind, limit=PAGE, before_id=before, handle=username
+                )
             except Exception as exc:
                 if not messages:
                     raise

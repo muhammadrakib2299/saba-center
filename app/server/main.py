@@ -103,6 +103,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         seeded = seed_buyers(session)
         if seeded:
             log.info("startup.buyers_seeded", keys=",".join(seeded))
+        # A pinned channel with no public @name can only be read by an account that already
+        # follows it. The seeds have always known the names; rows auto-attached from a chat
+        # scan took an empty one from the dialog and kept it. Idempotent, and it only ever
+        # fills a blank.
+        from .services.buyers import backfill_channel_handles
+
+        filled = backfill_channel_handles(session)
+        if filled:
+            log.info("startup.channel_handles_backfilled", count=filled)
 
     _stop_event = asyncio.Event()
     _worker_task = (

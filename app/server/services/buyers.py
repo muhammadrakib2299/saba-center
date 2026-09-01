@@ -169,6 +169,25 @@ SEEDS: tuple[BuyerSeed, ...] = (
         # Observed 2026-08-25 (SESSION.md §24): the number is answered with "The code sent
         # to number +…", so the login code goes back before anything is quoted.
         dialogue=[
+            # `/start` first, because a bot chat has no fresh start of its own.
+            #
+            # The conversation is where the last one left it, and the last one may have
+            # been a withdrawal: on 2026-09-01 the first live run sent +4915905471498 into
+            # a bot still waiting for a payout wallet, and got *"Sorry, this is not a valid
+            # address USDT"* — the number read as an address. `entry` has said "/start
+            # answers 'To start, send the default account'" since the buyer was first
+            # recorded, and every worked sale in the 90-day transcript opens with it:
+            # `/start` → `/sell` → `+number` → code. It is the reset, and it costs one
+            # message.
+            #
+            # This is TG GET's opener, not the system's. Each bot has its own workflow,
+            # wording and menu (**D17**) — TG-Lion opens with `/sell`, and a bot that wants
+            # something else says so in its own dialogue, not in the interpreter.
+            {"step": "send", "text": "/start"},
+            # Waited for, not fired and forgotten: the number must not overtake the reset.
+            # It also gives the rehearsal something real to prove — that the seller account
+            # reaches this bot, that the pinned peer is the right one, and what it says.
+            {"step": "await", "kind": "prompt", "timeout_s": 20},
             {"step": "submit_account"},
             {"step": "await", "kind": "code_requested", "timeout_s": 60},
             {"step": "read_otp"},

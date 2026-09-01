@@ -363,6 +363,13 @@ def eligible(
 
 #: Which live stage each `await` step is waiting *in*. The step's own ``kind`` is the buyer's
 #: sequence — the dialogue already names it, so nothing here is invented for the display.
+#: How long one slice of a patient `await` waits before looking again.
+#:
+#: An edit fires no `NewMessage`, so when the live listener hears nothing the wait falls back
+#: to re-reading history — and that only happens when a slice ends. Short enough to catch the
+#: edit within a second or two of it landing, long enough not to poll in a tight circle.
+_EDIT_POLL_SECONDS = 5
+
 _AWAIT_STAGE: dict[str, OfferStage] = {
     "prompt": OfferStage.AWAITING_PROMPT,
     "code_requested": OfferStage.AWAITING_OTP_REQUEST,
@@ -429,6 +436,14 @@ class DialogueInterpreter:
         # for **R3** — was permanently empty.
         self.otp_attempts = 0
         self.otp_received = False
+        #: Did the buyer, in its own words, say it has the number?
+        #:
+        #: Set only by `_note_event`, so it is the buyer's **own markers** that answer —
+        #: never a shared phrase. Each bot has its own workflow, wording and menu, and
+        #: TG GET never asks for a code at all: it replies *"- Account received … Price
+        #: ( 0.50 )"* and expects the code next, while TG-Lion asks outright. Both set
+        #: this; a bot that says something new sets it as soon as its marker is recorded.
+        self.buyer_acknowledged = False
 
     def _log(self, direction: str, text: str) -> None:
         self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
@@ -458,8 +473,10 @@ class DialogueInterpreter:
         if event is None:
             return
         if event.kind is EventKind.CODE_REQUESTED:
+            self.buyer_acknowledged = True
             self._stage(OfferStage.OTP_REQUESTED)
         elif event.kind is EventKind.RECEIVED:
+            self.buyer_acknowledged = True
             self._stage(OfferStage.ACCOUNT_RECEIVED)
 
     async def run(self, script: list[dict], phone: str) -> str:
@@ -571,17 +588,55 @@ class DialogueInterpreter:
 
             elif verb in ("await", "await_final"):
                 timeout = int(step.get("timeout_s", 60))
+                kind = str(step.get("kind") or "")
                 self._stage(
-                    _AWAIT_STAGE.get(str(step.get("kind") or ""), OfferStage.BUYER_PROCESSING)
+                    _AWAIT_STAGE.get(kind, OfferStage.BUYER_PROCESSING)
                     if verb == "await"
                     else OfferStage.BUYER_PROCESSING
                 )
-                replies = await self.seller.await_reply(self.peer, self.last_message_id, timeout)
-                for reply in replies:
-                    self._log("in", reply.text)
-                    final = reply.text
-                    self._note_event(reply.text)
-                if not replies:
+                # A wait that gates the hand-over listens past the bot's small talk.
+                #
+                # `await_reply` returns on the **first** message, and a bot's first message
+                # is often not its answer: TG GET replies "🔄 Processing, please wait..."
+                # and only then "- Account received … Price ( 0.65 )". Returning on the
+                # first one meant the acknowledgement was never seen, so a good sale
+                # stopped at the door — 2026-09-01, +351964263327.
+                #
+                # Only the two waits that stand before the code do this, and only until
+                # their own timeout. `prompt` — "did the bot answer at all" — is satisfied
+                # by any reply, as it always was, so `/start` costs no extra second.
+                patient = verb == "await" and kind in ("code_requested", "received")
+                deadline = asyncio.get_running_loop().time() + timeout
+                # Fixed, never advanced. The answer may arrive as an *edit* of a message we
+                # have already read, which keeps its original id — walking `after_id` past
+                # it would put the answer permanently out of reach of the history fallback.
+                after_id = self.last_message_id
+                # Read words, not message ids, for the same reason: one id, two texts.
+                seen: set[tuple[int, str]] = set()
+                heard = False
+                while True:
+                    remaining = deadline - asyncio.get_running_loop().time()
+                    if remaining <= 0:
+                        break
+                    slice_s = min(remaining, _EDIT_POLL_SECONDS) if patient else remaining
+                    replies = await self.seller.await_reply(
+                        self.peer, after_id, max(1, round(slice_s))
+                    )
+                    fresh = [r for r in replies if (r.id, r.text) not in seen]
+                    for reply in fresh:
+                        seen.add((reply.id, reply.text))
+                        heard = True
+                        self._log("in", reply.text)
+                        final = reply.text
+                        self._note_event(reply.text)
+                    if not patient:
+                        break
+                    # What the wait was actually for: the buyer's own words saying it has
+                    # the number. Anything else was chatter — or a placeholder about to be
+                    # edited into the answer — so keep listening.
+                    if self.buyer_acknowledged:
+                        break
+                if not heard:
                     self._log("system", f"no reply within {timeout}s")
 
             elif verb == "read_otp":
@@ -592,6 +647,30 @@ class DialogueInterpreter:
                     # nobody is signing into spends a rate-limited action for nothing.
                     self._log("system", "dry run — would read and send the login code")
                     continue
+
+                # A login code is only read for a buyer that said it has the number.
+                #
+                # `await` is satisfied by *any* reply, not by the `kind` it names — and it
+                # cannot be made strict, because the kinds in the scripts are not the words
+                # the bots use: TG GET's script waits for `code_requested` and TG GET never
+                # requests a code, it says *"- Account received"*. So the script alone
+                # cannot tell an acceptance from a refusal, and on 2026-09-01 it did not:
+                # TG GET was left in its withdraw flow, answered the number with *"Sorry,
+                # this is not a valid address USDT"*, and the run walked straight on to
+                # here. Only Telegram declining to produce a code for a login nobody
+                # attempted kept the account.
+                #
+                # The buyer's own markers are the authority (**D17**) — each bot has its own
+                # wording, and `_note_event` reads each with its own. No acknowledgement, no
+                # code: reading one spends a rate-limited action on a login that will never
+                # come, and sending one is the hand-over itself (**B7/B8**).
+                if not self.buyer_acknowledged:
+                    self._log(
+                        "system",
+                        "the buyer has not said it has the number; "
+                        "not reading or sending a login code",
+                    )
+                    break
                 attempts = int(step.get("attempts", self.buyer.code_attempts))
                 wait = int(step.get("wait_s", self.buyer.code_wait_seconds))
                 code = None
@@ -876,9 +955,7 @@ async def run_offers(
             # single offer to this buyer (**B6**) for a reply that could not be anything
             # else. `blocked` never destroys anything, so nothing was lost but the offers;
             # this is what stops them being lost.
-            blocked_in_a_row = (
-                blocked_in_a_row + 1 if result.verdict is Verdict.BLOCKED else 0
-            )
+            blocked_in_a_row = blocked_in_a_row + 1 if result.verdict is Verdict.BLOCKED else 0
             if blocked_in_a_row >= 2:
                 outcome.stop_reason = "blocked"
                 failure = f"stopped after two blocked in a row: {result.detail}"[:300]

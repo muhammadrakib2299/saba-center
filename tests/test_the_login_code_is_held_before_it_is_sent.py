@@ -42,8 +42,20 @@ def fake(data_dir: Path):
     set_gateway(None)
 
 
-async def _read_otp(gateway, *, steps: int = 1, should_cancel=None, delay: float = 0.01):
-    """Run just the `read_otp` step against the fake, with the hold under our control."""
+async def _read_otp(
+    gateway,
+    *,
+    steps: int = 1,
+    should_cancel=None,
+    delay: float = 0.01,
+    acknowledged: bool = True,
+):
+    """Run just the `read_otp` step against the fake, with the hold under our control.
+
+    `acknowledged` stands in for the buyer having said, in its own words, that it has the
+    number — normally set by an earlier `await` in the script. A code is not read without
+    it, so the default is True and the exception is the test that proves the guard.
+    """
     seller = await gateway.seller_session("10000000000", Path("seller.session"))
     account_client = await gateway.account_session(
         AccountCredential(
@@ -64,6 +76,7 @@ async def _read_otp(gateway, *, steps: int = 1, should_cancel=None, delay: float
         dry_run=False,
         should_cancel=should_cancel,
     )
+    interpreter.buyer_acknowledged = acknowledged
     await interpreter.run(
         [{"step": "read_otp", "attempts": 1, "wait_s": 1, "delay_s": delay}] * steps,
         SELL_PHONE,
@@ -111,6 +124,26 @@ async def test_the_same_code_is_never_submitted_twice(fake) -> None:
 
     assert _sent_codes(fake) == 1
     assert any("already submitted" in t for t in _texts(interpreter))
+
+
+async def test_no_code_is_read_until_the_buyer_says_it_has_the_number(fake) -> None:
+    """A buyer that has not acknowledged the number is not sent a login code.
+
+    `await` is satisfied by *any* reply, not by the `kind` it names, so a refusal used to
+    carry the script straight into the hand-over. On 2026-09-01 TG GET — left in its
+    withdraw flow — answered the first live number with "Sorry, this is not a valid address
+    USDT", and only Telegram declining to produce a code for a login nobody attempted kept
+    the account. The hold above is the last moment being wrong is free; this is the moment
+    before it.
+    """
+    interpreter = await _read_otp(fake, acknowledged=False)
+    texts = _texts(interpreter)
+
+    assert _sent_codes(fake) == 0, "the buyer never sees a code it did not ask for"
+    assert "«login code»" not in texts
+    assert interpreter.otp_submitted is False
+    assert interpreter.otp_attempts == 0, "and the rate-limited read is not spent either"
+    assert any("has not said it has the number" in t for t in texts), "the trail says why"
 
 
 async def test_the_code_never_reaches_the_transcript(fake) -> None:

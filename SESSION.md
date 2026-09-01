@@ -8989,3 +8989,140 @@ the table. `ruff` and `tsc` clean, UI rebuilt, page walked through in the browse
 `app/server/api/routes/health.py` · `app/server/worker.py` · `app/web/src/api/client.ts` ·
 `app/web/src/features/imports/ImportsPage.tsx` · `tests/test_import_active.py` ·
 SESSION.md · docs/TODO.md.
+
+## 105 · 2026-09-01 — The first live sale, and the three doors it had to get through
+
+The automatic workflow was run live, from the UI, on the two accounts in stock. It sold one of
+them — **+351964263327, PT, $0.65** — and it took three separate faults to get there, each one
+hidden behind the last.
+
+### The bot was not where the script assumed
+
+The first live run sent `+4915905471498` to TG GET and was answered:
+
+```
+Sorry, this is not a valid address USDT
+```
+
+Nothing was wrong with the number. **TG GET's dialogue had no opening step** — it began at
+`submit_account` — so the number arrived in whatever conversation the last one had left behind,
+which was the bot's *withdraw* flow, waiting for a payout wallet. A phone number arriving there
+reads as an address.
+
+The knowledge was already in the record and had simply never been made executable: `entry` has
+said *"send the account — /start answers 'To start, send the default account'"* since the buyer
+was first written down, and every completed sale in the 90-day transcript opens the same way —
+`/start`, then the number. It is now TG GET's first dialogue step, followed by a short `await`
+so the number cannot overtake the reset. Migration `e8c3a51d97f4` puts it on the row that
+already exists, because `seed_buyers` never touches an existing buyer — operator edits win, and
+a seed change alone could never have reached this database.
+
+TG GET's opener, not the system's. TG-Lion already opens with `/sell`; BOT - STAR's is still
+unknown and was left alone (**D17**).
+
+### `await` never checked what it was waiting for
+
+The worse one, found while reading why the refusal had not stopped anything. The script says:
+
+```python
+{"step": "await", "kind": "code_requested", "timeout_s": 60}
+```
+
+and the implementation used `kind` only to choose a word for the console. **Any** reply satisfied
+the wait. So the refusal above counted as an answer, and the run walked on to `read_otp` — the
+step whose next act is to hand over a login code. The account survived only because Telegram
+will not mint a code for a login nobody attempted.
+
+It cannot be fixed by making `await` strict, because the kinds in the scripts are not the words
+the bots use: TG GET's script waits for `code_requested` and TG GET never requests a code — it
+says *"- Account received"*. The script alone cannot tell an acceptance from a refusal.
+
+So the rule was moved to where the evidence is. A login code is now neither read nor sent until
+the buyer has said, **in its own markers**, that it has the number. `_note_event` already reads
+each buyer with each buyer's own wording, so nothing about this is shared between bots. No
+acknowledgement, no code: reading one spends a rate-limited action on a login that will never
+come, and sending one *is* the hand-over (**B7/B8**).
+
+### The answer arrived as an edit, and nothing was listening
+
+With `/start` in place the second live run got much further — the bot took the number — and then
+stopped at the new guard with:
+
+```
+00:01  BUYER   🔄 Processing, please wait...
+00:01  SYSTEM  the buyer has not said it has the number; not reading or sending a login code
+```
+
+The operator's own Telegram settled it. At 08:35 there is **one message bubble**, and it does
+not say that:
+
+```
+🇵🇹 The code sent to number +351964263327
+```
+
+TG GET posts a placeholder and **edits it in place** into the answer. `await_reply` registered
+`events.NewMessage` and nothing else, so it heard the placeholder and went deaf; the
+acknowledgement the whole sale turns on was sitting in the chat, unread. "The code sent to
+number +…" classifies as `code_requested` — it had always been the right marker.
+
+Three changes, and the sale went through on the next run:
+
+- `await_reply` listens for `events.MessageEdited` too, and its history fallback uses
+  `>= after_id` — an edit keeps its id, so `>` steps over the very message that changed.
+- The `await` loop remembers `(id, text)`, not id: one id, two texts, both worth reading.
+- It never advances past a message that may still be edited, and the two waits that stand in
+  front of the code poll in five-second slices until the buyer acknowledges or the timeout ends.
+  `prompt` still returns on the first reply, so `/start` costs no extra second.
+
+### The rehearsal was rehearsing nothing
+
+Worth recording on its own. `dry_run` skips `submit_account`, so a dialogue that *starts* with
+`submit_account` transmits nothing at all — and three of the four buyers did. The console still
+said "The buyer is greeted… read the transcript in the console", and the run finished in 00:00
+with two SYSTEM lines and no transcript to read. C1 makes a reviewed dry run the thing that
+earns a live run; for TG GET it was earning it with an empty room.
+
+The opener fixes it for TG GET, and the rehearsal now proves what a rehearsal is for:
+
+```
+00:00  SENT   /start
+00:00  BUYER  Welcome to the account receiving bot!
+               - To start, send the default account
+```
+
+BOT - STAR and NewOne still open at `submit_account` and still rehearse nothing.
+
+### The German number cannot be sold, and why
+
+`+4915905471498` is `sellable`, alive, no 2FA, no other sessions — and no buyer will take it:
+
+| Buyer | DE | Blocked by |
+|---|---|---|
+| TG GET | **$1.10** | "already offered" — offer 814 |
+| TG-LioN \| API | $1.30 | full for DE |
+| BOT - STAR | — | no price for DE |
+| NewOne Receiver | $1.00 | settles manually in v1 |
+
+Offer 814 is the first failed run: `state=settled`, `verdict=unknown`. Nothing was acknowledged,
+nothing was handed over, nothing sold — but `preflight` counts any non-aborted offer whose
+verdict is not `country_full` or `stopped` as an offer spent, so **a run that failed for our own
+reasons burns the number at its best-paying buyer, permanently.**
+
+B6 already reserves the deliberate re-offer to the operator, and the API already takes it —
+`StartRunRequest.retry_tried`. **The frontend never sends it.** There is no control anywhere in
+the UI for the one thing B6 says the operator is allowed to do, which is why a number in this
+state cannot be recovered without leaving the app.
+
+### Verified
+
+`351964263327` reads `sold`; offer 819 `settled/sold`; the sale is on the books at 65¢, pending
+the buyer's credit. Full suite green, plus the two new files below — including a test that
+reproduces the placeholder-then-edit exactly, and one that pins the refusal.
+
+### Files
+
+`app/server/services/selling.py` · `app/server/services/buyers.py` ·
+`app/server/infra/telegram/telethon_gateway.py` ·
+`app/server/migrations/versions/e8c3a51d97f4_tg_get_opens_with_start.py` ·
+`tests/test_the_buyer_is_heard_out_before_the_code.py` ·
+`tests/test_the_login_code_is_held_before_it_is_sent.py` · SESSION.md · docs/TODO.md.

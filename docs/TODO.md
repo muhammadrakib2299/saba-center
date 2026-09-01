@@ -129,6 +129,50 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ## 🟠 Next code work
 
+### From the first live run (SESSION §105)
+
+- [ ] **A failed offer burns the number at that buyer, for ever.** `preflight` counts any offer
+      that is not `aborted` and whose verdict is not `country_full`/`stopped` as spent — so
+      offer 814, `settled/unknown`, where nothing was acknowledged and nothing handed over,
+      permanently closed TG GET (**$1.10**, the best price) to `+4915905471498`. A verdict of
+      `unknown` means we do not know that anything happened; it should not read as a sale
+      attempt the buyer remembers.
+
+- [ ] **The operator's re-offer has no control in the UI.** B6 reserves the deliberate re-offer
+      to the operator and `StartRunRequest.retry_tried` already implements it, but nothing in
+      `app/web/src/` ever sends it. The sell modal should offer it where it already lists the
+      accounts it is skipping as *"already offered"*. Without it, the number above cannot be
+      recovered from inside the app at all.
+
+- [ ] **There is no standalone sign-out.** The row menu offers Verify / Fresh exit / Hold back /
+      Move to Banned·Frozen·Dead·Deleted; the drawer offers Verify now / Sell by hand. The only
+      path that signs an account out runs through *recording a hand sale*
+      (`accounts.py:578`), so an account whose number reached a buyer without selling cannot be
+      closed out without booking a sale that did not happen.
+
+- [ ] **BOT - STAR and NewOne still rehearse nothing.** Both dialogues open at `submit_account`,
+      which `dry_run` skips, so their dry runs transmit nothing while the console promises "The
+      buyer is greeted" and "read the transcript". TG GET was fixed with its own `/start`
+      opener (§105); these two need their own openers observed, not guessed (**D17**).
+
+- [ ] **A rehearsal reports the buyer "Answered".** `RunConsole.tsx:81` falls through to
+      `offer.verdict ? "Answered"`, and a dry run sets `verdict = "rehearsed"` — so a rehearsal
+      that contacted nobody claims the buyer replied. VERIFICATION reads "Rehearsed" correctly
+      from the same field.
+
+- [ ] **Safe mode says both things at once.** The banner reads *"Safe mode is off. A live run can
+      sign accounts out"*; the sell modal's footnote reads *"Safe mode stays on: the run opens
+      the door for these accounts only"*. Same words, two meanings, one screen.
+
+- [ ] **One buyer message can bury a whole run.** TG GET's `/cap` reply is ~200 country lines and
+      renders as a single timeline entry, pushing every real event off the screen. The console
+      needs to fold a long message behind a summary line.
+
+- [ ] **`serve.lock` refuses a restart for a few seconds after a hard stop.** `_pid_alive` uses
+      `OpenProcess`, which still succeeds while a killed process is being torn down, so an
+      immediate restart is told *"Another TG Sell instance is already running (pid …)"* when
+      nothing is. Costs a confusing minute after every forced stop.
+
 ### The buyer record is stored; nothing reads it yet (SESSION §66)
 
 - [x] **Point reconciliation at the record** (done §96). `reconcile_all` reads `buyer_messages`

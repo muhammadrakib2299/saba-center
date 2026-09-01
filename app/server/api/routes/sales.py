@@ -17,7 +17,7 @@ from ...domain.money import format_cents
 from ...domain.phones import country_name, dial_code_for, mask
 from ...infra.db import utcnow
 from ...infra.models import Buyer, Offer, Sale, SaleAdjustment, Transcript
-from ...services import audit
+from ...services import audit, reconciliation
 from ..deps import db_session, require_operator
 from ..downloads import attachment
 from ..schemas import Page, SaleAdjustRequest, SaleOut, SalesSummaryOut
@@ -37,11 +37,13 @@ def list_sales(
     to: str | None = None,
     buyer: str | None = None,
     country: str | None = None,
+    seller: str | None = None,
     page: int = 1,
     page_size: int = 50,
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> Page[SaleOut]:
+    """``seller=here`` narrows to the accounts this app still holds; omitted is everything."""
     start, end = _range(from_, to)
     stmt = (
         select(Sale, Buyer.key)
@@ -52,6 +54,8 @@ def list_sales(
         stmt = stmt.where(Buyer.key == buyer)
     if country:
         stmt = stmt.where(Sale.account_country_iso == country.lower())
+    if seller == "here":
+        stmt = stmt.where(reconciliation.earned_here())
 
     total = session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
     page = max(1, page)
@@ -104,11 +108,19 @@ def list_sales(
 def summary(
     from_: str | None = None,
     to: str | None = None,
+    seller: str | None = None,
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> SalesSummaryOut:
+    """``seller=here`` narrows to the accounts this app still holds; omitted is everything.
+
+    It has to take the same filter as ``/sales`` or the tiles describe a different population
+    from the table beneath them, which is worse than either number alone.
+    """
     start, end = _range(from_, to)
-    window = (Sale.sold_at >= start, Sale.sold_at <= end)
+    window: tuple = (Sale.sold_at >= start, Sale.sold_at <= end)
+    if seller == "here":
+        window = (*window, reconciliation.earned_here())
 
     total_count, gross, quoted, quoted_count, quoted_paid, unpriced_total = session.execute(
         select(
@@ -185,9 +197,21 @@ def summary(
         ).all()
     ]
 
+    # How much of the window is *not* this app's own accounts — the number that explains a
+    # total which does not match what a buyer says about the account you are signed in as.
+    elsewhere = (
+        session.scalar(
+            select(func.count(Sale.id)).where(
+                Sale.sold_at >= start, Sale.sold_at <= end, ~reconciliation.earned_here()
+            )
+        )
+        or 0
+    )
+
     return SalesSummaryOut(
         from_=start,
         to=end,
+        elsewhere_count=int(elsewhere),
         count=int(total_count or 0),
         gross_cents=int(gross or 0),
         quoted_cents=int(quoted or 0),

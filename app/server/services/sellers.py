@@ -588,6 +588,7 @@ def delete_account(session: Session, phone: str, *, actor: str = "operator") -> 
         BuyerChannelPost,
         BuyerMessage,
         ConversationScan,
+        Offer,
         SellRun,
         SyncRun,
     )
@@ -636,7 +637,16 @@ def delete_account(session: Session, phone: str, *, actor: str = "operator") -> 
         ),
         "tasks": _retire_tasks(session, phone, scan_ids),
     }
-    for model in (BuyerChannelPost, SellRun):
+    # Drop every pointer to this account, offers included.
+    #
+    # `Offer` was missing from this list, and a dangling id is worse than none on SQLite: an
+    # INTEGER PRIMARY KEY reuses the rowid of a deleted row, so the next account connected
+    # after this one can be handed the same id — and silently inherit its predecessor's
+    # sales. NULL is the honest value. It means "earned through an account this app no longer
+    # holds", which is exactly what happened, and what the Buyers and Sales pages now say.
+    #
+    # The sale itself stays, as the docstring above promises. It loses only the pointer.
+    for model in (BuyerChannelPost, SellRun, Offer):
         session.execute(
             update(model).where(model.seller_account_id == row.id).values(seller_account_id=None)
         )

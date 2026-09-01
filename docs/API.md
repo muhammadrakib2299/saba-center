@@ -365,13 +365,21 @@ one-way door.
 ### Sales and money
 
 ```
-GET    /sales                    ?from=&to=&buyer=&country=&verified=&page=
+GET    /sales                    ?from=&to=&buyer=&country=&verified=&seller=&page=
                                  each row carries `verification_deadline_at`, `verified_at`
                                  and `blocked_at` — the last set when the buyer will not verify
                                  while our session is live (TG GET's active-session "wait 24
-                                 hours"), so the Window reads "blocked — sign out". CSV too
-GET    /sales/summary            → {total_cents, count, per_buyer[], per_country[], per_day[],
-                                    promised_vs_paid_cents}
+                                 hours"), so the Window reads "blocked — sign out". CSV too.
+                                 `seller=here` narrows to the accounts this app still holds; a
+                                 deleted account's sales stay on the books by design, and
+                                 without this they read as the current account's trading
+GET    /sales/summary            ?from=&to=&seller=  → {count, gross_cents, net_cents,
+                                 quoted_*, adjustments_cents, unpriced_count, elsewhere_count,
+                                 per_buyer[], per_country[]}. Takes the same `seller` filter as
+                                 the list, or the tiles describe a different population from
+                                 the table under them. `elsewhere_count` is what was earned
+                                 through accounts no longer held; `unpriced_count` is the
+                                 sales whose buyer never named an amount (BOT - STAR)
 GET    /sales/{id}/receipt       the raw buyer confirmation, verbatim
 POST   /sales/{id}/verify        marks the buyer's credit as observed               (B18)
 POST   /sales/{id}/unverify      clears it again — the mirror, for one marked in error.

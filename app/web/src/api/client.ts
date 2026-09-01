@@ -508,10 +508,12 @@ export const api = {
     to?: string;
     buyer?: string;
     country?: string;
+    /** "here" narrows to accounts this app still holds. Omitted is everything. */
+    seller?: string;
     page?: number;
     page_size?: number;
   }) => request<Page<SaleRow>>(`/sales${qs(params)}`),
-  salesSummary: (params: { from_?: string; to?: string }) =>
+  salesSummary: (params: { from_?: string; to?: string; seller?: string }) =>
     request<SalesSummary>(`/sales/summary${qs(params)}`),
   proxies: () => request<ProxyRow[]>("/proxies"),
   checkProxies: () => request<ProxyRow[]>("/proxies/check", { method: "POST" }),
@@ -1124,10 +1126,17 @@ export type BuyerSummary = {
   supports_automated_settlement: boolean;
   verification_seconds: number | null;
   notes: string | null;
+  /** Every sale ever recorded with this buyer, through any connected account — including
+   *  ones since deleted, whose sales stay on the books by design. */
   sales_count: number;
   revenue_cents: number;
   revenue_display: string;
   offers_count: number;
+  /** Only what was earned through an account this app still holds. */
+  sales_count_here: number;
+  revenue_cents_here: number;
+  revenue_display_here: string;
+  offers_count_here: number;
   their_balance_cents: number | null;
   their_account_id: number | null;
   their_sold_count: number | null;
@@ -1623,6 +1632,8 @@ export type SalesSummary = {
   /** Sales in the window whose buyer never stated an amount. A zero total is only
    *  meaningful next to this. */
   unpriced_count: number;
+  /** Sales in the window not traceable to an account this app still holds. */
+  elsewhere_count: number;
   per_buyer: { buyer: string; sales: number; gross_cents: number; unpriced: number }[];
   per_country: { country: string; sales: number; gross_cents: number; unpriced: number }[];
 };

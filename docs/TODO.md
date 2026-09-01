@@ -7,7 +7,12 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §107 — BOT - STAR read **$0.00** on the Sales
+Last updated: **2026-09-02** (SESSION.md §108 — a deleted Telegram account went on
+trading: its 615 sales stayed on the books (correctly — they are the ledger's fact) but
+nothing could tell them from the new account's 60, because reconciliation was handed the
+account whose history it read and dropped it before writing the offer. Attribution restored,
+60 of 882 offers recovered from the record, and `delete_account` now clears the offer pointer
+so a reused SQLite row id cannot hand one account's sales to the next. §107 — BOT - STAR read **$0.00** on the Sales
 page beside two buyers with money. Not a sync bug: its 140 sales are real and its offer is on
 an inline button, which is not message text, so no amount ever reaches the record. `unpriced`
 now travels with every total `/sales/summary` reports and the chart says *not stated*. The

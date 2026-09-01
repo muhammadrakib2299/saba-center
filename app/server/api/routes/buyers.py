@@ -163,7 +163,27 @@ def _to_out(session: Session, buyer) -> BuyerOut:
             Sale.buyer_id == buyer.id
         )
     ).one()
+    # The same two numbers again, for the accounts this app still holds.
+    #
+    # A buyer keeps separate books per Telegram account, and so does this one: after an
+    # account is swapped out, the all-time figure is a fact about somebody the operator no
+    # longer is. Showing 263 sales beside the buyer's own "31 accts" and calling both "Sales"
+    # is how a page ends up lying with two true numbers.
+    here = session.execute(
+        select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
+            Sale.buyer_id == buyer.id, reconciliation.earned_here()
+        )
+    ).one()
     offers = session.scalar(select(func.count(Offer.id)).where(Offer.buyer_id == buyer.id)) or 0
+    offers_here = (
+        session.scalar(
+            select(func.count(Offer.id)).where(
+                Offer.buyer_id == buyer.id,
+                Offer.seller_account_id.in_(select(SellerAccount.id)),
+            )
+        )
+        or 0
+    )
     balance = session.scalar(
         select(BuyerBalanceRow)
         .where(BuyerBalanceRow.buyer_id == buyer.id)
@@ -188,7 +208,11 @@ def _to_out(session: Session, buyer) -> BuyerOut:
         sales_count=int(sales[0] or 0),
         revenue_cents=int(sales[1] or 0),
         revenue_display=format_cents(int(sales[1] or 0)),
+        sales_count_here=int(here[0] or 0),
+        revenue_cents_here=int(here[1] or 0),
+        revenue_display_here=format_cents(int(here[1] or 0)),
         offers_count=offers,
+        offers_count_here=offers_here,
         their_balance_cents=balance.balance_cents if balance else None,
         their_account_id=balance.account_id if balance else None,
         their_sold_count=balance.sold_count if balance else None,

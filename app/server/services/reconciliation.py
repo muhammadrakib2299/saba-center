@@ -179,7 +179,16 @@ def ingest(
     for event, at in events:
         if not event.phone:
             continue
-        _apply(session, buyer, event, report, source=source, actor=actor, at=at)
+        _apply(
+            session,
+            buyer,
+            event,
+            report,
+            source=source,
+            actor=actor,
+            at=at,
+            seller_account_id=seller_account_id,
+        )
 
     audit.record(
         session,
@@ -269,7 +278,22 @@ def _apply(
     source: str,
     actor: str,
     at: datetime | None = None,
+    seller_account_id: int | None = None,
 ) -> None:
+    """Record one buyer event against our books.
+
+    ``seller_account_id`` is *whose* history this came from, and it matters more than it
+    looks. A reconstructed offer used to be written without it, so every sale rebuilt from a
+    buyer's own messages was anonymous: the app knew which connected account it had read (it
+    stamps the message and the balance with it) and then dropped the fact one call later.
+
+    The cost shows up the day an operator swaps Telegram accounts. The old account's sales
+    stay on the books — deliberately, `sellers.delete_account` says so: *"a run or an offer
+    is the ledger's fact"* — but nothing could tell them apart from the new account's, so the
+    Buyers page reported 263 sales against a buyer whose own books said 31, and both numbers
+    were right about different accounts. With this recorded, the two populations are separable
+    for good.
+    """
     when = at or utcnow()
     account = session.scalar(
         select(Account).where(Account.phone == event.phone, Account.deleted_at.is_(None))
@@ -283,6 +307,7 @@ def _apply(
             account_id=account.id if account else None,
             account_phone=event.phone,
             buyer_id=buyer.id,
+            seller_account_id=seller_account_id,
             state=OfferState.SETTLED,
             dry_run=False,
             source=source,
@@ -293,6 +318,11 @@ def _apply(
         session.flush()
     elif account is not None and offer.account_id is None:
         offer.account_id = account.id
+
+    # Never overwrite: an offer made by a live run already knows whose account sent it, and
+    # that is the better fact than whoever happened to read the buyer's history afterwards.
+    if offer.seller_account_id is None and seller_account_id is not None:
+        offer.seller_account_id = seller_account_id
 
     # The sale this event is about, if we already recorded one. The buyer's later messages —
     # the receipt's window, a "wait 24 hours" block, the credit — all land on this same row,
@@ -460,6 +490,26 @@ def _apply(
 #: read from here. Only the kinds that move a sale or an account; a `/account` mirror is a
 #: balance, not an event about a number.
 _RECORD_KINDS = ("sold", "received", "rejected", "blocked", "frozen")
+
+
+def earned_here() -> object:
+    """A condition selecting the sales earned through an account this app still holds.
+
+    "Still holds" rather than "ever held" is the whole point. `sellers.delete_account` keeps a
+    deleted account's sales on purpose — they are the ledger's fact — so the books outlive the
+    account, and after a swap they describe somebody the operator is no longer. This is what
+    lets a page show the two populations apart instead of adding them up.
+
+    An unattributed sale (``seller_account_id IS NULL``) is deliberately **not** counted here.
+    It means *"not traceable to an account this app still holds"*, which is either a sale from
+    a deleted account or one whose originating messages went with it. Either way it is not
+    this account's, and claiming it would be the same error in the other direction.
+    """
+    from ..infra.models import SellerAccount
+
+    return Sale.offer_id.in_(
+        select(Offer.id).where(Offer.seller_account_id.in_(select(SellerAccount.id)))
+    )
 
 
 def _watermark_key(buyer: Buyer) -> str:

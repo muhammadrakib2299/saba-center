@@ -324,3 +324,78 @@ def test_the_summary_says_not_stated_rather_than_zero(client, data_dir) -> None:
     by_country = {row["country"]: row for row in summary["per_country"]}
     assert by_country["th"]["unpriced"] == 1
     assert by_country["th"]["gross_cents"] == 0
+
+
+def test_a_reconstructed_sale_records_whose_history_produced_it(data_dir) -> None:
+    """Swapping Telegram accounts must not leave the old one's takings looking like yours.
+
+    `sellers.delete_account` keeps the sales of a deleted account on purpose — *"a run or an
+    offer is the ledger's fact"*. That is right, and it is only survivable if the sales can
+    still be told apart afterwards. They could not: `ingest` was given the connected account
+    it was reading, stamped it on the message and on the balance, and dropped it one call
+    later, so every reconstructed offer was anonymous.
+
+    The operator hit exactly that. After swapping accounts the Buyers page reported 263 sales
+    against TG-Lion while TG-Lion's own books said 31 — both true, about different accounts,
+    and nothing on the page or in the database could separate them.
+    """
+    from sqlalchemy import select as _select
+
+    from app.server.infra.models import Offer, SellerAccount
+
+    with session_scope() as session:
+        seed_buyers(session)
+        session.add(SellerAccount(phone="10000000000", authorized=True, active=True, label="mine"))
+        session.flush()
+
+    with session_scope() as session:
+        seller = session.scalar(_select(SellerAccount))
+        reconciliation.ingest(
+            session, get_buyer(session, BUYER), [CREDITED], seller_account_id=seller.id
+        )
+        seller_id = seller.id
+
+    with session_scope() as session:
+        offer = session.scalar(_select(Offer).where(Offer.account_phone == PHONE))
+        assert offer is not None
+        assert offer.seller_account_id == seller_id, (
+            "the sale must know which connected account's history produced it"
+        )
+
+
+def test_a_live_run_keeps_its_own_seller(data_dir) -> None:
+    """Reconciliation fills the gap; it never overwrites a run's own answer.
+
+    A run knows whose account sent the number. Whoever happens to read the buyer's history
+    afterwards is the weaker fact, and must not replace it.
+    """
+    from sqlalchemy import select as _select
+
+    from app.server.domain.states import OfferState
+    from app.server.infra.models import Offer, SellerAccount
+
+    with session_scope() as session:
+        seed_buyers(session)
+        session.add(SellerAccount(phone="10000000000", authorized=True, active=True, label="ran"))
+        session.add(SellerAccount(phone="20000000000", authorized=True, active=True, label="read"))
+        session.flush()
+
+    with session_scope() as session:
+        ran, read = session.scalars(_select(SellerAccount).order_by(SellerAccount.id)).all()
+        buyer = get_buyer(session, BUYER)
+        session.add(
+            Offer(
+                account_phone=PHONE,
+                buyer_id=buyer.id,
+                seller_account_id=ran.id,
+                state=OfferState.SETTLED,
+                dry_run=False,
+            )
+        )
+        session.flush()
+        reconciliation.ingest(session, buyer, [CREDITED], seller_account_id=read.id)
+        ran_id = ran.id
+
+    with session_scope() as session:
+        offer = session.scalar(_select(Offer).where(Offer.account_phone == PHONE))
+        assert offer.seller_account_id == ran_id, "the run's own account must win"

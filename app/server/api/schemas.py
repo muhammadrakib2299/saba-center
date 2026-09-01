@@ -778,6 +778,13 @@ class BuyerOut(BaseModel):
     verification_seconds: int | None
     notes: str | None
     sales_count: int
+    """Every sale ever recorded with this buyer, through any connected account including ones
+    since deleted. `sellers.delete_account` keeps them on purpose."""
+    sales_count_here: int = 0
+    """Only the sales earned through an account this app still holds."""
+    revenue_cents_here: int = 0
+    revenue_display_here: str = "$0.00"
+    offers_count_here: int = 0
     revenue_cents: int
     revenue_display: str
     offers_count: int
@@ -997,6 +1004,9 @@ class SalesSummaryOut(BaseModel):
     """What those same quoted sales were paid. This is the honest other half of
     "promised vs paid"."""
     adjustments_cents: int
+    elsewhere_count: int = 0
+    """Sales in the window **not** traceable to an account this app still holds — a deleted
+    account's takings, which stay on the books by design. Unfiltered totals include them."""
     unpriced_count: int = 0
     """Sales in the window whose buyer never stated an amount (``price_source="unstated"``).
 

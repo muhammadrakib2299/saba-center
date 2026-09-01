@@ -9376,3 +9376,92 @@ job and said so. It is a fact about the buyer, not about this software.
 `app/web/src/components/charts.tsx` · `app/web/src/features/sales/SalesPage.tsx` ·
 `app/web/src/features/profile/AccountDetailPage.tsx` · `app/web/src/api/client.ts` ·
 `tests/test_a_refused_sale_stops_being_pending.py` · SESSION.md · docs/TODO.md.
+
+## 108 · 2026-09-02 — A deleted Telegram account went on trading
+
+The operator removed one Telegram account, connected another, and found the Buyers page still
+describing the first one:
+
+```
+TG-LioN | API     Sales  263 · $174.65      Their balance  ·  31 accts
+```
+
+Both numbers are right. They are about different accounts. **263** is every sale this
+installation has recorded with that buyer; **31** is what TG-Lion says about the account
+currently signed in. The Sales page had the same shape — 675 sales, $384.42 — of which
+**615 sales and $345.74 were earned through the account that had just been deleted**.
+
+### The swap worked; the ledger was never told
+
+Everything that should have moved did. One seller row remains (`+8801611345818`, tg id
+`1425822773`), the old account's 8,974 buyer messages went with it, and the buyers' own books
+re-read against the new account — *Their account #1425822773* is the new id.
+
+Sales staying is deliberate, and right. `sellers.delete_account` says so:
+
+> Sales it took part in stay: a run or an offer is the ledger's fact, and loses only its
+> pointer to this account.
+
+What was missing is the ability to **tell them apart afterwards**. `offers.seller_account_id`
+has existed since a run needed to know which account sent the number, and reconciliation never
+filled it: `ingest` is handed the account whose history it is reading, stamps it on the message
+and on the balance, and then called `_apply` **without it**. Every reconstructed offer was
+anonymous — 882 of 882 on this machine.
+
+So the fact was available at every step and dropped one call before it was needed. `_apply`
+now takes it, sets it when it creates the offer, and fills it on an offer that predates
+knowing it — never overwriting, because an offer made by a live run already knows whose
+account sent the number and that is the better answer than whoever read the history later.
+
+### What could still be recovered, was
+
+Migration `f1a5b3c07e64` rebuilds the attribution from the record already held: an offer with
+no seller, plus a message from the same buyer naming the same number and read as `sold`, is
+that account's sale. Run against a copy of the operator's live database it attributed **60 of
+882 offers** — and the cross-check is the part worth trusting:
+
+| buyer | we now say | the buyer's own books | |
+|---|---|---|---|
+| TG GET | 33 | 33 | exact |
+| TG-Lion | 27 | 31 | four short |
+
+The four are sales whose `sold` message falls outside the ninety days of history on record.
+The remaining **615** stay NULL, which is the honest answer: *not traceable to an account this
+app still holds*. Their originating messages were deleted with the account that read them, and
+guessing would be the same error in the other direction.
+
+### The trap underneath, found by a test
+
+`seller_accounts.id` is an INTEGER PRIMARY KEY, so **SQLite hands a deleted row's id to the
+next insert**. `delete_account` clears the pointer on `SellRun` and `BuyerChannelPost` and did
+not on `Offer` — so an offer kept pointing at a dead id, and the very next account connected
+could be given that id and silently inherit its predecessor's sales.
+
+This is not hypothetical: `test_a_reused_row_id_cannot_inherit_the_old_account_s_sales` asserts
+the reuse happens (`second.id == first_id`) before asserting it no longer matters. `Offer` has
+joined that list; the sale stays, the pointer goes.
+
+### Two numbers, never added together
+
+`BuyerOut` carries both populations, and the card leads with the one that is about the account
+you are signed in as: *31 · $21.40*, with *of 263 all time* beside it in faint. `/sales` and
+`/sales/summary` take `seller=here`, and the summary reports `elsewhere_count` so the page can
+explain a total that does not match what a buyer says. The Sales page gains an **Account**
+toggle — offered only when there is something on the other side of it, because a machine that
+never swapped an account has nothing to choose between.
+
+### Verified
+
+Against a **copy** of the operator's live database, never the original: the migration applies,
+attributes 60 offers, leaves 615 unattributed, and `downgrade` clears exactly what it set.
+Seven tests across two files, and the full suite green.
+
+### Files
+
+`app/server/migrations/versions/f1a5b3c07e64_a_reconstructed_sale_learns_whose_account_earned_it.py`
+(new) · `tests/test_a_deleted_account_stops_looking_like_yours.py` (new) ·
+`app/server/services/reconciliation.py` · `app/server/services/sellers.py` ·
+`app/server/api/routes/sales.py` · `app/server/api/routes/buyers.py` ·
+`app/server/api/schemas.py` · `app/web/src/api/client.ts` ·
+`app/web/src/features/buyers/BuyersPage.tsx` · `app/web/src/features/sales/SalesPage.tsx` ·
+`tests/test_a_refused_sale_stops_being_pending.py` · SESSION.md · docs/TODO.md.

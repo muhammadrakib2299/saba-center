@@ -25,6 +25,7 @@ from ...services import audit, conversations, inventory, login_codes, manual_sal
 from ...services.inventory import AccountFilter
 from ...worker import enqueue
 from ..deps import db_session, require_operator, stale_before
+from ..downloads import attachment
 from ..schemas import (
     AccountConversationOut,
     AccountDetail,
@@ -251,7 +252,7 @@ def export_csv(
     return StreamingResponse(
         iter([buffer.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="inventory.csv"'},
+        headers={"Content-Disposition": attachment("inventory.csv")},
     )
 
 
@@ -689,7 +690,7 @@ def export_conversations_csv(
         content=body,
         media_type=media_type,
         headers={
-            "Content-Disposition": f'attachment; filename="conversations-{phone}.csv"',
+            "Content-Disposition": attachment(f"conversations-{phone}.csv"),
             "Cache-Control": "no-store",
         },
     )

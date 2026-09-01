@@ -7,7 +7,10 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-08-31** (SESSION.md §68–§71 — the import path audited end to end: five
+Last updated: **2026-09-01** (SESSION.md §99 — the 90-day chat download failed for four in
+five of this account's chats because a non-ASCII chat title went into a latin-1 response header;
+fixed per RFC 6266 at all six download sites, with a second bug found alongside it where a
+capped export kept the oldest messages instead of the newest. Earlier: §68–§71 — the import path audited end to end: five
 bugs fixed, and inventory now admits only accounts Telegram accepts (**D41**); then the
 inventory table itself, where the tab badges disagreed with the tabs; then the hand-sale
 panel, which now says what the row already knew before the number reaches a buyer. Earlier
@@ -22,8 +25,8 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 >
 > | Machine | Stock, read from `data/app.db` | Schema |
 > |---|---|---|
-> | **The laptop** (this one), `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
-> | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automations` (`DESKTOP-1USL5GS`) | reset to **0 accounts** again on 2026-08-31 (§71) — no accounts, no sales, no exits, no seller connected. Backup at `..\TGSell_data_backup_20260831_161530`; source pairs at `..\Sellable-7` | `e2f7a9c14d58` — at head |
+> | **The laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
+> | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | re-cloned 2026-09-01 at a **new path** (the old tree was `TG_Sell_Automation***s***`, trailing `s`, and is gone — it took the machine's `.env` with it). **0 accounts, 0 sales, 0 offers, 0 imports, 0 exits.** One seller connected: `+8801351643115` (`@klmpopp`), 97 conversations · 40 bots · 13 groups · 38 channels, 8,771 buyer-history messages and 464 posts on record, reaching all four buyers. No source pairs on this machine — `D:\Telegram Accounts\` does not exist here | `d4a7f1b60e29` — at head |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
 
 ---
@@ -356,6 +359,46 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 ---
 
 ## 🟡 Smaller, and the known-unproven
+
+- [ ] **`OperationalError` on `/sellers/{phone}/conversations/{id}/messages`, three times on
+      2026-09-01.** Not reproduced, and the cause is now *recordable* rather than guessed:
+      §99 made `api.unhandled` log the message and traceback, which it never did. The
+      hypothesis to check against the next occurrence is **Telethon's own session file**:
+      `_connect_seller` builds a fresh `TelegramClient` per request, every one of them opening
+      the same `data/vault/sellers/<phone>.session` — a SQLite database — so an export, a
+      drawer read and the five-minute `seller_health` sweep can hold it at once. Both
+      SQLAlchemy and `sqlite3` raise a class called `OperationalError`, which is exactly why
+      the old one-word log could not settle it. Every logged instance sat beside a Telegram
+      `GetHistoryRequest flood wait`, so a long read is at least the trigger. If confirmed, the
+      fix is one shared seller client per phone, not one per request.
+
+- [ ] **A failed download is invisible.** `downloadFile` (`app/web/src/components/ui.tsx`) saves
+      by clicking a synthetic anchor, which is right for cookies and leaves no blank tab — but a
+      500 then lands in a navigation nobody watches: no toast, no console error, nothing. That is
+      why §99's export bug read to the operator as a button that did nothing, and why it survived
+      long enough to be reported as "failing" rather than "erroring". Fetch the file, check the
+      status, and surface a real error before saving the blob.
+
+- [ ] **Two timestamp shapes in one export document.** `chat_export.to_json` writes
+      `window.since`/`until` through `iso_utc` (`2026-06-03T08:57:22.181Z`) while each message's
+      `at` is whatever `telethon_gateway` put there — `str(raw.date)`, i.e.
+      `2026-08-10 09:04:14+00:00`, space-separated and `+00:00`. Both name the same instant and
+      both parse, so nothing is wrong today; a consumer that assumes one shape will be surprised.
+      One `iso_utc(...)` at the gateway would settle it — check the drawer's rendering first,
+      since `at` reaches the frontend too.
+
+- [ ] **`chat_export.to_text` filters its header with `line is head[-1]`** — an identity test on
+      a string, kept true only by CPython interning `""`. A chat with no `@username` therefore
+      keeps that blank line as well as the trailing one and the file gains a stray gap. Cosmetic
+      today; the construct changes behaviour on an implementation detail, which is not a thing to
+      leave in a file-format writer. Compare by index.
+
+- [ ] **README quotes the test count four times, and disagrees with itself.** Lines 16, 299 and
+      317 say **777** ("across 72 files"); line 134's technology table says **727**. The real
+      number is **806 across 76 files** (`pytest --collect-only -q`) as of §99. Three of the four
+      have drifted and one was never updated with the others, which is what a hand-maintained
+      count always does. Either stop quoting it or have `test_docs_match_the_build.py` assert
+      it — it already reads README for other claims.
 
 - [ ] **`FROZEN` at *verification* still reads as `ALIVE`.** `VerifyOutcome` has no
       representation for Telegram's frozen-but-not-banned state, so a `whoami` against a frozen

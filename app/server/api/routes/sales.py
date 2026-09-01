@@ -19,6 +19,7 @@ from ...infra.db import utcnow
 from ...infra.models import Buyer, Offer, Sale, SaleAdjustment, Transcript
 from ...services import audit
 from ..deps import db_session, require_operator
+from ..downloads import attachment
 from ..schemas import Page, SaleAdjustRequest, SaleOut, SalesSummaryOut
 
 router = APIRouter(tags=["sales"])
@@ -243,7 +244,7 @@ def export_csv(
     return StreamingResponse(
         iter([buffer.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="sales.csv"'},
+        headers={"Content-Disposition": attachment("sales.csv")},
     )
 
 

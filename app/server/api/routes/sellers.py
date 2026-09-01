@@ -33,6 +33,7 @@ from ...services import sellers as sellers_service
 from ...services import sync_runs as sync_runs_service
 from ...worker import enqueue
 from ..deps import db_session, require_operator
+from ..downloads import attachment
 from ..schemas import (
     AccountConversationOut,
     AddBuyerFromDialogRequest,
@@ -674,7 +675,7 @@ async def _export_chat(phone: str, conversation_id: int, days: int | None, fmt: 
         content=body,
         media_type=media_type,
         headers={
-            "Content-Disposition": f'attachment; filename="{chat_export.filename(export, fmt)}"',
+            "Content-Disposition": attachment(chat_export.filename(export, fmt)),
             "Cache-Control": "no-store",
         },
     )
@@ -753,9 +754,7 @@ def _export(session: Session, phone: str, scan_id: int | None, fmt: str) -> Resp
         content=body,
         media_type=media_type,
         headers={
-            "Content-Disposition": (
-                f'attachment; filename="{export_service.filename(context, fmt)}"'
-            ),
+            "Content-Disposition": attachment(export_service.filename(context, fmt)),
             "Cache-Control": "no-store",
         },
     )

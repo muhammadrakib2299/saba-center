@@ -8421,3 +8421,124 @@ go back to `true`; left alone here because a machine's `.env` is the operator's,
 
 **Files.** On this machine only (untracked): `data/` rebuilt, `data.wiped-20260901-111433/`.
 Tracked: SESSION.md · docs/TODO.md (the machine-state table).
+
+---
+
+## 99 · 2026-09-01 — A chat named in bold, and the header that could not carry it
+
+**Asked:** the 90-day download on `@STTAR1_BOT` fails, both text and JSON — audit the whole
+export path and the account-connection surface around it, fix the root cause rather than the
+symptom, and prove it in the browser.
+
+### The bug, and why it looked like nothing
+
+The log had already written the answer down twice, in adjacent lines nobody had put together:
+
+```
+seller.conversation_exported   messages: 1673, days: 90, truncated: false   ← the read SUCCEEDS
+api.unhandled  export.txt      error: UnicodeEncodeError                     ← then it dies
+```
+
+The export *worked*. All 1,673 messages were read live from Telegram and rendered. The failure
+came afterwards, in the response — and the only string in that response that is not the body is
+the filename.
+
+`@STTAR1_BOT` is not called `BOT - STAR`. It is called **`𝗕𝗢𝗧 - 𝗦𝗧𝗔𝗥`** — U+1D5D5 and
+friends, Mathematical Sans-Serif Bold, which bot owners use because Telegram has no bold in a
+title. `chat_export.filename` slugs the title with `[^\w.-]+`, and `\w` under `re.UNICODE` — the
+default for a `str` pattern — matches those characters, so they went into the filename verbatim.
+`sellers.py` then interpolated that into `Content-Disposition`, and **a header value is
+latin-1**: Starlette raised `UnicodeEncodeError` building the response, before a byte was sent.
+
+Reproduced exactly, in isolation:
+
+```
+Response(headers={"Content-Disposition": 'attachment; filename="…𝗕𝗢𝗧 - 𝗦𝗧𝗔𝗥…"'})
+UnicodeEncodeError: 'latin-1' codec can't encode characters in position 27-29
+```
+
+Two things made it invisible rather than merely broken. The download is an anchor navigation
+(`ui.tsx` `downloadFile`), so a 500 `problem+json` lands nowhere a person can see — no toast, no
+console error, nothing. And the failure is *after* the expensive part, so every retry spent
+another full read of the chat, which is how the same session also collected a Telegram
+`GetHistoryRequest flood wait`.
+
+**This is the common case, not an edge one.** 40 of the 97 chats on the connected account have a
+title outside ASCII — Persian, Cyrillic, small-caps, emoji. Four in five of the operator's own
+buyers were unexportable.
+
+### The fix
+
+`api/downloads.py` — one place that builds a `Content-Disposition`, per RFC 6266 §4.1 and
+RFC 5987, which is the standard answer to precisely this and is implemented by every browser
+since IE9:
+
+```
+attachment; filename="chat-BOT_-_STAR-…txt"; filename*=UTF-8''chat-%F0%9D%97%95…txt
+```
+
+Two names on purpose. The ASCII half comes from **NFKD** normalisation rather than a blanket
+underscore, because Unicode's compatibility decompositions map those bold letters back to the
+ASCII ones they imitate — `𝗕𝗢𝗧 - 𝗦𝗧𝗔𝗥` folds to `BOT - STAR`, not to mush. A script with no
+ASCII spelling folds away and the surrounding structure still names the account and the window.
+It is also the security half: a chat title is attacker-controlled text, so control characters —
+a bare CR would split the response — and the quote and backslash that would close the string
+early are dropped rather than escaped.
+
+Applied at **all six** `Content-Disposition` sites, not just the broken one. A name already
+ASCII gets byte-for-byte the header it always got, with no `filename*` appended, so nothing that
+worked changed shape.
+
+### A second bug, found by reading the window logic
+
+`export_conversation` walks Telegram **newest-first** and overshoots the cap by up to a page — it
+appends a whole page, then notices it is over. The trim was `messages[:cap]` *after*
+`messages.reverse()`, which keeps the **oldest** `cap` and silently drops the **newest**. A
+capped export of a busy chat therefore stopped days short of today while its footer blamed the
+cap in a way that reads as though the far end had been cut. Trimmed before the reverse now.
+
+The existing cap test could not see it: it sets the cap to exactly one page, the one size that
+never overshoots. The new test sets 150 against 300 messages and fails on the old code with
+`file ends at 'line 50'` — the 50 newest gone.
+
+### The diagnostic gap underneath both
+
+`api/errors.py` promises in its own docstring that stack traces "go to the log, keyed by the
+correlation id". They did not: `_unhandled` logged `type(exc).__name__` and nothing else, so a
+500 read as `{"error": "UnicodeEncodeError"}` with no file, line or message. That is why this
+took a reproduction to diagnose instead of a glance. It now logs the message and the formatted
+traceback — as a string, so the existing `scrub` processor still masks phones and redacts secret
+keys inside it. The `OperationalError` on `/messages` is the case that proves the cost:
+SQLAlchemy and Telethon's own session file both raise a class of that name, and the log could
+not tell them apart.
+
+### Verified, in the browser, on the real account
+
+Restarted, unlocked by the operator, and driven through the actual UI — Conversations → search
+`STTAR1` → row → drawer → Download → *Last 90 days*:
+
+| | text | JSON |
+|---|---|---|
+| File | `chat-𝗕𝗢𝗧_-_𝗦𝗧𝗔𝗥-8801351643115-90d-…txt` | `…json` |
+| Size | 140,812 bytes · 3,627 lines | 538,790 bytes |
+| Valid | UTF-8 | UTF-8 + parses as JSON |
+| Window | `2026-06-03 → 2026-09-01 · times in UTC` | `since`/`until` exactly **90 days** apart |
+| Messages | 1,673 | 1,673, `truncated: false`, array length agrees |
+| Order | oldest first, newest line is today | oldest first |
+| Outside the window | — | **0 messages** |
+
+Chrome saved it under the `filename*` name — the real Unicode title — which is the RFC working
+as designed. Emoji and Persian survive into the body. Zero `UnicodeEncodeError` in the log since
+the restart, against six clean `seller.conversation_exported` events.
+
+Also confirmed working, live and read-only: the account page (97 chats · 40 bots · 13 groups ·
+38 channels), health and its four reached buyers, the conversations table, its search and type
+filters, and the drawer's live message read — which was never broken, only its download.
+
+### Files
+
+`app/server/api/downloads.py` (new) · `app/server/api/errors.py` ·
+`app/server/api/routes/{sellers,accounts,imports,sales}.py` ·
+`app/server/services/sellers.py` · `tests/test_a_chat_title_is_not_a_header.py` (new) ·
+`tests/test_chat_export.py` · SESSION.md · docs/TODO.md · docs/env.md (new, earlier this
+session) · `.env` on this machine only.

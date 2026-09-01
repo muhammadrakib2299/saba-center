@@ -21,6 +21,7 @@ from ...services import audit
 from ...services.importing import preview, scan_status, schedule_scan, validate_source
 from ...worker import enqueue
 from ..deps import db_session, require_operator
+from ..downloads import attachment
 from ..schemas import (
     ActiveImportOut,
     ImportItemOut,
@@ -301,7 +302,7 @@ def import_report_csv(
     return StreamingResponse(
         iter([buffer.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="import-{import_id}-report.csv"'},
+        headers={"Content-Disposition": attachment(f"import-{import_id}-report.csv")},
     )
 
 

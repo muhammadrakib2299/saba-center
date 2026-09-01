@@ -9298,3 +9298,81 @@ through its own HTTP surface rather than by clicking it.
 `app/web/src/features/inventory/InventoryPage.tsx` ·
 `app/web/src/features/onboarding/tourSteps.tsx` · `tests/conftest.py` · `.githooks/pre-commit` ·
 `.env.example` · `docs/env.md` · `docs/API.md` · SESSION.md · docs/TODO.md.
+
+## 107 · 2026-09-02 — BOT - STAR's $0.00, and a message column showing two lines of twelve
+
+The operator connected their own Telegram account, watched the first sync land, and asked why
+the Sales page reads:
+
+```
+TG GET          $190.94
+TG-LioN | API   $153.60
+BOT - STAR        $0.00
+```
+
+when the Buyer history tab shows BOT - STAR with 1,685 messages and **140 sold**.
+
+### It is not a sync bug, and the code already knew why
+
+Read straight off the live database:
+
+| buyer | sales | gross | `price_source` | `quoted_price_cents` |
+|---|---|---|---|---|
+| `tg_get2` | 239 | $190.94 | `bot_field` | present on all |
+| `tglion` | 234 | $153.60 | `bot_field` | present on all |
+| `botstar` | **140** | **$0.00** | `unstated` on all 140 | **NULL on all 140** |
+
+The 140 sales are real, synced and on the books. What is missing is the *amount*, and the
+correlation is exact: no quote and no price on precisely the same rows. BOT - STAR confirms
+with "🎉 Congratulations, number +… confirmed" and nothing else — its offer is on an inline
+button, and a button is not message text, so no figure ever reaches the record.
+
+All of which `reconciliation._apply` already says, at length, in the comment above the branch
+that writes `price_source="unstated"`; and `test_a_confirmation_with_no_amount_is_unpriced_rather_than_free`
+already pins it; and the sale **rows** already honour it — the price column draws an em dash
+with the tooltip *"It is not zero — it is unknown."*
+
+**The by-buyer chart was the one place that did not.** It summed 140 zeroes and printed
+`$0.00`, which is the exact misreading the comment warns about — the sale reading as *earned
+nothing* rather than *amount unknown*, next to two buyers that state theirs.
+
+The fix is to stop making the page infer it. `unpriced` now travels with every total
+`/sales/summary` reports — per buyer, per country, and at the top — because a zero is only
+readable beside a count of how many silences went into it. `HBars` gained a `display`
+override for the case where the number beside a bar would be a claim rather than a quantity,
+and BOT - STAR now reads **not stated**, in the faint ink used for what is absent.
+
+### The Message column was showing the first two lines of twelve
+
+`line-clamp-2` on the buyer-history table. TG-Lion's balance reply is a dozen lines of account
+id, rank, totals and two balances; the clamp cut it just after *Account ID*, so the column
+whose only job is to show what the buyer said was showing the part that says nothing. The
+rows were already `align-top` and `whitespace-pre-wrap`, so removing the clamp lets a long
+message grow its own row and leaves its neighbours alone.
+
+Channel posts keep their clamp deliberately: one post is a price list of several hundred
+lines, and 457 of them uncapped is not a table.
+
+### Verified
+
+Every column of all 613 sales, against the live database: no NULLs in `sold_at`,
+`account_phone`, `account_country_iso`, `buyer_id`, `price_cents`, `verified_at` or `source`.
+`quoted_price_cents` is NULL on 140 — exactly BOT - STAR's, exactly as it should be. Country
+resolution is healthy (ve 132, fr 60, gb 52, pt 48, th 45 …), so the 456 rows that once read
+*Unknown* are gone for good. `rejected_at` is set on none, which matches: nothing has been
+refused on this machine yet.
+
+One new test pins the endpoint, and the whole suite is green.
+
+### Not a fault
+
+The operator's own reading, recorded so it is not chased later: `Price pull … failed —
+botstar: no reply to /cap` means the bot was not answering at that moment. The sync did its
+job and said so. It is a fact about the buyer, not about this software.
+
+### Files
+
+`app/server/api/routes/sales.py` · `app/server/api/schemas.py` ·
+`app/web/src/components/charts.tsx` · `app/web/src/features/sales/SalesPage.tsx` ·
+`app/web/src/features/profile/AccountDetailPage.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_a_refused_sale_stops_being_pending.py` · SESSION.md · docs/TODO.md.

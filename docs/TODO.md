@@ -7,7 +7,11 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-01** (SESSION.md §106 — **Site Settings**: Safety, Security and
+Last updated: **2026-09-02** (SESSION.md §107 — BOT - STAR read **$0.00** on the Sales
+page beside two buyers with money. Not a sync bug: its 140 sales are real and its offer is on
+an inline button, which is not message text, so no amount ever reaches the record. `unpriced`
+now travels with every total `/sales/summary` reports and the chart says *not stated*. The
+buyer-history Message column was clamped to two lines of a twelve-line balance reply. §106 — **Site Settings**: Safety, Security and
 Backup are one page, and seven settings that were read once at startup from `.env` are now
 changeable at runtime and stored in the `settings` table, safe mode among them. Safe
 mode also left the top-of-screen banner for an indicator in the header — a standing

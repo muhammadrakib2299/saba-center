@@ -33,7 +33,17 @@ export const SERIES = [
   "var(--c-neutral)",
 ];
 
-export type Point = { label: string; value: number; hint?: string };
+export type Point = {
+  label: string;
+  value: number;
+  hint?: string;
+  /** What to print instead of `format(value)`.
+   *
+   * A bar is a quantity, but the number beside it is a *claim*. Where a zero means "not
+   * known" rather than "nothing" — a buyer that confirms sales without ever naming an
+   * amount — printing `$0.00` states something false, and this is how the caller says so. */
+  display?: string;
+};
 
 /* ==================================================================== tooltip */
 
@@ -368,8 +378,13 @@ export function HBars({
               }}
             />
           </div>
-          <span className="w-[58px] shrink-0 text-right text-[11.5px] tabular-nums text-ink">
-            {format(point.value)}
+          <span
+            className={cx(
+              "w-[58px] shrink-0 text-right text-[11.5px] tabular-nums",
+              point.display ? "text-faint" : "text-ink",
+            )}
+          >
+            {point.display ?? format(point.value)}
           </span>
         </div>
       ))}

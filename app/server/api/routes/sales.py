@@ -110,7 +110,7 @@ def summary(
     start, end = _range(from_, to)
     window = (Sale.sold_at >= start, Sale.sold_at <= end)
 
-    total_count, gross, quoted, quoted_count, quoted_paid = session.execute(
+    total_count, gross, quoted, quoted_count, quoted_paid, unpriced_total = session.execute(
         select(
             func.count(Sale.id),
             func.coalesce(func.sum(Sale.price_cents), 0),
@@ -124,6 +124,7 @@ def summary(
                 func.sum(case((Sale.quoted_price_cents.is_not(None), Sale.price_cents), else_=0)),
                 0,
             ),
+            func.coalesce(func.sum(case((Sale.price_source == "unstated", 1), else_=0)), 0),
         ).where(*window)
     ).one()
 
@@ -136,28 +137,51 @@ def summary(
         or 0
     )
 
+    # `unpriced` travels with every total on this endpoint, because without it a zero is
+    # ambiguous and the page has to guess. BOT - STAR confirms a sale without ever naming a
+    # figure — its offer is on an inline button, which is not message text — so 140 real
+    # sales sum to 0 and read as "earned nothing" beside two buyers that state their amounts.
+    # The count is what lets the UI print "not stated" rather than "$0.00".
+    unpriced_sum = func.coalesce(func.sum(case((Sale.price_source == "unstated", 1), else_=0)), 0)
+
     per_buyer = [
-        {"buyer": key, "sales": int(count), "gross_cents": int(amount)}
-        for key, count, amount in session.execute(
-            select(Buyer.key, func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0))
+        {
+            "buyer": key,
+            "sales": int(count),
+            "gross_cents": int(amount),
+            "unpriced": int(unpriced),
+        }
+        for key, count, amount, unpriced in session.execute(
+            select(
+                Buyer.key,
+                func.count(Sale.id),
+                func.coalesce(func.sum(Sale.price_cents), 0),
+                unpriced_sum,
+            )
             .join(Sale, Sale.buyer_id == Buyer.id)
             .where(*window)
             .group_by(Buyer.key)
-            .order_by(func.sum(Sale.price_cents).desc())
+            .order_by(func.sum(Sale.price_cents).desc(), func.count(Sale.id).desc())
         ).all()
     ]
 
     per_country = [
-        {"country": iso or "??", "sales": int(count), "gross_cents": int(amount)}
-        for iso, count, amount in session.execute(
+        {
+            "country": iso or "??",
+            "sales": int(count),
+            "gross_cents": int(amount),
+            "unpriced": int(unpriced),
+        }
+        for iso, count, amount, unpriced in session.execute(
             select(
                 Sale.account_country_iso,
                 func.count(Sale.id),
                 func.coalesce(func.sum(Sale.price_cents), 0),
+                unpriced_sum,
             )
             .where(*window)
             .group_by(Sale.account_country_iso)
-            .order_by(func.sum(Sale.price_cents).desc())
+            .order_by(func.sum(Sale.price_cents).desc(), func.count(Sale.id).desc())
         ).all()
     ]
 
@@ -170,6 +194,7 @@ def summary(
         quoted_count=int(quoted_count or 0),
         quoted_paid_cents=int(quoted_paid or 0),
         adjustments_cents=int(adjustments),
+        unpriced_count=int(unpriced_total or 0),
         net_cents=int(gross or 0) + int(adjustments),
         net_display=format_cents(int(gross or 0) + int(adjustments)),
         per_buyer=per_buyer,

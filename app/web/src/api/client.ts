@@ -1620,8 +1620,11 @@ export type SalesSummary = {
   adjustments_cents: number;
   net_cents: number;
   net_display: string;
-  per_buyer: { buyer: string; sales: number; gross_cents: number }[];
-  per_country: { country: string; sales: number; gross_cents: number }[];
+  /** Sales in the window whose buyer never stated an amount. A zero total is only
+   *  meaningful next to this. */
+  unpriced_count: number;
+  per_buyer: { buyer: string; sales: number; gross_cents: number; unpriced: number }[];
+  per_country: { country: string; sales: number; gross_cents: number; unpriced: number }[];
 };
 
 export type ProxyRow = {

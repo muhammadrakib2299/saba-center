@@ -997,10 +997,17 @@ class SalesSummaryOut(BaseModel):
     """What those same quoted sales were paid. This is the honest other half of
     "promised vs paid"."""
     adjustments_cents: int
+    unpriced_count: int = 0
+    """Sales in the window whose buyer never stated an amount (``price_source="unstated"``).
+
+    Without it every total on this page is ambiguous: a zero could mean the buyer paid
+    nothing or that it said nothing, and only one of those is a fact about money."""
     net_cents: int
     net_display: str
     per_buyer: list[dict]
+    """``{buyer, sales, gross_cents, unpriced}``."""
     per_country: list[dict]
+    """``{country, sales, gross_cents, unpriced}``."""
 
 
 class JobStatusOut(BaseModel):

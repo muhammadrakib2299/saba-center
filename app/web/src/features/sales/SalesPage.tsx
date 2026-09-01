@@ -520,11 +520,22 @@ export function SalesPage() {
               ) : (
                 <div className="space-y-2.5">
                   <HBars
+                    // A buyer whose every sale came without a figure must not read `$0.00`
+                    // beside two that state theirs. BOT - STAR's 140 confirmations are real
+                    // sales; what is missing is the amount, and "not stated" is the only
+                    // honest thing to print. Partly-unpriced buyers show what is known and
+                    // say how much is not.
                     data={(summary.data?.per_buyer ?? []).map((row) => ({
                       label:
                         buyers.data?.find((b) => b.key === row.buyer)?.display_name ?? row.buyer,
                       value: row.gross_cents,
-                      hint: `${row.sales} sale(s) · ${money(row.gross_cents)}`,
+                      display: row.unpriced === row.sales ? "not stated" : undefined,
+                      hint:
+                        row.unpriced === row.sales
+                          ? `${row.sales} sale(s) · this buyer never states an amount, so no money is recorded — it is unknown, not zero`
+                          : row.unpriced
+                            ? `${row.sales} sale(s) · ${money(row.gross_cents)} · ${row.unpriced} stated no amount`
+                            : `${row.sales} sale(s) · ${money(row.gross_cents)}`,
                     }))}
                     format={(cents) => money(cents)}
                     labelWidth={78}

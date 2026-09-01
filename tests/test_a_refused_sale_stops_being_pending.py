@@ -270,3 +270,57 @@ def test_a_buyer_that_states_its_price_is_untouched(data_dir, tmp_path) -> None:
         sale = session.scalar(_select(Sale).where(Sale.account_phone == PHONE))
         assert sale.price_cents == 70
         assert sale.price_source == "bot_field"
+
+
+def test_the_summary_says_not_stated_rather_than_zero(client, data_dir) -> None:
+    """The books page was reporting BOT - STAR as **$0.00** beside two buyers with money.
+
+    On the operator's machine that row is 140 real sales — confirmed, signed out, on the
+    books — whose amount the buyer never named, because its offer is on an inline button and
+    a button is not message text. The sale rows already said so (the price column draws an
+    em dash, not a figure); the *by buyer* chart did not, and printed the sum of 140 zeroes.
+
+    A zero is only readable next to a count of how many silences went into it, so the
+    endpoint carries `unpriced` on every total it reports.
+    """
+    client.post(
+        "/api/v1/auth/unlock",
+        json={"passphrase": "test-passphrase-123"},
+        headers={"X-Requested-With": "tg-sell"},
+    )
+
+    with session_scope() as session:
+        seed_buyers(session)
+    with session_scope() as session:
+        # One buyer that names its figure, one that never does.
+        reconciliation.ingest(session, get_buyer(session, BUYER), [CREDITED])
+        reconciliation.ingest(
+            session,
+            get_buyer(session, "botstar"),
+            [
+                "\U0001f389 Congratulations, number +66820937389 confirmed\n\nSend command /help to view the guide."
+            ],
+        )
+
+    summary = client.get("/api/v1/sales/summary").json()
+    by_buyer = {row["buyer"]: row for row in summary["per_buyer"]}
+
+    assert by_buyer["botstar"]["sales"] == 1
+    assert by_buyer["botstar"]["gross_cents"] == 0
+    assert by_buyer["botstar"]["unpriced"] == 1, (
+        "the chart needs this to print 'not stated' instead of $0.00"
+    )
+
+    assert by_buyer[BUYER]["gross_cents"] == 70
+    assert by_buyer[BUYER]["unpriced"] == 0, "a buyer that states its price is untouched"
+
+    # And the same fact at the top, so the headline total is readable too.
+    assert summary["count"] == 2
+    assert summary["gross_cents"] == 70
+    assert summary["unpriced_count"] == 1
+
+    # Every country total carries it as well — a country whose only sales came from this
+    # buyer would otherwise read as worthless rather than as unmeasured.
+    by_country = {row["country"]: row for row in summary["per_country"]}
+    assert by_country["th"]["unpriced"] == 1
+    assert by_country["th"]["gross_cents"] == 0

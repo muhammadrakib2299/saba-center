@@ -630,15 +630,25 @@ def _purge_sessions(_payload: dict[str, Any]) -> dict[str, Any]:
 
 @handler("backup")
 def _backup(_payload: dict[str, Any]) -> dict[str, Any]:
+    from .services.app_settings import value
     from .services.backup import run_backup
 
-    return run_backup()
+    return run_backup(keep=int(value("backup_keep")))
 
 
 # --- the loop --------------------------------------------------------------
 #: Tasks a person is watching a spinner for. They are claimed before scheduled work, so a
 #: login-code read never queues behind an hourly proxy sweep.
-INTERACTIVE_KINDS = ("read_login_code", "settle_offer")
+#:
+#: ``sell_run`` was missing, which is the one an operator watches hardest. Starting a run
+#: enqueues a task and the modal closes saying it began; the run row itself is not created
+#: until a worker picks the task up. On a machine that had just imported a folder, that was
+#: behind 15 ``verify_account`` and 17 ``reproxy_and_verify`` tasks, each dialling a SOCKS5
+#: exit with a 45-second timeout — so four dry runs sat ``pending`` with ``attempts = 0``, the
+#: console never opened (it waits for the run to exist), and the screen said nothing at all
+#: for a quarter of an hour. The queue was working exactly as designed; the design had the
+#: wrong idea about which work a person is standing over.
+INTERACTIVE_KINDS = ("read_login_code", "settle_offer", "sell_run")
 
 
 def claim_one(session: Session, owner: str) -> Task | None:

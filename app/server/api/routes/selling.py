@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ...domain.classifier import Marker, danger_report, rules_version
 from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import country_name, mask
-from ...domain.states import Availability, OfferState, Verdict
+from ...domain.states import Availability, OfferState, TaskState, Verdict
 from ...infra.db import utcnow
 from ...infra.models import (
     Account,
@@ -19,6 +19,7 @@ from ...infra.models import (
     PriceAlert,
     Sale,
     SellRun,
+    Task,
     Transcript,
 )
 from ...services import audit as audit_service
@@ -352,6 +353,36 @@ def start_run(
             "A live run needs the confirmation the preview issued for exactly these accounts.",
             code="run.confirm_token_invalid",
         )
+    # Refuse a second run over numbers a queued one already covers.
+    #
+    # An operator pressed *Dry run* four times and got four identical runs, because the first
+    # one was invisible: `sell_run` was not claimed ahead of an import's backlog, so nothing
+    # happened, and pressing again is the only thing a screen that says nothing invites you to
+    # do. The queue jump is the real fix; this is the guard that should have been here anyway —
+    # `settle_offer` three lines above has had one since it was written.
+    #
+    # Keyed on the numbers rather than on an idempotency key, deliberately. A key would be
+    # matched by `enqueue` for ever, including against runs that finished hours ago, and a
+    # deliberate re-offer of the same number is a thing **B6** explicitly reserves to the
+    # operator. Only work that has not run yet can block new work.
+    queued = session.scalars(
+        select(Task).where(
+            Task.kind == "sell_run",
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    ).all()
+    wanted = set(payload.phones)
+    for other in queued:
+        already = set((other.payload or {}).get("phones") or [])
+        overlap = wanted & already
+        if overlap:
+            raise ConflictError(
+                f"A run covering {mask(sorted(overlap)[0])} is already queued and has not "
+                "started yet. Wait for it to open the console, or stop it, before starting "
+                "another over the same numbers.",
+                code="run.already_queued",
+            )
+
     task = enqueue(
         session,
         "sell_run",

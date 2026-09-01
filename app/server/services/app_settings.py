@@ -1,0 +1,390 @@
+"""Operator-changeable settings, held in the database rather than in ``.env``.
+
+``.env`` is the **initial** configuration. This module is the **running** one.
+
+Every value here already existed as a field on :class:`app.server.config.Settings`, read
+once at process start. That is the property ``docs/env.md`` names as the flaw in safe mode:
+
+    It is read **once, at startup**, which is the property that makes it easy to leave off
+    by accident: the machine that sold something last week is still unguarded today.
+
+So each key in :data:`DEFINITIONS` gets an optional override row in the existing ``settings``
+table, and the resolution order is **database, then ``.env``, then the code's default**. An
+untouched installation behaves exactly as before — there is no row, so the environment still
+decides — and the Site Settings page can change any of them without an edit and a restart.
+
+Three rules this module exists to keep:
+
+* **One configuration system, not two.** The overrides live in ``SettingRow``, the same table
+  that already holds the wrapped vault key, the 2FA enrolment and every job's clock. There is
+  no second file, no second loader, and :func:`value` is the only reader.
+* **Secrets are not settings.** Only keys in :data:`DEFINITIONS` can be read or written
+  through this module, and nothing secret is in it. The kookeey pair, the seller api hash and
+  the development passphrase have no definition, so the API cannot name them — a denylist
+  that cannot be got round by spelling, because it is an allow-list. ``tests`` assert it.
+* **A change is an event.** Every write goes through :func:`set_value`, which records an
+  audit row in the same transaction as the change, so "who turned the guard off, and when"
+  is answerable from the Activity page rather than from memory.
+
+The cache is what makes this affordable in the hot paths. ``safety.active()`` is asked before
+every sign-out and ``stale_before()`` on most inventory reads; neither should mean a query.
+Values are held for :data:`CACHE_TTL` seconds and refreshed on demand, and :func:`set_value`
+updates the cache in place so a toggle is visible to the very next read in this process.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..domain.errors import NotFoundError, ValidationError
+from ..infra.logging import get_logger
+from ..infra.models import SettingRow
+from . import audit
+
+log = get_logger("app_settings")
+
+#: Every override row is namespaced. ``job.last_run.*``, ``twofa`` and the wrapped vault key
+#: share this table; a prefix keeps a settings key from ever colliding with one of them.
+PREFIX = "config."
+
+#: How long a resolved value is trusted before the table is read again. Short enough that a
+#: change made by the CLI — a different process, with its own cache — is picked up while the
+#: operator is still looking at the screen, long enough that a burst of guard checks during a
+#: run is one query rather than hundreds.
+CACHE_TTL = 2.0
+
+Kind = Literal["bool", "int", "float"]
+Section = Literal["safety", "security", "backup"]
+
+
+@dataclass(frozen=True, slots=True)
+class Definition:
+    """One operator-changeable setting.
+
+    ``key`` is the field name on :class:`Settings`, so the ``.env`` default is found by
+    attribute lookup and the two can never drift apart under a rename.
+    """
+
+    key: str
+    kind: Kind
+    section: Section
+    label: str
+    description: str
+    #: Shown beside the value so the operator can find the same setting in ``.env``.
+    env_var: str
+    minimum: float | None = None
+    maximum: float | None = None
+    #: Appended to a number in the UI ("seconds", "days"). Empty for a switch.
+    unit: str = ""
+    #: True when turning this **off** removes a protection. The UI confirms before it does.
+    danger_off: bool = False
+    #: True when the running process cannot honour a change until it restarts.
+    restart_required: bool = False
+
+
+DEFINITIONS: tuple[Definition, ...] = (
+    # ---------------------------------------------------------------- safety
+    Definition(
+        key="safe_mode",
+        kind="bool",
+        section="safety",
+        label="Safety guard",
+        description=(
+            "While on, no code path can sign an account out except a sale you confirmed — a "
+            "hand-sale, or a live run whose buyer name you typed — and only for those accounts "
+            "while they sell. Turning it off removes the guard for everything, permanently, "
+            "until it is turned back on."
+        ),
+        env_var="TGSELL_SAFE_MODE",
+        danger_off=True,
+    ),
+    Definition(
+        key="otp_submit_delay_seconds",
+        kind="float",
+        section="safety",
+        label="Hold a login code before sending",
+        description=(
+            "How long a login code is held after it arrives, before it goes to the buyer. A "
+            "code not yet submitted is an account not yet handed over, so a stop landing "
+            "inside this window still stops the hand-over. 0 sends immediately."
+        ),
+        env_var="TGSELL_OTP_SUBMIT_DELAY_SECONDS",
+        minimum=0.0,
+        maximum=60.0,
+        unit="seconds",
+    ),
+    Definition(
+        key="verification_stale_days",
+        kind="int",
+        section="safety",
+        label="Treat a verification as stale after",
+        description=(
+            "An account verified longer ago than this reads as stale, and selling declines to "
+            "offer it until it has been proved again."
+        ),
+        env_var="TGSELL_VERIFICATION_STALE_DAYS",
+        minimum=1,
+        maximum=365,
+        unit="days",
+    ),
+    # -------------------------------------------------------------- security
+    Definition(
+        key="session_ttl_minutes",
+        kind="int",
+        section="security",
+        label="Sign out an idle session after",
+        description=(
+            "How long an unlocked browser session lasts. Every authenticated request renews "
+            "it; this is the idle limit, after which the passphrase is asked for again."
+        ),
+        env_var="TGSELL_SESSION_TTL_MINUTES",
+        minimum=5,
+        maximum=1440,
+        unit="minutes",
+    ),
+    # ---------------------------------------------------------------- backup
+    Definition(
+        key="backup_daily_enabled",
+        kind="bool",
+        section="backup",
+        label="Daily backup",
+        description=(
+            "Run the encrypted database and vault snapshot once a day. It is skipped and "
+            "reported — never written in plaintext — while the vault is locked."
+        ),
+        env_var="TGSELL_BACKUP_DAILY_ENABLED",
+        danger_off=True,
+    ),
+    Definition(
+        key="backup_keep",
+        kind="int",
+        section="backup",
+        label="Keep the newest",
+        description=(
+            "How many of each artefact — database and vault — survive a prune. Older ones are "
+            "deleted after each successful backup."
+        ),
+        env_var="TGSELL_BACKUP_KEEP",
+        minimum=1,
+        maximum=365,
+        unit="of each",
+    ),
+    Definition(
+        key="retention_days",
+        kind="int",
+        section="backup",
+        label="Shred a revoked session after",
+        description=(
+            "How long the copy of a sold account's session is kept before it is shredded "
+            "(B22). It exists so a disputed sale can be proved; it is a live credential until "
+            "it is destroyed."
+        ),
+        env_var="TGSELL_RETENTION_DAYS",
+        minimum=1,
+        maximum=3650,
+        unit="days",
+    ),
+)
+
+BY_KEY: dict[str, Definition] = {d.key: d for d in DEFINITIONS}
+
+# ------------------------------------------------------------------ the cache
+
+_lock = threading.Lock()
+_cache: dict[str, Any] = {}
+_cache_at: float = 0.0
+
+
+def reset_cache() -> None:
+    """Forget every resolved value. Tests rebuild the engine under us; so must this."""
+    global _cache, _cache_at
+    with _lock:
+        _cache = {}
+        _cache_at = 0.0
+
+
+def _fresh() -> dict[str, Any]:
+    """The override map, re-read from the table at most every :data:`CACHE_TTL` seconds."""
+    global _cache, _cache_at
+    now = time.monotonic()
+    with _lock:
+        if _cache_at and (now - _cache_at) < CACHE_TTL:
+            return _cache
+
+    loaded: dict[str, Any] = {}
+    try:
+        from ..infra.db import session_scope
+
+        with session_scope() as session:
+            rows = session.scalars(select(SettingRow).where(SettingRow.key.like(f"{PREFIX}%")))
+            for row in rows:
+                loaded[row.key[len(PREFIX) :]] = row.value
+    except Exception:  # pragma: no cover - a missing table at startup is not a crash
+        # Before the first migration runs there is no `settings` table. Defaults apply, and
+        # the stamp still moves so this is not retried on every single guard check.
+        with _lock:
+            _cache_at = time.monotonic()
+        return _cache
+
+    with _lock:
+        _cache = loaded
+        _cache_at = time.monotonic()
+        return _cache
+
+
+def default_for(key: str) -> Any:
+    """What ``.env`` — or, failing that, the code — says this should be."""
+    return getattr(get_settings(), key)
+
+
+def value(key: str) -> Any:
+    """The value in force right now: the override if there is one, else the default."""
+    if key not in BY_KEY:  # pragma: no cover - a typo here is a programming error
+        raise KeyError(f"{key} is not an overridable setting")
+    overrides = _fresh()
+    if key in overrides:
+        return _coerce(BY_KEY[key], overrides[key])
+    return default_for(key)
+
+
+def safe_mode() -> bool:
+    """The safety guard, as it stands now rather than as it stood at startup."""
+    return bool(value("safe_mode"))
+
+
+# ------------------------------------------------------------- reading/writing
+
+
+def _coerce(definition: Definition, raw: Any) -> Any:
+    """Turn whatever arrived into the declared type, or say precisely why it cannot be."""
+    if definition.kind == "bool":
+        if isinstance(raw, bool):
+            return raw
+        if isinstance(raw, str) and raw.lower() in {"true", "false"}:
+            return raw.lower() == "true"
+        raise ValidationError(f"{definition.label} is a switch: it takes true or false.")
+
+    if isinstance(raw, bool):  # bool is an int in Python; a switch is not a number
+        raise ValidationError(f"{definition.label} takes a number, not true or false.")
+    try:
+        number = int(raw) if definition.kind == "int" else float(raw)
+    except (TypeError, ValueError):
+        raise ValidationError(f"{definition.label} takes a number.") from None
+
+    unit = f" {definition.unit}" if definition.unit else ""
+    if definition.minimum is not None and number < definition.minimum:
+        least = int(definition.minimum) if definition.kind == "int" else definition.minimum
+        raise ValidationError(f"{definition.label} cannot be below {least}{unit}.")
+    if definition.maximum is not None and number > definition.maximum:
+        most = int(definition.maximum) if definition.kind == "int" else definition.maximum
+        raise ValidationError(f"{definition.label} cannot be above {most}{unit}.")
+    return number
+
+
+def describe(session: Session) -> list[dict]:
+    """Every setting, with what it is now and where that answer came from.
+
+    ``source`` is the honest one: ``database`` means an operator changed it here,
+    ``environment`` means ``.env`` or the code default is still in charge.
+    """
+    overrides = {
+        row.key[len(PREFIX) :]: row
+        for row in session.scalars(select(SettingRow).where(SettingRow.key.like(f"{PREFIX}%")))
+    }
+    out: list[dict] = []
+    for definition in DEFINITIONS:
+        row = overrides.get(definition.key)
+        default = default_for(definition.key)
+        current = _coerce(definition, row.value) if row is not None else default
+        out.append(
+            {
+                "key": definition.key,
+                "kind": definition.kind,
+                "section": definition.section,
+                "label": definition.label,
+                "description": definition.description,
+                "env_var": definition.env_var,
+                "unit": definition.unit,
+                "minimum": definition.minimum,
+                "maximum": definition.maximum,
+                "danger_off": definition.danger_off,
+                "restart_required": definition.restart_required,
+                "value": current,
+                "default": default,
+                "source": "database" if row is not None else "environment",
+                "updated_at": row.updated_at if row is not None else None,
+                "updated_by": row.updated_by if row is not None else None,
+            }
+        )
+    return out
+
+
+def set_value(session: Session, key: str, raw: Any, *, actor: str = "operator") -> dict:
+    """Validate, persist and audit one change. Returns the setting's new description."""
+    definition = BY_KEY.get(key)
+    if definition is None:
+        raise NotFoundError(f"{key} is not a setting this application can change.")
+
+    new = _coerce(definition, raw)
+    before = value(key)
+
+    row = session.get(SettingRow, PREFIX + key)
+    if row is None:
+        session.add(SettingRow(key=PREFIX + key, value=new, updated_by=actor))
+    else:
+        row.value = new
+        row.updated_by = actor
+
+    # In the same transaction as the change it describes, which is the rule for this table.
+    audit.record(
+        session,
+        action="settings.update",
+        actor=actor,
+        entity_type="setting",
+        entity_id=key,
+        before={key: before},
+        after={key: new},
+        note=f"{definition.label}: {before} → {new}",
+    )
+    log.info("settings.update", key=key, before=before, after=new, actor=actor)
+
+    # Make it true for this process immediately. The route's transaction has not committed
+    # yet, so a re-read here would still see the old row; writing through the cache means the
+    # very next `safe_mode()` — including the one in the response — is already correct.
+    with _lock:
+        _cache[key] = new
+        _cache_at = time.monotonic()
+
+    return next(item for item in describe(session) if item["key"] == key)
+
+
+def clear(session: Session, key: str, *, actor: str = "operator") -> dict:
+    """Drop the override so ``.env`` decides again."""
+    definition = BY_KEY.get(key)
+    if definition is None:
+        raise NotFoundError(f"{key} is not a setting this application can change.")
+
+    row = session.get(SettingRow, PREFIX + key)
+    if row is not None:
+        before = value(key)
+        session.delete(row)
+        audit.record(
+            session,
+            action="settings.reset",
+            actor=actor,
+            entity_type="setting",
+            entity_id=key,
+            before={key: before},
+            after={key: default_for(key)},
+            note=f"{definition.label} reset to the environment default",
+        )
+    reset_cache()
+    session.flush()
+    return next(item for item in describe(session) if item["key"] == key)

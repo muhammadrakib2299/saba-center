@@ -12,6 +12,22 @@ environment first and then from a `.env` file at the repository root. A field na
 keys are ignored rather than rejected (`extra="ignore"`), which is worth remembering: a
 misspelled variable is silently no variable at all.
 
+**Seven of them are no longer read only at startup.** Safety, security and backup have a
+**Site Settings** page (Settings → Site Settings), and a value changed there is written to
+the `settings` table and outranks this file from then on. The resolution order is:
+
+```text
+database override  →  process environment / .env  →  the code's own default
+```
+
+An installation nobody has touched behaves exactly as it always did: with no override row,
+`.env` still decides. Clearing a setting on that page deletes the row and hands the answer
+back to this file. The overridable set is defined in one place —
+`app/server/services/app_settings.py:DEFINITIONS` — and it is an **allow-list**: a variable
+with no definition there cannot be read or written through the settings API at all, which is
+how the two kookeey secrets and `TGSELL_PASSPHRASE` stay out of the UI by construction rather
+than by filtering. The variables it covers are marked **UI** in the tables below.
+
 **Nothing safety-critical is decided here.** A run's dry/live nature and its account set
 come from the request and the server-issued confirmation token, never from configuration.
 
@@ -56,8 +72,8 @@ Defaults are the code's own. Blank means unset, and unset is meaningful for the 
 
 | Variable | Default | What it is |
 |---|---|---|
-| `TGSELL_SAFE_MODE` | `true` | While true, no code path can sign an account out: settlement refuses, a live run refuses before sending anything, and the gateway refuses at `log_out` itself. |
-| `TGSELL_OTP_SUBMIT_DELAY_SECONDS` | `1.0` | How long a login code is **held** after it arrives, before it goes to the buyer. A code not yet submitted is an account not yet handed over, so a stop inside this window still stops the hand-over. `0` sends immediately. A dialogue step may override it per buyer. |
+| `TGSELL_SAFE_MODE` | `true` | **UI.** While true, no code path can sign an account out: settlement refuses, a live run refuses before sending anything, and the gateway refuses at `log_out` itself. |
+| `TGSELL_OTP_SUBMIT_DELAY_SECONDS` | `1.0` | **UI.** How long a login code is **held** after it arrives, before it goes to the buyer. A code not yet submitted is an account not yet handed over, so a stop inside this window still stops the hand-over. `0` sends immediately. A dialogue step may override it per buyer. |
 | `TGSELL_LOGIN_CODE_WAIT_SECONDS` | `120` | How long the manual-sale login-code reader listens before giving up. |
 | `TGSELL_LOGIN_CODE_RECENT_SECONDS` | `300` | How old a code already sitting in the service chat may be and still be offered. Was a hard-coded 90 s, which is shorter than the gap between a buyer pressing *Send Code* and an operator finishing the paste. |
 
@@ -81,7 +97,7 @@ Defaults are the code's own. Blank means unset, and unset is meaningful for the 
 | `TGSELL_PORT` | `8765` | |
 | `TGSELL_ALLOW_REMOTE` | `false` | Refuse to bind anywhere but loopback unless explicitly overridden. |
 | `TGSELL_WORKER_ENABLED` | `true` | Run the durable worker in this process. **Only the test suite turns it off** — a background loop polling the same lease table turns an explicit `run_once` into a race, which is how CI once failed on a slow runner while every workstation stayed green. |
-| `TGSELL_SESSION_TTL_MINUTES` | `60` | How long an authenticated UI session lasts. |
+| `TGSELL_SESSION_TTL_MINUTES` | `60` | **UI.** How long an authenticated UI session lasts. |
 
 ### Telegram
 
@@ -96,13 +112,15 @@ Defaults are the code's own. Blank means unset, and unset is meaningful for the 
 | Variable | Default | What it is |
 |---|---|---|
 | `TGSELL_PRICE_REFRESH_SECONDS` | `3600` | How often buyer **bots** are asked for prices. Buyer price **channels** are read every 60 s on a separate job. |
-| `TGSELL_VERIFICATION_STALE_DAYS` | `7` | An account verified longer ago than this shows as stale. |
+| `TGSELL_VERIFICATION_STALE_DAYS` | `7` | **UI.** An account verified longer ago than this shows as stale. |
 | `TGSELL_VERIFY_CONCURRENCY` | `4` | How many accounts verify at once. |
 | `TGSELL_VERIFY_TIMEOUT_S` | `45` | How long one dial may take before it is abandoned, so a single hung exit cannot stall a whole import. |
 | `TGSELL_BUYER_HISTORY_DAYS` | `90` | How far back a freshly connected account's buyer conversations and channel posts are read and kept, and the cap every later top-up keeps to. |
 | `TGSELL_CHAT_EXPORT_DAYS` | `90` | How far back the drawer's download reads one chat, live, when the request names no window. |
 | `TGSELL_CHAT_EXPORT_MAX_MESSAGES` | `20000` | The most messages one download reads before it stops and says so at the foot of the file. |
-| `TGSELL_RETENTION_DAYS` | `30` | How long a revoked session copy is kept after a sale. |
+| `TGSELL_RETENTION_DAYS` | `30` | **UI.** How long a revoked session copy is kept after a sale. |
+| `TGSELL_BACKUP_KEEP` | `14` | **UI.** How many of each backup artefact — database and vault — survive a prune. Was a literal in `run_backup`'s signature that neither caller passed, so it was unreachable configuration. |
+| `TGSELL_BACKUP_DAILY_ENABLED` | `true` | **UI.** Whether the daily backup job is scheduled at all. The only job in `jobs.SWITCHES`: everything else is unconditional, because a stopped price sync is indistinguishable from a broken one. |
 
 > **Expect the first history sync to book old sales.** Reading ninety days of a newly
 > connected account's buyer conversations meets the buyers' own credit messages, and those
@@ -228,7 +246,8 @@ setting → *Refresh* with no effect on proxy dialling.
 
 ## Safe mode
 
-`TGSELL_SAFE_MODE` defaults to `true` and the sane state is `true`.
+`TGSELL_SAFE_MODE` defaults to `true` and the sane state is `true`. **It is a switch on the
+Site Settings page**, not only a line in this file.
 
 It was turned off deliberately for the first live selling run (SESSION §77) and put back when
 that machine's data was reset (§78). Since **D48**, however, it no longer has to be off to
@@ -237,9 +256,23 @@ typed — opens the sign-out for **its own accounts only**, one at a time, while
 There is nothing to switch, no `.env` edit and no restart in the selling path.
 
 So `false` now buys nothing that selling needs. What it does is remove the guard for
-everything, permanently, until someone edits the file again. It is read **once, at startup**,
-which is the property that makes it easy to leave off by accident: the machine that sold
-something last week is still unguarded today.
+everything, until it is turned back on.
+
+It used to be read **once, at startup**, which was the property that made it easy to leave off
+by accident: the machine that sold something last week was still unguarded today, and putting
+the guard back meant editing a file on that machine and restarting the app. That is fixed.
+`services/safety.active()` now asks `services/app_settings.safe_mode()`, which answers with the
+database override if there is one and with this file when there is not — so the guard can be
+put back from the UI, in a click, with the change recorded in the audit log.
+
+Two things follow, and both are deliberate:
+
+* **The switch is the honest one.** It writes before it settles. If the write fails the toggle
+  goes back to where it was and says why; there is no state in the browser that the database
+  does not also hold.
+* **A machine that was left unguarded still reads as unguarded.** Turning it off is persistent
+  by design — the override survives a restart, exactly as an `.env` edit did. What changed is
+  that noticing and reversing it no longer requires a text editor.
 
 ---
 
@@ -254,6 +287,9 @@ print('master pass:', 'set' if s.kookeey_master_password else 'UNSET'); \
 print('security name:', 'set' if s.kookeey_security_name else 'UNSET'); \
 print('safe_mode:', s.safe_mode, '| data_dir:', s.data_dir)"
 ```
+
+That prints what `.env` says. To see what the app is **actually running with** — the
+override included — ask the settings endpoint, or read `safe_mode` off `/health`.
 
 The running app reports the same facts over HTTP, with no secret among them:
 

@@ -778,6 +778,13 @@ class BuyerOut(BaseModel):
     verification_seconds: int | None
     notes: str | None
     sales_count: int
+    """Every sale ever recorded with this buyer, through any connected account including ones
+    since deleted. `sellers.delete_account` keeps them on purpose."""
+    sales_count_here: int = 0
+    """Only the sales earned through an account this app still holds."""
+    revenue_cents_here: int = 0
+    revenue_display_here: str = "$0.00"
+    offers_count_here: int = 0
     revenue_cents: int
     revenue_display: str
     offers_count: int
@@ -997,10 +1004,20 @@ class SalesSummaryOut(BaseModel):
     """What those same quoted sales were paid. This is the honest other half of
     "promised vs paid"."""
     adjustments_cents: int
+    elsewhere_count: int = 0
+    """Sales in the window **not** traceable to an account this app still holds — a deleted
+    account's takings, which stay on the books by design. Unfiltered totals include them."""
+    unpriced_count: int = 0
+    """Sales in the window whose buyer never stated an amount (``price_source="unstated"``).
+
+    Without it every total on this page is ambiguous: a zero could mean the buyer paid
+    nothing or that it said nothing, and only one of those is a fact about money."""
     net_cents: int
     net_display: str
     per_buyer: list[dict]
+    """``{buyer, sales, gross_cents, unpriced}``."""
     per_country: list[dict]
+    """``{country, sales, gross_cents, unpriced}``."""
 
 
 class JobStatusOut(BaseModel):
@@ -1010,6 +1027,42 @@ class JobStatusOut(BaseModel):
     last_run: str | None
     age_seconds: int | None
     due: bool
+    enabled: bool = True
+    """False when an operator has switched this job off from Site Settings. Only the jobs in
+    ``jobs.SWITCHES`` can be off; everything else is always true."""
+
+
+# --- site settings ----------------------------------------------------------
+
+
+class SiteSettingOut(BaseModel):
+    """One operator-changeable setting, with enough context for the UI to render it alone.
+
+    ``source`` is the honest part: ``environment`` means ``.env`` or the code default is
+    still deciding, ``database`` means somebody changed it here. Nothing secret is ever
+    described by this model — only the keys in ``services/app_settings.DEFINITIONS`` exist.
+    """
+
+    key: str
+    kind: str
+    section: str
+    label: str
+    description: str
+    env_var: str
+    unit: str
+    minimum: float | None
+    maximum: float | None
+    danger_off: bool
+    restart_required: bool
+    value: bool | float | int
+    default: bool | float | int
+    source: str
+    updated_at: datetime | None
+    updated_by: str | None
+
+
+class SiteSettingUpdate(BaseModel):
+    value: bool | float | int
 
 
 # --- P2: prices, runs, markers ---------------------------------------------

@@ -508,10 +508,12 @@ export const api = {
     to?: string;
     buyer?: string;
     country?: string;
+    /** "here" narrows to accounts this app still holds. Omitted is everything. */
+    seller?: string;
     page?: number;
     page_size?: number;
   }) => request<Page<SaleRow>>(`/sales${qs(params)}`),
-  salesSummary: (params: { from_?: string; to?: string }) =>
+  salesSummary: (params: { from_?: string; to?: string; seller?: string }) =>
     request<SalesSummary>(`/sales/summary${qs(params)}`),
   proxies: () => request<ProxyRow[]>("/proxies"),
   checkProxies: () => request<ProxyRow[]>("/proxies/check", { method: "POST" }),
@@ -531,6 +533,15 @@ export const api = {
   dashboard: () => request<DashboardOut>("/reports/dashboard"),
   reconciliation: () => request<ReconciliationOut>("/reports/reconciliation"),
   backup: () => request<Task>("/backup", { method: "POST" }),
+
+  // --- site settings: the values an operator changes instead of editing .env ---
+  siteSettings: () => request<SiteSetting[]>("/settings"),
+  updateSetting: (key: string, value: boolean | number) =>
+    request<SiteSetting>(`/settings/${key}`, {
+      method: "PUT",
+      body: JSON.stringify({ value }),
+    }),
+  resetSetting: (key: string) => request<SiteSetting>(`/settings/${key}`, { method: "DELETE" }),
 };
 
 // --- types (hand-written; generated from OpenAPI when the surface grows) ---
@@ -562,6 +573,32 @@ export type TwoFactorSetup = {
 };
 
 export type TwoFactorStatus = { enrolled: boolean; recovery_codes_left: number | null };
+
+/**
+ * One operator-changeable setting.
+ *
+ * `source` is the honest field: `environment` means `.env` (or the code default) is still
+ * deciding this one, `database` means it was changed here and now outranks the file.
+ */
+export type SiteSetting = {
+  key: string;
+  kind: "bool" | "int" | "float";
+  section: "safety" | "security" | "backup";
+  label: string;
+  description: string;
+  env_var: string;
+  unit: string;
+  minimum: number | null;
+  maximum: number | null;
+  /** Turning this one off removes a protection, so the UI confirms first. */
+  danger_off: boolean;
+  restart_required: boolean;
+  value: boolean | number;
+  default: boolean | number;
+  source: "database" | "environment";
+  updated_at: string | null;
+  updated_by: string | null;
+};
 
 export type Health = {
   status: string;
@@ -1089,10 +1126,17 @@ export type BuyerSummary = {
   supports_automated_settlement: boolean;
   verification_seconds: number | null;
   notes: string | null;
+  /** Every sale ever recorded with this buyer, through any connected account — including
+   *  ones since deleted, whose sales stay on the books by design. */
   sales_count: number;
   revenue_cents: number;
   revenue_display: string;
   offers_count: number;
+  /** Only what was earned through an account this app still holds. */
+  sales_count_here: number;
+  revenue_cents_here: number;
+  revenue_display_here: string;
+  offers_count_here: number;
   their_balance_cents: number | null;
   their_account_id: number | null;
   their_sold_count: number | null;
@@ -1585,8 +1629,13 @@ export type SalesSummary = {
   adjustments_cents: number;
   net_cents: number;
   net_display: string;
-  per_buyer: { buyer: string; sales: number; gross_cents: number }[];
-  per_country: { country: string; sales: number; gross_cents: number }[];
+  /** Sales in the window whose buyer never stated an amount. A zero total is only
+   *  meaningful next to this. */
+  unpriced_count: number;
+  /** Sales in the window not traceable to an account this app still holds. */
+  elsewhere_count: number;
+  per_buyer: { buyer: string; sales: number; gross_cents: number; unpriced: number }[];
+  per_country: { country: string; sales: number; gross_cents: number; unpriced: number }[];
 };
 
 export type ProxyRow = {
@@ -1611,6 +1660,8 @@ export type JobRow = {
   last_run: string | null;
   age_seconds: number | null;
   due: boolean;
+  /** False when an operator switched this job off from Site Settings. */
+  enabled: boolean;
 };
 
 export type DashboardOut = {

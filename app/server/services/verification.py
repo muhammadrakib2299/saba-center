@@ -39,7 +39,7 @@ from ..infra.telegram import (
     get_gateway,
 )
 from ..infra.vault import Vault, atomic_write_bytes
-from . import audit, inventory
+from . import app_settings, audit, inventory
 
 log = get_logger("verify")
 
@@ -562,7 +562,7 @@ async def read_login_code(
 
 def stale_candidates(session: Session, *, limit: int = 500) -> list[str]:
     """Accounts due a re-check: never verified, or verified longer ago than the window."""
-    cutoff = utcnow() - timedelta(days=get_settings().verification_stale_days)
+    cutoff = utcnow() - timedelta(days=int(app_settings.value("verification_stale_days")))
     rows = session.scalars(
         select(Account.phone)
         .where(

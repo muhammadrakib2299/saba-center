@@ -9126,3 +9126,481 @@ reproduces the placeholder-then-edit exactly, and one that pins the refusal.
 `app/server/migrations/versions/e8c3a51d97f4_tg_get_opens_with_start.py` ·
 `tests/test_the_buyer_is_heard_out_before_the_code.py` ·
 `tests/test_the_login_code_is_held_before_it_is_sent.py` · SESSION.md · docs/TODO.md.
+
+## 106 · 2026-09-01 — Site Settings, and the switch safe mode never had
+
+Two things happened, and the first explains why the second was worth doing properly.
+
+### The branch was red, and the suite had never run
+
+The push before this one failed `ruff format --check` on both 3.12 and 3.14. Four files were
+wrapped by hand where ruff 0.16.4 wraps its own way — a marker dict one column past the limit
+in `classifier.py`, a parenthesised conditional in `reconciliation.py`, call arguments aligned
+under an opening paren, and two long buyer strings the formatter parenthesises rather than
+splits. Parsing each file before and after and comparing the dumped AST gives an exact match,
+so the fix was whitespace and nothing else (`6766650`).
+
+The interesting part is not the wrapping, it is the *position of the gate*. Format sits above
+Test in the `server` job, so the run died at 24 seconds having executed **no tests at all**.
+The branch was red for a reason that had nothing to do with whether the code worked, and the
+answer to whether the code worked was never computed. `main` is now merged and green on all
+four jobs; the suite takes about 23 minutes, which is the first time anyone has measured it.
+
+`.githooks/pre-commit` scanned for secrets and only for secrets, so nothing local ran the
+formatter and CI was the first place a hand-wrapped line could be noticed — on a push, on
+another machine, minutes later. It now runs `ruff format --check` and `ruff check` over the
+staged Python, using `.venv/Scripts/ruff.exe` when there is one so it agrees with the pinned
+version CI installs. Enable it per clone: `git config core.hooksPath .githooks`.
+
+### Safe mode was a line in a file nobody could reach
+
+`docs/env.md` had already written the indictment and left it standing:
+
+> It is read **once, at startup**, which is the property that makes it easy to leave off by
+> accident: the machine that sold something last week is still unguarded today.
+
+Every word of that was true. `safety.active()` asked `get_settings().safe_mode`, which is
+`lru_cache`d over a `.env` that does not travel with the code, so putting the one guard against
+an irreversible sign-out back meant editing a file on that specific machine and restarting the
+app. The office desktop's `.env`, copied to this one, arrived with `TGSELL_SAFE_MODE=false` —
+carried over from the 08-31 live run, still off, on a clone with no accounts to protect.
+
+**`services/app_settings.py`** is the answer, and it is deliberately small. A registry of
+`Definition`s, an override row per key in the `settings` table that already holds the wrapped
+vault key and the 2FA enrolment, and one resolution order:
+
+```text
+database override  →  .env / process environment  →  the code's own default
+```
+
+An untouched installation is unaffected: with no row, `.env` still decides, which is why
+`conftest.safe_mode_off` still tests the environment path unchanged. Seven settings moved —
+`safe_mode`, `otp_submit_delay_seconds`, `verification_stale_days`, `session_ttl_minutes`,
+`backup_daily_enabled`, `backup_keep`, `retention_days`. Two of those did not previously exist
+as configuration at all: `backup_keep` was a literal `14` in `run_backup`'s signature that
+neither caller passed, and `backup_daily_enabled` is new (`jobs.SWITCHES` — the only job an
+operator can stop, because a stopped price sync is indistinguishable from a broken one).
+
+Three properties are load-bearing:
+
+**It is an allow-list, not a filter.** A key with no `Definition` cannot be read or written
+through the API — `PUT /settings/kookeey_master_password` is a 404, not a redaction. The two
+kookeey secrets, `TGSELL_PASSPHRASE` and the seller api hash stay out of the UI by
+construction. The page shows the *name* of the environment variable behind each setting and
+never a value it did not receive.
+
+**A change is an event.** `set_value` writes the audit row in the same transaction as the
+change, so *who turned the guard off, and when* is answerable from the Activity page.
+
+**The cache is written through, not invalidated.** `safety.active()` is asked before every
+sign-out, so it cannot mean a query each time; values are held for 2 seconds, and `set_value`
+puts the new value straight into the cache because the route's transaction has not committed
+yet and a re-read would still see the old row.
+
+### One page instead of three
+
+Safety, Security and Backup were three tabs over one question — *is this machine in a state
+worth trusting?* — which meant visiting three screens and holding two answers in your head
+while reading the third. They are now sections of **Site Settings**, and `?tab=safety`,
+`?tab=security` and `?tab=backup` all still resolve there so bookmarks and the tour survive.
+Exits and Scheduled work stayed their own tabs: they are status, not configuration.
+
+`ui.Toggle` was rebuilt from the operator's reference image — green with a tick for on, red
+with a cross for off. The glyphs are not decoration: roughly one man in twelve cannot separate
+that green from that red, so the tick and the cross carry the meaning and the colour agrees
+with them. It replaced an accent-on-grey switch nothing had adopted, whose only signal was
+knob position. Saving is optimistic with a real rollback — the switch moves, says *Saving*,
+then *Saved*; if the write fails it moves back and the toast says why. Turning off anything
+marked `danger_off` confirms first.
+
+On the operator's reading, the page then lost the three panels that were status rather than
+settings — Reconciliation, This machine, Where things live — and `Discrepancy` went with them.
+Nothing is hidden by that: the dangerous case, *handed over but still signed in*, already
+raises a **critical** notice pointing at `/sell`, independently of this page.
+
+### The banner that said the same thing for a fortnight
+
+Safe mode had a third home: a warning strip across the top of every screen reading *"Safe mode
+is off. A live run can sign accounts out, and that cannot be undone."* It was correct and it
+was useless. A banner is for an event; this was a standing state, so it said the same sentence
+on every page for as long as the guard was down — and a strip that never changes is a strip
+people stop seeing. It also offered no way to act on itself, because until this session there
+was none short of editing `.env` and restarting.
+
+It is now **`SafeModeIndicator`** in the header: always present, a green shield when the guard
+is on, an amber shield-off in a filled chip when it is not, and one click to the switch. The
+shape changes as well as the colour and the accessible name states the mode outright, so it
+does not rest on telling that green from that amber.
+
+`PageHeader` grew a second slot to hold it well. `HeaderToolsContext` now carries
+`{ lead, trail }`: search leads on the **left**, beside the page title — it is how you *leave* a
+page, so it reads before that page's own actions rather than competing with them — and the
+right-hand cluster is the state of the machine, worst first: guard, help, bell.
+
+On a second reading the indicator lost its label too, and is a glyph like the bell beside it.
+A word in a row of icons is the only thing in the header shouting, and the state is already
+carried three ways without it: the shield changes shape (guarded, or struck through), the
+colour changes, and `title`/`aria-label` say it in full for a pointer and a screen reader.
+
+The Dashboard's two header buttons went at the same time. *Prices* and *Plan a run* were each a
+click to a page the rail already reaches in one, so the header's most valuable corner was
+spending itself on navigation that existed twice over already. The route into a run that is
+**not** a duplicate — from the country actually worth running — is still on *Where the money
+is*, and stayed.
+
+Inventory's header got the same treatment. **Export** and **Runs** are gone and *Refresh* is
+now its glyph alone, which leaves the bar carrying the state mix, the conditional *Fresh exit*
+and one icon. Two things worth writing down rather than discovering later:
+
+* Deleting the Runs menu also deleted the `["runs"]` poll that fed only it — a request every
+  three seconds while a run was going, every thirty otherwise, on a page that no longer showed
+  the answer. The console still opens by itself when a run starts (`startedRun`), and the
+  Dashboard still carries the last run.
+* What genuinely went with it is **the way back into a console that was closed**. That was the
+  menu's stated job. Nothing else reopens a finished run's transcript from this page.
+
+### Verified
+
+No migration: the `settings` table has existed since the beginning, and this adds rows under a
+`config.` prefix rather than columns.
+
+The full suite caught the one thing this had missed. `test_docs_match_the_build` asks *is
+what is real written down?* and named all three new routes: **"3 endpoint(s) exist and API.md
+does not list them"**. That check exists because 27 documented-and-absent endpoints once
+accumulated unnoticed (**N26**), and it works in the other direction just as well — they are
+now in `API.md` §4 under *Site settings*.
+
+26 tests in `test_the_safety_guard_is_a_switch_not_a_file_edit.py`, and 28 checks driven
+against a **live server** over HTTP with the same URLs, cookie and CSRF header the page uses.
+The one that matters is the restart: with the guard switched off, the process stopped and
+started again, a brand-new server logs `startup.ready safe_mode=False` while `.env` still says
+`true`. Out-of-range values are refused with a 422 and leave no row behind; `True` is refused
+for a number, because `bool` is an `int` in Python and would otherwise have quietly meant one
+day. `ruff` clean, `tsc -b && vite build` clean, full suite green.
+
+Not verified in a browser: the Chrome extension in this session could not load a loopback page
+— it errored on the app's own port as readily as on the test one — so the UI was exercised
+through its own HTTP surface rather than by clicking it.
+
+### Files
+
+`app/server/services/app_settings.py` (new) · `app/server/api/routes/site_settings.py` (new) ·
+`app/web/src/features/settings/SiteSettings.tsx` (new) ·
+`tests/test_the_safety_guard_is_a_switch_not_a_file_edit.py` (new) ·
+`app/server/services/safety.py` · `app/server/config.py` · `app/server/jobs.py` ·
+`app/server/worker.py` · `app/server/main.py` · `app/server/cli.py` ·
+`app/server/api/schemas.py` · `app/server/api/deps.py` · `app/server/api/routes/health.py` ·
+`app/server/api/routes/auth.py` · `app/server/infra/models.py` ·
+`app/server/services/{auth,inventory,onboarding,retention,selling,verification}.py` ·
+`app/web/src/components/ui.tsx` · `app/web/src/api/client.ts` ·
+`app/web/src/features/settings/SettingsPage.tsx` · `app/web/src/App.tsx` ·
+`app/web/src/features/dashboard/DashboardPage.tsx` ·
+`app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/features/onboarding/tourSteps.tsx` · `tests/conftest.py` · `.githooks/pre-commit` ·
+`.env.example` · `docs/env.md` · `docs/API.md` · SESSION.md · docs/TODO.md.
+
+## 107 · 2026-09-02 — BOT - STAR's $0.00, and a message column showing two lines of twelve
+
+The operator connected their own Telegram account, watched the first sync land, and asked why
+the Sales page reads:
+
+```
+TG GET          $190.94
+TG-LioN | API   $153.60
+BOT - STAR        $0.00
+```
+
+when the Buyer history tab shows BOT - STAR with 1,685 messages and **140 sold**.
+
+### It is not a sync bug, and the code already knew why
+
+Read straight off the live database:
+
+| buyer | sales | gross | `price_source` | `quoted_price_cents` |
+|---|---|---|---|---|
+| `tg_get2` | 239 | $190.94 | `bot_field` | present on all |
+| `tglion` | 234 | $153.60 | `bot_field` | present on all |
+| `botstar` | **140** | **$0.00** | `unstated` on all 140 | **NULL on all 140** |
+
+The 140 sales are real, synced and on the books. What is missing is the *amount*, and the
+correlation is exact: no quote and no price on precisely the same rows. BOT - STAR confirms
+with "🎉 Congratulations, number +… confirmed" and nothing else — its offer is on an inline
+button, and a button is not message text, so no figure ever reaches the record.
+
+All of which `reconciliation._apply` already says, at length, in the comment above the branch
+that writes `price_source="unstated"`; and `test_a_confirmation_with_no_amount_is_unpriced_rather_than_free`
+already pins it; and the sale **rows** already honour it — the price column draws an em dash
+with the tooltip *"It is not zero — it is unknown."*
+
+**The by-buyer chart was the one place that did not.** It summed 140 zeroes and printed
+`$0.00`, which is the exact misreading the comment warns about — the sale reading as *earned
+nothing* rather than *amount unknown*, next to two buyers that state theirs.
+
+The fix is to stop making the page infer it. `unpriced` now travels with every total
+`/sales/summary` reports — per buyer, per country, and at the top — because a zero is only
+readable beside a count of how many silences went into it. `HBars` gained a `display`
+override for the case where the number beside a bar would be a claim rather than a quantity,
+and BOT - STAR now reads **not stated**, in the faint ink used for what is absent.
+
+### The Message column was showing the first two lines of twelve
+
+`line-clamp-2` on the buyer-history table. TG-Lion's balance reply is a dozen lines of account
+id, rank, totals and two balances; the clamp cut it just after *Account ID*, so the column
+whose only job is to show what the buyer said was showing the part that says nothing. The
+rows were already `align-top` and `whitespace-pre-wrap`, so removing the clamp lets a long
+message grow its own row and leaves its neighbours alone.
+
+Channel posts keep their clamp deliberately: one post is a price list of several hundred
+lines, and 457 of them uncapped is not a table.
+
+### Verified
+
+Every column of all 613 sales, against the live database: no NULLs in `sold_at`,
+`account_phone`, `account_country_iso`, `buyer_id`, `price_cents`, `verified_at` or `source`.
+`quoted_price_cents` is NULL on 140 — exactly BOT - STAR's, exactly as it should be. Country
+resolution is healthy (ve 132, fr 60, gb 52, pt 48, th 45 …), so the 456 rows that once read
+*Unknown* are gone for good. `rejected_at` is set on none, which matches: nothing has been
+refused on this machine yet.
+
+One new test pins the endpoint, and the whole suite is green.
+
+### Not a fault
+
+The operator's own reading, recorded so it is not chased later: `Price pull … failed —
+botstar: no reply to /cap` means the bot was not answering at that moment. The sync did its
+job and said so. It is a fact about the buyer, not about this software.
+
+### Files
+
+`app/server/api/routes/sales.py` · `app/server/api/schemas.py` ·
+`app/web/src/components/charts.tsx` · `app/web/src/features/sales/SalesPage.tsx` ·
+`app/web/src/features/profile/AccountDetailPage.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_a_refused_sale_stops_being_pending.py` · SESSION.md · docs/TODO.md.
+
+## 108 · 2026-09-02 — A deleted Telegram account went on trading
+
+The operator removed one Telegram account, connected another, and found the Buyers page still
+describing the first one:
+
+```
+TG-LioN | API     Sales  263 · $174.65      Their balance  ·  31 accts
+```
+
+Both numbers are right. They are about different accounts. **263** is every sale this
+installation has recorded with that buyer; **31** is what TG-Lion says about the account
+currently signed in. The Sales page had the same shape — 675 sales, $384.42 — of which
+**615 sales and $345.74 were earned through the account that had just been deleted**.
+
+### The swap worked; the ledger was never told
+
+Everything that should have moved did. One seller row remains (`+8801611345818`, tg id
+`1425822773`), the old account's 8,974 buyer messages went with it, and the buyers' own books
+re-read against the new account — *Their account #1425822773* is the new id.
+
+Sales staying is deliberate, and right. `sellers.delete_account` says so:
+
+> Sales it took part in stay: a run or an offer is the ledger's fact, and loses only its
+> pointer to this account.
+
+What was missing is the ability to **tell them apart afterwards**. `offers.seller_account_id`
+has existed since a run needed to know which account sent the number, and reconciliation never
+filled it: `ingest` is handed the account whose history it is reading, stamps it on the message
+and on the balance, and then called `_apply` **without it**. Every reconstructed offer was
+anonymous — 882 of 882 on this machine.
+
+So the fact was available at every step and dropped one call before it was needed. `_apply`
+now takes it, sets it when it creates the offer, and fills it on an offer that predates
+knowing it — never overwriting, because an offer made by a live run already knows whose
+account sent the number and that is the better answer than whoever read the history later.
+
+### What could still be recovered, was
+
+Migration `f1a5b3c07e64` rebuilds the attribution from the record already held: an offer with
+no seller, plus a message from the same buyer naming the same number and read as `sold`, is
+that account's sale. Run against a copy of the operator's live database it attributed **60 of
+882 offers** — and the cross-check is the part worth trusting:
+
+| buyer | we now say | the buyer's own books | |
+|---|---|---|---|
+| TG GET | 33 | 33 | exact |
+| TG-Lion | 27 | 31 | four short |
+
+The four are sales whose `sold` message falls outside the ninety days of history on record.
+The remaining **615** stay NULL, which is the honest answer: *not traceable to an account this
+app still holds*. Their originating messages were deleted with the account that read them, and
+guessing would be the same error in the other direction.
+
+### The trap underneath, found by a test
+
+`seller_accounts.id` is an INTEGER PRIMARY KEY, so **SQLite hands a deleted row's id to the
+next insert**. `delete_account` clears the pointer on `SellRun` and `BuyerChannelPost` and did
+not on `Offer` — so an offer kept pointing at a dead id, and the very next account connected
+could be given that id and silently inherit its predecessor's sales.
+
+This is not hypothetical: `test_a_reused_row_id_cannot_inherit_the_old_account_s_sales` asserts
+the reuse happens (`second.id == first_id`) before asserting it no longer matters. `Offer` has
+joined that list; the sale stays, the pointer goes.
+
+### Two numbers, never added together
+
+`BuyerOut` carries both populations, and the card leads with the one that is about the account
+you are signed in as: *31 · $21.40*, with *of 263 all time* beside it in faint. `/sales` and
+`/sales/summary` take `seller=here`, and the summary reports `elsewhere_count` so the page can
+explain a total that does not match what a buyer says. The Sales page gains an **Account**
+toggle — offered only when there is something on the other side of it, because a machine that
+never swapped an account has nothing to choose between.
+
+### Verified
+
+Against a **copy** of the operator's live database, never the original: the migration applies,
+attributes 60 offers, leaves 615 unattributed, and `downgrade` clears exactly what it set.
+Seven tests across two files, and the full suite green.
+
+### Files
+
+`app/server/migrations/versions/f1a5b3c07e64_a_reconstructed_sale_learns_whose_account_earned_it.py`
+(new) · `tests/test_a_deleted_account_stops_looking_like_yours.py` (new) ·
+`app/server/services/reconciliation.py` · `app/server/services/sellers.py` ·
+`app/server/api/routes/sales.py` · `app/server/api/routes/buyers.py` ·
+`app/server/api/schemas.py` · `app/web/src/api/client.ts` ·
+`app/web/src/features/buyers/BuyersPage.tsx` · `app/web/src/features/sales/SalesPage.tsx` ·
+`tests/test_a_refused_sale_stops_being_pending.py` · SESSION.md · docs/TODO.md.
+
+## 109 · 2026-09-02 — "Dry run started", and then nothing for fifteen minutes
+
+The operator ticked one number on Inventory, pressed **Sell**, chose **Dry run**, and was told:
+
+> **Dry run started** — The buyer is greeted; no number and no login code are sent. Read the
+> transcript in the console before turning live runs on.
+
+The modal closed. Nothing else happened. No console, no run, no error. So they pressed it
+again, and again, and again.
+
+The database says exactly what went wrong:
+
+```
+sell_run   pending  4          <- four presses
+sell_runs  (empty)             <- not one of them ever started
+verify_account     leased 1, pending 15
+reproxy_and_verify pending 17
+```
+
+### Nothing was broken; the queue had the wrong idea of who is waiting
+
+`POST /sell/runs` **enqueues** a task. The worker creates the `sell_runs` row when it *claims*
+that task. An import had just been run, so the queue in front of it was 15 `verify_account`
+and 17 `reproxy_and_verify`, each dialling a SOCKS5 exit with a 45-second timeout — roughly
+twenty minutes of work, all of it ahead of a run the operator was standing over.
+
+`worker.INTERACTIVE_KINDS` exists for exactly this, and its own comment says so — *"tasks a
+person is watching a spinner for. They are claimed before scheduled work, so a login-code read
+never queues behind an hourly proxy sweep."* It listed `read_login_code` and `settle_offer`.
+Not `sell_run`, which is the one an operator watches hardest.
+
+One entry. The regression test reverts it to prove it bites: with the old tuple the claim
+returns `verify_account` (task 1) instead of the run (task 33).
+
+### Four things made the silence total
+
+**The toast overclaimed.** *"Dry run started"* — it had been queued. Saying a thing began when
+it has not is how fifteen quiet minutes read as a broken button. Both toasts now say *queued*,
+and say the console opens when the worker picks it up.
+
+**There was nothing to look at.** The console opens on the run once the run *exists*, so while
+the task waits there is no console, and — since §106 removed the Runs menu — nothing else
+either. Inventory now shows a strip while a run is queued, with the queue depth on it and a
+*Stop waiting* button. `pending_tasks` had also stopped appearing anywhere in the UI when the
+*This machine* panel was folded into Site Settings; this is where it earns its place.
+
+**A toast named a control that no longer exists.** The live-run message still said *"Runs in
+the header brings it back"*. It was removed in §106 and the sentence went stale with it. Mine
+to have caught then.
+
+**Pressing again queued another run.** `start_run` had no duplicate guard at all, while
+`settle_offer` three lines above it has had an idempotency key since it was written. A second
+run over numbers a queued run already covers is now a 409 with the reason. Keyed on the
+*numbers*, not an idempotency key: a key is matched by `enqueue` for ever, including against
+runs that finished hours ago, and a deliberate re-offer of the same number is a thing **B6**
+reserves to the operator. Only work that has not run yet can block new work.
+
+### Not fixed, and deliberately
+
+The four dry runs already queued on the operator's machine stay queued. They are all
+`dry_run=true` over the same Guyanese number to TG GET — a dry run greets the buyer and sends
+neither the number nor a login code — so the cost of letting them run is four hellos. Clearing
+another operator's queue by hand is not something to do without being asked.
+
+### Verified
+
+Eight tests across the new file, including the reverted-fix proof and a check that background
+work is still claimed when nobody is waiting — the priority is an ordering, not a gate. Full
+suite green.
+
+### Files
+
+`tests/test_a_run_does_not_queue_behind_an_import.py` (new) · `app/server/worker.py` ·
+`app/server/api/routes/selling.py` · `app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/features/inventory/SellSelection.tsx` · SESSION.md · docs/TODO.md.
+
+## 110 · 2026-09-02 — CI took twenty-three minutes to say what it used to say in six
+
+The `server` job's Test step went from **6 min 28 s** (run 33473037485, the 05:17 UTC push of
+2026-09-01) to **23 min 40 s** (run 33559129164, and every run since the 16:34 UTC push), on
+both matrix legs alike. The operator noticed the two `server` checks sitting *in progress* for
+most of half an hour and asked whether that was normal. The matrix is; the duration was not.
+
+### Nothing new was slow
+
+The eleven test files that push added or changed cost about ten seconds between them. Run
+with `--durations`, the suite's time went to **exactly eleven older tests at 90 s each** —
+992 s, the whole difference:
+
+| file | tests at 90 s |
+|---|---|
+| `tests/test_audit_fixes.py` | 6 |
+| `tests/test_a_run_looks_after_itself.py` | 3 |
+| `tests/test_p2_selling.py` | 1 |
+| `tests/test_the_number_is_handed_over_in_e164.py` | 1 |
+
+Ninety seconds is TG-Lion's `code_requested` timeout. Every one of the eleven drives a live
+run through the seeded TG-Lion dialogue against the in-memory Telegram with a script that
+never says *Send Code* — they are tests of the door, the token, the dry run, the transcript,
+not of the acknowledgement. Until §105 that wait returned on the first reply, or at once with
+nothing. §105 made it *patient*: re-ask the transport every five seconds until the buyer's own
+marker or the deadline — and the deadline was the loop's clock. The fake's `await_reply`
+answers "nothing" instantly, so the loop spun, with no sleep in it, for the full ninety seconds
+of real time, once per test.
+
+### An empty answer is a slice spent
+
+The real gateway comes back empty only when its whole wait ran out *and* the history fallback
+found nothing; there is no other way for it to return nothing. So an empty answer **is** the
+slice, and the interpreter now charges it as one (`unspent -= asked_s`), with the clock kept as
+the outer bound: a live wait is never longer than its timeout, and a reply that arrives early
+is still charged only the time it took. A transport with no clock and nothing left to say then
+costs nothing.
+
+`test_a_buyer_with_nothing_to_say_costs_no_wall_clock` pins it: a 120 s `received` wait
+against a silent buyer asks for exactly twenty-four five-second slices and returns in well
+under a second. The two five-second tests in the same file fell to milliseconds alongside.
+
+### Verified
+
+Full suite before the change, on this laptop: the eleven at 90 s each, nothing else above
+16 s. After, with the machine to itself: **910 tests — 905 passed, 5 skipped** (the acceptance
+tests; the real folders are not here), **0 failed**, nine and a half minutes end to end, the
+longest single test the whole-flow test at 15 s. `ruff check` and `ruff format --check` clean
+on both changed files. The next push should show the `server` legs back near seven minutes.
+
+### Also
+
+`Reports/Deep Account Management UI, Workflow & Architecture Analysis Prompt.md` — a prompt,
+not a report, and the one tracked file that nothing else in the repository names — moved to
+the operator's new `Bin/` folder at their request. A content-hash sweep of the tree found no
+duplicate files beyond the empty `__init__.py`s; no test function name is defined twice; no
+test file is empty; nothing fails.
+
+### Files
+
+`app/server/services/selling.py` · `tests/test_the_buyer_is_heard_out_before_the_code.py` ·
+`docs/TODO.md` · SESSION.md · `Reports/…Prompt.md` → `Bin/`.

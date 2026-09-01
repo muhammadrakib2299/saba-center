@@ -836,7 +836,12 @@ function MessageRow({ row }: { row: BuyerMessageRow }) {
         {kind ? <Pill size="sm" kind="plain" tone={KIND_TONE[kind] ?? "neutral"} value={kind} /> : <span className="text-faint">—</span>}
       </td>
       <td className="px-3 py-2">
-        <span className="line-clamp-2 whitespace-pre-wrap break-words text-ink" title={row.text}>{row.text}</span>
+        {/* The whole message, not the first two lines of it.
+            A buyer's balance reply is a dozen lines of account id, rank, counts and two
+            balances, and the clamp cut it at "Account ID" — so the column that exists to
+            show what the buyer said showed the part that says nothing. These rows are
+            already `align-top`, so a long one grows its own row and leaves the rest alone. */}
+        <span className="whitespace-pre-wrap break-words text-ink">{row.text}</span>
         {row.event_phone && <span className="mt-0.5 block font-mono text-[11px] text-faint">+{row.event_phone}</span>}
       </td>
       <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums text-muted">

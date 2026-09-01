@@ -365,13 +365,21 @@ one-way door.
 ### Sales and money
 
 ```
-GET    /sales                    ?from=&to=&buyer=&country=&verified=&page=
+GET    /sales                    ?from=&to=&buyer=&country=&verified=&seller=&page=
                                  each row carries `verification_deadline_at`, `verified_at`
                                  and `blocked_at` — the last set when the buyer will not verify
                                  while our session is live (TG GET's active-session "wait 24
-                                 hours"), so the Window reads "blocked — sign out". CSV too
-GET    /sales/summary            → {total_cents, count, per_buyer[], per_country[], per_day[],
-                                    promised_vs_paid_cents}
+                                 hours"), so the Window reads "blocked — sign out". CSV too.
+                                 `seller=here` narrows to the accounts this app still holds; a
+                                 deleted account's sales stay on the books by design, and
+                                 without this they read as the current account's trading
+GET    /sales/summary            ?from=&to=&seller=  → {count, gross_cents, net_cents,
+                                 quoted_*, adjustments_cents, unpriced_count, elsewhere_count,
+                                 per_buyer[], per_country[]}. Takes the same `seller` filter as
+                                 the list, or the tiles describe a different population from
+                                 the table under them. `elsewhere_count` is what was earned
+                                 through accounts no longer held; `unpriced_count` is the
+                                 sales whose buyer never named an amount (BOT - STAR)
 GET    /sales/{id}/receipt       the raw buyer confirmation, verbatim
 POST   /sales/{id}/verify        marks the buyer's credit as observed               (B18)
 POST   /sales/{id}/unverify      clears it again — the mirror, for one marked in error.
@@ -524,6 +532,27 @@ GET    /onboarding               the six steps from an empty app to a live sale
 GET    /audit                    ?entity=&action=&actor=&q=&from=&to=               (I8)
 GET    /audit/actions            the action names actually present, for the filter
 POST   /backup                   → 202 task: an **encrypted** database + vault snapshot
+```
+
+### Site settings
+
+The values an operator may change without editing `.env`. The list is an **allow-list**, held
+in `services/app_settings.DEFINITIONS`: a key with no definition there has no route here at
+all, which is why the kookeey pair, `TGSELL_PASSPHRASE` and the seller api hash cannot be read
+or written through this API — `PUT /settings/kookeey_master_password` is a 404, not a
+redaction. Resolution order is **database override → `.env` → the code's default**, so an
+installation nobody has touched still behaves exactly as its file says.
+
+```
+GET    /settings                 every changeable setting: its value now, the `.env` default
+                                 behind it, `source` (database | environment), the range it
+                                 accepts, and the name — never the value — of its variable
+PUT    /settings/{key}           {value} → the setting. Validated against the definition's
+                                 own type and bounds (422 with the reason, and no row
+                                 written); audited in the same transaction as the change.
+                                 Takes effect immediately — `safe_mode` moves the guard in
+                                 `services/safety.active()`, not just the display
+DELETE /settings/{key}           drop the override, so `.env` decides again
 ```
 
 ## 5. Destructive endpoints and the confirmation token

@@ -153,18 +153,10 @@ export function DashboardPage() {
             ? `${overview.data.sellable_total} sellable across ${plural(overview.data.countries.length, "country", "countries")}`
             : "Working out what is sellable"
         }
-        actions={
-          <>
-            <Button onClick={() => navigate("/prices")}>
-              <Icon.Prices size={12} {...ICON} />
-              Prices
-            </Button>
-            <Button variant="primary" onClick={() => navigate("/inventory")}>
-              <Icon.Sell size={12} {...ICON} />
-              Plan a run
-            </Button>
-          </>
-        }
+        // No actions. *Prices* and *Plan a run* were both a click to a page the rail already
+        // reaches in one, so the header spent its most valuable corner repeating the
+        // navigation. The route into a run that is *not* duplicated — straight from the
+        // country worth running — is still on "Where the money is" below.
       />
 
       <PageFill className="scroll-area">

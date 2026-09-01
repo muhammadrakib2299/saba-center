@@ -5,8 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
-from ...config import get_settings
-from ...services import auth
+from ...services import app_settings, auth
 from ..deps import (
     CSRF_HEADER,
     CSRF_VALUE,
@@ -35,7 +34,7 @@ def _set_cookie(response: Response, token: str) -> None:
         samesite="strict",
         secure=False,  # loopback HTTP; flips with TLS when remote access is ever enabled
         path="/api",
-        max_age=get_settings().session_ttl_minutes * 60,
+        max_age=int(app_settings.value("session_ttl_minutes")) * 60,
     )
 
 

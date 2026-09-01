@@ -26,7 +26,7 @@ from ..domain.states import (
 )
 from ..infra.db import utcnow
 from ..infra.models import Account, ImportRun, QuarantineItem
-from . import audit
+from . import app_settings, audit
 
 SORTABLE = {
     "phone": Account.phone,
@@ -64,7 +64,7 @@ class AccountFilter:
 
 
 def _stale_before():
-    return utcnow() - timedelta(days=get_settings().verification_stale_days)
+    return utcnow() - timedelta(days=int(app_settings.value("verification_stale_days")))
 
 
 def _apply(stmt: Select, flt: AccountFilter) -> Select:

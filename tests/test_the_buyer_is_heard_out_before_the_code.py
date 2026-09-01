@@ -14,6 +14,7 @@ the bot answered at all, and making it patient would add its full timeout to eve
 
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -186,3 +187,53 @@ async def test_a_prompt_wait_still_returns_on_the_first_reply() -> None:
 
     assert "Welcome to the account receiving bot!" in texts
     assert INTERIM not in texts, "it stopped at the first reply, as it always did"
+
+
+class SilentSeller:
+    """A buyer with nothing to say and no clock: every wait comes back empty at once.
+
+    The in-memory Telegram the suite runs against behaves exactly like this once its
+    script has been read.
+    """
+
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+        self.asked: list[int] = []
+        self._next_id = 900
+
+    async def send(self, peer, text):
+        self.sent.append(text)
+        self._next_id += 1
+        return Message(id=self._next_id, peer_id=peer.peer_id, text=text, at="", outgoing=True)
+
+    async def await_reply(self, peer, after_id: int, timeout_s: int):
+        self.asked.append(timeout_s)
+        return []
+
+
+async def test_a_buyer_with_nothing_to_say_costs_no_wall_clock() -> None:
+    """An empty wait is a whole slice spent, and is charged as one without a clock.
+
+    A patient wait re-asks the transport every five seconds until its timeout. Against a
+    transport that answers "nothing" at once — the fake, a drained script — the loop used
+    to spin for the full timeout in real time: 60 to 180 s per wait, and CI's suite went
+    from six minutes to twenty-three on 2026-09-01.
+    """
+    seller = SilentSeller()
+    interpreter = _interpreter(seller, NoCode())
+
+    started = time.monotonic()
+    await interpreter.run(
+        [
+            {"step": "submit_account"},
+            {"step": "await", "kind": "received", "timeout_s": 120},
+        ],
+        PHONE,
+    )
+    elapsed = time.monotonic() - started
+    texts = [entry["text"] for entry in interpreter.transcript]
+
+    assert elapsed < 2, f"a silent buyer must not be waited for in real time ({elapsed:.1f}s)"
+    assert seller.asked == [5] * 24, "each five-second slice of the 120 s was asked for once"
+    assert any("no reply within 120s" in t for t in texts)
+    assert interpreter.buyer_acknowledged is False

@@ -74,6 +74,11 @@ export function SalesPage() {
   useTicker(60_000);
 
   const [range, setRange] = useState<string>("30");
+  /* Whose sales. A deleted account's takings stay on the books — that is the ledger's
+     answer and it is the right one — but they are not this account's trading, and totalling
+     the two was how this page came to report money the operator had never made. */
+  const [who, setWho] = useState<"here" | "all">("here");
+  const seller = who === "here" ? "here" : undefined;
   const [reconciling, setReconciling] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -112,12 +117,12 @@ export function SalesPage() {
   // nothing on screen to say so. That is the wrong failure for the page whose stated job is
   // "the only place a buyer quietly paying less than it promised becomes visible".
   const sales = useQuery({
-    queryKey: ["sales", days],
+    queryKey: ["sales", days, who],
     queryFn: async () => {
-      const first = await api.sales({ from_: from, page_size: 200 });
+      const first = await api.sales({ from_: from, page_size: 200, seller });
       const items = [...first.items];
       for (let page = 2; items.length < first.total; page += 1) {
-        const next = await api.sales({ from_: from, page_size: 200, page });
+        const next = await api.sales({ from_: from, page_size: 200, page, seller });
         if (!next.items.length) break;
         items.push(...next.items);
       }
@@ -125,9 +130,11 @@ export function SalesPage() {
     },
   });
   const summary = useQuery({
-    queryKey: ["sales-summary", days],
-    queryFn: () => api.salesSummary({ from_: from }),
+    queryKey: ["sales-summary", days, who],
+    queryFn: () => api.salesSummary({ from_: from, seller }),
   });
+  // Only worth offering the choice when there is something on the other side of it.
+  const elsewhere = summary.data?.elsewhere_count ?? 0;
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
 
   /** A buyer's own name for its key, falling back to the key while the list is loading or
@@ -414,6 +421,31 @@ export function SalesPage() {
             <span className="text-[11px] text-faint">
               {new Date(from).toLocaleDateString()} → today
             </span>
+
+            {/* Offered only when there is something on the other side of it: a machine that
+                has never swapped a connected account has nothing to choose between. */}
+            {(elsewhere > 0 || who === "all") && (
+              <>
+                <span className="mx-1 h-4 w-px bg-line" />
+                <span className="text-[11.5px] text-muted">Account</span>
+                <Segmented
+                  value={who}
+                  onChange={(next) => setWho(next as "here" | "all")}
+                  options={[
+                    { value: "here", label: "This account" },
+                    { value: "all", label: "All accounts" },
+                  ]}
+                />
+                <span
+                  className="text-[11px] text-faint"
+                  title={"A connected account that is deleted keeps its sales — they are the ledger's fact. They are not this account's trading, so they are counted apart."}
+                >
+                  {who === "here"
+                    ? `${elsewhere} more from an account no longer held`
+                    : "including accounts no longer held"}
+                </span>
+              </>
+            )}
           </>
         }
       />
@@ -520,11 +552,22 @@ export function SalesPage() {
               ) : (
                 <div className="space-y-2.5">
                   <HBars
+                    // A buyer whose every sale came without a figure must not read `$0.00`
+                    // beside two that state theirs. BOT - STAR's 140 confirmations are real
+                    // sales; what is missing is the amount, and "not stated" is the only
+                    // honest thing to print. Partly-unpriced buyers show what is known and
+                    // say how much is not.
                     data={(summary.data?.per_buyer ?? []).map((row) => ({
                       label:
                         buyers.data?.find((b) => b.key === row.buyer)?.display_name ?? row.buyer,
                       value: row.gross_cents,
-                      hint: `${row.sales} sale(s) · ${money(row.gross_cents)}`,
+                      display: row.unpriced === row.sales ? "not stated" : undefined,
+                      hint:
+                        row.unpriced === row.sales
+                          ? `${row.sales} sale(s) · this buyer never states an amount, so no money is recorded — it is unknown, not zero`
+                          : row.unpriced
+                            ? `${row.sales} sale(s) · ${money(row.gross_cents)} · ${row.unpriced} stated no amount`
+                            : `${row.sales} sale(s) · ${money(row.gross_cents)}`,
                     }))}
                     format={(cents) => money(cents)}
                     labelWidth={78}

@@ -101,9 +101,12 @@ export function SellSelectionModal({
     mutationFn: () => api.startRun({ buyer, phones, dry_run: true, limit: phones.length }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["runs"] });
+      // "Queued", not "started": `startRun` enqueues, and the worker creates the run when it
+      // claims the task. Saying it began when it has not is how fifteen silent minutes read
+      // as a broken button.
       toast.success(
-        "Dry run started",
-        "The buyer is greeted; no number and no login code are sent. Read the transcript in the console before turning live runs on.",
+        "Dry run queued",
+        "The buyer is greeted; no number and no login code are sent. The console opens on the run as soon as the worker picks it up.",
       );
       onStarted();
       onClose();
@@ -125,10 +128,10 @@ export function SellSelectionModal({
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["runs"] });
       toast.success(
-        "Selling started",
+        "Selling queued",
         `${preview.data?.count ?? phones.length} account(s) to ${
           preview.data?.display_name ?? buyer
-        }. The console opens on it; Runs in the header brings it back.`,
+        }. The console opens on the run as soon as the worker picks it up.`,
       );
       onStarted();
       onClose();

@@ -1,8 +1,14 @@
 """Runtime safe-mode overlay.
 
-Safe mode is normally ON — the startup default ``TGSELL_SAFE_MODE=true`` and the UI has no
-toggle, deliberately. The operator should never have to reach into ``.env`` and restart to
-sell by hand, and should never be able to forget to turn the guard back on.
+Safe mode is normally ON. Its **baseline** is now an operator-changeable setting rather than
+a startup constant: ``services/app_settings.safe_mode()`` answers with the database override
+if one has been set from Site Settings, and with ``TGSELL_SAFE_MODE`` when it has not. That
+closes the hole ``docs/env.md`` named — a value read once at startup is one a machine can be
+left on the wrong side of for weeks — and it means turning the guard back on is a click
+rather than an edit and a restart.
+
+What has *not* changed is that selling never needs it off. The defuse window below is still
+the whole mechanism, and it is still per account.
 
 This module opens a short, account-scoped **defuse window** right before a manual sign-out is
 queued, renews it once settlement actually begins, and closes it again the moment the
@@ -25,7 +31,7 @@ from __future__ import annotations
 import threading
 import time
 
-from ..config import get_settings
+from . import app_settings
 
 #: How long a queued sign-out has to reach the worker before the window lapses. The task
 #: goes on the same queue as imports and price syncs, so this covers a worker that is busy,
@@ -73,11 +79,11 @@ def relock(phone: str) -> None:
 def active(phone: str | None = None) -> bool:
     """Is safe mode currently enforced?
 
-    The operator's startup default is the baseline. An open defuse window drops the gate for
-    that one account only. With no phone, the baseline applies unchanged (automated paths).
+    The operator's current setting is the baseline — database override first, ``.env`` behind
+    it. An open defuse window drops the gate for that one account only. With no phone, the
+    baseline applies unchanged (automated paths).
     """
-    settings = get_settings()
-    if not settings.safe_mode:
+    if not app_settings.safe_mode():
         return False
     if phone is not None:
         with _lock:

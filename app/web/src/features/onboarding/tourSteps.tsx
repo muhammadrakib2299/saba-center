@@ -170,7 +170,7 @@ export const MAIN_TOUR: TourStep[] = [
     ),
   },
   {
-    route: "/settings?tab=safety",
+    route: "/settings?tab=site",
     target: "settings-safety",
     placement: "bottom",
     title: "Before you go live",

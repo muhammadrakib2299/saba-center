@@ -49,12 +49,13 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     from app.server import config
     from app.server.infra import db
-    from app.server.services import auth, safety
+    from app.server.services import app_settings, auth, safety
 
     config.reset_settings_cache()
     db.reset_engine()
     auth.reset_for_tests()
     safety.reset()
+    app_settings.reset_cache()
 
     settings = config.get_settings()
     settings.ensure_dirs()
@@ -72,6 +73,7 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     config.reset_settings_cache()
     auth.reset_for_tests()
     safety.reset()
+    app_settings.reset_cache()
 
 
 @pytest.fixture()
@@ -233,8 +235,15 @@ def script(fake, reply: str) -> None:
 
 
 def safe_mode_off(monkeypatch) -> None:
-    """What an operator does deliberately before a live run."""
+    """What an operator does deliberately before a live run.
+
+    Still the environment, not the overlay: with no ``config.safe_mode`` row in the database
+    the ``.env`` value is what ``app_settings.safe_mode()`` returns, so this keeps testing the
+    default path. Tests that want the *override* write the row and are explicit about it.
+    """
     from app.server import config
+    from app.server.services import app_settings
 
     monkeypatch.setenv("TGSELL_SAFE_MODE", "false")
     config.reset_settings_cache()
+    app_settings.reset_cache()

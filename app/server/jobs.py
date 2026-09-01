@@ -168,10 +168,26 @@ def rearm_vault_jobs(session: Session) -> list[str]:
     return cleared
 
 
+#: Jobs an operator can switch off from Site Settings, and the setting that does it. A job
+#: with no entry here is not optional — nothing in the UI can stop a price sync or a
+#: reconciliation, because a stopped one is indistinguishable from a broken one.
+SWITCHES: dict[str, str] = {"backup": "backup_daily_enabled"}
+
+
+def enabled(kind: str) -> bool:
+    """Is this job switched on? Everything without a switch always is."""
+    from .services import app_settings
+
+    key = SWITCHES.get(kind)
+    return True if key is None else bool(app_settings.value(key))
+
+
 def due(session: Session) -> list[Job]:
     now = utcnow()
     out: list[Job] = []
     for job in JOBS:
+        if not enabled(job.kind):
+            continue
         last = get_last_run(session, job.kind)
         if last is None or now - last >= job.every:
             out.append(job)
@@ -202,7 +218,8 @@ def status(session: Session) -> list[dict]:
             "description": job.description,
             "last_run": (last := get_last_run(session, job.kind)) and last.isoformat(),
             "age_seconds": int((now - last).total_seconds()) if last else None,
-            "due": last is None or (now - last) >= job.every,
+            "due": enabled(job.kind) and (last is None or (now - last) >= job.every),
+            "enabled": enabled(job.kind),
         }
         for job in JOBS
     ]

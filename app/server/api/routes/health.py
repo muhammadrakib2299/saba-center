@@ -14,6 +14,7 @@ from ...config import get_settings
 from ...domain.states import TaskState
 from ...infra.models import Account, Task
 from ...infra.secrets import secret_box
+from ...services import app_settings
 from ...services.importing import open_quarantine_count
 from ..deps import db_session, require_operator
 from ..schemas import HealthOut, JobStatusOut
@@ -39,7 +40,7 @@ def health(session: Session = Depends(db_session)) -> HealthOut:
     return HealthOut(
         status="ok",
         version=__version__,
-        safe_mode=settings.safe_mode,
+        safe_mode=app_settings.safe_mode(),
         vault_unlocked=secret_box.unlocked,
         data_dir=str(settings.data_dir),
         accounts=session.scalar(select(func.count(Account.id)).where(Account.deleted_at.is_(None)))

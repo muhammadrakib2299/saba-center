@@ -29,7 +29,6 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
 from ..domain.buyer_messages import BuyerEvent, EventKind, parse_event
 from ..domain.classifier import Classification, Marker, classify, rules_version
 from ..domain.errors import ConflictError
@@ -55,7 +54,7 @@ from ..infra.models import (
     Transcript,
 )
 from ..infra.telegram import PinnedPeer, get_gateway
-from . import audit, verification
+from . import app_settings, audit, verification
 from .inventory import get_account
 
 log = get_logger("selling")
@@ -261,7 +260,7 @@ def preflight(
         ):
             return PreflightResult(False, Verdict.COUNTRY_FULL, "country is full for this buyer")
 
-    stale_days = get_settings().verification_stale_days
+    stale_days = int(app_settings.value("verification_stale_days"))
     if account.last_verified_at is None:
         return PreflightResult(False, Verdict.FAILED, "never verified — prove it signs in first")
     if account.last_verified_at < utcnow() - timedelta(days=stale_days):
@@ -607,6 +606,19 @@ class DialogueInterpreter:
                 # by any reply, as it always was, so `/start` costs no extra second.
                 patient = verb == "await" and kind in ("code_requested", "received")
                 deadline = asyncio.get_running_loop().time() + timeout
+                # The transport's own word on how long it waited, kept beside the clock's.
+                #
+                # `await_reply` comes back empty only when its whole wait ran out and the
+                # history fallback found nothing — so an empty answer *is* a slice spent,
+                # and it is charged here without consulting the clock. A transport with no
+                # clock and nothing left to say — the in-memory Telegram the suite runs
+                # against, once its script is read — then costs nothing. Before this it cost
+                # everything: each patient wait in such a test spun in a tight loop for its
+                # full 60–180 s of real time, and the suite went from six minutes to
+                # twenty-three (CI, 2026-09-01). The clock stays the outer bound, so a live
+                # wait is never longer than its timeout, and a reply that arrives early is
+                # still charged only the time it took.
+                unspent = float(timeout)
                 # Fixed, never advanced. The answer may arrive as an *edit* of a message we
                 # have already read, which keeps its original id — walking `after_id` past
                 # it would put the answer permanently out of reach of the history fallback.
@@ -615,13 +627,14 @@ class DialogueInterpreter:
                 seen: set[tuple[int, str]] = set()
                 heard = False
                 while True:
-                    remaining = deadline - asyncio.get_running_loop().time()
+                    remaining = min(deadline - asyncio.get_running_loop().time(), unspent)
                     if remaining <= 0:
                         break
                     slice_s = min(remaining, _EDIT_POLL_SECONDS) if patient else remaining
-                    replies = await self.seller.await_reply(
-                        self.peer, after_id, max(1, round(slice_s))
-                    )
+                    asked_s = max(1, round(slice_s))
+                    replies = await self.seller.await_reply(self.peer, after_id, asked_s)
+                    if not replies:
+                        unspent -= asked_s
                     fresh = [r for r in replies if (r.id, r.text) not in seen]
                     for reply in fresh:
                         seen.add((reply.id, reply.text))
@@ -685,7 +698,9 @@ class DialogueInterpreter:
                     # and that pause is the last moment at which being wrong is still free: a
                     # code that has not been submitted is an account that has not been handed
                     # over. A stop landing inside the window therefore actually stops it.
-                    delay = float(step.get("delay_s", get_settings().otp_submit_delay_seconds))
+                    delay = float(
+                        step.get("delay_s", app_settings.value("otp_submit_delay_seconds"))
+                    )
                     if delay > 0:
                         self._log("system", f"login code received; holding it {delay:g}s")
                         await asyncio.sleep(delay)

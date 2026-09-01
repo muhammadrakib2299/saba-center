@@ -269,10 +269,30 @@ function BuyerCard({
     >
       <div className="grid grid-cols-2 gap-x-4">
         <Row label="Transport">{buyer.transport.replace(/_/g, " ")}</Row>
+        {/* Two populations, never added together.
+            A buyer keeps separate books per Telegram account and so does this card. The
+            all-time figure includes accounts since deleted — `sellers.delete_account` keeps
+            their sales on purpose — so after a swap it describes somebody the operator is no
+            longer. Showing it alone put "263 sales" beside this buyer's own "31 accts". */}
         <Row label="Sales">
-          {buyer.sales_count} · {buyer.revenue_display}
+          <span>
+            {buyer.sales_count_here} · {buyer.revenue_display_here}
+          </span>
+          {buyer.sales_count !== buyer.sales_count_here && (
+            <span
+              className="ml-1.5 text-[11px] text-faint"
+              title={`${buyer.sales_count} sales · ${buyer.revenue_display} all time, including ${buyer.sales_count - buyer.sales_count_here} earned through an account this app no longer holds. Those stay on the books deliberately.`}
+            >
+              of {buyer.sales_count} all time
+            </span>
+          )}
         </Row>
-        <Row label="Offers">{buyer.offers_count}</Row>
+        <Row label="Offers">
+          {buyer.offers_count_here}
+          {buyer.offers_count !== buyer.offers_count_here && (
+            <span className="ml-1.5 text-[11px] text-faint">of {buyer.offers_count} all time</span>
+          )}
+        </Row>
         <Row label="Verification">
           {buyer.verification_seconds ? humanWindow(buyer.verification_seconds) : "immediate"}
         </Row>

@@ -316,8 +316,10 @@ function Shell() {
   );
 
   const tools = useMemo(
-    () => (
-      <>
+    () => ({
+      // Search leads, on the left beside the page title: it is how you leave this page, so
+      // it reads before the page's own actions rather than competing with them on the right.
+      lead: (
         <button
           type="button"
           onClick={() => setPalette(true)}
@@ -329,13 +331,20 @@ function Shell() {
           <span className="w-[120px] text-left">Search or jump…</span>
           <Kbd>Ctrl K</Kbd>
         </button>
-        <HelpMenu />
-        <NotificationBell />
-        {/* The theme and the lock used to sit here as well as nowhere else. They are
-            machine-level controls, not page tools, so they now live once — at the foot of
-            the rail, beside the frame they belong to. */}
-      </>
-    ),
+      ),
+      // The right is the state of the machine, worst-first: the guard, then help, then the
+      // bell.
+      trail: (
+        <>
+          <SafeModeIndicator />
+          <HelpMenu />
+          <NotificationBell />
+          {/* The theme and the lock used to sit here as well as nowhere else. They are
+              machine-level controls, not page tools, so they now live once — at the foot of
+              the rail, beside the frame they belong to. */}
+        </>
+      ),
+    }),
     [],
   );
 
@@ -430,15 +439,57 @@ function SystemBanner() {
     );
   }
 
-  if (!data.safe_mode) {
-    return (
-      <Banner tone="warn" icon={<Icon.Insecure size={13} {...ICON} />}>
-        Safe mode is off. A live run can sign accounts out, and that cannot be undone.
-      </Banner>
-    );
-  }
+  // Safe mode used to be the third banner here. It is now `SafeModeIndicator` in the header,
+  // because it is a *standing state* rather than an event: the banner said the same sentence
+  // on every screen for as long as the guard was down, and a strip that never changes is a
+  // strip people stop reading. The indicator is always present, always shows which way the
+  // guard is set, and is one click from the switch that changes it.
+  //
+  // The two conditions left are genuinely abnormal and genuinely temporary.
 
   return null;
+}
+
+/**
+ * Safe mode, in the frame rather than across it.
+ *
+ * A glyph, not a word: it sits in a row of icons and a label made it the only thing in the
+ * header shouting. Colour is deliberately not the only signal — the shield changes shape as
+ * well as hue (guarded vs struck through), and the title and accessible name say which state
+ * it is in outright, so it still reads for someone who cannot separate this green from this
+ * amber, and for a screen reader.
+ *
+ * Clicking it goes to the switch. That is the point of putting it here: the old banner
+ * announced the problem on every screen and offered no way to fix it, because until now
+ * there was none short of editing `.env` and restarting.
+ */
+function SafeModeIndicator() {
+  const navigate = useNavigate();
+  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
+  const on = health.data?.safe_mode;
+  if (on === undefined) return null;
+
+  const label = on
+    ? "Safe mode is on — nothing can sign an account out except a sale you confirmed. Open Site Settings."
+    : "Safe mode is OFF — a live run can sign accounts out, and that cannot be undone. Open Site Settings.";
+
+  return (
+    <button
+      type="button"
+      onClick={() => navigate("/settings?tab=site")}
+      title={label}
+      aria-label={label}
+      data-tour="safe-mode"
+      className={cx(
+        "press inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[6px]",
+        on
+          ? "text-good hover:bg-good-soft"
+          : "border border-warn bg-warn-soft text-warn",
+      )}
+    >
+      {on ? <Icon.Secure size={16} {...ICON} /> : <Icon.Insecure size={16} {...ICON} />}
+    </button>
+  );
 }
 
 /* ===================================================================== sidebar */

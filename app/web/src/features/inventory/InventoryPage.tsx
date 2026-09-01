@@ -27,6 +27,7 @@ import { ICON } from "../../components/icons";
 import { DataTable, Pagination, type Column, type SortState } from "../../components/table";
 import { useToast } from "../../components/toast";
 import {
+  Banner,
   Button,
   ConfirmDialog,
   CountryCell,
@@ -96,7 +97,7 @@ export function InventoryPage() {
    *  returned. */
   const [watchSince, setWatchSince] = useState<number | null>(null);
   /** The run the console is watching lives in the URL (`?run=`), so a reload mid-run — or a
-   *  console closed too soon — comes straight back to it, and Runs in the header can open any
+   *  console closed too soon — comes straight back to it while the run is still going
    *  run by id. It used to be component state, which is how a run in flight could be lost. */
   const consoleRunId = params.get("run") ? Number(params.get("run")) : null;
   const openConsole = (id: number | null) => {
@@ -163,6 +164,9 @@ export function InventoryPage() {
   const readySummary = useQuery({ queryKey: ["readiness-summary"], queryFn: api.readinessSummary, refetchInterval: beat });
   const prices = useQuery({ queryKey: ["prices"], queryFn: () => api.prices() });
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  // Shared with the frame's own poll (same key), so this costs nothing extra. It is here for
+  // one line of text: how much work is in front of a run that has not started yet.
+  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
 
   /* Find the run the operator just started, so the console can watch it. It exists only once
      the worker claims the task, so this polls the run list briefly and takes the newest one
@@ -186,19 +190,9 @@ export function InventoryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startedRun.data, watchSince]);
 
-  /* Every run, newest first — the way back into a console that was closed, and the answer
-     to "what happened last night". Fast while one is going, slow the rest of the time. */
-  const runs = useQuery({
-    queryKey: ["runs"],
-    queryFn: api.runs,
-    refetchInterval: (query) =>
-      query.state.data?.some((run) => ["running", "queued", "stopping"].includes(run.state))
-        ? 3_000
-        : 30_000,
-  });
-  const runningCount = (runs.data ?? []).filter((run) =>
-    ["running", "queued", "stopping"].includes(run.state),
-  ).length;
+  /* There is no run list on this page any more, and so no poll for one. The console still
+     opens by itself when a run starts (`startedRun` above), and the Dashboard carries the
+     last run. What went with the menu is the way back into a console that was *closed*. */
 
   // Arriving here asks "what can I sell?", so the page prefers to open on Sellable. But a
   // fresh import has nothing sellable yet, and a blank "no accounts match" would hide the
@@ -669,107 +663,45 @@ export function InventoryPage() {
                 Fresh exit · {unreachable.length}
               </Button>
             )}
-            <Dropdown
-              width={340}
-              trigger={({ toggle }) => (
-                <Button onClick={toggle} title="Every run, newest first. Open one to watch it or read its transcript.">
-                  {runningCount > 0 ? (
-                    <span className="live-dot h-[7px] w-[7px] rounded-full bg-accent" aria-hidden="true" />
-                  ) : (
-                    <Icon.Sell size={12} {...ICON} />
-                  )}
-                  Runs
-                  {runningCount > 0 && <span className="font-mono text-[11px] text-accent">{runningCount} going</span>}
-                </Button>
-              )}
+            <IconButton
+              label="Refresh"
+              onClick={() => accounts.refetch()}
+              disabled={accounts.isFetching}
             >
-              {(close) => (
-                <div className="py-1">
-                  <MenuLabel>Recent runs</MenuLabel>
-                  {(runs.data ?? []).length === 0 && (
-                    <p className="px-2.5 pb-2 text-[11.5px] text-muted">
-                      No runs yet. Tick accounts and press Sell to start one.
-                    </p>
-                  )}
-                  {(runs.data ?? []).slice(0, 8).map((run) => {
-                    const going = ["running", "queued", "stopping"].includes(run.state);
-                    const name = buyers.data?.find((b) => b.key === run.buyer)?.display_name ?? run.buyer;
-                    return (
-                      <MenuItem
-                        key={run.id}
-                        icon={run.dry_run ? <Icon.Scan size={13} {...ICON} /> : <Icon.Sell size={13} {...ICON} />}
-                        active={going}
-                        onClick={() => {
-                          close();
-                          openConsole(run.id);
-                        }}
-                        right={
-                          /* What it did, not `sold/offered`: a run that handed over an account
-                             and booked a pending sale has a `sold` count of 0 (the verdict is
-                             the buyer's later credit), and `0/1` beside a signed-out account
-                             read as a failure. */
-                          <span className={cx("font-mono text-[10.5px]", going ? "text-accent" : "text-faint")}>
-                            {going
-                              ? run.state
-                              : run.state === "failed"
-                                ? "failed"
-                                : run.earned_cents
-                                  ? money(run.earned_cents)
-                                  : `${run.offered} offered`}
-                          </span>
-                        }
-                      >
-                        <span className="text-ink">{run.dry_run ? "Dry run" : "Selling"}</span>
-                        <span className="text-muted"> · {name} · </span>
-                        <span className="text-faint">
-                          <RelativeTime value={run.started_at} />
-                        </span>
-                      </MenuItem>
-                    );
-                  })}
-                </div>
-              )}
-            </Dropdown>
-            <Dropdown
-              width={230}
-              trigger={({ toggle }) => (
-                <Button onClick={toggle}>
-                  <Icon.Export size={12} {...ICON} />
-                  Export
-                </Button>
-              )}
-            >
-              {(close) => (
-                <div className="py-1">
-                  <MenuLabel>This filter, as CSV</MenuLabel>
-                  <MenuItem
-                    icon={<Icon.Download size={13} {...ICON} />}
-                    onClick={() => {
-                      close();
-                      window.open(api.accountsExportUrl({ ...query, page: undefined, page_size: undefined }), "_blank");
-                    }}
-                  >
-                    Masked numbers
-                  </MenuItem>
-                  <MenuItem
-                    icon={<Icon.Eye size={13} {...ICON} />}
-                    onClick={() => {
-                      close();
-                      window.open(api.accountsExportUrl({ ...query, page: undefined, page_size: undefined, reveal: true }), "_blank");
-                    }}
-                  >
-                    Full numbers
-                  </MenuItem>
-                </div>
-              )}
-            </Dropdown>
-            <Button onClick={() => accounts.refetch()} loading={accounts.isFetching}>
-              <Icon.Refresh size={12} {...ICON} />
-              Refresh
-            </Button>
+              <Icon.Refresh
+                size={14}
+                {...ICON}
+                className={accounts.isFetching ? "animate-spin" : undefined}
+              />
+            </IconButton>
           </>
         }
       />
+
+      {/* Between "Start selling" and the console opening there is a gap, and it is not always
+          short: the API enqueues a task and the worker creates the run when it claims it. On a
+          machine that has just imported a folder that can be minutes, and until now the screen
+          said nothing at all for the whole of it — the toast claimed the run had started, the
+          console was waiting for a run that did not exist yet, and there was no third thing to
+          look at. This is that third thing. */}
+      {watchSince !== null && consoleRunId === null && (
+        <Banner
+          tone="info"
+          icon={<Icon.Clock size={13} {...ICON} />}
+          action={
+            <Button size="sm" variant="ghost" onClick={() => setWatchSince(null)}>
+              Stop waiting
+            </Button>
+          }
+          onDismiss={() => setWatchSince(null)}
+        >
+          Waiting for the worker to pick the run up
+          {(health.data?.pending_tasks ?? 0) > 1
+            ? ` — ${health.data?.pending_tasks} task(s) in the queue`
+            : ""}
+          . The console opens by itself the moment it starts.
+        </Banner>
+      )}
 
       <PageFill>
         <Panel fill bodyClassName="p-0" rise={1}>

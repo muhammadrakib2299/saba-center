@@ -9541,3 +9541,66 @@ suite green.
 `tests/test_a_run_does_not_queue_behind_an_import.py` (new) · `app/server/worker.py` ·
 `app/server/api/routes/selling.py` · `app/web/src/features/inventory/InventoryPage.tsx` ·
 `app/web/src/features/inventory/SellSelection.tsx` · SESSION.md · docs/TODO.md.
+
+## 110 · 2026-09-02 — CI took twenty-three minutes to say what it used to say in six
+
+The `server` job's Test step went from **6 min 28 s** (run 33473037485, the 05:17 UTC push of
+2026-09-01) to **23 min 40 s** (run 33559129164, and every run since the 16:34 UTC push), on
+both matrix legs alike. The operator noticed the two `server` checks sitting *in progress* for
+most of half an hour and asked whether that was normal. The matrix is; the duration was not.
+
+### Nothing new was slow
+
+The eleven test files that push added or changed cost about ten seconds between them. Run
+with `--durations`, the suite's time went to **exactly eleven older tests at 90 s each** —
+992 s, the whole difference:
+
+| file | tests at 90 s |
+|---|---|
+| `tests/test_audit_fixes.py` | 6 |
+| `tests/test_a_run_looks_after_itself.py` | 3 |
+| `tests/test_p2_selling.py` | 1 |
+| `tests/test_the_number_is_handed_over_in_e164.py` | 1 |
+
+Ninety seconds is TG-Lion's `code_requested` timeout. Every one of the eleven drives a live
+run through the seeded TG-Lion dialogue against the in-memory Telegram with a script that
+never says *Send Code* — they are tests of the door, the token, the dry run, the transcript,
+not of the acknowledgement. Until §105 that wait returned on the first reply, or at once with
+nothing. §105 made it *patient*: re-ask the transport every five seconds until the buyer's own
+marker or the deadline — and the deadline was the loop's clock. The fake's `await_reply`
+answers "nothing" instantly, so the loop spun, with no sleep in it, for the full ninety seconds
+of real time, once per test.
+
+### An empty answer is a slice spent
+
+The real gateway comes back empty only when its whole wait ran out *and* the history fallback
+found nothing; there is no other way for it to return nothing. So an empty answer **is** the
+slice, and the interpreter now charges it as one (`unspent -= asked_s`), with the clock kept as
+the outer bound: a live wait is never longer than its timeout, and a reply that arrives early
+is still charged only the time it took. A transport with no clock and nothing left to say then
+costs nothing.
+
+`test_a_buyer_with_nothing_to_say_costs_no_wall_clock` pins it: a 120 s `received` wait
+against a silent buyer asks for exactly twenty-four five-second slices and returns in well
+under a second. The two five-second tests in the same file fell to milliseconds alongside.
+
+### Verified
+
+Full suite before the change, on this laptop: the eleven at 90 s each, nothing else above
+16 s. After, with the machine to itself: **910 tests — 905 passed, 5 skipped** (the acceptance
+tests; the real folders are not here), **0 failed**, nine and a half minutes end to end, the
+longest single test the whole-flow test at 15 s. `ruff check` and `ruff format --check` clean
+on both changed files. The next push should show the `server` legs back near seven minutes.
+
+### Also
+
+`Reports/Deep Account Management UI, Workflow & Architecture Analysis Prompt.md` — a prompt,
+not a report, and the one tracked file that nothing else in the repository names — moved to
+the operator's new `Bin/` folder at their request. A content-hash sweep of the tree found no
+duplicate files beyond the empty `__init__.py`s; no test function name is defined twice; no
+test file is empty; nothing fails.
+
+### Files
+
+`app/server/services/selling.py` · `tests/test_the_buyer_is_heard_out_before_the_code.py` ·
+`docs/TODO.md` · SESSION.md · `Reports/…Prompt.md` → `Bin/`.

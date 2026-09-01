@@ -7,7 +7,12 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §109 — a dry run said *started* and then did
+Last updated: **2026-09-02** (SESSION.md §110 — CI's `server` job took twenty-three minutes
+instead of six from the §105 push on: the patient wait in the dialogue interpreter spun in
+real time against a fake that answers "nothing" at once — eleven older tests at 90 s each,
+TG-Lion's `code_requested` timeout. An empty answer is now charged as the slice it stood
+for, so a transport with no clock costs nothing, and a test pins that cost at zero. §109 — a
+dry run said *started* and then did
 nothing for fifteen minutes: `sell_run` was not in `INTERACTIVE_KINDS`, so a run the operator
 was standing over queued behind an import's 32 proxy dials. Queue jump, honest toasts, a
 visible "queued" strip carrying the queue depth, and a duplicate-run guard — pressing Sell

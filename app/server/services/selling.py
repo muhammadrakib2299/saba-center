@@ -606,6 +606,19 @@ class DialogueInterpreter:
                 # by any reply, as it always was, so `/start` costs no extra second.
                 patient = verb == "await" and kind in ("code_requested", "received")
                 deadline = asyncio.get_running_loop().time() + timeout
+                # The transport's own word on how long it waited, kept beside the clock's.
+                #
+                # `await_reply` comes back empty only when its whole wait ran out and the
+                # history fallback found nothing — so an empty answer *is* a slice spent,
+                # and it is charged here without consulting the clock. A transport with no
+                # clock and nothing left to say — the in-memory Telegram the suite runs
+                # against, once its script is read — then costs nothing. Before this it cost
+                # everything: each patient wait in such a test spun in a tight loop for its
+                # full 60–180 s of real time, and the suite went from six minutes to
+                # twenty-three (CI, 2026-09-01). The clock stays the outer bound, so a live
+                # wait is never longer than its timeout, and a reply that arrives early is
+                # still charged only the time it took.
+                unspent = float(timeout)
                 # Fixed, never advanced. The answer may arrive as an *edit* of a message we
                 # have already read, which keeps its original id — walking `after_id` past
                 # it would put the answer permanently out of reach of the history fallback.
@@ -614,13 +627,14 @@ class DialogueInterpreter:
                 seen: set[tuple[int, str]] = set()
                 heard = False
                 while True:
-                    remaining = deadline - asyncio.get_running_loop().time()
+                    remaining = min(deadline - asyncio.get_running_loop().time(), unspent)
                     if remaining <= 0:
                         break
                     slice_s = min(remaining, _EDIT_POLL_SECONDS) if patient else remaining
-                    replies = await self.seller.await_reply(
-                        self.peer, after_id, max(1, round(slice_s))
-                    )
+                    asked_s = max(1, round(slice_s))
+                    replies = await self.seller.await_reply(self.peer, after_id, asked_s)
+                    if not replies:
+                        unspent -= asked_s
                     fresh = [r for r in replies if (r.id, r.text) not in seen]
                     for reply in fresh:
                         seen.add((reply.id, reply.text))

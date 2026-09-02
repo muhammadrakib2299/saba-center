@@ -10720,3 +10720,48 @@ the selling, manual-sale, selection and API suites.
 `SESSION.md` · `docs/TODO.md` · `app/server/services/selling.py` ·
 `app/server/migrations/versions/e4b7a2c19f36_an_offer_learns_whose_account_sent_it.py` ·
 `tests/test_an_offer_knows_whose_account_sent_it.py`.
+
+---
+
+## 126 · 2026-09-02 — A page about money opens on the money
+
+§125 fixed why *"Sold by this app"* was empty. It did not fix the page opening on it.
+
+Even attributed correctly, that scope covers **15 of 659 sales**, because the other 644 are hand
+sales: the operator pastes the number into the buyer's chat from their own Telegram, so there is
+no observed seller to name and `earned_here()` cannot match. That is not a defect to correct —
+inventing an attribution nobody witnessed would be worse — but it does mean the default scope
+hides 98% of the ledger.
+
+The default is **Every sale** now. The scope itself stays, because its author was right that a
+deleted account's takings must never be *added* to this account's trading.
+
+### The split is on the control, not beside it
+
+```
+Scope   [ Every sale 659 ] [ Sold by this app 15 ]
+        15 of these were sold through an account held here
+```
+
+Both numbers sit on the segments. They used to be one number and a footnote — eleven pixels, in
+the faint ink, to the right of a control most of a screen away from the totals — which is
+exactly where the operator did not read it and concluded the page was broken.
+
+The labels changed with the default. *This account* / *All accounts* was never quite true: the
+644 are not another account's sales, they are sales with no seller recorded. *Sold by this app*
+says what the scope actually selects, and the tooltip says what the remainder is — a deleted
+account's takings, and hand sales the app was never part of.
+
+The control appears only when both sides hold something. All attributed or none attributed and
+the choice decides nothing, and its counts would be a row of zeroes explaining an option that
+does not apply.
+
+### Verified
+
+Live, against the operator's 659 sales. *Every sale* → 659 · $374.54, the revenue chart and the
+by-buyer breakdown populated, the table full. *Sold by this app* → 15 · $7.20, 15 rows, and
+*"644 more not traceable to an account held here"*. Typecheck and build clean.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md` · `app/web/src/features/sales/SalesPage.tsx`.

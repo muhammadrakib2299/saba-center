@@ -74,10 +74,19 @@ export function SalesPage() {
   useTicker(60_000);
 
   const [range, setRange] = useState<string>("30");
-  /* Whose sales. A deleted account's takings stay on the books — that is the ledger's
-     answer and it is the right one — but they are not this account's trading, and totalling
-     the two was how this page came to report money the operator had never made. */
-  const [who, setWho] = useState<"here" | "all">("here");
+  /* Whose sales.
+     A deleted account's takings stay on the books — that is the ledger's answer and it is the
+     right one — but they are not this account's trading, and totalling the two was how this
+     page came to report money the operator had never made. The scope stays.
+
+     The **default** does not. `here` is `earned_here()`, which needs an offer naming a seller
+     this app still holds, and a hand sale never has one: the operator pastes the number into
+     the buyer's chat themselves, so nothing was observed to attribute. On the operator's own
+     machine that is 644 of 659 sales — so opening on `here` showed 15 sales and hid the rest
+     behind an eleven-pixel grey note, and before the offer even recorded its seller (§125) it
+     showed *nothing at all* over a ledger holding $374.54. A page about money opens on the
+     money. */
+  const [who, setWho] = useState<"here" | "all">("all");
   const seller = who === "here" ? "here" : undefined;
   const [reconciling, setReconciling] = useState(false);
   const queryClient = useQueryClient();
@@ -133,8 +142,15 @@ export function SalesPage() {
     queryKey: ["sales-summary", days, who],
     queryFn: () => api.salesSummary({ from_: from, seller }),
   });
-  // Only worth offering the choice when there is something on the other side of it.
+  /* The two populations, whichever scope is showing.
+     `elsewhere_count` is computed without the scope filter — it is always "sales in the window
+     not traceable to an account held here" — so the other half is arithmetic either way, and
+     both numbers can sit on the control instead of one of them being a footnote. */
   const elsewhere = summary.data?.elsewhere_count ?? 0;
+  const attributed = Math.max(
+    0,
+    (summary.data?.count ?? 0) - (who === "all" ? elsewhere : 0),
+  );
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
 
   /** A buyer's own name for its key, falling back to the key while the list is loading or
@@ -416,27 +432,34 @@ export function SalesPage() {
               {new Date(from).toLocaleDateString()} → today
             </span>
 
-            {/* Offered only when there is something on the other side of it: a machine that
-                has never swapped a connected account has nothing to choose between. */}
-            {(elsewhere > 0 || who === "all") && (
+            {/* Offered only when both sides hold something. If every sale is attributed, or
+                none is, the choice decides nothing and the counts on it would be a row of
+                zeroes explaining an option that does not apply. */}
+            {elsewhere > 0 && attributed > 0 && (
               <>
                 <span className="mx-1 h-4 w-px bg-line" />
-                <span className="text-[11.5px] text-muted">Account</span>
+                <span className="text-[11.5px] text-muted">Scope</span>
+                {/* Both numbers on the control itself. The split used to live in a note beside
+                    it, at eleven pixels in the faint ink, which is where the operator did not
+                    read it and concluded the page was empty. */}
                 <Segmented
                   value={who}
                   onChange={(next) => setWho(next as "here" | "all")}
                   options={[
-                    { value: "here", label: "This account" },
-                    { value: "all", label: "All accounts" },
+                    { value: "all", label: "Every sale", count: attributed + elsewhere },
+                    { value: "here", label: "Sold by this app", count: attributed },
                   ]}
                 />
                 <span
                   className="text-[11px] text-faint"
-                  title={"A connected account that is deleted keeps its sales — they are the ledger's fact. They are not this account's trading, so they are counted apart."}
+                  title={
+                    "Sold by this app: the sale's offer names a connected account still held here — a run, or a hand sale the record has since matched to an account's own history. " +
+                    "Everything else is on the books and stays there: a deleted account's takings, and hand sales the app was never part of, which have no observed seller to name."
+                  }
                 >
                   {who === "here"
-                    ? `${elsewhere} more from an account no longer held`
-                    : "including accounts no longer held"}
+                    ? `${elsewhere} more not traceable to an account held here`
+                    : `${attributed} of these were sold through an account held here`}
                 </span>
               </>
             )}

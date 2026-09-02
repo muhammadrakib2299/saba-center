@@ -278,12 +278,10 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       operator's machine; the remaining 827 are hand sales the app was never part of and are
       left for `reconcile_from_record` rather than guessed at.
 
-- [ ] **The Sales page defaults to a scope that is nearly always empty.** `seller=here` is the
-      default and, even after the backfill, covers 15 of 659 sales — the rest are hand sales
-      with no observed seller. The scope is meaningful and worth keeping (its author's point
-      stands: a deleted account's takings must not be *added* to this account's), but the
-      default must not open on a view that hides 98% of the ledger behind an 11px grey note.
-      Show everything by default and state the split.
+- [x] **The Sales page defaulted to a scope that is nearly always empty.** Fixed in §126: the
+      default is *Every sale*, and both populations are counted on the control itself —
+      `Every sale 659` / `Sold by this app 15` — rather than one of them being an 11px note.
+      The scope is kept; only the default and the labelling changed.
 
 - [ ] **A run cannot be pointed at a connected account from the UI.** `run_offers` takes
       `seller_phone` and `sellers_for(OFFERS)` is role- and cooldown-aware, so failover is real

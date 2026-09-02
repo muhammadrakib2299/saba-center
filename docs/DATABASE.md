@@ -132,8 +132,24 @@ carries a phone: it can be matched against the ledger before anything is called 
 `id` · `kind` (`socks5`/`socks4`/`http`, from the sidecar's numeric type — **C4**) · `host` ·
 `port` · `username` · `password_enc` · `rdns` · `health` (`unknown`/`ok`/`degraded`/`dead`) ·
 `last_check_at` · `fail_count` · `success_count` · `last_code` · `last_detail` ·
-`credential_fingerprint`. Unique `uq_proxy_identity_v2 (kind, host, port, username,
-credential_fingerprint)`.
+`credential_fingerprint` · `retired_at`. Unique `uq_proxy_identity_v2 (kind, host, port,
+username, credential_fingerprint)`.
+
+**`retired_at` is "out of service", never "deleted".** Custody and admission are separate
+(**D41**), so a number Telegram refuses leaves inventory and leaves its exit row behind.
+Nothing collected them: on 2026-09-02 one machine held 97 accounts and 254 exit rows, and the
+hourly sweep dialled all 254 — six minutes and eighteen seconds, two thirds of it spent on
+exits carrying nothing, with the app answering requests in 7.9 s while it ran. The same
+leftovers made *"an exit is not answering"* unable to escalate, because 14 of 254 is a warning
+however many of the exits in use are dead.
+
+An exit with no account we still hold is stamped and stops being dialled, counted, listed or
+escalated on; attaching an account to it clears the stamp the same instant
+(`services.proxies.get_or_create`), which is what importing onto an old exit does. The row
+itself stays, because it holds a sealed credential and is named by offers and by history.
+`services.proxies.retire_unused` maintains it, and runs in **its own transaction before** each
+sweep — a write inside the sweep would hold SQLite's write lock across every dial, which is
+§96 (*database is locked*) exactly.
 
 **The fingerprint is the identity, and it had to be.** Until 2026-08-27 a proxy row was
 `(kind, host, port, username)` — the password deliberately excluded, on the assumption that

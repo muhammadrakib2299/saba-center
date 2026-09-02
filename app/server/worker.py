@@ -366,6 +366,19 @@ async def _sell_run(payload: dict[str, Any]) -> dict[str, Any]:
 def _check_proxies(payload: dict[str, Any]) -> dict[str, Any]:
     from .services import proxies
 
+    retired = revived = 0
+    if "proxy_ids" not in payload:
+        # Take leftovers out of service before the sweep, and in a transaction of their own.
+        #
+        # Both halves matter. An exit no account dials through is not carrying anything, and
+        # dialling it is what made the hourly job take 6 min 18 s over 254 rows for 97
+        # accounts. And this *writes*: done inside the sweep's session it would hold SQLite's
+        # write lock from here until the last dial finished, which is precisely §96 — every
+        # write the operator made meanwhile failing with *database is locked*. So: one short
+        # transaction that commits, and only then the dialling.
+        with session_scope() as session:
+            retired, revived = proxies.retire_unused(session)
+
     with session_scope() as session:
         # Presence of the key decides the scope, not its truthiness. An explicit list means
         # "exactly these" — including an explicit *empty* list, which means none. Testing
@@ -378,6 +391,8 @@ def _check_proxies(payload: dict[str, Any]) -> dict[str, Any]:
             results = proxies.check_all(session)
         return {
             "checked": len(results),
+            "retired": retired,
+            "revived": revived,
             "failing": [f"{r.host}:{r.port}" for r in results if not r.ok],
         }
 

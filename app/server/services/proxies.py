@@ -344,9 +344,58 @@ def record_dial_success(session: Session, proxy_id: int | None) -> None:
     proxy.fail_count = 0
 
 
+#: An exit is in service when nothing has retired it. See :func:`retire_unused`.
+IN_SERVICE = Proxy.retired_at.is_(None)
+
+
+def retire_unused(session: Session) -> tuple[int, int]:
+    """Take out of service every exit no account we still hold dials through, and put back
+    any retired one that has picked an account up again. Returns ``(retired, revived)``.
+
+    Custody and admission are separate (**D41**), so a number Telegram refuses leaves
+    inventory and leaves its exit behind. Nothing collected them: 97 accounts came to sit
+    beside 254 exit rows, and the hourly sweep dialled all 254 — 6 min 18 s, two thirds of it
+    on exits carrying nothing, with the app answering requests in 7.9 s while it ran.
+
+    **This writes, so it must never run inside the sweep's transaction.** From the first write
+    to the last dial SQLite holds its single write lock, which is the whole of §96: four
+    unreachable exits at eight seconds each was enough to fail every write the operator made
+    meanwhile with *database is locked*. Its caller gives it a session of its own that commits
+    before any dialling starts, and ``check_all`` below only reads the flag.
+
+    Retired is not deleted. The row holds a sealed credential and is named by offers and by
+    history, so it stays — dated, and out of the way.
+    """
+    now = utcnow()
+    held = (
+        select(Account.id)
+        .where(Account.proxy_id == Proxy.id, Account.deleted_at.is_(None))
+        .exists()
+    )
+
+    retired = 0
+    for proxy in session.scalars(select(Proxy).where(IN_SERVICE, ~held)):
+        proxy.retired_at = now
+        retired += 1
+
+    revived = 0
+    for proxy in session.scalars(select(Proxy).where(Proxy.retired_at.is_not(None), held)):
+        proxy.retired_at = None
+        revived += 1
+
+    if retired or revived:
+        log.info("proxies.service_changed", retired=retired, revived=revived)
+    return retired, revived
+
+
 def check_all(session: Session) -> list[ProxyHealth]:
-    """Every configured exit — the hourly job. Dials first, writes last (see `_probe_rows`)."""
-    rows = list(session.scalars(select(Proxy)))
+    """Every exit **in service** — the hourly job. Dials first, writes last (`_probe_rows`).
+
+    Reads ``retired_at``; never sets it. Retirement is :func:`retire_unused`'s job and runs in
+    its own transaction, because a write here would hold the database's write lock across
+    every dial (§96).
+    """
+    rows = list(session.scalars(select(Proxy).where(IN_SERVICE)))
     return [_apply(session, proxy, result) for proxy, result in _probe_rows(rows)]
 
 
@@ -365,11 +414,15 @@ def check_ids(session: Session, proxy_ids: list[int]) -> list[ProxyHealth]:
 
 def breaker_open(session: Session) -> tuple[bool, str]:
     """Should a run refuse to start?"""
-    total = session.scalar(select(func.count(Proxy.id))) or 0
+    # In service only. Counting retired rows here means "every configured proxy is failing"
+    # can never be true while a single leftover sits at `unknown` for ever.
+    total = session.scalar(select(func.count(Proxy.id)).where(IN_SERVICE)) or 0
     if not total:
         return False, ""
 
-    dead = session.scalar(select(func.count(Proxy.id)).where(Proxy.health == "dead")) or 0
+    dead = (
+        session.scalar(select(func.count(Proxy.id)).where(Proxy.health == "dead", IN_SERVICE)) or 0
+    )
     if dead == total:
         return True, f"every configured proxy ({total}) is failing"
 
@@ -378,7 +431,10 @@ def breaker_open(session: Session) -> tuple[bool, str]:
     # started on that evidence is exactly R5: offers come back `unknown` while accounts and OTPs
     # are spent. Warn rather than block — the operator may have just imported and not yet
     # unlocked — but never let silence read as consent.
-    unproven = session.scalar(select(func.count(Proxy.id)).where(Proxy.health == "unknown")) or 0
+    unproven = (
+        session.scalar(select(func.count(Proxy.id)).where(Proxy.health == "unknown", IN_SERVICE))
+        or 0
+    )
     if unproven and unproven + dead == total:
         return False, (
             f"no exit has been tested with its credentials ({unproven} of {total} unproven) — "
@@ -388,10 +444,11 @@ def breaker_open(session: Session) -> tuple[bool, str]:
     stale = (
         session.scalar(
             select(func.count(Proxy.id)).where(
+                IN_SERVICE,
                 or_(
                     Proxy.last_check_at.is_(None),
                     Proxy.last_check_at < utcnow() - timedelta(days=1),
-                )
+                ),
             )
         )
         or 0
@@ -404,7 +461,9 @@ def breaker_open(session: Session) -> tuple[bool, str]:
 def summary(session: Session) -> list[dict]:
     """Host and port only. The credentials exist; they are never displayed (**I7**)."""
     rows = []
-    for proxy in session.scalars(select(Proxy).order_by(Proxy.host)):
+    # Retired rows are kept, not shown: 157 leftovers at `unknown` for ever is not a list of
+    # your exits, it is the thing that made this list unreadable.
+    for proxy in session.scalars(select(Proxy).where(IN_SERVICE).order_by(Proxy.host)):
         accounts = (
             session.scalar(select(func.count(Account.id)).where(Account.proxy_id == proxy.id)) or 0
         )
@@ -590,6 +649,10 @@ def get_or_create(session: Session, proxy: ProxyValue) -> Proxy:
         )
     )
     if existing is not None:
+        # Back in service the moment something dials through it again. This is the path an
+        # import onto an exit that used to be retired takes, so a returning exit needs no
+        # sweep, no job and no operator action to be swept and counted again.
+        existing.retired_at = None
         return existing
 
     row = Proxy(

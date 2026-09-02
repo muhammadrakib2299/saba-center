@@ -38,6 +38,7 @@ from ..infra.models import (
     SellerAccount,
     Task,
 )
+from .proxies import IN_SERVICE
 from .reconciliation import RECONSTRUCTED
 
 #: Highest first. A feed sorted by time alone buries the one thing that matters.
@@ -355,36 +356,20 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
-    total_exits = session.scalar(select(func.count(Proxy.id))) or 0
+    # In service only, which is the same flag the sweep dials by — so the number here and the
+    # number dialled can never drift apart. A number Telegram refused leaves its exit row
+    # behind (**D41**) and 157 such leftovers once sat beside 97 accounts: measured against
+    # 254, every exit in use could be dead and this would still read "warning". That is the
+    # sixteen-hour silence of §64, rebuilt out of rubbish. An exit nothing has retired yet —
+    # a fresh install, every fixture in `test_outage_is_announced` — is in service and counts.
+    total_exits = session.scalar(select(func.count(Proxy.id)).where(IN_SERVICE)) or 0
 
-    # "Is *everything* down" is the question this escalation exists to answer, and it has to
-    # be asked of the exits that actually carry stock. A number Telegram refused leaves its
-    # proxy row behind — custody and admission are separate (**D41**) — so the operator's 97
-    # accounts sit beside 254 exit rows, 157 of them belonging to numbers that never became
-    # accounts. Measured against 254, every exit in use could be dead and this would still
-    # read "warning": the sixteen-hour silence of §64, rebuilt out of leftovers.
-    #
-    # Where nothing is attached yet — a fresh import, and every fixture in
-    # `test_outage_is_announced` — there is no stock to measure, so the total stands.
-    in_use = set(
-        session.scalars(
-            select(Account.proxy_id).where(
-                Account.deleted_at.is_(None), Account.proxy_id.is_not(None)
-            )
-        )
-    )
-    carrying = len(in_use) or total_exits
-
-    def _all_of_the_ones_that_matter(rows: list[Proxy]) -> bool:
-        relevant = [p for p in rows if p.id in in_use] if in_use else rows
-        return bool(relevant) and len(relevant) == carrying
-
-    dead_exits = list(session.scalars(select(Proxy).where(Proxy.health == "dead")))
+    dead_exits = list(session.scalars(select(Proxy).where(Proxy.health == "dead", IN_SERVICE)))
     if dead_exits:
         out.append(
             Notice(
                 key="dead_exits",
-                severity="critical" if _all_of_the_ones_that_matter(dead_exits) else "warning",
+                severity="critical" if len(dead_exits) == total_exits else "warning",
                 title="An exit is not answering",
                 detail=(
                     f"{len(dead_exits)} of {total_exits} exit(s) are down. "
@@ -399,11 +384,13 @@ def collect(session: Session) -> list[dict]:
     # the scheduled check runs at startup, when the vault is always locked, so it could only
     # manage a bare TCP probe and recorded `unknown`. Nothing looked for that, and a total
     # outage sat behind a green dashboard for sixteen hours (**R5**).
-    unproven_exits = list(session.scalars(select(Proxy).where(Proxy.health == "unknown")))
+    unproven_exits = list(
+        session.scalars(select(Proxy).where(Proxy.health == "unknown", IN_SERVICE))
+    )
     if unproven_exits:
-        # Nothing is *proved* to work: unproven and dead together account for every exit
-        # carrying stock.
-        everything = _all_of_the_ones_that_matter(unproven_exits + dead_exits)
+        # Nothing is *proved* to work: unproven and dead together account for every exit in
+        # service.
+        everything = len(unproven_exits) + len(dead_exits) == total_exits
         out.append(
             Notice(
                 key="unproven_exits",

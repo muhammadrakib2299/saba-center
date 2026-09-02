@@ -242,6 +242,21 @@ class Proxy(Base):
     fail_count: Mapped[int] = mapped_column(Integer, default=0)
     success_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    retired_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When this exit left service — meaning no account we still hold dials through it.
+
+    Custody and admission are separate (**D41**): every readable pair is copied in and given
+    its exit, and only then does Telegram decide. A number it refuses leaves inventory and
+    leaves its exit row behind. Nothing collected them, so 97 accounts came to sit beside 254
+    exit rows, and the hourly sweep dialled all 254 — six minutes and eighteen seconds, two
+    thirds of it spent on exits carrying nothing, with the app sluggish throughout.
+
+    Retired is not deleted, and that distinction is the whole point: the row holds a sealed
+    credential and is named by offers and by history, so it stays, dated and readable. It is
+    simply out of service — not swept, not counted, not a reason to cry outage. Attaching an
+    account to it puts it straight back in (:func:`services.proxies.get_or_create`), which is
+    what an import onto an old exit does.
+    """
 
     __table_args__ = (
         UniqueConstraint(

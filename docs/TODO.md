@@ -7,7 +7,14 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §111 — three counts in the notification feed were
+Last updated: **2026-09-02** (SESSION.md §112 — the hourly exit sweep took **6 min 18 s**,
+dialling 254 exit rows for 97 accounts; a request landing inside one was answered after 7.9 s
+and the blank page read as the app being broken. A number Telegram refuses leaves its exit
+behind (**D41**) and nothing collected them, so two thirds of every sweep was spent on exits
+carrying nothing. `proxies.retired_at` takes them out of service — not deleted: the row holds
+a sealed credential and is named by offers — and attaching an account puts one straight back.
+Migration `b3f7d2a19c84` retired 157 of 254 on the operator's own data. §111 — three counts in
+the notification feed were
 about database rows rather than about the business: **168 critical** "handed over, but still
 signed in" on a machine with 97 accounts and zero sold (every one a sale reconciliation had
 reconstructed from the buyer's own chat, already paid and already verified, and unclearable
@@ -80,16 +87,6 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 ---
 
 ## 🔴 Now — security, then this machine's stock
-
-- [ ] **Nothing collects a proxy row whose number never became an account.** 97 accounts on
-      this machine sit beside **254** `proxies` rows: a refused pair is taken into custody,
-      Telegram rejects it, the account row goes and the exit row stays (**D41**). 157 of them
-      carry nothing, and they will accumulate with every import. Two reasons it is not
-      cosmetic: each row holds a sealed credential, and until §111 they were silently
-      inflating the denominator of the "an exit is not answering" notice — which is now
-      measured against the exits that carry stock, so the count is honest even while the rows
-      remain. Deleting them is destructive (a proxy is referenced by offers and by history),
-      so the safe form is probably a `retired_at` stamp and a filter, not a `DELETE`.
 
 - [!] **Purge the two leaked secrets from git history, now that rotation is done.** The kookeey
       security identity was rotated at kookeey.net on 2026-08-29 (both halves; the pass that sat

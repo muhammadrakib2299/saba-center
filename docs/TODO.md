@@ -7,7 +7,19 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §124 — **the reading half of the NewOne capture is
+Last updated: **2026-09-02** (SESSION.md §125–§128 — **the connected-account → sales audit**,
+opened from the operator's report that the Sales page was empty after swapping Telegram
+accounts. It was neither a Sales-page bug nor about disconnecting: `offers.seller_account_id`
+was read by two features and written by none of the selling paths, so **856 of 856 offers were
+NULL**, `earned_here()` could never match, and a freshly connected account selling perfectly
+would have reported $0.00 for ever. The run had always known — `SellRun.seller_account_id` is
+set — and the offer beside it never copied it. Fixed at creation, with migration `e4b7a2c19f36`
+recovering 21 offers and 15 sales; the 827 hand sales stay unattributed on purpose, because the
+app is not in that conversation. Then the consequences: the Sales page opens on *Every sale*
+with both populations counted on the control; the Buyers cards lead with the real total; and,
+with a second account connected, the run finally says which account it will speak through —
+`sellers_for` orders by `created_at`, so the newer account would never have sold anything and
+no screen said so. §124 — **the reading half of the NewOne capture is
 built**. `scripts/read_miniapp_capture.py` turns a recorded session into the observation **D20**
 demands: backend host, where the credential rides, every endpoint with its payload keys and
 types, and the call order — with every value redacted unless it is a short word naming a state,
@@ -283,11 +295,24 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       `Every sale 659` / `Sold by this app 15` — rather than one of them being an 11px note.
       The scope is kept; only the default and the labelling changed.
 
-- [ ] **A run cannot be pointed at a connected account from the UI.** `run_offers` takes
-      `seller_phone` and `sellers_for(OFFERS)` is role- and cooldown-aware, so failover is real
-      — but `client.ts`'s `startRun`/`previewRun` have no seller field, so the backend always
-      falls back to `candidates[0]` and no screen says which account will do the selling. With
-      one connected account this is invisible; with two it is a silent choice.
+- [x] **A run could not be pointed at a connected account from the UI.** Fixed in §127:
+      `seller_phone` is on both run requests, the preview names the account it resolved and
+      lists every connected one with a reason where it cannot sell, and *Sell through* appears
+      in the dialog once there is more than one to choose between. Confirmed live with two
+      accounts: the default named *Md. Rakib* — the silent pick — and *Adip Mahmud* could be
+      chosen instead.
+
+- [x] **The Buyers page led with a figure that is always zero, and a $0.00 that was true.**
+      Fixed in §128: the account filter is labelled and 190px instead of the width of the page
+      (`selectClass` carries `w-full`, so the override beside it lost the cascade); the cards
+      lead with the real total and follow it with the app's share; and a buyer that has never
+      stated a price reads *never priced* rather than `$0.00`, which on a money card claims it
+      earned nothing.
+
+- [ ] **BOT-STAR has never stated a price.** 140 sales, all `price_source="unstated"`, so its
+      gross is $0.00 and always will be. The card says *never priced* now rather than showing a
+      zero, but the underlying question stands: is this buyer worth selling to at a price nobody
+      records, and should routing rank a buyer it cannot price at all?
 
 - [ ] **Inventory does not pre-select eligible accounts, or show per-account counts.** Asked
       for by the operator: open `/inventory?availability=sellable` and have the accounts that

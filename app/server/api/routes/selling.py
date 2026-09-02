@@ -44,6 +44,7 @@ from ..schemas import (
     RunPreviewOut,
     RunPreviewRequest,
     RunRequest,
+    SellerChoiceOut,
     SellOverviewOut,
     SellOverviewRequest,
     SkippedOut,
@@ -278,10 +279,44 @@ def preview_run(
         expires = utcnow() + settlement.CONFIRM_TTL
         phrase = buyer.display_name
 
+    # Who would do the talking. `run_offers` resolves this the same way — the account named,
+    # else the first able one, oldest first — and used to resolve it silently at the moment the
+    # run started. With one connected account that is invisible; with two it is a choice being
+    # made for the operator, and this is the screen standing between them and an irreversible
+    # action, so it says which.
+    from ...domain.states import SellerRole
+    from ...services.price_sync import seller_choices
+
+    choices = seller_choices(session, SellerRole.OFFERS)
+    chosen = next(
+        (row for row, ok, _ in choices if ok and row.phone == payload.seller_phone),
+        None,
+    ) or next((row for row, ok, _ in choices if ok), None)
+    if payload.seller_phone and chosen is not None and chosen.phone != payload.seller_phone:
+        # Asked for one that cannot sell: say so here rather than let the run pick another.
+        chosen = None
+    if payload.seller_phone and chosen is None:
+        blockers = [*blockers, f"{mask(payload.seller_phone)} cannot sell right now"]
+    elif chosen is None:
+        blockers = [*blockers, "No connected Telegram account can sell. Connect one in Profile."]
+
     return RunPreviewOut(
         buyer=buyer.key,
         display_name=buyer.display_name,
         dry_run=payload.dry_run,
+        seller_phone=chosen.phone if chosen else None,
+        seller_label=(chosen.label or chosen.username or None) if chosen else None,
+        sellers=[
+            SellerChoiceOut(
+                phone=row.phone,
+                phone_masked=mask(row.phone),
+                label=row.label,
+                username=row.username,
+                eligible=ok,
+                reason=reason,
+            )
+            for row, ok, reason in choices
+        ],
         candidates=[mask(a.phone) for a in accounts],
         count=len(accounts),
         per_country=per_country,
@@ -390,6 +425,7 @@ def start_run(
             "dry_run": payload.dry_run,
             "limit": payload.limit,
             "confirm_token": payload.confirm_token,
+            "seller_phone": payload.seller_phone,
             "retry_tried": payload.retry_tried,
         },
     )

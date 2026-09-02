@@ -1160,6 +1160,11 @@ class RunRequest(BaseModel):
     """No default at the database level either: a run's nature is always explicit (C1)."""
     limit: int | None = Field(default=None, ge=1, le=1000)
     confirm_token: str | None = None
+    seller_phone: str | None = None
+    """Which connected account does the talking. Omitted means the first able one, oldest
+    first, which is what a single-account machine has always had. With two connected it is a
+    choice, and one that was being made silently: `sellers_for` orders by `created_at`, so the
+    newer account never sold anything and no screen said so."""
     retry_tried: bool = False
     """Offer numbers this buyer has already seen (**B6**'s deliberate re-offer). Off by
     default: a repeat costs an OTP and can hand over an account that is already gone."""
@@ -1237,6 +1242,8 @@ class RunPreviewRequest(BaseModel):
     phones: list[str] = Field(min_length=1, max_length=1000)
     dry_run: bool = True
     limit: int | None = Field(default=None, ge=1, le=1000)
+    seller_phone: str | None = None
+    """Which connected account would do the talking; omitted means the first able one."""
 
 
 class SkippedOut(BaseModel):
@@ -1246,10 +1253,30 @@ class SkippedOut(BaseModel):
     reason: str
 
 
+class SellerChoiceOut(BaseModel):
+    """A connected account a run could speak through, and whether it can right now."""
+
+    phone: str
+    phone_masked: str
+    label: str | None = None
+    username: str | None = None
+    eligible: bool
+    reason: str | None = None
+    """Why not, when `eligible` is false — a cooldown, a role, a lost authorisation."""
+
+
 class RunPreviewOut(BaseModel):
     buyer: str
     display_name: str
     dry_run: bool
+    seller_phone: str | None = None
+    """The account this run would actually talk through. Named even when the operator did not
+    choose one, because "whichever the server picks" is not something a screen may leave
+    unsaid before an irreversible action."""
+    seller_label: str | None = None
+    sellers: list[SellerChoiceOut] = Field(default_factory=list)
+    """Every connected account, eligible or not, so the choice can be shown with its reasons
+    rather than as a list that silently omits the ones that cannot."""
     candidates: list[str]
     """Masked. The server holds the real set; the token binds it."""
     count: int

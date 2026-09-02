@@ -10765,3 +10765,169 @@ by-buyer breakdown populated, the table full. *Sold by this app* → 15 · $7.20
 ### Files
 
 `SESSION.md` · `docs/TODO.md` · `app/web/src/features/sales/SalesPage.tsx`.
+
+---
+
+## 127 · 2026-09-02 — Two accounts connected, and one of them was never going to sell
+
+The operator connected a second Telegram account. Both are `prices & offers`, both reach
+NewOne, TG GET and TG-Lion, both healthy. And one of them would never have sold anything.
+
+`sellers_for` orders by `created_at` and `run_offers` takes `candidates[0]` when no seller is
+named — deliberately, and documented as failover. `client.ts` has no seller field on
+`previewRun` or `startRun`, so no seller was ever named. With one connected account that is
+invisible and correct. With two it is a choice being made for the operator, silently, on the
+screen that stands between them and an irreversible action.
+
+### The preview says who
+
+`seller_phone` is on both requests now, and `RunPreviewOut` answers with the account it
+resolved — **named even when nothing was chosen**, because *"whichever the server picks"* is not
+something a sale confirmation may leave unsaid.
+
+It also returns every connected account, eligible or not, with the reason:
+
+```
+Md. Rakib      eligible
+Adip Mahmud    eligible
+(a third)      not signed in — reconnect it in Telegram accounts
+```
+
+That list comes from `seller_choices`, added beside `sellers_for` so the rule and its
+explanation cannot drift. `sellers_for` returns only the able ones, which is right for choosing
+and wrong for showing: a picker built from it omits the account the operator is looking for, and
+*"it is not in the list"* is the one answer a screen must never give.
+
+### The control
+
+*Sell through* appears in the sell dialog only when there is more than one account to speak
+with — a single-account machine has no choice to make and the row would be furniture. Its first
+option is *"Whichever is free — now Md. Rakib"*, which is the old behaviour with its answer
+shown; the rest are the accounts, with ineligible ones disabled and their reason inline.
+
+Asking for an account that cannot sell is a blocker on the preview, not a silent fallback to
+another one. Being given a different account than the one you asked for is worse than being
+told no.
+
+### Verified
+
+Live, against the operator's two accounts. Default resolved to *Md. Rakib* — confirming it had
+been the silent pick — both listed eligible, and *Adip Mahmud* selectable and resolved when
+named. 68 passed across the selling, selection and API-contract suites; typecheck and build
+clean.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md` · `app/server/api/schemas.py` ·
+`app/server/api/routes/selling.py` · `app/server/services/price_sync.py` ·
+`app/server/worker.py` · `app/web/src/api/client.ts` ·
+`app/web/src/features/inventory/SellSelection.tsx`.
+
+---
+
+## 128 · 2026-09-02 — The Buyers page, and three numbers that read as failures
+
+The operator asked for the account field and the page around it. Both needed it, and two of the
+figures on the cards were misreporting working things as broken ones.
+
+### The field was the whole width of the page
+
+`selectClass` is built on `inputClass`, which hard-codes `w-full`. The account filter set
+`cx(selectClass, "w-[190px]")` beside it and lost the cascade, so a three-option dropdown
+stretched the entire toolbar and pushed itself onto a line of its own — which pushed the
+pinned-peer factoid onto a third. Three rows of chrome before any content.
+
+The width lives on a wrapper now, so the select's own 100% means 190px. It has a label —
+*Reachable through* — and the factoid went: *"each buyer is pinned by peer id"* never changes,
+applies to nothing on the row, and is already printed on every card's footer beside the peer id
+it is about. One 43px row.
+
+Verified against both connected accounts: *Adip Mahmud* drops BOT-STAR and keeps NewOne, TG GET
+and TG-Lion, which is exactly what Profile says he reaches.
+
+### The card led with the number that is usually zero
+
+`Sales 0 · $0.00 · of 140 all time` over a buyer that has paid for 140 accounts. Same shape as
+the Sales page in §126: the prominent figure was `sales_count_here`, and a hand sale has no
+observed seller so it never counts — a fact about attribution, printed as though it were a fact
+about the buyer.
+
+The total leads now and the app's share follows it: `140 · never priced · 0 by this app`.
+TG-Lion reads `272 · $178.40 · 15 by this app`, and those 15 are §125's recovered attribution
+showing up on a second screen.
+
+### And "$0.00" was true and unreadable
+
+BOT-STAR: 140 sales, gross `$0.00`. Not a bug — all 140 are `price_source="unstated"`, a buyer
+that pays without ever saying a figure:
+
+```
+tglion    272 sales  $178.40  unpriced=0
+tg_get2   247 sales  $196.14  unpriced=0
+botstar   140 sales  $  0.00  unpriced=140
+```
+
+A money card reading `$0.00` says *this earned nothing*. What is true is *nothing can be
+totalled*, so it says **never priced**, with the difference in the tooltip. The sales are real;
+the price is not on record.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md` · `app/web/src/features/buyers/BuyersPage.tsx`.
+
+---
+
+## 129 · 2026-09-02 — Where the account→sales audit stands
+
+Stopping here for now. This is the state of it, so the next session does not re-derive it.
+
+### What was actually wrong
+
+One column. `offers.seller_account_id` was read by two features and written by none of the
+selling paths — 856 of 856 offers NULL — and everything the operator reported followed from it:
+
+| Reported | Cause |
+|---|---|
+| Sales page empty after swapping accounts | `earned_here()` needs an offer naming a held seller; none did |
+| Buyers showing `0 · $0.00` per buyer | the same predicate, on every card |
+| Nothing to do with disconnecting | a *fresh* account selling perfectly would also have shown $0.00 |
+
+The run had always recorded its seller on `SellRun`. The `Offer` beside it never copied it.
+
+### Fixed and verified live
+
+* **§125** — the offer records its seller; migration `e4b7a2c19f36` recovered 21 offers / 15
+  sales. The 827 hand sales stay NULL deliberately: the app is not in that conversation.
+* **§126** — Sales opens on *Every sale*; both populations counted on the control.
+  659 · $374.54 where it read 0 · $0.00.
+* **§127** — the run names the account it will speak through, and can be pointed at one.
+  With two accounts connected, `sellers_for`'s `created_at` ordering meant the newer account
+  would never have sold anything.
+* **§128** — Buyers: the account field is a control rather than a full-width band, cards lead
+  with the real total, and *never priced* replaces a `$0.00` that was true and unreadable.
+
+### Open, in the order I would take them
+
+1. **Inventory pre-selection.** Open `/inventory?availability=sellable` with genuinely eligible
+   accounts ticked, per-account sellable counts, and a stated reason beside the ones that are
+   not. `seller_choices` (§127) is the piece this builds on.
+2. **The forward audit.** Sales was traced *backwards* to its cause. The forward direction is
+   unverified: connect → sync → becomes sellable, and disconnect → *stops* being sellable. If a
+   stale-inventory bug exists, it lives there, and nothing yet proves it does not.
+3. **BOT-STAR has never stated a price** — 140 sales, all `unstated`. Should routing rank a
+   buyer it cannot price?
+4. **[Q13], still the expensive one.** The automation sold Eswatini and Philippine numbers to
+   TG-Lion at $0.40/$0.20 while NewOne quotes $0.60/$0.32 — roughly a third below the best
+   price on those countries, every time, because NewOne is a mini app a run cannot drive. The
+   reader is built (§124) and needs one recorded sale.
+
+### Not applicable, and worth saying once
+
+The brief this audit came from describes a multi-tenant microservices SaaS with an API gateway
+and a flat 12-hour verification window. None of that is this app: one operator, one vault, one
+FastAPI process over SQLite, and verification windows that are per buyer — NewOne 24h, TG GET
+by country, TG-Lion off its own receipt. The audit was run against what is here.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md`.

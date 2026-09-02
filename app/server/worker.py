@@ -350,6 +350,7 @@ async def _sell_run(payload: dict[str, Any]) -> dict[str, Any]:
         dry_run=bool(payload.get("dry_run", True)),
         limit=payload.get("limit"),
         confirm_token=payload.get("confirm_token"),
+        seller_phone=payload.get("seller_phone") or None,
         retry_tried=bool(payload.get("retry_tried", False)),
     )
     return {

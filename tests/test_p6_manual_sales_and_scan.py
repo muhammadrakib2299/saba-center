@@ -542,12 +542,14 @@ def test_onboarding_reads_progress_from_the_tables(
     _unlock(client)
     empty = client.get("/api/v1/onboarding").json()
     assert empty["complete"] is False
+    # Five steps, not six. The rehearsal step went when the selling dialog stopped offering a
+    # *Dry run* button: it was never a gate — the buyer's own `live_runs_enabled` switch is —
+    # and a checklist asking for a button that no longer exists is one nobody can finish.
     assert {s["key"]: s["done"] for s in empty["steps"]} == {
         "seller": False,
         "import": False,
         "verify": False,
         "prices": False,
-        "dry_run": False,
         "live": False,
     }
 

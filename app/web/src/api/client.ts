@@ -607,6 +607,8 @@ export type Health = {
   vault_unlocked: boolean;
   data_dir: string;
   accounts: number;
+  /** Live stock right now — what the rail badges Inventory with. */
+  sellable: number;
   open_quarantine: number;
   pending_tasks: number;
   worker_running: boolean;
@@ -615,7 +617,7 @@ export type Health = {
 };
 
 export type OnboardingStep = {
-  key: "seller" | "import" | "verify" | "prices" | "dry_run" | "live";
+  key: "seller" | "import" | "verify" | "prices" | "live";
   done: boolean;
   count: number;
   pending?: number;

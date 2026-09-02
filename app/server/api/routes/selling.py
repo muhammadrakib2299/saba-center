@@ -260,8 +260,7 @@ def preview_run(
         # The flag moves in exactly one place — Buyers → the buyer's live-runs toggle — and
         # saying so is the difference between a blocker and a riddle.
         live_blockers.append(
-            f"live runs are off for {buyer.display_name} — dry-run first, read the "
-            "transcripts, then turn them on from the Buyers page"
+            f"live runs are off for {buyer.display_name} — turn them on from the Buyers page"
         )
     if not buyer.supports_automated_settlement:
         live_blockers.append(f"{buyer.display_name} settles manually in v1")

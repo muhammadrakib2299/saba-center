@@ -9922,3 +9922,105 @@ timestamp staying null. Full suite green.
 
 `tests/test_the_api_emits_one_width_of_timestamp.py` (new) · `app/server/infra/db.py` ·
 `app/server/api/schemas.py` · `app/server/main.py` · `docs/TODO.md` · SESSION.md.
+
+## 115 · 2026-09-02 — The run and the button read the same code from the same chat
+
+Run 8 offered two Syrian numbers to TG GET. The bot answered *"The code sent to number
++963986686412"* both times, and both offers ended `otp_attempts=3, otp_received=0` — three
+forty-second waits, nothing heard. Minutes later the operator sold Brazilian numbers **by
+hand**, same stock, same exits, same buyer, and the panel said:
+
+> **It was already waiting in the account's service chat.**
+
+Two ways to sell, two readers, one of them weaker.
+
+| | reads the chat | listens for a push | says why on a miss |
+|---|---|---|---|
+| Hand-sale (`verification.read_login_code`) | yes, first | yes, second | yes |
+| Automated run (`read_otp`) | **no** | yes, ×3 | **no** |
+
+A listener fires when Telegram *pushes* a message, and a push that lands while the socket is
+down is never delivered. The log says that is exactly what happened: the run's connection to
+the account's DC was being reset every few seconds — `0 bytes read on a total of 8 expected
+bytes`, and `ConnectionResetError` on the disconnect itself. The code was delivered. The run
+looked in the one place that could not see it, three times.
+
+The health probe does not catch this and should not be expected to: both exits answered in
+about 310 ms three minutes earlier. A probe is a short connect; holding an MTProto session
+open for a forty-second wait is a different demand.
+
+### The run now does what the button does
+
+Chat first, then listen — and **again after every miss**, because a miss means "no update
+arrived", which is not the same as "no code exists". Same `login_code_recent_seconds` bound,
+so a stale code can never be handed over as this sale's.
+
+And a miss now says which of three things happened, from what the chat actually holds: a code
+that arrived but is older than the window, recent traffic with no codes in it (what SMS
+delivery looks like from in here), or an empty chat. `_explain_missing_code` was written for
+this question in §90 and reached only the hand-sale; the automated run, where the operator can
+see least, said least. It is wrapped so a failed explanation can never fail an offer.
+
+### Nothing downstream needed changing
+
+Checked rather than assumed. TG GET's receipt — *"- Account received - Number • +55… - Price
+( 0.35 ) ! Account will be automatically verified after 3600 seconds"* — already parses to
+`RECEIVED` with the number, the price in cents and the window, and `_handover_acknowledged`
+already matches it against **this** account's number and refuses another's. The receipt sets
+`handover_ack_at`, holds the account, and settlement signs it out (**D29**). Equally, no
+receipt means no sign-out, which is why run 8 destroyed nothing.
+
+The chain was never broken. It simply never reached the receipt, because the code never
+reached the buyer.
+
+### Three steps became one
+
+Starting a live run put a page of explanation on screen, offered *Dry run* beside *Start
+selling*, and then stacked a second dialog on top that repeated the count, the worth and the
+warning and asked for the buyer's name. The operator read the same three facts twice, pressed
+*Start selling* twice, and said the double stop was disturbing the work. It was — and worse:
+**a warning shown twice is a warning read once.**
+
+The typed name stays. It is the guard on the only irreversible thing this app does (**D48**,
+UI-UX §9) and it is not negotiable. It now sits in the dialog that already lists what it is
+guarding, in a red panel directly above the button it arms, with Enter to start. The
+four-numbered-step explanation and the duplicated red paragraph collapse into one sentence
+about the consequence.
+
+The *Dry run* button went too, at the operator's ask. It was never a gate: the server's live
+blockers are the buyer's `live_runs_enabled` switch and manual settlement, and a rehearsal
+lifts neither — so it was a third choice on a screen whose whole job is one decision. Two
+things followed from removing it and both were done rather than left dangling. The live-blocker
+sentence stopped saying *"dry-run first, read the transcripts"*, which was already prescribing
+a ritual that does not move the flag it names. And the Getting Started checklist dropped its
+**dry_run** step, because a checklist that asks for a button the app no longer has is one
+nobody can finish; five steps now, not six.
+
+Dry runs themselves are untouched everywhere else: `POST /sell/runs` still takes `dry_run`,
+the console still reads a rehearsal back, and every historical run is unchanged.
+
+### The rail counts numbers now
+
+The badge beside **Inventory** carried offers wanting attention — a different thing about a
+different noun — in warning amber. The operator read it as a count of numbers twice, and asked
+about it out loud once. It now is one: `health.sellable`, live stock, drawn in the same neutral
+ink as the quarantine badge. What wants attention is in the bell, which is built to hold it.
+
+### Verified
+
+Eleven new tests on the reader: a code already in the chat used without spending a wait, a
+code the push missed found on the retry, the freshness window matching the hand-sale's, the
+listener still working when the chat is empty, all three explanations, an explanation that
+throws not failing the offer, and the guards that had to survive — nothing read before the
+buyer asks, nothing read in a dry run, and the code never written into the transcript. Full
+suite green; `npm run build` clean.
+
+### Files
+
+`tests/test_the_run_reads_the_code_where_the_hand_sale_does.py` (new) ·
+`app/server/services/selling.py` · `app/server/api/routes/health.py` ·
+`app/server/api/schemas.py` · `app/web/src/features/inventory/SellSelection.tsx` ·
+`app/web/src/App.tsx` · `app/web/src/api/client.ts` · `app/server/services/onboarding.py` ·
+`app/server/api/routes/selling.py` · `app/web/src/features/onboarding/GettingStarted.tsx` ·
+`tests/test_the_buyer_is_heard_out_before_the_code.py` ·
+`tests/test_p6_manual_sales_and_scan.py` · SESSION.md · docs/TODO.md.

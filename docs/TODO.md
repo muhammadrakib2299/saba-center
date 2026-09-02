@@ -7,7 +7,20 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §114 — **every timestamp this API emits was the
+Last updated: **2026-09-02** (SESSION.md §115 — **the automated run and the hand-sale read
+the same login code from the same chat, and only one of them read it properly.** A run's
+`read_otp` called the update listener alone, three times; the hand-sale asks the account's
+own service chat first. With the account's connection resetting every few seconds the push
+never arrived, so run 8 ended `otp_attempts=3, otp_received=0` while the code sat in the
+chat — and the same stock sold by hand minutes later found its code instantly. The run now
+reads the chat first and after every miss, and says which of three things happened when
+there is genuinely no code. Nothing downstream needed changing: the receipt already holds
+the account and settlement already signs it out (**D29**). Also: starting a live run is one
+dialog instead of three — the *Dry run* button and the stacked confirm are gone, the typed
+buyer name stays, and the Getting Started checklist lost the rehearsal step that asked for a
+button the app no longer has; and the rail badge beside Inventory counts live stock instead of
+offers wanting attention. §114 — **every timestamp
+this API emits was the
 wrong one.** `FixedWidthJSONResponse` never fired: FastAPI serialises through the
 `response_model` before any response class is reached, so its `custom_encoder` only ever saw
 strings. A moment on a whole second went out as `…T15:31:21Z` with the fraction dropped —

@@ -81,14 +81,27 @@ class EditingSeller:
 
 
 class NoCode:
-    """An account whose service chat never produces a login code."""
+    """An account whose service chat never produces a login code.
+
+    It answers both readers the run uses: the chat is empty, and no update ever comes.
+    """
 
     def __init__(self) -> None:
         self.asked = 0
+        self.chat_reads = 0
 
     async def wait_for_login_code(self, wait_s: int):
         self.asked += 1
         return None
+
+    async def recent_login_code(self, max_age_s: int):
+        self.chat_reads += 1
+        return None
+
+    async def service_chat_state(self):
+        from app.server.infra.telegram.gateway import ServiceChatState
+
+        return ServiceChatState()
 
 
 def _interpreter(seller, account_client):

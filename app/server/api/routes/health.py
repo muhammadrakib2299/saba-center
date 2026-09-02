@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ... import __version__
 from ...config import get_settings
-from ...domain.states import TaskState
+from ...domain.states import Availability, TaskState
 from ...infra.models import Account, Task
 from ...infra.secrets import secret_box
 from ...services import app_settings
@@ -44,6 +44,13 @@ def health(session: Session = Depends(db_session)) -> HealthOut:
         vault_unlocked=secret_box.unlocked,
         data_dir=str(settings.data_dir),
         accounts=session.scalar(select(func.count(Account.id)).where(Account.deleted_at.is_(None)))
+        or 0,
+        # Live stock, which is what the rail badge means by a number.
+        sellable=session.scalar(
+            select(func.count(Account.id)).where(
+                Account.deleted_at.is_(None), Account.availability == Availability.SELLABLE
+            )
+        )
         or 0,
         # Numbers, not files. This badges the sidebar and the dashboard, and a refused pair
         # puts two rows in quarantine — so eleven dead accounts read as 22.

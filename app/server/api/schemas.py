@@ -630,6 +630,13 @@ class HealthOut(BaseModel):
     vault_unlocked: bool
     data_dir: str
     accounts: int
+    sellable: int
+    """Numbers that are live stock right now — the count the rail badges Inventory with.
+
+    ``accounts`` is everything this installation holds, dead and quarantined included, and it
+    is not what an operator means by "how many have I got". They read the badge as the working
+    figure, said so twice, and it was neither: it used to carry a count of offers wanting
+    attention, which is a different thing about a different noun."""
     open_quarantine: int
     pending_tasks: int
     worker_running: bool

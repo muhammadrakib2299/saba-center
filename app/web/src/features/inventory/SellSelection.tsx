@@ -15,10 +15,26 @@
  * Safe mode stays on. A live run opens the door for exactly the accounts confirmed here,
  * one at a time, for as long as each is being sold — the same account-scoped window a
  * hand-sale uses (**D48**) — so what stands between a reviewed dry run and a sale is the
- * buyer's live-runs switch, the token, and the buyer's name typed into the dialog below.
+ * buyer's live-runs switch, the token, and the buyer's name typed here.
+ *
+ * **One dialog, one deliberate act, no rehearsal step.** This used to be three: a page of
+ * explanation with a *Dry run* button beside *Start selling*, then a
+ * second modal stacked on top of it that repeated the count, the worth and the warning and
+ * asked for the buyer's name. The operator read the same three facts twice and pressed
+ * *Start selling* twice, and said the double stop was disturbing the work — which it was,
+ * and worse: a warning shown twice is a warning read once. The typed name stays, because it
+ * is the guard on the only irreversible thing this app does (**D48**, UI-UX §9), but it now
+ * sits in the dialog that already lists what it is guarding, directly above the button it
+ * arms.
+ *
+ * The *Dry run* button went with it. It was never a gate — the server's live blockers are the
+ * buyer's `live_runs_enabled` switch and manual settlement, and a rehearsal lifts neither —
+ * so it was a third choice on a screen whose whole job is one decision. Dry runs still exist
+ * everywhere else they did: the API takes `dry_run`, the console still reads a rehearsal back,
+ * and every historical one is unchanged.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError, type RunPreview } from "../../api/client";
@@ -28,11 +44,11 @@ import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
 import {
   Button,
-  ConfirmDialog,
   CountryCell,
   Field,
   Modal,
   cx,
+  inputClass,
   money,
   problemOf,
   selectClass,
@@ -55,7 +71,10 @@ export function SellSelectionModal({
   const toast = useToast();
   const queryClient = useQueryClient();
   const [buyer, setBuyer] = useState<string>("");
-  const [confirming, setConfirming] = useState(false);
+  //: What the operator has typed to arm the run. Reset whenever the buyer changes, so a
+  //: name typed for one buyer can never arm a run against another.
+  const [typed, setTyped] = useState("");
+  const confirmId = useId();
 
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers(true) });
 
@@ -83,6 +102,9 @@ export function SellSelectionModal({
     if (!buyer && sellable.length) setBuyer(sellable[0].key);
   }, [sellable, buyer]);
 
+  // A name typed for one buyer must never arm a run against another.
+  useEffect(() => setTyped(""), [buyer]);
+
   // The server decides what is sellable, what it is worth, and what stands in the way.
   // Asking it is also what mints the confirm token, so the token always describes exactly
   // the set shown here.
@@ -90,29 +112,6 @@ export function SellSelectionModal({
     queryKey: ["sell-selection-preview", buyer, phones.join(",")],
     queryFn: () => api.previewRun({ buyer, phones, dry_run: false, limit: phones.length }),
     enabled: !!buyer && phones.length > 0,
-  });
-
-  /** The rehearsal the blocker demands, from the screen that demands it.
-   *
-   *  A dry run needs no confirm token — it opens the conversation with `/sell` and
-   *  deliberately never submits the number or the login code — so it is offered here
-   *  whenever the run itself is possible, whatever still stands in the way of a live one. */
-  const dryRun = useMutation({
-    mutationFn: () => api.startRun({ buyer, phones, dry_run: true, limit: phones.length }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["runs"] });
-      // "Queued", not "started": `startRun` enqueues, and the worker creates the run when it
-      // claims the task. Saying it began when it has not is how fifteen silent minutes read
-      // as a broken button.
-      toast.success(
-        "Dry run queued",
-        "The buyer is greeted; no number and no login code are sent. The console opens on the run as soon as the worker picks it up.",
-      );
-      onStarted();
-      onClose();
-    },
-    onError: (error) =>
-      toast.error("Could not dry-run", problemOf(error)?.detail ?? (error as ApiError).message),
   });
 
   const start = useMutation({
@@ -145,8 +144,13 @@ export function SellSelectionModal({
   const liveBlockers = data?.live_blockers ?? [];
   const skipped = data?.skipped ?? [];
   const perCountry = Object.entries(data?.per_country ?? {}).sort((a, b) => b[1] - a[1]);
-  const canRehearse = !!data && blockers.length === 0 && data.count > 0;
-  const ready = canRehearse && liveBlockers.length === 0 && !!data.confirm_token;
+  const ready =
+    !!data && blockers.length === 0 && data.count > 0 && liveBlockers.length === 0
+    && !!data.confirm_token;
+  /** The deliberate act: the buyer's own name, typed. `ready` says the run *could* go; this
+   *  says somebody meant it. Both, or the button stays dead. */
+  const phrase = data?.confirmation_phrase ?? null;
+  const armed = ready && (!phrase || typed.trim() === phrase);
 
   return (
     <>
@@ -160,24 +164,17 @@ export function SellSelectionModal({
           <>
             <Button onClick={onClose}>Cancel</Button>
             <Button
-              loading={dryRun.isPending}
-              disabled={!canRehearse || dryRun.isPending || start.isPending}
-              title="Greet the buyer and record the conversation. The number and the login code are never sent."
-              onClick={() => dryRun.mutate()}
-            >
-              <Icon.Scan size={12} {...ICON} />
-              Dry run
-            </Button>
-            <Button
               variant="danger"
               loading={start.isPending}
-              disabled={!ready || start.isPending}
+              disabled={!armed || start.isPending}
               title={
                 ready
-                  ? "Type the buyer's name to confirm, then sell."
+                  ? armed
+                    ? `Sell ${data?.count ?? phones.length} account(s) to ${data?.display_name ?? buyer}.`
+                    : `Type “${phrase}” below to arm this.`
                   : liveBlockers[0] ?? blockers[0] ?? "Working out what can be sold"
               }
-              onClick={() => setConfirming(true)}
+              onClick={() => start.mutate()}
             >
               Start selling
             </Button>
@@ -272,9 +269,7 @@ export function SellSelectionModal({
           {/* ---- what still stands between a rehearsal and a sale ------------ */}
           {blockers.length === 0 && liveBlockers.length > 0 && (
             <div className="rounded-[6px] border border-line bg-warn-soft px-3 py-2.5">
-              <p className="text-[12px] font-medium text-warn">
-                A dry run can start now. Before it can run live:
-              </p>
+              <p className="text-[12px] font-medium text-warn">Before this can run:</p>
               <ul className="mt-1 space-y-0.5">
                 {liveBlockers.map((reason) => (
                   <li key={reason} className="text-[12px] text-warn">
@@ -295,78 +290,46 @@ export function SellSelectionModal({
             </ul>
           ) : null}
 
-          {/* ---- what will happen, in order --------------------------------- */}
-          <ol className="space-y-1 rounded-[6px] border border-line px-3 py-2.5 text-[11.5px] leading-relaxed text-muted">
-            <li>
-              <span className="text-ink">1.</span> Each number is sent to{" "}
-              {data?.display_name ?? "the buyer"} in turn, and the login code is read and passed
-              on when it asks.
-            </li>
-            <li>
-              <span className="text-ink">2.</span> When the buyer confirms it has taken an
-              account, that account is archived and{" "}
-              <span className="text-bad">signed out permanently</span> — the buyers will not pay
-              while our session is still live on the number.
-            </li>
-            <li>
-              <span className="text-ink">3.</span> The sale is recorded at the buyer&apos;s
-              quoted price, pending.
-            </li>
-            <li>
-              <span className="text-ink">4.</span> It is marked verified when the buyer&apos;s
-              own credit message reaches the record — read automatically, every few hours —
-              and the account reads <span className="text-ink">sold</span>.
-            </li>
-          </ol>
-
-          <p
-            className={cx(
-              "text-[11.5px] leading-relaxed",
-              ready ? "text-bad" : "text-faint",
-            )}
-          >
-            Signing out deletes each account&apos;s session file. That cannot be undone. Safe
-            mode stays on: the run opens the door for these accounts only, one at a time, and
-            shuts it after each.
+          {/* ---- the consequence, said once -------------------------------- */}
+          <p className={cx("text-[11.5px] leading-relaxed", ready ? "text-bad" : "text-faint")}>
+            Each account {data?.display_name ?? "the buyer"} takes is archived and{" "}
+            <span className={ready ? "font-medium" : undefined}>signed out permanently</span> —
+            its session file is deleted and that cannot be undone. The buyers will not pay while
+            our session is still live on the number. Stop after the current account at any time
+            from the console.
           </p>
+
+          {/* ---- the deliberate act, where the list it guards already is -----
+              It used to be a second modal stacked on this one, repeating the count, the worth
+              and this warning before asking the same question. The operator read all three
+              twice and pressed the same button twice — and a warning shown twice is a warning
+              read once. The typing stays (the run is the only irreversible thing here, D48 /
+              UI-UX §9); the second reading does not. */}
+          {ready && phrase && (
+            <div className="rounded-[6px] border border-bad-line bg-bad-soft px-3 py-2.5">
+              <label
+                htmlFor={confirmId}
+                className="mb-1.5 block text-[11.5px] font-medium text-bad"
+              >
+                Type “{phrase}” to sell {data?.count} account{data?.count === 1 ? "" : "s"}
+              </label>
+              <input
+                id={confirmId}
+                autoFocus
+                autoComplete="off"
+                spellCheck={false}
+                className={inputClass}
+                value={typed}
+                placeholder={phrase}
+                onChange={(event) => setTyped(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && armed && !start.isPending) start.mutate();
+                }}
+              />
+            </div>
+          )}
         </div>
       </Modal>
-
-      {/* The deliberate act. A run destroys a batch, so the buyer's name is typed: it is the
-          only moment anyone reads the list (UI-UX §9). A hand-sale asks yes/cancel instead,
-          because there the number is on the screen in front of the operator. */}
-      {confirming && data && (
-        <ConfirmDialog
-          tone="danger"
-          title={`Sell ${data.count} account${data.count === 1 ? "" : "s"} to ${data.display_name}?`}
-          confirmLabel="Start selling"
-          cancelLabel="Not yet"
-          phrase={data.confirmation_phrase}
-          loading={start.isPending}
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => {
-            setConfirming(false);
-            start.mutate();
-          }}
-          body={
-            <div className="space-y-2">
-              <p>
-                {data.count} account{data.count === 1 ? "" : "s"} across{" "}
-                {perCountry.length} countr{perCountry.length === 1 ? "y" : "ies"}, worth{" "}
-                <span className="font-mono font-medium text-good">
-                  {money(data.expected_revenue_cents)}
-                </span>{" "}
-                at today&apos;s prices, offered to {data.display_name} one at a time.
-              </p>
-              <p className="text-muted">
-                Each one the buyer takes is{" "}
-                <span className="text-bad">signed out and its session file deleted</span>. That
-                cannot be undone. Stop after the current account at any time from the console.
-              </p>
-            </div>
-          }
-        />
-      )}
     </>
   );
 }

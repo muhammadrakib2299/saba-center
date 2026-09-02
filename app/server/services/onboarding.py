@@ -62,15 +62,6 @@ def status(session: Session) -> dict:
         session.scalar(select(func.count(func.distinct(BuyerCountryPrice.country_iso)))) or 0
     )
     newest_price = session.scalar(select(func.max(BuyerCountryPrice.observed_at)))
-    dry_runs = (
-        session.scalar(
-            select(func.count(SellRun.id)).where(
-                SellRun.dry_run.is_(True),
-                SellRun.state.in_([RunState.COMPLETED, RunState.STOPPED]),
-            )
-        )
-        or 0
-    )
     live_buyers = (
         session.scalar(select(func.count(Buyer.id)).where(Buyer.live_runs_enabled.is_(True))) or 0
     )
@@ -102,15 +93,9 @@ def status(session: Session) -> dict:
             ),
             "to": "/prices",
         },
-        # Selling starts on Inventory since the Sell page went (§57): tick rows, *Sell*, then
-        # *Dry run* in the modal. `/sell` still redirects there, but a step should say where
-        # it is actually sending you.
-        {
-            "key": "dry_run",
-            "done": dry_runs > 0,
-            "count": dry_runs,
-            "to": "/inventory?availability=sellable",
-        },
+        # There is no rehearsal step any more. It was never a gate — what lifts a live block
+        # is the buyer's own `live_runs_enabled` switch — and a checklist that asks for a
+        # button the selling dialog no longer has is a checklist nobody can finish.
         {
             "key": "live",
             "done": live_buyers > 0 and not app_settings.safe_mode(),

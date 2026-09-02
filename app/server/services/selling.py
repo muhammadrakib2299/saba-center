@@ -29,6 +29,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..domain.buyer_messages import BuyerEvent, EventKind, parse_event
 from ..domain.classifier import Classification, Marker, classify, rules_version
 from ..domain.errors import ConflictError
@@ -447,6 +448,24 @@ class DialogueInterpreter:
     def _log(self, direction: str, text: str) -> None:
         self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
 
+    async def _why_no_code(self) -> str:
+        """What the account's own Telegram actually holds, when no code could be read.
+
+        *"No login code arrived"* was the whole of what a run said, and it is not an answer to
+        "why?". The operator cannot tell *Telegram never sent one* from *it is sitting right
+        there and we called it stale* from *the connection was down the whole time* — and those
+        need opposite responses. `verification._explain_missing_code` was written for exactly
+        this question (§90) and reached only the hand-sale.
+
+        Total: a run must not fail because the explanation failed.
+        """
+        try:
+            return verification._explain_missing_code(
+                await self.account_client.service_chat_state()
+            )
+        except Exception as exc:  # pragma: no cover - the fallback is the old sentence
+            return f"no login code arrived ({exc.__class__.__name__} reading the service chat)"
+
     def _stage(self, stage: OfferStage) -> None:
         """Publish the live position, with the transcript so far as its timeline.
 
@@ -686,12 +705,43 @@ class DialogueInterpreter:
                     break
                 attempts = int(step.get("attempts", self.buyer.code_attempts))
                 wait = int(step.get("wait_s", self.buyer.code_wait_seconds))
-                code = None
-                for _ in range(max(1, attempts)):
-                    self.otp_attempts += 1
-                    code = await self.account_client.wait_for_login_code(wait)
-                    if code:
-                        break
+
+                # Look in the chat before listening for what might come — and again after
+                # every miss.
+                #
+                # `wait_for_login_code` is an update handler: it fires when Telegram *pushes*
+                # a new message. That is the right primitive and it is not sufficient on its
+                # own, because a push that lands while the socket is down is never delivered.
+                # These accounts dial through a residential SOCKS5 exit, and on 2026-09-02 the
+                # run's connection to the account's DC was being reset every few seconds
+                # ("0 bytes read on a total of 8 expected bytes"). TG GET said *"The code sent
+                # to number +963986686412"*, Telegram sent it, and three 40-second waits heard
+                # nothing at all — while the code sat in the account's own service chat the
+                # whole time. Selling the same stock by hand found its code in five seconds,
+                # because `verification.read_login_code` has always read the chat first.
+                #
+                # So the run now does what the hand-sale does. Same two calls, same order, and
+                # `recent_login_code` bounded by the same freshness window, so a stale code
+                # from an earlier attempt can never be handed over as this one's.
+                recent_s = get_settings().login_code_recent_seconds
+                code = await self.account_client.recent_login_code(recent_s)
+                if code:
+                    self._log("system", "the login code was already in the account's chat")
+                else:
+                    for _ in range(max(1, attempts)):
+                        self.otp_attempts += 1
+                        code = await self.account_client.wait_for_login_code(wait)
+                        if code:
+                            break
+                        # A miss here means "no update arrived", which is not the same as "no
+                        # code exists". Ask the chat itself before spending another attempt.
+                        code = await self.account_client.recent_login_code(recent_s)
+                        if code:
+                            self._log(
+                                "system",
+                                "no update arrived, but the code was in the account's chat",
+                            )
+                            break
                 self.otp_received = bool(code)
                 if code:
                     # Captured, not yet sent. The code is held for a beat before it goes over,
@@ -724,7 +774,12 @@ class DialogueInterpreter:
                         self._log("out", "«login code»")
                         self._stage(OfferStage.CODE_SENT)
                 else:
-                    self._log("system", "no login code arrived")
+                    # "No code arrived" is not an answer to "why?", and the automated run is
+                    # where the operator can see least. `_explain_missing_code` reads what the
+                    # account's own service chat actually holds — nothing at all, a code too
+                    # old to use, or messages that are not codes — and those need opposite
+                    # responses. It was written in §90 and wired only into the hand-sale.
+                    self._log("system", await self._why_no_code())
 
             elif verb == "send_secret":
                 # Never improvises: no stored password means the offer stops here (R2).

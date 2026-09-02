@@ -682,6 +682,46 @@ def open_quarantine_count(session: Session) -> int:
     return int(numbered) + int(nameless)
 
 
+def resolve_quarantine(
+    session: Session,
+    *,
+    ids: list[int] | None = None,
+    reason: str | None = None,
+) -> list[QuarantineItem]:
+    """Mark open quarantine items as dealt with. Returns the rows that changed.
+
+    ``resolved_at`` has always meant *no longer open*, and until now exactly one thing wrote
+    it: a later import supplying an orphan's missing half. That leaves no exit for the case
+    that actually fills a quarantine — a session Telegram refused (**D41**). Those files are
+    correct, kept on purpose, and there is nothing to fix about them; but *"144 number(s)
+    could not become accounts"* counted them for ever, and a notice nobody can act on is one
+    the operator learns to ignore (`services/notifications`).
+
+    **Nothing is deleted.** The files stay in ``data/quarantine/`` with their verdict, which
+    is the whole reason quarantine exists rather than a silent skip (**F1**, **F2**). This
+    only records that a person has seen them. Re-importing a resolved pair still works: the
+    import path looks for an *open* item to close, finds none, and quarantines afresh if
+    Telegram refuses it again.
+
+    ``ids`` names exact rows; ``reason`` takes every open row of one kind; neither takes all
+    of them, because "clear everything" is not a thing to do by accident.
+    """
+    if not ids and not reason:
+        raise ImportPathError("Say which quarantine items to resolve: ids, or a reason.")
+
+    stmt = select(QuarantineItem).where(QuarantineItem.resolved_at.is_(None))
+    if ids:
+        stmt = stmt.where(QuarantineItem.id.in_(ids))
+    if reason:
+        stmt = stmt.where(QuarantineItem.reason == reason)
+
+    now = utcnow()
+    changed = list(session.scalars(stmt))
+    for item in changed:
+        item.resolved_at = now
+    return changed
+
+
 def validate_source(path_str: str, settings: Settings | None = None) -> Path:
     settings = settings or get_settings()
     if not path_str or not path_str.strip():

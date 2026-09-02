@@ -9777,3 +9777,85 @@ but not a bug.
 `app/server/services/proxies.py` · `app/server/services/notifications.py` ·
 `app/server/worker.py` · `tests/test_a_notice_is_about_this_installation.py` ·
 `docs/DATABASE.md` · `docs/TODO.md` · SESSION.md.
+
+## 113 · 2026-09-02 — "Clear the quarantine and the dead task", and neither could be
+
+The operator asked for two notices to be cleared. Both turned out to have no way to clear
+them, which is the one thing `services/notifications` opens by forbidding:
+
+> Every item names the screen that fixes it. **A notification you cannot act on is a worry
+> with no exit, and the operator learns to ignore the bell.**
+
+**"144 number(s) could not become accounts."** `quarantine_items.resolved_at` has existed
+since P0, and exactly one thing ever wrote it: a later import supplying an orphan's missing
+half. Nothing else could. So the artefacts that actually fill a quarantine — sessions Telegram
+refused (**D41**), which are correct, kept on purpose and have nothing to fix about them —
+counted for ever.
+
+**"1 task(s) failed past their retries."** `dead` is terminal, and the only exit the app
+offered was **retry** — no exit at all for work that fails the same way every time. The row
+here is a conversation scan against an account Telegram will not finish signing in to, dead on
+attempts one, two and three alike.
+
+### Two answers, neither of which pretends anything
+
+`POST /quarantine/resolve` takes `ids` or a `reason`, and **deletes nothing**: the files stay
+in `data/quarantine/` with the verdict Telegram gave, which is the whole reason quarantine
+exists rather than a silent skip (**F1**, **F2**). Asking for neither is refused — there is no
+"empty it" by default, because a quarantine is what an import could not turn into accounts and
+clearing it should be a thing somebody chose.
+
+`POST /tasks/{id}/dismiss` sets `tasks.acknowledged_at` (migration `c9e4b1f83d70`). The state
+stays `dead`, the error stays readable, the attempt count stays as it was. It records only
+that a person has seen it. **Retry clears the acknowledgement**, because a task queued again is
+not one anybody has accepted the failure of — if it dies a second time that is news again.
+
+### Run against the operator's live database
+
+A safety copy of `app.db` was taken first, and the migration rehearsed on a *copy*: a plain
+`ADD COLUMN`, no table rebuild, 819 task rows intact.
+
+| | |
+|---|---|
+| Quarantine files resolved | 296 |
+| Numbers they represent | 144 |
+| Quarantine rows deleted | **0** |
+| Dead tasks dismissed | 1 |
+| Dead task rows deleted | **0** |
+| Feed before / after | 6 notices → **4** |
+
+The four that remain are all true and all have an action: 14 of 97 exits down, 10 unreadable
+price lines, one unread reply on offer 885, and BOT - STAR not answering `/cap`.
+
+### Found on the way, and deliberately not fixed here
+
+**The fixed-width timestamp rule does not hold for a response model.** `FixedWidthJSONResponse`
+normalises a datetime inside a plain dict — `2026-09-02T01:01:40.708Z` — and leaves one inside
+a Pydantic model alone: `…708269Z`. `jsonable_encoder` hands a `BaseModel` to Pydantic, which
+stringifies datetimes before the custom encoder ever sees them. Nearly every endpoint declares
+a `response_model`, so nearly every timestamp this API emits is the *unnormalised* form —
+including `/audit`, which is where the original CI failure happened.
+
+`test_timestamps_sort_as_text` has an end-to-end case named for exactly this, and it passes
+because it renders a **plain dict**. The bug the class was written to prevent is still live one
+layer over.
+
+This surfaced because a new test compared a just-written timestamp with the same value read
+back, and the two differed. It is unrelated to what was asked, it changes the shape of every
+response body, and it deserves its own change and its own CI run, so it is on the TODO rather
+than in this commit.
+
+### Verified
+
+Sixteen new tests: resolving by reason and by id, a reason taking only its own kind, refusing
+to resolve nothing in particular, both operations written to the audit log, the dead task
+dismissed without anything else about it changing, only a dead task being dismissable,
+idempotence, retry making it news again, one dismissal leaving the others reported, and both
+endpoints needing an unlocked session. Full suite green.
+
+### Files
+
+`app/server/migrations/versions/c9e4b1f83d70_a_notice_with_no_exit_gets_one.py` (new) ·
+`tests/test_a_notice_can_be_acted_on.py` (new) · `app/server/infra/models.py` ·
+`app/server/services/importing.py` · `app/server/services/notifications.py` ·
+`app/server/api/routes/imports.py` · `app/server/api/schemas.py` · `docs/TODO.md` · SESSION.md.

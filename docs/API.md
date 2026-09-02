@@ -257,6 +257,14 @@ GET    /imports/active           unfinished runs, newest first (≤5), each with
                                  hook: the page reads it on mount and resumes polling
                                  instead of depending on transient browser state
 GET    /quarantine               ?reason=          what was skipped and why   (F1, F2)
+POST   /quarantine/resolve       {ids | reason} -> mark open items as seen. NOTHING IS
+                                 DELETED: the files stay in data/quarantine/ with the verdict
+                                 Telegram gave, which is what separates quarantine from a
+                                 silent skip (F1, F2). `resolved_at` had exactly one writer
+                                 until now -- a later import supplying an orphan's missing
+                                 half -- so the artefacts that actually fill a quarantine, the
+                                 sessions Telegram refused (D41), counted for ever. Asking for
+                                 neither ids nor a reason is a 400: there is no "empty it"
 GET    /onboarding               the six steps from an empty app to a live sale, each read
                                  from the tables: seller · import · verify · prices · dry_run · live
 ```
@@ -274,7 +282,15 @@ POST   /tasks/{id}/retry         re-queue a failed or dead task. An import start
                                  run row and re-reads the folder — duplicates are skipped by
                                  B1, which is what makes that safe. A scan reuses its own
                                  `scan_id`, so a retry replaces its rows instead of doubling
-                                 them
+                                 them. Clears any dismissal: a task queued again is not one
+                                 anybody has accepted the failure of
+POST   /tasks/{id}/dismiss       accept that a DEAD task will not succeed, and stop being
+                                 told about it. `dead` is terminal, so "background work gave
+                                 up" counted the row for ever and retry was the only exit --
+                                 no exit at all for work that fails the same way every time.
+                                 Changes nothing else: the state stays `dead`, the error and
+                                 the attempt count stay readable. 409 on any other state,
+                                 because a pending task may yet run
 ```
 
 ### Buyers, dialogues and markers

@@ -432,6 +432,22 @@ class ImportReportOut(BaseModel):
     """Sanitized fatal-failure message, when ``status == "failed"``."""
 
 
+class QuarantineResolveIn(BaseModel):
+    """Which open quarantine items to mark as seen. Nothing is deleted.
+
+    Either is enough; neither is refused. There is no "all" on purpose — a quarantine holds
+    the artefacts an import could not turn into accounts, and emptying it should be a thing
+    somebody chose, not a default.
+    """
+
+    ids: list[int] | None = None
+    reason: str | None = Field(
+        default=None,
+        pattern="^(orphan_session|orphan_sidecar|bad_sidecar|bad_session|legacy_marker"
+        "|collision|dead_session|banned_account)$",
+    )
+
+
 class QuarantineOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -521,6 +537,9 @@ class TaskOut(BaseModel):
     result: dict | None
     created_at: datetime
     updated_at: datetime
+    acknowledged_at: datetime | None = None
+    """Set when the operator accepted that a dead task will not succeed. The state stays
+    ``dead``: this says a person has seen it, not that the work ran."""
 
 
 class TwoFactorRequest(BaseModel):

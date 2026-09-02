@@ -427,6 +427,7 @@ class DialogueInterpreter:
         dry_run: bool = True,
         on_stage=None,
         should_cancel=None,
+        chat_already_open: bool = False,
     ) -> None:
         self.seller = seller
         self.account_client = account_client
@@ -435,6 +436,25 @@ class DialogueInterpreter:
         self.dry_run = dry_run
         self.on_stage = on_stage
         self.should_cancel = should_cancel
+        #: Has this run already opened the conversation with this buyer?
+        #:
+        #: A step marked ``once_per_run`` is skipped when it has. TG GET's dialogue opens with
+        #: ``/start`` — a *reset*, so the number cannot land in whatever flow the bot was left
+        #: in — and then waits for its menu. That is worth doing once. Doing it before every
+        #: account spent a round trip each time (2 s at best, 11 s on one of the operator's own
+        #: offers) re-reading a menu the run had already read.
+        #:
+        #: Skipping it is safe, and safe in a specific way rather than a hopeful one: if the
+        #: bot has drifted into another flow the number is answered with something the markers
+        #: do not know, `buyer_acknowledged` stays false, and **no login code is sent** — so the
+        #: account is not handed over. That is the same guard that held on 2026-09-01 when TG
+        #: GET was sitting in its withdraw flow and called a phone number an invalid USDT
+        #: address.
+        #:
+        #: TG-Lion's opener is ``/sell``, which is not a reset but the command that starts one
+        #: sale. It carries no flag and runs every time, which is why this is dialogue data
+        #: (**D17**) and not a rule in here.
+        self.chat_already_open = chat_already_open
         self.stage: OfferStage | None = None
         self.transcript: list[dict] = []
         #: A login code is submitted **once**. The flag is per interpreter, and an interpreter
@@ -518,6 +538,11 @@ class DialogueInterpreter:
             if verb not in self.VERBS:
                 self._log("system", f"unknown dialogue step {verb!r}; stopping")
                 break
+
+            # An opener the run has already performed. Skipped silently: saying "skipped
+            # /start" once per account would be the same noise in a different column.
+            if step.get("once_per_run") and self.chat_already_open:
+                continue
 
             if verb in ("send", "submit_account"):
                 # A number is handed over the way a person hands it over: **E.164, with the
@@ -973,6 +998,9 @@ async def run_offers(
     failure: str | None = None
     errors_in_a_row = 0
     blocked_in_a_row = 0
+    #: Set the moment the first account has been through, so the buyer's opening step — a
+    #: reset the run has already performed — is not repeated for the rest.
+    chat_opened = False
     try:
         seller_client = await gateway.seller_session(
             seller_phone, seller_session_path(seller_phone)
@@ -994,7 +1022,12 @@ async def run_offers(
                     version,
                     actor,
                     retry_tried=retry_tried,
+                    chat_already_open=chat_opened,
                 )
+                # One conversation, several accounts. Only what the buyer's own dialogue
+                # marks `once_per_run` is skipped from here on; everything else still runs
+                # for every number.
+                chat_opened = True
                 # One account through the door before the next one is offered. A batch that
                 # handed over five numbers and then signed out five times would leave every
                 # one of them live during the others' dialogues, which is the exact state
@@ -1412,6 +1445,7 @@ async def _offer_one(
     version: str,
     actor: str,
     retry_tried: bool = False,
+    chat_already_open: bool = False,
 ) -> OfferOutcome:
     with session_scope() as session:
         buyer = session.get(Buyer, buyer_id)
@@ -1499,6 +1533,7 @@ async def _offer_one(
         buyer,
         dry_run=dry_run,
         on_stage=_stage_writer(offer_id),
+        chat_already_open=chat_already_open,
         # Asked only while a login code is being held. `stop` is otherwise honoured *between*
         # accounts — never mid-settlement (OPERATIONS §3) — but the held code is the one point
         # inside an offer where stopping is still free, because nothing has been handed over.

@@ -7,7 +7,14 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §116 — **the first fully automated sale**: two
+Last updated: **2026-09-02** (SESSION.md §117 — TG GET's `/start` is a *reset*, and a reset
+is worth doing once per conversation rather than once per number: three sold accounts opened
+with the same two steps against a bot the run had already greeted, costing 2 s at best and
+11 s on one of them. Both steps now carry `once_per_run`, which the interpreter skips after
+the first account. It is dialogue data because the buyers differ — TG-Lion's `/sell` starts
+one sale and runs every time — and skipping is safe in a specific way: a bot in the wrong
+flow answers with something no marker knows, so no code is sent and no account is handed
+over. §116 — **the first fully automated sale**: two
 Venezuelan numbers to TG-Lion, 2 of 2 offered, 2 sold, $1.60 pending, with the transcript
 reading *"the login code was already in the account's chat"* — §115's fix, working. Three
 things came off watching it: the console timeline is boxed and scrolled, because a six-line

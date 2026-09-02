@@ -183,11 +183,21 @@ SEEDS: tuple[BuyerSeed, ...] = (
             # This is TG GET's opener, not the system's. Each bot has its own workflow,
             # wording and menu (**D17**) — TG-Lion opens with `/sell`, and a bot that wants
             # something else says so in its own dialogue, not in the interpreter.
-            {"step": "send", "text": "/start"},
+            # `/start` is a *reset*, so the number cannot land in whatever flow the bot was
+            # left in — and a reset is worth doing once per conversation, not once per number.
+            # Repeating it cost a round trip before every account (2 s at best, 11 s on one of
+            # the operator's own offers) to re-read a menu the run had already read.
+            #
+            # Skipping it for the rest is safe in a specific way: if the bot has drifted into
+            # another flow, the number is answered with something the markers do not know,
+            # `buyer_acknowledged` stays false and **no login code is sent**, so the account is
+            # not handed over. That is the guard that held on 2026-09-01 when this bot was
+            # sitting in its withdraw flow and called a phone number an invalid USDT address.
+            {"step": "send", "text": "/start", "once_per_run": True},
             # Waited for, not fired and forgotten: the number must not overtake the reset.
             # It also gives the rehearsal something real to prove — that the seller account
             # reaches this bot, that the pinned peer is the right one, and what it says.
-            {"step": "await", "kind": "prompt", "timeout_s": 20},
+            {"step": "await", "kind": "prompt", "timeout_s": 20, "once_per_run": True},
             {"step": "submit_account"},
             {"step": "await", "kind": "code_requested", "timeout_s": 60},
             {"step": "read_otp"},

@@ -10086,3 +10086,58 @@ so in the transcript, and a dialogue naming its own hold still running fast. Ful
 `app/web/src/features/inventory/RunConsole.tsx` · `app/web/src/styles.css` ·
 `app/server/services/selling.py` · `tests/test_the_login_code_is_held_before_it_is_sent.py` ·
 SESSION.md · docs/TODO.md.
+
+## 117 · 2026-09-02 — A reset is worth doing once, not once per number
+
+Three more Venezuelan numbers to TG GET, **3 of 3 offered, 3 sold, $2.40 pending**. Every one
+of the three opened the same way:
+
+```
+00:00  sent   /start
+00:11  buyer  Welcome to the account receiving bot! - To start, send the default account
+00:11  sent   +584149144641
+```
+
+`/start` is a **reset**. It puts the bot back at the top of its own flow so the number cannot
+land in whatever the bot was left in, and it earned its place: on 2026-09-01 this bot was
+sitting in its withdraw flow and answered a phone number with *"Sorry, this is not a valid
+address USDT"*. Worth doing.
+
+Worth doing **once per conversation**. Doing it before every account paid a round trip each
+time — 2 seconds at best, **11** on the second of the operator's three — to re-read a menu the
+run had already read and that had not changed.
+
+### A flag on the step, not a rule in the interpreter
+
+`{"step": "send", "text": "/start", "once_per_run": true}`, and the same on the prompt wait
+beneath it. The run sets `chat_already_open` after the first account is through, and the
+interpreter skips any step carrying the flag. Silently — announcing "skipped /start" once per
+account would be the same noise in a different column.
+
+It has to be data (**D17**), because the two buyers differ in exactly this. TG-Lion's opener is
+`/sell`, which is not a reset but the command that starts one sale; it carries no flag and runs
+for every number. A rule in the interpreter could not tell those apart.
+
+### Why skipping it is safe, specifically
+
+Not "the bot is probably fine". If the bot *has* drifted into another flow, the number is
+answered with something the markers do not know, `buyer_acknowledged` stays false, and **no
+login code is read or sent** — so the account is not handed over. That is the same guard that
+held in the withdraw-flow case, and a test rebuilds that exact reply against a run that skipped
+the reset to prove it still does.
+
+### Verified
+
+Seven tests: the first number still resets, every number after it does not, the skipped step
+takes its wait with it, an unflagged opener still runs every time, the withdraw-flow reply
+costing no account, a number still reaching the buyer and still being sold, and the seed
+carrying the flag on TG GET and not on TG-Lion. Migration `d1c8b47e6a92` rehearsed against a
+**copy** of the operator's database: both opening steps flagged, the rest of the dialogue
+byte-identical, TG-Lion untouched. Full suite green.
+
+### Files
+
+`app/server/migrations/versions/d1c8b47e6a92_one_reset_per_conversation_not_per_number.py`
+(new) · `tests/test_the_reset_happens_once_per_conversation.py` (new) ·
+`app/server/services/selling.py` · `app/server/services/buyers.py` · SESSION.md ·
+`docs/TODO.md`.

@@ -7,7 +7,16 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §117 — TG GET's `/start` is a *reset*, and a reset
+Last updated: **2026-09-02** (SESSION.md §118 — **every document squared against the build**.
+Twelve sessions of shipped work had no documentation pass behind them, which is **N26** firing
+again. Corrected across all fifteen files plus the README: a buyer-adapter port that was never
+built, a `--safe-mode` flag that does not exist, four Settings tabs where there are three, a
+worker described as 4–8 wide when it has always been serial, backups "14 daily / 8 weekly"
+with two files contradicting each other, and `GET /settings` listed as unbuilt a hundred lines
+below its own documentation. Test counts of 426, 477, 727 and 777 are all 1,083. Five locked
+decisions (**D49**–**D53**), two findings (**N27**, **N28**), two business rules and three
+runbook incidents went in. The removed dry-run ritual was still being prescribed by five
+documents *and two refusal strings in the code*. §117 — TG GET's `/start` is a *reset*, and a reset
 is worth doing once per conversation rather than once per number: three sold accounts opened
 with the same two steps against a bot the run had already greeted, costing 2 s at best and
 11 s on one of them. Both steps now carry `once_per_run`, which the interpreter skips after
@@ -202,12 +211,11 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       (§101 closed the *refused sale is chased for ever* half of this: `rejected_at` is written
       now, and the Sales page shows *refused* as its own state.)
 
-- [ ] **The first deliberate dry run, and after it the first automated live one.** Live runs are
-      off on every buyer, and since **D48** that switch — plus the token and the typed buyer
-      name — is the whole gate: safe mode stays on and a run opens the door for its own
-      accounts only. Selling by hand is proved end to end; the automated path is proved end to
-      end against the fake (§96: dry → live → receipt → sign-out → the credit read from the
-      record) and has still never signed anything out against a real buyer on this machine.
+- [x] **The first automated live run** (done §115–§117). Live runs are on for all four buyers,
+      and **23 accounts have been offered, handed over, signed out and settled by live runs**
+      against real buyers, worth $15.30 at their own quoted prices. What stood in the way was
+      not the gate: it was the login code, which the run read with a live update listener alone
+      while the hand-sale beside it had always asked the account's own service chat first.
 
 ---
 
@@ -237,19 +245,25 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 - [ ] **BOT - STAR and NewOne still rehearse nothing.** Both dialogues open at `submit_account`,
       which `dry_run` skips, so their dry runs transmit nothing while the console promises "The
       buyer is greeted" and "read the transcript". TG GET was fixed with its own `/start`
-      opener (§105); these two need their own openers observed, not guessed (**D17**).
+      opener (§105); these two need their own openers observed, not guessed (**D17**). Less
+      urgent since §115 removed the *Dry run* button from the selling dialog — a rehearsal is
+      no longer a step in the operator's flow — but the API still takes `dry_run` and the
+      console still renders one, so the promise is still made where it is still reachable.
 
 - [ ] **A rehearsal reports the buyer "Answered".** `RunConsole.tsx:81` falls through to
       `offer.verdict ? "Answered"`, and a dry run sets `verdict = "rehearsed"` — so a rehearsal
       that contacted nobody claims the buyer replied. VERIFICATION reads "Rehearsed" correctly
       from the same field.
 
-- [ ] **Safe mode says both things at once.** The banner reads *"Safe mode is off. A live run can
-      sign accounts out"*; the sell modal's footnote reads *"Safe mode stays on: the run opens
-      the door for these accounts only"*. Same words, two meanings, one screen.
+- [x] **Safe mode says one thing** (done §106). The banner is gone — a standing state is not an
+      event — and safe mode is an indicator in the header, one click from the switch that moves
+      it on the Site Settings page. The sell dialog no longer footnotes it at all.
 
-- [ ] **One buyer message can bury a whole run.** TG GET's `/cap` reply is ~200 country lines and
-      renders as a single timeline entry, pushing every real event off the screen. The console
+- [~] **One buyer message can bury a whole run.** TG GET's `/cap` reply is ~200 country lines and
+      renders as a single timeline entry. §116 bounded the timeline — it is boxed, capped and
+      scrolled inside itself, so it can no longer push the table and the stop control off the
+      window — but a single 200-line entry still fills that box. Clamping the *entry* is the
+      part still open. The console
       needs to fold a long message behind a summary line.
 
 - [ ] **`serve.lock` refuses a restart for a few seconds after a hard stop.** `_pid_alive` uses

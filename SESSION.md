@@ -10,41 +10,43 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-08-31 (night)
+## Where this stands · 2026-09-02
 
 *Read from `data/app.db` (read-only), not from memory. Replace this block each session
 rather than appending to it; the dated entries below are the history.*
 
 > ⚠️ **This block describes ONE workstation.** `data/` is git-ignored, so the database does not
-> travel with the code. **This reading is from the laptop, `D:\Projects\TG_Sell_Automation`.**
-> The previous block described the office desktop and its 19-account batch; none of that is
-> here. Always re-read this block from the machine you are on.
+> travel with the code. This reading is from the laptop at
+> `D:\Projects\Sell  Automations\TG_Sell_Automation`. Always re-read it on the machine you
+> are on.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `dev` and `main` at §78, identical, pushed. The §77 push turned CI red on both branches — three shell-cache tests that pass only where `app/web/dist` exists, which is every workstation and no CI runner. §78 made them hermetic; **both re-runs finished green** |
-| **Tests** | **693 run — 688 passed, 5 skipped, 0 failed** (`pytest -q`, laptop, 2026-08-31; the acceptance tests ran — the real folders are here) |
-| **Gates** | `ruff check` and `ruff format --check` clean on the changed file; **CI green on `dev` and `main`** (runs 33413479106 · 33413481852, both matrix legs + web + secret scan) |
-| **Schema head in code** | `e2f7a9c14d58` — `account_conversations.details`. §78 added no migration |
-| **Runtime here** | **Python 3.12.10** — the pinned version. The office desktop runs 3.14; CI covers both |
-| **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of both leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
+| **Branch** | `dev`, one commit ahead of `origin/dev` and not pushed at the operator's request. `main` is at PR #6 (`b3bdc0e`); §113–§117 have not been merged to it |
+| **Tests** | **1,083 — 1,078 passed, 5 skipped, 0 failed** across **89 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Gates** | `ruff check` and `ruff format --check` clean over `app/` and `tests/`; `npm run build` clean |
+| **Schema head in code** | `d1c8b47e6a92` — TG GET's `/start` marked `once_per_run`. 35 migrations |
+| **CI** | The `server` job runs ~7 min per matrix leg (3.12 and 3.14). It was 23 min until §110 |
+| **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
 
-**This laptop's data — reset to fresh by request (§78).**
+**This laptop's data.**
 
 | | |
 |---|---|
-| **Database** | every table **empty**; only the schema stamp and the `settings` row `vault.key` remain. That row is the wrapped vault key — deleting it would brick every `.enc` backup, so a wipe keeps it. Same passphrase as before |
-| **Vault** | `accounts/` and `sellers/` empty. The 50 imported accounts and both seller logins are gone from the live tree; sellers must be re-linked (SMS) before anything dials |
-| **Quarantine · logs** | empty; `data/logs/app.jsonl` and `run.logs` truncated |
-| **Backups** | 8 encrypted pairs kept (newest 2026-08-31 13:26, restorable via `backup --restore`), **plus** a plaintext cold snapshot of the pre-wipe state at `data/backups/pre-fresh-20260831/` (`app.db` + `vault.zip`, verified to hold the 50 accounts and 7 sales). Delete that folder once the fresh start is confirmed. The pre-encryption plaintext leftovers (2026-08-25 pair, `app.db.bak-20260828-import-wipe`) are deleted |
-| **Safe mode** | **ON** — `TGSELL_SAFE_MODE=true` restored in this laptop's `.env`, closing §77's owed item *on this machine*. The office desktop's `.env` still carries `false` and still needs the same flip |
+| **Stock** | 78 accounts held: **23 sold** and **55 quarantined**. Nothing sellable is left on this machine — the run sold it |
+| **Automated sales** | **23 accounts offered, handed over, signed out and settled by live runs**, worth **$15.30** at the buyers' own quoted prices. That is the milestone: before §115 the automated path could not read a login code at all |
+| **The books** | 745 sale rows, 726 verified. 722 of them are reconstructed from the buyers' own ninety days of chat; 11 came from live runs and 12 from hand-sales |
+| **Sellers** | one connected Telegram account, authorised and active |
+| **Exits** | 78 in service of 254 rows — the other 176 were retired by §112 because no account we still hold dials through them |
+| **Quarantine** | 19 numbers open. The 144 that §113 resolved are still on record, marked seen, with their files untouched in `data/quarantine/` |
+| **Buyers** | all four have live runs enabled |
+| **Safe mode** | **OFF** — the operator's own setting, changed from Site Settings and audited. Worth revisiting: a live run opens its own per-account window (**D48**) and never needs the baseline off |
+| **Backups** | 26 encrypted pairs written; the daily job is on. A pre-change copy of `app.db` sits at `data/backups/app.db.before-clear-20260902-070332` |
 
-**Next, in order.** See [`docs/TODO.md`](docs/TODO.md), where §74's five findings are now the
-top of the *found by the first real import* list. The two worth doing first are the worker's
-real concurrency and the exit check's place in the queue: together they turned a thirteen-minute
-scan into thirteen minutes of screens saying "exit not working" about working exits.
+**Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The two items still blocked on the
+operator are the git-history purge of the leaked secrets and the vault-passphrase rotation.
 
 ---
 
@@ -10141,3 +10143,74 @@ byte-identical, TG-Lion untouched. Full suite green.
 (new) · `tests/test_the_reset_happens_once_per_conversation.py` (new) ·
 `app/server/services/selling.py` · `app/server/services/buyers.py` · SESSION.md ·
 `docs/TODO.md`.
+
+## 118 · 2026-09-02 — Every document squared against the build, A to Z
+
+Twelve sessions of shipped work (§106–§117) with no documentation pass behind them. **N26** —
+*"documents drift toward the design and away from the build, and the drift is invisible"* — is
+the finding this file's own analysis calls most likely to recur, and it had.
+
+Three read-only surveys compared all fifteen documents against the code line by line. What
+they found, in shape rather than in list:
+
+**Claims that had become false.** A `BuyerAdapter` protocol with two implementations in an
+`infra/buyers/` package — none of which was ever built, and none of which should be, because a
+buyer is a row and not a subclass. A `--safe-mode` flag on no entrypoint. `offer_machine.py`
+and `sellability` in the pure-domain list, neither of which exists. Four Settings tabs where
+there are three. A four-step first-run checklist that has five steps, and a six-step one that
+has five. Eleven tour stops where there are ten. A worker described as running verification
+"4–8 wide" when it has always run one task at a time. Backups "14 daily / 8 weekly" when there
+is no weekly tier — with DATABASE and SECURITY contradicting each other on that page. And
+`GET /settings` listed as *not built* a hundred lines below its own documentation.
+
+**Counts.** 426 tests in three places, 477 in a fourth, 777 in the README, 727 in its own
+technology table. It is 1,083 across 89 files. Schema head `b5e2a1c8f3d7` in one file and
+`d4a7f1b60e29` in another; it is `d1c8b47e6a92`, over 35 revisions. Three active buyers in five
+documents; there are four, and have been since §100.
+
+**The ritual nobody could perform.** *"Dry-run first, read the transcripts, then turn live runs
+on"* survived in PRODUCT, BUYERS, ROADMAP, ANALYSIS, OPERATIONS — and in two refusal strings in
+the code itself, which is worse, because the app was telling the operator to press a button
+§115 had removed. What lifts a live block is the buyer's own `live_runs_enabled` switch and
+automated settlement support; a rehearsal lifts neither, and never did.
+
+### What went in
+
+**Five locked decisions** for work that had been shipped without one — **D49** the once-per-run
+reset, **D50** reading the login code where the hand-sale reads it, **D51** the half-second
+floor under the hold, **D52** exit retirement, **D53** one selling dialog. Each with its cost
+and what would overturn it, which is what the file is for. **D23**, **D44** and **D48** were
+amended rather than replaced, because the reasoning still holds and only the world moved.
+
+**Two findings**, in the table where every other finding lives. **N27**: an event-driven read is
+not sufficient over an unstable exit — the general form of §115, worth carrying because the
+next one will look different and fail the same way. **N28**: rows that outlive the thing they
+belonged to are never collected, which is §112 and will not be the last of its kind.
+
+**Two business rules.** **B6b**, a buyer's opening command may be a reset and a reset runs once
+per conversation. **B7a**, the guard on the one-way door is a switch and its state is always on
+screen.
+
+**Three operational incidents** that had happened and had no runbook entry: a run queued with
+nothing to look at, a run that heard no login code, and a bell that would not go quiet.
+
+### Also corrected, in code
+
+Two refusal strings prescribing the removed rehearsal. Three stale counts inside the
+onboarding components themselves — "Six steps", "eleven stops", "the six steps" — which is the
+same drift one layer down. And `requirements.txt`'s header, which claimed Telethon was
+vendored; it is pinned and not vendored, and TECHNOLOGY.md said so while the file next to it
+said the opposite.
+
+### Verified
+
+`test_docs_match_the_build` green throughout — every endpoint the documents call real exists,
+every table documented exists, every library named is installed, every file cited is present
+and every markdown link resolves. Full suite green; `npm run build` clean.
+
+### Files
+
+README.md · SESSION.md · all fifteen of `docs/` · `requirements.txt` ·
+`app/server/api/routes/selling.py` · `app/server/services/selling.py` ·
+`app/web/src/features/onboarding/GettingStarted.tsx` ·
+`app/web/src/features/onboarding/tourSteps.tsx`.

@@ -25,14 +25,14 @@ and whether an account is destroyed.
 | **Peer id** | **7407502440** | **7727979280** | **6507648134** | **7791593059** |
 | Monthly users | 108,859 | 4,856 | 21,158 | 2,629 |
 | Transport | bot chat (inline keyboard) **+ mini app** | bot chat (plain) | **mini app** | bot chat |
-| Sell entry | **`/sell`** → "Send phone number" | **send the account; no command at all** | "＋ Sell account" in the app | unknown |
+| Sell entry | **`/sell`** → "Send phone number", every number | **`/start`** first — a *reset*, sent `once_per_run` — then the account | "＋ Sell account" in the app | send the number; `/sell` is not a command here |
 | Price command | `/list` → *Sell* \| *Buy* — **not `/start`** | `/cap` | its channel only | via its channel |
 | Price format | `[🇺🇿]+998–UZ: 0.40$` — **flags are bracketed** | `🇽🇰XK +383 → $1` | `+964 \| Iraq \| 2.00$ \| 🇮🇶` — **flag last** | — |
 | Capacity | **`→ Full` inline in the price list** | not published | unknown | — |
 | Balance | `/settings` → `Balance sell \| 14.90 USD` | `/account` → `Total balance: 16.93$` | app: Balance / Pending / Income | — |
 | Tier | **VIP1** | — | Level 0 | — |
 | Channel | [@TGLion_API](https://t.me/TGLion_API) · peer `2335370166` (210K) | — | *NewOne Receiver News* · peer `3962208686` (22.6K) | `t.me/+WvuURnelU2kzM2Rk` |
-| Status | **active** — 26 sold, $17.65 held | **active** — 27 verified, $16.93 held | connected, unused | seeded **inactive** — but the second connected account holds **1,500 messages** with it since 10 Aug 2026 (found in the buyer record, 2026-08-29); not dormant, just unread |
+| Status | **active**, live runs on | **active**, live runs on | **active**, live runs on — read-and-assist only (**D20**) | **active** since §100, live runs on. Its protocol was read off 1,673 real messages and installed by migration `a7f3c81e40d2` |
 
 **Three corrections, and the last one was self-inflicted.** TG GET really does receive an
 account with no command at all. TG-Lion, however, *does* have `/sell` — it is the second entry
@@ -378,30 +378,52 @@ data:
 > is for. `{phone}` always interpolates the digits.
 
 ```jsonc
-// TG GET — no command; the account is submitted and the bot narrates
+// TG GET — a reset, the number, the code, the receipt
 [
+  { "step": "send",  "text": "/start", "once_per_run": true },      // a RESET, not a command
+  { "step": "await", "kind": "prompt", "timeout_s": 20, "once_per_run": true },
   { "step": "submit_account" },
-  { "step": "await",     "kind": "received",  "timeout_s": 60 },
+  { "step": "await",     "kind": "code_requested", "timeout_s": 60 },
+  { "step": "read_otp" },
+  { "step": "await",     "kind": "received",  "timeout_s": 120 },
   { "step": "capture",   "field": "quoted_price" },
   { "step": "capture",   "field": "verification_deadline" },
   { "step": "sign_out_required" },        // (c) above — the buyer will not verify otherwise
-  { "step": "await_final", "timeout_s": 3600 },
+  { "step": "await_final", "timeout_s": 60 },
   { "step": "classify" }
 ]
 
-// TG-Lion — a command, the number, the code, the receipt
+// TG-Lion — a command, the number, waiting to be asked, the code, the receipt
 [
   { "step": "send",        "text": "/sell" },        // the bot's own menu lists it
   { "step": "await",       "kind": "prompt",   "timeout_s": 60 },   // Send phone number
   { "step": "submit_account" },
+  { "step": "await",       "kind": "code_requested", "timeout_s": 90 },  // [🇸🇷]-Send Code
   { "step": "read_otp" },
   { "step": "await",       "kind": "received", "timeout_s": 180 },  // Account Received …
   { "step": "capture",     "field": "quoted_price" },
   { "step": "capture",     "field": "verification_deadline" },
-  { "step": "await_final", "timeout_s": 600 },
+  { "step": "await_final", "timeout_s": 45 },
   { "step": "classify" }                  // Congrats … Add x$  |  Freeze … No Add
 ]
 ```
+
+**`once_per_run` marks an opener that is a reset.** TG GET's `/start` puts the bot back at
+the top of its own flow so the number cannot land in whatever it was left in — the bot was
+once found sitting in its withdraw flow, answering a phone number with *"Sorry, this is not a
+valid address USDT"*. A reset is worth doing once per conversation, so both that step and the
+prompt wait beneath it carry the flag and are skipped for every number after the first
+(**D49**, migration `d1c8b47e6a92`). TG-Lion's `/sell` carries no flag: it is not a reset but
+the command that starts one sale, and it runs every time. That the two differ is exactly why
+this lives in the dialogue rather than in the interpreter (**D17**).
+
+**Both `code_requested` waits are load-bearing.** Neither bot asks for the code at the moment
+the number lands — TG-Lion answers `[🇸🇷]-Send Code +<number>` and TG GET `The code sent to
+number +…`, and only then does Telegram send anything. Reading immediately after submitting
+hunts for a code nobody has caused yet: the first live run burned all three attempts in 120 s
+and gave up seconds before the request arrived (**§77**). And when the code is read, it is read
+from the **account's own service chat first** and only then from a live listener (**D50**) —
+a push that lands while the exit is resetting is never delivered.
 
 **The TG-Lion script no longer presses anything.** It used to open with
 `press: "Sell Account"` — a button, and a *deep link* at that, which Telethon will not follow.
@@ -551,16 +573,21 @@ gap reconciliation closes (**D24**).
 3. Attach a price source and verify a few countries by hand.
 4. Import or write markers; the tester replays them against the captured corpus.
 5. Write the dialogue, or copy one and adjust.
-6. **Dry run 3–5 accounts and read every transcript.**
-7. Enable live runs. Any later marker or dialogue change turns that off again.
+6. **Enable live runs** — `buyer.live_runs_enabled`, on the Buyers page. That switch and
+   `supports_automated_settlement` are the *only* two things the server checks; a rehearsal
+   lifts neither, which is why it is no longer a prescribed step (**D53**).
+7. **Sell one account, watched**, and read its transcript in the run console. Any later marker
+   or dialogue change turns the switch off again, and this step repeats.
 
 ## 9. Per-buyer facts, as they are learned
 
 | Field | TG-Lion | TG GET | Prevents |
 |-------|---------|--------|----------|
-| Asks for the login code? | unknown | unknown | OTP timeouts (**R3**) |
-| Asks for the 2FA password? | unknown | unknown | The recorded TG-Lion failures (**R2**) |
-| Requires our session signed out? | unknown | **yes** | Unpaid, unverified sales |
+| Asks for the login code? | **yes** — `[🇸🇷]-Send Code +<number>` | **yes** — `The code sent to number +…` | OTP timeouts (**R3**) |
+| Asks for the 2FA password? | **yes** — `[⚠️]-Send Password [two-step]` → `SECRET_REQUIRED` | not observed | The recorded TG-Lion failures (**R2**) |
+| Requires our session signed out? | **yes**, on the receipt (**D29**) | **yes** | Unpaid, unverified sales |
+| Opener | `/sell`, every number — it starts one sale | `/start`, `once_per_run` — it is a reset | A number landing in whatever flow the bot was left in |
+| Signs out on a duplicate? | no | no | A duplicate reaching the one-way door on wording captured once |
 | Verification delay | immediate | 3600 s, 21600 s for `+44` | Counting money as final too early |
 | Capacity behaviour | `→ Full` in the list | refuses at submission | Runs that die halfway |
 | Rejection wording | `Freeze … No Add` | `Cannot verify …` | Verdicts falling through to `unknown` |

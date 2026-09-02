@@ -265,7 +265,7 @@ POST   /quarantine/resolve       {ids | reason} -> mark open items as seen. NOTH
                                  half -- so the artefacts that actually fill a quarantine, the
                                  sessions Telegram refused (D41), counted for ever. Asking for
                                  neither ids nor a reason is a 400: there is no "empty it"
-GET    /onboarding               the six steps from an empty app to a live sale, each read
+GET    /onboarding               the five steps from an empty app to a live sale, each read
                                  from the tables: seller · import · verify · prices · dry_run · live
 ```
 
@@ -427,8 +427,11 @@ request.
 ### Operations
 
 ```
-GET    /proxies                  + health, usage count
-POST   /proxies/check            {ids?} → 202
+GET    /proxies                  + health, usage count. **Exits in service only** — a row no
+                                 account we still hold dials through is retired, kept and not
+                                 listed (D41 leaves an exit behind every refused number)
+POST   /proxies/check            dial every exit in service now, synchronously, and return
+                                 the same shape as GET /proxies. No body, no task
 GET    /sellers                  connected seller accounts, each with its derived state
                                  (connected · paused · needs_reconnect · cooldown · error),
                                  role, chat counts and sync health                   (B28)
@@ -540,11 +543,19 @@ GET    /sellers/{phone}/conversations/export.csv   ?scan_id=  the same rows as U
 GET    /sellers/{phone}/conversations/export.json  ?scan_id=  the same rows typed — booleans,
                                  nulls for what an older scan never read, ISO-8601 dates —
                                  with the account and the scan alongside
-GET    /health                   version, safe mode, vault, worker, queue depth, accounts
+GET    /health                   version, safe mode, vault, worker, queue depth, accounts,
+                                 `sellable` (live stock — what the rail badges Inventory
+                                 with) and `open_quarantine` (in **numbers**, not files)
 GET    /jobs                     every scheduled job with its age and whether it is due
-GET    /tasks/{id}               one task's state and result — what the UI polls
-GET    /notifications            everything currently asking for a person, worst first
-GET    /onboarding               the six steps from an empty app to a live sale
+GET    /tasks/{id}               one task's state, result and `acknowledged_at` — what the
+                                 UI polls
+GET    /notifications            everything currently asking for a person, worst first. Every
+                                 item names a screen that can act on it, and each count is
+                                 about *this* installation: a sale reconstructed from a
+                                 buyer's own chat is not work owed, quarantine is counted in
+                                 numbers, and exit counts are over exits in service
+GET    /onboarding               the five steps from an empty app to a live sale — seller,
+                                 import, verify, prices, live. There is no rehearsal step
 GET    /audit                    ?entity=&action=&actor=&q=&from=&to=               (I8)
 GET    /audit/actions            the action names actually present, for the filter
 POST   /backup                   → 202 task: an **encrypted** database + vault snapshot
@@ -665,7 +676,6 @@ describes the design as though it were the build is the failure this list exists
 
 | Missing | What depends on it |
 |---------|--------------------|
-| `GET`/`PATCH /settings` | The Settings tabs in UI-UX §4.8 — staleness window, drop threshold, retention, breaker — have no backing. Those values are code constants |
 | `POST /buyers`, `PUT /buyers/{key}/dialogue` | **D17**/**B24**: "a buyer is a form and a dry run". Adding or re-scripting a buyer means a migration, not a form |
 | `POST /buyers/{key}/dialogue/dry` | Replaying a script against a recorded transcript before saving it |
 | `GET`/`POST /buyers/{key}/channels` | A price feed is attached by migration; **D22**'s pin-by-id is enforced in the seed |
@@ -674,7 +684,6 @@ describes the design as though it were the build is the failure this list exists
 | `POST /offers/{id}/record` | **D20**: the mini-app work-list result. Selling to NewOne goes through the hand-sale drawer instead, which does work |
 | `POST /sell/runs/{id}/pause`/`resume`/`retarget` | Workflow C's country-full switch to the next buyer. `stop` exists; these do not |
 | `GET /sell/runs/{id}`, `GET /offers/{id}` | A *static* run/offer detail. `GET /sell/runs/{id}/live` covers the case that mattered — watching one happen — and the list endpoints carry the rest |
-| `PATCH /sellers/{id}` | Relabelling or deactivating a connected account |
 
 ## 8. What this API deliberately does not have
 

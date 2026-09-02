@@ -23,7 +23,7 @@ export const MAIN_TOUR: TourStep[] = [
         <p className="mt-2">
           One rule underneath everything: an account is signed out — which deletes it —{" "}
           <strong className="text-ink">only after a buyer has confirmed a sale</strong>, and
-          never because a program misread a sentence. Two minutes of tour, eleven stops.
+          never because a program misread a sentence. Two minutes of tour, ten stops.
         </p>
       </>
     ),
@@ -182,7 +182,7 @@ export const MAIN_TOUR: TourStep[] = [
           buyer name you typed — and only for those accounts while they sell. Nothing to switch.
         </p>
         <p className="mt-2">
-          The checklist on the Dashboard tracks the six steps to the first live sale. Everything
+          The checklist on the Dashboard tracks the five steps to the first live sale. Everything
           the app does is in the Activity log, with the before and after.
         </p>
       </>

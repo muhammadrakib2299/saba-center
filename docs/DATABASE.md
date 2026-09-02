@@ -11,7 +11,7 @@ rule in [`PRODUCT.md §6`](PRODUCT.md#6-business-rules) needs it; the rule is ci
 - Enums are `TEXT` with `CHECK` constraints — the only thing that would have prevented **F7**.
 - Soft delete (`deleted_at`) only on `accounts`; everything else is append-only or config.
 - Secrets are ciphertext in `*_enc` columns.
-- `PRAGMA journal_mode=WAL; synchronous=NORMAL; foreign_keys=ON; busy_timeout=5000` —
+- `PRAGMA journal_mode=WAL; synchronous=NORMAL; foreign_keys=ON; busy_timeout=15000` —
   `foreign_keys` is off by default in SQLite and must be set per connection.
 
 ---
@@ -54,11 +54,11 @@ liveness      : unknown | alive | dead | banned
 availability  : unverified | sellable | held | locked_2fa | offered | sold | quarantined
 offer_state   : queued | precheck | dialing | offered | awaiting_reply | replied |
                 classified | settling | settled | needs_attention | aborted
-verdict       : sold | duplicate | failed | unknown | country_full | blocked |
-                needs_2fa | skipped_already_tried | stopped
+verdict       : sold | duplicate | rejected | failed | unknown | country_full |
+                blocked | needs_2fa | rehearsed | skipped_already_tried | stopped
 run_state     : queued | running | paused | stopping | stopped | completed | failed
 transport     : bot_chat | mini_app
-price_source  : channel | command | manual
+price_source  : channel | channel_post | command | manual
 task_state    : pending | leased | done | failed | dead
 ```
 
@@ -385,13 +385,13 @@ pending sales legitimately reads `sold = 0`. What the operator sees is derived f
 
 *The unit of work and of accounting · rules: B6, B16*
 
-`id` · `run_id` · `account_id` · `buyer_id` · `attempt_no` · `state` · `verdict` · `stage` ·
-`stage_at` ·
-`rules_version` · `matched_marker_id` · `quoted_price_cents` (what the list promised) ·
-`price_cents` (what the buyer confirmed) · `price_source` (`bot_field`/`parsed`/`none`) ·
-`dry_run` · `proxy_id` · `seller_account_id` · `otp_attempts` · `otp_received` · `signed_out` ·
-`archive_manifest` (JSON) · `error_code` · `error_detail` · `queued_at` · `sent_at` ·
-`replied_at` · `settled_at` · `verification_deadline_at`.
+`id` · `run_id` · `account_id` · `account_phone` · `buyer_id` · `attempt_no` · `state` ·
+`verdict` · `stage` · `stage_at` · `rules_version` · `matched_marker_id` ·
+`quoted_price_cents` (what the list promised) · `price_cents` (what the buyer confirmed) ·
+`price_source` (`bot_field`/`parsed`/`none`) · `dry_run` · `proxy_id` · `seller_account_id` ·
+`otp_attempts` · `otp_received` · `sign_out_required` · `signed_out` · `handover_ack_at` ·
+`archive_manifest` (JSON) · `error_code` · `error_detail` · `source` · `reviewed_at` ·
+`queued_at` · `sent_at` · `replied_at` · `settled_at` · `verification_deadline_at`.
 
 Indexes: `(account_id, buyer_id)` · `(buyer_id, verdict)` · `run_id` · `settled_at` ·
 `(verdict, state)` for the review queue.
@@ -483,8 +483,16 @@ so the matrix stops offering into a wall and the knowledge outlives the run.
 
 ### 3.18 `tasks`
 
-The durable queue — see [`ARCHITECTURE.md §4`](ARCHITECTURE.md#4-the-worker). Indexes:
-`(state, next_run_at)` · `lease_until` · `idempotency_key` unique.
+The durable queue — see [`ARCHITECTURE.md §4`](ARCHITECTURE.md#4-the-worker) for the columns
+and the lease model. Indexes: `(state, next_run_at)` · `lease_until` · `idempotency_key`
+unique.
+
+**`acknowledged_at`** is the operator accepting that a `dead` task will not succeed. `dead` is
+terminal, so the notice *"background work gave up"* counted the row for ever and the only exit
+the app offered was **retry** — no exit at all for work that fails the same way every time.
+Setting it changes nothing else: the state stays `dead`, the error and the attempt count stay
+readable, and `notifications.collect` simply stops counting the row. Retry clears it, because
+a task queued again is not one anybody has accepted the failure of.
 
 ### 3.19 `audit_events`
 
@@ -497,11 +505,20 @@ so it cannot drift from reality.
 ### 3.20 `settings`
 
 `key` · `value` (JSON) · `updated_at` · `updated_by`. Operator-tunable preferences —
-retention days, staleness days, breaker thresholds, confirmation threshold, price-drop alert
-percentage — plus three rows the system writes for itself: `vault.key` (the **wrapped vault
-key**, `updated_by = operator`), `settlement.token_secret` (minted on first use), and the
-scheduler's `job.last_run.*` stamps. **No plaintext secrets, and no safety-critical
-defaults** (**C1**) — a run's dry/live nature and its account set come from the request and
+**seven** operator-tunable settings under the `config.` prefix — `safe_mode`,
+`otp_submit_delay_seconds`, `verification_stale_days`, `session_ttl_minutes`,
+`backup_daily_enabled`, `backup_keep`, `retention_days` — plus the rows the system writes for
+itself: `vault.key` (the **wrapped vault key**, `updated_by = operator`), `twofa` (the sealed
+TOTP secret and recovery-code hashes), `settlement.token_secret` (minted on first use), the
+reconciliation watermark per buyer, and the scheduler's `job.last_run.*` stamps.
+
+**No plaintext secrets** — the two that live here are sealed with the passphrase-derived key,
+same as the vault. **One safety-critical default now does live here**, and it is deliberate:
+`config.safe_mode` is what `services/safety.active()` reads, so the guard is a switch on a
+page rather than a file edit and a restart (**D48**, §106). It is written through an
+allow-list, it is flagged `danger_off`, and every change is audited in the same transaction —
+which is how *who turned the guard off, and when* became answerable. What is still true of
+**C1** — a run's dry/live nature and its account set come from the request and
 the token, never from a settings row. But `vault.key` makes the file more than a cache:
 **delete `app.db` and every encrypted backup and `credential.enc` becomes permanently
 undecryptable.** A wipe empties tables; it never deletes the file (OPERATIONS §5).
@@ -650,10 +667,15 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
 
 - Alembic from the first commit; never `create_all` outside tests. `schema.ensure_schema()`
   upgrades to head on every startup — a desktop tool has no separate migrate step — so a new
-  column ships and applies in one boot. Head is **`d4a7f1b60e29`** as of 2026-09-01
-  (`accounts.other_sessions`). The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`)
-  → `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →
-  `c7d1e93a5b28` (**scrub the login codes that were stored in `tasks.result`**) → `d4a7f1b60e29`.
+  column ships and applies in one boot. Head is **`d1c8b47e6a92`** as of 2026-09-02, over **35**
+  revisions. The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`) →
+  `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →
+  `c7d1e93a5b28` (**scrub the login codes that were stored in `tasks.result`**) →
+  `d4a7f1b60e29` (`accounts.other_sessions`) → `a7f3c81e40d2` (BOT - STAR becomes a working
+  buyer) → `b2e6d90a5c31` → `c4d8b1e73f20` → `d6a2f04b8e15` → `e8c3a51d97f4` →
+  `f1a5b3c07e64` (a reconstructed sale learns whose account earned it) → `b3f7d2a19c84`
+  (`proxies.retired_at`) → `c9e4b1f83d70` (`tasks.acknowledged_at`) → `d1c8b47e6a92` (TG GET's
+  `/start` becomes `once_per_run`).
 - **One of those cannot be reversed, and says so.** `c7d1e93a5b28` nulls `tasks.result` for every
   historical `read_login_code` row; its `downgrade` is a deliberate no-op, because a migration
   cannot un-forget a secret. The task rows stay, so *that* a code was read on some date survives.
@@ -663,5 +685,7 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
   the archive copy and `log_out()` are filesystem and network effects that cannot sit inside a
   database transaction. They are ordered and journaled instead
   ([`WORKFLOWS.md §6`](WORKFLOWS.md#6-the-one-way-door)).
-- Backups use `VACUUM INTO` (consistent, no torn copy), nightly, encrypted, 14 daily /
-  8 weekly.
+- Backups use `VACUUM INTO` (consistent, no torn copy), nightly, encrypted. **There is no
+  weekly tier**: `backup_keep` (default 14, settable 1–365 from Site Settings) keeps the newest
+  N of each artefact and prunes the rest. The daily job itself can be switched off from the
+  same page — the only job that can.

@@ -889,8 +889,7 @@ async def run_offers(
             raise ConflictError(f"{buyer.display_name} has no pinned peer id (B13).")
         if not dry_run and not buyer.live_runs_enabled:
             raise ConflictError(
-                f"Live runs are off for {buyer.display_name}. Dry-run first, read the "
-                "transcripts, then turn them on from the Buyers page."
+                f"Live runs are off for {buyer.display_name}. Turn them on from the Buyers page."
             )
         if not dry_run and not buyer.supports_automated_settlement:
             raise ConflictError(

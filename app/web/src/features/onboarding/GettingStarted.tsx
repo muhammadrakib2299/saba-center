@@ -1,7 +1,7 @@
 /**
  * The getting-started checklist.
  *
- * Six steps from an empty app to a live sale, each read from the tables rather than
+ * Five steps from an empty app to a live sale, each read from the tables rather than
  * ticked by hand, so the list cannot lie. It sits on the Dashboard until every step is
  * done, can be hidden, and comes back from the Help menu.
  */

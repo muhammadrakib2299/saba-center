@@ -134,9 +134,15 @@ The first note said four connected bots; the second says three, "in future we wi
 more". The screenshot shows four chats: TG-Lion, TG GET, **BOT - STAR**, NewOne. The audit
 records `@STTAR1_BOT` as configured but never used (**F6**).
 
-**Resolution.** **Three active buyers plus one dormant.** BOT-STAR exists as an inactive
-buyer row with no markers and no live-run enablement, so reviving it is a form, not a
-migration.
+**Resolution (2026-08-25), superseded 2026-09-01.** It read **three active buyers plus one
+dormant** — BOT - STAR existed as an inactive buyer row with no markers and no live-run
+enablement, so reviving it was a form, not a migration.
+
+It was revived, and by a migration over data rather than a form: §100 read its protocol off
+**1,673 real messages** already on record and `a7f3c81e40d2` installed the markers, the
+dialogue, the sign-out requirement and the twelve-hour window. **Four active buyers.** The
+decision the finding produced held — what changed was a row, not a class — and the correction
+worth keeping is that the *evidence* was sitting unread in the buyer record the whole time.
 
 ---
 
@@ -195,7 +201,7 @@ rather than buried.
 | **Q3** | ~~The old `config.json`~~ — **closed**. TG GET has **no sell command at all** (`/start` answers *"To start, send the default account"*). **Corrected 2026-08-25:** TG-Lion *does* have `/sell` — it is the second entry in the bot's own command menu, which nobody had opened. The earlier claim that it sold only through a `Sell Account` button came from the chat history, where the operator had always used the button; absence from a transcript is not absence from the bot. | — | Markers built from the captured corpus in `tests/fixtures/`. |
 | **Q4** | ~~TG-Lion API price direction~~ — **closed 2026-08-24**: the operator reports the API does not work properly, so it is out of the plan entirely (**D25**). Payout comes from `/list` and the channel. | — | Closed. |
 | **Q5** | ~~NewOne's real price channel~~ — **closed**: `t.me/+MiVkVkSFEgxiZjlk`, confirmed in the bot's own bio. | — | Closed. |
-| **Q6** | **Closed 2026-08-25, corrected 2026-09-01.** Both bots take the number **as plain text rather than a button or a command** — in **E.164, with the `+`** — then the **login code as a second message**. TG-Lion: `/sell` → `Send phone number ⌕ Prices` → `+18733740378` → `84316` → `Account Received completed-[ 🇺🇸 ] … Sell price: 0.20 USD … Country wait time: 18 hrs`. Two further replies stop a sale before it starts and are now read: `This country is full` and `[⚠️]-Send Password [two-step]`. **The correction:** this row said "the **bare** number as plain text", meaning *text rather than a button* — and the code read "bare" as *without the plus* and sent the stored identity. TG GET refused it in as many words (`❌ … not a phone number … Number : 5592981390291`, §97). The capture above always showed the `+`. | — | Closed; dry-run first is still policy, not a gate. |
+| **Q6** | **Closed 2026-08-25, corrected 2026-09-01.** Both bots take the number **as plain text rather than a button or a command** — in **E.164, with the `+`** — then the **login code as a second message**. TG-Lion: `/sell` → `Send phone number ⌕ Prices` → `+18733740378` → `84316` → `Account Received completed-[ 🇺🇸 ] … Sell price: 0.20 USD … Country wait time: 18 hrs`. Two further replies stop a sale before it starts and are now read: `This country is full` and `[⚠️]-Send Password [two-step]`. **The correction:** this row said "the **bare** number as plain text", meaning *text rather than a button* — and the code read "bare" as *without the plus* and sent the stored identity. TG GET refused it in as many words (`❌ … not a phone number … Number : 5592981390291`, §97). The capture above always showed the `+`. | — | Closed. A rehearsal was never a gate and is no longer policy either (**D53**): what lifts a live block is the buyer's own `live_runs_enabled` switch. |
 | **Q7** | Import the legacy `2fa/` (113) and `Privious_AC` (451)? | P1 | Import `2fa` as `locked_2fa`; leave `Privious_AC` offline and encrypted (**R6**). |
 | **Q8** | Will the registrator keep writing to its own folders? | P0 | Yes — watch a read-only inbox and copy; never mutate that tree. |
 | **Q9** | Retention for revoked sessions and archives? | P1 | 30 days for revoked sessions; sidecars forever. |
@@ -206,6 +212,7 @@ rather than buried.
 | **Q14** | What happens when a sale is rejected, or *pending* never clears? | P3 | Recorded and surfaced; no financial consequence modelled; TG GET's counts used as early warning. |
 | **Q15** | NewOne's channel posts a price, then quote-replies it with a status — `Open`, `Open again`, `Risk control active for this country`. What is the full vocabulary, and does *Risk control* mean *stop offering*? | P4 | The price is read; the status is not. A country NewOne has closed still shows a price, so routing can send stock at a buyer that will refuse it. |
 | **Q16** | TG-Lion's channel says a spam-rejected account can be recovered from *More → Record buy and sell* for **7 days**, after which it is deleted. Is a recovered account sellable again, and does our `rejected` verdict need a recovery deadline beside it? | P4 | `rejected` is terminal in our books. Nothing tracks the 7-day window. |
+
 
 ---
 
@@ -239,6 +246,8 @@ rather than buried.
 | **N24** | **A stated security control that was not implemented.** SECURITY.md T6 named "encrypt before writing"; backups were a plain zip of every live `.session`, openable with no password, fourteen kept at a time. | **High** |
 | **N25** | **The watchers were not updated when D29 changed what "normal" means.** Both critical alerts inverted: a correct sale raised "destroyed and nothing was paid", and a genuinely unsigned-out hand-over raised nothing. Two checks for the same condition disagreed with each other. | Medium |
 | **N26** | **Documents drift toward the design and away from the build, and the drift is invisible.** 27 endpoints, 15 columns, the whole WebSocket, an OTP metric and eight frontend libraries were specified and absent — and a column two services wrote to had never been migrated, silently discarded at every flush. Nothing compares a document to the thing it describes, so this is the finding most likely to recur. | Medium |
+| **N27** | **An event-driven read is not sufficient over an unstable exit.** The automated run waited for Telegram to *push* the login code and did nothing else; a push landing while the SOCKS5 socket was resetting is never delivered, so three forty-second waits heard nothing while the code sat in the account's own service chat. The hand-sale beside it had always read the chat first — the same fact, read two ways, by two paths, only one of them correct, and the correct one was the older one. General form: wherever this app waits for a push, ask whether the thing it waits for can also be *read*, and read it. | **High** |
+| **N28** | **Rows that outlive the thing they belonged to are never collected.** Custody and admission are separate (**D41**), so a refused number leaves its exit row behind; 97 accounts came to sit beside 254 exits and the hourly sweep dialled all of them, two thirds for nothing, answering requests in 7.9 s while it ran — and silently broke an escalation, because *14 of 254* is a warning however many exits in use are dead. Neither deletion nor a foreign key was the answer: a `retired_at` stamp, maintained by the job that would otherwise pay for the rows. | Medium |
 
 ---
 

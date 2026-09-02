@@ -7,7 +7,14 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §113 — the operator asked for two notices to be
+Last updated: **2026-09-02** (SESSION.md §114 — **every timestamp this API emits was the
+wrong one.** `FixedWidthJSONResponse` never fired: FastAPI serialises through the
+`response_model` before any response class is reached, so its `custom_encoder` only ever saw
+strings. A moment on a whole second went out as `…T15:31:21Z` with the fraction dropped —
+the pair that sorts backwards as text, in `/audit`, which is the failure the class was
+written for. One formatter now serves both the database and the wire, declared on the field
+as `schemas.Utc`, with a test sweeping every model so a new field cannot regress it.
+§113 — the operator asked for two notices to be
 cleared and neither could be: `quarantine_items.resolved_at` was only ever written by a later
 import supplying an orphan's missing half, and a `dead` task's only exit was *retry*, which is
 no exit for work that fails the same way every time. `POST /quarantine/resolve` and
@@ -95,19 +102,6 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ## 🔴 Now — security, then this machine's stock
 
-- [ ] **The fixed-width timestamp rule does not survive a `response_model`.**
-      `FixedWidthJSONResponse` normalises a datetime inside a plain dict
-      (`2026-09-02T01:01:40.708Z`) and leaves one inside a Pydantic model alone
-      (`…708269Z`): `jsonable_encoder` hands a `BaseModel` to Pydantic, which stringifies
-      datetimes before the custom encoder sees them. Nearly every endpoint declares a
-      `response_model`, so nearly every timestamp the API emits is the *unnormalised* form —
-      **including `/audit`, which is where the original CI failure happened** (`main.py`, the
-      `_iso_milliseconds` docstring). `test_timestamps_sort_as_text::test_the_api_emits_the_fixed_width_form`
-      is named for exactly this and passes because it renders a plain dict.
-      Found in §113 by a test comparing a just-written timestamp with the same value read
-      back. The fix is small — dump a model with `mode="python"` before encoding, so datetimes
-      reach the custom encoder as datetimes — but it changes the shape of every response body,
-      so it wants its own change and its own CI run.
 
 - [!] **Purge the two leaked secrets from git history, now that rotation is done.** The kookeey
       security identity was rotated at kookeey.net on 2026-08-29 (both halves; the pass that sat

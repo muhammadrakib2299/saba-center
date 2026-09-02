@@ -21,6 +21,34 @@ _engine: Engine | None = None
 _SessionFactory: sessionmaker[Session] | None = None
 
 
+def iso_millis(value: datetime) -> str:
+    """``2026-08-28T15:31:21.002Z`` — one width, always, for every moment this app writes out.
+
+    The only formatter of a timestamp in this system. The database stores what it returns
+    (``UtcDateTime`` below) and the API emits what it returns (``api.schemas.Utc``), so the
+    string on disk and the string on the wire are the same string by construction rather than
+    by two implementations agreeing.
+
+    Three properties, and each one was learned the hard way:
+
+    * **The fraction is never dropped.** Pydantic renders a moment landing exactly on a whole
+      second as ``…T15:31:21Z`` and its neighbour as ``…T15:31:21.002000Z``. Those do not sort
+      as text the way they sort in time — ``'.'`` is 0x2E and ``'Z'`` is 0x5A, so the *later*
+      value comes first — and the audit log's "newest first" inverted for that pair. It cost a
+      CI failure to notice, and it needs a round second, which at millisecond precision happens
+      about once in a thousand rows.
+    * **Milliseconds, not microseconds.** Fixed width is the point; six digits here and three
+      there sorts no better than a missing fraction.
+    * **``Z``, not ``+00:00``.** Two spellings of the same instant compare unequal as text.
+
+    A naive value is read as UTC rather than as local time: this machine is UTC+6, and reading
+    it as local would shift every row by six hours.
+    """
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
 class UtcDateTime(TypeDecorator):
     """Store timezone-aware datetimes as ISO-8601 UTC text.
 
@@ -32,11 +60,7 @@ class UtcDateTime(TypeDecorator):
     cache_ok = True
 
     def process_bind_param(self, value: datetime | None, dialect) -> str | None:
-        if value is None:
-            return None
-        if value.tzinfo is None:
-            value = value.replace(tzinfo=UTC)
-        return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        return None if value is None else iso_millis(value)
 
     def process_result_value(self, value: str | None, dialect) -> datetime | None:
         if value is None:

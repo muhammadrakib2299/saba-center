@@ -11,7 +11,7 @@ import asyncio
 import contextlib
 import json
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -34,7 +34,7 @@ from .api.routes import (
 )
 from .api.routes import auth as auth_routes
 from .config import get_settings
-from .infra.db import session_scope
+from .infra.db import iso_millis, session_scope
 from .infra.logging import configure_logging, get_logger
 from .schema import ensure_schema
 from .services import app_settings, settlement
@@ -44,26 +44,27 @@ from .services.buyers import seed_buyers
 log = get_logger("app")
 
 
-def _iso_milliseconds(value: datetime) -> str:
-    """One width for every timestamp this API emits: ``2026-08-28T15:31:21.002Z``.
-
-    Pydantic drops a zero fraction, so a moment landing exactly on a whole second went out
-    as ``…T15:31:21Z`` while its neighbours carried ``…T15:31:21.002000Z``. The strings then
-    stop sorting chronologically — ``'.' < 'Z'`` puts the *later* value first — and the audit
-    log's "newest first" ordering silently inverted for that pair. It cost a CI failure to
-    notice, and only because a timestamp happened to land on a round second: the database
-    stores fixed-width milliseconds already (``UtcDateTime``), so the ordering was only ever
-    wrong on the way out.
-
-    Any consumer that sorts, compares or de-duplicates these strings depends on this.
-    """
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=UTC)
-    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+#: Kept as a name because the timestamp tests and this module's own response class both read
+#: it, but there is now exactly one implementation, in ``infra.db`` — the same one the
+#: database is written with.
+_iso_milliseconds = iso_millis
 
 
 class FixedWidthJSONResponse(JSONResponse):
-    """The app's default response, so no endpoint has to remember the rule above."""
+    """The app's default response. It is the **second** of two guards, not the only one.
+
+    It was written to be the only one, and that was the bug. FastAPI serialises a route's
+    return value *through its response model* before any response class is reached, so a
+    ``response_model`` endpoint — which is nearly all of them — arrives here as a dict whose
+    datetimes are already strings, and ``custom_encoder`` finds nothing left to convert. The
+    rule this class exists to enforce was not being enforced anywhere: timestamps went out in
+    Pydantic's spelling, including ``…T15:31:21Z`` with the zero fraction dropped, which is
+    exactly the pair that sorts backwards as text in ``/audit``.
+
+    The field type ``api.schemas.Utc`` is what actually enforces it now. This still earns its
+    place for the routes that hand back a plain dict or a raw value, where nothing has been
+    through a model at all.
+    """
 
     def render(self, content: object) -> bytes:
         return json.dumps(

@@ -9859,3 +9859,66 @@ endpoints needing an unlocked session. Full suite green.
 `tests/test_a_notice_can_be_acted_on.py` (new) · `app/server/infra/models.py` ·
 `app/server/services/importing.py` · `app/server/services/notifications.py` ·
 `app/server/api/routes/imports.py` · `app/server/api/schemas.py` · `docs/TODO.md` · SESSION.md.
+
+## 114 · 2026-09-02 — The guard that never fired, and every timestamp it was guarding
+
+§113 logged this and did not fix it. The operator asked why not, which was the right question.
+
+`main.FixedWidthJSONResponse` exists to make every timestamp the API emits the same width, so
+the strings sort chronologically. It has never once done so. FastAPI serialises a route's
+return value **through its `response_model` before any response class is reached**, so what
+arrives at `render` is already a dict of strings and the `custom_encoder` has nothing left to
+convert. Nearly every endpoint here declares a `response_model`.
+
+So the rule was enforced nowhere, and the exact failure the class was written for was live the
+whole time:
+
+```
+GET /tasks/1  ->  {"created_at":"2026-09-02T01:01:40Z"}          <- whole second, no fraction
+GET /tasks/2  ->  {"created_at":"2026-09-02T01:01:40.002000Z"}   <- its neighbour
+```
+
+`'.'` is 0x2E and `'Z'` is 0x5A, so the **earlier** value sorts **after** the later one, and
+`/audit` is ordered newest first. That is the CI failure `_iso_milliseconds`' own docstring
+describes, still there, one layer above where anybody had looked.
+
+The end-to-end test named for it — `test_the_api_emits_the_fixed_width_form` — passes because
+it renders a **plain dict**, which is the single shape that never reaches a response model. A
+test can only fail where it looks.
+
+### One formatter, at the layer that runs
+
+`infra.db.iso_millis` is now the only thing in this system that turns a moment into text.
+`UtcDateTime` writes the database with it and `api.schemas.Utc` emits the wire with it, so the
+string on disk and the string on the wire are the same string by construction rather than by
+two implementations agreeing. A test asserts that equality directly.
+
+`Utc` is `Annotated[datetime, PlainSerializer(iso_millis, when_used="json")]`, applied to all
+**67** timestamp fields in `schemas.py`. `when_used="json"` so `model_dump()` still hands
+Python callers a real `datetime`; only the wire is rewritten. `JobStatusOut.last_run`, which
+was a `str` carrying `.isoformat()` — a *third* spelling, with `+00:00` — is now the same type
+as everything else, and Pydantic parses the string it is handed.
+
+`FixedWidthJSONResponse` stays, with a docstring that no longer claims to be the only guard.
+It still earns its place for the handful of routes that return a plain dict or a raw value,
+where nothing has been through a model at all.
+
+### The guard against it coming back
+
+The fix is 67 hand-applied annotations, which is exactly the kind of thing that rots the
+moment somebody adds field 68. So the test enumerates **every** `BaseModel` in `schemas.py`,
+walks its fields, and fails on any bare `datetime` — with a first case asserting the sweep
+found something to sweep, because a parametrised test over an empty list is a green tick that
+means nothing.
+
+### Verified
+
+109 tests in the new file: the sweep over every model, the whole-second pair end to end
+through a real endpoint, a five-moment run straddling the round second, the wire and the
+database compared byte for byte, `model_dump()` still returning a `datetime`, and a null
+timestamp staying null. Full suite green.
+
+### Files
+
+`tests/test_the_api_emits_one_width_of_timestamp.py` (new) · `app/server/infra/db.py` ·
+`app/server/api/schemas.py` · `app/server/main.py` · `docs/TODO.md` · SESSION.md.

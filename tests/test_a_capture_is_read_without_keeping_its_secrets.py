@@ -56,27 +56,49 @@ def _capture() -> dict:
         "log": {
             "entries": [
                 # Telegram's own traffic, and an analytics beacon. Neither is the protocol.
-                _entry("2026-09-02T10:00:00Z", "GET", "https://web.telegram.org/k/app.js", 200,
-                       mime="application/javascript"),
-                _entry("2026-09-02T10:01:03Z", "GET",
-                       "https://www.google-analytics.com/collect", 200),
-                _entry("2026-09-02T10:00:01Z", "POST",
-                       "https://api.newone.example/v1/auth/session", 200,
-                       headers=[{"name": "X-Init-Data", "value": INIT_DATA}],
-                       req={"initData": INIT_DATA},
-                       res={"token": BEARER, "balance": BALANCE, "level": "gold"}),
-                _entry("2026-09-02T10:00:05Z", "POST",
-                       "https://api.newone.example/v1/orders", 201,
-                       headers=[{"name": "Authorization", "value": f"Bearer {BEARER}"}],
-                       req={"phone": PHONE, "country": "sz"},
-                       res={"order_id": 8814, "status": "awaiting_code", "phone": PHONE}),
+                _entry(
+                    "2026-09-02T10:00:00Z",
+                    "GET",
+                    "https://web.telegram.org/k/app.js",
+                    200,
+                    mime="application/javascript",
+                ),
+                _entry(
+                    "2026-09-02T10:01:03Z", "GET", "https://www.google-analytics.com/collect", 200
+                ),
+                _entry(
+                    "2026-09-02T10:00:01Z",
+                    "POST",
+                    "https://api.newone.example/v1/auth/session",
+                    200,
+                    headers=[{"name": "X-Init-Data", "value": INIT_DATA}],
+                    req={"initData": INIT_DATA},
+                    res={"token": BEARER, "balance": BALANCE, "level": "gold"},
+                ),
+                _entry(
+                    "2026-09-02T10:00:05Z",
+                    "POST",
+                    "https://api.newone.example/v1/orders",
+                    201,
+                    headers=[{"name": "Authorization", "value": f"Bearer {BEARER}"}],
+                    req={"phone": PHONE, "country": "sz"},
+                    res={"order_id": 8814, "status": "awaiting_code", "phone": PHONE},
+                ),
                 # Two ids, one endpoint.
-                _entry("2026-09-02T10:00:31Z", "GET",
-                       "https://api.newone.example/v1/orders/8814/status", 200,
-                       res={"order_id": 8814, "status": "verifying"}),
-                _entry("2026-09-02T10:01:02Z", "GET",
-                       "https://api.newone.example/v1/orders/9902/status", 200,
-                       res={"order_id": 9902, "status": "paid"}),
+                _entry(
+                    "2026-09-02T10:00:31Z",
+                    "GET",
+                    "https://api.newone.example/v1/orders/8814/status",
+                    200,
+                    res={"order_id": 8814, "status": "verifying"},
+                ),
+                _entry(
+                    "2026-09-02T10:01:02Z",
+                    "GET",
+                    "https://api.newone.example/v1/orders/9902/status",
+                    200,
+                    res={"order_id": 9902, "status": "paid"},
+                ),
             ]
         }
     }
@@ -133,10 +155,19 @@ def test_telegram_and_analytics_are_not_mistaken_for_the_backend() -> None:
 
 def test_an_empty_capture_says_so_instead_of_inventing_an_api() -> None:
     reader = _reader()
-    har = {"log": {"entries": [
-        _entry("2026-09-02T10:00:00Z", "GET", "https://web.telegram.org/k/app.js", 200,
-               mime="application/javascript"),
-    ]}}
+    har = {
+        "log": {
+            "entries": [
+                _entry(
+                    "2026-09-02T10:00:00Z",
+                    "GET",
+                    "https://web.telegram.org/k/app.js",
+                    200,
+                    mime="application/javascript",
+                ),
+            ]
+        }
+    }
     doc = reader.render(reader.analyse(har, host_filter=None), Path("empty.har"))
     assert "held no API calls" in doc
     assert "web.telegram.org" in doc, "the hosts it did see are how you find the right filter"

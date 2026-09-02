@@ -290,6 +290,11 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       accounts: the default named *Md. Rakib* — the silent pick — and *Adip Mahmud* could be
       chosen instead.
 
+- [ ] **BOT-STAR has never stated a price.** 140 sales, all `price_source="unstated"`, so its
+      gross is $0.00 and always will be. The card says *never priced* now rather than showing a
+      zero, but the underlying question stands: is this buyer worth selling to at a price nobody
+      records, and should routing rank a buyer it cannot price at all?
+
 - [ ] **Inventory does not pre-select eligible accounts, or show per-account counts.** Asked
       for by the operator: open `/inventory?availability=sellable` and have the accounts that
       can genuinely sell already ticked, with a stated reason beside the ones that cannot.

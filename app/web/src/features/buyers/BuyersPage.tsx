@@ -109,22 +109,33 @@ export function BuyersPage() {
             />
             <Checkbox checked={onlyActive} onChange={setOnlyActive} label="active only" />
             {connectedAccounts.length > 1 && (
-              <select
-                className={cx(selectClass, "w-[190px]")}
-                value={fromAccount}
-                onChange={(event) => setFromAccount(event.target.value)}
-              >
-                <option value="">Every connected account</option>
-                {connectedAccounts.map((row) => (
-                  <option key={row.phone} value={row.phone}>
-                    {row.label || row.phone_masked}
-                  </option>
-                ))}
-              </select>
+              <>
+                <span className="mx-1 h-4 w-px bg-line" />
+                <span className="shrink-0 text-[11.5px] text-muted">Reachable through</span>
+                {/* The width lives on a wrapper, not on the select.
+                    `selectClass` builds on `inputClass`, which hard-codes `w-full` — so a
+                    `w-[190px]` beside it lost the cascade, the control stretched the whole
+                    toolbar and pushed itself onto a line of its own. Constraining the parent
+                    makes the select's own 100% mean 190px. */}
+                <span className="w-[190px] shrink-0">
+                  <select
+                    className={selectClass}
+                    aria-label="Show buyers reachable through"
+                    value={fromAccount}
+                    onChange={(event) => setFromAccount(event.target.value)}
+                  >
+                    {/* Short enough not to clip at this width. The label beside the control
+                        already says what the choice is about. */}
+                    <option value="">Any account</option>
+                    {connectedAccounts.map((row) => (
+                      <option key={row.phone} value={row.phone}>
+                        {row.label || row.phone_masked}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              </>
             )}
-            <span className="ml-auto text-[11px] text-faint">
-              Each buyer is pinned by peer id, because a handle is not an identity
-            </span>
           </>
         }
       />
@@ -267,23 +278,44 @@ function BuyerCard({
             all-time figure includes accounts since deleted — `sellers.delete_account` keeps
             their sales on purpose — so after a swap it describes somebody the operator is no
             longer. Showing it alone put "263 sales" beside this buyer's own "31 accts". */}
+        {/* The total leads, and the app's own share follows it.
+            It was the other way round, and the leading figure was almost always 0: a hand sale
+            has no observed seller, so it is not "sold by this app" and never will be. A card
+            reading "0 · $0.00" over a buyer that has paid for 272 accounts is technically true
+            and reads as a dead integration. Same correction as the Sales page (§126). */}
         <Row label="Sales">
           <span>
-            {buyer.sales_count_here} · {buyer.revenue_display_here}
+            {buyer.sales_count}
+            {" · "}
+            {/* A buyer that pays without ever saying a figure earns `$0.00`, which on a card
+                about money reads as a broken integration rather than as a fact about the
+                buyer. BOT-STAR is 140 sales and 140 `price_source="unstated"`. Say which. */}
+            {buyer.sales_count > 0 && buyer.revenue_cents === 0 ? (
+              <span
+                className="text-muted"
+                title="This buyer has never stated an amount for any of these sales, so nothing can be totalled. The sales are real; the price is not on record."
+              >
+                never priced
+              </span>
+            ) : (
+              buyer.revenue_display
+            )}
           </span>
           {buyer.sales_count !== buyer.sales_count_here && (
             <span
               className="ml-1.5 text-[11px] text-faint"
-              title={`${buyer.sales_count} sales · ${buyer.revenue_display} all time, including ${buyer.sales_count - buyer.sales_count_here} earned through an account this app no longer holds. Those stay on the books deliberately.`}
+              title={`${buyer.sales_count_here} of these were sold through a connected account this app still holds, worth ${buyer.revenue_display_here}. The rest are hand sales with no observed seller, and a deleted account's takings — both stay on the books deliberately.`}
             >
-              of {buyer.sales_count} all time
+              {buyer.sales_count_here} by this app
             </span>
           )}
         </Row>
         <Row label="Offers">
-          {buyer.offers_count_here}
+          {buyer.offers_count}
           {buyer.offers_count !== buyer.offers_count_here && (
-            <span className="ml-1.5 text-[11px] text-faint">of {buyer.offers_count} all time</span>
+            <span className="ml-1.5 text-[11px] text-faint">
+              {buyer.offers_count_here} by this app
+            </span>
           )}
         </Row>
         <Row label="Verification">

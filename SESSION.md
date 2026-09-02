@@ -10822,3 +10822,55 @@ clean.
 `app/server/api/routes/selling.py` · `app/server/services/price_sync.py` ·
 `app/server/worker.py` · `app/web/src/api/client.ts` ·
 `app/web/src/features/inventory/SellSelection.tsx`.
+
+---
+
+## 128 · 2026-09-02 — The Buyers page, and three numbers that read as failures
+
+The operator asked for the account field and the page around it. Both needed it, and two of the
+figures on the cards were misreporting working things as broken ones.
+
+### The field was the whole width of the page
+
+`selectClass` is built on `inputClass`, which hard-codes `w-full`. The account filter set
+`cx(selectClass, "w-[190px]")` beside it and lost the cascade, so a three-option dropdown
+stretched the entire toolbar and pushed itself onto a line of its own — which pushed the
+pinned-peer factoid onto a third. Three rows of chrome before any content.
+
+The width lives on a wrapper now, so the select's own 100% means 190px. It has a label —
+*Reachable through* — and the factoid went: *"each buyer is pinned by peer id"* never changes,
+applies to nothing on the row, and is already printed on every card's footer beside the peer id
+it is about. One 43px row.
+
+Verified against both connected accounts: *Adip Mahmud* drops BOT-STAR and keeps NewOne, TG GET
+and TG-Lion, which is exactly what Profile says he reaches.
+
+### The card led with the number that is usually zero
+
+`Sales 0 · $0.00 · of 140 all time` over a buyer that has paid for 140 accounts. Same shape as
+the Sales page in §126: the prominent figure was `sales_count_here`, and a hand sale has no
+observed seller so it never counts — a fact about attribution, printed as though it were a fact
+about the buyer.
+
+The total leads now and the app's share follows it: `140 · never priced · 0 by this app`.
+TG-Lion reads `272 · $178.40 · 15 by this app`, and those 15 are §125's recovered attribution
+showing up on a second screen.
+
+### And "$0.00" was true and unreadable
+
+BOT-STAR: 140 sales, gross `$0.00`. Not a bug — all 140 are `price_source="unstated"`, a buyer
+that pays without ever saying a figure:
+
+```
+tglion    272 sales  $178.40  unpriced=0
+tg_get2   247 sales  $196.14  unpriced=0
+botstar   140 sales  $  0.00  unpriced=140
+```
+
+A money card reading `$0.00` says *this earned nothing*. What is true is *nothing can be
+totalled*, so it says **never priced**, with the difference in the tooltip. The sales are real;
+the price is not on record.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md` · `app/web/src/features/buyers/BuyersPage.tsx`.

@@ -260,8 +260,7 @@ def preview_run(
         # The flag moves in exactly one place — Buyers → the buyer's live-runs toggle — and
         # saying so is the difference between a blocker and a riddle.
         live_blockers.append(
-            f"live runs are off for {buyer.display_name} — dry-run first, read the "
-            "transcripts, then turn them on from the Buyers page"
+            f"live runs are off for {buyer.display_name} — turn them on from the Buyers page"
         )
     if not buyer.supports_automated_settlement:
         live_blockers.append(f"{buyer.display_name} settles manually in v1")
@@ -344,8 +343,7 @@ def start_run(
     buyer = buyers_service.get_buyer(session, payload.buyer)
     if not payload.dry_run and not buyer.live_runs_enabled:
         raise ConflictError(
-            f"Live runs are off for {buyer.display_name}. Dry-run first, read the "
-            "transcripts, then turn them on from the Buyers page.",
+            f"Live runs are off for {buyer.display_name}. Turn them on from the Buyers page.",
             code="run.buyer_not_live_enabled",
         )
     if not payload.dry_run and not payload.confirm_token:

@@ -29,6 +29,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..domain.buyer_messages import BuyerEvent, EventKind, parse_event
 from ..domain.classifier import Classification, Marker, classify, rules_version
 from ..domain.errors import ConflictError
@@ -362,6 +363,19 @@ def eligible(
 
 #: Which live stage each `await` step is waiting *in*. The step's own ``kind`` is the buyer's
 #: sequence — the dialogue already names it, so nothing here is invented for the display.
+#: The shortest a login code is ever held before it goes to the buyer.
+#:
+#: Two reasons, and the second is the operator's. A code that has not been submitted is an
+#: account that has not been handed over, so the hold is the last moment at which stopping is
+#: still free (**D44**) — and a zero-second hold is no moment at all. And a bot that is sent a
+#: six-digit code in the same instant it asked for one is not behaving like the person these
+#: buyers believe they are dealing with; half a second of thinking costs nothing and reads as
+#: a human typing.
+#:
+#: A floor, not a value: `otp_submit_delay_seconds` is the operator's setting and defaults to
+#: a full second. This only stops it being set low enough to matter.
+MIN_OTP_HOLD_SECONDS = 0.5
+
 #: How long one slice of a patient `await` waits before looking again.
 #:
 #: An edit fires no `NewMessage`, so when the live listener hears nothing the wait falls back
@@ -413,6 +427,7 @@ class DialogueInterpreter:
         dry_run: bool = True,
         on_stage=None,
         should_cancel=None,
+        chat_already_open: bool = False,
     ) -> None:
         self.seller = seller
         self.account_client = account_client
@@ -421,6 +436,25 @@ class DialogueInterpreter:
         self.dry_run = dry_run
         self.on_stage = on_stage
         self.should_cancel = should_cancel
+        #: Has this run already opened the conversation with this buyer?
+        #:
+        #: A step marked ``once_per_run`` is skipped when it has. TG GET's dialogue opens with
+        #: ``/start`` — a *reset*, so the number cannot land in whatever flow the bot was left
+        #: in — and then waits for its menu. That is worth doing once. Doing it before every
+        #: account spent a round trip each time (2 s at best, 11 s on one of the operator's own
+        #: offers) re-reading a menu the run had already read.
+        #:
+        #: Skipping it is safe, and safe in a specific way rather than a hopeful one: if the
+        #: bot has drifted into another flow the number is answered with something the markers
+        #: do not know, `buyer_acknowledged` stays false, and **no login code is sent** — so the
+        #: account is not handed over. That is the same guard that held on 2026-09-01 when TG
+        #: GET was sitting in its withdraw flow and called a phone number an invalid USDT
+        #: address.
+        #:
+        #: TG-Lion's opener is ``/sell``, which is not a reset but the command that starts one
+        #: sale. It carries no flag and runs every time, which is why this is dialogue data
+        #: (**D17**) and not a rule in here.
+        self.chat_already_open = chat_already_open
         self.stage: OfferStage | None = None
         self.transcript: list[dict] = []
         #: A login code is submitted **once**. The flag is per interpreter, and an interpreter
@@ -446,6 +480,24 @@ class DialogueInterpreter:
 
     def _log(self, direction: str, text: str) -> None:
         self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
+
+    async def _why_no_code(self) -> str:
+        """What the account's own Telegram actually holds, when no code could be read.
+
+        *"No login code arrived"* was the whole of what a run said, and it is not an answer to
+        "why?". The operator cannot tell *Telegram never sent one* from *it is sitting right
+        there and we called it stale* from *the connection was down the whole time* — and those
+        need opposite responses. `verification._explain_missing_code` was written for exactly
+        this question (§90) and reached only the hand-sale.
+
+        Total: a run must not fail because the explanation failed.
+        """
+        try:
+            return verification._explain_missing_code(
+                await self.account_client.service_chat_state()
+            )
+        except Exception as exc:  # pragma: no cover - the fallback is the old sentence
+            return f"no login code arrived ({exc.__class__.__name__} reading the service chat)"
 
     def _stage(self, stage: OfferStage) -> None:
         """Publish the live position, with the transcript so far as its timeline.
@@ -486,6 +538,11 @@ class DialogueInterpreter:
             if verb not in self.VERBS:
                 self._log("system", f"unknown dialogue step {verb!r}; stopping")
                 break
+
+            # An opener the run has already performed. Skipped silently: saying "skipped
+            # /start" once per account would be the same noise in a different column.
+            if step.get("once_per_run") and self.chat_already_open:
+                continue
 
             if verb in ("send", "submit_account"):
                 # A number is handed over the way a person hands it over: **E.164, with the
@@ -686,21 +743,59 @@ class DialogueInterpreter:
                     break
                 attempts = int(step.get("attempts", self.buyer.code_attempts))
                 wait = int(step.get("wait_s", self.buyer.code_wait_seconds))
-                code = None
-                for _ in range(max(1, attempts)):
-                    self.otp_attempts += 1
-                    code = await self.account_client.wait_for_login_code(wait)
-                    if code:
-                        break
+
+                # Look in the chat before listening for what might come — and again after
+                # every miss.
+                #
+                # `wait_for_login_code` is an update handler: it fires when Telegram *pushes*
+                # a new message. That is the right primitive and it is not sufficient on its
+                # own, because a push that lands while the socket is down is never delivered.
+                # These accounts dial through a residential SOCKS5 exit, and on 2026-09-02 the
+                # run's connection to the account's DC was being reset every few seconds
+                # ("0 bytes read on a total of 8 expected bytes"). TG GET said *"The code sent
+                # to number +963986686412"*, Telegram sent it, and three 40-second waits heard
+                # nothing at all — while the code sat in the account's own service chat the
+                # whole time. Selling the same stock by hand found its code in five seconds,
+                # because `verification.read_login_code` has always read the chat first.
+                #
+                # So the run now does what the hand-sale does. Same two calls, same order, and
+                # `recent_login_code` bounded by the same freshness window, so a stale code
+                # from an earlier attempt can never be handed over as this one's.
+                recent_s = get_settings().login_code_recent_seconds
+                code = await self.account_client.recent_login_code(recent_s)
+                if code:
+                    self._log("system", "the login code was already in the account's chat")
+                else:
+                    for _ in range(max(1, attempts)):
+                        self.otp_attempts += 1
+                        code = await self.account_client.wait_for_login_code(wait)
+                        if code:
+                            break
+                        # A miss here means "no update arrived", which is not the same as "no
+                        # code exists". Ask the chat itself before spending another attempt.
+                        code = await self.account_client.recent_login_code(recent_s)
+                        if code:
+                            self._log(
+                                "system",
+                                "no update arrived, but the code was in the account's chat",
+                            )
+                            break
                 self.otp_received = bool(code)
                 if code:
                     # Captured, not yet sent. The code is held for a beat before it goes over,
                     # and that pause is the last moment at which being wrong is still free: a
                     # code that has not been submitted is an account that has not been handed
                     # over. A stop landing inside the window therefore actually stops it.
-                    delay = float(
-                        step.get("delay_s", app_settings.value("otp_submit_delay_seconds"))
-                    )
+                    # A dialogue that names its own hold is taken at its word — that is buyer
+                    # data (**D17**), and the tests use it to run fast. Everything else is the
+                    # operator's setting, floored: see MIN_OTP_HOLD_SECONDS.
+                    if "delay_s" in step:
+                        delay = float(step["delay_s"])
+                    else:
+                        delay = max(
+                            float(app_settings.value("otp_submit_delay_seconds")),
+                            MIN_OTP_HOLD_SECONDS,
+                        )
                     if delay > 0:
                         self._log("system", f"login code received; holding it {delay:g}s")
                         await asyncio.sleep(delay)
@@ -724,7 +819,12 @@ class DialogueInterpreter:
                         self._log("out", "«login code»")
                         self._stage(OfferStage.CODE_SENT)
                 else:
-                    self._log("system", "no login code arrived")
+                    # "No code arrived" is not an answer to "why?", and the automated run is
+                    # where the operator can see least. `_explain_missing_code` reads what the
+                    # account's own service chat actually holds — nothing at all, a code too
+                    # old to use, or messages that are not codes — and those need opposite
+                    # responses. It was written in §90 and wired only into the hand-sale.
+                    self._log("system", await self._why_no_code())
 
             elif verb == "send_secret":
                 # Never improvises: no stored password means the offer stops here (R2).
@@ -789,8 +889,7 @@ async def run_offers(
             raise ConflictError(f"{buyer.display_name} has no pinned peer id (B13).")
         if not dry_run and not buyer.live_runs_enabled:
             raise ConflictError(
-                f"Live runs are off for {buyer.display_name}. Dry-run first, read the "
-                "transcripts, then turn them on from the Buyers page."
+                f"Live runs are off for {buyer.display_name}. Turn them on from the Buyers page."
             )
         if not dry_run and not buyer.supports_automated_settlement:
             raise ConflictError(
@@ -898,6 +997,9 @@ async def run_offers(
     failure: str | None = None
     errors_in_a_row = 0
     blocked_in_a_row = 0
+    #: Set the moment the first account has been through, so the buyer's opening step — a
+    #: reset the run has already performed — is not repeated for the rest.
+    chat_opened = False
     try:
         seller_client = await gateway.seller_session(
             seller_phone, seller_session_path(seller_phone)
@@ -919,7 +1021,12 @@ async def run_offers(
                     version,
                     actor,
                     retry_tried=retry_tried,
+                    chat_already_open=chat_opened,
                 )
+                # One conversation, several accounts. Only what the buyer's own dialogue
+                # marks `once_per_run` is skipped from here on; everything else still runs
+                # for every number.
+                chat_opened = True
                 # One account through the door before the next one is offered. A batch that
                 # handed over five numbers and then signed out five times would leave every
                 # one of them live during the others' dialogues, which is the exact state
@@ -1337,6 +1444,7 @@ async def _offer_one(
     version: str,
     actor: str,
     retry_tried: bool = False,
+    chat_already_open: bool = False,
 ) -> OfferOutcome:
     with session_scope() as session:
         buyer = session.get(Buyer, buyer_id)
@@ -1424,6 +1532,7 @@ async def _offer_one(
         buyer,
         dry_run=dry_run,
         on_stage=_stage_writer(offer_id),
+        chat_already_open=chat_already_open,
         # Asked only while a login code is being held. `stop` is otherwise honoured *between*
         # accounts — never mid-settlement (OPERATIONS §3) — but the held code is the one point
         # inside an offer where stopping is still free, because nothing has been handed over.

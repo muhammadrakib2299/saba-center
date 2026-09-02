@@ -54,9 +54,17 @@ buyer × country matrix that the old Sell page carried lives on Prices, fed by t
 `POST /sell/overview` the page used. The dedicated screen was removed 2026-08-28 (SESSION §57).
 
 The rail foot carries only machine-level controls — the vault lock and the theme toggle. What
-used to be a wall of status dots (worker · listener · seller · proxy · run) is gone: a stopped
-worker or safe-mode-off raises a banner across the top of the page, which is where an alarm
-belongs, not a dot you have to notice. Detail opens in a **drawer** over the list, so filters
+used to be a wall of status dots (worker · listener · seller · proxy · run) is gone. A stopped
+worker raises a banner across the top of the page, which is where an *event* belongs. **Safe
+mode does not**: it is a standing state, and a strip that never changes is a strip people stop
+reading. It is a shield glyph in the page header — green when the guard is on, amber and
+struck through when it is off, saying which in its own title — and one click lands on the
+switch that moves it.
+
+**The rail badges Inventory with live stock**: `health.sellable`, the number of accounts ready
+to sell, in the same neutral ink as the quarantine badge. It used to carry offers wanting
+attention, in warning amber, and was read as a count of numbers twice — which is what it now
+is. What wants attention is in the bell, which is built to hold it. Detail opens in a **drawer** over the list, so filters
 and scroll position survive.
 
 ## 3. Shared components
@@ -87,8 +95,10 @@ and scroll position survive.
   pending money past its window (**Q14**).
 - Three charts, and only these: **sales per day**, **price history for your top countries**,
   **OTP success rate per country**. Each answers a decision.
-- First-run empty state: a four-step checklist — import accounts → connect a seller → add
-  buyers → pull prices.
+- First-run empty state: a **five-step** checklist, each step read from the tables rather than
+  ticked off by hand — connect a Telegram account → import → verify → pull prices → turn live
+  runs on for a buyer. There is no rehearsal step: a dry run was never a gate, and the selling
+  dialog no longer offers one.
 
 ### 4.2 Inventory
 
@@ -181,9 +191,10 @@ readiness, identity, **conversations**, provenance (import, provider, register t
 It does **not** show offer history or transcripts, which this line claimed for three
 revisions. `GET /accounts/{phone}` has never returned them and the drawer has never
 drawn them; see TODO. Transcripts are still read through `GET /sell/runs/{id}/...` and the
-offer records, but the **Needs reading** review surface moved off-screen with the Sell page
-and has no home yet (SESSION §57) —
-Read it** — which is what the dry-run ritual asks for; they are simply not on the account.
+offer records. The **Needs reading** review surface that moved off-screen with the Sell page
+found its home in the run console: **Mark as read** sits on any unread reply the classifier
+could not place, beside the timeline it came from. What is still not on the *account* is that
+reply — it belongs to an offer, and the drawer does not draw offers.
 
 It does show **your notes**: a note, a held reason and **[Q1]**'s cost to produce.
 `PATCH /accounts/{phone}` has taken all three since P0 and no screen called it, so none of
@@ -285,17 +296,23 @@ window reads *18 hours*, not *1080 min*.
 
 There is no longer a dedicated Sell screen. Selling now begins where the stock already is:
 
-- **A selection.** Tick accounts on Inventory → *Sell selected* → pick a buyer → the same
-  dry-run-first confirm gate the old page had (limit, named seller, and — for a live run — the
-  "type the buyer's name to continue" step that names the exact accounts). This runs through
-  the unchanged `POST /sell/runs/preview` (issues the confirm token) and `POST /sell/runs`.
+- **A selection.** Tick accounts on Inventory → *Sell* → **one dialog**. It names the buyer,
+  what is going and what it is worth, which ticked accounts will not go and why, and the
+  consequence in one sentence; the buyer's own name is typed into a red panel directly above
+  the button it arms, with Enter to start. There is no limit control and no seller picker —
+  the selection is the limit — and no second confirmation stacked on top, because a warning
+  shown twice is a warning read once. Runs through the unchanged `POST /sell/runs/preview`
+  (which issues the confirm token) and `POST /sell/runs`.
 - **A single account.** Its own drawer carries a manual-sale flow for one number.
 
 The **buyer × country price matrix** — the old page's best idea — was not lost: it is the
 Prices screen, fed by the same `POST /sell/overview`. Best-payout, country-full, already-offered
 and stale-price cues live there.
 
-**Watching a run — the console** (2026-09-01). Starting a run, dry or live, opens it. It polls
+**Watching a run — the console** (2026-09-01). The console opens on the run once the run
+*exists* — the worker creates it when it claims the task, not when the button is pressed — so
+while the task waits Inventory shows a strip carrying the queue depth and a *Stop waiting*
+button. It polls
 `GET /sell/runs/{id}/live` every 1.5s while the run is going and stops the moment it is not, and
 it shows three things:
 
@@ -318,22 +335,30 @@ watches the run list briefly and opens on the newest run that began after the cl
 
 **Every run has a way back** (2026-09-01, §96). The run the console watches lives in the URL
 (`/inventory?run=<id>`), so a reload mid-run comes straight back to it and a closed console is
-one click away: **Runs** in the Inventory header lists every run newest first — dry or live, the
-buyer, when, `sold/offered` — with a live dot while one is going; the Dashboard's *last run* line
-opens the same console. That is where the dry-run ritual's reading happens: the timeline of any
-account, and **Mark as read** on a reply the classifier could not place (`POST
-/offers/{id}/review`), so *Replies unread* on the Dashboard can go down as well as up. The
+one click away; the Dashboard's *last run* line opens the same console. (The **Runs** menu in
+the Inventory header was removed in §106 along with **Export**; the URL and that line are what
+survive of "a way back".) The console is where a reply gets read: the timeline of any account,
+and **Mark as read** on a reply the classifier could not place (`POST /offers/{id}/review`), so
+*Replies unread* on the Dashboard can go down as well as up. The timeline is **boxed and
+scrolls inside itself** — a TG-Lion receipt is six lines and a TG GET one is four, so two
+accounts of that used to push the table and the stop control off the top of the window. When
+an account is settled its panel reads **Signed out · session deleted**, because that deletion
+is the sale; the table column stays one word wide, because it is a column. The
 console also says which ticked accounts were never offered and why (held, already offered to this
 buyer, a full country, a dead exit), and why a *failed* run failed.
 
-**The modal, since §96.** *Dry run* is offered whenever the run itself is possible; what still
-stands between a rehearsal and a sale — live runs off for this buyer, a buyer that settles
-manually — is shown as *"A dry run can start now. Before it can run live:"* rather than as a wall,
-because the modal used to paint those as *"This run cannot start"* and send the operator away
-from the one button that was the next step. The ticked accounts that will not go are named with
-their reasons, not counted. **Start selling** asks for the buyer's name, typed (§9: a run destroys
-a batch, so the phrase is proportionate); safe mode is not mentioned, because it is not a
-precondition any more — the confirmed run opens the door for its own accounts only (**D48**).
+**The dialog, since §115.** One surface, one decision. What stands in the way reads *"Before
+this can run:"*, or *"Nothing can run yet"* when even a preview is impossible — the modal used
+to paint both as "this run cannot start" and send the operator away from the button that was
+the next step. Ticked accounts that will not go are named with their reasons, not counted.
+**Start selling** is armed by the buyer's name typed in the panel above it (§9: a run destroys
+a batch, so the phrase is proportionate). Safe mode is not mentioned, because it is not a
+precondition — a confirmed run opens the door for its own accounts only (**D48**).
+
+The *Dry run* button is gone. It was never a gate: what blocks a live run is the buyer's
+`live_runs_enabled` switch and manual settlement, and a rehearsal lifts neither — so it was a
+third choice on a screen whose whole job is one decision. Dry runs still exist in the API, and
+the console still reads a historical one back.
 
 **Mini-app buyers (NewOne, v1).** Unchanged at the backend: a run produces a **work list**
 rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.45"* — with a
@@ -587,12 +612,24 @@ rows and no new colour.
 
 ### 4.9 Settings
 
-**Safety** (staleness days, confirmation threshold, breaker thresholds, safe mode) · **Exits**
-(list, health, reason, check now) · **Scheduled work** (each job, its age, whether it is due) ·
-**Backup** (last run, run now, restore instructions).
+**Site Settings** · **Exits** · **Scheduled work**. Three tabs; `?tab=safety`, `?tab=security`
+and `?tab=backup` all redirect to the first, because those are now *sections* of one page
+rather than tabs of their own.
 
-Four tabs of machinery. Prices, retention and the danger zone are specified above and live in
-config rather than in the UI today.
+**Site Settings** is where seven values live that used to need a file edit and a restart: safe
+mode, the login-code hold, the staleness window, the session timeout, the retention window,
+and both backup settings. Each is written through `PUT /settings/{key}` into the `settings`
+table, and the resolution order is **database override → `.env` → code default** — clearing
+one hands it back to the file. Saving is optimistic with a real rollback and a Saving→Saved
+flash; anything flagged `danger_off` confirms before it goes off.
+
+The page is an **allow-list**, and that is a security property rather than a convenience: a
+key with no definition has no route at all, so the kookeey secrets are a 404 rather than a
+redaction.
+
+**Exits** lists the exits **in service** — a row no held account dials through is retired and
+kept, not shown. **Scheduled work** shows each job, its age and whether it is due; the daily
+backup is the only one an operator can switch off.
 
 ## 5. Forms
 
@@ -667,12 +704,13 @@ proved, and whether its exit answers.
 
 ### The tour, and getting started
 
-A spotlight tour of eleven stops walks the order the work happens in — connect your own
-Telegram, import (with the preview scan), inventory and selling by hand, prices, dry run,
-buyers and markers, safe mode — navigating between screens as it goes. It offers itself
-once, on first unlock, and lives under **Help** with a "how a sale works" walkthrough and
-the shortcuts. The Dashboard keeps a six-step checklist, read from the tables rather than
-ticked by hand, until the first live sale; **Ctrl+K** jumps to any screen or finds a number.
+A spotlight tour of ten stops walks the order the work happens in — connect your own
+Telegram, import (with the preview scan), inventory and selling by hand, prices, buyers and
+markers, and what to check before going live — navigating between screens as it goes. There is
+no rehearsal stop, because there is no rehearsal step. It offers itself once, on first unlock,
+and lives under **Help** with a "how a sale works" walkthrough and the shortcuts. The Dashboard
+keeps a five-step checklist, read from the tables rather than ticked by hand, until the first
+live sale; **Ctrl+K** jumps to any screen or finds a number.
 
 ### Selling by hand
 

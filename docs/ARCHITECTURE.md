@@ -29,7 +29,7 @@ three facts:
 │             proxies · sellers · reconciliation · reporting                   │
 │  ──────────────────────────────────────────────────────────────────────      │
 │  domain/    PURE: classifier · offer machine · price parsers · routing ·     │
-│             sellability · phones · money                                     │
+│             states · phones · money · credential · sidecar                   │
 │  ──────────────────────────────────────────────────────────────────────      │
 │  infra/     telegram gateway │ buyer adapters │ vault │ db │ secrets │       │
 │             proxy dialer │ queue │ logging                                   │
@@ -58,7 +58,7 @@ the tasks table — and that is the point.
 |-------|-----------|---------|----------|
 | `api/` | `services/`, schemas | `infra/`, `telethon`, SQL | Routers, Pydantic models, auth, response redaction |
 | `services/` | `domain/`, `infra/` ports | `telethon`, FastAPI objects | Use-case orchestration, transactions, task enqueue, audit writes |
-| `domain/` | **stdlib only** | db, network, filesystem, clock, config | Classifier, offer machine, price parsers, routing, sellability, money |
+| `domain/` | **stdlib only** | db, network, filesystem, clock, config | Classifier, buyer messages, price parsers, routing, states, phones, money |
 | `infra/` | third-party libraries | `services/`, `api/` | Adapters behind ports |
 
 **Rule 1 — `domain/` is pure.** The classifier, the offer machine, the price parsers and the
@@ -66,8 +66,8 @@ routing rule decide whether a credential is destroyed and where an account is se
 functions over plain data can be tested exhaustively against the 103 real historical
 transcripts and against fixture price lines, with no network and no database.
 
-**Rule 2 — only `infra/telegram/` imports `telethon`, and only `infra/buyers/` speaks to a
-buyer.** Enforced by a lint rule. Telethon is in maintenance mode and has already moved hosts
+**Rule 2 — only `infra/telegram/` imports `telethon`.** Every buyer is reached through that
+one port too; there is no separate buyer package (§6.1). Enforced by a lint rule. Telethon is in maintenance mode and has already moved hosts
 once; buyers change their wording, their menus and their transports without warning. Both are
 quarantined behind ports so neither can leak into the rest of the system.
 
@@ -76,10 +76,8 @@ quarantined behind ports so neither can leak into the rest of the system.
 ```
 selling (service) ── the only module that may call sign_out
     ├── domain.classifier      (pure)  → verdict + rules_version + matched marker
-    ├── domain.offer_machine   (pure)  → legal transitions only
     ├── domain.routing         (pure)  → best buyer for this account, and why
     ├── infra.telegram         (port)  → seller client, account client, OTP reader
-    ├── infra.buyers           (port)  → dialogue execution, prices, capacity, balances
     ├── infra.vault            (port)  → archive copy, hash, purge
     ├── inventory  (service)           → leases and state transitions
     ├── sales      (service)           → immutable sale rows
@@ -93,12 +91,24 @@ is append-only with no update path. `pricing` writes prices and never reads acco
 
 One asyncio consumer. **Selling concurrency = 1** by design: buyer bots are conversational
 and rate-limited, replies must be attributable to an offer, and session files are SQLite.
-Verification, price syncs and proxy checks run 4–8 wide because they are independent.
+**Everything else is serial too, and the document used to claim otherwise.** `worker.loop`
+claims and runs one task at a time; there is no semaphore, no `gather` and no width setting.
+The only 4–8-wide thing in the system is the SOCKS5 dialler *inside* one task
+(`proxies.probe_many`, eight threads). Making verification and price syncs concurrent is
+open work, not a description of the build — see `docs/TODO.md`.
 
 ```
 tasks(id, kind, payload, state, attempts, max_attempts, next_run_at,
-      lease_owner, lease_until, idempotency_key, last_error, created_at, updated_at)
+      lease_owner, lease_until, idempotency_key, account_id, last_error, result,
+      created_at, updated_at, acknowledged_at)
 ```
+
+`account_id` is the per-account exclusivity key `claim_one` reads (**B23**). `result` is the
+handler's return value, which is why it is scrubbed of login codes (`c7d1e93a5b28`).
+`acknowledged_at` is the operator accepting that a `dead` task will not succeed: the state,
+the error and the attempt count all stay exactly as they are, and the notice stops counting
+it. `dead` is terminal, so before that column the only exit the app offered was *retry* —
+which is no exit at all for work that fails the same way every time.
 
 - **Leases, not locks.** A crashed process's leases expire and the work is reclaimed — how a
   run survives a restart (**I9**).
@@ -109,10 +119,16 @@ tasks(id, kind, payload, state, attempts, max_attempts, next_run_at,
   `sign_out` are the latter — on ambiguity they stop and ask, because a double-send burns an
   account and a double-logout hides a failure.
 
-Task kinds: `import_path`, `verify_account`, `conversation_scan`, `reproxy_and_verify`,
-`read_login_code`, `run_offer`, `settle_offer`, `sync_prices_all`, `sync_price_channels`,
-`sync_buyer_books`, `sync_buyer_history`, `seller_health`, `release_abandoned_sales`,
-`purge_sessions`, `check_proxies`, `reconcile_all`, `verify_sweep`, `backup`.
+Task kinds (23): `import_path`, `verify_account`, `conversation_scan`, `reproxy_and_verify`,
+`read_login_code`, `sell_run`, `settle_offer`, `sync_prices`, `sync_prices_all`,
+`sync_price_channels`, `sync_buyer_books`, `sync_buyer_history`, `seller_sync`,
+`seller_conversation_scan`, `seller_history_sync`, `seller_health`, `reconcile_buyer`,
+`reconcile_all`, `release_abandoned_sales`, `purge_sessions`, `check_proxies`, `verify_sweep`,
+`backup`.
+
+**`INTERACTIVE_KINDS` are claimed before scheduled work** — `read_login_code`, `settle_offer`
+and `sell_run`. A run the operator is standing over must not queue behind an import's thirty
+proxy dials; it did, for fifteen silent minutes, before `sell_run` was added to that tuple.
 
 **A sold account is nobody's to dial.** Every handler that opens an `account_session` refuses one
 — `verify_account`, `read_login_code`, a run's pre-flight, and, since 2026-09-01,
@@ -192,26 +208,36 @@ class AccountSession(Protocol):
   it is a pure function, so classification is testable without importing Telethon. The
   ordering matters: a megagroup answers yes to both `is_group` and `is_channel`, so supergroup
   is decided before broadcast channel — the same order `snapshot()` already counted in.
+- **`recent_login_code(max_age_s)` reads the account's own service chat**, and
+  **`service_chat_state()`** says what that chat holds when no code could be read. The
+  dialogue asks the chat *first* and after every missed wait, because an update handler only
+  hears a push, and a push that lands while the exit is resetting is never delivered.
 - **`log_out()` has exactly one call site**, inside settlement, behind the confirmation token.
   A test asserts it.
-- **`--safe-mode`** makes `log_out` raise unconditionally.
+- **Safe mode is a setting, not a flag, and not unconditional.** There is no `--safe-mode`
+  switch on any entrypoint. `services/app_settings.safe_mode()` answers from the `settings`
+  table first, `TGSELL_SAFE_MODE` second, `True` last — so the Site Settings page moves it
+  without a restart. And `services/safety.py` opens a **per-account defuse window** around a
+  sign-out the operator confirmed, so a hand-sale *or a live run* settles one account at a
+  time with the baseline still on (**D48**). Off removes the guard altogether and is never
+  needed to sell.
 
 ## 6. The buyer port, and the price engine
 
-### 6.1 One port, three adapters
+### 6.1 There is no adapter class, and that is the design
 
-```python
-class BuyerAdapter(Protocol):
-    async def fetch_prices(self) -> list[PriceQuote]: ...
-    async def fetch_capacity(self) -> list[CountryCapacity] | None: ...
-    async def fetch_balance(self) -> BuyerBalance | None: ...
-    async def run_dialogue(self, script: Dialogue, ctx: OfferContext) -> Transcript: ...
-```
+An earlier version of this file described a `BuyerAdapter` protocol with `BotChatAdapter` and
+`MiniAppAdapter` implementations, in an `infra/buyers/` package. **None of it was ever built,
+and none of it should be.** A buyer is a *row*, not a subclass (**D17**): transport, pinned
+peer, commands, a declarative dialogue, markers and prices are all columns, and adding a buyer
+is an insert. A class per buyer would have put the differences in code, where only a developer
+can reach them.
 
-| Adapter | Buyers | Notes |
-|---------|--------|-------|
-| `BotChatAdapter` | TG-Lion, TG GET | Executes the buyer's declarative dialogue through the seller client against the pinned peer; sends `/list` or `/cap` for prices |
-| `MiniAppAdapter` | NewOne Receiver | `requestWebView` → signed `initData` → the app's own HTTP backend. **Read + assist in v1**; `run_dialogue` raises `NotAutomatedYet` until the capture in **[Q13]** (**D20**) |
+What executes a buyer's dialogue is `services/selling.py::DialogueInterpreter`, over the one
+Telegram port in `infra/telegram/`. Prices, capacity and balances are read by
+`services/price_sync.py` and `services/buyers.py` through the same port. NewOne is still
+**read-and-assist** — `supports_automated_settlement = false` on the row, and a live run is
+refused for it (**D20**, **[Q13]**), which is a value rather than a raised `NotAutomatedYet`.
 
 The **dialogue interpreter** understands `send`, `submit_account`, `press`, `await`,
 `await_final`, `capture`, `read_otp`, `send_secret`, `sign_out_required`, `classify` — and
@@ -392,7 +418,7 @@ class AppError(Exception):
 app/server/
 ├── main.py                  # FastAPI app + lifespan (db, vault, worker, scheduler)
 ├── config.py                # pydantic-settings
-├── worker.py                # one asyncio consumer + one @handler per task kind (19)
+├── worker.py                # one asyncio consumer + one @handler per task kind (23)
 ├── jobs.py                  # scheduled work; each job's last run is a row in `settings`
 ├── schema.py                # ensure_schema() — what every test builds against
 ├── cli.py                   # doctor import accounts stats proxy-refresh verify
@@ -420,8 +446,26 @@ app/server/
 │   ├── telegram/            # gateway.py (port) · telethon_gateway.py · fake.py
 │   │                        #   ← the ONLY place Telethon is imported
 │   ├── vault.py  secrets.py  logging.py
-└── migrations/              # alembic — 18 revisions, head b5e2a1c8f3d7
+└── migrations/              # alembic — 35 revisions, head d1c8b47e6a92
 ```
+
+### Two contracts that live below every layer
+
+**One formatter for every timestamp.** `infra/db.py::iso_millis` turns a moment into
+`2026-08-28T15:31:21.002Z` and is the only thing that does. `UtcDateTime` writes the database
+with it and `api/schemas.py::Utc` emits the wire with it, so the string on disk and the string
+on the wire are the same string by construction rather than by two implementations agreeing.
+`main.FixedWidthJSONResponse` is the **second** guard, not the only one: FastAPI serialises
+through a route's `response_model` before any response class is reached, so for nearly every
+endpoint that class never fired and Pydantic's spelling went out — including `…T15:31:21Z`
+with the fraction dropped, which is the pair that sorts backwards as text in `/audit`.
+
+**Seven settings the operator can change without a restart.**
+`services/app_settings.py` holds an allow-list of definitions and resolves each key
+*database override → environment → code default*, cached for two seconds and written through
+on change. A key with no definition has no route at all, which is what keeps the kookeey
+secrets unaddressable — a 404, not a redaction. `safe_mode` is one of the seven, which is why
+there is no `--safe-mode` flag anywhere.
 
 **There is no `listener/` and no `events/`.** The channel listener is part of `price_sync`,
 and there is no event bus — see §9. **There is no `offer_machine.py`**: legal transitions are

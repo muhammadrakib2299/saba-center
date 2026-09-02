@@ -9,11 +9,11 @@ recommendation 5 inside a findings report, which is where good practice goes to 
 
 | When | Do | Why |
 |------|----|-----|
-| Start of session | Unlock; read the Dashboard alerts | Prices, proxy, seller, channel sync, stale verifications, backup age |
+| Start of session | Unlock; read the Dashboard alerts; **glance at the shield in the header** | Prices, proxy, seller, channel sync, stale verifications, backup age. The shield is green when safe mode is on and amber struck-through when it is off, and one click lands on the switch |
 | After **any** restart | Unlock again | The vault key lives in process memory and dies with the process — a restarted app reads nothing sensitive and starts no run until someone unlocks it. Startup applies any pending DB migrations first (`schema.ensure_schema`); once unlocked, the due price jobs run within a scheduler tick, so prices refresh on their own — **Refresh all** on Prices only forces it sooner |
 | New delivery | Import → read the report modal → verify | Bad stock is found before it is offered, not during |
 | Before selling | Check price freshness and the matrix; re-verify anything stale | Sell where the payout is highest, with proof that is not a week old |
-| First run after **any** change | **Dry run, read the transcripts** | Wording changes; the classifier is only as good as its last review |
+| First run after **any** change | **Run one account and read its transcript** | Wording changes; the classifier is only as good as its last review. A rehearsal is no longer a step in the selling dialog, so the reading happens on a real, watched offer — which is what §2 now describes |
 | Live run | Watch the console; stop on anything surprising | The only irreversible step |
 | Mini-app buyer | Work the generated list in the NewOne app; record each result | v1 does not automate that buyer (**D20**) |
 | End of session | Check Sales and the buyers' own balances; lock the app | Locking drops the vault key from memory |
@@ -23,15 +23,18 @@ recommendation 5 inside a findings report, which is where good practice goes to 
 Mandatory before a buyer's first live run, and after **any** of: a marker change, a dialogue
 change, an observed wording change, a Telethon upgrade, a proxy provider change.
 
-1. Pick 3–5 accounts across two countries.
-2. Run with `dry_run = true` (the default). Safe mode can stay on.
-   *A dry run opens the conversation and stops.* It sends the buyer's entry command and
-   nothing else — never the number, never the login code — so no account is handed over
-   and the same accounts can be run live afterwards. It was not always so: until
-   2026-08-26 the interpreter had no idea a run was dry, only settlement did, and
-   following this ritual handed working credentials to the buyer.
-3. Read **every** transcript, not the verdict column. `GET /offers/{id}/transcript`, or
-   the *Read it* button under **Sell → Needs reading**.
+1. Pick **one** account, in a country the buyer is paying well for.
+2. Sell it, watched. The selling dialog no longer offers a rehearsal — a dry run was never
+   what lifted a live block, and what does is the buyer's own `live_runs_enabled` switch —
+   so the first offer after a change is a real one, with the console open and *Stop after
+   this account* under your hand. Safe mode can stay on: a confirmed run opens the door for
+   its own accounts only (**D48**).
+   *A rehearsal is still reachable* through `POST /sell/runs {dry_run: true}` if you want
+   one; it sends the buyer's entry command and nothing else, never the number and never the
+   login code.
+3. Read **every** transcript, not the verdict column — in the run console at
+   `/inventory?run=<id>`, reached from the Dashboard's *last run* line, with **Mark as read**
+   on anything the classifier could not place.
 4. Check each verdict against the reply *and* the marker that matched.
 5. Anything `unknown` → add a marker via the tester, read the danger report, save.
 6. Only then does `live_runs_enabled` come back, and only for that rules version.
@@ -40,8 +43,29 @@ The system enforces the gate; the reading is the operator's job and cannot be au
 
 ## 3. Incident playbook
 
-**A live run is behaving strangely.** Stop it — **Sell → Runs → Stop**, or
-`POST /sell/runs/{id}/stop`. It finishes the account it is on, including that account's
+**A run was queued and nothing happened.** The run row is created when the worker *claims*
+the task, not when the button is pressed, so until then there is no console to open. Inventory
+shows a strip with the queue depth and a *Stop waiting* button. `sell_run` is claimed ahead of
+scheduled work, so it no longer queues behind an import's thirty proxy dials — which is what
+made fifteen silent minutes look like a broken button. Pressing *Sell* again over the same
+numbers is refused with a 409 rather than queueing a second run.
+
+**The run heard no login code.** Read the transcript: it now names which of three things the
+account's own service chat held. *A code older than the window* means it **was** delivered and
+only the operator knows whether the buyer's request was recent enough to use it. *Traffic but
+no codes* is what SMS delivery looks like from in here, and no amount of waiting changes it.
+*Empty or unreadable* means Telegram has never written to that account's service chat. If the
+transcript instead says the code was found and sent, and the buyer still did not answer, the
+problem is the buyer's.
+
+**The bell will not go quiet.** Every notice can now be acted on. Quarantine is marked seen
+with `POST /quarantine/resolve` — by `ids` or by `reason`, and it **deletes nothing**, the
+files stay with the verdict Telegram gave. A dead background task that will never succeed is
+accepted with `POST /tasks/{id}/dismiss`: the state stays `dead`, the error and the attempt
+count stay readable, and a retry clears the acknowledgement.
+
+**A live run is behaving strangely.** Stop it — **Stop after this account** in the run
+console (`/inventory?run=<id>`), or `POST /sell/runs/{id}/stop`. It finishes the account it is on, including that account's
 settlement, and halts: a run is never abandoned half-way through the one-way door. Read the last three transcripts. If a verdict was wrong, check whether it
 caused a sign-out (`offers.signed_out`), disable the marker that matched, then resume.
 
@@ -121,7 +145,7 @@ waiting out a full period.
 | `sync_prices_all` | Hourly, and before every run | Buyer-bot prices and capacity per buyer, plus a full channel re-read; alerts on drops, disappearances, parse failures |
 | `sync_buyer_books` | Hourly, and once on connect | Each connected account's own books at every buyer it has an observed route to — balance, buyer-side account id, verified/unverified counts, rank. Per account, since a buyer keeps separate books for each; the buyer's word, never our ledger (**D24**) |
 | `release_abandoned_sales` | Every 15 min | Gives back accounts reserved by a hand-sale nobody finished. Opening the *Sell by hand* drawer reserves the account (`offered`) so no run and no second tab can take it mid-sale; closing the tab instead of the drawer leaves that reservation behind, and without this the number never returns to stock. Releases only — a reservation that became a sale is never touched, and a fate recorded meanwhile (frozen, banned) is left alone |
-| `check_proxies` | Hourly when idle, before every run | Health transitions, breaker state |
+| `check_proxies` | Hourly when idle, before every run | First **retires** every exit no held account dials through, in its own committed transaction; then dials only the exits in service. Health transitions, breaker state. Retirement is not deletion — the row holds a sealed credential and is named by offers — and attaching an account puts one straight back |
 | `reconcile_all` | Every 6 h | Internal integrity **and**, once the seller client reads buyer history (P2), the buyers' own figures both directions (**D24**). A placeholder today — it reports it has nothing to pull rather than pretending |
 | `verify_sweep` | Every 12 h | Liveness refresh, dead rate per country, the decay curve (**M9**) |
 | `purge_sessions` | Daily | Shreds revoked `.session` copies past retention; sidecars kept (**B22**) |
@@ -162,7 +186,11 @@ empties tables; it never deletes the file.
 4. Clear the files: `vault/accounts/*`, `vault/sellers/*`, `quarantine/*`; truncate the logs.
    Keep `backups/` — it is the recovery net, and step 3 kept it decryptable.
 5. Afterward: sellers re-link by SMS, buyers re-seed at startup, `settlement.token_secret`
-   re-mints itself, and `TGSELL_SAFE_MODE` should be `true` in `.env` — fresh means safe.
+   re-mints itself, and safe mode should read **on**. Note the order it resolves in —
+   **database override → `.env` → code default** — so check the shield in the header rather
+   than the file. Step 3 keeps only `vault.key`, which drops any `config.safe_mode` override
+   with it, so a fresh tree falls back to `.env`; that is why this step works, and it is
+   worth knowing rather than relying on.
 6. Delete the `pre-fresh-<date>/` folder (it is plaintext) once the fresh start is confirmed.
 
 **Or: set the whole directory aside** — done 2026-09-01 (SESSION §94), and the better choice

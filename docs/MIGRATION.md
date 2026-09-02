@@ -153,7 +153,7 @@ silently accepted**: the reconciliation prints `expected → actual` per line.
 ## 8. Cutover
 
 1. Migrate onto a **copy** of the legacy tree; verify §7 end to end.
-2. Run the new app in `--safe-mode` for a week: import, verify, prices, dry runs only. The old
+2. Run the new app for a week with safe mode on: import, verify, prices, and nothing sold. There is no `--safe-mode` flag — the guard is a switch on the Site Settings page — and safe mode does not by itself prevent a live run (**D48**), so what keeps this week read-only is simply not starting one. The old
    app still does the live selling.
 3. First live run in the new app: **one account**, one chat-transport buyer, watched.
 4. Then a small batch. Then normal operation.

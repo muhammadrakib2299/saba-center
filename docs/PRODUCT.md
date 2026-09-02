@@ -63,7 +63,7 @@ code, API and UI.
 | **Credential** | The 256-byte auth key inside the `.session` SQLite database (Telethon schema v8 **[V]**). Losing it loses the account. |
 | **Liveness** | Does Telegram still accept this credential? `unknown / alive / dead / banned`. **[R]** |
 | **Availability** | May we sell it? `unverified / sellable / held / locked_2fa / offered / sold / quarantined`. **[R]** |
-| **Buyer** | A platform that buys numbers: a chat bot or a mini app, each with its own commands, dialogue, prices, capacity and rules. Three connected, more expected. **[O]** — see [`BUYERS.md`](BUYERS.md). |
+| **Buyer** | A platform that buys numbers: a chat bot or a mini app, each with its own commands, dialogue, prices, capacity and rules. Four connected and active, more expected. **[O]** — see [`BUYERS.md`](BUYERS.md). |
 | **Transport** | How we talk to a buyer: `bot_chat` or `mini_app`, plus `channel` for read-only price feeds. **[R]** |
 | **Dialogue** | The ordered steps of one sale for one buyer, expressed as data. **[R]** |
 | **Price list** | Per-buyer, per-country payout, from a channel post, an API, a chat command, or manual entry. Used to *choose*, never to *record*. **[R]** |
@@ -148,10 +148,24 @@ Numbered so code and tests can cite them.
 - **B6** **One number, one offer.** An account is offered to a given buyer at most once unless
   the operator explicitly re-offers (`retry_tried`). Enforced in SQL, not by scanning a JSON
   file. **A dry run is not an offer** and does not count: it opens the conversation and
-  stops before the number, so nothing was handed over and nothing was spent — which is what
-  makes the documented ritual (dry-run these accounts, read the transcripts, then run *these
-  accounts* live) possible at all. **[E → R]**
+  stops before the number, so nothing was handed over and nothing was spent — so the same
+  accounts can be run live afterwards. That mattered while a rehearsal was a prescribed step;
+  it is no longer one (**D53**), and what it now buys is that a rehearsal costs a buyer's
+  patience and nothing else. **[E → R]**
+- **B6b** **A buyer's opening command may be a reset, and a reset runs once per conversation.**
+  TG GET's `/start` puts the bot back at the top of its own flow so a number cannot land in
+  whatever it was left in; it is marked `once_per_run` and is skipped for every number after
+  the first. TG-Lion's `/sell` is not a reset — it starts one sale — and runs every time. The
+  difference is the buyer's own dialogue data, not a rule (**D17**, **D49**). Skipping is safe
+  because a drifted bot answers with something no marker knows, so no code is sent and no
+  account is handed over. **[R]**
 - **B7** Only a `sold` or `duplicate` verdict may sign an account out. **[E]**
+- **B7a** **The guard on the one-way door is a switch, and its state is always on screen.**
+  Safe mode resolves *database override → `TGSELL_SAFE_MODE` → on*, moves from the Site
+  Settings page without a restart, and is drawn as a shield in every page header. A confirmed
+  sale — a hand-sale, or a live run whose buyer name was typed — opens a window for one
+  account at a time and shuts it after each, so the guard never has to be off to sell
+  (**D48**). Every change to it is audited. **[R]**
 - **B7b** **Signing out is part of the sale protocol, not bookkeeping.** TG GET refuses to
   verify an account while our own session is still live — *"you have an active session you
   haven't logged out from"* — and three observed submissions failed exactly that way. The
@@ -257,8 +271,8 @@ Numbered so code and tests can cite them.
 ## 7. Primary use cases
 
 1. **Sell today's stock at the best price** — filter sellable, see the live buyer × country
-   price matrix, dry-run once, run live, watch it, handle a country-full switch, read the
-   result.
+   price matrix, tick the rows, type the buyer's name in the one dialog that asks, watch the
+   run, handle a country-full switch, read the result.
 2. **Take delivery** — point at any local path; import one pair at a time, skip duplicates,
    quarantine broken artefacts, and finish with a **report modal**.
 3. **Watch prices** — channel posts and command polls keep the matrix current; alerts fire

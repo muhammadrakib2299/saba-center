@@ -56,7 +56,7 @@ type NavItem = {
   to: string;
   label: string;
   icon: typeof Icon.Dashboard;
-  badge?: "attention" | "quarantine";
+  badge?: "sellable" | "quarantine";
   key: string;
 };
 
@@ -71,7 +71,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
     label: "Trade",
     items: [
       { to: "/dashboard", label: "Dashboard", icon: Icon.Dashboard, key: "d" },
-      { to: "/inventory", label: "Inventory", icon: Icon.Inventory, badge: "attention", key: "i" },
+      { to: "/inventory", label: "Inventory", icon: Icon.Inventory, badge: "sellable", key: "i" },
       { to: "/prices", label: "Prices", icon: Icon.Prices, key: "p" },
     ],
   },
@@ -507,33 +507,25 @@ function Sidebar({
   /** Raises the shell's own confirm dialog, so the rail and the command palette share one. */
   onLock: () => void;
 }) {
+  // One query, not two: the rail no longer reads the dashboard, because nothing it draws
+  // comes from there any more.
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
-  const dashboard = useQuery({
-    queryKey: ["dashboard"],
-    queryFn: api.dashboard,
-    refetchInterval: 60_000,
-  });
 
-  const flagged = dashboard.data?.needs_attention ?? 0;
-  const unread = dashboard.data?.unreviewed_unknowns ?? 0;
   const quarantine = health.data?.open_quarantine ?? 0;
+  //: Live stock. The badge beside Inventory used to carry offers wanting attention — a
+  //: different thing about a different noun — and the operator read it as a count of numbers
+  //: twice, once out loud. It is now the count they were reading it as. What wants attention
+  //: is in the bell, which is the thing built to hold it.
+  const sellable = health.data?.sellable ?? 0;
 
   const badges: Record<string, number> = {
-    attention: flagged + unread,
+    sellable,
     quarantine,
   };
 
-  // A bare amber number beside "Inventory" reads as a count of accounts, and it is not one:
-  // it counts runs that stopped and replies nobody has read, while the page's own header
-  // says "97 accounts · 53 sellable". The operator asked what the 1 meant. Say so on hover.
   const badgeTitles: Record<string, string> = {
-    attention: [
-      flagged > 0 && `${flagged} offer(s) stopped and asked for a human`,
-      unread > 0 && `${unread} reply(ies) nobody has read`,
-    ]
-      .filter(Boolean)
-      .join(" · "),
-    quarantine: `${quarantine} number(s) in quarantine`,
+    sellable: `${sellable} number${sellable === 1 ? "" : "s"} ready to sell`,
+    quarantine: `${quarantine} number${quarantine === 1 ? "" : "s"} in quarantine`,
   };
 
   return (
@@ -667,11 +659,9 @@ function NavRow({
                 title={badgeTitle || undefined}
                 className={cx(
                   "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 font-mono text-[10.5px] font-semibold tabular-nums",
-                  item.badge === "attention"
-                    ? "bg-warn text-warn-ink"
-                    : isActive
-                      ? "bg-sunken text-muted ring-1 ring-line"
-                      : "bg-rail-raised text-rail-ink ring-1 ring-rail-line",
+                  isActive
+                    ? "bg-sunken text-muted ring-1 ring-line"
+                    : "bg-rail-raised text-rail-ink ring-1 ring-rail-line",
                 )}
               >
                 {badge > 99 ? "99+" : badge}
@@ -681,7 +671,7 @@ function NavRow({
               <span
                 title={badgeTitle || undefined}
                 className={cx(
-                  "absolute right-[7px] top-[6px] h-[7px] w-[7px] rounded-full bg-warn ring-2",
+                  "absolute right-[7px] top-[6px] h-[7px] w-[7px] rounded-full bg-accent ring-2",
                   isActive ? "ring-[var(--c-surface)]" : "ring-[var(--c-rail)]",
                 )}
                 aria-hidden="true"

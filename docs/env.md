@@ -73,7 +73,7 @@ Defaults are the code's own. Blank means unset, and unset is meaningful for the 
 | Variable | Default | What it is |
 |---|---|---|
 | `TGSELL_SAFE_MODE` | `true` | **UI.** While true, no code path can sign an account out: settlement refuses, a live run refuses before sending anything, and the gateway refuses at `log_out` itself. |
-| `TGSELL_OTP_SUBMIT_DELAY_SECONDS` | `1.0` | **UI.** How long a login code is **held** after it arrives, before it goes to the buyer. A code not yet submitted is an account not yet handed over, so a stop inside this window still stops the hand-over. `0` sends immediately. A dialogue step may override it per buyer. |
+| `TGSELL_OTP_SUBMIT_DELAY_SECONDS` | `1.0` | **UI.** How long a login code is **held** after it arrives, before it goes to the buyer. A code not yet submitted is an account not yet handed over, so a stop inside this window still stops the hand-over — and a bot handed six digits the instant it asked does not read as a person. **Floored at 0.5 s** (`MIN_OTP_HOLD_SECONDS`): `0` still holds half a second. Only a dialogue step naming its own `delay_s` is taken at its word (**D51**). |
 | `TGSELL_LOGIN_CODE_WAIT_SECONDS` | `120` | How long the manual-sale login-code reader listens before giving up. |
 | `TGSELL_LOGIN_CODE_RECENT_SECONDS` | `300` | How old a code already sitting in the service chat may be and still be offered. Was a hard-coded 90 s, which is shorter than the gap between a buyer pressing *Send Code* and an operator finishing the paste. |
 

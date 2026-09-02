@@ -12,11 +12,30 @@ Money, when it arrives in P2, is integer cents; there are no float fields here.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
 
 from ..domain.phones import country_name, dial_code_for, mask
+from ..infra.db import iso_millis
+
+#: The type every timestamp this API emits is declared as.
+#:
+#: ``main.FixedWidthJSONResponse`` was written to enforce one width for every timestamp, and
+#: it never fired. FastAPI serialises a route's return value **through its response model**
+#: before the response class is reached, so what arrives at ``render`` is already a dict of
+#: strings and the ``custom_encoder`` has nothing left to convert. Nearly every endpoint here
+#: declares a ``response_model``, so nearly every timestamp came out in Pydantic's spelling —
+#: microseconds where the database writes milliseconds, and, on a moment landing exactly on a
+#: whole second, ``…T15:31:21Z`` with the fraction dropped entirely. That is the pair that
+#: sorts backwards as text, in ``/audit``, whose ordering is the reason any of this exists.
+#:
+#: Declaring it on the *field* fixes it at the only layer that runs, and
+#: ``iso_millis`` is the same function ``UtcDateTime`` writes the database with — so the
+#: string on the wire and the string on disk cannot drift apart.
+#:
+#: ``when_used="json"`` so ``model_dump()`` still hands Python callers a real ``datetime``.
+Utc = Annotated[datetime, PlainSerializer(iso_millis, return_type=str, when_used="json")]
 
 #: How long between the 15-minute health checks — for the card's "next sync" read. Kept as a
 #: literal here rather than imported from the service, so the response layer stays leaf.
@@ -72,9 +91,9 @@ class AccountSummary(BaseModel):
     """ok · degraded · dead · unknown, from the last exit check. The exit is half the
     account's health: a dead proxy makes a live account unreachable."""
     import_id: int | None
-    imported_at: datetime
-    register_time: datetime | None = None
-    last_verified_at: datetime | None
+    imported_at: Utc
+    register_time: Utc | None = None
+    last_verified_at: Utc | None
     verify_result: str | None
     held_reason: str | None
     disposition: str | None = None
@@ -142,7 +161,7 @@ class AccountSummary(BaseModel):
 class AccountEventOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    at: datetime
+    at: Utc
     kind: str
     from_state: str | None
     to_state: str | None
@@ -170,10 +189,10 @@ class AccountDetail(AccountSummary):
     """Whether a key is stored. The key itself is fetched separately and on purpose."""
     device_fingerprint: dict = Field(default_factory=dict)
     has_photo: bool = False
-    photo_at: datetime | None = None
+    photo_at: Utc | None = None
     """Null means nobody has looked yet — different from an account with no photo."""
     dialogs: dict = Field(default_factory=dict)
-    dialogs_at: datetime | None = None
+    dialogs_at: Utc | None = None
     reg_outcome: str | None = None
     reg_provider: str | None = None
     sidecar_country: str | None = None
@@ -375,8 +394,8 @@ class ImportSummary(BaseModel):
     id: int
     source_path: str
     source_kind: str
-    started_at: datetime
-    finished_at: datetime | None
+    started_at: Utc
+    finished_at: Utc | None
     found_pairs: int
     imported: int
     duplicates_skipped: int
@@ -405,7 +424,7 @@ class ActiveImportOut(BaseModel):
 
     import_id: int
     source_path: str
-    started_at: datetime
+    started_at: Utc
     status: str
     task_id: int | None = None
     task_state: str | None = None
@@ -432,6 +451,22 @@ class ImportReportOut(BaseModel):
     """Sanitized fatal-failure message, when ``status == "failed"``."""
 
 
+class QuarantineResolveIn(BaseModel):
+    """Which open quarantine items to mark as seen. Nothing is deleted.
+
+    Either is enough; neither is refused. There is no "all" on purpose — a quarantine holds
+    the artefacts an import could not turn into accounts, and emptying it should be a thing
+    somebody chose, not a default.
+    """
+
+    ids: list[int] | None = None
+    reason: str | None = Field(
+        default=None,
+        pattern="^(orphan_session|orphan_sidecar|bad_sidecar|bad_session|legacy_marker"
+        "|collision|dead_session|banned_account)$",
+    )
+
+
 class QuarantineOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -440,8 +475,8 @@ class QuarantineOut(BaseModel):
     phone_masked: str | None
     filename: str
     note: str | None
-    created_at: datetime
-    resolved_at: datetime | None
+    created_at: Utc
+    resolved_at: Utc | None
     import_id: int | None
 
 
@@ -480,11 +515,11 @@ class ConversationScanOut(BaseModel):
     supergroup_count: int
     channel_count: int
     unknown_count: int
-    started_at: datetime
-    finished_at: datetime | None
+    started_at: Utc
+    finished_at: Utc | None
     error: str | None
-    created_at: datetime
-    updated_at: datetime
+    created_at: Utc
+    updated_at: Utc
 
 
 class AccountConversationOut(BaseModel):
@@ -502,7 +537,7 @@ class AccountConversationOut(BaseModel):
     username: str
     is_archived: bool
     is_pinned: bool
-    last_activity_at: datetime | None
+    last_activity_at: Utc | None
     member_count: int | None = None
     unread_count: int | None = None
     details: dict | None = None
@@ -519,8 +554,11 @@ class TaskOut(BaseModel):
     attempts: int
     last_error: str | None
     result: dict | None
-    created_at: datetime
-    updated_at: datetime
+    created_at: Utc
+    updated_at: Utc
+    acknowledged_at: Utc | None = None
+    """Set when the operator accepted that a dead task will not succeed. The state stays
+    ``dead``: this says a person has seen it, not that the work ran."""
 
 
 class TwoFactorRequest(BaseModel):
@@ -592,6 +630,13 @@ class HealthOut(BaseModel):
     vault_unlocked: bool
     data_dir: str
     accounts: int
+    sellable: int
+    """Numbers that are live stock right now — the count the rail badges Inventory with.
+
+    ``accounts`` is everything this installation holds, dead and quarantined included, and it
+    is not what an operator means by "how many have I got". They read the badge as the working
+    figure, said so twice, and it was neither: it used to carry a count of offers wanting
+    attention, which is a different thing about a different noun."""
     open_quarantine: int
     pending_tasks: int
     worker_running: bool
@@ -623,7 +668,7 @@ class ManualSaleReservationOut(BaseModel):
     phone: str
     buyer: str | None = None
     stage: str | None = None
-    started_at: datetime | None = None
+    started_at: Utc | None = None
     availability: str
 
 
@@ -661,7 +706,7 @@ class ManualSalePreviewOut(BaseModel):
     blockers: list[str]
     confirm_token: str | None = None
     confirmation_phrase: str | None = None
-    confirm_expires_at: datetime | None = None
+    confirm_expires_at: Utc | None = None
 
 
 class ManualSaleRequest(BaseModel):
@@ -725,7 +770,7 @@ class BuyerBookOut(BaseModel):
     sold_count: int | None = None
     unverified_count: int | None = None
     rank: str | None = None
-    fetched_at: datetime | None = None
+    fetched_at: Utc | None = None
 
 
 class BuyerSourceOut(BaseModel):
@@ -742,10 +787,10 @@ class BuyerSourceOut(BaseModel):
     label: str
     username: str | None = None
     has_photo: bool = False
-    photo_at: datetime | None = None
+    photo_at: Utc | None = None
     authorized: bool = True
     active: bool = True
-    seen_at: datetime | None = None
+    seen_at: Utc | None = None
     """When that account's scan last saw this chat."""
 
 
@@ -757,7 +802,7 @@ class BuyerChannelOut(BaseModel):
     title: str
     username: str | None = None
     active: bool
-    last_post_at: datetime | None = None
+    last_post_at: Utc | None = None
     posts: int = 0
     """Posts on record for this channel (`buyer_channel_posts`)."""
 
@@ -767,7 +812,7 @@ class BuyerOut(BaseModel):
     display_name: str
     bot_handle: str
     peer_id: int | None
-    peer_pinned_at: datetime | None
+    peer_pinned_at: Utc | None
     transport: str
     commands: dict
     active: bool
@@ -795,7 +840,7 @@ class BuyerOut(BaseModel):
     their_sold_count: int | None = None
     their_unverified_count: int | None = None
     their_rank: str | None = None
-    their_balance_at: datetime | None = None
+    their_balance_at: Utc | None = None
     their_books: list[BuyerBookOut] = []
     """The buyer's books per connected account — one entry per account that has read it. The
     ``their_*`` fields above are the most recent across all accounts, for the 'every account' view."""
@@ -805,7 +850,7 @@ class BuyerOut(BaseModel):
     price_countries: int = 0
     """Countries this buyer is currently quoting, delisted ones excluded."""
     best_price_cents: int | None = None
-    prices_observed_at: datetime | None = None
+    prices_observed_at: Utc | None = None
     channels: list[BuyerChannelOut] = []
     """The buyer's price feeds. The picker uses these to show a followed channel as already
     attached rather than offering to attach it again."""
@@ -893,14 +938,14 @@ class SaleOut(BaseModel):
     price_display: str
     quoted_price_cents: int | None
     price_source: str
-    sold_at: datetime
-    verification_deadline_at: datetime | None
-    verified_at: datetime | None
-    blocked_at: datetime | None = None
+    sold_at: Utc
+    verification_deadline_at: Utc | None
+    verified_at: Utc | None
+    blocked_at: Utc | None = None
     """When the buyer refused to verify while our session was still live (TG GET's active-session
     "wait 24 hours"). A blocked, unverified sale is pending on *our* sign-out, so its Window reads
     "blocked — sign out" rather than a countdown."""
-    rejected_at: datetime | None = None
+    rejected_at: Utc | None = None
     """When the buyer refused this sale outright — TG GET's "Number verification expired ..
     Nothing was added to your balance.. Reason: Number deleted or withdrawn".
 
@@ -924,9 +969,9 @@ class LiveSaleOut(BaseModel):
 
     id: int
     price_cents: int
-    verification_deadline_at: datetime | None = None
-    verified_at: datetime | None = None
-    blocked_at: datetime | None = None
+    verification_deadline_at: Utc | None = None
+    verified_at: Utc | None = None
+    blocked_at: Utc | None = None
 
 
 class LiveOfferOut(BaseModel):
@@ -946,7 +991,7 @@ class LiveOfferOut(BaseModel):
     stage: str | None = None
     """The live position inside the buyer's own sequence (`OfferStage`) — `submitting_number`,
     `awaiting_otp_request`, `otp_requested`, `code_sent`, `account_received`, …"""
-    stage_at: datetime | None = None
+    stage_at: Utc | None = None
     state: str
     verdict: str | None = None
     quoted_price_cents: int | None = None
@@ -980,8 +1025,8 @@ class LiveRunOut(BaseModel):
     unknown: int = 0
     earned_cents: int
     stop_reason: str | None = None
-    started_at: datetime | None = None
-    ended_at: datetime | None = None
+    started_at: Utc | None = None
+    ended_at: Utc | None = None
     offers: list[LiveOfferOut] = Field(default_factory=list)
     skipped: list[SkippedOut] = Field(default_factory=list)
     """Ticked accounts the run never took, with the reason — so a console showing three rows
@@ -991,8 +1036,8 @@ class LiveRunOut(BaseModel):
 
 
 class SalesSummaryOut(BaseModel):
-    from_: datetime
-    to: datetime
+    from_: Utc
+    to: Utc
     count: int
     gross_cents: int
     quoted_cents: int
@@ -1024,7 +1069,7 @@ class JobStatusOut(BaseModel):
     kind: str
     every_seconds: int
     description: str
-    last_run: str | None
+    last_run: Utc | None
     age_seconds: int | None
     due: bool
     enabled: bool = True
@@ -1057,7 +1102,7 @@ class SiteSettingOut(BaseModel):
     value: bool | float | int
     default: bool | float | int
     source: str
-    updated_at: datetime | None
+    updated_at: Utc | None
     updated_by: str | None
 
 
@@ -1082,7 +1127,7 @@ class PriceRowOut(BaseModel):
     capacity: str
     qty_wanted: int | None = None
     source: str
-    observed_at: datetime
+    observed_at: Utc
     raw_line: str | None
 
 
@@ -1145,8 +1190,8 @@ class RunOut(BaseModel):
     unknown: int
     earned_cents: int
     stop_reason: str | None
-    started_at: datetime
-    ended_at: datetime | None
+    started_at: Utc
+    ended_at: Utc | None
 
 
 class MarkerRequest(BaseModel):
@@ -1162,8 +1207,8 @@ class MarkerOut(BaseModel):
     is_regex: bool
     enabled: bool
     source: str
-    created_at: datetime
-    retired_at: datetime | None
+    created_at: Utc
+    retired_at: Utc | None
 
 
 class MarkerTestResult(BaseModel):
@@ -1212,7 +1257,7 @@ class RunPreviewOut(BaseModel):
     skipped: list[SkippedOut] = Field(default_factory=list)
     """Ticked but not going, each with its reason — the set the token does *not* cover."""
     confirm_token: str | None = None
-    confirm_expires_at: datetime | None = None
+    confirm_expires_at: Utc | None = None
     confirmation_phrase: str | None = None
     """What the operator must type. Present only for a live run."""
 
@@ -1252,7 +1297,7 @@ class ProxyHealthOut(BaseModel):
     """Why, not just whether: reachable · auth_failed · refused · unreachable · dns_failed."""
     last_detail: str | None = None
     fail_count: int
-    last_check_at: datetime | None
+    last_check_at: Utc | None
     accounts: int
 
 
@@ -1345,22 +1390,22 @@ class SellerOut(BaseModel):
     card's pill shows, computed from the four facts."""
     state_detail: str
 
-    last_check_at: datetime | None
-    next_sync_at: datetime | None
+    last_check_at: Utc | None
+    next_sync_at: Utc | None
     sync_health: str
     """`healthy` · `paused` · `failing` · `never` — drives the card's colour without exposing
     the raw error."""
     last_error: str | None
-    cooldown_until: datetime | None
+    cooldown_until: Utc | None
 
     has_photo: bool
-    photo_at: datetime | None
+    photo_at: Utc | None
     dialogs: dict = Field(default_factory=dict)
     conversations: int
     bots: int
     groups: int
     channels: int
-    created_at: datetime
+    created_at: Utc
 
     buyers_reached: list[SellerReachOut] = Field(default_factory=list)
     """The buyers this account can actually reach — observed, never assumed."""
@@ -1368,7 +1413,7 @@ class SellerOut(BaseModel):
     """Buyer-bot messages on record for this account (`buyer_messages`)."""
     history_posts: int = 0
     """Price-channel posts on record from the channels this account follows."""
-    history_synced_at: datetime | None = None
+    history_synced_at: Utc | None = None
 
     @classmethod
     def from_row(
@@ -1462,8 +1507,8 @@ class SyncRunOut(BaseModel):
     target_type: str
     target_id: str | None
     status: str
-    started_at: datetime
-    finished_at: datetime | None
+    started_at: Utc
+    finished_at: Utc | None
     duration_ms: int | None
     discovered: int
     processed: int
@@ -1471,7 +1516,7 @@ class SyncRunOut(BaseModel):
     skipped: int
     failed: int
     error: str | None
-    next_run_at: datetime | None
+    next_run_at: Utc | None
 
 
 class BuyerMessageOut(BaseModel):
@@ -1482,7 +1527,7 @@ class BuyerMessageOut(BaseModel):
     buyer_name: str
     peer_id: int
     message_id: int
-    sent_at: datetime
+    sent_at: Utc
     outgoing: bool
     text: str
     event_kind: str | None = None
@@ -1499,7 +1544,7 @@ class BuyerChannelPostOut(BaseModel):
     buyer_name: str
     channel_title: str
     message_id: int
-    posted_at: datetime
+    posted_at: Utc
     text: str
     quotes: list[dict] = Field(default_factory=list)
     quote_count: int = 0
@@ -1512,8 +1557,8 @@ class SellerHistoryBuyerOut(BaseModel):
     sold: int = 0
     received: int = 0
     rejected: int = 0
-    oldest_at: datetime | None = None
-    newest_at: datetime | None = None
+    oldest_at: Utc | None = None
+    newest_at: Utc | None = None
 
 
 class SellerHistoryChannelOut(BaseModel):
@@ -1523,8 +1568,8 @@ class SellerHistoryChannelOut(BaseModel):
     title: str
     posts: int
     prices: int = 0
-    oldest_at: datetime | None = None
-    newest_at: datetime | None = None
+    oldest_at: Utc | None = None
+    newest_at: Utc | None = None
 
 
 class SellerHistoryOut(BaseModel):
@@ -1532,7 +1577,7 @@ class SellerHistoryOut(BaseModel):
 
     phone: str
     days: int
-    synced_at: datetime | None = None
+    synced_at: Utc | None = None
     messages: int = 0
     posts: int = 0
     buyers: list[SellerHistoryBuyerOut] = Field(default_factory=list)
@@ -1571,7 +1616,7 @@ class AuditOut(BaseModel):
     """One append-only record of a change, exactly as it was written."""
 
     id: int
-    at: datetime
+    at: Utc
     actor: str
     action: str
     entity_type: str | None = None
@@ -1591,5 +1636,5 @@ class NoticeOut(BaseModel):
     detail: str
     to: str
     """The screen that can act on it."""
-    at: datetime | None = None
+    at: Utc | None = None
     count: int = 0

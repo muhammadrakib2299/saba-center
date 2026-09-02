@@ -1,7 +1,7 @@
 /**
  * The getting-started checklist.
  *
- * Six steps from an empty app to a live sale, each read from the tables rather than
+ * Five steps from an empty app to a live sale, each read from the tables rather than
  * ticked by hand, so the list cannot lie. It sits on the Dashboard until every step is
  * done, can be hidden, and comes back from the Help menu.
  */
@@ -83,15 +83,9 @@ const COPY: Record<OnboardingStep["key"], StepCopy> = {
           }`
         : "No price list yet",
   },
-  dry_run: {
-    title: "Do a dry run and read the transcripts",
-    what: "The buyer is really talked to; nothing is signed out. It is how the classifier earns trust.",
-    action: "Sell",
-    detail: (step) => (step.done ? `${step.count} dry run(s) done` : "No dry run yet"),
-  },
   live: {
     title: "Turn live runs on for the buyer",
-    what: "Per buyer, after a reviewed dry run. Safe mode stays on; each live run opens the door for its own accounts only.",
+    what: "Per buyer. Safe mode stays on; each live run opens the door for its own accounts only.",
     action: "Buyers",
     detail: (step) =>
       step.done

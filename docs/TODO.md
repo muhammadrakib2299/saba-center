@@ -7,7 +7,58 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §112 — the hourly exit sweep took **6 min 18 s**,
+Last updated: **2026-09-02** (SESSION.md §118 — **every document squared against the build**.
+Twelve sessions of shipped work had no documentation pass behind them, which is **N26** firing
+again. Corrected across all fifteen files plus the README: a buyer-adapter port that was never
+built, a `--safe-mode` flag that does not exist, four Settings tabs where there are three, a
+worker described as 4–8 wide when it has always been serial, backups "14 daily / 8 weekly"
+with two files contradicting each other, and `GET /settings` listed as unbuilt a hundred lines
+below its own documentation. Test counts of 426, 477, 727 and 777 are all 1,083. Five locked
+decisions (**D49**–**D53**), two findings (**N27**, **N28**), two business rules and three
+runbook incidents went in. The removed dry-run ritual was still being prescribed by five
+documents *and two refusal strings in the code*. §117 — TG GET's `/start` is a *reset*, and a reset
+is worth doing once per conversation rather than once per number: three sold accounts opened
+with the same two steps against a bot the run had already greeted, costing 2 s at best and
+11 s on one of them. Both steps now carry `once_per_run`, which the interpreter skips after
+the first account. It is dialogue data because the buyers differ — TG-Lion's `/sell` starts
+one sale and runs every time — and skipping is safe in a specific way: a bot in the wrong
+flow answers with something no marker knows, so no code is sent and no account is handed
+over. §116 — **the first fully automated sale**: two
+Venezuelan numbers to TG-Lion, 2 of 2 offered, 2 sold, $1.60 pending, with the transcript
+reading *"the login code was already in the account's chat"* — §115's fix, working. Three
+things came off watching it: the console timeline is boxed and scrolled, because a six-line
+receipt pushed the table and the stop control off the window; the panel says *Signed out ·
+session deleted* rather than half of it; and the hold before a code reaches the buyer has a
+**0.5 s floor**, because Site Settings could take it to zero and a code handed over in the
+same instant it was asked for leaves no moment to stop and does not read as a person.
+§115 — **the automated run and the hand-sale read
+the same login code from the same chat, and only one of them read it properly.** A run's
+`read_otp` called the update listener alone, three times; the hand-sale asks the account's
+own service chat first. With the account's connection resetting every few seconds the push
+never arrived, so run 8 ended `otp_attempts=3, otp_received=0` while the code sat in the
+chat — and the same stock sold by hand minutes later found its code instantly. The run now
+reads the chat first and after every miss, and says which of three things happened when
+there is genuinely no code. Nothing downstream needed changing: the receipt already holds
+the account and settlement already signs it out (**D29**). Also: starting a live run is one
+dialog instead of three — the *Dry run* button and the stacked confirm are gone, the typed
+buyer name stays, and the Getting Started checklist lost the rehearsal step that asked for a
+button the app no longer has; and the rail badge beside Inventory counts live stock instead of
+offers wanting attention. §114 — **every timestamp
+this API emits was the
+wrong one.** `FixedWidthJSONResponse` never fired: FastAPI serialises through the
+`response_model` before any response class is reached, so its `custom_encoder` only ever saw
+strings. A moment on a whole second went out as `…T15:31:21Z` with the fraction dropped —
+the pair that sorts backwards as text, in `/audit`, which is the failure the class was
+written for. One formatter now serves both the database and the wire, declared on the field
+as `schemas.Utc`, with a test sweeping every model so a new field cannot regress it.
+§113 — the operator asked for two notices to be
+cleared and neither could be: `quarantine_items.resolved_at` was only ever written by a later
+import supplying an orphan's missing half, and a `dead` task's only exit was *retry*, which is
+no exit for work that fails the same way every time. `POST /quarantine/resolve` and
+`POST /tasks/{id}/dismiss` are the two answers, neither of which deletes anything or pretends
+any work succeeded. Run on this machine: 296 quarantine files (144 numbers) resolved and one
+dead conversation scan dismissed, 0 rows deleted, feed 6 notices → 4. §112 — the hourly exit
+sweep took **6 min 18 s**,
 dialling 254 exit rows for 97 accounts; a request landing inside one was answered after 7.9 s
 and the blank page read as the app being broken. A number Telegram refuses leaves its exit
 behind (**D41**) and nothing collected them, so two thirds of every sweep was spent on exits
@@ -88,6 +139,7 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ## 🔴 Now — security, then this machine's stock
 
+
 - [!] **Purge the two leaked secrets from git history, now that rotation is done.** The kookeey
       security identity was rotated at kookeey.net on 2026-08-29 (both halves; the pass that sat
       in `3de426f`'s `.env` and in every CI log before `e4609a4` is now worthless), and the new
@@ -159,12 +211,11 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       (§101 closed the *refused sale is chased for ever* half of this: `rejected_at` is written
       now, and the Sales page shows *refused* as its own state.)
 
-- [ ] **The first deliberate dry run, and after it the first automated live one.** Live runs are
-      off on every buyer, and since **D48** that switch — plus the token and the typed buyer
-      name — is the whole gate: safe mode stays on and a run opens the door for its own
-      accounts only. Selling by hand is proved end to end; the automated path is proved end to
-      end against the fake (§96: dry → live → receipt → sign-out → the credit read from the
-      record) and has still never signed anything out against a real buyer on this machine.
+- [x] **The first automated live run** (done §115–§117). Live runs are on for all four buyers,
+      and **23 accounts have been offered, handed over, signed out and settled by live runs**
+      against real buyers, worth $15.30 at their own quoted prices. What stood in the way was
+      not the gate: it was the login code, which the run read with a live update listener alone
+      while the hand-sale beside it had always asked the account's own service chat first.
 
 ---
 
@@ -194,19 +245,25 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 - [ ] **BOT - STAR and NewOne still rehearse nothing.** Both dialogues open at `submit_account`,
       which `dry_run` skips, so their dry runs transmit nothing while the console promises "The
       buyer is greeted" and "read the transcript". TG GET was fixed with its own `/start`
-      opener (§105); these two need their own openers observed, not guessed (**D17**).
+      opener (§105); these two need their own openers observed, not guessed (**D17**). Less
+      urgent since §115 removed the *Dry run* button from the selling dialog — a rehearsal is
+      no longer a step in the operator's flow — but the API still takes `dry_run` and the
+      console still renders one, so the promise is still made where it is still reachable.
 
 - [ ] **A rehearsal reports the buyer "Answered".** `RunConsole.tsx:81` falls through to
       `offer.verdict ? "Answered"`, and a dry run sets `verdict = "rehearsed"` — so a rehearsal
       that contacted nobody claims the buyer replied. VERIFICATION reads "Rehearsed" correctly
       from the same field.
 
-- [ ] **Safe mode says both things at once.** The banner reads *"Safe mode is off. A live run can
-      sign accounts out"*; the sell modal's footnote reads *"Safe mode stays on: the run opens
-      the door for these accounts only"*. Same words, two meanings, one screen.
+- [x] **Safe mode says one thing** (done §106). The banner is gone — a standing state is not an
+      event — and safe mode is an indicator in the header, one click from the switch that moves
+      it on the Site Settings page. The sell dialog no longer footnotes it at all.
 
-- [ ] **One buyer message can bury a whole run.** TG GET's `/cap` reply is ~200 country lines and
-      renders as a single timeline entry, pushing every real event off the screen. The console
+- [~] **One buyer message can bury a whole run.** TG GET's `/cap` reply is ~200 country lines and
+      renders as a single timeline entry. §116 bounded the timeline — it is boxed, capped and
+      scrolled inside itself, so it can no longer push the table and the stop control off the
+      window — but a single 200-line entry still fills that box. Clamping the *entry* is the
+      part still open. The console
       needs to fold a long message behind a summary line.
 
 - [ ] **`serve.lock` refuses a restart for a few seconds after a hard stop.** `_pid_alive` uses

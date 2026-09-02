@@ -172,17 +172,29 @@ Inventory → filter (sellable, country, stale?, 2FA?) → select
 
 No Telegram connection is made. This is the last point at which being wrong is free.
 
-**A dry run stops before the hand-over.** It sends the buyer's entry command — `/sell`, or
-nothing at all for TG GET, which takes the account with no command — and then records what
-it *would* have sent. The number and the login code never leave. That is what makes a dry
+**A dry run stops before the hand-over.** It sends the buyer's entry command — `/sell` for
+TG-Lion, `/start` for TG GET — and then records what it *would* have sent.
+
+TG GET's `/start` is a **reset**: it puts the bot back at the top of its own flow so the number
+cannot land in whatever the bot was left in. That guard earned its place when the bot was found
+sitting in its withdraw flow and answered a phone number with *"Sorry, this is not a valid
+address USDT"*. It is marked `once_per_run`, so it runs for the first number of a run and is
+skipped for the rest — a reset is worth doing once per conversation, not once per number.
+TG-Lion's `/sell` carries no flag and runs every time, because it is not a reset but the
+command that starts one sale. That the two differ is exactly why this is dialogue data
+(**D17**) and not a rule in the interpreter.
+
+Skipping the reset is safe in a *specific* way rather than a hopeful one: if the bot has
+drifted, the number is answered with something the markers do not know, `buyer_acknowledged`
+stays false, and **no login code is read or sent** — so the account is not handed over. The number and the login code never leave. That is what makes a dry
 run a rehearsal rather than a sale, and it is why the same accounts can be run live
 afterwards (**B6**).
 
 ### 4.2 Phase 2 — the gate
 
 ```
-tick rows on Inventory → Sell → the modal
-   Dry run is offered whenever the run itself is possible               [C1]
+tick rows on Inventory → Sell → one dialog
+   the buyer, what is going, what will not go and why, the consequence  [C1]
         ▼  POST /sell/runs/preview
    returns: what the run will take (`selling.eligible` — not sold, held, already
             offered to this buyer, in a full country, or behind a dead exit), each
@@ -190,9 +202,9 @@ tick rows on Inventory → Sell → the modal
             rules_version, blockers (nothing can run), live_blockers (a dry run
             still can), and — for a live run with nothing in the way — a
             confirm_token bound to exactly that set                          [B15]
-        ▼  live only: the modal states the loss in plain words
-   "18 accounts will be offered to TG-Lion. Each confirmed sale SIGNS THAT ACCOUNT
-    OUT and DELETES its session file. This cannot be undone."   type the buyer name
+        ▼  the dialog states the loss in plain words, once
+   "Each account TG-Lion takes is archived and signed out permanently — its session
+    file is deleted and that cannot be undone."      type the buyer name, just below
         ▼  POST /sell/runs {..., confirm_token}
    refused unless: seller authorised · peer pinned and matching (B13) ·
                    buyer.live_runs_enabled · token valid and matching the
@@ -248,13 +260,24 @@ which blocks live runs.
 
 1. The buyer begins signing in as the account; Telegram sends the login code **to that
    account** as a service message.
-2. The **account client** — already connected from pre-flight — is waiting on an update
-   handler for that peer. Event-driven, not polling: the legacy ledgers contain *"gave up
-   after 420s"*, and 40-second polls are part of why.
+2. The **account client** — already connected from pre-flight — **reads the account's own
+   Telegram service chat first**, then listens for a push, then reads the chat again after
+   every missed wait. Both halves matter. Listening is event-driven rather than polling,
+   because the legacy ledgers contain *"gave up after 420s"* and 40-second polls are part of
+   why. But a push that lands while the exit is resetting is never delivered: on 2026-09-02
+   three forty-second waits heard nothing while the code sat in the chat the whole time, and
+   the hand-sale beside it — which had always asked the chat first — found its code in five
+   seconds. The run now does what the button does, with the same freshness bound, so a stale
+   code can never be handed over as this sale's.
+
+   When there genuinely is no code, the transcript says **which of three things** the chat
+   held: a code older than the window (it *was* delivered), recent traffic with no codes in it
+   (what SMS delivery looks like from in here), or nothing at all.
 3. The code is extracted and **held**, then the **seller client** sends it to the buyer.
 
    It is not forwarded at the instant it arrives. `otp_submit_delay_seconds` (**1 s** by default,
-   configurable, and overridable per step with `{"step": "read_otp", "delay_s": …}`) is the pause
+   changed from **Site Settings** without a restart, and overridable per step with
+   `{"step": "read_otp", "delay_s": …}`) is the pause
    between *capturing* the code and *submitting* it, and it buys one thing worth having: a code
    that has not been submitted is an account that has not been handed over. A stop landing inside
    that window therefore actually stops the hand-over — everywhere else in an offer a stop is
@@ -262,7 +285,11 @@ which blocks live runs.
    point inside an offer where stopping is still free.
 
    The pause is small on purpose: Telegram's codes expire in minutes and the buyer is waiting.
-   `0` restores the send-immediately behaviour. One code, one submission — the interpreter is
+   It has a **floor of 0.5 s** (`MIN_OTP_HOLD_SECONDS`) that the setting cannot go under: a
+   zero-second stop-window is no window at all, and a bot handed six digits in the same instant
+   it asked for them is not behaving like the person these buyers believe they are dealing
+   with. Only a dialogue step naming its own `delay_s` bypasses the floor, because that is
+   buyer data. One code, one submission — the interpreter is
    per offer and refuses to send a second time, so a code read for one account can never be sent
    for another and a retried step cannot double-submit.
 4. If the buyer then asks for the cloud password: send it only if one is stored; otherwise
@@ -764,10 +791,14 @@ account that is already gone.
 | `POST /accounts/{phone}/verify` | exists, not leased | **async** | FloodWait backoff; never demotes on a network error |
 | `POST /sell/overview` | filter parses | sync (ms) | — |
 | `POST /sell/runs/preview` | candidates exist, buyer active, prices fresh | sync | Issues the confirm token; no other side effect |
-| `POST /sell/runs` | token valid + set match, seller authorised, peer pinned, breaker closed, no active run | **async** | The only entry to destructive work; refuses rather than degrades |
+| `POST /sell/runs` | token valid + set match, seller authorised, peer pinned, breaker closed, no active run, **and no queued run already covering any of these numbers** (409) | **async** | The only entry to destructive work; refuses rather than degrades. `sell_run` is an `INTERACTIVE_KIND`, so a run the operator is standing over is claimed ahead of an import's queued proxy dials |
+| `POST /quarantine/resolve` | `ids` **or** `reason`; neither is a 400 | sync | Marks open items seen. **Deletes nothing** — the files stay with the verdict Telegram gave. Audited as `quarantine.resolved` |
+| `POST /tasks/{id}/dismiss` | the task is `dead` (409 otherwise) | sync | Records that the operator accepts it will not succeed. State, error and attempt count all unchanged; retry clears it. Audited as `task.dismissed` |
+| `PUT /settings/{key}` | the key has a definition (404 otherwise), value in range | sync | Writes the runtime override; `danger_off` keys confirm first. Audited in the same transaction |
 | `POST /sell/runs/{id}/stop` | run running | sync flag, async effect | Stops after the current offer settles — never mid-settlement |
 | `POST /buyers/{key}/markers` | pattern compiles, danger report acknowledged | sync | Resets `live_runs_enabled` |
 | `POST /buyers/{key}/prices/refresh` | buyer has a price source | **async** | Parse failure never overwrites (**B29**) |
 | `GET /sales` | date range | sync | Integer arithmetic only |
 | `POST /sales/{id}/adjust` | reason required | sync | Append-only (**B19**) |
 | `purge_session` | retention elapsed, sale exists | **async** | Shred + audit; sidecar retained |
+| `check_proxies` | — | **async** | Retires exits no held account dials through **in its own committed transaction**, then dials only the exits in service. The two must not share a transaction: a write here would hold SQLite's single write lock across every dial, which is how a sweep once failed every write the operator made meanwhile with *database is locked* |

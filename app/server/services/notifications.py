@@ -439,7 +439,13 @@ def collect(session: Session) -> list[dict]:
 
     dead_tasks = list(
         session.scalars(
-            select(Task).where(Task.state == "dead").order_by(Task.updated_at.desc()).limit(20)
+            # Acknowledged ones are gone from here for good. `dead` is terminal, so without
+            # that a notice the operator has seen, understood and accepted counted for ever —
+            # and retrying is no exit for work that will fail again the same way.
+            select(Task)
+            .where(Task.state == "dead", Task.acknowledged_at.is_(None))
+            .order_by(Task.updated_at.desc())
+            .limit(20)
         )
     )
     if dead_tasks:

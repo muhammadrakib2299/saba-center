@@ -3,7 +3,9 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted (design)** — none implemented yet.
+All **Accepted**. P0–P7 are shipped and the automated path has sold: 23 accounts offered,
+handed over, signed out and settled by live runs against real buyers on 2026-09-02
+(SESSION §115–§117). 1,083 tests, 35 migrations, schema head `d1c8b47e6a92`.
 
 ---
 
@@ -175,10 +177,14 @@ resolved once and stored by id, with an explicit buyer and parser format, so a m
 cannot silently price the wrong buyer's stock.
 **Reconsider if:** never.
 
-### D23 — Three active buyers plus one dormant, and buyer count is not a schema concern
+### D23 — Four active buyers, and buyer count is not a schema concern
 
-TG-Lion, TG GET and NewOne are active; BOT-STAR (`@STTAR1_BOT`) exists as an inactive row with
-no markers and no live-run enablement. "More buyers in future" costs a form.
+TG-Lion, TG GET, NewOne and BOT - STAR are all active. BOT - STAR (`@STTAR1_BOT`) was the
+dormant one this decision was written about — a row with no markers and no dialogue — until
+§100 read its protocol off 1,673 real messages and migration `a7f3c81e40d2` gave it markers, a
+dialogue, a sign-out requirement and a twelve-hour window. That is the point of the decision
+holding: reviving a buyer cost a migration over data, not a class. "More buyers in future"
+costs a form.
 **Reconsider if:** never.
 
 ### D24 — Reconciliation runs against the buyers' own numbers
@@ -674,7 +680,8 @@ carries the same. What would overturn this: a buyer that credits on submission w
 at all — the stage list would gain a shorter path, not lose the one that exists.
 
 **And the code is held for a beat before it is sent** (2026-09-01). It is captured, held for
-`otp_submit_delay_seconds` — **1 s** by default, configurable, overridable per dialogue step —
+`otp_submit_delay_seconds` — **1 s** by default, changed from Site Settings without a restart,
+floored at 0.5 s (**D51**) and overridable per dialogue step —
 and only then submitted. The reason is not politeness to the bot: *a code that has not been
 submitted is an account that has not been handed over*, so a stop landing inside that window
 actually stops the hand-over. Everywhere else in an offer a stop is honoured only **between**
@@ -846,8 +853,10 @@ buyer's live-runs switch (typed name on the Buyers page, reset by any marker cha
 the confirm token issued over exactly this set (**B15**), and the buyer's name typed again in
 the sell modal. Three acts, all in the app, none of them an environment variable.
 
-**What `TGSELL_SAFE_MODE` means now.** Still the baseline, still on by default, still what
-`/health` and the banner report. *Off* removes the guard altogether, as before, and is never
+**What `TGSELL_SAFE_MODE` means now.** The *middle* rung of three. Since §106 the baseline
+resolves **database override → `TGSELL_SAFE_MODE` → `True`**, and the operator moves it from
+the Site Settings page without a restart; `/health` reports the resolved answer and the page
+header draws it as a shield rather than a banner, because a standing state is not an event. *Off* removes the guard altogether, as before, and is never
 needed to sell. The Settings tab says so.
 
 **Why not keep the switch as a fourth act.** Because it was not an act, it was a state — set
@@ -862,3 +871,153 @@ three "sold under safe mode through its own window" tests.
 which the token and the per-account window are both there to make impossible — or if a
 second operator needs a kill switch that is not per run, in which case the switch comes back
 as a *pause*, not as a precondition.
+
+---
+
+### D49 — A buyer's opening command may be marked `once_per_run`
+
+*2026-09-02, from the first three-account automated run (SESSION §117).*
+
+**A reset is worth doing once per conversation, not once per number.** TG GET's dialogue opens
+with `/start` and waits for the menu. `/start` is a *reset*: it puts the bot back at the top of
+its own flow so the number cannot land in whatever the bot was left in, and it earned its place
+when that bot was found sitting in its withdraw flow and answered a phone number with *"Sorry,
+this is not a valid address USDT"*. Repeating it before every account cost a round trip each
+time — 2 s at best, 11 s on one of three — to re-read a menu that had not changed.
+
+Both steps now carry `once_per_run`. The run sets `chat_already_open` after the first account
+is through and the interpreter skips any flagged step, silently. Migration `d1c8b47e6a92`.
+
+**Why it is data and not a rule.** The two buyers differ in exactly this. TG-Lion's opener is
+`/sell`, which is not a reset but the command that starts one sale, and it must run for every
+number. A rule in the interpreter could not tell them apart; a flag on the step can (**D17**).
+
+**Why skipping it is safe, specifically.** Not "the bot is probably fine". If the bot *has*
+drifted, the number is answered with something the markers do not know, `buyer_acknowledged`
+stays false, and **no login code is read or sent** — so the account is not handed over. That is
+the same guard that held in the withdraw-flow case.
+
+**Cost:** a bot that drifts mid-run wastes one number's offer instead of being reset out of it.
+**Reconsider if:** a buyer is observed drifting *between* accounts of the same run often enough
+that the wasted offers cost more than the round trips saved, in which case the flag comes off
+that buyer's row — one edit, no code.
+
+---
+
+### D50 — The run reads the login code where the hand-sale reads it
+
+*2026-09-02, from the run that could not sell (SESSION §115).*
+
+**The account's own Telegram service chat first, then the listener, then the chat again.**
+There are two ways to sell in this app and they read the same code from the same place. Only
+one of them read it properly: `verification.read_login_code` — the *Get the login code* button
+— had always asked the chat first, while `DialogueInterpreter.read_otp` called only a live
+update listener, three times.
+
+A listener fires when Telegram **pushes** a message, and a push that lands while the socket is
+down is never delivered. These accounts dial through a residential SOCKS5 exit; on 2026-09-02
+the run's connection to the account's data centre was being reset every few seconds, TG GET
+said *"The code sent to number +963986686412"*, and three forty-second waits heard nothing
+while the code sat in the chat the whole time. The operator then sold Brazilian numbers by hand
+minutes later and the panel said *"It was already waiting in the account's service chat."*
+
+The exit health probe cannot catch this and should not be expected to: both exits answered in
+about 310 ms three minutes earlier. A probe is a short connect; holding an MTProto session open
+for a forty-second wait is a different demand.
+
+A miss now also says **which** of three things the chat held — a code older than the window,
+recent traffic with no codes in it, or nothing at all — because those need opposite responses
+and *"no login code arrived"* answers none of them.
+
+**Cost:** one extra history read per attempt, on a chat that holds ten messages.
+**Reconsider if:** never. The asymmetry between the two paths was the bug.
+
+---
+
+### D51 — The login-code hold has a floor of half a second
+
+*2026-09-02, from the first fully automated sale (SESSION §116).*
+
+**`MIN_OTP_HOLD_SECONDS = 0.5`, under the operator's own setting.** `otp_submit_delay_seconds`
+is on the Site Settings page and can be taken to zero. Two reasons it should not reach zero,
+and the second is the operator's own.
+
+A code that has not been submitted is an account that has not been handed over, so the hold is
+the last moment at which stopping is still free (**D44**) — and a zero-second hold is no moment
+at all. And a bot handed six digits in the same instant it asked for them is not behaving like
+the person these buyers believe they are dealing with.
+
+It is a floor, not a value: the setting still defaults to a full second and the operator still
+owns everything above the floor. A dialogue step naming its own `delay_s` is taken at its word,
+because that is buyer data (**D17**) — and because it is what keeps a hundred dialogues in the
+test suite from adding a minute to every run.
+
+**Cost:** half a second per account that the operator cannot remove.
+**Reconsider if:** a buyer is observed expiring codes fast enough that half a second matters,
+which would be a buyer-specific `delay_s`, not a change to the floor.
+
+---
+
+### D52 — An exit no account dials through leaves service, and is not deleted
+
+*2026-09-02, from a sweep that took six minutes (SESSION §112).*
+
+**`proxies.retired_at`.** Custody and admission are separate (**D41**): every readable pair is
+copied in and given its exit, and only then does Telegram decide. A number it refuses leaves
+inventory and leaves its exit row behind, and nothing ever collected them. On the operator's
+machine 97 accounts sat beside **254** exit rows; the hourly sweep dialled all 254, eight at a
+time at eight seconds each, and took **6 min 18 s** — two thirds of it on exits carrying no
+traffic, with the app answering a request in 7.9 s while it ran. The same leftovers made *"an
+exit is not answering"* unable to escalate: 14 of 254 is a warning however many of the exits in
+use are dead.
+
+**Retired is not deleted, and that distinction is the decision.** The row holds a sealed proxy
+credential and is named by offers and by history, so it stays — dated, readable, out of the
+way. It is only out of service: not swept, not counted, not listed, not a reason for the
+breaker to refuse a run. Attaching an account puts it back the same instant, in
+`get_or_create`, which is what importing onto an old exit does. Migration `b3f7d2a19c84`.
+
+**Retirement runs in its own committed transaction, before any dialling.** A write inside the
+sweep would hold SQLite's single write lock from that write until the last dial — which is §96
+exactly, where four unreachable exits was enough to fail every write the operator made
+meanwhile with *database is locked*. Across 254 exits it would have been far worse than the bug
+it replaced. A test asserts `check_all` leaves `retired_at` untouched.
+
+**Cost:** an exit that nothing dials through today is not health-checked, so its first use
+after a long gap is also its first test.
+**Reconsider if:** exits are ever pooled rather than owned per account, in which case "in use"
+stops being the right question.
+
+---
+
+### D53 — One dialog starts a run, and there is no rehearsal step in it
+
+*2026-09-02, at the operator's ask (SESSION §115).*
+
+**Three surfaces became one.** Starting a live run put a page of explanation on screen, offered
+*Dry run* beside *Start selling*, and then stacked a second dialog on top that repeated the
+count, the worth and the warning and asked for the buyer's name. The operator read the same
+three facts twice and pressed the same button twice, and said the double stop was disturbing
+the work. It was — and worse: **a warning shown twice is a warning read once.**
+
+**The typed name stays.** It is the guard on the only irreversible thing this app does
+(**D48**, UI-UX §9). It now sits in the dialog that already lists what it is guarding, in a red
+panel directly above the button it arms.
+
+**The *Dry run* button goes.** It was never a gate: the server's live blockers are the buyer's
+`live_runs_enabled` switch and manual settlement, and a rehearsal lifts neither. It was a third
+choice on a screen whose whole job is one decision. Two things followed and were done rather
+than left dangling — the refusal message stopped prescribing a ritual that moves no flag, and
+the Getting Started checklist dropped its `dry_run` step, because a checklist asking for a
+button the app no longer has is one nobody can finish. Five steps now, not six.
+
+Dry runs themselves are untouched: `POST /sell/runs` still takes `dry_run`, the console still
+reads a rehearsal back, and every historical one is unchanged.
+
+**Cost:** the rehearsal is no longer one click away, so a buyer whose wording has changed is
+found on a real offer rather than a fake one. The per-account defuse window (**D48**) and the
+stop-during-the-hold window (**D44**, **D51**) are what make that acceptable.
+**Reconsider if:** a buyer changes its wording often enough that a live first offer costs more
+than a rehearsal would, in which case the button comes back — but on the Buyers page, beside
+the switch it would actually be informing, not on the dialog that sells.
+

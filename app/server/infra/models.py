@@ -125,6 +125,20 @@ class Task(Base):
     result: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When the operator accepted that this task is not going to succeed.
+
+    ``dead`` is where a task lands after its last attempt, and it stays there for ever: the
+    notice *"background work gave up"* counts dead rows, and nothing could ever make one stop
+    counting. Retrying is the only exit the app offered, which is no exit at all for work that
+    will fail again — a conversation scan against an account Telegram will not finish signing
+    in is dead on every attempt. That is exactly the shape `services/notifications` says must
+    not exist: *a notification you cannot act on is a worry with no exit, and the operator
+    learns to ignore the bell.*
+
+    Set only by hand, never by the worker, and it changes nothing about the task: the row, its
+    error and its attempts stay readable. It says only that a person has seen it.
+    """
 
 
 class ImportRun(Base):

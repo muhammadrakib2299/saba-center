@@ -30,7 +30,7 @@ already exists.
 **Acceptance — met.** `D:\SB Pro\TG AC - Session & Json` → **31 found, 31 imported, 0
 quarantined**, countries exactly ES 7 · CU 5 · FJ 5 · GB 3 · SY 3 · CV 2 · BA/DE/FR/MX/SR/UA 1.
 Then `Accounts files/` → **5 found, 0 imported, 3 duplicates skipped, 2 quarantined** (one
-orphan session, one orphan sidecar), reported in the modal. 67 tests passed at P0 (426
+orphan session, one orphan sidecar), reported in the modal. 67 tests passed at P0 (1,083
 now), including a
 redaction test that walks the generated OpenAPI document and asserts no response body can
 carry a secret. `cli doctor` clean.
@@ -65,7 +65,7 @@ unpriced sales, classifier replay agreeing with history.
 
 *Goal: real conversations with real buyers, real prices on screen, and nothing destroyable.*
 
-`--safe-mode` is compiled in: `log_out()` raises. The whole flow runs; only the door is welded.
+Safe mode is compiled in: `log_out()` raises. The whole flow runs; only the door is welded. (There is no `--safe-mode` *flag* — it is a setting, and since **D48** the door opens for one confirmed account at a time rather than not at all.)
 
 - **Buyers as configuration** (**D17**): transport, commands, **dialogue interpreter**,
   markers, peer pinning, marker tester with the danger report.
@@ -147,7 +147,7 @@ fit a run has a first-class path.*
 - Country names/dial codes everywhere, CSV export, an `/onboarding` reading of progress, and a
   `TGSELL_TELEGRAM_FAKE` switch for driving the whole UI without a real account.
 
-**Acceptance.** 245 tests at the time (426 now), the whole UI driven in a browser in both themes, and a first real
+**Acceptance.** 245 tests at the time (1,083 now), the whole UI driven in a browser in both themes, and a first real
 dry run against the operator's own data — which is what surfaced the two items below.
 
 ## What the first live test found — before a real automated run works
@@ -181,8 +181,10 @@ same reconcile path used for balances and listing.
 **Safe mode now relocks itself around hand sales** (SESSION.md §18): the manual "Sell by hand"
 drawer is a single "Record sale and sign out" button; a short, account-scoped release window opens
 for the sign-out and re-locks the moment it finishes, so safe mode can stay on by default without
-per-sale env surgery. Automated run previews still refuse whenever the global safe-mode baseline
-is on, so a manual window can't let an automated live run slip through.
+per-sale env surgery. *Superseded by* **D48**: neither the preview nor the start checks safe
+mode any more. A confirmed live run opens the same account-scoped window a hand-sale does, one
+account at a time, and shuts it after each — so the baseline never has to be off to sell, which
+is what stops it being left off.
 
 **All three are now closed** (SESSION.md §24–25): the seller session (1), inline buttons (2), and
 the submission format (3), which was observed rather than inferred and the seeded dialogues
@@ -274,7 +276,7 @@ Ten gated phases, each stopping for approval, each with its own regression suite
   retry replaces its own rows, the drawer UI, an import opt-in gated on the account proving it
   signs in, and cancel/retry/CSV.
 
-**Acceptance.** 426 tests. And three things that only running it for real could find: Telethon
+**Acceptance.** 1,083 tests. And three things that only running it for real could find: Telethon
 dialling **direct** without `python-socks`; per-account proxy passwords collapsing into two rows;
 and "sellable" being shown without "can actually be sold" beside it. All three fixed. See
 [`TODO.md`](TODO.md) for what those fixes left open.
@@ -331,6 +333,37 @@ confirmations with their real dates; the ingest has to learn to use them. Tracke
 [`TODO.md`](TODO.md).
 
 ---
+
+## Since the phases — the automated path sells · 2026-09-02
+
+Twelve sessions (§106–§117) between the buyer record and the first automated sale. **P3's
+acceptance criterion — a live run of one account, watched — is met**, twenty-three times over,
+against real buyers.
+
+**What was actually in the way.** Not the gate. `otp_attempts=3, otp_received=0` on every
+offer: the run read the login code with a live update listener alone, three times, while the
+hand-sale beside it had always asked the account's own Telegram service chat first. With the
+exit resetting the connection every few seconds the push never arrived, and the code sat in the
+chat the whole time. The run now reads the chat first and after every miss, and says which of
+three things happened when there genuinely is no code (**D50**).
+
+**The rest, in one line each.**
+
+| | |
+|---|---|
+| **Site Settings** (§106) | Seven values that needed a file edit and a restart become switches, stored in the `settings` table behind an allow-list, audited on change. Safe mode among them |
+| **The feed tells the truth** (§111–§113) | A sale reconstructed from a buyer's own chat stopped being reported as work owed (168 false criticals); quarantine is counted in numbers everywhere; and both the quarantine and a dead task can be cleared without deleting anything |
+| **Exit retirement** (§112, **D52**) | 97 accounts sat beside 254 exit rows and the sweep dialled all of them — 6 min 18 s, the app answering in 7.9 s. `retired_at` takes the leftovers out of service without deleting a row that holds a sealed credential |
+| **One timestamp formatter** (§114) | `iso_millis` serves both the database and the wire. The guard written to enforce fixed-width timestamps had never fired for a `response_model` route, which is nearly all of them |
+| **One selling dialog** (§115, **D53**) | Three surfaces became one. The typed buyer name stays; the *Dry run* button goes, because it was never a gate. The checklist drops to five steps |
+| **The console holds still** (§116) | The timeline is bounded and scrolls; a settled account reads *Signed out · session deleted*; the login-code hold has a 0.5 s floor (**D51**) |
+| **One reset per conversation** (§117, **D49**) | TG GET's `/start` is a reset, and a reset is worth doing once per run rather than once per number |
+| **CI** (§110) | The `server` job went from 23 minutes back to 7. Not a new test — a patient wait spinning in real time against a fake with no clock |
+
+**Still open, and named honestly.** The worker runs one task at a time while §4 of
+ARCHITECTURE once promised 4–8 wide; NewOne remains read-and-assist (**[Q13]**); BOT - STAR and
+NewOne rehearse nothing; and the two security items blocked on the operator — the git-history
+purge and the passphrase rotation — are unchanged. See [`TODO.md`](TODO.md).
 
 ## Later, only when a real need appears
 

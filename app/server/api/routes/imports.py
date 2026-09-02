@@ -26,7 +26,13 @@ from ...infra.models import (
     Task,
 )
 from ...services import audit
-from ...services.importing import preview, scan_status, schedule_scan, validate_source
+from ...services.importing import (
+    preview,
+    resolve_quarantine,
+    scan_status,
+    schedule_scan,
+    validate_source,
+)
 from ...worker import enqueue
 from ..deps import db_session, require_operator
 from ..downloads import attachment
@@ -41,6 +47,7 @@ from ..schemas import (
     ImportScanOut,
     ImportSummary,
     QuarantineOut,
+    QuarantineResolveIn,
     TaskOut,
 )
 
@@ -406,6 +413,51 @@ def list_quarantine(
     ]
 
 
+@router.post("/quarantine/resolve", response_model=list[QuarantineOut])
+def resolve_quarantine_items(
+    body: QuarantineResolveIn,
+    session: Session = Depends(db_session),
+    operator: str = Depends(require_operator),
+) -> list[QuarantineOut]:
+    """Mark open quarantine items as seen. **Nothing is deleted.**
+
+    The files stay in ``data/quarantine/`` with the verdict Telegram gave — that is what
+    separates quarantine from a silent skip (**F1**, **F2**). This records only that a person
+    has looked, so a heap of correctly-refused sessions stops being reported as work.
+
+    Either name the ``ids`` or name a ``reason``; asking for neither is refused, because
+    "resolve everything" is not something to do by accident.
+    """
+    changed = resolve_quarantine(session, ids=body.ids, reason=body.reason)
+    if changed:
+        audit.record(
+            session,
+            action="quarantine.resolved",
+            entity_type="quarantine",
+            entity_id=None,
+            actor=operator,
+            after={
+                "count": len(changed),
+                "reason": body.reason,
+                "numbers": len({row.phone for row in changed if row.phone}),
+            },
+        )
+        log.info("quarantine.resolved", count=len(changed), reason=body.reason, actor=operator)
+    return [
+        QuarantineOut(
+            id=row.id,
+            reason=row.reason.value,
+            phone_masked=mask(row.phone) if row.phone else None,
+            filename=row.filename,
+            note=row.note,
+            created_at=row.created_at,
+            resolved_at=row.resolved_at,
+            import_id=row.import_id,
+        )
+        for row in changed
+    ]
+
+
 @router.get("/tasks/{task_id}", response_model=TaskOut)
 def get_task(
     task_id: int,
@@ -505,6 +557,9 @@ def retry_task(
     task.lease_owner = None
     task.lease_until = None
     task.last_error = None
+    # A task queued again is not a task anybody has accepted the failure of. If it dies a
+    # second time it is news again, and must be reported again.
+    task.acknowledged_at = None
 
     audit.record(
         session,
@@ -513,5 +568,45 @@ def retry_task(
         entity_id=task.id,
         actor=operator,
         after={"kind": task.kind, "state": "pending"},
+    )
+    return TaskOut.model_validate(task)
+
+
+@router.post("/tasks/{task_id}/dismiss", response_model=TaskOut)
+def dismiss_task(
+    task_id: int,
+    session: Session = Depends(db_session),
+    operator: str = Depends(require_operator),
+) -> TaskOut:
+    """Accept that a dead task is not going to succeed, and stop being told about it.
+
+    ``dead`` is terminal, so *"background work gave up"* counted the row for ever and the only
+    exit offered was **retry** — which is no exit at all for work that fails the same way every
+    time. A conversation scan against an account Telegram will not finish signing in to is dead
+    on attempt one, two and three alike.
+
+    This changes nothing about the task. The state stays ``dead``, the error stays readable and
+    the attempt count stays as it was; the row simply carries the fact that a person has seen
+    it. Retry still works afterwards, and clears the acknowledgement with it.
+    """
+    task = session.get(Task, task_id)
+    if task is None:
+        raise NotFoundError(f"No task with id {task_id}.")
+    if task.state is not TaskState.DEAD:
+        raise ConflictError(
+            f"A {task.state.value} task cannot be dismissed; only a dead one can, and this "
+            "one may still run."
+        )
+    if task.acknowledged_at is not None:
+        return TaskOut.model_validate(task)
+
+    task.acknowledged_at = utcnow()
+    audit.record(
+        session,
+        action="task.dismissed",
+        entity_type="task",
+        entity_id=task.id,
+        actor=operator,
+        after={"kind": task.kind, "last_error": task.last_error},
     )
     return TaskOut.model_validate(task)

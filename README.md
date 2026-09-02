@@ -8,28 +8,36 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 `eel/bottle/gevent` on `127.0.0.1:7777`), audited 2026-08-23. That audit is preserved in
 [`docs/audit/2026-08-23/`](docs/audit/2026-08-23/).
 
-> **Status (2026-09-01): six accounts sold by hand and settled; the data reset to fresh.** Real
-> operator accounts sign in; prices and each buyer's own books are read live — **near-real-time
-> from buyer channels (every minute), hourly from the bots** — and **ninety days of every
-> buyer's bot conversation and channel posts are kept per connected account**, topped up every
-> six hours. The selling engine — pre-flight, dialogue, classifier, settlement, recovery — is
-> exercised by **777 tests (772 pass, 5 skipped)** across 72 files against an in-memory Telegram.
-> `safe_mode` stays on: the one destructive step (signing an account out) opens only for a sale
-> the operator confirmed — a hand-sale, or a live run whose buyer name was typed — and only for
-> those accounts while they sell (**D48**, §96).
+> **Status (2026-09-02): the automated path sells.** Twenty-three accounts have been offered,
+> handed over, signed out and settled by **live automated runs** — not by hand — and the sales
+> are on the books with the buyers' own quoted prices. Real operator accounts sign in; prices
+> and each buyer's own books are read live — **near-real-time from buyer channels (every
+> minute), hourly from the bots** — and **ninety days of every buyer's bot conversation and
+> channel posts are kept per connected account**, topped up every six hours. The engine is
+> exercised by **1,083 tests (1,078 pass, 5 skipped)** across 89 files against an in-memory
+> Telegram.
 >
-> **What the first real selling day taught, in one line each** (§79–§93): a hand-sale is now
-> *reserved on the server*, so a reload, a second tab and an automated run cannot collide over one
-> number (**D45**); a login code never reaches the database, and the ones that had been sitting in
-> `tasks.result` were scrubbed (§86); a code is *held a beat* before it is sent, so a stop inside
-> that window actually stops the hand-over (**D44**); an account that did not sell gets a
-> reversible **fate** rather than staying `sellable` (**D42**); an *unreachable* account is
-> rescued with a fresh exit instead of being written off (**D43**); and the session a buyer
-> refuses to pay for turns out to be **not ours** — the registrator's login, now counted and
-> reported before the number is handed over (**D46**).
+> **What made the automated path work** (§115–§117). The run was reading the login code with a
+> weaker reader than the button beside it: a live update listener alone, three times, while the
+> hand-sale had always asked the account's own Telegram **service chat first**. With an exit
+> resetting the connection every few seconds the push never arrived, so a run reported *"no
+> login code arrived"* about a code that was sitting in the chat the whole time. The run now
+> reads the chat first and after every miss, and says *which* of three things happened when
+> there genuinely is no code. Starting a run became **one dialog** instead of three, the buyer's
+> **`/start` reset runs once per conversation** rather than once per number, and the code is
+> held at least **half a second** before it goes over — long enough to stop, and long enough to
+> read as a person.
 >
-> **The working data was reset on 2026-09-01** ([`OPERATIONS.md §5`](docs/OPERATIONS.md)). The
-> tree starts empty: set a passphrase, connect a Telegram account, import a folder.
+> **Safe mode is a switch, not a file edit** (§106, **D48**). It lives on a Site Settings page
+> with six other runtime settings, and the database's answer outranks `.env`. The one
+> destructive step — signing an account out, which deletes the credential — opens only for a
+> sale the operator confirmed, only for those accounts, one at a time, and shuts after each.
+>
+> **The bell tells the truth** (§111–§113). Every notice is now about this installation and
+> every one of them can be acted on: a sale reconstructed from a buyer's own chat is no longer
+> reported as work owed, quarantine is counted in numbers everywhere it is shown, an exit no
+> account dials through leaves service instead of inflating a denominator, and both the
+> quarantine and a dead background task can finally be cleared without deleting anything.
 
 ---
 
@@ -110,9 +118,16 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] Passphrase-sealed **TOTP two-factor**
 - [x] `safe_mode` stays on: no code path can sign an account out except a sale the operator confirmed — a hand-sale, or a live run whose buyer name was typed — and only for those accounts, one at a time, while each sells (**D48**). Nothing to switch, no `.env` edit, no restart
 - [x] **A run looks after itself** — one account's failure is recorded on that account and the next is offered; a failure after the number went over parks the account *held* with the reason; a full country is skipped, not fatal; the run row is always finished, and the worker never retries a run. **Runs** in the Inventory header reopens any run's console (`/inventory?run=<id>` survives a reload); *Mark as read* clears a reply nobody had looked at
+- [x] **Starting a run is one dialog** — the buyer, what is going, what will be skipped and why, the consequence in one sentence, and the buyer's own name typed in a panel above the button it arms. No stacked second confirmation, and no rehearsal step: what gates a live run is the buyer's live-runs switch, the server-issued token over the exact set, and that typed name
+- [x] **The login code is read where it actually is** — the account's own Telegram service chat first, then a live listener, then the chat again after every miss. A push that lands while the exit is resetting is never delivered, and a run that only listened reported *"no login code arrived"* about a code sitting in the chat. A genuine miss now says which of three things happened: a code too old to use, traffic but no codes (what SMS delivery looks like from in here), or an empty chat
+- [x] **One reset per conversation** — a buyer's opening command can be marked `once_per_run`, so TG GET's `/start` puts the bot back at the top of its flow for the first number and is not repeated for the rest. TG-Lion's `/sell` starts one sale and still runs for every number: it is the buyer's own dialogue that decides (**D17**)
+- [x] The code is held **at least half a second** before it reaches the buyer — the last moment at which stopping is still free, and long enough that a bot is not handed six digits in the same instant it asked
 - [x] **The buyer's own credit finishes the sale** — `reconcile_all` reads the buyer record (six-hourly, and after every history sync) and verifies a pending sale at the moment the buyer said so; a sale nobody recorded is booked on the day the buyer paid (**D24**)
 - [x] The login code is **held** a beat (1 s, configurable) before it goes to the buyer, is never written down (the transcript records `«login code»`), and is never submitted twice — a code not yet submitted is an account not yet handed over, so a stop inside that window still stops it (**D44**)
 - [x] Full audit trail; **no message content is ever stored**
+- [x] **Safe mode is a switch** (Settings → Site Settings), stored in the database and outranking `.env`, with six other settings that used to need a restart to change
+- [x] **An exit no account dials through leaves service** — a number Telegram refuses leaves its exit row behind, and 157 such leftovers made the hourly sweep dial 254 exits for 97 accounts. Retired, not deleted: the row holds a sealed credential and is named by history, and attaching an account puts it straight back
+- [x] **Every notice can be acted on** — the quarantine can be marked seen (nothing is deleted) and a dead background task can be dismissed (its state, error and attempts all stay readable)
 
 ---
 
@@ -131,7 +146,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
 | Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 727 (722 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 1,083 (1,078 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
@@ -220,6 +235,22 @@ worth at today's best price; a pinned actions column, with a **Dead** tab), **Pr
 sell *from* — connect one before anything else) and **Settings**. `Help` in the topbar starts
 a spotlight tour; `Ctrl+K` jumps anywhere or finds a number.
 
+The rail badges Inventory with the number of accounts that are **ready to sell** — live
+stock, not a count of things wanting attention; what wants attention is in the bell, which is
+built to hold it. **Settings → Site Settings** is where safe mode, the login-code hold, the
+verification window, the session timeout, the retention window and the backup settings live:
+changed there, they take effect without a restart and outrank `.env`.
+
+Three ways to sell, and one of them is a batch:
+
+* **Start an automated run** — tick rows on Inventory, press **Sell**, and one dialog says who
+  is buying, what is going, what will be skipped and why, and what signing out costs. Type the
+  buyer's name in the panel above the button and it starts. Each number is offered in turn, the
+  login code is read from the account's own service chat and passed on when the buyer asks, and
+  the account is signed out on the buyer's receipt. Watch it happen in the console: each
+  account's live stage in the buyer's own order, a bounded timeline you can scroll, and *Stop
+  after this account*.
+
 Two things you can do by hand, without a run:
 
 * **Preview an import** — the folder is scanned for numbers already held, half-pairs and
@@ -296,7 +327,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 777 tests
+.venv/Scripts/python.exe -m pytest                    # 1,083 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 
@@ -314,7 +345,7 @@ file would publish a live account.
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 777 tests, incl. acceptance against the real folders
+├── tests/                    # 1,083 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

@@ -60,8 +60,12 @@ const label = (stage: string | null) => (stage ? (STAGE_LABEL[stage] ?? stage.re
 function dimensions(offer: LiveOffer) {
   const stage = offer.stage ?? "";
 
+  // Two facts, not one. `log_out()` ends the authorisation *and* deletes the `.session`
+  // file — that deletion is the sale, and it is the thing that cannot be undone — so a panel
+  // that says only "Signed out" is reporting half of what just happened. The hash-verified
+  // archive copy is kept for the retention window and purged after it.
   const account = offer.signed_out
-    ? "Signed out"
+    ? "Signed out · session deleted"
     : offer.handover_ack || ["account_received", "buyer_processing", "classifying", "signing_out"].includes(stage)
       ? "Held by buyer"
       : HANDED_OVER.has(stage)
@@ -115,6 +119,7 @@ function dimensions(offer: LiveOffer) {
 
 /** One word for the table, and how it should read. */
 function overall(offer: LiveOffer): { text: string; tone: "good" | "warn" | "bad" | "accent" | "neutral" | "info" } {
+  // The column is one word wide; the whole fact is on the row's title and in the panel.
   if (offer.signed_out) return { text: "Signed out", tone: "info" };
   if (offer.sale?.verified_at) return { text: "Verified", tone: "good" };
   if (offer.sale?.blocked_at) return { text: "Blocked", tone: "bad" };
@@ -383,9 +388,14 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
 
       {offer.detail && <p className="mt-2 text-[11.5px] text-muted">{offer.detail}</p>}
 
-      {/* ---- the timeline, from the transcript the run wrote --------------- */}
+      {/* ---- the timeline, from the transcript the run wrote ---------------
+          Boxed and scrolled inside itself. A buyer's receipt is not one line: TG-Lion's is
+          six, with a rule and three bulleted facts, and TG GET's is four — so a two-account
+          run pushed the console past the window and the operator lost the table, the stages
+          and the stop control off the top of the screen. The transcript is the part that
+          grows without bound, so it is the part that gets a bound. */}
       <h4 className="mt-3 text-[11px] uppercase tracking-wide text-faint">Timeline</h4>
-      <ol className="mt-1.5 space-y-1">
+      <ol className="console-scroll mt-1.5 max-h-[260px] space-y-1 rounded-[6px] border border-line bg-sunken px-2.5 py-2">
         {offer.timeline.length === 0 && (
           <li className="text-[11.5px] text-faint">Nothing sent yet.</li>
         )}

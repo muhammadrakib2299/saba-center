@@ -10,41 +10,43 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-08-31 (night)
+## Where this stands · 2026-09-02
 
 *Read from `data/app.db` (read-only), not from memory. Replace this block each session
 rather than appending to it; the dated entries below are the history.*
 
 > ⚠️ **This block describes ONE workstation.** `data/` is git-ignored, so the database does not
-> travel with the code. **This reading is from the laptop, `D:\Projects\TG_Sell_Automation`.**
-> The previous block described the office desktop and its 19-account batch; none of that is
-> here. Always re-read this block from the machine you are on.
+> travel with the code. This reading is from the laptop at
+> `D:\Projects\Sell  Automations\TG_Sell_Automation`. Always re-read it on the machine you
+> are on.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `dev` and `main` at §78, identical, pushed. The §77 push turned CI red on both branches — three shell-cache tests that pass only where `app/web/dist` exists, which is every workstation and no CI runner. §78 made them hermetic; **both re-runs finished green** |
-| **Tests** | **693 run — 688 passed, 5 skipped, 0 failed** (`pytest -q`, laptop, 2026-08-31; the acceptance tests ran — the real folders are here) |
-| **Gates** | `ruff check` and `ruff format --check` clean on the changed file; **CI green on `dev` and `main`** (runs 33413479106 · 33413481852, both matrix legs + web + secret scan) |
-| **Schema head in code** | `e2f7a9c14d58` — `account_conversations.details`. §78 added no migration |
-| **Runtime here** | **Python 3.12.10** — the pinned version. The office desktop runs 3.14; CI covers both |
-| **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of both leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
+| **Branch** | `dev`, one commit ahead of `origin/dev` and not pushed at the operator's request. `main` is at PR #6 (`b3bdc0e`); §113–§117 have not been merged to it |
+| **Tests** | **1,083 — 1,078 passed, 5 skipped, 0 failed** across **89 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Gates** | `ruff check` and `ruff format --check` clean over `app/` and `tests/`; `npm run build` clean |
+| **Schema head in code** | `d1c8b47e6a92` — TG GET's `/start` marked `once_per_run`. 35 migrations |
+| **CI** | The `server` job runs ~7 min per matrix leg (3.12 and 3.14). It was 23 min until §110 |
+| **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
 
-**This laptop's data — reset to fresh by request (§78).**
+**This laptop's data.**
 
 | | |
 |---|---|
-| **Database** | every table **empty**; only the schema stamp and the `settings` row `vault.key` remain. That row is the wrapped vault key — deleting it would brick every `.enc` backup, so a wipe keeps it. Same passphrase as before |
-| **Vault** | `accounts/` and `sellers/` empty. The 50 imported accounts and both seller logins are gone from the live tree; sellers must be re-linked (SMS) before anything dials |
-| **Quarantine · logs** | empty; `data/logs/app.jsonl` and `run.logs` truncated |
-| **Backups** | 8 encrypted pairs kept (newest 2026-08-31 13:26, restorable via `backup --restore`), **plus** a plaintext cold snapshot of the pre-wipe state at `data/backups/pre-fresh-20260831/` (`app.db` + `vault.zip`, verified to hold the 50 accounts and 7 sales). Delete that folder once the fresh start is confirmed. The pre-encryption plaintext leftovers (2026-08-25 pair, `app.db.bak-20260828-import-wipe`) are deleted |
-| **Safe mode** | **ON** — `TGSELL_SAFE_MODE=true` restored in this laptop's `.env`, closing §77's owed item *on this machine*. The office desktop's `.env` still carries `false` and still needs the same flip |
+| **Stock** | 78 accounts held: **23 sold** and **55 quarantined**. Nothing sellable is left on this machine — the run sold it |
+| **Automated sales** | **23 accounts offered, handed over, signed out and settled by live runs**, worth **$15.30** at the buyers' own quoted prices. That is the milestone: before §115 the automated path could not read a login code at all |
+| **The books** | 745 sale rows, 726 verified. 722 of them are reconstructed from the buyers' own ninety days of chat; 11 came from live runs and 12 from hand-sales |
+| **Sellers** | one connected Telegram account, authorised and active |
+| **Exits** | 78 in service of 254 rows — the other 176 were retired by §112 because no account we still hold dials through them |
+| **Quarantine** | 19 numbers open. The 144 that §113 resolved are still on record, marked seen, with their files untouched in `data/quarantine/` |
+| **Buyers** | all four have live runs enabled |
+| **Safe mode** | **OFF** — the operator's own setting, changed from Site Settings and audited. Worth revisiting: a live run opens its own per-account window (**D48**) and never needs the baseline off |
+| **Backups** | 26 encrypted pairs written; the daily job is on. A pre-change copy of `app.db` sits at `data/backups/app.db.before-clear-20260902-070332` |
 
-**Next, in order.** See [`docs/TODO.md`](docs/TODO.md), where §74's five findings are now the
-top of the *found by the first real import* list. The two worth doing first are the worker's
-real concurrency and the exit check's place in the queue: together they turned a thirteen-minute
-scan into thirteen minutes of screens saying "exit not working" about working exits.
+**Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The two items still blocked on the
+operator are the git-history purge of the leaked secrets and the vault-passphrase rotation.
 
 ---
 
@@ -9777,3 +9779,438 @@ but not a bug.
 `app/server/services/proxies.py` · `app/server/services/notifications.py` ·
 `app/server/worker.py` · `tests/test_a_notice_is_about_this_installation.py` ·
 `docs/DATABASE.md` · `docs/TODO.md` · SESSION.md.
+
+## 113 · 2026-09-02 — "Clear the quarantine and the dead task", and neither could be
+
+The operator asked for two notices to be cleared. Both turned out to have no way to clear
+them, which is the one thing `services/notifications` opens by forbidding:
+
+> Every item names the screen that fixes it. **A notification you cannot act on is a worry
+> with no exit, and the operator learns to ignore the bell.**
+
+**"144 number(s) could not become accounts."** `quarantine_items.resolved_at` has existed
+since P0, and exactly one thing ever wrote it: a later import supplying an orphan's missing
+half. Nothing else could. So the artefacts that actually fill a quarantine — sessions Telegram
+refused (**D41**), which are correct, kept on purpose and have nothing to fix about them —
+counted for ever.
+
+**"1 task(s) failed past their retries."** `dead` is terminal, and the only exit the app
+offered was **retry** — no exit at all for work that fails the same way every time. The row
+here is a conversation scan against an account Telegram will not finish signing in to, dead on
+attempts one, two and three alike.
+
+### Two answers, neither of which pretends anything
+
+`POST /quarantine/resolve` takes `ids` or a `reason`, and **deletes nothing**: the files stay
+in `data/quarantine/` with the verdict Telegram gave, which is the whole reason quarantine
+exists rather than a silent skip (**F1**, **F2**). Asking for neither is refused — there is no
+"empty it" by default, because a quarantine is what an import could not turn into accounts and
+clearing it should be a thing somebody chose.
+
+`POST /tasks/{id}/dismiss` sets `tasks.acknowledged_at` (migration `c9e4b1f83d70`). The state
+stays `dead`, the error stays readable, the attempt count stays as it was. It records only
+that a person has seen it. **Retry clears the acknowledgement**, because a task queued again is
+not one anybody has accepted the failure of — if it dies a second time that is news again.
+
+### Run against the operator's live database
+
+A safety copy of `app.db` was taken first, and the migration rehearsed on a *copy*: a plain
+`ADD COLUMN`, no table rebuild, 819 task rows intact.
+
+| | |
+|---|---|
+| Quarantine files resolved | 296 |
+| Numbers they represent | 144 |
+| Quarantine rows deleted | **0** |
+| Dead tasks dismissed | 1 |
+| Dead task rows deleted | **0** |
+| Feed before / after | 6 notices → **4** |
+
+The four that remain are all true and all have an action: 14 of 97 exits down, 10 unreadable
+price lines, one unread reply on offer 885, and BOT - STAR not answering `/cap`.
+
+### Found on the way, and deliberately not fixed here
+
+**The fixed-width timestamp rule does not hold for a response model.** `FixedWidthJSONResponse`
+normalises a datetime inside a plain dict — `2026-09-02T01:01:40.708Z` — and leaves one inside
+a Pydantic model alone: `…708269Z`. `jsonable_encoder` hands a `BaseModel` to Pydantic, which
+stringifies datetimes before the custom encoder ever sees them. Nearly every endpoint declares
+a `response_model`, so nearly every timestamp this API emits is the *unnormalised* form —
+including `/audit`, which is where the original CI failure happened.
+
+`test_timestamps_sort_as_text` has an end-to-end case named for exactly this, and it passes
+because it renders a **plain dict**. The bug the class was written to prevent is still live one
+layer over.
+
+This surfaced because a new test compared a just-written timestamp with the same value read
+back, and the two differed. It is unrelated to what was asked, it changes the shape of every
+response body, and it deserves its own change and its own CI run, so it is on the TODO rather
+than in this commit.
+
+### Verified
+
+Sixteen new tests: resolving by reason and by id, a reason taking only its own kind, refusing
+to resolve nothing in particular, both operations written to the audit log, the dead task
+dismissed without anything else about it changing, only a dead task being dismissable,
+idempotence, retry making it news again, one dismissal leaving the others reported, and both
+endpoints needing an unlocked session. Full suite green.
+
+### Files
+
+`app/server/migrations/versions/c9e4b1f83d70_a_notice_with_no_exit_gets_one.py` (new) ·
+`tests/test_a_notice_can_be_acted_on.py` (new) · `app/server/infra/models.py` ·
+`app/server/services/importing.py` · `app/server/services/notifications.py` ·
+`app/server/api/routes/imports.py` · `app/server/api/schemas.py` · `docs/TODO.md` · SESSION.md.
+
+## 114 · 2026-09-02 — The guard that never fired, and every timestamp it was guarding
+
+§113 logged this and did not fix it. The operator asked why not, which was the right question.
+
+`main.FixedWidthJSONResponse` exists to make every timestamp the API emits the same width, so
+the strings sort chronologically. It has never once done so. FastAPI serialises a route's
+return value **through its `response_model` before any response class is reached**, so what
+arrives at `render` is already a dict of strings and the `custom_encoder` has nothing left to
+convert. Nearly every endpoint here declares a `response_model`.
+
+So the rule was enforced nowhere, and the exact failure the class was written for was live the
+whole time:
+
+```
+GET /tasks/1  ->  {"created_at":"2026-09-02T01:01:40Z"}          <- whole second, no fraction
+GET /tasks/2  ->  {"created_at":"2026-09-02T01:01:40.002000Z"}   <- its neighbour
+```
+
+`'.'` is 0x2E and `'Z'` is 0x5A, so the **earlier** value sorts **after** the later one, and
+`/audit` is ordered newest first. That is the CI failure `_iso_milliseconds`' own docstring
+describes, still there, one layer above where anybody had looked.
+
+The end-to-end test named for it — `test_the_api_emits_the_fixed_width_form` — passes because
+it renders a **plain dict**, which is the single shape that never reaches a response model. A
+test can only fail where it looks.
+
+### One formatter, at the layer that runs
+
+`infra.db.iso_millis` is now the only thing in this system that turns a moment into text.
+`UtcDateTime` writes the database with it and `api.schemas.Utc` emits the wire with it, so the
+string on disk and the string on the wire are the same string by construction rather than by
+two implementations agreeing. A test asserts that equality directly.
+
+`Utc` is `Annotated[datetime, PlainSerializer(iso_millis, when_used="json")]`, applied to all
+**67** timestamp fields in `schemas.py`. `when_used="json"` so `model_dump()` still hands
+Python callers a real `datetime`; only the wire is rewritten. `JobStatusOut.last_run`, which
+was a `str` carrying `.isoformat()` — a *third* spelling, with `+00:00` — is now the same type
+as everything else, and Pydantic parses the string it is handed.
+
+`FixedWidthJSONResponse` stays, with a docstring that no longer claims to be the only guard.
+It still earns its place for the handful of routes that return a plain dict or a raw value,
+where nothing has been through a model at all.
+
+### The guard against it coming back
+
+The fix is 67 hand-applied annotations, which is exactly the kind of thing that rots the
+moment somebody adds field 68. So the test enumerates **every** `BaseModel` in `schemas.py`,
+walks its fields, and fails on any bare `datetime` — with a first case asserting the sweep
+found something to sweep, because a parametrised test over an empty list is a green tick that
+means nothing.
+
+### Verified
+
+109 tests in the new file: the sweep over every model, the whole-second pair end to end
+through a real endpoint, a five-moment run straddling the round second, the wire and the
+database compared byte for byte, `model_dump()` still returning a `datetime`, and a null
+timestamp staying null. Full suite green.
+
+### Files
+
+`tests/test_the_api_emits_one_width_of_timestamp.py` (new) · `app/server/infra/db.py` ·
+`app/server/api/schemas.py` · `app/server/main.py` · `docs/TODO.md` · SESSION.md.
+
+## 115 · 2026-09-02 — The run and the button read the same code from the same chat
+
+Run 8 offered two Syrian numbers to TG GET. The bot answered *"The code sent to number
++963986686412"* both times, and both offers ended `otp_attempts=3, otp_received=0` — three
+forty-second waits, nothing heard. Minutes later the operator sold Brazilian numbers **by
+hand**, same stock, same exits, same buyer, and the panel said:
+
+> **It was already waiting in the account's service chat.**
+
+Two ways to sell, two readers, one of them weaker.
+
+| | reads the chat | listens for a push | says why on a miss |
+|---|---|---|---|
+| Hand-sale (`verification.read_login_code`) | yes, first | yes, second | yes |
+| Automated run (`read_otp`) | **no** | yes, ×3 | **no** |
+
+A listener fires when Telegram *pushes* a message, and a push that lands while the socket is
+down is never delivered. The log says that is exactly what happened: the run's connection to
+the account's DC was being reset every few seconds — `0 bytes read on a total of 8 expected
+bytes`, and `ConnectionResetError` on the disconnect itself. The code was delivered. The run
+looked in the one place that could not see it, three times.
+
+The health probe does not catch this and should not be expected to: both exits answered in
+about 310 ms three minutes earlier. A probe is a short connect; holding an MTProto session
+open for a forty-second wait is a different demand.
+
+### The run now does what the button does
+
+Chat first, then listen — and **again after every miss**, because a miss means "no update
+arrived", which is not the same as "no code exists". Same `login_code_recent_seconds` bound,
+so a stale code can never be handed over as this sale's.
+
+And a miss now says which of three things happened, from what the chat actually holds: a code
+that arrived but is older than the window, recent traffic with no codes in it (what SMS
+delivery looks like from in here), or an empty chat. `_explain_missing_code` was written for
+this question in §90 and reached only the hand-sale; the automated run, where the operator can
+see least, said least. It is wrapped so a failed explanation can never fail an offer.
+
+### Nothing downstream needed changing
+
+Checked rather than assumed. TG GET's receipt — *"- Account received - Number • +55… - Price
+( 0.35 ) ! Account will be automatically verified after 3600 seconds"* — already parses to
+`RECEIVED` with the number, the price in cents and the window, and `_handover_acknowledged`
+already matches it against **this** account's number and refuses another's. The receipt sets
+`handover_ack_at`, holds the account, and settlement signs it out (**D29**). Equally, no
+receipt means no sign-out, which is why run 8 destroyed nothing.
+
+The chain was never broken. It simply never reached the receipt, because the code never
+reached the buyer.
+
+### Three steps became one
+
+Starting a live run put a page of explanation on screen, offered *Dry run* beside *Start
+selling*, and then stacked a second dialog on top that repeated the count, the worth and the
+warning and asked for the buyer's name. The operator read the same three facts twice, pressed
+*Start selling* twice, and said the double stop was disturbing the work. It was — and worse:
+**a warning shown twice is a warning read once.**
+
+The typed name stays. It is the guard on the only irreversible thing this app does (**D48**,
+UI-UX §9) and it is not negotiable. It now sits in the dialog that already lists what it is
+guarding, in a red panel directly above the button it arms, with Enter to start. The
+four-numbered-step explanation and the duplicated red paragraph collapse into one sentence
+about the consequence.
+
+The *Dry run* button went too, at the operator's ask. It was never a gate: the server's live
+blockers are the buyer's `live_runs_enabled` switch and manual settlement, and a rehearsal
+lifts neither — so it was a third choice on a screen whose whole job is one decision. Two
+things followed from removing it and both were done rather than left dangling. The live-blocker
+sentence stopped saying *"dry-run first, read the transcripts"*, which was already prescribing
+a ritual that does not move the flag it names. And the Getting Started checklist dropped its
+**dry_run** step, because a checklist that asks for a button the app no longer has is one
+nobody can finish; five steps now, not six.
+
+Dry runs themselves are untouched everywhere else: `POST /sell/runs` still takes `dry_run`,
+the console still reads a rehearsal back, and every historical run is unchanged.
+
+### The rail counts numbers now
+
+The badge beside **Inventory** carried offers wanting attention — a different thing about a
+different noun — in warning amber. The operator read it as a count of numbers twice, and asked
+about it out loud once. It now is one: `health.sellable`, live stock, drawn in the same neutral
+ink as the quarantine badge. What wants attention is in the bell, which is built to hold it.
+
+### Verified
+
+Eleven new tests on the reader: a code already in the chat used without spending a wait, a
+code the push missed found on the retry, the freshness window matching the hand-sale's, the
+listener still working when the chat is empty, all three explanations, an explanation that
+throws not failing the offer, and the guards that had to survive — nothing read before the
+buyer asks, nothing read in a dry run, and the code never written into the transcript. Full
+suite green; `npm run build` clean.
+
+### Files
+
+`tests/test_the_run_reads_the_code_where_the_hand_sale_does.py` (new) ·
+`app/server/services/selling.py` · `app/server/api/routes/health.py` ·
+`app/server/api/schemas.py` · `app/web/src/features/inventory/SellSelection.tsx` ·
+`app/web/src/App.tsx` · `app/web/src/api/client.ts` · `app/server/services/onboarding.py` ·
+`app/server/api/routes/selling.py` · `app/web/src/features/onboarding/GettingStarted.tsx` ·
+`tests/test_the_buyer_is_heard_out_before_the_code.py` ·
+`tests/test_p6_manual_sales_and_scan.py` · SESSION.md · docs/TODO.md.
+
+## 116 · 2026-09-02 — The first automated sale, and three things it showed
+
+§115 shipped and the operator ran it. Two Venezuelan numbers to TG-Lion, **2 of 2 offered, 2
+sold, $1.60 pending**, and the transcript is the fix in five lines:
+
+```
+00:09  buyer   [🇻🇪]-Send Code +584247735354
+00:10  system  the login code was already in the account's chat
+00:10  system  login code received; holding it 1s
+00:11  sent    «login code»
+00:11  buyer   Account Received completed-[ 🇻🇪 ] · Sell price: 0.80 USD ✓
+```
+
+Read the chat, found it waiting, held it, sent it, receipt back in the same second, both
+accounts signed out. The first fully automated sale this app has made.
+
+Three things to fix, all from watching it work.
+
+### The timeline had no bound, so it pushed everything else off the screen
+
+A receipt is not one line. TG-Lion's is six — a rule, then three bulleted facts — and TG GET's
+is four. Two accounts of that and the console grew past the window, taking the table, the four
+state boxes and the stop control up with it. The transcript is the one part of that panel with
+no natural length, so it is the part that gets a length: boxed, capped, and scrolled inside
+itself, with a bar that matches the ledger rather than the operating system's default slab —
+narrow, rounded, drawn in the page's own line colour, gutter reserved so the text does not
+shift sideways when the list outgrows the box.
+
+### "Signed out" is half of what happened
+
+`log_out()` ends the authorisation **and deletes the `.session` file**, and that deletion is
+the sale — it is the thing that cannot be undone and the reason every guard in this system
+exists. The panel said only *Signed out*. It now says **Signed out · session deleted**. The
+table column stays one word wide because it is a column; the whole fact is where there is room
+for it.
+
+### A code sent in the same instant it was asked for is not a person
+
+The hold before a code goes to the buyer is the operator's setting, and Site Settings can take
+it to zero. Two reasons that should not be possible, and the second is the operator's own. A
+code that has not been submitted is an account that has not been handed over, so the hold is
+the last moment at which stopping is still free (**D44**) — and a zero-second hold is no moment
+at all. And a bot handed six digits in the same instant it asked for them is not behaving like
+the person these buyers believe they are dealing with.
+
+`MIN_OTP_HOLD_SECONDS = 0.5` is a floor, not a value: the setting still defaults to a full
+second and the operator still owns it above the floor. A dialogue step that names its own
+`delay_s` is taken at its word, because that is buyer data (**D17**) — and because it is what
+lets this suite run a hundred dialogues without waiting a minute for them.
+
+### Verified
+
+Three new tests: the floor's value, a setting of zero still holding half a second and saying
+so in the transcript, and a dialogue naming its own hold still running fast. Full suite green;
+`npm run build` clean.
+
+### Files
+
+`app/web/src/features/inventory/RunConsole.tsx` · `app/web/src/styles.css` ·
+`app/server/services/selling.py` · `tests/test_the_login_code_is_held_before_it_is_sent.py` ·
+SESSION.md · docs/TODO.md.
+
+## 117 · 2026-09-02 — A reset is worth doing once, not once per number
+
+Three more Venezuelan numbers to TG GET, **3 of 3 offered, 3 sold, $2.40 pending**. Every one
+of the three opened the same way:
+
+```
+00:00  sent   /start
+00:11  buyer  Welcome to the account receiving bot! - To start, send the default account
+00:11  sent   +584149144641
+```
+
+`/start` is a **reset**. It puts the bot back at the top of its own flow so the number cannot
+land in whatever the bot was left in, and it earned its place: on 2026-09-01 this bot was
+sitting in its withdraw flow and answered a phone number with *"Sorry, this is not a valid
+address USDT"*. Worth doing.
+
+Worth doing **once per conversation**. Doing it before every account paid a round trip each
+time — 2 seconds at best, **11** on the second of the operator's three — to re-read a menu the
+run had already read and that had not changed.
+
+### A flag on the step, not a rule in the interpreter
+
+`{"step": "send", "text": "/start", "once_per_run": true}`, and the same on the prompt wait
+beneath it. The run sets `chat_already_open` after the first account is through, and the
+interpreter skips any step carrying the flag. Silently — announcing "skipped /start" once per
+account would be the same noise in a different column.
+
+It has to be data (**D17**), because the two buyers differ in exactly this. TG-Lion's opener is
+`/sell`, which is not a reset but the command that starts one sale; it carries no flag and runs
+for every number. A rule in the interpreter could not tell those apart.
+
+### Why skipping it is safe, specifically
+
+Not "the bot is probably fine". If the bot *has* drifted into another flow, the number is
+answered with something the markers do not know, `buyer_acknowledged` stays false, and **no
+login code is read or sent** — so the account is not handed over. That is the same guard that
+held in the withdraw-flow case, and a test rebuilds that exact reply against a run that skipped
+the reset to prove it still does.
+
+### Verified
+
+Seven tests: the first number still resets, every number after it does not, the skipped step
+takes its wait with it, an unflagged opener still runs every time, the withdraw-flow reply
+costing no account, a number still reaching the buyer and still being sold, and the seed
+carrying the flag on TG GET and not on TG-Lion. Migration `d1c8b47e6a92` rehearsed against a
+**copy** of the operator's database: both opening steps flagged, the rest of the dialogue
+byte-identical, TG-Lion untouched. Full suite green.
+
+### Files
+
+`app/server/migrations/versions/d1c8b47e6a92_one_reset_per_conversation_not_per_number.py`
+(new) · `tests/test_the_reset_happens_once_per_conversation.py` (new) ·
+`app/server/services/selling.py` · `app/server/services/buyers.py` · SESSION.md ·
+`docs/TODO.md`.
+
+## 118 · 2026-09-02 — Every document squared against the build, A to Z
+
+Twelve sessions of shipped work (§106–§117) with no documentation pass behind them. **N26** —
+*"documents drift toward the design and away from the build, and the drift is invisible"* — is
+the finding this file's own analysis calls most likely to recur, and it had.
+
+Three read-only surveys compared all fifteen documents against the code line by line. What
+they found, in shape rather than in list:
+
+**Claims that had become false.** A `BuyerAdapter` protocol with two implementations in an
+`infra/buyers/` package — none of which was ever built, and none of which should be, because a
+buyer is a row and not a subclass. A `--safe-mode` flag on no entrypoint. `offer_machine.py`
+and `sellability` in the pure-domain list, neither of which exists. Four Settings tabs where
+there are three. A four-step first-run checklist that has five steps, and a six-step one that
+has five. Eleven tour stops where there are ten. A worker described as running verification
+"4–8 wide" when it has always run one task at a time. Backups "14 daily / 8 weekly" when there
+is no weekly tier — with DATABASE and SECURITY contradicting each other on that page. And
+`GET /settings` listed as *not built* a hundred lines below its own documentation.
+
+**Counts.** 426 tests in three places, 477 in a fourth, 777 in the README, 727 in its own
+technology table. It is 1,083 across 89 files. Schema head `b5e2a1c8f3d7` in one file and
+`d4a7f1b60e29` in another; it is `d1c8b47e6a92`, over 35 revisions. Three active buyers in five
+documents; there are four, and have been since §100.
+
+**The ritual nobody could perform.** *"Dry-run first, read the transcripts, then turn live runs
+on"* survived in PRODUCT, BUYERS, ROADMAP, ANALYSIS, OPERATIONS — and in two refusal strings in
+the code itself, which is worse, because the app was telling the operator to press a button
+§115 had removed. What lifts a live block is the buyer's own `live_runs_enabled` switch and
+automated settlement support; a rehearsal lifts neither, and never did.
+
+### What went in
+
+**Five locked decisions** for work that had been shipped without one — **D49** the once-per-run
+reset, **D50** reading the login code where the hand-sale reads it, **D51** the half-second
+floor under the hold, **D52** exit retirement, **D53** one selling dialog. Each with its cost
+and what would overturn it, which is what the file is for. **D23**, **D44** and **D48** were
+amended rather than replaced, because the reasoning still holds and only the world moved.
+
+**Two findings**, in the table where every other finding lives. **N27**: an event-driven read is
+not sufficient over an unstable exit — the general form of §115, worth carrying because the
+next one will look different and fail the same way. **N28**: rows that outlive the thing they
+belonged to are never collected, which is §112 and will not be the last of its kind.
+
+**Two business rules.** **B6b**, a buyer's opening command may be a reset and a reset runs once
+per conversation. **B7a**, the guard on the one-way door is a switch and its state is always on
+screen.
+
+**Three operational incidents** that had happened and had no runbook entry: a run queued with
+nothing to look at, a run that heard no login code, and a bell that would not go quiet.
+
+### Also corrected, in code
+
+Two refusal strings prescribing the removed rehearsal. Three stale counts inside the
+onboarding components themselves — "Six steps", "eleven stops", "the six steps" — which is the
+same drift one layer down. And `requirements.txt`'s header, which claimed Telethon was
+vendored; it is pinned and not vendored, and TECHNOLOGY.md said so while the file next to it
+said the opposite.
+
+### Verified
+
+`test_docs_match_the_build` green throughout — every endpoint the documents call real exists,
+every table documented exists, every library named is installed, every file cited is present
+and every markdown link resolves. Full suite green; `npm run build` clean.
+
+### Files
+
+README.md · SESSION.md · all fifteen of `docs/` · `requirements.txt` ·
+`app/server/api/routes/selling.py` · `app/server/services/selling.py` ·
+`app/web/src/features/onboarding/GettingStarted.tsx` ·
+`app/web/src/features/onboarding/tourSteps.tsx`.

@@ -30,13 +30,23 @@ one irreversible button feel deliberate. Everything else is subtraction.
    The one surviving header subtitle is the connected-account page's **breadcrumb**, which is
    navigation rather than a summary and is the only way back to the list.
 
-   The header lost two more things the same day. **The page icon**: every header opened with
-   the same glyph the rail was already showing, selected, two hundred pixels to the left — a
-   second answer to *which page am I on*, in the one spot the title needs. And **the search
-   box, everywhere but the Dashboard**: it is how you *leave* a page, which is a thing you do
-   from the screen you arrive at, not from the one you are working in. Drawn on nine headers
-   it was nine copies of one affordance. `Ctrl+K` is unchanged and opens the palette from any
-   page. Every header is now: title, then the page's own actions.
+   The header lost three more things the same day, all for one reason: the rail names the page
+   and marks it selected, two hundred pixels to the left, so anything in the header repeating
+   that is a second copy of an answer already given.
+
+   * **The page icon** — the same glyph the rail was showing, in the one spot the title needs.
+   * **The title itself.** It is `sr-only` now, not deleted: a screen reader has no rail to
+     look at, and a page with no `h1` has nothing to announce. Drawn, it was the third thing
+     on screen saying *Prices*.
+   * **The search box, everywhere but the Dashboard.** It is how you *leave* a page, which is
+     a thing you do from the screen you arrive at rather than the one you are working in.
+     Drawn on nine headers it was nine copies of one affordance; it is wider on the one that
+     keeps it. `Ctrl+K` is unchanged and opens the palette from any page.
+
+   What is left in the bar is the page's own actions on the left of the machine's state —
+   safe mode, help, the bell — and on most pages that is all of it. A header with nothing on
+   its left is the correct amount of chrome for a screen whose identity the rail already
+   carries.
 5. **Money is always two numbers when it can be:** what was promised and what was paid.
 6. **No modal unless the choice is irreversible or blocking** — except the import report,
    which the operator asked for and which deserves to be read rather than noticed.
@@ -486,7 +496,7 @@ price channels, and the legacy ledger it was migrated from.
 
 ```
 /imports
-├── Header      "Imports"                              (title only: no icon, no subtitle)
+├── Header      (empty on the left; safe mode · help · bell on the right)
 ├── Take delivery — a five-step rail, one panel, the step body swapped underneath it
 │      Folder → Pre-scan → Review → Import → Health scan
 └── Tabs        History · Dead & broken        (the table has a floor of ~12 rows)
@@ -633,7 +643,7 @@ count ever passes ~12 the same data goes into a `DataTable`; the grid is not loa
 
 ```
 /profile
-├── Header      "Telegram accounts"                     [Sync all] [+ Connect]
+├── Header      [Sync all] [+ Connect]                   (no title — see §1.4)
 ├── Banner      only when something is wrong, naming the account and the consequence
 ├── Stat row    Connected · Reading prices · Conversations · Last checked
 └── Card grid   2-up ≥1280px · 1-up below — avatar · label · @username · id · role chip ·

@@ -7,7 +7,11 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §121 — **the page-header summary lines removed**.
+Last updated: **2026-09-02** (SESSION.md §122 — **the page titles removed from the headers**,
+which after §121 had left a bare word in a bar of its own directly right of a rail already
+showing that word, highlighted. The heading is `sr-only` rather than deleted: a screen reader
+has no rail to look at and a page with no `h1` has nothing to announce. The Dashboard's search,
+the only one left, widened from 214px to 294px. §121 — **the page-header summary lines removed**.
 Eight of them, one per page, sixteen pixels under the heading in muted ink, which is where the
 eye learns to skip a block; and a title block six hundred pixels wide was pushing the global
 search into the middle of the bar. §1.4 asks a screen to state what it is showing, not to do it

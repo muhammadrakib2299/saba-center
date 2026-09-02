@@ -335,7 +335,7 @@ function Shell() {
           className="press hidden h-[30px] items-center gap-2 rounded-[6px] border border-line-strong bg-surface pl-2.5 pr-1.5 text-[12px] text-muted hover:bg-sunken hover:text-ink lg:inline-flex"
         >
           <Icon.Search size={13} {...ICON} />
-          <span className="w-[120px] text-left">Search or jump…</span>
+          <span className="w-[200px] text-left">Search or jump…</span>
           <Kbd>Ctrl K</Kbd>
         </button>
       ) : null,

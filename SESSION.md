@@ -10461,3 +10461,42 @@ focused on *"Go to a screen, run an action, or type a number…"*. Typecheck and
 `SESSION.md` · `docs/UI-UX.md` · `docs/TODO.md` · `app/web/src/App.tsx` ·
 `app/web/src/components/ui.tsx` (`PageHeader` loses `icon`) · all ten feature pages ·
 `app/web/src/features/imports/ImportHistory.tsx` (`historyTotals` removed with the line it fed).
+
+---
+
+## 122 · 2026-09-02 — The title was the third thing on screen saying the same word
+
+§121 took the summary line and the icon out of every page header. What was left read worse, not
+better: a bare word — *Dashboard*, *Prices*, *Imports* — in a 56px bar of its own, directly
+right of a rail already showing that word, highlighted.
+
+> *"all page title also need to remove looking so bad Dashboard, prices, etc remove all pages
+> title"*
+
+Three copies of one answer to *which page am I on*: the rail, the icon (gone in §121), the
+heading. The rail is the one that cannot go, because it is also how you leave.
+
+**The heading is `sr-only`, not deleted.** A screen reader has no rail to look at, and a page
+with no `h1` has nothing to announce and no place in the document outline. It stays in the DOM
+and out of the layout, which costs nothing and keeps the page addressable.
+
+The Dashboard's search box, the only one left after §121, went from 214px to 294px. It is the
+sole thing on that header's left now and had been sized to sit beside a title that is no longer
+there.
+
+### What a header holds now
+
+The page's own actions, then the state of the machine — safe mode, help, the bell. On Imports
+and Settings that is the whole bar and its left half is empty, which is the right amount of
+chrome for a screen whose identity the rail already carries.
+
+### Verified
+
+Nine routes: `h1` present in the DOM on every one, drawn on none; the search on `/dashboard`
+alone at 294px; every page still carrying its own actions beside the machine's state.
+Typecheck and build clean.
+
+### Files
+
+`SESSION.md` · `docs/UI-UX.md` · `docs/TODO.md` · `app/web/src/components/ui.tsx` ·
+`app/web/src/App.tsx`.

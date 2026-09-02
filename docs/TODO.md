@@ -265,6 +265,41 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ---
 
+## 🟠 The connected-account → sales audit (SESSION §125)
+
+Opened 2026-09-02 from the operator's report *"the Sales page is empty after I disconnected the
+previous Telegram accounts and connected new ones"*. It is not a Sales-page bug and it is not
+about disconnecting: `offers.seller_account_id` was read by two features and written by none of
+the selling paths, so **856 of 856 offers were NULL** and both readers were a silent zero.
+
+- [x] **An offer never recorded whose account sent it.** Fixed in §125: `services/selling.py`
+      writes it at creation from the seller the run already resolved, and migration
+      `e4b7a2c19f36` fills in what the runs recorded. 21 offers / 15 sales recovered on the
+      operator's machine; the remaining 827 are hand sales the app was never part of and are
+      left for `reconcile_from_record` rather than guessed at.
+
+- [ ] **The Sales page defaults to a scope that is nearly always empty.** `seller=here` is the
+      default and, even after the backfill, covers 15 of 659 sales — the rest are hand sales
+      with no observed seller. The scope is meaningful and worth keeping (its author's point
+      stands: a deleted account's takings must not be *added* to this account's), but the
+      default must not open on a view that hides 98% of the ledger behind an 11px grey note.
+      Show everything by default and state the split.
+
+- [ ] **A run cannot be pointed at a connected account from the UI.** `run_offers` takes
+      `seller_phone` and `sellers_for(OFFERS)` is role- and cooldown-aware, so failover is real
+      — but `client.ts`'s `startRun`/`previewRun` have no seller field, so the backend always
+      falls back to `candidates[0]` and no screen says which account will do the selling. With
+      one connected account this is invisible; with two it is a silent choice.
+
+- [ ] **Inventory does not pre-select eligible accounts, or show per-account counts.** Asked
+      for by the operator: open `/inventory?availability=sellable` and have the accounts that
+      can genuinely sell already ticked, with a stated reason beside the ones that cannot.
+
+- [ ] **Audit the rest of the chain against the same question.** Profile → sync → inventory →
+      buyers → sales was audited from Sales backwards; the forward direction (does a newly
+      connected account become sellable, and does a disconnected one stop being) is not yet
+      checked end to end.
+
 ## 🟠 Next code work
 
 ### From the first live run (SESSION §105)

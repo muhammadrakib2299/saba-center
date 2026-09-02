@@ -10633,3 +10633,90 @@ enum sets all do. Full suite green.
 `SESSION.md` · `docs/OPERATIONS.md` · `docs/TODO.md` · `.gitignore` ·
 `scripts/read_miniapp_capture.py` · `scripts/scan_secrets.py` ·
 `tests/test_a_capture_is_read_without_keeping_its_secrets.py`.
+
+---
+
+## 125 · 2026-09-02 — "The Sales page is empty", and the column nothing wrote
+
+The operator connected a Telegram account, watched the automation sell through it, and reported
+that Sales showed nothing. The obvious reading — *history was tied to the accounts I
+disconnected* — is wrong, and the truth is worse.
+
+The page opens on **This account** and showed `0 sales · $0.00`. The database held **659 sales
+worth $374.54**, one of them made twenty minutes earlier through the account connected right
+then.
+
+### The scope was never able to match anything
+
+`Sales → This account` is `reconciliation.earned_here()`:
+
+```sql
+Sale.offer_id IN (SELECT Offer.id WHERE Offer.seller_account_id IN (SELECT SellerAccount.id))
+```
+
+An offer has to name a seller this app still holds. On the operator's machine:
+
+```
+offers total             856
+  seller_account_id NULL 856
+  seller_account_id set    0
+```
+
+Every one. The column was read by two features and written by neither selling path:
+
+* the Sales page's default scope, and
+* the Buyers page's `sales_count_here` / `revenue_cents_here` / `offers_count_here`, which exist
+  precisely to keep this account's trading apart from a deleted account's, and reported 0 for
+  both — the same "263 sales against a buyer whose own books say 31" the reconciliation module
+  documents at length.
+
+So this was never about disconnecting anything. A freshly connected account selling perfectly
+would have reported £0 for ever.
+
+### The run knew all along
+
+`SellRun.seller_account_id` is set from the resolved seller when the run row is written, with a
+proper `ondelete="SET NULL"`. The `Offer` created beside it simply never copied the value —
+`selling.py` passed `run_id`, `account_id`, `buyer_id`, `dry_run` and `rules_version` and
+stopped. Four places construct an `Offer` and only `reconciliation`'s set the seller.
+
+It is set at creation now, from the same `seller` the run already resolved, read off the row
+while its session is open.
+
+### What was recovered, and what was deliberately not
+
+Migration `e4b7a2c19f36` copies the seller from the run for offers that have one, and only
+where that seller still exists — a dangling id would claim trading for somebody disconnected.
+
+```
+offers with a seller   0 → 21
+sales earned_here      0 → 15   ($7.20)
+still NULL           835 → 827 hand sales + 8 runs whose seller is gone
+```
+
+The 827 stay NULL on purpose. A hand sale is the operator pasting a number into the buyer's chat
+from their own Telegram; the app is not in that conversation and has observed nothing. They are
+attributed later by `reconcile_from_record`, which reads the buyer's confirmation out of a
+*particular* account's history and already passes the id it found. "There is only one connected
+account, so it must have been that one" would be a fact in the ledger that nobody witnessed —
+and this ledger's whole argument is that a typed row beats a plausible inference.
+
+### Still open
+
+The default scope. Even corrected, **This account** covers 15 of 659, because the rest are hand
+sales with no observed seller. The scope is worth keeping — its author's point stands, that a
+deleted account's takings must never be *added* to this account's — but a default that hides
+98% of the ledger behind an eleven-pixel grey note is the bug the operator actually hit.
+
+### Verified
+
+Four new tests: a run writes the seller on every offer and agrees with its run row;
+`earned_here()` then matches, and stops matching when the seller is no longer held; a hand sale
+is left unattributed; reconciliation still fills a NULL without overwriting. 100 passed across
+the selling, manual-sale, selection and API suites.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md` · `app/server/services/selling.py` ·
+`app/server/migrations/versions/e4b7a2c19f36_an_offer_learns_whose_account_sent_it.py` ·
+`tests/test_an_offer_knows_whose_account_sent_it.py`.

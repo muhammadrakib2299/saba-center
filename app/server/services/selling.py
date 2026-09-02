@@ -991,6 +991,9 @@ async def run_offers(
         session.add(run)
         session.flush()
         run_id, buyer_id, peer_id, handle = run.id, buyer.id, buyer.peer_id, buyer.bot_handle
+        # Read while the session is open: `seller` is detached below, and every offer this run
+        # writes has to carry the same attribution the run row does.
+        seller_account_id = seller.id
         # The stable half of an inline button's label, for a buyer that only pays once it
         # has been told to look after the sign-out. Empty for everyone else, and an empty
         # label presses nothing.
@@ -1043,6 +1046,7 @@ async def run_offers(
                     markers,
                     version,
                     actor,
+                    seller_account_id=seller_account_id,
                     retry_tried=retry_tried,
                     chat_already_open=chat_opened,
                 )
@@ -1466,6 +1470,7 @@ async def _offer_one(
     markers: list[Marker],
     version: str,
     actor: str,
+    seller_account_id: int | None = None,
     retry_tried: bool = False,
     chat_already_open: bool = False,
 ) -> OfferOutcome:
@@ -1505,6 +1510,16 @@ async def _offer_one(
             stage_at=utcnow(),
             dry_run=dry_run,
             rules_version=version,
+            # Whose connected account this offer was sent through.
+            #
+            # The run has always known — `SellRun.seller_account_id` is set from the resolved
+            # seller — and the offer simply never copied it, so all 856 offers on the operator's
+            # machine were NULL and two features that read it were dead:
+            # `reconciliation.earned_here()` (the Sales page's "This account", which therefore
+            # showed 0 of 659 sales and $0.00) and the Buyers page's `sales_count_here` /
+            # `revenue_cents_here` / `offers_count_here`. A column nothing writes is not a
+            # column, it is a silent zero on two screens.
+            seller_account_id=seller_account_id,
         )
         session.add(offer)
         session.flush()

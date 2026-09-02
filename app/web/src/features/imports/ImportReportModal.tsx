@@ -1,0 +1,346 @@
+/**
+ * One import, in full.
+ *
+ * The one modal this app opens that is not a confirmation (`docs/UI-UX.md` §1.6): the
+ * operator asked for it, and it deserves to be read rather than noticed.
+ *
+ * Two things it now refuses to do:
+ *
+ * **Call an import "complete" when it was not.** Batch07 took in 62 and kept 5, and the
+ * headline said *Import complete* over the number 57. Custody and admission are separate
+ * (**D41**) and the headline is now the admission.
+ *
+ * **Let the per-file list contradict the tiles above it.** `Every file` is what the *copy*
+ * did — it is written while the folder is being read, before Telegram has been asked about
+ * anything — so on Batch07 it showed `Quarantined 0` under a tile reading `Refused 57`. Both
+ * were right about different moments; only one of them said which moment it meant.
+ */
+
+import { useMemo, useState } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
+
+import { api, type ImportReport, type ImportScan } from "../../api/client";
+import { countryName } from "../../components/countries";
+import { Flag } from "../../components/flag";
+import * as Icon from "../../components/icons";
+import { ICON } from "../../components/icons";
+import {
+  Button,
+  Callout,
+  Modal,
+  Pill,
+  Segmented,
+  cx,
+  downloadFile,
+} from "../../components/ui";
+import { HealthScan } from "./HealthScan";
+import { OUTCOME_LABEL, OUTCOME_TONE, Tile, elapsed, verdictOf } from "./vocabulary";
+
+export function ImportReportModal({
+  report,
+  scan,
+  onClose,
+  onRescan,
+  rescanPending,
+  onOpenAccounts,
+  onOpenQuarantine,
+}: {
+  report: ImportReport;
+  /** The health scan for *this* import. Polled by the caller so one query serves both the
+   *  wizard and this dialog. */
+  scan: UseQueryResult<ImportScan>;
+  onClose: () => void;
+  onRescan: () => void;
+  rescanPending: boolean;
+  onOpenAccounts: () => void;
+  onOpenQuarantine: () => void;
+}) {
+  const [view, setView] = useState<"all" | "imported" | "duplicate" | "quarantined">("all");
+  const data = scan.data;
+  const verdict = verdictOf(report, data);
+  /** Accounts this import created that still have no verdict — queued, leased, or left
+   *  without one by a task that gave up. */
+  const awaiting = data?.outcomes?.pending ?? 0;
+
+  const items = useMemo(
+    () =>
+      report.items.filter((item) =>
+        view === "all"
+          ? true
+          : view === "imported"
+            ? item.outcome === "imported" || item.outcome === "resolved"
+            : item.outcome === view,
+      ),
+    [report.items, view],
+  );
+
+  const tone = {
+    good: "border-good-soft bg-good-soft text-good",
+    warn: "border-warn-soft bg-warn-soft text-warn",
+    bad: "border-bad-soft bg-bad-soft text-bad",
+    neutral: "border-line bg-sunken text-muted",
+  }[verdict.tone];
+
+  return (
+    <Modal
+      width="xl"
+      title={verdict.title}
+      subtitle={
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="font-mono text-[11px]">{report.source_path}</span>
+          <span className="text-faint">·</span>
+          <span>#{report.import_id}</span>
+          <span className="text-faint">·</span>
+          <span>{elapsed(report.duration_ms)}</span>
+        </span>
+      }
+      icon={<Icon.Imports size={16} {...ICON} />}
+      onClose={onClose}
+      footer={
+        <>
+          <Button
+            variant="ghost"
+            onClick={() =>
+              /* An anchor, not a new tab: the report is a download, and `window.open` left a
+                 blank window behind every time. */
+              downloadFile(api.importReportCsvUrl(report.import_id, report.quarantined > 0))
+            }
+          >
+            <Icon.Export size={12} {...ICON} />
+            {report.quarantined > 0 ? "Download errors (.csv)" : "Download report (.csv)"}
+          </Button>
+          {(data?.rejected ?? 0) + report.quarantined > 0 && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                onClose();
+                onOpenQuarantine();
+              }}
+            >
+              <Icon.Alert size={12} {...ICON} />
+              Dead &amp; broken
+            </Button>
+          )}
+          {(data?.admitted ?? report.imported) > 0 && (
+            <Button
+              onClick={() => {
+                onClose();
+                onOpenAccounts();
+              }}
+            >
+              <Icon.Inventory size={12} {...ICON} />
+              Open these accounts
+            </Button>
+          )}
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        </>
+      }
+    >
+      {/* --------------------------------------------------------- the verdict */}
+      <div className={cx("flex items-start gap-3 rounded-[8px] border px-3 py-2.5", tone)}>
+        <span className="mt-px shrink-0">{verdict.icon}</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-semibold">{verdict.title}</p>
+          <p className="mt-0.5 text-[11.5px] leading-relaxed opacity-90">{verdict.body}</p>
+        </div>
+      </div>
+
+      {/* ---------------------------------------------------------- the counts
+          Custody on the left, admission on the right (**D41**). "Imported 7" was the wrong
+          headline: it counted files copied, while three of the seven were already sold and
+          four could not be dialled at all. */}
+      <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <Tile label="Taken in" value={report.found} sub="pairs copied into the vault" />
+        <Tile
+          label="Admitted"
+          value={data ? data.admitted : report.imported}
+          tone={(data ? data.admitted : report.imported) > 0 ? "good" : "faint"}
+          sub="Telegram accepted them"
+        />
+        <Tile
+          label="Refused by Telegram"
+          value={data?.rejected ?? 0}
+          tone={data?.rejected ? "warn" : "faint"}
+          sub="in quarantine with the verdict"
+        />
+        {/* Keyed on accounts with **no verdict**, not on the depth of the queue.
+            `scan.pending` counts queued and leased verify tasks, so the moment the last task
+            finished the tile flipped to "Already held 0" while four accounts still had nothing
+            to show for themselves — a task that goes DEAD without answering leaves an account
+            waiting for ever and drains the queue on its way out. `outcomes.pending` is the
+            question the label asks: who has not been proved? */}
+        <Tile
+          label={awaiting > 0 ? "Awaiting proof" : "Already held"}
+          value={awaiting > 0 ? awaiting : report.duplicates_skipped}
+          tone={awaiting > 0 ? "accent" : report.duplicates_skipped ? "neutral" : "faint"}
+          sub={
+            awaiting > 0
+              ? data && data.pending > 0
+                ? "still being dialled"
+                : "no verdict — scan again"
+              : "skipped, not an error"
+          }
+        />
+      </div>
+
+      <div className="mt-3 space-y-2">
+        {report.quarantined > 0 && (
+          <p className="text-[11.5px] text-muted">
+            {report.quarantined} file{report.quarantined === 1 ? "" : "s"} could not be paired or read
+            while the folder was being copied and {report.quarantined === 1 ? "is" : "are"} held in
+            quarantine.
+          </p>
+        )}
+        {report.orphans_resolved > 0 && (
+          <Callout tone="good" compact>
+            {report.orphans_resolved} orphan{report.orphans_resolved === 1 ? "" : "s"} completed by
+            this import — a half-pair that had been waiting found its other half.
+          </Callout>
+        )}
+        {report.warnings.map((warning) => (
+          <Callout key={warning} tone="warn" compact>
+            {warning}
+          </Callout>
+        ))}
+        {!report.reconciles && (
+          <Callout tone="bad" compact>
+            Counts do not reconcile. This is a bug — please report it.
+          </Callout>
+        )}
+      </div>
+
+      {Object.keys(report.by_country).length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-faint">
+            Countries taken in
+          </span>
+          {Object.entries(report.by_country).map(([iso, count]) => (
+            <span
+              key={iso}
+              title={countryName(iso)}
+              className="inline-flex items-center gap-1 rounded bg-sunken px-1.5 py-0.5 text-[11px] text-muted ring-1 ring-line"
+            >
+              <Flag iso={iso} size={14} />
+              {iso.toUpperCase()}
+              <b className="font-mono tabular-nums text-ink">{count}</b>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------ the scan
+          Driven by what the scan has to say, not by the copy count: an import whose accounts
+          were all refused still has a scan worth reading, and after D41 the rows it created
+          may no longer exist to be counted. */}
+      {(report.imported > 0 || (data?.total ?? 0) > 0) && (
+        <div className="mt-4">
+          <HealthScan
+            scan={data}
+            fallbackTotal={report.imported}
+            onRescan={onRescan}
+            rescanPending={rescanPending}
+            onOpenAccounts={onOpenAccounts}
+          />
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------ per file */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-faint">
+            Every file, as it arrived
+          </p>
+          {/* The list is written while the folder is being read. A session Telegram refuses is
+              quarantined minutes later by the health scan and never changes its line here —
+              which is why this used to show "Quarantined 0" beneath a tile reading 57. */}
+          <p className="mt-0.5 text-[11px] text-muted">
+            What the copy did.
+            {(data?.rejected ?? 0) > 0 && (
+              <>
+                {" "}
+                {data?.rejected} of these {data?.rejected === 1 ? "was" : "were"} refused by Telegram{" "}
+                <em>afterwards</em> — see{" "}
+                <button
+                  type="button"
+                  className="text-accent hover:underline"
+                  onClick={() => {
+                    onClose();
+                    onOpenQuarantine();
+                  }}
+                >
+                  Dead &amp; broken
+                </button>
+                .
+              </>
+            )}
+          </p>
+        </div>
+        <Segmented
+          size="sm"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "all", label: "All", count: report.items.length },
+            { value: "imported", label: "Taken in", count: report.imported },
+            { value: "duplicate", label: "Already held", count: report.duplicates_skipped },
+            { value: "quarantined", label: "Broken", count: report.quarantined },
+          ]}
+        />
+      </div>
+
+      {report.items.length === 0 ? (
+        <p className="mt-2 rounded-[6px] border border-line bg-sunken px-2.5 py-2 text-[11.5px] text-muted">
+          No per-file detail was recorded for this import.
+        </p>
+      ) : (
+        <div className="scroll-area mt-2 max-h-60 rounded-[6px] border border-line">
+          <table className="w-full border-collapse">
+            <thead className="thead sticky top-0 z-10">
+              <tr>
+                <th className="border-b border-line px-3 py-1.5 text-left">Number</th>
+                <th className="w-[124px] border-b border-line px-3 py-1.5 text-left">Outcome</th>
+                <th className="border-b border-line px-3 py-1.5 text-left">Detail</th>
+                <th className="w-[150px] border-b border-line px-3 py-1.5 text-left">Country</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item, index) => (
+                <tr key={index} className="row-hover border-b border-line last:border-0">
+                  <td className="px-3 py-1 font-mono text-[11px]">{item.phone_masked}</td>
+                  <td className="px-3 py-1">
+                    <Pill
+                      size="sm"
+                      kind="plain"
+                      value={OUTCOME_LABEL[item.outcome] ?? item.outcome}
+                      tone={OUTCOME_TONE[item.outcome] ?? "neutral"}
+                    />
+                  </td>
+                  <td className="px-3 py-1 text-[11px] text-muted">{item.detail}</td>
+                  <td className="px-3 py-1 text-[11px] text-muted">
+                    {item.country_iso ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Flag iso={item.country_iso} size={14} />
+                        {countryName(item.country_iso)}
+                      </span>
+                    ) : (
+                      ""
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {items.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-3 py-4 text-center text-[11.5px] text-faint">
+                    Nothing in this group.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Modal>
+  );
+}

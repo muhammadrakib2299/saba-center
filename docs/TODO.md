@@ -7,7 +7,19 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §118 — **every document squared against the build**.
+Last updated: **2026-09-02** (SESSION.md §119 — **the Imports page rebuilt**, and four numbers
+on it corrected. The quarantine badge said 55 where the rail said 58, because it de-duplicated
+by *masked* phone and three pairs in this installation collide on one; it groups by filename
+stem now and both read 58. A readiness blocker rendered as the raw column name
+`other_sessions`. The report headline said *Import complete* over an import that kept 5 of 62.
+The per-file list said *Quarantined 0* beneath a tile reading *Refused 57*, because that list
+is written by the copy and the refusals land minutes later — it says *as it arrived* now.
+`POST /quarantine/resolve` existed and had no UI, so 58 numbers badged the rail with no way to
+clear them. One 1,323-line file became nine, the stage is derived rather than stored, and the
+step rail marks a skipped pre-scan **skipped** rather than done. Two bugs written and caught in
+the same session: the page went stale while the health scan ran, and the table sized to its
+content instead of filling its panel. One backend field, `ImportSummary.error`, so the list can
+tell a cancelled run from a failed one. §118 — **every document squared against the build**.
 Twelve sessions of shipped work had no documentation pass behind them, which is **N26** firing
 again. Corrected across all fifteen files plus the README: a buyer-adapter port that was never
 built, a `--safe-mode` flag that does not exist, four Settings tabs where there are three, a
@@ -372,19 +384,24 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       just proved reachable. Put it ahead of the batch it belongs to, or run it before the
       verify tasks are enqueued.
 
-- [ ] **Quarantine counts files, not accounts.** A rejection under **D41** quarantines a
-      *pair*, so 21 refused accounts became 42 rows and a sidebar badge reading 42. Group
-      `dead_session` / `banned_account` rows by phone in the list and the badge; the other
-      reasons are genuinely per-file and should stay as they are.
+### Left open by the Imports rebuild (SESSION §119)
 
-- [ ] **The import history still counts custody as success.** The row reads *Found 40 ·
-      Imported 40* for an import where 21 were refused minutes later. The report modal was
-      taught custody-vs-admission in §68; the table beside it was not.
+- [ ] **No way to take delivery of an upload.** `POST /imports` takes a server-side
+      `source_path` and `validate_source` confines it to `import_allowed_roots`, so a folder
+      that is not already on this machine cannot be imported at all. A real one needs a
+      multipart endpoint, archive extraction, a path-traversal guard, a size limit and temp
+      cleanup — a backend change with a security review, not a front-end control. The screen
+      deliberately does not pretend to offer it.
 
-- [ ] **The fourth report tile stops saying "Awaiting proof" once the queue drains.** It is
-      keyed on `pending` (queued tasks), so when the last task finishes it flips to "Already
-      held 0" even though four accounts have no verdict and are precisely awaiting proof.
-      Key it on accounts without a verdict instead.
+- [ ] **Cancel does not stop a copy that has started.** `cancel_task` refuses anything past
+      `LEASED` and the worker "never starts a DEAD task", so cancelling mid-copy marks the row
+      and lets the pairs keep landing. With one worker and no queue the window in which cancel
+      does anything is a fraction of a second. Either give the importer a cancellation check
+      between pairs, or say plainly in the UI that cancel only un-queues.
+
+- [ ] **The narrow layout is unverified.** Chrome would not accept a width resize while
+      maximised, so everything below ~1024px was checked by reading the classes rather than by
+      rendering it. Worth one manual pass at tablet and laptop widths.
 
 ### Found by the first real *live* run against TG-Lion (SESSION §77)
 

@@ -197,14 +197,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ source_path, check_proxies, scan_conversations }),
     }),
-  startImport: (
-    source_path: string,
-    note?: string,
-    options: { verify_after?: boolean; check_proxies?: boolean; scan_conversations?: boolean } = {},
-  ) =>
+  /** Start an import. Every import runs the full pipeline — the proof-of-sign-in, the exit
+   *  check and the conversation scan are not choices. The route accepts `verify_after`,
+   *  `check_proxies` and `scan_conversations` for request compatibility and **ignores** them,
+   *  so they are not offered here: a signature that takes an argument the server discards
+   *  invites a caller to believe it can skip the checks that catch a dead exit. */
+  startImport: (source_path: string, note?: string) =>
     request<Task>("/imports", {
       method: "POST",
-      body: JSON.stringify({ source_path, note, ...options }),
+      body: JSON.stringify({ source_path, note }),
     }),
   imports: () => request<ImportSummary[]>("/imports"),
   /** Unfinished import runs + their live task, for reconnecting after a refresh. */
@@ -226,8 +227,20 @@ export const api = {
   /** The classified conversations as a spreadsheet. A URL, because the browser downloads it. */
   conversationsExportUrl: (phone: string, scanId?: number) =>
     `${BASE}/accounts/${phone}/conversations/export.csv${qs({ scan_id: scanId })}`,
-  quarantine: (includeResolved = false) =>
-    request<QuarantineItem[]>(`/quarantine${qs({ include_resolved: includeResolved })}`),
+  quarantine: (includeResolved = false, reason?: string) =>
+    request<QuarantineItem[]>(`/quarantine${qs({ include_resolved: includeResolved, reason })}`),
+  /** Mark open quarantine items as seen. **Nothing is deleted** — the files stay in
+   *  `data/quarantine/` with the verdict Telegram gave, which is what separates quarantine
+   *  from a silent skip (**F1**, **F2**). This records only that a person has looked, so a
+   *  heap of correctly-refused sessions stops being reported as work owed.
+   *
+   *  Name `ids`, or name a `reason` to take every open row of one kind. Neither is refused
+   *  by the server: "resolve everything" is not something to do by accident. */
+  resolveQuarantine: (body: { ids?: number[]; reason?: string }) =>
+    request<QuarantineItem[]>("/quarantine/resolve", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 
   // --- buyers, prices, selling ---------------------------------------------
   buyers: (activeOnly = false) => request<BuyerSummary[]>(`/buyers${qs({ active_only: activeOnly })}`),
@@ -1073,6 +1086,10 @@ export type ImportSummary = {
   operator_note: string | null;
   /** running · completed · failed — the import's own lifecycle. */
   status: string;
+  /** Why it is not `completed`, sanitized to one line. A cancellation is recorded as a
+   *  failure whose error reads "cancelled by operator", which is how the two are told
+   *  apart in the history. Null on a run that finished. */
+  error: string | null;
   /** Accounts Telegram accepted and that are still in inventory, counted now. `imported` is
    *  what the import did; this is what it was allowed to keep, and they can differ entirely. */
   admitted: number;

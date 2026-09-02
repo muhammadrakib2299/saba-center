@@ -10214,3 +10214,117 @@ README.md · SESSION.md · all fifteen of `docs/` · `requirements.txt` ·
 `app/server/api/routes/selling.py` · `app/server/services/selling.py` ·
 `app/web/src/features/onboarding/GettingStarted.tsx` ·
 `app/web/src/features/onboarding/tourSteps.tsx`.
+
+---
+
+## 119 · 2026-09-02 — The Imports page, and four numbers on it that were wrong
+
+The page worked. It was also two thirds empty, and every fact it got wrong it got wrong on
+screen, in front of the operator, about the stock they had just taken delivery of.
+
+Four of them, all found by reading the live instance rather than the code:
+
+| on screen | the truth | why |
+|---|---|---|
+| **Dead & broken 55** | 58 | the badge de-duplicated by *masked* phone |
+| **3 other_sessions** | 3 someone else is still signed in | a raw column name, unmapped |
+| **Import complete** | 5 of 62 admitted | the headline counted custody |
+| **Quarantined 0** | 57 refused by Telegram | the per-file list is written by the *copy* |
+
+The first is the interesting one. §104 settled that quarantine is counted in **numbers**, and
+the page dutifully did that — by taking the set of `phone_masked`. A mask is lossy.
+`963995271718` and `963991941718` both mask to `96399…718`; three pairs in this installation
+collide, so the tab said **55** while the rail and `/health` said **58** about the same rows.
+The grouping key is now the filename stem, which carries the number in full, is already on the
+wire, and is used as a key and never shown in place of the mask. 116 rows → 58 numbers, and
+the two badges agree because they count the same thing.
+
+The fourth is the same shape as **D41** one layer along. `Every file` is written while the
+folder is being read — before Telegram has been asked about anything — so a session it refuses
+is quarantined minutes later and never changes its line there. Both numbers were right about
+different moments; only one of them said which moment it meant. It now says *as it arrived*,
+and points at where the other 57 went.
+
+### And one thing the backend had and the screen did not
+
+`POST /quarantine/resolve` has existed since the day quarantine started filling with sessions
+Telegram had correctly refused, and `UI-UX.md` §4.7 promised "every skipped artefact with its
+reason **and a resolve action**". There was none. Fifty-eight numbers badged the rail with no
+way to clear them, which is exactly the shape `services/notifications` says must not exist: *a
+notification you cannot act on is a worry with no exit, and the operator learns to ignore the
+bell.* Select numbers and mark them seen, or take a whole reason at once. Nothing is deleted —
+the files stay with their verdict, which is what separates quarantine from a silent skip.
+
+### The rebuild
+
+One 1,323-line file holding four screens in one `useState` block became a page that composes
+nine. The stage is **derived**, never stored beside the facts it is derived from: a preview
+exists or it does not, an `import_path` task is live or terminal, `/imports/{id}/scan` says
+`done` or it does not. Storing a `stage` next to those is how a screen ends up showing
+*Importing* over a finished run.
+
+Five steps — **Folder → Pre-scan → Review → Import → Health scan** — and Pre-scan and Review
+mark themselves **skipped**, not done, when the operator imports straight from the box.
+Claiming a step that did not happen is the same class of lie as a green *Imported 11* over
+eleven revoked sessions.
+
+There is deliberately no Confirm step. An import copies and never moves (**B20**) and
+duplicates are a normal outcome (**B1**), so a page repeating the numbers back buys nothing;
+what a confirm is *for* — what enters stock, what is skipped, and what the button starts — is
+the Review.
+
+The live import trail is what the worker actually published: it writes the last pair it
+handled at most once every 0.8 s, so the panel says **sampled, not every pair** rather than
+calling itself a log.
+
+### Two bugs written and found in the same session
+
+**The page went stale while the scan ran.** The copy takes seconds; the scan takes minutes,
+and each refusal deletes an inventory row and quarantines a pair. Polling only while the
+*task* was live left a settled *48 admitted · 0 dead* directly above a live panel reading *39
+admitted · 9 dead*. It now polls off `health.pending_tasks`, which survives a reload —
+`/imports/active` lists unfinished *runs*, and the run had finished — and costs no extra
+request.
+
+**The table sized to its content.** A `flex-1` child of a panel body that is not itself a flex
+column is as tall as its rows, so the table was three rows deep with the panel's spare height
+empty beneath it, and a long list scrolled on the panel rather than in the table. The body is
+a flex column now: a floor of eight rows, and the scrollbar belongs to the table.
+
+### What the operator took out
+
+Shipped, then trimmed on sight, which is the right way round: a four-tile stat row (the counts
+went to the header line — §1.1 is density over decoration), the operator note, the Status
+column, History's search / state tabs / Filters, the recent-folder chips, the reassurance line,
+and the actions column — the row already opens the report, so a pinned button offering the same
+thing was a second control for one action. **View** moved up into the tab bar it shares with
+*Dead & broken* rather than keeping a 44px strip for one button.
+
+### Backend
+
+One field. `ImportSummary.error` — already sanitized, already public on the report endpoint —
+so the *list* can tell a run the operator cancelled from one that failed. `cancel_task`
+records a cancellation as a failure, and telling operators their own cancellation failed is a
+lie the data does not require.
+
+**Not built:** the concept sketch offered a drag-a-`.zip` upload. `POST /imports` takes a
+server-side path and `validate_source` confines it to the configured roots; a real one needs a
+multipart endpoint, archive extraction, a path-traversal guard, a size limit and temp cleanup
+— a backend change with a security review attached. The screen does not pretend to offer it.
+
+### Verified
+
+The whole workflow on real stock, not a fixture: **Batch06**, 48 pairs pre-scanned (exits
+reachable), imported in 5.2 s, health-scanned live to 12 admitted · 35 dead · 12 sellable. The
+quarantine resolve took the rail from 93 to 92 with the header, tab badge and tile following
+together. Both themes. Console clean. Full suite green; `tsc`, `npm run build`,
+`ruff`, and `test_docs_match_the_build` / `test_the_ui_reaches_the_backend` all clean.
+
+### Files
+
+`SESSION.md` · `docs/API.md` · `docs/UI-UX.md` · `docs/TODO.md` ·
+`app/server/api/schemas.py` · `app/web/src/api/client.ts` ·
+`app/web/src/components/table.tsx` · `app/web/src/styles.css` ·
+`app/web/src/features/imports/` — `ImportsPage.tsx` rewritten, and `vocabulary.tsx`,
+`useImportRun.ts`, `ImportWizard.tsx`, `PreviewReview.tsx`, `HealthScan.tsx`, `Exits.tsx`,
+`ImportHistory.tsx`, `QuarantinePanel.tsx`, `ImportReportModal.tsx` new.

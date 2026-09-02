@@ -1,0 +1,217 @@
+/**
+ * The second half of an import: every new account is dialled to prove it still signs in.
+ *
+ * Copying files is not taking delivery. `31 imported` says nothing an operator can act on —
+ * Batch07 imported 62 and kept 5 — so this reports where the accounts actually ended up, and
+ * what stands between the survivors and a sale.
+ *
+ * One component, two homes: the wizard's Health step while a run is fresh, and the report
+ * modal for any run in the history. They were two copies of the same panel, which is how the
+ * blocker labels drifted apart in the first place.
+ */
+
+import type { ImportScan } from "../../api/client";
+import { MiniStack } from "../../components/charts";
+import * as Icon from "../../components/icons";
+import { ICON } from "../../components/icons";
+import { Button, Callout, Progress, cx, money } from "../../components/ui";
+import { Exits } from "./Exits";
+import {
+  BLOCKER_LABEL,
+  Outcome,
+  VERDICT_COLOR,
+  VERDICT_LABEL,
+  VERDICT_ORDER,
+  VERDICT_TONE,
+} from "./vocabulary";
+
+/** What the scan is doing right now, in one line. */
+export function scanCaption(scan: ImportScan | undefined): string {
+  if (!scan) return "starting";
+  if (scan.verification_skipped) return "Verification skipped";
+  if (scan.done) return `${scan.checked} of ${scan.total} checked`;
+  if (scan.retrying > 0) {
+    return `${scan.checked} of ${scan.total} checked · ${scan.retrying} getting a fresh exit`;
+  }
+  return `${scan.checked} of ${scan.total} checked · ${scan.pending} waiting`;
+}
+
+export function HealthScan({
+  scan,
+  fallbackTotal,
+  onRescan,
+  rescanPending,
+  onOpenAccounts,
+}: {
+  scan: ImportScan | undefined;
+  /** The import's own count, for the bar before the first scan response lands. */
+  fallbackTotal: number;
+  onRescan: () => void;
+  rescanPending: boolean;
+  /** Open Inventory filtered to this import. Absent where there is nowhere to go. */
+  onOpenAccounts?: () => void;
+}) {
+  const outcomes = scan?.outcomes ?? {};
+  const running = !!scan && !scan.done && !scan.verification_skipped;
+
+  return (
+    <section className="rounded-[8px] border border-line">
+      <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
+        <span className="flex min-w-0 items-center gap-2 text-[12.5px] font-semibold text-ink">
+          {scan?.verification_skipped ? (
+            <Icon.Verify size={13} {...ICON} className="shrink-0 text-muted" />
+          ) : running ? (
+            <Icon.Spinner size={13} {...ICON} className="shrink-0 animate-spin text-accent" />
+          ) : (
+            <Icon.Verify size={13} {...ICON} className="shrink-0 text-good" />
+          )}
+          Health scan
+          <span className="truncate font-normal text-muted">{scanCaption(scan)}</span>
+        </span>
+        <Button size="sm" variant="ghost" loading={rescanPending} onClick={onRescan}>
+          <Icon.Refresh size={11} {...ICON} />
+          Scan again
+        </Button>
+      </div>
+
+      <div className="px-3 py-2.5">
+        {scan?.verification_skipped ? (
+          <Callout tone="neutral" compact>
+            Verification was not requested for this import — nothing was queued, and no account has
+            been proved to sign in. Use “Scan again” to run the proof now.
+          </Callout>
+        ) : (
+          <>
+            <Progress
+              value={scan?.checked ?? 0}
+              max={scan?.total ?? fallbackTotal}
+              tone={scan?.done ? "good" : "accent"}
+            />
+            {/* The same numbers twice would be noise, so the bar above counts *progress* and
+                the one below is the composition of the answer — which is the thing an
+                operator is actually here to read. */}
+            {(scan?.checked ?? 0) > 0 && (
+              <div className="mt-2">
+                <MiniStack
+                  parts={VERDICT_ORDER.filter((key) => (outcomes[key] ?? 0) > 0).map((key) => ({
+                    label: VERDICT_LABEL[key],
+                    value: outcomes[key] ?? 0,
+                    color: VERDICT_COLOR[key],
+                  }))}
+                />
+              </div>
+            )}
+            <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+              {VERDICT_ORDER.map((key) => (
+                <Outcome
+                  key={key}
+                  label={VERDICT_LABEL[key]}
+                  value={outcomes[key] ?? 0}
+                  tone={VERDICT_TONE[key]}
+                />
+              ))}
+            </div>
+          </>
+        )}
+
+        {scan && scan.proxies.length > 0 && (
+          <div className="mt-2.5">
+            <Exits rows={scan.proxies} />
+          </div>
+        )}
+
+        {/* An unreachable account is not a verdict and is not left to rot: the import gives it
+            a fresh exit and asks again (D43). While that is happening the count sits under
+            "getting a fresh exit"; what is left afterwards is a genuinely unresolved network
+            case, still retryable, and still not a dead account. */}
+        {(scan?.retrying ?? 0) > 0 && (
+          <Callout tone="info" compact className="mt-2.5">
+            Reprocessing {scan?.retrying} unreachable account
+            {(scan?.retrying ?? 0) === 1 ? "" : "s"} — each is given a new exit IP in its own
+            country and dialled again. Whatever it answers this time becomes its status.
+          </Callout>
+        )}
+        {(outcomes.unreachable ?? 0) > 0 && (scan?.retrying ?? 0) === 0 && (
+          <Callout tone="warn" compact className="mt-2.5">
+            Still unreachable after a fresh exit — a network case, not a verdict. These accounts
+            were left exactly as they were and can be retried again (<em>Fresh exit</em> on
+            Inventory); they are <strong>not</strong> dead.
+          </Callout>
+        )}
+
+        {scan?.readiness && (
+          <AdmissionVerdict scan={scan} onOpenAccounts={onOpenAccounts} />
+        )}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The answer to "so can I sell any of these?".
+ *
+ * "31 imported ✅" is not that answer. Seven things have to be true at once before an account
+ * can be sold, and each is recorded somewhere different; this counts every account against
+ * the *first* one it fails, because counting them all would report the same 31 accounts under
+ * four headings and hide that one fix clears them.
+ */
+function AdmissionVerdict({
+  scan,
+  onOpenAccounts,
+}: {
+  scan: ImportScan;
+  onOpenAccounts?: () => void;
+}) {
+  const r = scan.readiness;
+  if (!r) return null;
+  const blockers = Object.entries(r.blockers).sort((a, b) => b[1] - a[1]);
+
+  return (
+    <div className="mt-3 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
+      <div className="flex flex-wrap items-baseline gap-x-2 text-[12.5px]">
+        <span className="font-semibold text-ink">
+          {r.ready > 0 ? (
+            <>
+              <span className="font-mono tabular-nums text-good">{r.ready}</span> of {r.total} can be
+              sold now
+            </>
+          ) : (
+            <>None of the {r.total} can be sold yet</>
+          )}
+        </span>
+        {r.ready > 0 && r.revenue_cents > 0 && (
+          <span className="text-muted">worth {money(r.revenue_cents)} at today&rsquo;s best prices</span>
+        )}
+        {r.in_flight > 0 && <span className="text-faint">· {r.in_flight} already offered or sold</span>}
+        {onOpenAccounts && (
+          <Button size="sm" variant="link" className="ml-auto" onClick={onOpenAccounts}>
+            Open these accounts
+            <Icon.ChevronRight size={12} {...ICON} />
+          </Button>
+        )}
+      </div>
+
+      {blockers.length > 0 && (
+        <div className="mt-2 flex flex-col gap-1">
+          {blockers.map(([key, count], index) => (
+            <div key={key} className="flex items-baseline gap-2 text-[11.5px]">
+              <span className="w-[34px] shrink-0 text-right font-mono font-semibold tabular-nums text-warn">
+                {count}
+              </span>
+              {/* Every key `services/readiness.py` can emit has a sentence here. A missing one
+                  fell through to the raw column name and the report read "3 other_sessions". */}
+              <span className={cx("text-muted", !BLOCKER_LABEL[key] && "font-mono")}>
+                {BLOCKER_LABEL[key] ?? key}
+              </span>
+              {/* Each account is counted once, against the first thing standing in its way — so
+                  the top row is the single fix that unblocks the most stock. */}
+              {index === 0 && blockers.length > 1 && (
+                <span className="text-faint">— fix this first</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,271 @@
+/**
+ * Every delivery this installation has taken, and how it went.
+ *
+ * The row's job is one question: *did I gain stock?* It used to answer with four bare
+ * numbers, one of which — "Imported" — was the number an operator counts as stock gained and
+ * was wrong by 57 on the day this was rewritten. Custody and admission are separate
+ * (**D41**), so the row shows the split as a bar and names all three parts under it.
+ */
+
+import { useMemo } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
+
+import type { ImportSummary } from "../../api/client";
+import { MiniStack } from "../../components/charts";
+import * as Icon from "../../components/icons";
+import { ICON } from "../../components/icons";
+import { DataTable, type Column } from "../../components/table";
+import { EmptyState, Pill, RelativeTime } from "../../components/ui";
+import { dayLabel, duration, importStatus, outcomeParts, timeLabel } from "./vocabulary";
+
+export function ImportHistory({
+  query,
+  onOpenReport,
+  activeImportId,
+  controlsPortal,
+}: {
+  query: UseQueryResult<ImportSummary[]>;
+  onOpenReport: (id: number) => void;
+  /** The run the wizard is standing on, drawn highlighted so the two agree. */
+  activeImportId: number | null;
+  /** The tab bar slot the view menu is drawn into. */
+  controlsPortal?: Element | null;
+}) {
+  const rows = useMemo(() => query.data ?? [], [query.data]);
+
+  /* No toolbar on the left. A search box, a row of state tabs and a Filters panel are what a
+     long table needs; this one holds a handful of deliveries, newest first, and every control
+     was a way to hide two of the three rows on screen. The state tabs went with the Status
+     column: a run that did not complete says so in its Outcome cell. The View menu stays —
+     it is the column chooser, and it is one button at the far right. */
+
+  const columns: Column<ImportSummary>[] = [
+    {
+      key: "when",
+      header: "Date & time",
+      width: "168px",
+      sortable: true,
+      required: true,
+      value: (row) => row.started_at,
+      // Three facts, two lines. The day answers "which delivery was that?", the clock
+      // separates two runs of the same folder on the same day, and the relative age is what
+      // the eye actually reads when scanning for the newest.
+      render: (row) => (
+        <span className="flex flex-col leading-tight" title={new Date(row.started_at).toLocaleString()}>
+          <span className="text-ink">{dayLabel(row.started_at)}</span>
+          <span className="text-[10.5px] text-faint">
+            <span className="font-mono tabular-nums">{timeLabel(row.started_at)}</span>
+            {" · "}
+            <RelativeTime value={row.started_at} />
+          </span>
+        </span>
+      ),
+    },
+    {
+      key: "source",
+      header: "Source",
+      ellipsis: true,
+      // A full Windows path, with the tail visible. It keeps the slack only after the outcome
+      // legend has what it needs: a path truncates with a tooltip, a legend that wraps reads
+      // as two half-sentences.
+      grow: true,
+      width: "200px",
+      value: (row) => `${row.source_path} ${row.operator_note ?? ""}`,
+      render: (row) => (
+        <span className="flex min-w-0 items-center gap-2" title={row.source_path}>
+          <Icon.File size={12} {...ICON} className="shrink-0 text-faint" />
+          <span className="min-w-0 truncate">
+            <span className="font-mono text-[11px] text-ink">{row.source_path}</span>
+            {row.operator_note && <span className="ml-2 text-faint">— {row.operator_note}</span>}
+          </span>
+        </span>
+      ),
+    },
+    {
+      key: "outcome",
+      header: "Outcome",
+      title:
+        "Where this delivery ended up, counted now rather than at import time: admitted to inventory, already held, dead and broken, or cleared — no longer in either list.",
+      grow: true,
+      width: "268px",
+      render: (row) => {
+        const state = importStatus(row, row.error);
+        // A run that did not complete has no outcome to draw: the bar would be three empty
+        // segments over a row that never got as far as an answer. The state *is* the outcome
+        // there, so it stands in the same cell rather than in a column of dashes beside every
+        // ordinary row. The quick tabs above still filter on it.
+        if (state.key !== "completed") {
+          return (
+            <span className="flex items-center gap-2">
+              <Pill size="sm" kind="plain" value={state.label} tone={state.tone} dot={state.key === "running"} />
+              <span className="truncate text-[10.5px] text-faint">
+                {state.key === "running"
+                  ? "copying the folder"
+                  : state.key === "cancelled"
+                    ? "stopped before the worker started it"
+                    : row.error || "the worker gave up"}
+              </span>
+            </span>
+          );
+        }
+        const parts = outcomeParts(row);
+        // Custody, minus every number still countable somewhere. It is **not** "still being
+        // checked": a refused account is deleted from inventory and quarantined in the same
+        // breath, so the three parts always sum to `found_pairs` while a scan runs. The gap
+        // opens later — when a quarantined number is marked as seen, or an account is deleted
+        // — and calling that "in progress" would be a spinner over finished work.
+        const gone = Math.max(0, row.found_pairs - row.admitted - row.duplicates_skipped - row.refused);
+        return (
+          <span className="flex w-full min-w-0 flex-col gap-1 py-0.5">
+            <MiniStack
+              parts={[
+                ...parts.filter((part) => part.value > 0),
+                ...(gone > 0
+                  ? [{ label: "no longer listed", value: gone, color: "var(--c-line-strong)" }]
+                  : []),
+              ]}
+              height={5}
+            />
+            <span className="flex items-baseline gap-x-2 whitespace-nowrap text-[10.5px] leading-none text-faint">
+              <span className={row.admitted ? "text-good" : undefined}>
+                <b className="font-mono tabular-nums">{row.admitted}</b> admitted
+              </span>
+              {row.duplicates_skipped > 0 && (
+                <span>
+                  <b className="font-mono tabular-nums">{row.duplicates_skipped}</b> held
+                </span>
+              )}
+              <span className={row.refused ? "text-warn" : undefined}>
+                <b className="font-mono tabular-nums">{row.refused}</b> dead
+              </span>
+              {gone > 0 && (
+                <span title="Numbers this import took in that are in neither list any more — marked as seen in quarantine, or deleted from inventory.">
+                  <b className="font-mono tabular-nums">{gone}</b> cleared
+                </span>
+              )}
+              <span>of {row.found_pairs}</span>
+            </span>
+          </span>
+        );
+      },
+    },
+    {
+      key: "found",
+      header: "Taken in",
+      title:
+        "Pairs this import copied into the vault. Taking custody is not the same as being allowed to keep it — see Admitted.",
+      width: "82px",
+      align: "right",
+      sortable: true,
+      hideBelow: "xl",
+      value: (row) => row.found_pairs,
+      total: (all) => all.reduce((sum, row) => sum + row.found_pairs, 0),
+    },
+    {
+      key: "admitted",
+      header: "Admitted",
+      title:
+        "Accounts from this import that Telegram accepted and that are still in inventory. Counted now, not at import time.",
+      width: "88px",
+      align: "right",
+      sortable: true,
+      hideBelow: "lg",
+      value: (row) => row.admitted,
+      render: (row) => (
+        <span className={row.admitted ? "font-semibold text-good" : "text-faint"}>{row.admitted}</span>
+      ),
+      total: (all) => all.reduce((sum, row) => sum + row.admitted, 0),
+    },
+    {
+      key: "duplicates",
+      header: "Already held",
+      width: "100px",
+      align: "right",
+      sortable: true,
+      defaultHidden: true,
+      value: (row) => row.duplicates_skipped,
+      render: (row) => <span className="text-muted">{row.duplicates_skipped}</span>,
+    },
+    {
+      key: "refused",
+      header: "Dead",
+      title:
+        "Numbers from this delivery that are no good: refused by Telegram, or broken when they arrived. Counted now, not at import time.",
+      width: "72px",
+      align: "right",
+      sortable: true,
+      hideBelow: "lg",
+      value: (row) => row.refused,
+      render: (row) => (
+        <span className={row.refused ? "font-semibold text-warn" : "text-faint"}>{row.refused}</span>
+      ),
+      total: (all) => all.reduce((sum, row) => sum + row.refused, 0),
+    },
+    {
+      key: "duration",
+      header: "Took",
+      width: "78px",
+      align: "right",
+      sortable: true,
+      hideBelow: "md",
+      // Sorted on the elapsed milliseconds, not on the rendered "1m 52s" — which sorts
+      // lexically and puts 9 s after 1m.
+      value: (row) =>
+        row.finished_at ? new Date(row.finished_at).getTime() - new Date(row.started_at).getTime() : -1,
+      render: (row) => {
+        const took = duration(row.started_at, row.finished_at);
+        return took ? (
+          <span className="font-mono text-[11px] text-muted">{took}</span>
+        ) : (
+          <span className="text-faint">—</span>
+        );
+      },
+    },
+  ];
+
+  return (
+    <DataTable
+      id="import-history"
+      rows={rows}
+      columns={columns}
+      getKey={(row) => row.id}
+      loading={query.isLoading}
+      error={query.error}
+      onRetry={() => query.refetch()}
+      // No actions column. The row *is* the button — it opens the report, and the pinned
+      // column beside it held one more way to do the same thing plus a shortcut the report's
+      // own footer already carries. `onRowClick` gives the row a pointer, a hover wash and a
+      // leading hairline, and the table's `keyboard` mode opens it with Enter.
+      onRowClick={(row) => onOpenReport(row.id)}
+      activeKey={activeImportId}
+      // A failed run is the only thing worth tinting a whole row for. A cancelled one was the
+      // operator's own decision, and "some of this delivery was dead" is the ordinary case.
+      rowTone={(row) => (importStatus(row, row.error).key === "failed" ? "bad" : undefined)}
+      dense
+      totals
+      keyboard
+      searchable={false}
+      controlsPortal={controlsPortal}
+      empty={
+        <EmptyState
+          title="Nothing imported yet"
+          hint="Point the box above at a folder of .session and .json pairs. The pre-scan tells you what it holds before anything is copied."
+          icon={<Icon.Imports size={16} {...ICON} />}
+        />
+      }
+    />
+  );
+}
+
+/** Used by the page header, so the summary line and the table cannot disagree. */
+export function historyTotals(rows: ImportSummary[]) {
+  return rows.reduce(
+    (sum, row) => ({
+      taken: sum.taken + row.found_pairs,
+      admitted: sum.admitted + row.admitted,
+      refused: sum.refused + row.refused,
+      running: sum.running + (row.status === "running" ? 1 : 0),
+    }),
+    { taken: 0, admitted: 0, refused: 0, running: 0 },
+  );
+}

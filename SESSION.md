@@ -10765,3 +10765,60 @@ by-buyer breakdown populated, the table full. *Sold by this app* → 15 · $7.20
 ### Files
 
 `SESSION.md` · `docs/TODO.md` · `app/web/src/features/sales/SalesPage.tsx`.
+
+---
+
+## 127 · 2026-09-02 — Two accounts connected, and one of them was never going to sell
+
+The operator connected a second Telegram account. Both are `prices & offers`, both reach
+NewOne, TG GET and TG-Lion, both healthy. And one of them would never have sold anything.
+
+`sellers_for` orders by `created_at` and `run_offers` takes `candidates[0]` when no seller is
+named — deliberately, and documented as failover. `client.ts` has no seller field on
+`previewRun` or `startRun`, so no seller was ever named. With one connected account that is
+invisible and correct. With two it is a choice being made for the operator, silently, on the
+screen that stands between them and an irreversible action.
+
+### The preview says who
+
+`seller_phone` is on both requests now, and `RunPreviewOut` answers with the account it
+resolved — **named even when nothing was chosen**, because *"whichever the server picks"* is not
+something a sale confirmation may leave unsaid.
+
+It also returns every connected account, eligible or not, with the reason:
+
+```
+Md. Rakib      eligible
+Adip Mahmud    eligible
+(a third)      not signed in — reconnect it in Telegram accounts
+```
+
+That list comes from `seller_choices`, added beside `sellers_for` so the rule and its
+explanation cannot drift. `sellers_for` returns only the able ones, which is right for choosing
+and wrong for showing: a picker built from it omits the account the operator is looking for, and
+*"it is not in the list"* is the one answer a screen must never give.
+
+### The control
+
+*Sell through* appears in the sell dialog only when there is more than one account to speak
+with — a single-account machine has no choice to make and the row would be furniture. Its first
+option is *"Whichever is free — now Md. Rakib"*, which is the old behaviour with its answer
+shown; the rest are the accounts, with ineligible ones disabled and their reason inline.
+
+Asking for an account that cannot sell is a blocker on the preview, not a silent fallback to
+another one. Being given a different account than the one you asked for is worse than being
+told no.
+
+### Verified
+
+Live, against the operator's two accounts. Default resolved to *Md. Rakib* — confirming it had
+been the silent pick — both listed eligible, and *Adip Mahmud* selectable and resolved when
+named. 68 passed across the selling, selection and API-contract suites; typecheck and build
+clean.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md` · `app/server/api/schemas.py` ·
+`app/server/api/routes/selling.py` · `app/server/services/price_sync.py` ·
+`app/server/worker.py` · `app/web/src/api/client.ts` ·
+`app/web/src/features/inventory/SellSelection.tsx`.

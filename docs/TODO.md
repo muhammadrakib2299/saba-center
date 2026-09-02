@@ -283,11 +283,12 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       `Every sale 659` / `Sold by this app 15` — rather than one of them being an 11px note.
       The scope is kept; only the default and the labelling changed.
 
-- [ ] **A run cannot be pointed at a connected account from the UI.** `run_offers` takes
-      `seller_phone` and `sellers_for(OFFERS)` is role- and cooldown-aware, so failover is real
-      — but `client.ts`'s `startRun`/`previewRun` have no seller field, so the backend always
-      falls back to `candidates[0]` and no screen says which account will do the selling. With
-      one connected account this is invisible; with two it is a silent choice.
+- [x] **A run could not be pointed at a connected account from the UI.** Fixed in §127:
+      `seller_phone` is on both run requests, the preview names the account it resolved and
+      lists every connected one with a reason where it cannot sell, and *Sell through* appears
+      in the dialog once there is more than one to choose between. Confirmed live with two
+      accounts: the default named *Md. Rakib* — the silent pick — and *Adip Mahmud* could be
+      chosen instead.
 
 - [ ] **Inventory does not pre-select eligible accounts, or show per-account counts.** Asked
       for by the operator: open `/inventory?availability=sellable` and have the accounts that

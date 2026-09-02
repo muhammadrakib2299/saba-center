@@ -409,6 +409,8 @@ export const api = {
     phones: string[];
     dry_run: boolean;
     limit?: number;
+    /** Which connected account does the talking. Omitted means the first able one. */
+    seller_phone?: string;
   }) => request<RunPreview>("/sell/runs/preview", { method: "POST", body: JSON.stringify(body) }),
   startRun: (body: {
     buyer: string;
@@ -416,6 +418,8 @@ export const api = {
     dry_run: boolean;
     limit?: number;
     confirm_token?: string;
+    /** Which connected account does the talking. Omitted means the first able one. */
+    seller_phone?: string;
   }) => request<Task>("/sell/runs", { method: "POST", body: JSON.stringify(body) }),
   runs: () => request<RunRow[]>("/sell/runs"),
   /** A run as it happens: each offer's live stage, its separate states and its timeline. */
@@ -1454,10 +1458,29 @@ export type SellOverview = {
   sellable_total: number;
 };
 
+/** A connected account a run could speak through, and whether it can right now. */
+export type SellerChoice = {
+  phone: string;
+  phone_masked: string;
+  label: string | null;
+  username: string | null;
+  eligible: boolean;
+  /** Why not, when `eligible` is false — a cooldown, a role, a lost authorisation. */
+  reason: string | null;
+};
+
 export type RunPreview = {
   buyer: string;
   display_name: string;
   dry_run: boolean;
+  /** The account this run would actually talk through — named even when the operator did not
+   *  choose one, because "whichever the server picks" is not something a screen may leave
+   *  unsaid before an irreversible action. */
+  seller_phone: string | null;
+  seller_label: string | null;
+  /** Every connected account, eligible or not, so the choice shows its reasons rather than
+   *  silently omitting the ones that cannot sell. */
+  sellers: SellerChoice[];
   candidates: string[];
   count: number;
   per_country: Record<string, number>;

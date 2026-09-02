@@ -71,6 +71,12 @@ export function SellSelectionModal({
   const toast = useToast();
   const queryClient = useQueryClient();
   const [buyer, setBuyer] = useState<string>("");
+  /* Which connected account does the talking. Empty means "whichever the server would pick",
+     which is the first able one, oldest first. That was always the behaviour and, with one
+     account connected, always invisible — but `sellers_for` orders by `created_at`, so the
+     moment a second account is connected the newer one never sells anything and no screen
+     says so. The preview names the resolved account either way. */
+  const [sellerPhone, setSellerPhone] = useState<string>("");
   //: What the operator has typed to arm the run. Reset whenever the buyer changes, so a
   //: name typed for one buyer can never arm a run against another.
   const [typed, setTyped] = useState("");
@@ -109,8 +115,15 @@ export function SellSelectionModal({
   // Asking it is also what mints the confirm token, so the token always describes exactly
   // the set shown here.
   const preview = useQuery<RunPreview>({
-    queryKey: ["sell-selection-preview", buyer, phones.join(",")],
-    queryFn: () => api.previewRun({ buyer, phones, dry_run: false, limit: phones.length }),
+    queryKey: ["sell-selection-preview", buyer, sellerPhone, phones.join(",")],
+    queryFn: () =>
+      api.previewRun({
+        buyer,
+        phones,
+        dry_run: false,
+        limit: phones.length,
+        seller_phone: sellerPhone || undefined,
+      }),
     enabled: !!buyer && phones.length > 0,
   });
 
@@ -122,6 +135,7 @@ export function SellSelectionModal({
         dry_run: false,
         limit: phones.length,
         confirm_token: preview.data?.confirm_token ?? undefined,
+        seller_phone: sellerPhone || undefined,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
@@ -198,6 +212,36 @@ export function SellSelectionModal({
               ))}
             </select>
           </Field>
+
+          {/* Which account speaks. Drawn only when there is more than one to speak with —
+              a single-account machine has no choice to make and the row would be furniture.
+              Every connected account is listed, including the ones that cannot sell right
+              now, each with its reason: a picker that silently omits the account the operator
+              is looking for gives the one answer a screen must never give. */}
+          {(data?.sellers?.length ?? 0) > 1 && (
+            <Field
+              label="Sell through"
+              hint="The connected account that talks to the buyer. Its Telegram sends the number and reads the reply."
+            >
+              <select
+                className={selectClass}
+                value={sellerPhone}
+                onChange={(event) => setSellerPhone(event.target.value)}
+              >
+                <option value="">
+                  {data?.seller_label || data?.seller_phone
+                    ? `Whichever is free — now ${data.seller_label ?? data.seller_phone}`
+                    : "Whichever is free"}
+                </option>
+                {data?.sellers?.map((row) => (
+                  <option key={row.phone} value={row.phone} disabled={!row.eligible}>
+                    {row.label || row.username || row.phone_masked}
+                    {row.eligible ? "" : ` — ${row.reason ?? "cannot sell now"}`}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
 
           {/* ---- what is actually going ------------------------------------ */}
           <div className="rounded-[6px] border border-line bg-sunken px-3 py-2.5">

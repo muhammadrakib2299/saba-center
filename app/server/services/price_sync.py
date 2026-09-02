@@ -132,6 +132,36 @@ def sellers_for(session: Session, role: SellerRole) -> list[SellerAccount]:
     )
 
 
+def seller_choices(
+    session: Session, role: SellerRole
+) -> list[tuple[SellerAccount, bool, str | None]]:
+    """Every connected account and whether it can do ``role`` right now, with the reason.
+
+    `sellers_for` returns only the able ones, which is right for choosing and wrong for
+    *showing*: a picker built from it silently omits the account the operator is looking for,
+    and "it is not in the list" is the one answer a screen must never give. Same four rules,
+    in the same order, each able to say why.
+
+    Ordered like `sellers_for` — oldest first — so the head of this list is the one a run with
+    no explicit choice would use.
+    """
+    now = utcnow()
+    rows = list(session.scalars(select(SellerAccount).order_by(SellerAccount.created_at)))
+    out: list[tuple[SellerAccount, bool, str | None]] = []
+    for row in rows:
+        if not row.authorized:
+            out.append((row, False, "not signed in — reconnect it in Telegram accounts"))
+        elif not row.active:
+            out.append((row, False, "paused"))
+        elif row.role not in (role, SellerRole.BOTH):
+            out.append((row, False, f"its role is {row.role}, which does not cover {role}"))
+        elif row.cooldown_until is not None and row.cooldown_until > now:
+            out.append((row, False, "in a flood-wait cooldown"))
+        else:
+            out.append((row, True, None))
+    return out
+
+
 def active_seller(session: Session, role: SellerRole = SellerRole.PRICES) -> SellerAccount | None:
     """The first account able to do ``role`` — what a single-account setup has always used."""
     rows = sellers_for(session, role)

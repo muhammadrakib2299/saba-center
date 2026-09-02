@@ -10214,3 +10214,554 @@ README.md · SESSION.md · all fifteen of `docs/` · `requirements.txt` ·
 `app/server/api/routes/selling.py` · `app/server/services/selling.py` ·
 `app/web/src/features/onboarding/GettingStarted.tsx` ·
 `app/web/src/features/onboarding/tourSteps.tsx`.
+
+---
+
+## 119 · 2026-09-02 — The Imports page, and four numbers on it that were wrong
+
+The page worked. It was also two thirds empty, and every fact it got wrong it got wrong on
+screen, in front of the operator, about the stock they had just taken delivery of.
+
+Four of them, all found by reading the live instance rather than the code:
+
+| on screen | the truth | why |
+|---|---|---|
+| **Dead & broken 55** | 58 | the badge de-duplicated by *masked* phone |
+| **3 other_sessions** | 3 someone else is still signed in | a raw column name, unmapped |
+| **Import complete** | 5 of 62 admitted | the headline counted custody |
+| **Quarantined 0** | 57 refused by Telegram | the per-file list is written by the *copy* |
+
+The first is the interesting one. §104 settled that quarantine is counted in **numbers**, and
+the page dutifully did that — by taking the set of `phone_masked`. A mask is lossy.
+`963995271718` and `963991941718` both mask to `96399…718`; three pairs in this installation
+collide, so the tab said **55** while the rail and `/health` said **58** about the same rows.
+The grouping key is now the filename stem, which carries the number in full, is already on the
+wire, and is used as a key and never shown in place of the mask. 116 rows → 58 numbers, and
+the two badges agree because they count the same thing.
+
+The fourth is the same shape as **D41** one layer along. `Every file` is written while the
+folder is being read — before Telegram has been asked about anything — so a session it refuses
+is quarantined minutes later and never changes its line there. Both numbers were right about
+different moments; only one of them said which moment it meant. It now says *as it arrived*,
+and points at where the other 57 went.
+
+### And one thing the backend had and the screen did not
+
+`POST /quarantine/resolve` has existed since the day quarantine started filling with sessions
+Telegram had correctly refused, and `UI-UX.md` §4.7 promised "every skipped artefact with its
+reason **and a resolve action**". There was none. Fifty-eight numbers badged the rail with no
+way to clear them, which is exactly the shape `services/notifications` says must not exist: *a
+notification you cannot act on is a worry with no exit, and the operator learns to ignore the
+bell.* Select numbers and mark them seen, or take a whole reason at once. Nothing is deleted —
+the files stay with their verdict, which is what separates quarantine from a silent skip.
+
+### The rebuild
+
+One 1,323-line file holding four screens in one `useState` block became a page that composes
+nine. The stage is **derived**, never stored beside the facts it is derived from: a preview
+exists or it does not, an `import_path` task is live or terminal, `/imports/{id}/scan` says
+`done` or it does not. Storing a `stage` next to those is how a screen ends up showing
+*Importing* over a finished run.
+
+Five steps — **Folder → Pre-scan → Review → Import → Health scan** — and Pre-scan and Review
+mark themselves **skipped**, not done, when the operator imports straight from the box.
+Claiming a step that did not happen is the same class of lie as a green *Imported 11* over
+eleven revoked sessions.
+
+There is deliberately no Confirm step. An import copies and never moves (**B20**) and
+duplicates are a normal outcome (**B1**), so a page repeating the numbers back buys nothing;
+what a confirm is *for* — what enters stock, what is skipped, and what the button starts — is
+the Review.
+
+The live import trail is what the worker actually published: it writes the last pair it
+handled at most once every 0.8 s, so the panel says **sampled, not every pair** rather than
+calling itself a log.
+
+### Two bugs written and found in the same session
+
+**The page went stale while the scan ran.** The copy takes seconds; the scan takes minutes,
+and each refusal deletes an inventory row and quarantines a pair. Polling only while the
+*task* was live left a settled *48 admitted · 0 dead* directly above a live panel reading *39
+admitted · 9 dead*. It now polls off `health.pending_tasks`, which survives a reload —
+`/imports/active` lists unfinished *runs*, and the run had finished — and costs no extra
+request.
+
+**The table sized to its content.** A `flex-1` child of a panel body that is not itself a flex
+column is as tall as its rows, so the table was three rows deep with the panel's spare height
+empty beneath it, and a long list scrolled on the panel rather than in the table. The body is
+a flex column now: a floor of eight rows, and the scrollbar belongs to the table.
+
+### What the operator took out
+
+Shipped, then trimmed on sight, which is the right way round: a four-tile stat row (the counts
+went to the header line — §1.1 is density over decoration), the operator note, the Status
+column, History's search / state tabs / Filters, the recent-folder chips, the reassurance line,
+and the actions column — the row already opens the report, so a pinned button offering the same
+thing was a second control for one action. **View** moved up into the tab bar it shares with
+*Dead & broken* rather than keeping a 44px strip for one button.
+
+### Backend
+
+One field. `ImportSummary.error` — already sanitized, already public on the report endpoint —
+so the *list* can tell a run the operator cancelled from one that failed. `cancel_task`
+records a cancellation as a failure, and telling operators their own cancellation failed is a
+lie the data does not require.
+
+**Not built:** the concept sketch offered a drag-a-`.zip` upload. `POST /imports` takes a
+server-side path and `validate_source` confines it to the configured roots; a real one needs a
+multipart endpoint, archive extraction, a path-traversal guard, a size limit and temp cleanup
+— a backend change with a security review attached. The screen does not pretend to offer it.
+
+### Verified
+
+The whole workflow on real stock, not a fixture: **Batch06**, 48 pairs pre-scanned (exits
+reachable), imported in 5.2 s, health-scanned live to 12 admitted · 35 dead · 12 sellable. The
+quarantine resolve took the rail from 93 to 92 with the header, tab badge and tile following
+together. Both themes. Console clean. Full suite green; `tsc`, `npm run build`,
+`ruff`, and `test_docs_match_the_build` / `test_the_ui_reaches_the_backend` all clean.
+
+### Files
+
+`SESSION.md` · `docs/API.md` · `docs/UI-UX.md` · `docs/TODO.md` ·
+`app/server/api/schemas.py` · `app/web/src/api/client.ts` ·
+`app/web/src/components/table.tsx` · `app/web/src/styles.css` ·
+`app/web/src/features/imports/` — `ImportsPage.tsx` rewritten, and `vocabulary.tsx`,
+`useImportRun.ts`, `ImportWizard.tsx`, `PreviewReview.tsx`, `HealthScan.tsx`, `Exits.tsx`,
+`ImportHistory.tsx`, `QuarantinePanel.tsx`, `ImportReportModal.tsx` new.
+
+---
+
+## 120 · 2026-09-02 — The report opened itself over the page that was already saying it
+
+§119 shipped and the operator ran seven imports through it. Batch02 finished, the step showed
+its verdict, and a dialog opened on top of it saying the same thing:
+
+> **15 of 19 admitted** — D:\projects\SB Pro\Telegram Accounts\Active\Batch02 · #7 · 0.5 s
+
+> *"i think this modal don't need because when importing accounts at time same workflows show
+> in the page and also the modal"*
+
+Correct, and the principle already said so. `UI-UX.md` §1.6 allows exactly one dialog that is
+not a confirmation — *the import report, **which the operator asked for** and which deserves to
+be read rather than noticed*. Opening it unasked is the one case the exception does not cover.
+It was throwing a modal with the verdict, the counts, the health scan and the actions over a
+step already carrying the verdict, the counts, the health scan and the actions, so the first
+thing to do on finishing an import was dismiss something.
+
+The completion effect now hands the page to the health scan and nothing else. The report is a
+click away on the step (*Full report*) and on any row of the history, which is what "asked for"
+means. `setModalReport` has one caller that passes it a report — `showReport` — and that has
+three callers, all of them buttons.
+
+The toast went with it. The rail moving to **Health scan** and the panel changing to *"The
+files are in. Every new account is now being dialled"* is the same news said once.
+
+### Also, two sentences that were not true
+
+**"Reading the folder"** over a task the worker had not claimed. `run_once` takes one task at a
+time, so an import asked for while eight verifications are outstanding sits in `PENDING` —
+nothing read, nothing copied, no run row — and the panel narrated it as work in progress. There
+is a **Queued** state now, saying how many jobs are ahead and that this starts on its own.
+
+**Silence when the report cannot be read.** Removing the effect removed its error toast with
+it. The step carries an inline warning instead, and says the health scan below is unaffected
+because the numbers above are the scan's.
+
+### Found while testing, not fixed
+
+A *queued* import cannot be recovered after a reload: `/imports/active` lists unfinished runs,
+and a task with no run row is invisible to it. Logged in `TODO.md` rather than patched with
+browser state — the hook exists so recovery does not depend on the tab.
+
+### Verified
+
+A two-pair folder of numbers already held: pre-scan *"Nothing new here — importing is harmless
+and changes nothing"*, 0 new, 2 already held, then imported. No dialog at any point. The rail
+marked Pre-scan and Review **done** because they were, and the queued task showed *Queued*
+rather than *Reading*.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md` · `app/web/src/features/imports/useImportRun.ts` ·
+`app/web/src/features/imports/ImportWizard.tsx` ·
+`app/web/src/features/imports/ImportReportModal.tsx`.
+
+---
+
+## 121 · 2026-09-02 — Everything in the header that was not the title
+
+Every page header carried a summary line under its title. Read as a list, which is how the
+operator read it back:
+
+```
+Dashboard          9 sellable across 4 countries
+Inventory          34 accounts · 9 sellable · 8 ready to sell
+Sales              0 sales since 8/3/2026
+Buyers             4 configured · 4 active · 4 allowed to sell live
+Imports            9 deliveries · 214 taken in · 34 admitted · 176 set aside · 9 sellable now
+Telegram accounts  1 connected · prices 14s old
+Settings           v0.1.0 · D:\projects\SB Pro\TG_Sell_Automation\data
+Activity log       821 events in this window
+```
+
+> *"every page have this title, remove all and the search set left side"*
+
+Two things wrong with them, and the second explains the first half of the instruction.
+
+They were **second titles**. Sixteen pixels under a fifteen-pixel heading, in muted ink, on
+every screen — so the eye learned to skip the whole block, heading included. §1.4 asks a screen
+to state what it is showing; it does not ask for it in the title bar, and a line nobody reads
+states nothing.
+
+And they were **pushing the search across the bar**. The global search lives in the header's
+left cluster on purpose — it is how you *leave* a page, so reading order puts it before the
+page's own actions. But it sits after the title block, and a title block carrying *9 deliveries
+· 214 taken in · 34 admitted · 176 set aside · 9 sellable now* is six hundred pixels wide. The
+search was at x≈680 of 1536, adrift in the middle. It is 29px after the title now.
+
+### The facts did not go anywhere
+
+None of those numbers was lost, because none of them was only there. They live where they are
+used: quick-filter tab counts, the table's totals row, the outcome bar on a delivery row, the
+rail's badges, the panels themselves. A count nobody can click is decoration; the same count on
+the tab that filters by it is a control.
+
+What came out with them was the work done only to compute them — a `readiness-summary` query on
+Inventory, a `health` query on Settings, an `onboarding` query on Profile, and four helpers.
+Three fewer requests per page load, which was never the point but is not nothing.
+
+### One subtitle survives
+
+The connected-account page's is a **breadcrumb** — *‹ Telegram accounts › +49…* — and it is the
+only way back to the list. Navigation is not a summary, and removing it would strand the page.
+`PageHeader` keeps the prop for it.
+
+### Then the other two things in the bar
+
+**The icon.** Every header opened with the same glyph the rail was already showing, selected,
+two hundred pixels to the left. A second answer to *which page am I on*, in the one spot the
+title needs. Eleven of them, and the prop with them.
+
+**The search, everywhere but the Dashboard.** It leads the header because it is how you *leave*
+a page — and leaving is a thing you do from the screen you arrive at, not from the one you are
+working in. Drawn on nine headers it was nine copies of one affordance; drawn on the Dashboard
+it is a starting point. `Ctrl+K` is untouched and still opens the palette from any page, which
+is what makes removing the button cheap rather than lossy.
+
+Every header is now: title, then the page's own actions. Nothing else.
+
+### Verified
+
+Nine routes walked: no subtitle, no icon left of the title, title flush at 232px on every one,
+and the search button present on `/dashboard` alone. `Ctrl+K` on `/imports` opens the palette
+focused on *"Go to a screen, run an action, or type a number…"*. Typecheck and build clean.
+
+### Files
+
+`SESSION.md` · `docs/UI-UX.md` · `docs/TODO.md` · `app/web/src/App.tsx` ·
+`app/web/src/components/ui.tsx` (`PageHeader` loses `icon`) · all ten feature pages ·
+`app/web/src/features/imports/ImportHistory.tsx` (`historyTotals` removed with the line it fed).
+
+---
+
+## 122 · 2026-09-02 — The title was the third thing on screen saying the same word
+
+§121 took the summary line and the icon out of every page header. What was left read worse, not
+better: a bare word — *Dashboard*, *Prices*, *Imports* — in a 56px bar of its own, directly
+right of a rail already showing that word, highlighted.
+
+> *"all page title also need to remove looking so bad Dashboard, prices, etc remove all pages
+> title"*
+
+Three copies of one answer to *which page am I on*: the rail, the icon (gone in §121), the
+heading. The rail is the one that cannot go, because it is also how you leave.
+
+**The heading is `sr-only`, not deleted.** A screen reader has no rail to look at, and a page
+with no `h1` has nothing to announce and no place in the document outline. It stays in the DOM
+and out of the layout, which costs nothing and keeps the page addressable.
+
+The Dashboard's search box, the only one left after §121, went from 214px to 294px. It is the
+sole thing on that header's left now and had been sized to sit beside a title that is no longer
+there.
+
+### What a header holds now
+
+The page's own actions, then the state of the machine — safe mode, help, the bell. On Imports
+and Settings that is the whole bar and its left half is empty, which is the right amount of
+chrome for a screen whose identity the rail already carries.
+
+### Verified
+
+Nine routes: `h1` present in the DOM on every one, drawn on none; the search on `/dashboard`
+alone at 294px; every page still carrying its own actions beside the machine's state.
+Typecheck and build clean.
+
+### Files
+
+`SESSION.md` · `docs/UI-UX.md` · `docs/TODO.md` · `app/web/src/components/ui.tsx` ·
+`app/web/src/App.tsx`.
+
+---
+
+## 123 · 2026-09-02 — The buyer that cannot be automated, and the rehearsal that pretended it could
+
+The operator asked for the selling automation to be built and perfected for
+`@Virtual_Nuumberr_bot`, naming six accounts to sell through it. The bot is **NewOne Receiver**,
+already configured, already live-enabled, and the best-paying buyer for all six numbers.
+
+It is also the one buyer that has no script, and the record says why in two messages. The whole
+of ninety days of conversation with it:
+
+```
+→  /start
+←  Welcome! 👋  Choose an app below to get started.
+   You can also use the ☰ menu button next to the message box anytime.
+```
+
+Both at `2026-08-21T15:02:23`. **0 sold, 0 received, 0 rejected** — against TG GET's 512
+messages and 39 sales, and TG-Lion's 743 and 27. It answers `/start` with a mini-app button and
+nothing else, which is exactly what `transport = mini_app` and `entry = "＋ Sell account, inside
+the mini app"` were seeded to mean (**D20**). `buyer.dialogue` is empty, and `expects_otp` is
+false because it is *derived* from the absent `read_otp` step rather than asserted.
+
+So there was no automation to perfect. There is a **capture** to do first, and it is already
+written down as **[Q13]** and ROADMAP P5: one session observing what the mini app calls through
+`requestWebView`, then a `MiniAppAdapter` under the same gates as the chat buyers.
+
+### What the app already said, correctly
+
+`POST /sell/runs/preview` for exactly those six numbers:
+
+```
+count 6 · expected_revenue_cents 304 · per_country {sz: 4, ph: 2}
+live_blockers ["NewOne Receiver settles manually in v1"]
+```
+
+Four Eswatini at $0.60 ready, two Philippines at $0.32 held back by `other_sessions` — a buyer
+that wants sole possession will refuse to verify those two.
+
+### The hole that was there, and the one that was not
+
+Pre-flight checks availability, 2FA, prior offers, country capacity, staleness and the exit, and
+never whether the buyer has anything to say. That looked like a landmine — `run()` walks
+`dialogue or []`, returns `""` for an empty script, and **B6** blocks a second offer of a number
+to a buyer for ever.
+
+It was not one, and the test written to prove it disproved it: `run_offers` refuses any buyer
+without automated settlement *before it writes a row*. The live path was never exposed.
+
+What was exposed is the **dry run**, which skips that gate — `if not dry_run and not
+buyer.supports_automated_settlement` — and walked the empty script to its end, producing a
+rehearsal with an empty transcript and no stated reason. Nothing was destroyed by it (**B25**:
+the interpreter has no verb that signs an account out, and a dry run is not an offer), but a
+rehearsal that reports nothing and explains nothing is a screen that teaches an operator to
+distrust rehearsals.
+
+Pre-flight now refuses a scriptless buyer and says what to do instead — *"NewOne Receiver has no
+selling script, so a run has nothing to send. Sell to this buyer by hand from Inventory."* A
+pre-flight stop is an `ABORTED` row, which B6 does not count, so the refusal costs the account
+nothing and it is offerable the day a script exists.
+
+### Verified
+
+Five tests, one of which pins the *existing* live gate so a future edit that moves it fails
+loudly rather than quietly reopening the path this guard sits behind. Full suite green.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md` · `app/server/services/selling.py` ·
+`tests/test_a_buyer_with_no_script_is_refused_for_free.py`.
+
+---
+
+## 124 · 2026-09-02 — The half of the capture a machine can do
+
+§123 established that NewOne cannot be automated until its mini app is observed, and that only a
+real sale produces the traffic to observe. That leaves the operator with a one-shot job and no
+tooling: record a sale, and then what? A HAR is thirty megabytes of Telegram's own chatter with
+about twenty calls that matter buried in it, and it carries the one thing that must never reach
+a repository — `initData`, which is a bearer credential for that session — beside the numbers
+being sold.
+
+So the capture is now a procedure with a reader, and the reader is built so its output is safe
+to commit.
+
+**`scripts/read_miniapp_capture.py`** takes the HAR and writes the observation: the backend
+host, where the credential rides, every endpoint with its method, status codes, payload keys and
+types, and the calls **in the order they happened** — which is the part that reveals the sale
+flow. Telegram's own hosts and the analytics beacons are dropped, `/orders/8814/status` and
+`/orders/9902/status` collapse to one endpoint, and every value is redacted unless it is a short
+non-numeric word that names a state.
+
+That last exception is the whole point of the tool. `status` is a secret to nobody and is what a
+rulebook is made of.
+
+**The test found the bug in it.** The first draft printed the *first* response per endpoint —
+one sample of a thing whose entire interest is its range. Polling an order returns `verifying`
+and then `paid`, and the document showed only `verifying`: it dropped the terminal state, which
+is the classifier's most important marker. Values are unioned across every call now:
+
+```
+- values seen: `status` in {paid, verifying}
+- values seen: `country` in {ph, sz} · `status` in {open}
+```
+
+**And the capture itself can never be committed.** `.gitignore` refuses `*.har` by accident;
+`scan_secrets.py` refuses it on purpose, so a `git add -f` still meets the pre-commit hook and
+CI. Both are asserted by a test, because the runbook promises it in writing.
+
+`OPERATIONS.md` §8 is the procedure: Chrome rather than the desktop client (a desktop webview
+cannot be recorded), **Preserve log** on before the app is opened, one complete sale *including
+what the app shows afterwards* — the endpoints reporting an outcome only appear after the
+handover — and a second capture of a **refusal** if one happens, because "already sold",
+"country full" and "active session" are three of the replies a rulebook mostly consists of and a
+happy path cannot supply them.
+
+### What is still the operator's
+
+The sale. Everything above is ready for a capture that does not exist yet, and the capture needs
+someone to hand over a login code and sign an account out.
+
+### Verified
+
+Five tests over a synthetic capture with a planted `initData`, bearer token, phone number and
+balance: none survives into the document, and the endpoint shapes, the auth carriers and the
+enum sets all do. Full suite green.
+
+### Files
+
+`SESSION.md` · `docs/OPERATIONS.md` · `docs/TODO.md` · `.gitignore` ·
+`scripts/read_miniapp_capture.py` · `scripts/scan_secrets.py` ·
+`tests/test_a_capture_is_read_without_keeping_its_secrets.py`.
+
+---
+
+## 125 · 2026-09-02 — "The Sales page is empty", and the column nothing wrote
+
+The operator connected a Telegram account, watched the automation sell through it, and reported
+that Sales showed nothing. The obvious reading — *history was tied to the accounts I
+disconnected* — is wrong, and the truth is worse.
+
+The page opens on **This account** and showed `0 sales · $0.00`. The database held **659 sales
+worth $374.54**, one of them made twenty minutes earlier through the account connected right
+then.
+
+### The scope was never able to match anything
+
+`Sales → This account` is `reconciliation.earned_here()`:
+
+```sql
+Sale.offer_id IN (SELECT Offer.id WHERE Offer.seller_account_id IN (SELECT SellerAccount.id))
+```
+
+An offer has to name a seller this app still holds. On the operator's machine:
+
+```
+offers total             856
+  seller_account_id NULL 856
+  seller_account_id set    0
+```
+
+Every one. The column was read by two features and written by neither selling path:
+
+* the Sales page's default scope, and
+* the Buyers page's `sales_count_here` / `revenue_cents_here` / `offers_count_here`, which exist
+  precisely to keep this account's trading apart from a deleted account's, and reported 0 for
+  both — the same "263 sales against a buyer whose own books say 31" the reconciliation module
+  documents at length.
+
+So this was never about disconnecting anything. A freshly connected account selling perfectly
+would have reported £0 for ever.
+
+### The run knew all along
+
+`SellRun.seller_account_id` is set from the resolved seller when the run row is written, with a
+proper `ondelete="SET NULL"`. The `Offer` created beside it simply never copied the value —
+`selling.py` passed `run_id`, `account_id`, `buyer_id`, `dry_run` and `rules_version` and
+stopped. Four places construct an `Offer` and only `reconciliation`'s set the seller.
+
+It is set at creation now, from the same `seller` the run already resolved, read off the row
+while its session is open.
+
+### What was recovered, and what was deliberately not
+
+Migration `e4b7a2c19f36` copies the seller from the run for offers that have one, and only
+where that seller still exists — a dangling id would claim trading for somebody disconnected.
+
+```
+offers with a seller   0 → 21
+sales earned_here      0 → 15   ($7.20)
+still NULL           835 → 827 hand sales + 8 runs whose seller is gone
+```
+
+The 827 stay NULL on purpose. A hand sale is the operator pasting a number into the buyer's chat
+from their own Telegram; the app is not in that conversation and has observed nothing. They are
+attributed later by `reconcile_from_record`, which reads the buyer's confirmation out of a
+*particular* account's history and already passes the id it found. "There is only one connected
+account, so it must have been that one" would be a fact in the ledger that nobody witnessed —
+and this ledger's whole argument is that a typed row beats a plausible inference.
+
+### Still open
+
+The default scope. Even corrected, **This account** covers 15 of 659, because the rest are hand
+sales with no observed seller. The scope is worth keeping — its author's point stands, that a
+deleted account's takings must never be *added* to this account's — but a default that hides
+98% of the ledger behind an eleven-pixel grey note is the bug the operator actually hit.
+
+### Verified
+
+Four new tests: a run writes the seller on every offer and agrees with its run row;
+`earned_here()` then matches, and stops matching when the seller is no longer held; a hand sale
+is left unattributed; reconciliation still fills a NULL without overwriting. 100 passed across
+the selling, manual-sale, selection and API suites.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md` · `app/server/services/selling.py` ·
+`app/server/migrations/versions/e4b7a2c19f36_an_offer_learns_whose_account_sent_it.py` ·
+`tests/test_an_offer_knows_whose_account_sent_it.py`.
+
+---
+
+## 126 · 2026-09-02 — A page about money opens on the money
+
+§125 fixed why *"Sold by this app"* was empty. It did not fix the page opening on it.
+
+Even attributed correctly, that scope covers **15 of 659 sales**, because the other 644 are hand
+sales: the operator pastes the number into the buyer's chat from their own Telegram, so there is
+no observed seller to name and `earned_here()` cannot match. That is not a defect to correct —
+inventing an attribution nobody witnessed would be worse — but it does mean the default scope
+hides 98% of the ledger.
+
+The default is **Every sale** now. The scope itself stays, because its author was right that a
+deleted account's takings must never be *added* to this account's trading.
+
+### The split is on the control, not beside it
+
+```
+Scope   [ Every sale 659 ] [ Sold by this app 15 ]
+        15 of these were sold through an account held here
+```
+
+Both numbers sit on the segments. They used to be one number and a footnote — eleven pixels, in
+the faint ink, to the right of a control most of a screen away from the totals — which is
+exactly where the operator did not read it and concluded the page was broken.
+
+The labels changed with the default. *This account* / *All accounts* was never quite true: the
+644 are not another account's sales, they are sales with no seller recorded. *Sold by this app*
+says what the scope actually selects, and the tooltip says what the remainder is — a deleted
+account's takings, and hand sales the app was never part of.
+
+The control appears only when both sides hold something. All attributed or none attributed and
+the choice decides nothing, and its counts would be a row of zeroes explaining an option that
+does not apply.
+
+### Verified
+
+Live, against the operator's 659 sales. *Every sale* → 659 · $374.54, the revenue chart and the
+by-buyer breakdown populated, the table full. *Sold by this app* → 15 · $7.20, 15 rows, and
+*"644 more not traceable to an account held here"*. Typecheck and build clean.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md` · `app/web/src/features/sales/SalesPage.tsx`.

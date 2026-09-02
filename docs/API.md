@@ -220,14 +220,21 @@ POST   /imports/preview          {source_path, check_proxies=true, scan_conversa
                                   unreadable, legacy, by_country, items[{status, detail…}]}
                                  `check_proxies=false` skips the synchronous exit probe —
                                  the probe is the slow part of a preview
-POST   /imports                  {source_path, note?(≤500), verify_after=true,
-                                  check_proxies=true, scan_conversations=false}
-                                 → 202 task. When the copy finishes, one verify_account task
-                                 is queued per new account and one check_proxies naming
-                                 exactly the exits this import's accounts use — not every
-                                 exit in the database
-GET    /imports                  ?limit=(1..200)   history with counts and `status`
-                                 (running · completed · failed)
+POST   /imports                  {source_path, note?(≤500)}
+                                 → 202 task. Every import runs the full pipeline: the
+                                 request still ACCEPTS verify_after / check_proxies /
+                                 scan_conversations for compatibility and IGNORES them, so
+                                 a half-checked import cannot be asked for. When the copy
+                                 finishes, one verify_account task is queued per new account
+                                 and one check_proxies naming exactly the exits this import's
+                                 accounts use — not every exit in the database.
+                                 A second POST for a folder already in flight returns the
+                                 RUNNING task rather than starting a second one
+GET    /imports                  ?limit=(1..200)   history with counts, `status`
+                                 (running · completed · failed) and `error`.
+                                 A cancellation is a `failed` row whose `error` reads
+                                 "cancelled by operator" — that is how the list tells the
+                                 operator's own stop from a real failure
 GET    /imports/{id}/report      the modal payload: {status, error, found, imported,
                                  duplicates_skipped, quarantined, orphans_resolved,
                                  by_country[], warnings[], items[], duration_ms}

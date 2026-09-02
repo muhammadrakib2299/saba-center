@@ -37,6 +37,10 @@ FORBIDDEN_PATHS: list[tuple[str, re.Pattern[str]]] = [
     ("a sealed credential", re.compile(r"\.enc$")),
     ("a private key", re.compile(r"\.(pem|key|p12|pfx)$")),
     ("the vault directory", re.compile(r"(^|/)vault/")),
+    # A recorded browser session. A mini-app capture holds Telegram's `initData` — a bearer
+    # credential for that session — and the numbers being sold (OPERATIONS §8). The document
+    # `read_miniapp_capture.py` writes is the thing to commit; the capture never is.
+    ("a recorded browser session (initData is a credential)", re.compile(r"\.har(\.gz)?$")),
 ]
 
 #: Content that is a secret wherever it appears.

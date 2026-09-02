@@ -161,7 +161,6 @@ export function InventoryPage() {
     refetchInterval: beat,
   });
   const stats = useQuery({ queryKey: ["account-stats"], queryFn: api.accountStats, refetchInterval: beat });
-  const readySummary = useQuery({ queryKey: ["readiness-summary"], queryFn: api.readinessSummary, refetchInterval: beat });
   const prices = useQuery({ queryKey: ["prices"], queryFn: () => api.prices() });
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
   // Shared with the frame's own poll (same key), so this costs nothing extra. It is here for
@@ -616,21 +615,7 @@ export function InventoryPage() {
     <Page>
       <PageHeader
         title="Inventory"
-        icon={<Icon.Inventory size={17} {...ICON} />}
         tourId="inventory-header"
-        subtitle={
-          stats.data ? (
-            <>
-              <strong className="font-semibold text-ink">{stats.data.total}</strong> accounts
-              {(mix.sellable ?? 0) > 0 && <> · {mix.sellable} sellable</>}
-              {readySummary.data !== undefined && <> · {readySummary.data.ready} ready to sell</>}
-              {stats.data.twofa_gap > 0 && <> · {stats.data.twofa_gap} with a 2FA gap</>}
-              {stats.data.stale > 0 && <> · {stats.data.stale} not verified recently</>}
-            </>
-          ) : (
-            "Counting"
-          )
-        }
         actions={
           <>
             {/* Every state, so the bar is the whole inventory rather than most of it —

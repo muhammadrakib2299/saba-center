@@ -100,7 +100,6 @@ export function ProfilePage() {
   const [deleting, setDeleting] = useState<SellerRow | null>(null);
 
   const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
-  const onboarding = useQuery({ queryKey: ["onboarding"], queryFn: api.onboarding });
 
   const rows = sellers.data ?? [];
   const connected = rows.filter((row) => row.authorized).length;
@@ -115,7 +114,6 @@ export function ProfilePage() {
       .filter((value): value is string => !!value)
       .sort()
       .at(-1) ?? null;
-  const priceAge = onboarding.data?.steps.find((step) => step.key === "prices")?.age_seconds ?? null;
 
   const disconnect = useMutation({
     mutationFn: (phone: string) => api.sellerDisconnect(phone),
@@ -161,14 +159,6 @@ export function ProfilePage() {
     <Page>
       <PageHeader
         title="Telegram accounts"
-        icon={<Icon.Phone size={17} {...ICON} />}
-        subtitle={
-          sellers.isLoading
-            ? "Reading your accounts"
-            : rows.length
-              ? summary(connected, attention, priceAge)
-              : "No Telegram account is connected yet"
-        }
         actions={
           <>
             {connected > 0 && (
@@ -334,20 +324,6 @@ export function ProfilePage() {
       )}
     </Page>
   );
-}
-
-function summary(connected: number, attention: number, priceAge: number | null): string {
-  const parts = [`${connected} connected`];
-  if (attention > 0) parts.push(`${attention} need attention`);
-  if (priceAge !== null) parts.push(`prices ${humanAge(priceAge)} old`);
-  return parts.join(" · ");
-}
-
-function humanAge(seconds: number): string {
-  if (seconds < 90) return `${Math.max(0, Math.round(seconds))}s`;
-  if (seconds < 5400) return `${Math.round(seconds / 60)}m`;
-  if (seconds < 172800) return `${Math.round(seconds / 3600)}h`;
-  return `${Math.round(seconds / 86400)}d`;
 }
 
 /* ============================================================ account card */

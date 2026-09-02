@@ -25,6 +25,7 @@
 
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { cx } from "./cx";
 import * as Icon from "./icons";
@@ -221,6 +222,7 @@ export function DataTable<T>({
   dense: denseDefault = false,
   striped: stripedDefault = false,
   controls = true,
+  controlsPortal,
   totals,
   title,
   footer,
@@ -276,6 +278,10 @@ export function DataTable<T>({
   striped?: boolean;
   /** The view menu (columns, density, stripes, numbers). */
   controls?: boolean;
+  /** Where to draw the view menu, when it belongs somewhere other than this table's own
+   *  toolbar — a tab bar the table shares with its siblings, say. Given a node, the menu is
+   *  portalled into it and the toolbar stops reserving a row for a single button. */
+  controlsPortal?: Element | null;
   /** Draw the totals row. Only columns with a `total` contribute. */
   totals?: boolean;
   title?: ReactNode;
@@ -541,7 +547,14 @@ export function DataTable<T>({
   };
 
   const showTotals = totals && visibleColumns.some((column) => column.total);
-  const hasToolbar = searchable || controls || !!title || !!quick || filterable.length > 0 || !!toolbar;
+  // The view menu counts towards "is there a toolbar?" only while it is drawn here. Portalled
+  // away, a table with nothing else on the left would otherwise keep a 44px empty strip.
+  const controlsInline = controls && !controlsPortal;
+  const viewMenu = controls ? (
+    <ViewMenu columns={columns} prefs={prefs} isHidden={isHidden} onPrefs={setPrefs} numbersAvailable />
+  ) : null;
+  const hasToolbar =
+    searchable || controlsInline || !!title || !!quick || filterable.length > 0 || !!toolbar;
   const filtersActive = activeFilterKeys.length;
 
   return (
@@ -600,21 +613,15 @@ export function DataTable<T>({
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
             {title && <span className="text-[11.5px] tabular-nums text-muted">{title}</span>}
             {toolbar}
-            {controls && (
-              <ViewMenu
-                columns={columns}
-                prefs={prefs}
-                isHidden={isHidden}
-                onPrefs={setPrefs}
-                numbersAvailable
-              />
-            )}
+            {controlsInline && viewMenu}
           </span>
         </div>
       )}
 
+      {controlsPortal && viewMenu && createPortal(viewMenu, controlsPortal)}
+
       {/* -------------------------------------------------------------- table */}
-      <div ref={scroller} onScroll={onScroll} className="scroll-area min-h-0 flex-1">
+      <div ref={scroller} onScroll={onScroll} className="table-scroll min-h-0 flex-1">
         {loading ? (
           <SkeletonRows rows={12} cols={Math.min(visibleColumns.length + 1, 7)} />
         ) : error ? (

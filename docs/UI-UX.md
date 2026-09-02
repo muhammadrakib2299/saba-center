@@ -14,9 +14,39 @@ one irreversible button feel deliberate. Everything else is subtraction.
    destructive, grey `held`. If everything is coloured, the red button stops meaning anything.
 3. **Destructive actions look different and cost more.** Red, separated from safe actions, and
    above a threshold they require typing the buyer's name.
-4. **Every screen states what it is showing.** "107 sellable · filtered to TH · 21 shown ·
-   prices 4 min old" beats an unlabelled table. The predecessor hid history behind a config
-   date (**C8**) — never again.
+4. **Every screen states what it is showing — in the working area, not the title bar.**
+   "107 sellable · filtered to TH · 21 shown · prices 4 min old" beats an unlabelled table. The
+   predecessor hid history behind a config date (**C8**) — never again.
+
+   Where it says so changed on 2026-09-02. Every page header carried a summary line under its
+   title, and eight of them read as a second title the eye had to skip: *9 sellable across 4
+   countries*, *34 accounts · 9 sellable · 8 ready to sell*, *v0.1.0 · D:\…*. They also pushed
+   the global search — which is how you *leave* a page — into the middle of the bar. The
+   headers are one line now: icon, title, search. The facts did not go anywhere; they live
+   where they are used, in quick-filter tab counts, a totals row, a table's own state column,
+   the rail's badges. A count nobody can click is decoration; the same count on the tab that
+   filters by it is a control.
+
+   The one surviving header subtitle is the connected-account page's **breadcrumb**, which is
+   navigation rather than a summary and is the only way back to the list.
+
+   The header lost three more things the same day, all for one reason: the rail names the page
+   and marks it selected, two hundred pixels to the left, so anything in the header repeating
+   that is a second copy of an answer already given.
+
+   * **The page icon** — the same glyph the rail was showing, in the one spot the title needs.
+   * **The title itself.** It is `sr-only` now, not deleted: a screen reader has no rail to
+     look at, and a page with no `h1` has nothing to announce. Drawn, it was the third thing
+     on screen saying *Prices*.
+   * **The search box, everywhere but the Dashboard.** It is how you *leave* a page, which is
+     a thing you do from the screen you arrive at rather than the one you are working in.
+     Drawn on nine headers it was nine copies of one affordance; it is wider on the one that
+     keeps it. `Ctrl+K` is unchanged and opens the palette from any page.
+
+   What is left in the bar is the page's own actions on the left of the machine's state —
+   safe mode, help, the bell — and on most pages that is all of it. A header with nothing on
+   its left is the correct amount of chrome for a screen whose identity the rail already
+   carries.
 5. **Money is always two numbers when it can be:** what was promised and what was paid.
 6. **No modal unless the choice is irreversible or blocking** — except the import report,
    which the operator asked for and which deserves to be read rather than noticed.
@@ -464,50 +494,136 @@ price channels, and the legacy ledger it was migrated from.
 
 ### 4.7 Imports
 
-**Start:** one field — a local path (typed, pasted or picked) — plus a note. Nothing in the
-source tree is modified.
-
-**During:** a progress banner with a live counter, because one-at-a-time importing should be
-visible: *"Importing 24 of 31 — 22 added, 1 duplicate skipped, 1 quarantined."*
-
-**On completion — the report modal:**
-
 ```
-┌─ Import complete ──────────────────────────────────────────────┐
-│  D:\SB Pro\TG_Sell_Automations\Accounts files       took 6 s   │
-│                                                                │
-│   5 items found                                                │
-│   ✓ 0  imported                                                │
-│   ⊘ 3  duplicates skipped   → already in inventory             │
-│   ⚠ 2  quarantined          → 1 session without sidecar,       │
-│                               1 sidecar without session        │
-│                                                                │
-│   Nothing new arrived. All five phones are already held.       │
-│                                                                │
-│   [ View quarantined ]  [ Go to inventory ]         [ Done ]   │
-└────────────────────────────────────────────────────────────────┘
+/imports
+├── Header      (empty on the left; safe mode · help · bell on the right)
+├── Take delivery — a five-step rail, one panel, the step body swapped underneath it
+│      Folder → Pre-scan → Review → Import → Health scan
+└── Tabs        History · Dead & broken        (the table has a floor of ~12 rows)
 ```
 
-Counts always reconcile (`found = imported + duplicates + quarantined`), every non-imported
-item is one click away, and duplicates are shown as a normal outcome — never as an error
-(**B1**). When a later import completes an earlier orphan, the report says so
-(*"1 orphan resolved"*).
+**No stat tiles, and no header summary.** §1.1 is *density over decoration*: a tile row costs
+ninety pixels of the table to repeat one sentence, and a subtitle under the title reads as a
+second title. The counts live where they are used — the tab badges, the table's totals row, the
+outcome bar on each delivery. Tiles are kept where the figures *are* the content: the Review
+step and the report modal.
 
-**The health scan, and the second pass.** Below the tiles the scan reports where the admitted
-accounts ended up — *alive · sellable · dead · banned · cloud password · unreachable · getting a
-fresh exit · waiting*. `unreachable` is a network answer and never a verdict, so the import does
-not stop there: each one is given a new exit IP in its own country and dialled again (**D43**).
-While that runs the account is counted under **getting a fresh exit** — neither a settled result
-nor "waiting" — and the panel says so: *"Reprocessing N unreachable accounts — each is given a new
-exit IP in its own country and dialled again."* What is still unreachable afterwards is called
-what it is: an unresolved **network** case, retryable from Inventory's *Fresh exit*, and
-explicitly **not** a dead account.
+**The rail is derived, never stored.** A preview exists or it does not; an `import_path` task
+is live or terminal; `GET /imports/{id}/scan` says `done` or it does not. Storing a `stage`
+beside those facts is two sources of truth for one thing, which is how a screen ends up
+showing *Importing* over a finished run.
 
-**History and quarantine:** every past import with its counts, note and report; every skipped
-artefact with its reason and a resolve action. The predecessor's orphans were invisible
-(**F1**, **F2**); here they are a number with a button. Accounts Telegram *refused* (**D41**)
-have no inventory row at all — their pairs are here, under `dead_session` / `banned_account`,
-with the verdict on them.
+**Step 1 — Folder.** One field and two buttons, and nothing else: a local path, typed or pasted,
+*Pre-scan folder* as the primary action, and *Import without pre-scan* beside it, because
+skipping the gate is allowed and the same checks run either way. There is no operator note — the
+path is what identifies a delivery, and a free-text box beside it was one more thing to fill in
+for a line nobody wrote; `POST /imports` still accepts `note`, and a row that carries one still
+renders it. Nothing in the source tree is modified (**B20**), which the Review says in the step
+where it matters rather than as standing text over an empty form.
+
+**Step 2/3 — Pre-scan, and the Review it produces.** Read-only, a second, no disk: four tiles
+(*Pairs found · New · Already held · Needs attention*), one sentence saying how many are
+eligible and that nothing has been copied, a callout for each thing that will cost the
+operator something later — a failing exit, a sidecar too thin to dial — and the per-pair table
+grouped by outcome with the exit each would dial through. It ends with what the button will
+do, named: *Copy files → Create records → Dial each account → Quarantine refusals → Report*.
+
+**There is no separate Confirm step.** An import copies and never moves, and duplicates are a
+normal outcome, so a second screen repeating the same numbers would be a click that buys
+nothing. What a confirm step is *for* — what will enter stock, what will be skipped, and why —
+is the Review.
+
+**Step 4 — Import.** A live counter, because one-at-a-time importing should be visible:
+*"Importing 24 of 31 — 22 taken in, 1 already held, 1 broken"*, a bar, and a trail of the pairs
+the worker reported finishing. The worker publishes the last pair it handled at most once every
+0.8 s, so the trail says **sampled, not every pair** rather than pretending to be a log. Cancel
+sits in the header of the step; a failed or cancelled task offers *Retry* and *Start over*, and
+a task queued with the worker down says so instead of spinning.
+
+**Step 5 — Health scan.** Copying files is not taking delivery. Every new account is dialled to
+prove it still signs in and its exit is checked, and this is where the operator learns what they
+can actually sell: a bar and a count per verdict — *alive · sellable · dead · banned · cloud
+password · unreachable · getting a fresh exit · waiting* — the exits grouped by endpoint rather
+than one chip per credential, and the admission verdict: *"1 of 5 can be sold now, worth $0.35 at
+today's best prices"* with each account counted against the **first** thing standing in its way,
+so the top line is the single fix that unblocks the most stock.
+
+`unreachable` is a network answer and never a verdict, so the import does not stop there: each
+one is given a new exit IP in its own country and dialled again (**D43**). While that runs the
+account is counted under **getting a fresh exit** — neither a settled result nor "waiting" — and
+what is still unreachable afterwards is called what it is: an unresolved **network** case,
+retryable from Inventory's *Fresh exit*, and explicitly **not** a dead account.
+
+**The verdict, in words.** The step closes with the truth rather than a green tick: *"5 of 62
+admitted — Telegram refused 57. Custody and admission are separate: the pairs were copied
+safely, and the refused ones are in quarantine with the verdict."* An import that kept nothing
+says so; a cancellation says *Cancelled*, not *failed*.
+
+**The report modal** — the one dialog that is not a confirmation (§1.6), because the operator
+asked for it and it deserves to be read rather than noticed. Same verdict headline, the four
+counts (*Taken in · Admitted · Refused by Telegram · Already held*), the countries taken in, the
+same health-scan panel, and the per-file list. Counts always reconcile
+(`found = imported + duplicates + quarantined`). The per-file list is labelled **as it arrived**:
+it records what the *copy* did, and a session Telegram refuses is quarantined minutes later by
+the health scan and never changes its line there — which is why it once showed *Quarantined 0*
+beneath a tile reading *Refused 57*. Both were right about different moments; only one of them
+said which moment it meant.
+
+**History.** One row per delivery, and its job is a single question: *did I gain stock?* The
+answer is a bar with every part named under it — *13 admitted · 34 dead · 1 cleared · of 48* —
+not the bare "Imported 48" that was the number an operator counts as stock gained and was wrong
+by 34 (**D41**). *Cleared* is the gap between custody and everything still countable: a number
+marked as seen in quarantine, or an account since deleted. It is deliberately **not** labelled
+"in progress" — a refused account leaves inventory and enters quarantine in the same breath, so
+the parts always sum to `found_pairs` while a scan runs.
+
+Beside it: **Date & time** on two lines (the day, then the clock and the relative age — the day
+answers *which delivery*, the clock separates two runs of one folder, and the age is what the
+eye scans for), the folder, the counts as sortable columns with a totals row, and how long it
+took. There is no Status column: a run that did not complete has no outcome to draw, so its
+state stands in the Outcome cell instead of leaving a column of dashes beside every ordinary
+row. A cancelled run reads *cancelled*, from its `error`, not *failed*.
+
+**No toolbar, and no actions column.** A search box, state tabs and a Filters panel are what a
+long table needs; History holds a handful of deliveries, newest first, and every one of those
+controls was a way to hide two of the three rows on screen. The row *is* the button — it opens
+the report, has a pointer, a hover wash and a leading hairline, and answers `Enter` — so a
+pinned column offering the same thing again was a second control for one action. The **View**
+menu (columns, density, stripes, numbers) moves up into the tab bar it shares with *Dead &
+broken*, rather than keeping a 44px strip of its own for a single button; `DataTable` takes a
+`controlsPortal` for exactly that. Dead & broken keeps its own bar: ninety-odd rows need the
+search, the reason tabs and the bulk *Mark all as seen*.
+
+**The table fills its panel and scrolls inside it.** A floor of **eight rows** — a `flex-1`
+child of a panel body that was not itself a flex column sized to its *content*, so the table was
+as tall as its three rows while the panel's spare height sat empty beneath it, and a long list
+scrolled on the panel rather than in the table. The bar is the run console's: 8px, fully
+rounded, drawn in the page's own line colour, with a reserved gutter so the last column does not
+shift sideways the moment a filter takes the list past the box (`.table-scroll`).
+
+**Dead & broken.** Every artefact an import could not turn into stock, **one row per number**
+rather than one per file: a refused pair puts two rows in quarantine — the session and its
+sidecar — so 58 dead numbers arrive as 116 rows and read as twice the problem there is. The
+grouping key is the filename stem, not the masked phone: a mask is lossy, three pairs in the
+live data collide on it, and the badge said *55* while the rail and `/health` said *58* about
+the same rows.
+
+Rows carry the reason, the verdict Telegram gave, the files held and the import they came from;
+they can be selected and **marked as seen**, one number or every number of one reason. Resolving
+deletes nothing — the files stay in `data/quarantine/` with their verdict, which is what
+separates quarantine from a silent skip (**F1**, **F2**) — it records that a person has looked,
+so a heap of correctly-refused sessions stops being reported as work owed. Without that exit a
+notice counts for ever, and *a notification you cannot act on is a worry with no exit*.
+
+Accounts Telegram *refused* (**D41**) have no inventory row at all — their pairs are here, under
+`dead_session` / `banned_account`, with the verdict on them.
+
+**Not built, and why.** The concept sketch for this screen offered a *drag a .zip or a folder
+here* upload. There is no endpoint for it: `POST /imports` takes a server-side `source_path` and
+`validate_source` confines it to the configured import roots. Building it means a real multipart
+endpoint with archive extraction, a path-traversal guard, a size limit and temp cleanup — a
+backend change with a security review attached, not a front-end flourish, so the screen does not
+pretend to offer it.
 
 ### 4.8 Profile — the Account Management Center
 
@@ -527,7 +643,7 @@ count ever passes ~12 the same data goes into a `DataTable`; the grid is not loa
 
 ```
 /profile
-├── Header      "3 connected · 1 need attention · prices 4 min old"   [Sync all] [+ Connect]
+├── Header      [Sync all] [+ Connect]                   (no title — see §1.4)
 ├── Banner      only when something is wrong, naming the account and the consequence
 ├── Stat row    Connected · Reading prices · Conversations · Last checked
 └── Card grid   2-up ≥1280px · 1-up below — avatar · label · @username · id · role chip ·

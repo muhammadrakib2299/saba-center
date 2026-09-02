@@ -70,14 +70,15 @@ export const HeaderToolsContext = createContext<HeaderTools>({});
 export function PageHeader({
   title,
   subtitle,
-  icon,
   actions,
   tools,
   tourId,
 }: {
   title: string;
+  /** Only the connected-account page uses this now, for a breadcrumb. It is deliberately not
+   *  a place for a summary line: eight of those read as second titles and were removed on
+   *  2026-09-02 (§1.4). */
   subtitle?: ReactNode;
-  icon?: ReactNode;
   actions?: ReactNode;
   tools?: ReactNode;
   tourId?: string;
@@ -87,22 +88,20 @@ export function PageHeader({
     <header className="shrink-0 border-b border-line bg-surface" data-tour={tourId}>
       <div className="flex h-[56px] items-center justify-between gap-4 px-4">
         <div className="flex min-w-0 items-center gap-3">
-          {/* The icon is drawn plain, in the same ink as the subtitle. It used to sit in a
-              tinted tile, which made every page header start with a small blue button that
-              did nothing. */}
-          {icon && <span className="shrink-0 text-faint">{icon}</span>}
-          <div className="min-w-0">
-            <h1 className="truncate text-[15px] font-semibold leading-tight text-ink">{title}</h1>
-            {subtitle && (
-              <p className="truncate text-[11.5px] leading-tight text-muted">{subtitle}</p>
-            )}
-          </div>
-          {global.lead && (
-            <>
-              <span className="mx-0.5 hidden h-5 w-px shrink-0 bg-line lg:block" />
-              {global.lead}
-            </>
+          {/* The title is read, not drawn.
+              The rail already names the page and marks it selected, two hundred pixels to the
+              left, so the heading was the third thing on screen saying the same word — after
+              the icon, which went for the same reason. It stays in the document as the page's
+              accessible name, because a screen reader has no rail to look at and a page with
+              no `h1` has nothing to announce. */}
+          <h1 className="sr-only">{title}</h1>
+          {/* Only the connected-account page draws anything here now: a breadcrumb. */}
+          {subtitle && (
+            <div className="min-w-0">
+              <p className="truncate text-[12.5px] leading-tight text-muted">{subtitle}</p>
+            </div>
           )}
+          {global.lead}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {actions}

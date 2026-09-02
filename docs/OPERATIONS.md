@@ -242,6 +242,56 @@ in different places is the one arrangement that destroys both.
 | Unreviewed unknown transcripts | < 10 | > 25 — the queue has become a backlog |
 | Backup age | < 24 h | > 48 h |
 
+## 8. Capturing the NewOne mini app  (**[Q13]**, **D20**)
+
+NewOne Receiver is the best-paying buyer for several countries and the only one a run cannot
+sell to. It is not a chat bot: ninety days of conversation with `@Virtual_Nuumberr_bot` is two
+messages — `/start`, and *"Choose an app below"*. Selling happens inside a Telegram **mini app**
+over an HTTP backend nobody here has read, so **D20** keeps `supports_automated_settlement` off
+and the run refuses it by name.
+
+What unblocks that is an observation, and only a real sale produces one. This is the procedure.
+It is written down because it is done once and must not have to be guessed at the second time.
+
+**Before you start.** Sell an account you were going to sell anyway — the capture is a
+by-product of ordinary work, not a reason to spend stock. Have the number's login code path
+ready as usual; nothing about the sale changes.
+
+1. **Open Telegram in Chrome**, not the desktop app: `https://web.telegram.org/k/`. A desktop
+   client's webview cannot be recorded.
+2. **Open DevTools → Network** *before* opening the mini app. Tick **Preserve log**. Leave the
+   filter empty — the interesting host is not known yet, which is the whole point.
+3. Open `@Virtual_Nuumberr_bot` → **Open App** → **＋ Sell account**.
+4. **Do one complete sale**, start to finish, including whatever the app shows afterwards —
+   the order appearing in the list, the status changing, the balance moving. The endpoints that
+   report a sale's *outcome* are the ones a rulebook is made of, and they only appear after the
+   handover.
+5. If the app refuses the number — already sold, country full, an active session — **capture
+   that too, in a second file.** A refusal is worth as much as a success: those replies are what
+   the classifier has to recognise, and a capture of one happy path cannot supply them.
+6. Right-click in the Network panel → **Save all as HAR with content**. Keep it outside the
+   repository.
+
+**Then read it, never commit it.**
+
+```
+python scripts/read_miniapp_capture.py newone.har --hosts
+python scripts/read_miniapp_capture.py newone.har -o docs/capture/newone-miniapp.md
+```
+
+The first command names the hosts so the backend can be identified; the second writes the
+observation. **The raw HAR never goes into git** — it holds the `initData` blob, which is a
+bearer credential for that session, and the numbers being sold. The document the script writes
+is the artefact: it keeps methods, paths, status codes, call order, payload *keys and types*,
+and where the credential rides, and redacts every value that could be one. `.gitignore` refuses
+`*.har`, and `scan_secrets.py` refuses the obvious rest.
+
+**What comes after.** Review the document, then write a `MiniAppAdapter` against it and dry-run
+it like any other buyer. `supports_automated_settlement` stays `0` until a rehearsal has been
+read, and `expects_otp` stays derived from the script rather than asserted. Until then NewOne is
+sold to by hand from Inventory, which the drawer already explains in the buyer's own words:
+*Open @Virtual_Nuumberr_bot → Open App → "＋ Sell account", then enter the number.*
+
 ## 8. Decommissioning the predecessor
 
 Before `D:\Saba Mobela working` is switched off — the only chance:

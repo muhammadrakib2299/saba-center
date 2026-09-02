@@ -7,7 +7,53 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §118 — **every document squared against the build**.
+Last updated: **2026-09-02** (SESSION.md §124 — **the reading half of the NewOne capture is
+built**. `scripts/read_miniapp_capture.py` turns a recorded session into the observation **D20**
+demands: backend host, where the credential rides, every endpoint with its payload keys and
+types, and the call order — with every value redacted unless it is a short word naming a state,
+because `status` is a secret to nobody and is what a rulebook is made of. Its own test found the
+bug in it: the first draft showed one sample per endpoint and so dropped `paid`, the terminal
+state, from an order poll that also returned `verifying`. A capture can never be committed —
+`.gitignore` refuses `*.har` and `scan_secrets.py` refuses it on purpose. §123 — **NewOne cannot be automated yet, and the dry
+run stopped pretending otherwise**. Ninety days of conversation with `@Virtual_Nuumberr_bot` is
+`/start` and *"Choose an app below"*: it is a mini app, seeded with no dialogue on purpose
+(**D20**), and **[Q13]** — the capture — is what stands between it and a normal adapter. The
+live path was already refused before any row was written; the dry run was not, and walked an
+empty script to an empty transcript. Pre-flight now refuses a scriptless buyer with a reason and
+an alternative, as an `ABORTED` row that **B6** does not count. §122 — **the page titles removed from the headers**,
+which after §121 had left a bare word in a bar of its own directly right of a rail already
+showing that word, highlighted. The heading is `sr-only` rather than deleted: a screen reader
+has no rail to look at and a page with no `h1` has nothing to announce. The Dashboard's search,
+the only one left, widened from 214px to 294px. §121 — **the page-header summary lines removed**.
+Eight of them, one per page, sixteen pixels under the heading in muted ink, which is where the
+eye learns to skip a block; and a title block six hundred pixels wide was pushing the global
+search into the middle of the bar. §1.4 asks a screen to state what it is showing, not to do it
+in the title bar. Every fact survives where it is used -- tab counts, totals rows, outcome bars,
+rail badges -- and three queries that existed only to feed those lines came out with them. The
+one surviving subtitle is the connected-account breadcrumb, which is navigation. The page icon
+went too -- eleven copies of the glyph the rail was already showing, selected, two hundred
+pixels to the left -- and the search box now appears on the Dashboard alone, because leaving a
+page is something you do from the screen you arrive at; Ctrl+K still opens the palette
+anywhere. §120 — **the report stopped opening itself**. It was
+throwing a dialog carrying the verdict, the counts, the health scan and the actions over a step
+already carrying all four, so finishing an import began with dismissing something; §1.6 allows
+that dialog *because the operator asked for it*, and unasked is the case the exception does not
+cover. Two sentences that were not true went with it: "Reading the folder" over a task the
+worker had not claimed — one task at a time, so an import behind eight verifications sits in
+PENDING with nothing read — which is a **Queued** state now, and silence when the report cannot
+be read, which is an inline warning. §119 — **the Imports page rebuilt**, and four numbers
+on it corrected. The quarantine badge said 55 where the rail said 58, because it de-duplicated
+by *masked* phone and three pairs in this installation collide on one; it groups by filename
+stem now and both read 58. A readiness blocker rendered as the raw column name
+`other_sessions`. The report headline said *Import complete* over an import that kept 5 of 62.
+The per-file list said *Quarantined 0* beneath a tile reading *Refused 57*, because that list
+is written by the copy and the refusals land minutes later — it says *as it arrived* now.
+`POST /quarantine/resolve` existed and had no UI, so 58 numbers badged the rail with no way to
+clear them. One 1,323-line file became nine, the stage is derived rather than stored, and the
+step rail marks a skipped pre-scan **skipped** rather than done. Two bugs written and caught in
+the same session: the page went stale while the health scan ran, and the table sized to its
+content instead of filling its panel. One backend field, `ImportSummary.error`, so the list can
+tell a cancelled run from a failed one. §118 — **every document squared against the build**.
 Twelve sessions of shipped work had no documentation pass behind them, which is **N26** firing
 again. Corrected across all fifteen files plus the README: a buyer-adapter port that was never
 built, a `--safe-mode` flag that does not exist, four Settings tabs where there are three, a
@@ -219,6 +265,39 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ---
 
+## 🟠 The connected-account → sales audit (SESSION §125)
+
+Opened 2026-09-02 from the operator's report *"the Sales page is empty after I disconnected the
+previous Telegram accounts and connected new ones"*. It is not a Sales-page bug and it is not
+about disconnecting: `offers.seller_account_id` was read by two features and written by none of
+the selling paths, so **856 of 856 offers were NULL** and both readers were a silent zero.
+
+- [x] **An offer never recorded whose account sent it.** Fixed in §125: `services/selling.py`
+      writes it at creation from the seller the run already resolved, and migration
+      `e4b7a2c19f36` fills in what the runs recorded. 21 offers / 15 sales recovered on the
+      operator's machine; the remaining 827 are hand sales the app was never part of and are
+      left for `reconcile_from_record` rather than guessed at.
+
+- [x] **The Sales page defaulted to a scope that is nearly always empty.** Fixed in §126: the
+      default is *Every sale*, and both populations are counted on the control itself —
+      `Every sale 659` / `Sold by this app 15` — rather than one of them being an 11px note.
+      The scope is kept; only the default and the labelling changed.
+
+- [ ] **A run cannot be pointed at a connected account from the UI.** `run_offers` takes
+      `seller_phone` and `sellers_for(OFFERS)` is role- and cooldown-aware, so failover is real
+      — but `client.ts`'s `startRun`/`previewRun` have no seller field, so the backend always
+      falls back to `candidates[0]` and no screen says which account will do the selling. With
+      one connected account this is invisible; with two it is a silent choice.
+
+- [ ] **Inventory does not pre-select eligible accounts, or show per-account counts.** Asked
+      for by the operator: open `/inventory?availability=sellable` and have the accounts that
+      can genuinely sell already ticked, with a stated reason beside the ones that cannot.
+
+- [ ] **Audit the rest of the chain against the same question.** Profile → sync → inventory →
+      buyers → sales was audited from Sales backwards; the forward direction (does a newly
+      connected account become sellable, and does a disconnected one stop being) is not yet
+      checked end to end.
+
 ## 🟠 Next code work
 
 ### From the first live run (SESSION §105)
@@ -372,19 +451,33 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       just proved reachable. Put it ahead of the batch it belongs to, or run it before the
       verify tasks are enqueued.
 
-- [ ] **Quarantine counts files, not accounts.** A rejection under **D41** quarantines a
-      *pair*, so 21 refused accounts became 42 rows and a sidebar badge reading 42. Group
-      `dead_session` / `banned_account` rows by phone in the list and the badge; the other
-      reasons are genuinely per-file and should stay as they are.
+### Left open by the Imports rebuild (SESSION §119)
 
-- [ ] **The import history still counts custody as success.** The row reads *Found 40 ·
-      Imported 40* for an import where 21 were refused minutes later. The report modal was
-      taught custody-vs-admission in §68; the table beside it was not.
+- [ ] **No way to take delivery of an upload.** `POST /imports` takes a server-side
+      `source_path` and `validate_source` confines it to `import_allowed_roots`, so a folder
+      that is not already on this machine cannot be imported at all. A real one needs a
+      multipart endpoint, archive extraction, a path-traversal guard, a size limit and temp
+      cleanup — a backend change with a security review, not a front-end control. The screen
+      deliberately does not pretend to offer it.
 
-- [ ] **The fourth report tile stops saying "Awaiting proof" once the queue drains.** It is
-      keyed on `pending` (queued tasks), so when the last task finishes it flips to "Already
-      held 0" even though four accounts have no verdict and are precisely awaiting proof.
-      Key it on accounts without a verdict instead.
+- [ ] **Cancel does not stop a copy that has started.** `cancel_task` refuses anything past
+      `LEASED` and the worker "never starts a DEAD task", so cancelling mid-copy marks the row
+      and lets the pairs keep landing. With one worker and no queue the window in which cancel
+      does anything is a fraction of a second. Either give the importer a cancellation check
+      between pairs, or say plainly in the UI that cancel only un-queues.
+
+- [ ] **A *queued* import cannot be recovered after a reload.** `/imports/active` lists
+      unfinished **runs**, and a task the worker has not leased yet has no run row — so an
+      import asked for while the queue is busy is invisible to the refresh-recovery hook, and
+      a reload drops the operator back on an empty Folder step while their task waits. Seen
+      2026-09-02 with eight verifications outstanding. Either have `/imports/active` also
+      report `import_path` tasks in `PENDING` with no run of their own, or accept it and say
+      so. Browser storage is not the answer: the hook exists precisely so recovery does not
+      depend on transient browser state.
+
+- [ ] **The narrow layout is unverified.** Chrome would not accept a width resize while
+      maximised, so everything below ~1024px was checked by reading the classes rather than by
+      rendering it. Worth one manual pass at tablet and laptop widths.
 
 ### Found by the first real *live* run against TG-Lion (SESSION §77)
 
@@ -709,9 +802,24 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ## 🔵 Open questions — need observation, not code
 
-- [ ] **[Q13] The NewOne mini app.** Automated settlement stays off until its API is observed
+- [!] **[Q13] The NewOne mini app.** Automated settlement stays off until its API is observed
       rather than guessed (**D20**). The record now holds its channel and its bot's welcome
       messages; the app itself is still unread.
+
+      **Confirmed 2026-09-02 (§123), and it is the blocker on selling to the best-paying buyer
+      for Eswatini and the Philippines.** Ninety days of conversation with
+      `@Virtual_Nuumberr_bot` is two messages — `/start` and *"Choose an app below"* — with 0
+      sold and 0 received. There is no chat protocol to script and no dialogue to write; the
+      next step is the capture, not code. What it needs is one session with the mini app open
+      through `requestWebView` and the requests recorded, after which the `MiniAppAdapter` is
+      ordinary work. Marked blocked-on-the-operator because only a real sale produces the
+      traffic to observe.
+
+      **The reading half is built (§124).** `docs/OPERATIONS.md` §8 is the procedure and
+      `scripts/read_miniapp_capture.py` turns the HAR into a reviewable document with every
+      value redacted. What is left is one recorded sale — and, if the app refuses a number, a
+      second capture of *that*, because "already sold", "country full" and "active session" are
+      the replies a rulebook is mostly made of and a happy path cannot supply them.
 
 - [ ] **[Q2] TG-LioN's withdrawal flow past the network choice.** `/withdraw` answers *Select
       the network to pull:* with TRC-20 | TRX and BEP-20 | USDT. What it asks for next —

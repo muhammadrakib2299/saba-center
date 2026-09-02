@@ -213,6 +213,29 @@ def preflight(
     if buyer.requires_2fa_password and account.twofa_present and not account.twofa_password_enc:
         return PreflightResult(False, Verdict.NEEDS_2FA, "2FA is set and no password is stored")
 
+    # A buyer with no script cannot be sold to by a run, and saying so here is the difference
+    # between a free refusal and a burnt account.
+    #
+    # `run()` walks `buyer.dialogue or []`, so an empty script is not an error anywhere: the
+    # interpreter iterates zero steps, returns "", and the classifier is handed nothing to
+    # classify. What the offer row records is a real attempt — and **B6** blocks a second offer
+    # of the same number to the same buyer for ever after, so each account would spend its one
+    # chance at this buyer on a conversation that never happened.
+    #
+    # NewOne Receiver is exactly this shape and is `live_runs_enabled`: it sells through a
+    # Telegram **mini app**, not a chat, so it was seeded with no dialogue on purpose (**D20**)
+    # and the whole of its recorded conversation is `/start` and *"Choose an app below"*.
+    # Nothing in pre-flight noticed. A pre-flight stop is an `ABORTED` row, which B6 does not
+    # count, so refusing here costs the account nothing and it can be offered the day a script
+    # exists.
+    if not (buyer.dialogue or []):
+        return PreflightResult(
+            False,
+            Verdict.FAILED,
+            f"{buyer.display_name} has no selling script, so a run has nothing to send. "
+            "Sell to this buyer by hand from Inventory.",
+        )
+
     # **B6** — one number, one offer. But a *dry run* is not an offer: nothing was sent that
     # the buyer will remember, nothing was spent, and no account changed hands. Counting one
     # made the ritual every document prescribes impossible — dry-run three accounts, read the
@@ -968,6 +991,9 @@ async def run_offers(
         session.add(run)
         session.flush()
         run_id, buyer_id, peer_id, handle = run.id, buyer.id, buyer.peer_id, buyer.bot_handle
+        # Read while the session is open: `seller` is detached below, and every offer this run
+        # writes has to carry the same attribution the run row does.
+        seller_account_id = seller.id
         # The stable half of an inline button's label, for a buyer that only pays once it
         # has been told to look after the sign-out. Empty for everyone else, and an empty
         # label presses nothing.
@@ -1020,6 +1046,7 @@ async def run_offers(
                     markers,
                     version,
                     actor,
+                    seller_account_id=seller_account_id,
                     retry_tried=retry_tried,
                     chat_already_open=chat_opened,
                 )
@@ -1443,6 +1470,7 @@ async def _offer_one(
     markers: list[Marker],
     version: str,
     actor: str,
+    seller_account_id: int | None = None,
     retry_tried: bool = False,
     chat_already_open: bool = False,
 ) -> OfferOutcome:
@@ -1482,6 +1510,16 @@ async def _offer_one(
             stage_at=utcnow(),
             dry_run=dry_run,
             rules_version=version,
+            # Whose connected account this offer was sent through.
+            #
+            # The run has always known — `SellRun.seller_account_id` is set from the resolved
+            # seller — and the offer simply never copied it, so all 856 offers on the operator's
+            # machine were NULL and two features that read it were dead:
+            # `reconciliation.earned_here()` (the Sales page's "This account", which therefore
+            # showed 0 of 659 sales and $0.00) and the Buyers page's `sales_count_here` /
+            # `revenue_cents_here` / `offers_count_here`. A column nothing writes is not a
+            # column, it is a silent zero on two screens.
+            seller_account_id=seller_account_id,
         )
         session.add(offer)
         session.flush()

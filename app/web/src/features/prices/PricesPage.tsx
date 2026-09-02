@@ -185,12 +185,6 @@ export function PricesPage() {
    *
    *  The per-buyer chips answer "is *this* buyer stale". They do not answer "is this screen
    *  worth trusting right now", which is the question the moment a sync finishes. */
-  const newestAt = useMemo(() => {
-    const stamps = [...freshness.values()].filter((value) => value > 0);
-    return stamps.length ? Math.max(...stamps) : null;
-  }, [freshness]);
-
-  const totalWanted = rows.reduce((sum, row) => sum + (row.wanted ?? 0), 0);
   const opportunity = rows.reduce((sum, row) => sum + row.best * Math.min(row.stock, row.wanted ?? row.stock), 0);
 
   const columns: Column<MatrixRow>[] = [
@@ -268,14 +262,6 @@ export function PricesPage() {
     <Page>
       <PageHeader
         title="Prices"
-        icon={<Icon.Prices size={17} {...ICON} />}
-        subtitle={
-          prices.isLoading
-            ? "Loading the matrix"
-            : refresh.isPending
-              ? "Reading the latest prices…"
-              : `${rows.length} countries · ${active.length} active buyers${totalWanted ? ` · ${totalWanted} accounts wanted` : ""}${newestAt ? ` · updated ${humanAge(newestAt)}` : ""}`
-        }
         actions={
           <Button
             variant="primary"
@@ -555,13 +541,4 @@ function PriceCell({ row, isBest }: { row?: PriceRow; isBest: boolean }) {
       {full && <span className="text-[9.5px] font-semibold uppercase text-faint">full</span>}
     </span>
   );
-}
-
-/** Same shape of words the accounts page uses, so "3m" means the same thing on both. */
-function humanAge(at: number): string {
-  const seconds = Math.max(0, (Date.now() - at) / 1000);
-  if (seconds < 90) return "just now";
-  if (seconds < 5400) return `${Math.round(seconds / 60)}m ago`;
-  if (seconds < 172800) return `${Math.round(seconds / 3600)}h ago`;
-  return `${Math.round(seconds / 86400)}d ago`;
 }

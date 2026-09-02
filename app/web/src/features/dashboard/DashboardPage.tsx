@@ -39,7 +39,6 @@ import {
   Stat,
   cx,
   money,
-  plural,
   useTicker,
 } from "../../components/ui";
 import {
@@ -147,12 +146,6 @@ export function DashboardPage() {
     <Page>
       <PageHeader
         title="Dashboard"
-        icon={<Icon.Dashboard size={17} {...ICON} />}
-        subtitle={
-          overview.data
-            ? `${overview.data.sellable_total} sellable across ${plural(overview.data.countries.length, "country", "countries")}`
-            : "Working out what is sellable"
-        }
         // No actions. *Prices* and *Plan a run* were both a click to a page the rail already
         // reaches in one, so the header spent its most valuable corner repeating the
         // navigation. The route into a run that is *not* duplicated — straight from the

@@ -404,6 +404,15 @@ class ImportSummary(BaseModel):
     operator_note: str | None
     status: str
     """running · completed · failed — the import's own lifecycle, from the run row."""
+    error: str | None = None
+    """Why it is not `completed`, already sanitized to one line by ``Importer._safe_error``.
+
+    The same string ``/imports/{id}/report`` has always returned; it is here so the *list* can
+    tell a run the operator cancelled from one that failed. ``cancel_task`` records a
+    cancellation by writing ``"cancelled by operator"`` here and closing the row, so `status`
+    alone says **failed** — and telling operators their own cancellation failed is a lie the
+    data does not require. Null on a run that finished.
+    """
     admitted: int = 0
     """How many of this import's accounts Telegram actually accepted, *now*.
 

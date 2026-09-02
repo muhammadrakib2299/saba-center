@@ -234,31 +234,23 @@ export function useImportRun() {
     );
   }, [task.data]);
 
-  /** The task finished: fetch its report, hand the page over to the health scan. */
+  /**
+   * The task finished: hand the page over to the health scan.
+   *
+   * It does **not** open the report. The wizard's own step already carries the verdict, the
+   * counts, the health scan and the actions, so throwing a dialog with the same content over
+   * the top of it made the operator dismiss a modal to reach the page that was already saying
+   * it. `docs/UI-UX.md` §1.6 allows this one dialog *because the operator asked for it* —
+   * opening it unasked is the one case the exception does not cover. It is a click away on the
+   * step, and on any row of the history.
+   */
   useEffect(() => {
     const finished = task.data;
     if (!finished || finished.state !== "done" || !finished.result?.import_id) return;
-    const id = Number(finished.result.import_id);
-    void api
-      .importReport(id)
-      .catch((error: unknown) => {
-        toast.error("The import finished, but its report could not be read", problemDetail(error));
-        return null;
-      })
-      .then((loaded) => {
-        if (!loaded) return;
-        setModalReport(loaded);
-        setImportId(id);
-        setTaskId(null);
-        TOUCHED.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
-        toast.success(
-          "Import finished",
-          `${loaded.imported} taken in · ${loaded.duplicates_skipped} already held${
-            loaded.quarantined ? ` · ${loaded.quarantined} broken` : ""
-          }`,
-        );
-      });
-  }, [task.data, queryClient, toast]);
+    setImportId(Number(finished.result.import_id));
+    setTaskId(null);
+    TOUCHED.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
+  }, [task.data, queryClient]);
 
   /** The report for the run the wizard is standing on.
    *
@@ -298,6 +290,15 @@ export function useImportRun() {
    *  explanation. The worker is normally on; when it is not, say so instead of lying. */
   const stalledNoWorker =
     taskLive && health.data?.worker_running === false && taskState === "pending";
+
+  /** Queued behind other work, and not started.
+   *
+   *  `run_once` claims exactly one task, so an import asked for while forty verifications are
+   *  outstanding waits its turn — no run row, no progress, nothing being read. The panel used
+   *  to say "Reading the folder" through all of it, which is a sentence about work that has
+   *  not begun. A task is only `pending` until the worker leases it. */
+  const queuedBehindWork =
+    taskLive && taskState === "pending" && health.data?.worker_running !== false;
 
   /** Fetch one import's report and show it, saying so when it cannot be read. */
   const showReport = useCallback(
@@ -343,6 +344,8 @@ export function useImportRun() {
     taskLive,
     taskBroken,
     stalledNoWorker,
+    queuedBehindWork,
+    aheadInQueue: Math.max(0, (health.data?.pending_tasks ?? 1) - 1),
     seen,
     progress: task.data?.result?.progress,
     // after
@@ -350,6 +353,10 @@ export function useImportRun() {
     scan,
     /** The finished run the wizard is standing on. */
     runReport: runReport.data ?? null,
+    /** Set when the report could not be read. The step still works — the health scan is a
+     *  separate query and carries the numbers that matter — but a page that quietly drops a
+     *  failure is a page that lies by omission. */
+    runReportError: runReport.error,
     /** Open any import's report — the run that just finished, or a row in the history. */
     showReport,
     modalReport,

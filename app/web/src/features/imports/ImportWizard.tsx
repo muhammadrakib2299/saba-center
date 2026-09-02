@@ -26,6 +26,7 @@ import {
   Progress,
   cx,
   inputClass,
+  plural,
 } from "../../components/ui";
 import { HealthScan } from "./HealthScan";
 import { PreviewReview } from "./PreviewReview";
@@ -278,6 +279,16 @@ function ImportingStep({ run }: { run: Run }) {
     );
   }
 
+  if (run.queuedBehindWork) {
+    return (
+      <Callout tone="info" title="Queued" action={cancel} icon={<Icon.Pending size={13} {...ICON} />}>
+        The worker takes one task at a time and is busy with{" "}
+        {run.aheadInQueue > 0 ? `${plural(run.aheadInQueue, "other job")}` : "other work"}. Nothing
+        has been read or copied yet; this starts on its own as soon as the queue reaches it.
+      </Callout>
+    );
+  }
+
   if (run.stalledNoWorker) {
     return (
       <Callout tone="warn" title="Queued, but nothing is running it" action={cancel}>
@@ -441,6 +452,13 @@ function AfterStep({
       {report && !report.reconciles && (
         <Callout tone="bad" compact>
           Counts do not reconcile. This is a bug — please report it.
+        </Callout>
+      )}
+      {run.runReportError !== null && report === null && (
+        <Callout tone="warn" compact>
+          The import finished, but its report could not be read —{" "}
+          {problemDetail(run.runReportError)}. The health scan below is unaffected; the counts
+          above are the scan&rsquo;s.
         </Callout>
       )}
 

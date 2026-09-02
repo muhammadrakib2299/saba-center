@@ -7,7 +7,14 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §119 — **the Imports page rebuilt**, and four numbers
+Last updated: **2026-09-02** (SESSION.md §120 — **the report stopped opening itself**. It was
+throwing a dialog carrying the verdict, the counts, the health scan and the actions over a step
+already carrying all four, so finishing an import began with dismissing something; §1.6 allows
+that dialog *because the operator asked for it*, and unasked is the case the exception does not
+cover. Two sentences that were not true went with it: "Reading the folder" over a task the
+worker had not claimed — one task at a time, so an import behind eight verifications sits in
+PENDING with nothing read — which is a **Queued** state now, and silence when the report cannot
+be read, which is an inline warning. §119 — **the Imports page rebuilt**, and four numbers
 on it corrected. The quarantine badge said 55 where the rail said 58, because it de-duplicated
 by *masked* phone and three pairs in this installation collide on one; it groups by filename
 stem now and both read 58. A readiness blocker rendered as the raw column name
@@ -398,6 +405,15 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       and lets the pairs keep landing. With one worker and no queue the window in which cancel
       does anything is a fraction of a second. Either give the importer a cancellation check
       between pairs, or say plainly in the UI that cancel only un-queues.
+
+- [ ] **A *queued* import cannot be recovered after a reload.** `/imports/active` lists
+      unfinished **runs**, and a task the worker has not leased yet has no run row — so an
+      import asked for while the queue is busy is invisible to the refresh-recovery hook, and
+      a reload drops the operator back on an empty Folder step while their task waits. Seen
+      2026-09-02 with eight verifications outstanding. Either have `/imports/active` also
+      report `import_path` tasks in `PENDING` with no run of their own, or accept it and say
+      so. Browser storage is not the answer: the hook exists precisely so recovery does not
+      depend on transient browser state.
 
 - [ ] **The narrow layout is unverified.** Chrome would not accept a width resize while
       maximised, so everything below ~1024px was checked by reading the classes rather than by

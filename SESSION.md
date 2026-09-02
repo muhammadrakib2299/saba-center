@@ -10328,3 +10328,60 @@ together. Both themes. Console clean. Full suite green; `tsc`, `npm run build`,
 `app/web/src/features/imports/` — `ImportsPage.tsx` rewritten, and `vocabulary.tsx`,
 `useImportRun.ts`, `ImportWizard.tsx`, `PreviewReview.tsx`, `HealthScan.tsx`, `Exits.tsx`,
 `ImportHistory.tsx`, `QuarantinePanel.tsx`, `ImportReportModal.tsx` new.
+
+---
+
+## 120 · 2026-09-02 — The report opened itself over the page that was already saying it
+
+§119 shipped and the operator ran seven imports through it. Batch02 finished, the step showed
+its verdict, and a dialog opened on top of it saying the same thing:
+
+> **15 of 19 admitted** — D:\projects\SB Pro\Telegram Accounts\Active\Batch02 · #7 · 0.5 s
+
+> *"i think this modal don't need because when importing accounts at time same workflows show
+> in the page and also the modal"*
+
+Correct, and the principle already said so. `UI-UX.md` §1.6 allows exactly one dialog that is
+not a confirmation — *the import report, **which the operator asked for** and which deserves to
+be read rather than noticed*. Opening it unasked is the one case the exception does not cover.
+It was throwing a modal with the verdict, the counts, the health scan and the actions over a
+step already carrying the verdict, the counts, the health scan and the actions, so the first
+thing to do on finishing an import was dismiss something.
+
+The completion effect now hands the page to the health scan and nothing else. The report is a
+click away on the step (*Full report*) and on any row of the history, which is what "asked for"
+means. `setModalReport` has one caller that passes it a report — `showReport` — and that has
+three callers, all of them buttons.
+
+The toast went with it. The rail moving to **Health scan** and the panel changing to *"The
+files are in. Every new account is now being dialled"* is the same news said once.
+
+### Also, two sentences that were not true
+
+**"Reading the folder"** over a task the worker had not claimed. `run_once` takes one task at a
+time, so an import asked for while eight verifications are outstanding sits in `PENDING` —
+nothing read, nothing copied, no run row — and the panel narrated it as work in progress. There
+is a **Queued** state now, saying how many jobs are ahead and that this starts on its own.
+
+**Silence when the report cannot be read.** Removing the effect removed its error toast with
+it. The step carries an inline warning instead, and says the health scan below is unaffected
+because the numbers above are the scan's.
+
+### Found while testing, not fixed
+
+A *queued* import cannot be recovered after a reload: `/imports/active` lists unfinished runs,
+and a task with no run row is invisible to it. Logged in `TODO.md` rather than patched with
+browser state — the hook exists so recovery does not depend on the tab.
+
+### Verified
+
+A two-pair folder of numbers already held: pre-scan *"Nothing new here — importing is harmless
+and changes nothing"*, 0 new, 2 already held, then imported. No dialog at any point. The rail
+marked Pre-scan and Review **done** because they were, and the queued task showed *Queued*
+rather than *Reading*.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md` · `app/web/src/features/imports/useImportRun.ts` ·
+`app/web/src/features/imports/ImportWizard.tsx` ·
+`app/web/src/features/imports/ImportReportModal.tsx`.

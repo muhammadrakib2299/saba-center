@@ -9697,3 +9697,83 @@ TODO for the operator, not done here.
 `app/server/services/notifications.py` · `app/server/services/reconciliation.py` ·
 `app/web/src/App.tsx` · `tests/test_a_notice_is_about_this_installation.py` (new) ·
 `docs/TODO.md` · SESSION.md.
+
+## 112 · 2026-09-02 — Six minutes of dialling exits that carry nothing
+
+The operator reported the UI not showing. The app was in fact **not running** — the process
+had gone, with no `shutdown.complete` where the two restarts before it both had one — but
+catching it alive twenty minutes earlier found something worth keeping: a health request
+answered after **7.9 seconds**, with four browser connections sitting in `CLOSE_WAIT`. That is
+what a blank page looks like from the server's side.
+
+The log said what it was doing. The hourly exit sweep, started 00:06:07 and finished 00:12:25:
+**six minutes and eighteen seconds**, dialling every exit row eight at a time at eight seconds
+each.
+
+| | |
+|---|---|
+| Exit rows dialled | 254 |
+| Exits an account we still hold uses | 97 |
+| Dialled for nothing | 157 |
+
+Custody and admission are separate (**D41**): every readable pair is copied in and given its
+exit, and only then does Telegram decide. A number it refuses leaves inventory and **leaves
+its exit row behind**, and nothing ever collected them. Two thirds of every sweep was being
+spent on exits carrying no traffic at all — and, because every vault unlock correctly re-arms
+the vault-dependent jobs (§64), a machine that gets restarted often spends much of its life
+inside one.
+
+The same leftovers are why *"an exit is not answering"* could never escalate. §111 had already
+scoped that notice to exits carrying stock; this replaces that special case with the flag the
+sweep itself dials by, so the number reported and the number dialled cannot drift apart.
+
+### Retired, not deleted
+
+`proxies.retired_at`. The row holds a sealed credential and is named by offers and by history,
+so it stays — dated, readable, and out of the way. It is only out of service: not swept, not
+counted, not listed on the Settings page, not a reason for `breaker_open` to refuse a run.
+Attaching an account to it clears the stamp the same instant, in `get_or_create`, which is the
+path an import onto an old exit takes — so a returning exit needs no job, no sweep and no
+operator action.
+
+Migration `b3f7d2a19c84` applies the same test once to what is already there. Against a
+**copy** of the operator's database: 254 rows in, **157 retired**, 97 left in service — exactly
+the 97 accounts held — with both cross-checks at zero (no in-service exit without an account,
+no retired exit with one) and **nothing deleted**. The feed then reads *14 of 97* where it read
+*14 of 254*, and the next sweep dials 97.
+
+### The trap this had to avoid
+
+Retirement is a **write**. Done inside `check_all` it would hold SQLite's single write lock
+from that first write until the last dial — which is §96 exactly, where four unreachable exits
+at eight seconds each was enough to fail every write the operator made meanwhile with
+*database is locked*. Across 254 exits it would have been far worse than the bug it replaced.
+
+So `retire_unused` runs in **its own committed transaction**, in the worker handler, before any
+dialling starts; `check_all` only ever reads the flag. A test asserts that `check_all` leaves
+`retired_at` untouched, alongside §96's own dial-before-write ordering check.
+
+### Verified
+
+Twelve new tests: what leaves service and what stays, a deleted account not keeping ninety
+exits alive, idempotence, nothing deleted, revival both ways, the sweep's scope, the
+no-write-before-dial guard, the worker end to end, a scoped `check_ids` retiring nothing, and
+the breaker and the Settings list agreeing. Full suite green.
+
+### Not a fault
+
+Two other things in that log, recorded so they are not chased later. *"Failed to load SSL
+library"* is Telethon probing for a native OpenSSL to speed up AES; the next line of the same
+log is `cryptg detected, it will be used for encryption`, which is the faster path and the one
+that is pinned. And `safe_mode: false` is the operator's own setting, changed from Site
+Settings at 17:50 and again at 18:46 on 2026-09-01 and audited both times — worth revisiting,
+since a live run opens its own per-account window (**D48**) and never needs the baseline off,
+but not a bug.
+
+### Files
+
+`app/server/migrations/versions/b3f7d2a19c84_an_exit_no_account_uses_leaves_service.py` (new) ·
+`tests/test_an_exit_no_account_uses_leaves_service.py` (new) · `app/server/infra/models.py` ·
+`app/server/services/proxies.py` · `app/server/services/notifications.py` ·
+`app/server/worker.py` · `tests/test_a_notice_is_about_this_installation.py` ·
+`docs/DATABASE.md` · `docs/TODO.md` · SESSION.md.

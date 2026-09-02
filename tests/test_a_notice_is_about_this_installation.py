@@ -182,17 +182,23 @@ def _stock(session, proxy: Proxy | None) -> Account:
 
 def test_every_exit_carrying_stock_being_dead_is_critical(data_dir) -> None:
     """The escalation this notice exists for, with leftovers standing beside it."""
+    from app.server.services.proxies import retire_unused
+
     with session_scope() as session:
         for _ in range(2):
             _stock(session, _exit(session, "dead"))
         # Eight exits belonging to numbers Telegram refused. They carry nothing.
         for _ in range(8):
             _exit(session, "ok")
+        retired, revived = retire_unused(session)
+
+    assert (retired, revived) == (8, 0), "the leftovers left service, the two in use did not"
 
     with session_scope() as session:
         notice = _keys(session)["dead_exits"]
 
     assert notice["severity"] == "critical", "nothing this operator holds can dial out"
+    assert "2 of 2" in notice["detail"], "and the denominator is the exits in service"
 
 
 def test_one_dead_exit_among_working_ones_is_still_a_warning(data_dir) -> None:
@@ -204,9 +210,9 @@ def test_one_dead_exit_among_working_ones_is_still_a_warning(data_dir) -> None:
         assert _keys(session)["dead_exits"]["severity"] == "warning"
 
 
-def test_an_exit_with_no_stock_on_it_is_measured_against_the_whole_list(data_dir) -> None:
-    """Before the first import there is no stock to measure, so the total stands -- which is
-    what every fixture in ``test_outage_is_announced`` relies on."""
+def test_an_exit_nothing_has_retired_still_counts(data_dir) -> None:
+    """Before the first import nothing has been retired, so every exit is in service -- which
+    is what every fixture in ``test_outage_is_announced`` relies on."""
     with session_scope() as session:
         _exit(session, "dead")
 

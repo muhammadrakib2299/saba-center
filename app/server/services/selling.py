@@ -363,6 +363,19 @@ def eligible(
 
 #: Which live stage each `await` step is waiting *in*. The step's own ``kind`` is the buyer's
 #: sequence — the dialogue already names it, so nothing here is invented for the display.
+#: The shortest a login code is ever held before it goes to the buyer.
+#:
+#: Two reasons, and the second is the operator's. A code that has not been submitted is an
+#: account that has not been handed over, so the hold is the last moment at which stopping is
+#: still free (**D44**) — and a zero-second hold is no moment at all. And a bot that is sent a
+#: six-digit code in the same instant it asked for one is not behaving like the person these
+#: buyers believe they are dealing with; half a second of thinking costs nothing and reads as
+#: a human typing.
+#:
+#: A floor, not a value: `otp_submit_delay_seconds` is the operator's setting and defaults to
+#: a full second. This only stops it being set low enough to matter.
+MIN_OTP_HOLD_SECONDS = 0.5
+
 #: How long one slice of a patient `await` waits before looking again.
 #:
 #: An edit fires no `NewMessage`, so when the live listener hears nothing the wait falls back
@@ -748,9 +761,16 @@ class DialogueInterpreter:
                     # and that pause is the last moment at which being wrong is still free: a
                     # code that has not been submitted is an account that has not been handed
                     # over. A stop landing inside the window therefore actually stops it.
-                    delay = float(
-                        step.get("delay_s", app_settings.value("otp_submit_delay_seconds"))
-                    )
+                    # A dialogue that names its own hold is taken at its word — that is buyer
+                    # data (**D17**), and the tests use it to run fast. Everything else is the
+                    # operator's setting, floored: see MIN_OTP_HOLD_SECONDS.
+                    if "delay_s" in step:
+                        delay = float(step["delay_s"])
+                    else:
+                        delay = max(
+                            float(app_settings.value("otp_submit_delay_seconds")),
+                            MIN_OTP_HOLD_SECONDS,
+                        )
                     if delay > 0:
                         self._log("system", f"login code received; holding it {delay:g}s")
                         await asyncio.sleep(delay)

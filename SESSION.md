@@ -10024,3 +10024,65 @@ suite green; `npm run build` clean.
 `app/server/api/routes/selling.py` · `app/web/src/features/onboarding/GettingStarted.tsx` ·
 `tests/test_the_buyer_is_heard_out_before_the_code.py` ·
 `tests/test_p6_manual_sales_and_scan.py` · SESSION.md · docs/TODO.md.
+
+## 116 · 2026-09-02 — The first automated sale, and three things it showed
+
+§115 shipped and the operator ran it. Two Venezuelan numbers to TG-Lion, **2 of 2 offered, 2
+sold, $1.60 pending**, and the transcript is the fix in five lines:
+
+```
+00:09  buyer   [🇻🇪]-Send Code +584247735354
+00:10  system  the login code was already in the account's chat
+00:10  system  login code received; holding it 1s
+00:11  sent    «login code»
+00:11  buyer   Account Received completed-[ 🇻🇪 ] · Sell price: 0.80 USD ✓
+```
+
+Read the chat, found it waiting, held it, sent it, receipt back in the same second, both
+accounts signed out. The first fully automated sale this app has made.
+
+Three things to fix, all from watching it work.
+
+### The timeline had no bound, so it pushed everything else off the screen
+
+A receipt is not one line. TG-Lion's is six — a rule, then three bulleted facts — and TG GET's
+is four. Two accounts of that and the console grew past the window, taking the table, the four
+state boxes and the stop control up with it. The transcript is the one part of that panel with
+no natural length, so it is the part that gets a length: boxed, capped, and scrolled inside
+itself, with a bar that matches the ledger rather than the operating system's default slab —
+narrow, rounded, drawn in the page's own line colour, gutter reserved so the text does not
+shift sideways when the list outgrows the box.
+
+### "Signed out" is half of what happened
+
+`log_out()` ends the authorisation **and deletes the `.session` file**, and that deletion is
+the sale — it is the thing that cannot be undone and the reason every guard in this system
+exists. The panel said only *Signed out*. It now says **Signed out · session deleted**. The
+table column stays one word wide because it is a column; the whole fact is where there is room
+for it.
+
+### A code sent in the same instant it was asked for is not a person
+
+The hold before a code goes to the buyer is the operator's setting, and Site Settings can take
+it to zero. Two reasons that should not be possible, and the second is the operator's own. A
+code that has not been submitted is an account that has not been handed over, so the hold is
+the last moment at which stopping is still free (**D44**) — and a zero-second hold is no moment
+at all. And a bot handed six digits in the same instant it asked for them is not behaving like
+the person these buyers believe they are dealing with.
+
+`MIN_OTP_HOLD_SECONDS = 0.5` is a floor, not a value: the setting still defaults to a full
+second and the operator still owns it above the floor. A dialogue step that names its own
+`delay_s` is taken at its word, because that is buyer data (**D17**) — and because it is what
+lets this suite run a hundred dialogues without waiting a minute for them.
+
+### Verified
+
+Three new tests: the floor's value, a setting of zero still holding half a second and saying
+so in the transcript, and a dialogue naming its own hold still running fast. Full suite green;
+`npm run build` clean.
+
+### Files
+
+`app/web/src/features/inventory/RunConsole.tsx` · `app/web/src/styles.css` ·
+`app/server/services/selling.py` · `tests/test_the_login_code_is_held_before_it_is_sent.py` ·
+SESSION.md · docs/TODO.md.

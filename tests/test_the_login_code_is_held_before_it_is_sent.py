@@ -159,3 +159,70 @@ async def test_a_dialogue_step_may_set_its_own_hold(fake) -> None:
     interpreter = await _read_otp(fake, delay=0.25)
 
     assert any("holding it 0.25s" in t for t in _texts(interpreter))
+
+
+# --- the floor -----------------------------------------------------------------------------
+
+
+async def test_the_hold_has_a_floor(fake) -> None:
+    """Half a second, whatever the setting says.
+
+    Two reasons, and the second is the operator's. A code that has not been submitted is an
+    account that has not been handed over, so the hold is the last moment at which stopping is
+    still free (**D44**) — and a zero-second hold is no moment at all. And a bot sent a
+    six-digit code in the same instant it asked for one is not behaving like the person these
+    buyers believe they are dealing with; half a second of thinking reads as somebody typing.
+    """
+    assert selling.MIN_OTP_HOLD_SECONDS == 0.5
+
+
+async def test_setting_the_delay_to_zero_still_holds_the_floor(fake) -> None:
+    """The setting is the operator's. The floor under it is not theirs to remove."""
+    import time
+
+    from app.server.infra.db import session_scope
+    from app.server.services import app_settings
+
+    with session_scope() as session:
+        app_settings.set_value(session, "otp_submit_delay_seconds", 0)
+    app_settings.reset_cache()
+
+    seller = await fake.seller_session("10000000000", Path("seller.session"))
+    account_client = await fake.account_session(
+        AccountCredential(
+            phone=SELL_PHONE,
+            session_path=Path("account.session"),
+            api_id=1,
+            api_hash="h",
+            device_fingerprint={},
+        )
+    )
+    interpreter = selling.DialogueInterpreter(
+        seller,
+        account_client,
+        PinnedPeer(peer_id=TGLION_PEER, handle="@TGLionAPI_bot"),
+        SimpleNamespace(code_attempts=1, code_wait_seconds=1),
+        dry_run=False,
+    )
+    interpreter.buyer_acknowledged = True
+
+    started = time.monotonic()
+    # No `delay_s` in the step, so the setting decides — and the floor decides the setting.
+    await interpreter.run([{"step": "read_otp", "attempts": 1, "wait_s": 1}], SELL_PHONE)
+    elapsed = time.monotonic() - started
+
+    assert interpreter.otp_submitted is True
+    assert elapsed >= 0.5, f"the code went out after {elapsed:.2f}s, with no time to stop it"
+    assert any("holding it 0.5s" in t for t in _texts(interpreter))
+
+
+async def test_a_dialogue_that_names_its_own_hold_is_taken_at_its_word(fake) -> None:
+    """A buyer's script is data (**D17**). The floor guards the setting, not the rulebook —
+    which is also what lets this suite run a hundred dialogues without waiting a minute."""
+    import time
+
+    started = time.monotonic()
+    interpreter = await _read_otp(fake, delay=0)
+
+    assert interpreter.otp_submitted is True
+    assert time.monotonic() - started < 0.5

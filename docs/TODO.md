@@ -7,7 +7,15 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §115 — **the automated run and the hand-sale read
+Last updated: **2026-09-02** (SESSION.md §116 — **the first fully automated sale**: two
+Venezuelan numbers to TG-Lion, 2 of 2 offered, 2 sold, $1.60 pending, with the transcript
+reading *"the login code was already in the account's chat"* — §115's fix, working. Three
+things came off watching it: the console timeline is boxed and scrolled, because a six-line
+receipt pushed the table and the stop control off the window; the panel says *Signed out ·
+session deleted* rather than half of it; and the hold before a code reaches the buyer has a
+**0.5 s floor**, because Site Settings could take it to zero and a code handed over in the
+same instant it was asked for leaves no moment to stop and does not read as a person.
+§115 — **the automated run and the hand-sale read
 the same login code from the same chat, and only one of them read it properly.** A run's
 `read_otp` called the update listener alone, three times; the hand-sale asks the account's
 own service chat first. With the account's connection resetting every few seconds the push

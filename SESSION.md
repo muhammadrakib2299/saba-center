@@ -10385,3 +10385,79 @@ rather than *Reading*.
 `SESSION.md` · `docs/TODO.md` · `app/web/src/features/imports/useImportRun.ts` ·
 `app/web/src/features/imports/ImportWizard.tsx` ·
 `app/web/src/features/imports/ImportReportModal.tsx`.
+
+---
+
+## 121 · 2026-09-02 — Everything in the header that was not the title
+
+Every page header carried a summary line under its title. Read as a list, which is how the
+operator read it back:
+
+```
+Dashboard          9 sellable across 4 countries
+Inventory          34 accounts · 9 sellable · 8 ready to sell
+Sales              0 sales since 8/3/2026
+Buyers             4 configured · 4 active · 4 allowed to sell live
+Imports            9 deliveries · 214 taken in · 34 admitted · 176 set aside · 9 sellable now
+Telegram accounts  1 connected · prices 14s old
+Settings           v0.1.0 · D:\projects\SB Pro\TG_Sell_Automation\data
+Activity log       821 events in this window
+```
+
+> *"every page have this title, remove all and the search set left side"*
+
+Two things wrong with them, and the second explains the first half of the instruction.
+
+They were **second titles**. Sixteen pixels under a fifteen-pixel heading, in muted ink, on
+every screen — so the eye learned to skip the whole block, heading included. §1.4 asks a screen
+to state what it is showing; it does not ask for it in the title bar, and a line nobody reads
+states nothing.
+
+And they were **pushing the search across the bar**. The global search lives in the header's
+left cluster on purpose — it is how you *leave* a page, so reading order puts it before the
+page's own actions. But it sits after the title block, and a title block carrying *9 deliveries
+· 214 taken in · 34 admitted · 176 set aside · 9 sellable now* is six hundred pixels wide. The
+search was at x≈680 of 1536, adrift in the middle. It is 29px after the title now.
+
+### The facts did not go anywhere
+
+None of those numbers was lost, because none of them was only there. They live where they are
+used: quick-filter tab counts, the table's totals row, the outcome bar on a delivery row, the
+rail's badges, the panels themselves. A count nobody can click is decoration; the same count on
+the tab that filters by it is a control.
+
+What came out with them was the work done only to compute them — a `readiness-summary` query on
+Inventory, a `health` query on Settings, an `onboarding` query on Profile, and four helpers.
+Three fewer requests per page load, which was never the point but is not nothing.
+
+### One subtitle survives
+
+The connected-account page's is a **breadcrumb** — *‹ Telegram accounts › +49…* — and it is the
+only way back to the list. Navigation is not a summary, and removing it would strand the page.
+`PageHeader` keeps the prop for it.
+
+### Then the other two things in the bar
+
+**The icon.** Every header opened with the same glyph the rail was already showing, selected,
+two hundred pixels to the left. A second answer to *which page am I on*, in the one spot the
+title needs. Eleven of them, and the prop with them.
+
+**The search, everywhere but the Dashboard.** It leads the header because it is how you *leave*
+a page — and leaving is a thing you do from the screen you arrive at, not from the one you are
+working in. Drawn on nine headers it was nine copies of one affordance; drawn on the Dashboard
+it is a starting point. `Ctrl+K` is untouched and still opens the palette from any page, which
+is what makes removing the button cheap rather than lossy.
+
+Every header is now: title, then the page's own actions. Nothing else.
+
+### Verified
+
+Nine routes walked: no subtitle, no icon left of the title, title flush at 232px on every one,
+and the search button present on `/dashboard` alone. `Ctrl+K` on `/imports` opens the palette
+focused on *"Go to a screen, run an action, or type a number…"*. Typecheck and build clean.
+
+### Files
+
+`SESSION.md` · `docs/UI-UX.md` · `docs/TODO.md` · `app/web/src/App.tsx` ·
+`app/web/src/components/ui.tsx` (`PageHeader` loses `icon`) · all ten feature pages ·
+`app/web/src/features/imports/ImportHistory.tsx` (`historyTotals` removed with the line it fed).

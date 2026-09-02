@@ -14,9 +14,29 @@ one irreversible button feel deliberate. Everything else is subtraction.
    destructive, grey `held`. If everything is coloured, the red button stops meaning anything.
 3. **Destructive actions look different and cost more.** Red, separated from safe actions, and
    above a threshold they require typing the buyer's name.
-4. **Every screen states what it is showing.** "107 sellable · filtered to TH · 21 shown ·
-   prices 4 min old" beats an unlabelled table. The predecessor hid history behind a config
-   date (**C8**) — never again.
+4. **Every screen states what it is showing — in the working area, not the title bar.**
+   "107 sellable · filtered to TH · 21 shown · prices 4 min old" beats an unlabelled table. The
+   predecessor hid history behind a config date (**C8**) — never again.
+
+   Where it says so changed on 2026-09-02. Every page header carried a summary line under its
+   title, and eight of them read as a second title the eye had to skip: *9 sellable across 4
+   countries*, *34 accounts · 9 sellable · 8 ready to sell*, *v0.1.0 · D:\…*. They also pushed
+   the global search — which is how you *leave* a page — into the middle of the bar. The
+   headers are one line now: icon, title, search. The facts did not go anywhere; they live
+   where they are used, in quick-filter tab counts, a totals row, a table's own state column,
+   the rail's badges. A count nobody can click is decoration; the same count on the tab that
+   filters by it is a control.
+
+   The one surviving header subtitle is the connected-account page's **breadcrumb**, which is
+   navigation rather than a summary and is the only way back to the list.
+
+   The header lost two more things the same day. **The page icon**: every header opened with
+   the same glyph the rail was already showing, selected, two hundred pixels to the left — a
+   second answer to *which page am I on*, in the one spot the title needs. And **the search
+   box, everywhere but the Dashboard**: it is how you *leave* a page, which is a thing you do
+   from the screen you arrive at, not from the one you are working in. Drawn on nine headers
+   it was nine copies of one affordance. `Ctrl+K` is unchanged and opens the palette from any
+   page. Every header is now: title, then the page's own actions.
 5. **Money is always two numbers when it can be:** what was promised and what was paid.
 6. **No modal unless the choice is irreversible or blocking** — except the import report,
    which the operator asked for and which deserves to be read rather than noticed.
@@ -466,16 +486,17 @@ price channels, and the legacy ledger it was migrated from.
 
 ```
 /imports
-├── Header      "3 deliveries · 112 taken in · 19 admitted · 92 set aside · 13 sellable now"
+├── Header      "Imports"                              (title only: no icon, no subtitle)
 ├── Take delivery — a five-step rail, one panel, the step body swapped underneath it
 │      Folder → Pre-scan → Review → Import → Health scan
 └── Tabs        History · Dead & broken        (the table has a floor of ~12 rows)
 ```
 
-**No stat tiles.** The counts live in the header line, not in a row of big-number cards above
-the work: §1.1 is *density over decoration*, and a tile row costs ninety pixels of the table to
-repeat one sentence. Tiles are kept where the figures *are* the content — the Review step and
-the report modal.
+**No stat tiles, and no header summary.** §1.1 is *density over decoration*: a tile row costs
+ninety pixels of the table to repeat one sentence, and a subtitle under the title reads as a
+second title. The counts live where they are used — the tab badges, the table's totals row, the
+outcome bar on each delivery. Tiles are kept where the figures *are* the content: the Review
+step and the report modal.
 
 **The rail is derived, never stored.** A preview exists or it does not; an `import_path` task
 is live or terminal; `GET /imports/{id}/scan` says `done` or it does not. Storing a `stage`
@@ -612,7 +633,7 @@ count ever passes ~12 the same data goes into a `DataTable`; the grid is not loa
 
 ```
 /profile
-├── Header      "3 connected · 1 need attention · prices 4 min old"   [Sync all] [+ Connect]
+├── Header      "Telegram accounts"                     [Sync all] [+ Connect]
 ├── Banner      only when something is wrong, naming the account and the consequence
 ├── Stat row    Connected · Reading prices · Conversations · Last checked
 └── Card grid   2-up ≥1280px · 1-up below — avatar · label · @username · id · role chip ·

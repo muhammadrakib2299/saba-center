@@ -192,12 +192,6 @@ export function ActivityPage() {
     <Page>
       <PageHeader
         title="Activity log"
-        icon={<Icon.ActivityLog size={17} {...ICON} />}
-        subtitle={
-          events.isLoading
-            ? "Reading the record"
-            : `${total.toLocaleString()} event${total === 1 ? "" : "s"} in this window`
-        }
         actions={
           <Button onClick={() => events.refetch()} loading={events.isFetching}>
             <Icon.Refresh size={12} {...ICON} />

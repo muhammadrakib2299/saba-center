@@ -82,7 +82,6 @@ export function BuyersPage() {
 
   const all = buyers.data ?? [];
   const live = all.filter((buyer) => buyer.live_runs_enabled).length;
-  const active = all.filter((buyer) => buyer.active).length;
   // "Reachable" is the number that actually answers *can I sell to this?* — a buyer no
   // connected account can see is configuration, not a route to money.
   const reachable = all.filter((buyer) => buyer.sources.length > 0).length;
@@ -94,12 +93,6 @@ export function BuyersPage() {
     <Page>
       <PageHeader
         title="Buyers"
-        icon={<Icon.Buyers size={17} {...ICON} />}
-        subtitle={
-          buyers.data
-            ? `${buyers.data.length} configured · ${active} active · ${live} allowed to sell live`
-            : "Loading buyers"
-        }
         actions={
           <Button onClick={() => buyers.refetch()} loading={buyers.isFetching}>
             <Icon.Refresh size={12} {...ICON} />

@@ -7,7 +7,17 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §120 — **the report stopped opening itself**. It was
+Last updated: **2026-09-02** (SESSION.md §121 — **the page-header summary lines removed**.
+Eight of them, one per page, sixteen pixels under the heading in muted ink, which is where the
+eye learns to skip a block; and a title block six hundred pixels wide was pushing the global
+search into the middle of the bar. §1.4 asks a screen to state what it is showing, not to do it
+in the title bar. Every fact survives where it is used -- tab counts, totals rows, outcome bars,
+rail badges -- and three queries that existed only to feed those lines came out with them. The
+one surviving subtitle is the connected-account breadcrumb, which is navigation. The page icon
+went too -- eleven copies of the glyph the rail was already showing, selected, two hundred
+pixels to the left -- and the search box now appears on the Dashboard alone, because leaving a
+page is something you do from the screen you arrive at; Ctrl+K still opens the palette
+anywhere. §120 — **the report stopped opening itself**. It was
 throwing a dialog carrying the verdict, the counts, the health scan and the actions over a step
 already carrying all four, so finishing an import began with dismissing something; §1.6 allows
 that dialog *because the operator asked for it*, and unasked is the case the exception does not

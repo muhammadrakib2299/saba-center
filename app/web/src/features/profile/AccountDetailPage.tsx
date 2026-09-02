@@ -155,7 +155,7 @@ export function AccountDetailPage() {
   if (seller.isError && seller.error instanceof ApiError && seller.error.problem.status === 404) {
     return (
       <Page>
-        <PageHeader title="Account" icon={<Icon.Phone size={17} {...ICON} />} />
+        <PageHeader title="Account" />
         <PageFill>
           <EmptyState
             title="No such connected account"
@@ -179,7 +179,6 @@ export function AccountDetailPage() {
     <Page>
       <PageHeader
         title={name}
-        icon={<Icon.Phone size={17} {...ICON} />}
         subtitle={
           <button className="press inline-flex items-center gap-1 hover:text-ink" onClick={() => navigate("/profile")}>
             <Icon.ChevronLeft size={11} {...ICON} />

@@ -257,15 +257,3 @@ export function ImportHistory({
   );
 }
 
-/** Used by the page header, so the summary line and the table cannot disagree. */
-export function historyTotals(rows: ImportSummary[]) {
-  return rows.reduce(
-    (sum, row) => ({
-      taken: sum.taken + row.found_pairs,
-      admitted: sum.admitted + row.admitted,
-      refused: sum.refused + row.refused,
-      running: sum.running + (row.status === "running" ? 1 : 0),
-    }),
-    { taken: 0, admitted: 0, refused: 0, running: 0 },
-  );
-}

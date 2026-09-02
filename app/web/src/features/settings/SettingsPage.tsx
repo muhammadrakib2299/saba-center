@@ -81,7 +81,6 @@ export function SettingsPage() {
   };
   const [confirmBackup, setConfirmBackup] = useState(false);
 
-  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
   const proxies = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: api.jobs, refetchInterval: 60_000 });
 
@@ -114,10 +113,6 @@ export function SettingsPage() {
     <Page>
       <PageHeader
         title="Settings"
-        icon={<Icon.Settings size={17} {...ICON} />}
-        subtitle={
-          health.data ? `v${health.data.version} · ${health.data.data_dir}` : "Reading status"
-        }
       />
 
       <PageFill>

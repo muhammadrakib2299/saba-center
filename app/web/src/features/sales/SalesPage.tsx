@@ -392,12 +392,6 @@ export function SalesPage() {
       {reconciling && <ReconcileModal onClose={() => setReconciling(false)} />}
       <PageHeader
         title="Sales"
-        icon={<Icon.Sales size={17} {...ICON} />}
-        subtitle={
-          summary.data
-            ? `${summary.data.count} sales since ${new Date(from).toLocaleDateString()}`
-            : "Adding it up"
-        }
         actions={
           <>
             <Button onClick={() => setReconciling(true)}>

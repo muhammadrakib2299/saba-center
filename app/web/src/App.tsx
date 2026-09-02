@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError } from "./api/client";
@@ -183,6 +183,7 @@ function useCramped(): boolean {
 
 function Shell() {
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const tour = useTour();
   const { theme, setTheme } = useTheme();
@@ -315,11 +316,17 @@ function Shell() {
     [navigate, tour, theme, setTheme],
   );
 
+  /* The search box is drawn on the Dashboard and nowhere else.
+     It leads the header, on the left beside the page title, because it is how you *leave* a
+     page — but on a page you are working in, a box that only opens the palette is a control
+     the rail already offers and Ctrl+K opens from anywhere. Drawn on nine headers it was
+     nine copies of the same affordance; drawn on the one screen you arrive at, it is a
+     starting point. The shortcut is unchanged and still works on every page. */
+  const onDashboard = location.pathname === "/dashboard" || location.pathname === "/";
+
   const tools = useMemo(
     () => ({
-      // Search leads, on the left beside the page title: it is how you leave this page, so
-      // it reads before the page's own actions rather than competing with them on the right.
-      lead: (
+      lead: onDashboard ? (
         <button
           type="button"
           onClick={() => setPalette(true)}
@@ -331,7 +338,7 @@ function Shell() {
           <span className="w-[120px] text-left">Search or jump…</span>
           <Kbd>Ctrl K</Kbd>
         </button>
-      ),
+      ) : null,
       // The right is the state of the machine, worst-first: the guard, then help, then the
       // bell.
       trail: (
@@ -345,7 +352,7 @@ function Shell() {
         </>
       ),
     }),
-    [],
+    [onDashboard],
   );
 
   return (

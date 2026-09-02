@@ -70,14 +70,15 @@ export const HeaderToolsContext = createContext<HeaderTools>({});
 export function PageHeader({
   title,
   subtitle,
-  icon,
   actions,
   tools,
   tourId,
 }: {
   title: string;
+  /** Only the connected-account page uses this now, for a breadcrumb. It is deliberately not
+   *  a place for a summary line: eight of those read as second titles and were removed on
+   *  2026-09-02 (§1.4). */
   subtitle?: ReactNode;
-  icon?: ReactNode;
   actions?: ReactNode;
   tools?: ReactNode;
   tourId?: string;
@@ -87,10 +88,9 @@ export function PageHeader({
     <header className="shrink-0 border-b border-line bg-surface" data-tour={tourId}>
       <div className="flex h-[56px] items-center justify-between gap-4 px-4">
         <div className="flex min-w-0 items-center gap-3">
-          {/* The icon is drawn plain, in the same ink as the subtitle. It used to sit in a
-              tinted tile, which made every page header start with a small blue button that
-              did nothing. */}
-          {icon && <span className="shrink-0 text-faint">{icon}</span>}
+          {/* No icon. Every header used to open with the same glyph the rail was already
+              showing, selected, two hundred pixels to the left — a second copy of the answer
+              to "which page am I on", in the one spot the title needs. */}
           <div className="min-w-0">
             <h1 className="truncate text-[15px] font-semibold leading-tight text-ink">{title}</h1>
             {subtitle && (

@@ -25,8 +25,8 @@ import { api } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
-import { Page, PageFill, PageHeader, Panel, Tabs, plural } from "../../components/ui";
-import { ImportHistory, historyTotals } from "./ImportHistory";
+import { Page, PageFill, PageHeader, Panel, Tabs } from "../../components/ui";
+import { ImportHistory } from "./ImportHistory";
 import { ImportReportModal } from "./ImportReportModal";
 import { ImportWizard } from "./ImportWizard";
 import { QuarantinePanel, quarantineCount } from "./QuarantinePanel";
@@ -45,7 +45,6 @@ export function ImportsPage() {
   const [tabBarControls, setTabBarControls] = useState<HTMLElement | null>(null);
 
   const rows = useMemo(() => run.imports.data ?? [], [run.imports.data]);
-  const totals = useMemo(() => historyTotals(rows), [rows]);
   /** One grouping, one number: the tab badge, the tile and the table all count the same
    *  **numbers**, never the files — and it agrees with the rail, which asks `/health`.
    *
@@ -78,25 +77,6 @@ export function ImportsPage() {
     <Page>
       <PageHeader
         title="Imports"
-        icon={<Icon.Imports size={17} {...ICON} />}
-        subtitle={
-          run.imports.isLoading ? (
-            "Reading the history"
-          ) : rows.length === 0 ? (
-            "Take a folder of .session and .json pairs into stock. Your files are copied, never moved."
-          ) : (
-            <>
-              <strong className="font-semibold text-ink">{plural(rows.length, "delivery", "deliveries")}</strong>
-              {" · "}
-              {totals.taken} taken in · {totals.admitted} admitted
-              {setAside > 0 && <> · {setAside} set aside</>}
-              {(run.health.data?.sellable ?? 0) > 0 && (
-                <> · {run.health.data?.sellable} sellable now</>
-              )}
-              {totals.running > 0 && <> · {totals.running} running now</>}
-            </>
-          )
-        }
       />
 
       <PageFill>

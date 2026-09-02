@@ -80,3 +80,10 @@ desktop.ini
 # A throwaway instance for reviewing the screens (scripts/serve_demo.py): fake sessions, a
 # fixture vault, its own database. Same rule as data/: never publish it.
 data.demo/
+
+# A recorded browser session (docs/OPERATIONS.md §8, the NewOne mini-app capture). A HAR of a
+# Telegram mini app carries the `initData` blob — a bearer credential for that session — and the
+# numbers being sold. Read it with scripts/read_miniapp_capture.py, commit the document it
+# writes, never the capture.
+*.har
+*.har.gz

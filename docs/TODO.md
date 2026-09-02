@@ -7,7 +7,14 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §123 — **NewOne cannot be automated yet, and the dry
+Last updated: **2026-09-02** (SESSION.md §124 — **the reading half of the NewOne capture is
+built**. `scripts/read_miniapp_capture.py` turns a recorded session into the observation **D20**
+demands: backend host, where the credential rides, every endpoint with its payload keys and
+types, and the call order — with every value redacted unless it is a short word naming a state,
+because `status` is a secret to nobody and is what a rulebook is made of. Its own test found the
+bug in it: the first draft showed one sample per endpoint and so dropped `paid`, the terminal
+state, from an order poll that also returned `verifying`. A capture can never be committed —
+`.gitignore` refuses `*.har` and `scan_secrets.py` refuses it on purpose. §123 — **NewOne cannot be automated yet, and the dry
 run stopped pretending otherwise**. Ninety days of conversation with `@Virtual_Nuumberr_bot` is
 `/start` and *"Choose an app below"*: it is a mini app, seeded with no dialogue on purpose
 (**D20**), and **[Q13]** — the capture — is what stands between it and a normal adapter. The
@@ -774,6 +781,12 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       through `requestWebView` and the requests recorded, after which the `MiniAppAdapter` is
       ordinary work. Marked blocked-on-the-operator because only a real sale produces the
       traffic to observe.
+
+      **The reading half is built (§124).** `docs/OPERATIONS.md` §8 is the procedure and
+      `scripts/read_miniapp_capture.py` turns the HAR into a reviewable document with every
+      value redacted. What is left is one recorded sale — and, if the app refuses a number, a
+      second capture of *that*, because "already sold", "country full" and "active session" are
+      the replies a rulebook is mostly made of and a happy path cannot supply them.
 
 - [ ] **[Q2] TG-LioN's withdrawal flow past the network choice.** `/withdraw` answers *Select
       the network to pull:* with TRC-20 | TRX and BEP-20 | USDT. What it asks for next —

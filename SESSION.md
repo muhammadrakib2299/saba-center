@@ -10571,3 +10571,65 @@ loudly rather than quietly reopening the path this guard sits behind. Full suite
 
 `SESSION.md` · `docs/TODO.md` · `app/server/services/selling.py` ·
 `tests/test_a_buyer_with_no_script_is_refused_for_free.py`.
+
+---
+
+## 124 · 2026-09-02 — The half of the capture a machine can do
+
+§123 established that NewOne cannot be automated until its mini app is observed, and that only a
+real sale produces the traffic to observe. That leaves the operator with a one-shot job and no
+tooling: record a sale, and then what? A HAR is thirty megabytes of Telegram's own chatter with
+about twenty calls that matter buried in it, and it carries the one thing that must never reach
+a repository — `initData`, which is a bearer credential for that session — beside the numbers
+being sold.
+
+So the capture is now a procedure with a reader, and the reader is built so its output is safe
+to commit.
+
+**`scripts/read_miniapp_capture.py`** takes the HAR and writes the observation: the backend
+host, where the credential rides, every endpoint with its method, status codes, payload keys and
+types, and the calls **in the order they happened** — which is the part that reveals the sale
+flow. Telegram's own hosts and the analytics beacons are dropped, `/orders/8814/status` and
+`/orders/9902/status` collapse to one endpoint, and every value is redacted unless it is a short
+non-numeric word that names a state.
+
+That last exception is the whole point of the tool. `status` is a secret to nobody and is what a
+rulebook is made of.
+
+**The test found the bug in it.** The first draft printed the *first* response per endpoint —
+one sample of a thing whose entire interest is its range. Polling an order returns `verifying`
+and then `paid`, and the document showed only `verifying`: it dropped the terminal state, which
+is the classifier's most important marker. Values are unioned across every call now:
+
+```
+- values seen: `status` in {paid, verifying}
+- values seen: `country` in {ph, sz} · `status` in {open}
+```
+
+**And the capture itself can never be committed.** `.gitignore` refuses `*.har` by accident;
+`scan_secrets.py` refuses it on purpose, so a `git add -f` still meets the pre-commit hook and
+CI. Both are asserted by a test, because the runbook promises it in writing.
+
+`OPERATIONS.md` §8 is the procedure: Chrome rather than the desktop client (a desktop webview
+cannot be recorded), **Preserve log** on before the app is opened, one complete sale *including
+what the app shows afterwards* — the endpoints reporting an outcome only appear after the
+handover — and a second capture of a **refusal** if one happens, because "already sold",
+"country full" and "active session" are three of the replies a rulebook mostly consists of and a
+happy path cannot supply them.
+
+### What is still the operator's
+
+The sale. Everything above is ready for a capture that does not exist yet, and the capture needs
+someone to hand over a login code and sign an account out.
+
+### Verified
+
+Five tests over a synthetic capture with a planted `initData`, bearer token, phone number and
+balance: none survives into the document, and the endpoint shapes, the auth carriers and the
+enum sets all do. Full suite green.
+
+### Files
+
+`SESSION.md` · `docs/OPERATIONS.md` · `docs/TODO.md` · `.gitignore` ·
+`scripts/read_miniapp_capture.py` · `scripts/scan_secrets.py` ·
+`tests/test_a_capture_is_read_without_keeping_its_secrets.py`.

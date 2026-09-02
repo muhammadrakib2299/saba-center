@@ -10500,3 +10500,74 @@ Typecheck and build clean.
 
 `SESSION.md` · `docs/UI-UX.md` · `docs/TODO.md` · `app/web/src/components/ui.tsx` ·
 `app/web/src/App.tsx`.
+
+---
+
+## 123 · 2026-09-02 — The buyer that cannot be automated, and the rehearsal that pretended it could
+
+The operator asked for the selling automation to be built and perfected for
+`@Virtual_Nuumberr_bot`, naming six accounts to sell through it. The bot is **NewOne Receiver**,
+already configured, already live-enabled, and the best-paying buyer for all six numbers.
+
+It is also the one buyer that has no script, and the record says why in two messages. The whole
+of ninety days of conversation with it:
+
+```
+→  /start
+←  Welcome! 👋  Choose an app below to get started.
+   You can also use the ☰ menu button next to the message box anytime.
+```
+
+Both at `2026-08-21T15:02:23`. **0 sold, 0 received, 0 rejected** — against TG GET's 512
+messages and 39 sales, and TG-Lion's 743 and 27. It answers `/start` with a mini-app button and
+nothing else, which is exactly what `transport = mini_app` and `entry = "＋ Sell account, inside
+the mini app"` were seeded to mean (**D20**). `buyer.dialogue` is empty, and `expects_otp` is
+false because it is *derived* from the absent `read_otp` step rather than asserted.
+
+So there was no automation to perfect. There is a **capture** to do first, and it is already
+written down as **[Q13]** and ROADMAP P5: one session observing what the mini app calls through
+`requestWebView`, then a `MiniAppAdapter` under the same gates as the chat buyers.
+
+### What the app already said, correctly
+
+`POST /sell/runs/preview` for exactly those six numbers:
+
+```
+count 6 · expected_revenue_cents 304 · per_country {sz: 4, ph: 2}
+live_blockers ["NewOne Receiver settles manually in v1"]
+```
+
+Four Eswatini at $0.60 ready, two Philippines at $0.32 held back by `other_sessions` — a buyer
+that wants sole possession will refuse to verify those two.
+
+### The hole that was there, and the one that was not
+
+Pre-flight checks availability, 2FA, prior offers, country capacity, staleness and the exit, and
+never whether the buyer has anything to say. That looked like a landmine — `run()` walks
+`dialogue or []`, returns `""` for an empty script, and **B6** blocks a second offer of a number
+to a buyer for ever.
+
+It was not one, and the test written to prove it disproved it: `run_offers` refuses any buyer
+without automated settlement *before it writes a row*. The live path was never exposed.
+
+What was exposed is the **dry run**, which skips that gate — `if not dry_run and not
+buyer.supports_automated_settlement` — and walked the empty script to its end, producing a
+rehearsal with an empty transcript and no stated reason. Nothing was destroyed by it (**B25**:
+the interpreter has no verb that signs an account out, and a dry run is not an offer), but a
+rehearsal that reports nothing and explains nothing is a screen that teaches an operator to
+distrust rehearsals.
+
+Pre-flight now refuses a scriptless buyer and says what to do instead — *"NewOne Receiver has no
+selling script, so a run has nothing to send. Sell to this buyer by hand from Inventory."* A
+pre-flight stop is an `ABORTED` row, which B6 does not count, so the refusal costs the account
+nothing and it is offerable the day a script exists.
+
+### Verified
+
+Five tests, one of which pins the *existing* live gate so a future edit that moves it fails
+loudly rather than quietly reopening the path this guard sits behind. Full suite green.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md` · `app/server/services/selling.py` ·
+`tests/test_a_buyer_with_no_script_is_refused_for_free.py`.

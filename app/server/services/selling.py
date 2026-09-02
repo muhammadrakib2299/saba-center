@@ -213,6 +213,29 @@ def preflight(
     if buyer.requires_2fa_password and account.twofa_present and not account.twofa_password_enc:
         return PreflightResult(False, Verdict.NEEDS_2FA, "2FA is set and no password is stored")
 
+    # A buyer with no script cannot be sold to by a run, and saying so here is the difference
+    # between a free refusal and a burnt account.
+    #
+    # `run()` walks `buyer.dialogue or []`, so an empty script is not an error anywhere: the
+    # interpreter iterates zero steps, returns "", and the classifier is handed nothing to
+    # classify. What the offer row records is a real attempt — and **B6** blocks a second offer
+    # of the same number to the same buyer for ever after, so each account would spend its one
+    # chance at this buyer on a conversation that never happened.
+    #
+    # NewOne Receiver is exactly this shape and is `live_runs_enabled`: it sells through a
+    # Telegram **mini app**, not a chat, so it was seeded with no dialogue on purpose (**D20**)
+    # and the whole of its recorded conversation is `/start` and *"Choose an app below"*.
+    # Nothing in pre-flight noticed. A pre-flight stop is an `ABORTED` row, which B6 does not
+    # count, so refusing here costs the account nothing and it can be offered the day a script
+    # exists.
+    if not (buyer.dialogue or []):
+        return PreflightResult(
+            False,
+            Verdict.FAILED,
+            f"{buyer.display_name} has no selling script, so a run has nothing to send. "
+            "Sell to this buyer by hand from Inventory.",
+        )
+
     # **B6** — one number, one offer. But a *dry run* is not an offer: nothing was sent that
     # the buyer will remember, nothing was spent, and no account changed hands. Counting one
     # made the ritual every document prescribes impossible — dry-run three accounts, read the

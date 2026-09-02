@@ -7,7 +7,13 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-02** (SESSION.md §122 — **the page titles removed from the headers**,
+Last updated: **2026-09-02** (SESSION.md §123 — **NewOne cannot be automated yet, and the dry
+run stopped pretending otherwise**. Ninety days of conversation with `@Virtual_Nuumberr_bot` is
+`/start` and *"Choose an app below"*: it is a mini app, seeded with no dialogue on purpose
+(**D20**), and **[Q13]** — the capture — is what stands between it and a normal adapter. The
+live path was already refused before any row was written; the dry run was not, and walked an
+empty script to an empty transcript. Pre-flight now refuses a scriptless buyer with a reason and
+an alternative, as an `ABORTED` row that **B6** does not count. §122 — **the page titles removed from the headers**,
 which after §121 had left a bare word in a bar of its own directly right of a rail already
 showing that word, highlighted. The heading is `sr-only` rather than deleted: a screen reader
 has no rail to look at and a page with no `h1` has nothing to announce. The Dashboard's search,
@@ -756,9 +762,18 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ## 🔵 Open questions — need observation, not code
 
-- [ ] **[Q13] The NewOne mini app.** Automated settlement stays off until its API is observed
+- [!] **[Q13] The NewOne mini app.** Automated settlement stays off until its API is observed
       rather than guessed (**D20**). The record now holds its channel and its bot's welcome
       messages; the app itself is still unread.
+
+      **Confirmed 2026-09-02 (§123), and it is the blocker on selling to the best-paying buyer
+      for Eswatini and the Philippines.** Ninety days of conversation with
+      `@Virtual_Nuumberr_bot` is two messages — `/start` and *"Choose an app below"* — with 0
+      sold and 0 received. There is no chat protocol to script and no dialogue to write; the
+      next step is the capture, not code. What it needs is one session with the mini app open
+      through `requestWebView` and the requests recorded, after which the `MiniAppAdapter` is
+      ordinary work. Marked blocked-on-the-operator because only a real sale produces the
+      traffic to observe.
 
 - [ ] **[Q2] TG-LioN's withdrawal flow past the network choice.** `/withdraw` answers *Select
       the network to pull:* with TRC-20 | TRX and BEP-20 | USDT. What it asks for next —

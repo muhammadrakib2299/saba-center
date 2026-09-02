@@ -10874,3 +10874,60 @@ the price is not on record.
 ### Files
 
 `SESSION.md` · `docs/TODO.md` · `app/web/src/features/buyers/BuyersPage.tsx`.
+
+---
+
+## 129 · 2026-09-02 — Where the account→sales audit stands
+
+Stopping here for now. This is the state of it, so the next session does not re-derive it.
+
+### What was actually wrong
+
+One column. `offers.seller_account_id` was read by two features and written by none of the
+selling paths — 856 of 856 offers NULL — and everything the operator reported followed from it:
+
+| Reported | Cause |
+|---|---|
+| Sales page empty after swapping accounts | `earned_here()` needs an offer naming a held seller; none did |
+| Buyers showing `0 · $0.00` per buyer | the same predicate, on every card |
+| Nothing to do with disconnecting | a *fresh* account selling perfectly would also have shown $0.00 |
+
+The run had always recorded its seller on `SellRun`. The `Offer` beside it never copied it.
+
+### Fixed and verified live
+
+* **§125** — the offer records its seller; migration `e4b7a2c19f36` recovered 21 offers / 15
+  sales. The 827 hand sales stay NULL deliberately: the app is not in that conversation.
+* **§126** — Sales opens on *Every sale*; both populations counted on the control.
+  659 · $374.54 where it read 0 · $0.00.
+* **§127** — the run names the account it will speak through, and can be pointed at one.
+  With two accounts connected, `sellers_for`'s `created_at` ordering meant the newer account
+  would never have sold anything.
+* **§128** — Buyers: the account field is a control rather than a full-width band, cards lead
+  with the real total, and *never priced* replaces a `$0.00` that was true and unreadable.
+
+### Open, in the order I would take them
+
+1. **Inventory pre-selection.** Open `/inventory?availability=sellable` with genuinely eligible
+   accounts ticked, per-account sellable counts, and a stated reason beside the ones that are
+   not. `seller_choices` (§127) is the piece this builds on.
+2. **The forward audit.** Sales was traced *backwards* to its cause. The forward direction is
+   unverified: connect → sync → becomes sellable, and disconnect → *stops* being sellable. If a
+   stale-inventory bug exists, it lives there, and nothing yet proves it does not.
+3. **BOT-STAR has never stated a price** — 140 sales, all `unstated`. Should routing rank a
+   buyer it cannot price?
+4. **[Q13], still the expensive one.** The automation sold Eswatini and Philippine numbers to
+   TG-Lion at $0.40/$0.20 while NewOne quotes $0.60/$0.32 — roughly a third below the best
+   price on those countries, every time, because NewOne is a mini app a run cannot drive. The
+   reader is built (§124) and needs one recorded sale.
+
+### Not applicable, and worth saying once
+
+The brief this audit came from describes a multi-tenant microservices SaaS with an API gateway
+and a flat 12-hour verification window. None of that is this app: one operator, one vault, one
+FastAPI process over SQLite, and verification windows that are per buyer — NewOne 24h, TG GET
+by country, TG-Lion off its own receipt. The audit was run against what is here.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md`.

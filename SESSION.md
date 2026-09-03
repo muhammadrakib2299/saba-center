@@ -11674,6 +11674,35 @@ against the buyer's own chat without a clock. The column went 104px → 168px to
 beside `RelativeTime`. A shared date formatter does not belong in a feature folder that another
 feature has to reach into, and Sales is the second caller.
 
+### The Actions column, which was offering to mark a refused sale paid
+
+Asked to look at it, and it turned out to hold a real defect rather than a layout question.
+
+The cell branched on `verified_at` alone — `row.verified_at ? "back to pending" : "mark
+verified"` — which is **two answers to a three-state fact**. A refused sale has no
+`verified_at`, so it fell into the else, and beside a number TG-Lion had said
+`❄️ Freeze +26876753314 No Add` about, the pinned action was a green tick reading *"Mark
+verified — you have seen the buyer credit this."*
+
+This is §101's bug in the action rather than in the column it fixed: *"Verified showed two
+states over a three-state fact."* The column was corrected then; the button beside it kept the
+boolean. It was unreachable until §135 taught reconciliation to read refusals at all — this
+machine had **zero** refused sales that morning and two by the afternoon — which is also why
+TODO's *"the `refused` pill has never been rendered"* had stood so long.
+
+**A refusal now gets no button.** Not a different one: none. `rejected_at` is the buyer's own
+word, and `/sales/{id}/unverify` already refuses to touch it in as many words — *"nothing here
+should be able to write it by looking like an undo"*. There is no endpoint to un-refuse a sale
+because there should not be one: recovering a refused number means offering it again
+(**[Q16]**, TG-Lion's seven-day window), not editing the ledger to say it was paid. The cell
+shows `—` with that sentence on hover.
+
+**The column stays.** It was the other option on the table — fold the action onto the *Verified*
+pill and reclaim 76px — and it is the wrong trade on this screen: a status badge that silently
+changes the books when clicked is a worse affordance than a button that looks like one, and
+manual verification is now a *correction* path (783 of 789 sales are verified by the buyer's own
+message) which is exactly the kind of action that should be deliberate rather than convenient.
+
 ### And the Filters button
 
 Gone, at the operator's word, by taking the five `filter:` declarations off the columns — which

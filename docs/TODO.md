@@ -358,6 +358,18 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       narrow a three-day window was a fifth way to hide rows on a screen that exists to show
       them.
 
+- [x] **The Actions column offered to mark a *refused* sale paid** (fixed §136). It branched on
+      `verified_at` alone — two answers to a three-state fact — so a refused sale fell into the
+      else and got a green tick reading *"Mark verified — you have seen the buyer credit this"*
+      beside a number the buyer had said `Freeze … No Add` about. §101's bug in the action
+      rather than the column it fixed, unreachable until §135 made reconciliation read refusals
+      and live on two rows the moment it did. A refusal now gets no button at all: `rejected_at`
+      is the buyer's word, `unverify` already refuses to touch it, and recovering a refused
+      number means offering it again (**[Q16]**), not editing the ledger.
+
+      This also closes *"the `refused` pill has never been rendered"* below — it renders now,
+      on two rows, which is how the defect beside it was found.
+
 ---
 
 ## 🔴 The reconciler had lost its place (SESSION §135)

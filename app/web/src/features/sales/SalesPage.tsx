@@ -758,15 +758,36 @@ export function SalesPage() {
               // The table pins these right and gives them a header. As a column with
               // `pin: "right"` they landed between Verified and Source with a blank
               // heading — that option is declared on Column and does nothing.
-              // One column, one question: is this money confirmed? The two actions are the
-              // answers to it, and they are mutually exclusive — a pending sale can be marked
-              // verified, a verified one can be put back. Icons because the words were already
-              // in the Verified column two cells to the left, said better.
+              // One column, one question: is this money confirmed?
+              //
+              // **Three states, three answers.** This branched on `verified_at` alone, which is
+              // §101's bug in the action rather than in the column it fixed: a *refused* sale
+              // has no `verified_at`, so it fell into the else and offered a green tick reading
+              // "Mark verified — you have seen the buyer credit this" beside a number TG-Lion
+              // had said `❄️ Freeze … No Add` about. Unreachable until §135 made reconciliation
+              // read refusals at all, and live on two rows the moment it did.
+              //
+              // A refusal gets no button. `rejected_at` is the buyer's own word, and
+              // `/sales/{id}/unverify` deliberately refuses to touch it — "nothing here should
+              // be able to write it by looking like an undo". There is no endpoint to un-refuse
+              // a sale because there should not be one: recovering a refused number means
+              // offering it again (**[Q16]**, TG-Lion's seven-day window), not editing the
+              // ledger to say it was paid.
               actionsWidth="76px"
               actions={(row) => {
                 const busy =
                   (unverify.isPending && unverify.variables === row.id) ||
                   (verify.isPending && verify.variables === row.id);
+                if (row.rejected_at && !row.verified_at) {
+                  return (
+                    <span
+                      className="block text-center font-mono text-[12px] text-faint"
+                      title="The buyer refused this one in its own words, and that is not something this screen may overturn. Recovering the number means offering it again, not marking the sale paid."
+                    >
+                      —
+                    </span>
+                  );
+                }
                 return row.verified_at ? (
                   <IconButton
                     size="sm"

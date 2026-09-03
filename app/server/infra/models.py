@@ -530,6 +530,25 @@ class SellerAccount(Base):
     record (``buyer_messages`` / ``buyer_channel_posts``). Null means never — the first sync
     does it, then the six-hourly top-up."""
 
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    """The account the app speaks through when nothing else is named.
+
+    There has always been a default; it was just never a choice. ``sellers_for`` ordered by
+    ``created_at`` and every caller took the first row, so the *oldest* connected account won
+    — silently, on the screen that stands between the operator and an irreversible action.
+    §127 made the sell dialog *say* which one it had picked; this makes it something the
+    operator picks.
+
+    **Ordering, not filtering.** The default sorts first and nothing else changes: an account
+    that is paused, unauthorised or in a flood-wait is still excluded by the same rules, and
+    the others still follow it as failover. A default that cannot answer must not stop the
+    app working — it only decides who is asked first.
+
+    At most one row is true, enforced by :func:`services.sellers.set_default` in one
+    transaction. It is a column rather than a settings row so that deleting the account takes
+    its default with it; a stored phone number would outlive the account it names.
+    """
+
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
@@ -853,6 +872,22 @@ class BuyerMessage(Base):
     price_cents: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
+    reconciled_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When reconciliation applied this message to the books. Null means never.
+
+    This replaces a per-buyer cursor in ``settings`` holding the last ``buyer_messages.id``
+    read, and the reason is what that cursor did on 2026-09-03: the previous Telegram account
+    was deleted, its messages cascaded away, SQLite reused the id space, and the surviving
+    cursor was left pointing **six thousand rows past the end of the table**. ``id > 9065``
+    against a table whose highest id was 2,927 matched nothing, for every buyer, for ever —
+    so eleven credits, three refusals and 130 unbooked sales sat on record and unread while
+    the Sales page reported them pending.
+
+    A cursor is a fact about our reading; this is a fact about the message. It cannot point
+    past the end of anything, it survives a re-sync, and a message that comes back after a
+    deletion is simply unapplied again — which is the behaviour that was wanted all along.
+    """
+
     __table_args__ = (
         UniqueConstraint(
             "seller_account_id",
@@ -861,6 +896,8 @@ class BuyerMessage(Base):
             name="uq_buyer_messages_seller_peer_message",
         ),
         Index("ix_buyer_messages_buyer_sent", "buyer_id", "sent_at"),
+        #: The reconciler's own query: unapplied, classified, for one buyer.
+        Index("ix_buyer_messages_unreconciled", "buyer_id", "reconciled_at"),
     )
 
 

@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..domain.buyer_messages import BuyerEvent, EventKind, parse_balance, parse_event
@@ -35,7 +35,6 @@ from ..infra.models import (
     Offer,
     Sale,
     SaleAdjustment,
-    SettingRow,
 )
 from . import audit
 
@@ -519,16 +518,42 @@ def earned_here() -> object:
     )
 
 
-def _watermark_key(buyer: Buyer) -> str:
-    return f"reconcile.watermark:{buyer.key}"
+def earned_by(phone: str) -> object:
+    """A condition selecting the sales earned through **one** connected account.
+
+    :func:`earned_here` asks *"was this sold through any account the app still holds"*, which
+    is the right question for a ledger that has to keep a deleted account's takings apart from
+    a current one's. This asks the narrower one the operator asks once they have named a
+    default: *whose*.
+
+    Same deliberate exclusion of `seller_account_id IS NULL`, and for the same reason — an
+    unattributed sale is not this account's, and claiming it for whichever account happens to
+    be selected would be exactly the inference this ledger refuses to make.
+    """
+    from ..infra.models import SellerAccount
+
+    return Sale.offer_id.in_(
+        select(Offer.id).where(
+            Offer.seller_account_id.in_(
+                select(SellerAccount.id).where(SellerAccount.phone == phone)
+            )
+        )
+    )
 
 
-def watermark(session: Session, buyer: Buyer) -> int:
-    """The last ``buyer_messages.id`` reconciliation has read for this buyer. ``0`` = never."""
-    row = session.get(SettingRow, _watermark_key(buyer))
-    if row is None or not isinstance(row.value, dict):
-        return 0
-    return int(row.value.get("message_id") or 0)
+def unreconciled(session: Session, buyer: Buyer) -> int:
+    """How many of this buyer's messages are still waiting to be applied to the books."""
+    return int(
+        session.scalar(
+            select(func.count(BuyerMessage.id)).where(
+                BuyerMessage.buyer_id == buyer.id,
+                BuyerMessage.outgoing.is_(False),
+                BuyerMessage.reconciled_at.is_(None),
+                BuyerMessage.event_kind.in_(_RECORD_KINDS),
+            )
+        )
+        or 0
+    )
 
 
 def reconcile_from_record(
@@ -542,18 +567,30 @@ def reconcile_from_record(
     marked verified once the buyer's own credit message is reconciled" was a promise about a
     job that did nothing.
 
-    Incremental by message id per buyer, so a message is applied once; ``ingest`` is
-    idempotent on top of that. Messages are applied in the order they were sent, with their
-    own timestamps, per connected account (a buyer keeps a separate chat and a separate
-    balance with each). Returns ``None`` when there is nothing new.
+    **Applied once, marked on the message.** This used to keep a cursor per buyer in
+    ``settings`` holding the last ``buyer_messages.id`` read, and on 2026-09-03 that cursor
+    silently switched the whole feature off: the previous Telegram account was deleted, its
+    messages cascaded away, SQLite reused the id space, and the surviving cursor was left at
+    **9065 against a table whose highest id was 2,927**. `id > since` matched nothing, for
+    every buyer, on every run — so eleven credits, three refusals and 130 unbooked sales sat
+    on record unread while the Sales page called them pending and overdue.
+
+    A cursor is a fact about our reading and it outlived the rows it pointed into.
+    ``reconciled_at`` is a fact about the message: it cannot point past the end of anything, it
+    survives a re-sync, and a message that comes back after a deletion is unapplied again —
+    which is what was wanted all along. ``ingest`` is idempotent, so applying one twice costs a
+    ``sales_already_known`` and changes nothing.
+
+    Messages are applied in the order they were sent, with their own timestamps, per connected
+    account (a buyer keeps a separate chat and a separate balance with each). Returns ``None``
+    when there is nothing new.
     """
-    since = watermark(session, buyer)
     rows = session.scalars(
         select(BuyerMessage)
         .where(
             BuyerMessage.buyer_id == buyer.id,
             BuyerMessage.outgoing.is_(False),
-            BuyerMessage.id > since,
+            BuyerMessage.reconciled_at.is_(None),
             BuyerMessage.event_kind.in_(_RECORD_KINDS),
         )
         .order_by(BuyerMessage.sent_at, BuyerMessage.id)
@@ -586,14 +623,9 @@ def reconcile_from_record(
         merged.revenue_cents += report.revenue_cents
         merged.balance = report.balance or merged.balance
 
-    newest = max(row.id for row in rows)
-    key = _watermark_key(buyer)
-    setting = session.get(SettingRow, key)
-    value = {"message_id": newest, "at": utcnow().isoformat()}
-    if setting is None:
-        session.add(SettingRow(key=key, value=value, updated_by="system"))
-    else:
-        setting.value = value
+    applied = utcnow()
+    for row in rows:
+        row.reconciled_at = applied
     log.info(
         "reconcile.record",
         buyer=buyer.key,

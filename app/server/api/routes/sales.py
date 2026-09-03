@@ -43,7 +43,16 @@ def list_sales(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> Page[SaleOut]:
-    """``seller=here`` narrows to the accounts this app still holds; omitted is everything."""
+    """``seller`` narrows the population, and takes three shapes:
+
+    * omitted — every sale in the window;
+    * ``here`` — sold through **any** account this app still holds (the §126 scope);
+    * a **phone number** — sold through that one account, which is what a page following the
+      operator's default asks for.
+
+    A number that is not connected is not an error: it selects nothing, which is the honest
+    answer to "what did this account earn" about an account the app does not hold.
+    """
     start, end = _range(from_, to)
     stmt = (
         select(Sale, Buyer.key)
@@ -56,6 +65,8 @@ def list_sales(
         stmt = stmt.where(Sale.account_country_iso == country.lower())
     if seller == "here":
         stmt = stmt.where(reconciliation.earned_here())
+    elif seller:
+        stmt = stmt.where(reconciliation.earned_by(seller))
 
     total = session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
     page = max(1, page)
@@ -112,7 +123,7 @@ def summary(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> SalesSummaryOut:
-    """``seller=here`` narrows to the accounts this app still holds; omitted is everything.
+    """The same three shapes ``/sales`` takes — omitted, ``here``, or one account's number.
 
     It has to take the same filter as ``/sales`` or the tiles describe a different population
     from the table beneath them, which is worse than either number alone.
@@ -121,6 +132,8 @@ def summary(
     window: tuple = (Sale.sold_at >= start, Sale.sold_at <= end)
     if seller == "here":
         window = (*window, reconciliation.earned_here())
+    elif seller:
+        window = (*window, reconciliation.earned_by(seller))
 
     total_count, gross, quoted, quoted_count, quoted_paid, unpriced_total = session.execute(
         select(

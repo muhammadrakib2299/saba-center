@@ -540,7 +540,59 @@ def _day(stamp) -> str:
 
 
 def list_sellers(session: Session) -> list[SellerAccount]:
-    return list(session.scalars(select(SellerAccount).order_by(SellerAccount.created_at)))
+    """Every connected account, the default first.
+
+    Same order the resolvers use, so the card at the top of Profile is the account a run with
+    no explicit choice would speak through.
+    """
+    return list(
+        session.scalars(
+            select(SellerAccount).order_by(
+                SellerAccount.is_default.desc(), SellerAccount.created_at
+            )
+        )
+    )
+
+
+def set_default(session: Session, phone: str, *, actor: str = "operator") -> SellerAccount:
+    """Make this the account the app speaks through when nothing else is named.
+
+    One transaction, and every other row is cleared inside it — "exactly one default" is an
+    invariant a column cannot state on its own, so it is stated here and nowhere else.
+
+    **Any connected account may be chosen, including a paused one.** The default is an
+    ordering, not a permission: `sellers_for` still excludes anything unauthorised, paused or
+    in a flood wait, and the rest still follow as failover. Refusing to *set* a default on a
+    paused account would mean the operator could not say what they want to happen when it
+    comes back — which is exactly when they would want to say it.
+    """
+    row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
+    if row is None:
+        raise NotFoundError(f"No connected account {phone}.")
+    if not row.authorized:
+        raise ConflictError(
+            "That account is not signed in. Reconnect it before making it the default.",
+            code="seller.not_authorized",
+        )
+
+    previous = session.scalars(
+        select(SellerAccount).where(SellerAccount.is_default.is_(True), SellerAccount.id != row.id)
+    ).all()
+    for other in previous:
+        other.is_default = False
+    row.is_default = True
+
+    audit.record(
+        session,
+        action="seller.default_set",
+        actor=actor,
+        entity_type="seller",
+        entity_id=phone,
+        before={"was": [other.phone for other in previous]},
+        after={"label": row.label or row.username or phone},
+    )
+    session.flush()
+    return row
 
 
 def disconnect(session: Session, phone: str, *, actor: str = "operator") -> None:

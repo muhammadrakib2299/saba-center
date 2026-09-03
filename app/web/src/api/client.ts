@@ -264,7 +264,7 @@ export const api = {
   /** Rename, re-role, or pause/resume a connected account. */
   patchSeller: (
     phone: string,
-    body: Partial<{ label: string; role: SellerRole; active: boolean }>,
+    body: Partial<{ label: string; role: SellerRole; active: boolean; is_default: boolean }>,
   ) =>
     request<SellerRow>(`/sellers/${encodeURIComponent(phone)}`, {
       method: "PATCH",
@@ -1260,6 +1260,12 @@ export type SellerRow = {
   authorized: boolean;
   active: boolean;
   role: SellerRole;
+  /**
+   * The account the app speaks through when nothing else is named — prices, buyer books, and
+   * any run started without picking one. Ordering, not permission: a paused default is
+   * skipped like any other and the rest follow it as failover.
+   */
+  is_default: boolean;
   /** The one word the card's pill shows. */
   state: SellerState;
   state_detail: string;
@@ -1467,6 +1473,8 @@ export type SellerChoice = {
   eligible: boolean;
   /** Why not, when `eligible` is false — a cooldown, a role, a lost authorisation. */
   reason: string | null;
+  /** The operator's chosen account. The list already leads with it; this says why. */
+  is_default: boolean;
 };
 
 export type RunPreview = {

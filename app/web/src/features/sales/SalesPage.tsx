@@ -87,7 +87,19 @@ export function SalesPage() {
      showed *nothing at all* over a ledger holding $374.54. A page about money opens on the
      money. */
   const [who, setWho] = useState<"here" | "all">("all");
-  const seller = who === "here" ? "here" : undefined;
+  /* Which account's takings. `null` is "the operator has not chosen on this screen", which is
+     not the same as "" — deliberately every account — so following the default and overriding
+     it stay distinguishable. The default is set on Profile and every page that can be about
+     one account follows it. */
+  const [pickedAccount, setPickedAccount] = useState<string | null>(null);
+  const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
+  const connectedAccounts = (sellers.data ?? []).filter((row) => row.authorized);
+  const defaultAccount = connectedAccounts.find((row) => row.is_default);
+  const account = pickedAccount ?? defaultAccount?.phone ?? "";
+  /* One account beats the two-population scope: naming an account *is* a scope, and a
+     narrower one. `here` stays for "any account this app still holds", which is the question
+     §126 built the segments for and is still the right one with no account chosen. */
+  const seller = account || (who === "here" ? "here" : undefined);
   const [reconciling, setReconciling] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -126,7 +138,7 @@ export function SalesPage() {
   // nothing on screen to say so. That is the wrong failure for the page whose stated job is
   // "the only place a buyer quietly paying less than it promised becomes visible".
   const sales = useQuery({
-    queryKey: ["sales", days, who],
+    queryKey: ["sales", days, who, account],
     queryFn: async () => {
       const first = await api.sales({ from_: from, page_size: 200, seller });
       const items = [...first.items];
@@ -139,7 +151,7 @@ export function SalesPage() {
     },
   });
   const summary = useQuery({
-    queryKey: ["sales-summary", days, who],
+    queryKey: ["sales-summary", days, who, account],
     queryFn: () => api.salesSummary({ from_: from, seller }),
   });
   /* The two populations, whichever scope is showing.
@@ -448,10 +460,36 @@ export function SalesPage() {
               {new Date(from).toLocaleDateString()} → today
             </span>
 
-            {/* Offered only when both sides hold something. If every sale is attributed, or
-                none is, the choice decides nothing and the counts on it would be a row of
+            {/* Whose sales. Follows the default account set on Profile until the operator
+                chooses here, and is only drawn where there is a choice to make. */}
+            {connectedAccounts.length > 1 && (
+              <>
+                <span className="mx-1 h-4 w-px bg-line" />
+                <span className="w-[190px] shrink-0">
+                  <select
+                    className={selectClass}
+                    aria-label="Show sales earned through"
+                    value={account}
+                    onChange={(event) => setPickedAccount(event.target.value)}
+                  >
+                    <option value="">Every account</option>
+                    {connectedAccounts.map((row) => (
+                      <option key={row.phone} value={row.phone}>
+                        {row.label || row.phone_masked}
+                        {row.is_default ? " · default" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              </>
+            )}
+
+            {/* Offered only when both sides hold something, and only with no account named:
+                picking one *is* a scope, and a narrower one, so the segments would then be
+                offering to widen a choice the operator just made. If every sale is attributed,
+                or none is, the choice decides nothing and the counts on it would be a row of
                 zeroes explaining an option that does not apply. */}
-            {elsewhere > 0 && attributed > 0 && (
+            {!account && elsewhere > 0 && attributed > 0 && (
               <>
                 <span className="mx-1 h-4 w-px bg-line" />
                 <span className="text-[11.5px] text-muted">Scope</span>
@@ -486,6 +524,28 @@ export function SalesPage() {
                     : composition}
                 </span>
               </>
+            )}
+
+            {/* With an account named the page is a narrower ledger than the operator may
+                realise, and on this data far narrower — 15 of 659 sales carry a seller at all.
+                Saying how many are excluded, and why, is the difference between "this account
+                earned little" and "little of this ledger is attributable". */}
+            {account && (
+              <span
+                className="text-[11px] text-faint"
+                title="Only a sale whose offer names this account is counted. A hand sale has no observed seller and a sale reconstructed from a deleted account's chat names one this app no longer holds — neither is claimed for whoever happens to be selected here."
+              >
+                {summary.data ? `${summary.data.count} sales name this account` : "…"}
+                {pickedAccount === null && defaultAccount ? " · your default" : ""}
+                {" · "}
+                <button
+                  type="button"
+                  className="font-medium text-accent hover:underline"
+                  onClick={() => setPickedAccount("")}
+                >
+                  Every account
+                </button>
+              </span>
             )}
           </>
         }

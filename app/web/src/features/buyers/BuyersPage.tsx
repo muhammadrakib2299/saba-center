@@ -62,7 +62,14 @@ export function BuyersPage() {
   // is a control that can never change anything, so it is not drawn.
   const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
   const [open, setOpen] = useState<string | null>(null);
-  const [fromAccount, setFromAccount] = useState("");
+  /* `null` means "the operator has not chosen on this screen yet", which is different from
+     "Any account" — the empty string. Until they do, the page follows the default account set
+     on Profile, so a buyer's books, sales and offer counts are the ones belonging to the
+     account the app actually speaks through. Choosing here stays sticky for the visit. */
+  const [pickedAccount, setPickedAccount] = useState<string | null>(null);
+  const defaultAccount = (sellers.data ?? []).find((row) => row.is_default && row.authorized);
+  const fromAccount = pickedAccount ?? defaultAccount?.phone ?? "";
+  const setFromAccount = setPickedAccount;
 
   // One filter, because there is one control. The name search and "active only" were removed
   // with their inputs rather than left as state nothing can set: a filter with no way to
@@ -183,6 +190,27 @@ export function BuyersPage() {
                 No connected account has been scanned yet, so nothing here is proven reachable.
                 Connect a Telegram account, or run a sync on one, and its buyers appear below.
               </Callout>
+            )}
+            {/* Following the default is a filter the operator did not set, so it says so —
+                and only when it is actually hiding something. A buyer this account cannot
+                reach still exists and still has sales; vanishing from the page without a word
+                would read as the buyer being gone. */}
+            {pickedAccount === null && defaultAccount && rows.length < all.length && (
+              <p className="px-1 text-[11px] text-muted">
+                Showing what{" "}
+                <span className="font-medium text-ink">
+                  {defaultAccount.label || defaultAccount.phone_masked}
+                </span>{" "}
+                can reach — your default account. {all.length - rows.length} other{" "}
+                {all.length - rows.length === 1 ? "buyer is" : "buyers are"} hidden.{" "}
+                <button
+                  type="button"
+                  className="font-medium text-accent hover:underline"
+                  onClick={() => setPickedAccount("")}
+                >
+                  Show every buyer
+                </button>
+              </p>
             )}
             {shared > 0 && (
               <p className="px-1 text-[11px] text-faint">

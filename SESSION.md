@@ -11839,6 +11839,34 @@ as nothing — because the money line counts *sales*, and a duplicate books none
 **Already sent**, in neutral, and the Verification column says the same. A duplicate a buyer
 *does* sign out on never reaches that branch: it has a sale, and the branches above it win.
 
+### Two things the review caught, and one of them was already there
+
+**A closing answer has to be about the number in hand.** `_note_event` was reading every event
+without asking who it named, and three of the four closing kinds name nobody — but TG GET's
+`❄️ - The account +… is frozen by the company` does. These bots post per-account lines into the
+same chat unprompted and out of order, which is exactly why `classify(expect_phone=…)`,
+`_handover_acknowledged` and `settlement._refuse_on_a_reply_about_someone_else` all exist. A late
+refusal for the previous number, landing inside the next one's wait, would have ended that
+number's exchange before the buyer had answered it — spending its one offer to this buyer
+(**B6**) on somebody else's message. New, and mine.
+
+**The same guard closes an older hole on the other side**, which is the more serious of the two:
+`CODE_REQUESTED` and `RECEIVED` name an account too, and neither was checked. A
+`[🇸🇷]-Send Code +<someone else>` arriving in our window set `buyer_acknowledged` for *this*
+number — and the answer to an acknowledgement is the login code itself (**B7/B8**). One rule now
+covers all of it, the one `classify` already states: a message that names a different account
+tells us nothing about this one. A message that names nobody is still judged on its words.
+
+**And the console was told the buyer had it.** The early exit published `OfferStage.CLASSIFYING`,
+which the run console reads — alongside `code_sent` and `account_received` — as *"Held by
+buyer"*. It is the right stage for a script that reached the end of a hand-over and the wrong one
+for a number that was refused at the door. No stage is published now: the offer stays on the wait
+it was standing in until `_offer_one` writes `done`, so a crash in between leaves a row saying it
+was waiting rather than one claiming a hand-over.
+
+Each fix has a test that fails without it — the two guards and the stage, checked by removing
+them again.
+
 ### Files
 
 `app/server/domain/buyer_messages.py` · `app/server/services/selling.py` ·

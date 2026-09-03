@@ -192,3 +192,91 @@ class TestTheRunMovesOn:
         sent = [text for _peer, text in selling_world.sent]
         assert f"+{SECOND_PHONE}" in sent, "the second number went over"
         assert LOGIN_CODE in sent, "and its own login code did too — this one is a real sale"
+
+
+class TestItIsAboutThisNumber:
+    """A closing answer is only closing if it is about the number in hand.
+
+    These bots post per-account lines into the same chat unprompted and out of order, which is
+    why `classify(expect_phone=…)`, `_handover_acknowledged` and
+    `settlement._refuse_on_a_reply_about_someone_else` all exist. The three "already exists"
+    wordings name nobody, so they are always about the offer in hand — but two of the kinds
+    read beside them do name an account, and reading those without the guard lets one number's
+    answer end another number's exchange.
+    """
+
+    async def test_a_refusal_about_another_account_does_not_end_this_one(
+        self, selling_world, monkeypatch, tmp_path
+    ) -> None:
+        """TG GET's freeze names its number. Landing inside the *next* number's wait, it used
+        to abandon that number's script before the buyer had answered it — spending its one
+        offer to this buyer (**B6**) on a message about somebody else."""
+        _second_sellable_account(tmp_path)
+        selling_world.set_account(SECOND_PHONE, outcome=VerifyOutcome.ALIVE)
+        selling_world.chat(TGLION_PEER).replies = {
+            "/sell": ["Send phone number"],
+            SECOND_PHONE: [
+                f"❄️ - The account +{SELL_PHONE} is frozen by the company.",
+                CODE_REQUEST,
+            ],
+        }
+
+        outcome = await _run_live(monkeypatch, [SECOND_PHONE])
+
+        sent = [text for _peer, text in selling_world.sent]
+        assert LOGIN_CODE in sent, (
+            "the late refusal was about another number; this one's own code request stood"
+        )
+        assert outcome.offers[0].verdict is not Verdict.DUPLICATE
+
+    async def test_an_acknowledgement_about_another_account_hands_nothing_over(
+        self, selling_world, monkeypatch, tmp_path
+    ) -> None:
+        """The same guard, on the side that matters most: a `Send Code +<someone else>` must
+        never be read as this number being asked for, because the answer to that is the login
+        code itself (**B7/B8**)."""
+        _second_sellable_account(tmp_path)
+        selling_world.set_account(SECOND_PHONE, outcome=VerifyOutcome.ALIVE)
+        selling_world.chat(TGLION_PEER).replies = {
+            "/sell": ["Send phone number"],
+            SELL_PHONE: [f"[🇸🇷]-Send Code +{SECOND_PHONE}"],
+        }
+
+        await _run_live(monkeypatch, [SELL_PHONE])
+
+        assert LOGIN_CODE not in [text for _peer, text in selling_world.sent]
+        assert not [c for c in selling_world.calls if c[0] == "wait_for_login_code"]
+
+
+class TestTheConsoleIsNotToldItWasHandedOver:
+    async def test_the_offer_never_passes_through_a_handed_over_stage(
+        self, selling_world, monkeypatch
+    ) -> None:
+        """`classifying` is what the script reaches after the number has been over and
+        answered, and the run console reads it — with `code_sent` and `account_received` — as
+        *"Held by buyer"*. Nothing was handed over here."""
+        from app.server.domain.states import HANDED_OVER_STAGES
+
+        selling_world.chat(TGLION_PEER).replies = {
+            "/sell": ["Send phone number"],
+            SELL_PHONE: [TGLION_DUPLICATE],
+        }
+
+        seen: list[str] = []
+        original = selling._stage_writer
+
+        def spy(offer_id: int):
+            write = original(offer_id)
+
+            def wrapped(stage, transcript):
+                seen.append(str(stage))
+                write(stage, transcript)
+
+            return wrapped
+
+        monkeypatch.setattr(selling, "_stage_writer", spy)
+
+        await _run_live(monkeypatch, [SELL_PHONE])
+
+        claimed = [s for s in seen if s in {str(stage) for stage in HANDED_OVER_STAGES}]
+        assert claimed == [], f"the console was told the buyer had it: {claimed}"

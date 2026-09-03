@@ -867,7 +867,8 @@ class BuyerMessage(Base):
     event_kind: Mapped[str | None] = mapped_column(String(24))
     """What the message *is*, read by ``domain/buyer_messages.parse_event`` at storage time:
     ``sold`` · ``received`` · ``rejected`` · ``blocked`` · ``frozen`` · ``full`` ·
-    ``secret_required`` · ``code_requested`` · ``balance``, or null for anything else."""
+    ``duplicate`` · ``secret_required`` · ``code_requested`` · ``balance``, or null for
+    anything else."""
     event_phone: Mapped[str | None] = mapped_column(String(20))
     price_cents: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)

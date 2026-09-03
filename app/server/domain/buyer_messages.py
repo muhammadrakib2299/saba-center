@@ -47,6 +47,21 @@ class EventKind(StrEnum):
     five numbers in the operator's run of 2026-08-28; until then it parsed as nothing at all,
     and a run would have waited out its timeout with no idea it had already been refused."""
 
+    DUPLICATE = "duplicate"
+    """The buyer has seen this number before and will not take it again: TG-Lion answers
+    ``👎 Number already exists``, TG GET ``Error, the sent number is already registered``,
+    BOT - STAR ``Error, the number is already registered``.
+
+    It arrives *instead of* the code request, so nothing was handed over and no login code is
+    ever going to be asked for. It has been a `duplicate` **marker** since 2026-09-01, which
+    was enough to name the verdict — but a marker is read at the *end* of a dialogue, and the
+    dialogue does not end until every wait in it has run out. So the run stood in
+    ``await code_requested`` for its full 90 seconds waiting to be asked for a code the buyer
+    had already refused to ask for, once per number. As an *event* it is read the moment it
+    lands, and the run moves on to the next number.
+
+    Carries no phone: none of the three buyers names one in this message."""
+
     CODE_REQUESTED = "code_requested"
     """The buyer is signing in and wants the login code: TG GET answers
     ``🇨🇺 The code sent to number +… /cancel``.
@@ -116,6 +131,16 @@ _TGLION_COUNTRY_FULL = re.compile(r"\bthis\s+country\s+is\s+full\b", re.I)
 
 #: [⚠️]-Send Password [two-step]  — the account has a cloud password and the buyer wants it.
 _TGLION_TWO_STEP = re.compile(r"send\s+password\s*\[?\s*two[\s-]*step", re.I)
+
+#: 👎 Number already exists                                  (TG-Lion, 40× in 90 days)
+#: ⚠️ ⚠️ Error, the sent number is already registered !⚠️      (TG GET, 67×)
+#: ⚠️ ⚠️ Error, the number is already registered.             (BOT - STAR, 30×)
+#:
+#: Three buyers, one sentence, and not one of them names the number — which is why the event
+#: carries no phone and is only ever read as the answer to the number just sent. The markers
+#: for these three wordings already exist per buyer (**D17**); this is the same fact read
+#: early enough to act on, and it is deliberately the *shared* half of all three sentences.
+_ALREADY_SENT = re.compile(r"number\s+already\s+exists|number\s+is\s+already\s+registered", re.I)
 
 #: 📥 - Account received - Number • +351960320803 [ 🇵🇹 ] - Price ( 0.65 ) !
 #:      Account will be automatically verified after 3600 seconds •
@@ -286,6 +311,17 @@ def parse_event(text: str) -> BuyerEvent | None:
         return BuyerEvent(
             EventKind.SECRET_REQUIRED,
             detail="the buyer is asking for the account's cloud password",
+            raw=raw,
+        )
+
+    # Read beside the two above and for the same reason: it answers the number without
+    # taking it, names nobody, and ends the exchange. Above the receipt patterns because
+    # "already registered" is a refusal, not an acknowledgement — there is no price in it and
+    # no account behind it.
+    if _ALREADY_SENT.search(raw) is not None:
+        return BuyerEvent(
+            EventKind.DUPLICATE,
+            detail="the buyer has this number already and will not take it again",
             raw=raw,
         )
 

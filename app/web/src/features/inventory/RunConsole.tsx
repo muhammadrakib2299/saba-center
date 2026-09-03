@@ -92,19 +92,21 @@ function dimensions(offer: LiveOffer) {
     ? "Verified"
     : offer.sale?.blocked_at
       ? "Blocked — sign out"
-      : offer.verdict === "rejected"
-        ? "Rejected"
-        : offer.verdict === "blocked"
-          ? "Blocked"
-          : offer.verdict === "country_full"
-            ? "Country full"
-            : offer.verdict === "needs_2fa"
-              ? "Needs 2FA"
-              : offer.sale
-                ? "Pending"
-                : offer.verdict === "rehearsed"
-                  ? "Rehearsed"
-                  : "—";
+      : offer.verdict === "duplicate"
+        ? "Already sent"
+        : offer.verdict === "rejected"
+          ? "Rejected"
+          : offer.verdict === "blocked"
+            ? "Blocked"
+            : offer.verdict === "country_full"
+              ? "Country full"
+              : offer.verdict === "needs_2fa"
+                ? "Needs 2FA"
+                : offer.sale
+                  ? "Pending"
+                  : offer.verdict === "rehearsed"
+                    ? "Rehearsed"
+                    : "—";
 
   const revenue = offer.sale?.verified_at
     ? `Confirmed ${money(offer.sale.price_cents)}`
@@ -123,7 +125,13 @@ function overall(offer: LiveOffer): { text: string; tone: "good" | "warn" | "bad
   if (offer.signed_out) return { text: "Signed out", tone: "info" };
   if (offer.sale?.verified_at) return { text: "Verified", tone: "good" };
   if (offer.sale?.blocked_at) return { text: "Blocked", tone: "bad" };
-  if (offer.verdict === "sold" || offer.verdict === "duplicate") return { text: "Sold", tone: "good" };
+  if (offer.verdict === "sold") return { text: "Sold", tone: "good" };
+  // A duplicate is not a sale. Every buyer we talk to answers "already exists" without taking
+  // the account, and all three ship with the door shut on it (`signout_on_duplicate`), so the
+  // number is spent with that buyer and nothing else happened — no hand-over, no money. A row
+  // reading "Sold" for it was the console counting revenue that is not coming. A duplicate a
+  // buyer *does* sign out on never reaches here: it has a sale, and the branches above it win.
+  if (offer.verdict === "duplicate") return { text: "Already sent", tone: "neutral" };
   if (offer.verdict === "rejected" || offer.verdict === "failed") return { text: "Rejected", tone: "bad" };
   if (offer.verdict === "blocked") return { text: "Blocked", tone: "bad" };
   if (offer.verdict === "country_full") return { text: "Country full", tone: "warn" };

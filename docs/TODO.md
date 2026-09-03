@@ -7,7 +7,13 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-03** (SESSION.md §136 — **the Sales toolbar**: a 24-hour window, the
+Last updated: **2026-09-04** (SESSION.md §137 — **a number the buyer already has moves on**.
+Reported from a live TG-Lion batch: `👎 Number already exists` was named correctly and then
+waited out — the marker is read at the *end* of the dialogue, so the run stood in
+`await code_requested` for its full 90 seconds per number waiting for a code request the bot
+had just refused to make (20 listens, now 2), and then took the duplicate to a settlement
+door that refuses it by configuration, leaving a `needs_attention` row per number. Read as an
+event now, alongside the three other refusals that arrive the same way. §136 — **the Sales toolbar**: a 24-hour window, the
 account picker on the left and the period on the right, and the note under the control removed.
 §135's repair is confirmed live — 789 sales, $459.82, 2 refused, 4 pending, nothing left
 unreconciled. §135 — **the reconciler had lost its place and had

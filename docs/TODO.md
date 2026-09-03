@@ -352,7 +352,11 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       cell the Imports history has used since §119 — because *1d ago* alone cannot tell two
       sales twenty hours apart apart, or be matched against the buyer's chat. `dayLabel` and
       `timeLabel` moved into `components/ui` on the way, out of a feature folder Sales would
-      otherwise have had to reach into.
+      otherwise have had to reach into. A fourth removed the **Filters** button, by taking the
+      five `filter:` declarations off the columns rather than the button off the shared table —
+      every column it reached is sortable and searchable already, and a panel offering to
+      narrow a three-day window was a fifth way to hide rows on a screen that exists to show
+      them.
 
 ---
 

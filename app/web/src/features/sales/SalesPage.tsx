@@ -54,6 +54,10 @@ import {
 } from "../../components/ui";
 
 const RANGES = [
+  // A rolling 24 hours, which is the window an operator checks after a run: TG-Lion credits
+  // eighteen hours after the receipt, so "did last night's batch get paid" does not fit inside
+  // a calendar day.
+  { value: "1", label: "24h" },
   { value: "7", label: "7d" },
   { value: "30", label: "30d" },
   { value: "90", label: "90d" },
@@ -194,7 +198,12 @@ export function SalesPage() {
   const daily = useMemo(() => {
     // One bucket per day, capped so the axis stays readable — stated rather than silently
     // drawing a month of a ninety-day range.
-    const buckets = Math.min(days, 30);
+    //
+    // Never fewer than two. The buckets are *calendar* days and the window is a *rolling* one,
+    // so 24h reaches back into yesterday: with a single bucket a sale from twenty hours ago is
+    // counted in every total on the page and drawn nowhere, which is the chart disagreeing
+    // with the tile beside it.
+    const buckets = Math.min(Math.max(days, 2), 30);
     const totals = new Map<string, number>();
     for (const sale of all) {
       const key = sale.sold_at.slice(0, 10);
@@ -450,25 +459,16 @@ export function SalesPage() {
         }
         tools={
           <>
-            <span className="text-[11.5px] text-muted">Window</span>
-            <Segmented
-              value={range}
-              onChange={setRange}
-              options={RANGES.map((entry) => ({ value: entry.value, label: entry.label }))}
-            />
-            <span className="text-[11px] text-faint">
-              {new Date(from).toLocaleDateString()} → today
-            </span>
-
-            {/* Whose sales. Follows the default account set on Profile until the operator
-                chooses here, and is only drawn where there is a choice to make. */}
+            {/* Whose sales, on the left: it decides what the rest of the row is about.
+                Follows the default account set on Profile until the operator chooses here, and
+                is only drawn where there is a choice to make. */}
             {connectedAccounts.length > 1 && (
               <>
-                <span className="mx-1 h-4 w-px bg-line" />
                 <span className="w-[190px] shrink-0">
                   <select
                     className={selectClass}
                     aria-label="Show sales earned through"
+                    title="Only a sale whose offer names this account is counted. A hand sale has no observed seller, and a sale reconstructed from a deleted account's chat names one this app no longer holds — neither is claimed for whoever is selected here."
                     value={account}
                     onChange={(event) => setPickedAccount(event.target.value)}
                   >
@@ -526,27 +526,26 @@ export function SalesPage() {
               </>
             )}
 
-            {/* With an account named the page is a narrower ledger than the operator may
-                realise, and on this data far narrower — 15 of 659 sales carry a seller at all.
-                Saying how many are excluded, and why, is the difference between "this account
-                earned little" and "little of this ledger is attributable". */}
-            {account && (
-              <span
-                className="text-[11px] text-faint"
-                title="Only a sale whose offer names this account is counted. A hand sale has no observed seller and a sale reconstructed from a deleted account's chat names one this app no longer holds — neither is claimed for whoever happens to be selected here."
-              >
-                {summary.data ? `${summary.data.count} sales name this account` : "…"}
-                {pickedAccount === null && defaultAccount ? " · your default" : ""}
-                {" · "}
-                <button
-                  type="button"
-                  className="font-medium text-accent hover:underline"
-                  onClick={() => setPickedAccount("")}
-                >
-                  Every account
-                </button>
+            {/* Window on the right. `ml-auto` pushes it and everything after it to the far
+                end of the row, so the toolbar reads left to right as *whose sales* then *over
+                what period* — the narrowing choice first, the framing one last.
+
+                The "N sales name this account · your default · Every account" line that used
+                to sit here is gone at the operator's request. Nothing was lost with it: the
+                select already carries the account's name and its `· default` mark, and it
+                already offers *Every account*. What the note said that the control does not is
+                in the select's `title` below. */}
+            <span className="ml-auto flex shrink-0 items-center gap-1.5">
+              <span className="text-[11.5px] text-muted">Window</span>
+              <Segmented
+                value={range}
+                onChange={setRange}
+                options={RANGES.map((entry) => ({ value: entry.value, label: entry.label }))}
+              />
+              <span className="text-[11px] text-faint">
+                {new Date(from).toLocaleDateString()} → today
               </span>
-            )}
+            </span>
           </>
         }
       />

@@ -11595,3 +11595,47 @@ Recorded there rather than explained away.
 `app/server/infra/models.py` · `app/server/services/reconciliation.py` ·
 `app/server/migrations/versions/d3f81a6c05b7_a_message_says_whether_it_has_been_applied.py` ·
 `tests/test_reconciliation_reads_the_record_it_has.py` · `SESSION.md` · `docs/TODO.md`.
+
+---
+
+## 136 · 2026-09-03 — The Sales toolbar, and a window short enough to answer "did last night get paid"
+
+Three changes the operator asked for on `/sales`, and one they did not that fell out of the
+first.
+
+**A 24-hour window.** The shortest range was 7d. TG-Lion credits eighteen hours after the
+receipt, so *"did last night's batch get paid"* is a question about roughly a day — and it does
+not fit inside a calendar one either, which is why the range is rolling like the others.
+
+**The chart had to be told about it.** `buckets = Math.min(days, 30)` gives a single bucket at
+24h, and the buckets are *calendar* days while the window is a *rolling* one — so a sale from
+sixteen hours ago is counted in every tile on the page and drawn nowhere. `Math.max(days, 2)`
+is the floor; a rolling day touches at most two dates. Caught by looking at the chart after
+adding the range rather than by adding the range.
+
+**Whose sales on the left, the period on the right.** The row now reads in the order the
+questions are asked: the narrowing choice first, the framing one last, with `ml-auto` between
+them.
+
+**And the line under the control is gone**, at the operator's request. Nothing went with it:
+the select already carries the account's name and its `· default` mark and already offers
+*Every account*. The one thing the note said that a control cannot — that only a sale whose
+offer *names* this account is counted, so a hand sale and a deleted account's reconstructed
+history belong to neither — moved onto the select's `title`.
+
+### Confirmed live, and so is §135
+
+The repair landed on the operator's own database and matched the dry run on the copy exactly:
+
+```
+789 sales · $459.82 · verified 783 · refused 2 · pending 4
+unreconciled 0 · dead cursors 0
+```
+
+`+26876753314` now reads **REFUSED** on the page where it read *pending · overdue*, the Thai
+and Venezuelan numbers read **VERIFIED**, and the only two still pending are the Philippine
+numbers TG-Lion has not answered.
+
+### Files
+
+`app/web/src/features/sales/SalesPage.tsx` · `SESSION.md` · `docs/TODO.md`.

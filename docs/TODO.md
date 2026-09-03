@@ -7,7 +7,10 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-03** (SESSION.md §135 — **the reconciler had lost its place and had
+Last updated: **2026-09-03** (SESSION.md §136 — **the Sales toolbar**: a 24-hour window, the
+account picker on the left and the period on the right, and the note under the control removed.
+§135's repair is confirmed live — 789 sales, $459.82, 2 refused, 4 pending, nothing left
+unreconciled. §135 — **the reconciler had lost its place and had
 been reporting "nothing new" for two days**. Reported by the operator as *"Sales data are not
 showing accurately — check the buyer chat history"*, and they were right: TG-Lion had answered
 thirteen of the fifteen pending sales, every answer was already on record, and none had been
@@ -329,6 +332,18 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       account has been connected since, so reconciliation has not been able to look. What stood in the way was
       not the gate: it was the login code, which the run read with a live update listener alone
       while the hand-sale beside it had always asked the account's own service chat first.
+
+---
+
+## 🟠 The Sales toolbar (SESSION §136)
+
+- [x] **A 24-hour window, the account on the left and the period on the right** (done §136, on
+      request). The shortest range was 7d and TG-Lion credits eighteen hours after the receipt,
+      so *"did last night's batch get paid"* had no window that fitted. The chart needed a floor
+      of two buckets with it: buckets are *calendar* days and the window is *rolling*, so at one
+      bucket a sale from sixteen hours ago was counted in every tile and drawn nowhere. The
+      *"N sales name this account"* line came out; what it said that a control cannot is on the
+      select's `title`.
 
 ---
 

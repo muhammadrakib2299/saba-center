@@ -266,6 +266,17 @@ export function SalesPage() {
   ).length;
   const overdue = onTheClock.length - pending;
 
+  /* No column filters, and so no **Filters** button — removed at the operator's request.
+     Nothing this table filtered by needed a panel to reach. Country, Buyer, Verified and
+     Source were `select` filters over four columns that are already sortable and already
+     searchable: the box to the left matches a number, a buyer or a country, the account picker
+     above narrows to one seller, and the range control narrows the period. A panel offering to
+     narrow a three-day window further was a fifth way to hide rows on a screen whose job is
+     showing all of them.
+
+     `filter:` declarations are what `DataTable` counts to decide whether to draw the button,
+     so they come off the columns rather than the button coming off the table — every other
+     table keeps its own. */
   const columns: Column<SaleRow>[] = [
     {
       key: "when",
@@ -302,7 +313,6 @@ export function SalesPage() {
       // The tone follows this table's own question rather than Inventory's: is the money
       // confirmed. Verified reads good, refused bad, still-waiting warn.
       width: "184px",
-      filter: "text",
       pin: true,
       required: true,
       sortable: true,
@@ -334,7 +344,6 @@ export function SalesPage() {
       // same country read two different ways on two screens — and the dial is how an
       // operator recognises a country in a buyer's chat, where the flag is often absent.
       width: "176px",
-      filter: "select",
       sortable: true,
       value: (row) => (row.country_iso ?? "").toUpperCase(),
       render: (row) => (
@@ -345,7 +354,6 @@ export function SalesPage() {
       key: "buyer",
       header: "Buyer",
       width: "116px",
-      filter: "select",
       sortable: true,
       // The buyer's own name, not its key. The chart two panels up already says
       // "TG-LioN | API" while this column said `tglion`, and the CSV export below has always
@@ -412,7 +420,6 @@ export function SalesPage() {
       key: "verification",
       header: "Verified",
       width: "96px",
-      filter: "select",
       // Three states, because the fact has three. It read as two for as long as nothing
       // wrote `rejected_at` — so a sale the buyer had refused outright ("Number verification
       // expired .. Nothing was added to your balance") sat here saying *pending* for ever,
@@ -452,7 +459,6 @@ export function SalesPage() {
       key: "source",
       header: "Source",
       width: "80px",
-      filter: "select",
       value: (row) => row.source,
       render: (row) => <span className="text-[11px] text-faint">{row.source}</span>,
       hideBelow: "xl",

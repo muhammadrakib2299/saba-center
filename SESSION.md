@@ -11674,6 +11674,17 @@ against the buyer's own chat without a clock. The column went 104px → 168px to
 beside `RelativeTime`. A shared date formatter does not belong in a feature folder that another
 feature has to reach into, and Sales is the second caller.
 
+### And the Filters button
+
+Gone, at the operator's word, by taking the five `filter:` declarations off the columns — which
+is what `DataTable` counts to decide whether to draw it, so every other table keeps its own.
+
+Nothing it reached was unreachable. Country, Buyer, Verified and Source were `select` filters
+over columns that are already sortable and already searchable: the box beside it matches a
+number, a buyer or a country, the account picker narrows to one seller, and the range control
+narrows the period. A panel offering to narrow a three-day window further was a fifth way to
+hide rows on a screen whose job is showing all of them.
+
 ### Files
 
 `app/web/src/features/sales/SalesPage.tsx` · `app/web/src/components/ui.tsx` ·

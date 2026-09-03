@@ -760,6 +760,13 @@ export function SalesPage() {
               // heading — that option is declared on Column and does nothing.
               // One column, one question: is this money confirmed?
               //
+              // **The icon is the state, in the state's colour**, matching the *Verified* pill
+              // three cells to the left exactly: a green tick verified, an amber clock pending,
+              // a red cross refused. It used to draw the *opposite* action instead — an amber
+              // clock on a verified row, a green tick on a pending one — which reads as the
+              // status being the other thing, on the one column whose colour the eye uses to
+              // scan for what still owes money. Clicking still toggles, and the title says so.
+              //
               // **Three states, three answers.** This branched on `verified_at` alone, which is
               // §101's bug in the action rather than in the column it fixed: a *refused* sale
               // has no `verified_at`, so it fell into the else and offered a green tick reading
@@ -778,42 +785,45 @@ export function SalesPage() {
                 const busy =
                   (unverify.isPending && unverify.variables === row.id) ||
                   (verify.isPending && verify.variables === row.id);
+                // A refusal is the buyer's own word: an icon, in the same red the pill uses,
+                // and not a button. There is nothing to click because there is no endpoint to
+                // un-refuse a sale, deliberately (see above).
                 if (row.rejected_at && !row.verified_at) {
                   return (
                     <span
-                      className="block text-center font-mono text-[12px] text-faint"
+                      className="flex h-[26px] items-center justify-center text-bad"
                       title="The buyer refused this one in its own words, and that is not something this screen may overturn. Recovering the number means offering it again, not marking the sale paid."
                     >
-                      —
+                      <Icon.Fail size={14} {...ICON} />
                     </span>
                   );
                 }
                 return row.verified_at ? (
                   <IconButton
                     size="sm"
-                    label="Back to pending — this was marked verified in error. It does not mean the buyer refused."
+                    label="Verified — the buyer's credit is on record. Click to put it back to pending; that does not mean the buyer refused."
                     disabled={busy}
                     onClick={() => unverify.mutate(row.id)}
-                    className="text-muted hover:bg-sunken hover:text-ink"
-                  >
-                    {busy ? (
-                      <Icon.Spinner size={14} {...ICON} className="animate-spin" />
-                    ) : (
-                      <Icon.Pending size={14} {...ICON} />
-                    )}
-                  </IconButton>
-                ) : (
-                  <IconButton
-                    size="sm"
-                    label="Mark verified — you have seen the buyer credit this. Reconciliation sets it too, from the buyer's own message."
-                    disabled={busy}
-                    onClick={() => verify.mutate(row.id)}
-                    className="text-good hover:bg-good-soft"
+                    tone="good"
                   >
                     {busy ? (
                       <Icon.Spinner size={14} {...ICON} className="animate-spin" />
                     ) : (
                       <Icon.Verify size={14} {...ICON} />
+                    )}
+                  </IconButton>
+                ) : (
+                  <IconButton
+                    size="sm"
+                    label="Not confirmed yet. Click to mark verified — you have seen the buyer credit this. Reconciliation sets it too, from the buyer's own message."
+                    disabled={busy}
+                    onClick={() => verify.mutate(row.id)}
+                    tone="warn"
+                  >
+                    {busy ? (
+                      <Icon.Spinner size={14} {...ICON} className="animate-spin" />
+                    ) : (
+                      <Icon.Pending size={14} {...ICON} />
                     )}
                   </IconButton>
                 );

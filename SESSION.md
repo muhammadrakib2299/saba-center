@@ -11703,6 +11703,37 @@ changes the books when clicked is a worse affordance than a button that looks li
 manual verification is now a *correction* path (783 of 789 sales are verified by the buyer's own
 message) which is exactly the kind of action that should be deliberate rather than convenient.
 
+### The icon is the state, in the state's colour — and one of the three would not take it
+
+Asked for an icon per status, coloured by status. The cell had been drawing the *opposite*
+action instead — an amber clock on a verified row, a green tick on a pending one — which reads
+as the status being the other thing, on the one column whose colour the eye uses to scan for
+what still owes money. Now it matches the *Verified* pill three cells left, exactly:
+
+| state | icon | colour |
+|---|---|---|
+| verified | `Verify` | `--c-good` `#1b6e37` |
+| pending | `Pending` | `--c-warn` `#8f5304` |
+| refused | `Fail` | `--c-bad` `#b8232f` |
+
+Clicking still toggles the two that may be toggled, and the title says which.
+
+**And the green one would not take its colour.** `text-good` on the `IconButton` rendered
+`#4f6156` — muted — while `text-warn` on the button beside it rendered correctly. `IconButton`
+applies `text-muted` in its default branch, and **Tailwind resolves competing utilities by
+stylesheet order, not attribute order**: alphabetically `text-good` comes *before* `text-muted`
+and lost, `text-warn` comes *after* it and won. Two identical call sites, one silently wrong.
+
+Passing a class was the wrong door, so it is closed: `IconButton` takes `tone` —
+`good | warn | bad | danger` — and sets the colour in the same branch that would otherwise
+have set `text-muted`, so nothing competes. `danger` keeps the muted-until-hover destructive
+treatment it already had, and had no callers to break.
+
+Worth knowing this was measured, not seen. `#4f6156` against `#1b6e37` is a grey-green against
+a green at 14px, and it read as "green enough" in a screenshot; only reading the computed colour
+back and comparing it to the token caught it. The first measurement was wrong too — it sampled
+the table's own wrapper span rather than the icon — and said the *red* one was broken.
+
 ### And the Filters button
 
 Gone, at the operator's word, by taking the five `filter:` declarations off the columns — which

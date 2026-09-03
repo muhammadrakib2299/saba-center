@@ -370,6 +370,21 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       This also closes *"the `refused` pill has never been rendered"* below — it renders now,
       on two rows, which is how the defect beside it was found.
 
+- [x] **The action icon is the state, in the state's colour** (done §136, on request). It drew
+      the *opposite* action before — an amber clock on a verified row — which reads as the
+      status being the other thing on the one column whose colour is scanned for what still
+      owes money. Verified/pending/refused now take `Verify`/`Pending`/`Fail` in
+      good/warn/bad, matching the pill three cells left.
+
+- [x] **`IconButton` would not take `text-good`** (fixed §136). Its default branch applies
+      `text-muted`, and **Tailwind resolves competing utilities by stylesheet order, not
+      attribute order** — so `text-good` (alphabetically before `text-muted`) silently lost
+      while `text-warn` (after it) won, and a green tick rendered `#4f6156` beside an amber
+      clock that was correct. It takes a `tone` now (`good | warn | bad | danger`) and sets the
+      colour where `text-muted` would have been, so nothing competes. **Any component that
+      hard-codes a colour in a default branch has this bug for half the palette** — `Button`,
+      `Pill` and `Badge` are worth the same read before someone passes them a class.
+
 ---
 
 ## 🔴 The reconciler had lost its place (SESSION §135)

@@ -11334,3 +11334,42 @@ evidence here is the measurement, not a unit test.
 
 `app/web/src/components/ui.tsx` · `app/web/src/features/profile/ProfilePage.tsx` ·
 `app/web/src/features/profile/AccountDetailPage.tsx` · `SESSION.md` · `docs/TODO.md`.
+
+---
+
+## 133 · 2026-09-03 — The Buyers toolbar, down to the one control that decides anything
+
+The operator, on the Buyers page: *"search bar, Name or handle, Reachable through — remove
+this from top bar i don't need this. Just keep account selection field."*
+
+Done, and the reasoning holds up on its own. There are **four buyers**, all four on screen at
+once:
+
+* the **name search** could only ever hide cards the operator can already see, and typing into
+  it is slower than looking;
+* **active only** filtered a list in which every row is active, and has been since the page was
+  built;
+* **Reachable through** was a label for a control whose own options read *Any account*,
+  *Md. Rakib*, *Adip Mahmud*. It named what the reader was about to read.
+
+§128 added that label six sessions ago for a good reason — a bare 190px select in a toolbar is
+ambiguous — and the reason has since expired: the toolbar now holds nothing else, so there is
+nothing for the select to be confused with. The `aria-label` keeps the full sentence for a
+screen reader, which has no toolbar to look at.
+
+**The filters went with their controls, not just their inputs.** `query` and `onlyActive`
+stayed as state nothing could set, and `rows` still branched on them — a filter with no way to
+change it is a branch that can only ever take one path, and the empty state still offered
+*"Clear the filter to see them all"* about filters that no longer existed. Both are gone, and
+the empty state now says the only true thing left: no buyer is reachable through that account,
+choose *Any account*.
+
+### Verified
+
+Live: the toolbar holds one control; picking *Adip Mahmud* drops BOT - STAR and leaves three,
+which is exactly what Profile says he reaches; *Any account* brings back four. `tsc --noEmit`
+and `npm run build` clean. `Checkbox` stays imported — the marker form still uses it.
+
+### Files
+
+`app/web/src/features/buyers/BuyersPage.tsx` · `SESSION.md` · `docs/TODO.md`.

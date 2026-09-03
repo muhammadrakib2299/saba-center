@@ -7,7 +7,10 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-03** (SESSION.md §132 — **the Telegram accounts page measured rather
+Last updated: **2026-09-03** (SESSION.md §133 — **the Buyers toolbar down to one control** at the
+operator's request: the name search, *active only* and the *Reachable through* label are gone and
+the account picker stays, with the two dead filters removed rather than left as state nothing
+could set. §132 — **the Telegram accounts page measured rather
 than looked at**, live in the browser: the layout is sound and the feature set complete, and
 four smaller things were wrong. A time in the future read as *"just now"* because
 `RelativeTime` tested `now - then < 1 minute`; six pixels separated the tab strip from the
@@ -312,6 +315,19 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       account has been connected since, so reconciliation has not been able to look. What stood in the way was
       not the gate: it was the login code, which the run read with a live update listener alone
       while the hand-sale beside it had always asked the account's own service chat first.
+
+---
+
+## 🟠 Screens the operator asked for by hand (SESSION §132–§133)
+
+- [x] **The Buyers toolbar is one control** (done §133). At the operator's request the name
+      search, *active only* and the *Reachable through* label came out; the account picker
+      stays. Four buyers, all on screen at once: the search could only hide cards already in
+      view, *active only* filtered a list where every row is active, and the label named a
+      control whose own options say *Any account* / *Md. Rakib*. §128 added that label for a
+      good reason that has since expired — nothing else is in the toolbar to confuse it with.
+      The two filters were removed with their inputs rather than left as state nothing could
+      set.
 
 ---
 

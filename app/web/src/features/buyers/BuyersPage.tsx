@@ -42,7 +42,6 @@ import {
   Pill,
   RelativeTime,
   Row,
-  SearchInput,
   SkeletonText,
   Stat,
   cx,
@@ -63,22 +62,19 @@ export function BuyersPage() {
   // is a control that can never change anything, so it is not drawn.
   const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
   const [open, setOpen] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [onlyActive, setOnlyActive] = useState(false);
   const [fromAccount, setFromAccount] = useState("");
 
-  const rows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return (buyers.data ?? []).filter(
-      (buyer) =>
-        (!onlyActive || buyer.active) &&
-        (!fromAccount || buyer.sources.some((source) => source.phone === fromAccount)) &&
-        (!needle ||
-          buyer.display_name.toLowerCase().includes(needle) ||
-          buyer.key.toLowerCase().includes(needle) ||
-          buyer.bot_handle.toLowerCase().includes(needle)),
-    );
-  }, [buyers.data, query, onlyActive, fromAccount]);
+  // One filter, because there is one control. The name search and "active only" were removed
+  // with their inputs rather than left as state nothing can set: a filter with no way to
+  // change it is a branch that can only ever take one path.
+  const rows = useMemo(
+    () =>
+      (buyers.data ?? []).filter(
+        (buyer) =>
+          !fromAccount || buyer.sources.some((source) => source.phone === fromAccount),
+      ),
+    [buyers.data, fromAccount],
+  );
 
   const all = buyers.data ?? [];
   const live = all.filter((buyer) => buyer.live_runs_enabled).length;
@@ -100,43 +96,34 @@ export function BuyersPage() {
           </Button>
         }
         tools={
-          <>
-            <SearchInput
-              className="w-52"
-              value={query}
-              onChange={setQuery}
-              placeholder="Name or handle"
-            />
-            <Checkbox checked={onlyActive} onChange={setOnlyActive} label="active only" />
-            {connectedAccounts.length > 1 && (
-              <>
-                <span className="mx-1 h-4 w-px bg-line" />
-                <span className="shrink-0 text-[11.5px] text-muted">Reachable through</span>
-                {/* The width lives on a wrapper, not on the select.
-                    `selectClass` builds on `inputClass`, which hard-codes `w-full` — so a
-                    `w-[190px]` beside it lost the cascade, the control stretched the whole
-                    toolbar and pushed itself onto a line of its own. Constraining the parent
-                    makes the select's own 100% mean 190px. */}
-                <span className="w-[190px] shrink-0">
-                  <select
-                    className={selectClass}
-                    aria-label="Show buyers reachable through"
-                    value={fromAccount}
-                    onChange={(event) => setFromAccount(event.target.value)}
-                  >
-                    {/* Short enough not to clip at this width. The label beside the control
-                        already says what the choice is about. */}
-                    <option value="">Any account</option>
-                    {connectedAccounts.map((row) => (
-                      <option key={row.phone} value={row.phone}>
-                        {row.label || row.phone_masked}
-                      </option>
-                    ))}
-                  </select>
-                </span>
-              </>
-            )}
-          </>
+          /* The account picker, and nothing else.
+             There are four buyers. A search box over four cards that are all on screen at once
+             finds nothing you could not already see, and "active only" filtered a list where
+             every row is active. Both went at the operator's request, along with the
+             *Reachable through* label — the options say "Any account", "Md. Rakib", so the
+             control names itself. `aria-label` carries the full sentence for a screen reader,
+             which has no toolbar to look at. */
+          connectedAccounts.length > 1 ? (
+            /* The width lives on a wrapper, not on the select. `selectClass` builds on
+               `inputClass`, which hard-codes `w-full` — so a `w-[190px]` beside it lost the
+               cascade, the control stretched the whole toolbar and pushed itself onto a line
+               of its own. Constraining the parent makes the select's own 100% mean 190px. */
+            <span className="w-[190px] shrink-0">
+              <select
+                className={selectClass}
+                aria-label="Show buyers reachable through"
+                value={fromAccount}
+                onChange={(event) => setFromAccount(event.target.value)}
+              >
+                <option value="">Any account</option>
+                {connectedAccounts.map((row) => (
+                  <option key={row.phone} value={row.phone}>
+                    {row.label || row.phone_masked}
+                  </option>
+                ))}
+              </select>
+            </span>
+          ) : null
         }
       />
 
@@ -159,10 +146,10 @@ export function BuyersPage() {
           </Panel>
         ) : rows.length === 0 ? (
           <EmptyState
-            title={query || onlyActive ? "No buyer matches" : "No buyers configured"}
+            title={fromAccount ? "No buyer matches" : "No buyers configured"}
             hint={
-              query || onlyActive
-                ? "Clear the filter to see them all."
+              fromAccount
+                ? "No buyer is reachable through that account. Choose Any account to see them all."
                 : "Connect a Telegram account in Settings, then pick a bot out of its chat list."
             }
             icon={<Icon.Buyers size={18} {...ICON} />}

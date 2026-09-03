@@ -987,7 +987,15 @@ export function CountryCell({
       </span>
     );
   }
-  const label = name ?? countryName(iso);
+  /* The browser's own region names lead, and the API's name is the fallback.
+     It used to be the other way round, and the two sources disagree: `phonenumbers` ships a
+     CLDR snapshot that still says "Swaziland", while `Intl.DisplayNames` says "Eswatini" —
+     so the Inventory and Sales tables named a country one thing while the price matrix, which
+     has only the ISO code and therefore always used `countryName`, named it another (§131).
+     `countryName` echoes an unrecognised code back upper-cased rather than returning blank,
+     so that echo is the signal to fall back rather than a name to print. */
+  const resolved = countryName(iso);
+  const label = resolved.toUpperCase() === iso.toUpperCase() ? (name ?? resolved) : resolved;
   const code = isoLabel(iso);
   return (
     <span

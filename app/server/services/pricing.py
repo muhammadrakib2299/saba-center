@@ -90,30 +90,57 @@ def ingest_price_list(
     if full_list and result.quotes:
         _sweep_delisted(session, buyer, {q.country_iso for q in result.quotes}, report)
 
-    for line in result.unparsed:
-        session.add(
-            PriceAlert(
-                buyer_id=buyer.id,
-                code="parse_failed",
-                detail=line,
+    # One row per *distinct* line the parser could not read, not one per line per pass.
+    #
+    # This used to insert unconditionally, and the channel poll runs every sixty seconds: on
+    # 2026-09-03 BOT - STAR's thirty-five unreadable lines had produced **972 rows in
+    # thirty-four minutes**, on their way to about 41,000 a day, and the operator's only way to
+    # clear one was an ack endpoint that takes a single id. An unreadable line is a standing
+    # fact about the feed — "this shape is not understood" — and a fact does not become truer
+    # by being written down a thousand times. The same line coming back on the next pass is
+    # the same alert, so an open one is left alone and only a *new* shape is recorded.
+    new_shapes = 0
+    if result.unparsed:
+        # One query for the whole pass, not one per line: a feed with thirty-five unreadable
+        # lines would otherwise ask thirty-five times a minute for ever.
+        open_shapes = set(
+            session.scalars(
+                select(PriceAlert.detail).where(
+                    PriceAlert.buyer_id == buyer.id,
+                    PriceAlert.code == "parse_failed",
+                    PriceAlert.acknowledged_at.is_(None),
+                    PriceAlert.detail.in_(result.unparsed),
+                )
             )
         )
-        report.alerts.append({"code": "parse_failed", "detail": line})
+        for line in result.unparsed:
+            if line not in open_shapes:
+                session.add(PriceAlert(buyer_id=buyer.id, code="parse_failed", detail=line))
+                # Guard the pass itself as well: the same line can appear twice in one list.
+                open_shapes.add(line)
+                new_shapes += 1
+            report.alerts.append({"code": "parse_failed", "detail": line})
 
-    audit.record(
-        session,
-        action="prices.ingested",
-        actor=actor,
-        entity_type="buyer",
-        entity_id=buyer.key,
-        after={
-            "parsed": report.parsed,
-            "updated": report.updated,
-            "unparsed": len(report.unparsed),
-            "delisted": report.delisted,
-            "relisted": report.relisted,
-        },
-    )
+    # The audit trail records what *changed*. A poll that read the same list it read a minute
+    # ago changed nothing, and writing a row for it is how the Activity log came to be sixteen
+    # consecutive copies of `parsed: 0 · updated: 0` covering the sign-outs underneath. The
+    # log line below still fires every pass, so the run log keeps the full cadence.
+    changed = bool(report.updated or report.delisted or report.relisted or new_shapes)
+    if changed:
+        audit.record(
+            session,
+            action="prices.ingested",
+            actor=actor,
+            entity_type="buyer",
+            entity_id=buyer.key,
+            after={
+                "parsed": report.parsed,
+                "updated": report.updated,
+                "unparsed": len(report.unparsed),
+                "delisted": report.delisted,
+                "relisted": report.relisted,
+            },
+        )
     log.info("prices.ingested", buyer=buyer.key, summary=report.summary)
     return report
 

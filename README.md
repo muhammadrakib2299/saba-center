@@ -8,13 +8,16 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 `eel/bottle/gevent` on `127.0.0.1:7777`), audited 2026-08-23. That audit is preserved in
 [`docs/audit/2026-08-23/`](docs/audit/2026-08-23/).
 
-> **Status (2026-09-02): the automated path sells.** Twenty-three accounts have been offered,
-> handed over, signed out and settled by **live automated runs** — not by hand — and the sales
-> are on the books with the buyers' own quoted prices. Real operator accounts sign in; prices
+> **Status (2026-09-03): the automated path sells.** **Seventeen accounts** have been offered,
+> handed over, signed out and settled by **live automated runs** — not by hand — worth **$8.20**
+> at the buyers' own quoted prices, and every one of them is on the books. (None is confirmed
+> paid yet: TG-Lion credits eighteen hours later and no account has been connected since, so
+> reconciliation has not been able to look. The count is read from `data/app.db`, which is what
+> the earlier "twenty-three · $15.30" was not.) Real operator accounts sign in; prices
 > and each buyer's own books are read live — **near-real-time from buyer channels (every
 > minute), hourly from the bots** — and **ninety days of every buyer's bot conversation and
 > channel posts are kept per connected account**, topped up every six hours. The engine is
-> exercised by **1,083 tests (1,078 pass, 5 skipped)** across 89 files against an in-memory
+> exercised by **1,120 tests (1,115 pass, 5 skipped)** across 95 files against an in-memory
 > Telegram.
 >
 > **What made the automated path work** (§115–§117). The run was reading the login code with a
@@ -64,7 +67,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 
 1. **It knows what buyers pay.** Every buyer publishes a country price list — in chat
    (`/list`, `/cap`), in a 210K-subscriber channel, or in a mini app. The app reads all of
-   them, in four formats, and routes each account to the best payer for its country.
+   them, in five formats, and routes each account to the best payer for its country.
 2. **It cannot destroy an account by accident.** The sign-out that deletes a credential runs
    only for a confirmed sale, only for accounts named in a server-issued confirmation token,
    only after a hash-verified archive, and only when the reply came from a pinned buyer
@@ -92,12 +95,12 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 
 **Prices & routing**
 - [x] Best-price routing per country, in integer cents
-- [x] Four price formats parsed, incl. TG-Lion's channel "no-plus" line `62 | 🇮🇩 | Indonesia | 0.20$`
+- [x] Five price formats parsed, incl. TG-Lion's channel "no-plus" line `62 | 🇮🇩 | Indonesia | 0.20$` and BOT - STAR's `-Croatia: 🇭🇷 - $0.80 - +385`, which names the country in words and is read off its **flag** (§131)
 - [x] **Near-real-time channel prices** — buyer price channels re-read every **60 s** (incremental)
 - [x] Bots asked hourly; account status refreshed every 5 min
 
 **Buyers**
-- [x] Buyers are **data, not code** — two transports, four price formats, four rulebooks
+- [x] Buyers are **data, not code** — two transports, five price formats, four rulebooks
 - [x] **Per-account buyer books** — each buyer's own `account id · balance · counts · rank`, read via `/account` (TG GET) and `/settings` (TG-Lion), **per connected account**
 - [x] "By account" selector on the Buyers screen switches each card to that account's books
 
@@ -117,7 +120,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] Passphrase-sealed vault for every stored secret (no recovery — write it down)
 - [x] Passphrase-sealed **TOTP two-factor**
 - [x] `safe_mode` stays on: no code path can sign an account out except a sale the operator confirmed — a hand-sale, or a live run whose buyer name was typed — and only for those accounts, one at a time, while each sells (**D48**). Nothing to switch, no `.env` edit, no restart
-- [x] **A run looks after itself** — one account's failure is recorded on that account and the next is offered; a failure after the number went over parks the account *held* with the reason; a full country is skipped, not fatal; the run row is always finished, and the worker never retries a run. **Runs** in the Inventory header reopens any run's console (`/inventory?run=<id>` survives a reload); *Mark as read* clears a reply nobody had looked at
+- [x] **A run looks after itself** — one account's failure is recorded on that account and the next is offered; a failure after the number went over parks the account *held* with the reason; a full country is skipped, not fatal; the run row is always finished, and the worker never retries a run. The console re-opens from the URL (`/inventory?run=<id>` survives a reload) and from the Dashboard's *last run* line; *Mark as read* clears a reply nobody had looked at
 - [x] **Starting a run is one dialog** — the buyer, what is going, what will be skipped and why, the consequence in one sentence, and the buyer's own name typed in a panel above the button it arms. No stacked second confirmation, and no rehearsal step: what gates a live run is the buyer's live-runs switch, the server-issued token over the exact set, and that typed name
 - [x] **The login code is read where it actually is** — the account's own Telegram service chat first, then a live listener, then the chat again after every miss. A push that lands while the exit is resetting is never delivered, and a run that only listened reported *"no login code arrived"* about a code sitting in the chat. A genuine miss now says which of three things happened: a code too old to use, traffic but no codes (what SMS delivery looks like from in here), or an empty chat
 - [x] **One reset per conversation** — a buyer's opening command can be marked `once_per_run`, so TG GET's `/start` puts the bot back at the top of its flow for the first number and is not repeated for the rest. TG-Lion's `/sell` starts one sale and still runs for every number: it is the buyer's own dialogue that decides (**D17**)
@@ -146,13 +149,13 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
 | Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 1,083 (1,078 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 1,120 (1,115 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
 | Layer | Choice | Why |
 |-------|--------|-----|
-| UI | **React 19** | Component model for eleven data-dense screens. |
+| UI | **React 19** | Component model for ten data-dense screens. |
 | Build | **Vite 6** | Fast build to `app/web/dist/` (gitignored; served by the app). |
 | Language | **TypeScript** | The API's types, end to end. |
 | Server state | **TanStack Query v5** | Caching, refetch-on-focus, live tickers. |
@@ -171,7 +174,7 @@ Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
 | **NewOne Receiver** | `@Virtual_Nuumberr_bot` | **Telegram mini app** | mini app + its channel (read every minute) | — |
 | *BOT - STAR* | `@STTAR1_BOT` | *dormant — configured, never used* | — | — |
 
-Two transports, four price formats, four rulebooks — so buyers are **data, not code**. Full
+Two transports, five price formats, four rulebooks — so buyers are **data, not code**. Full
 specification: [`docs/BUYERS.md`](docs/BUYERS.md).
 
 ---
@@ -228,7 +231,7 @@ Every flow, end to end: [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md).
 
 ## On screen
 
-Ten screens behind one rail: **Dashboard** (a getting-started checklist until the first live
+Nine screens behind one rail (plus the account detail page they open into): **Dashboard** (a getting-started checklist until the first live
 sale), **Inventory** (the working table: country with flag, name and dial code; state; health;
 worth at today's best price; a pinned actions column, with a **Dead** tab), **Prices**,
 **Sales**, **Buyers**, **Imports**, **Activity log**, **Profile** (the Telegram accounts you
@@ -327,7 +330,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 1,083 tests
+.venv/Scripts/python.exe -m pytest                    # 1,120 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 
@@ -345,7 +348,7 @@ file would publish a live account.
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 1,083 tests, incl. acceptance against the real folders
+├── tests/                    # 1,120 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

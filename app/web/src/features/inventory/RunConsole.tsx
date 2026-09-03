@@ -179,13 +179,18 @@ export function RunConsole({ runId, onClose }: { runId: number; onClose: () => v
 
   const running = run?.state === "running" || run?.state === "queued" || run?.state === "stopping";
 
-  /* What actually happened, counted from the offers rather than from `run.sold`.
+  /* What actually happened, counted from the sales rather than from `run.sold`.
      `sold` counts a **sold verdict**, and both chat buyers acknowledge a number long before
      they credit it — so a run that handed over an account, signed it out and booked $0.55
      pending reported "0 sold · $0.00" next to a row reading SIGNED OUT. The ledger's counter
-     is right about what it counts; the header was asking it the wrong question. */
+     is right about what it counts; the header was asking it the wrong question.
+
+     The count itself now comes from the server as `run.booked`, so the Dashboard's last-run
+     line answers with the same number: this used to be the only place that knew, and the
+     Dashboard printed "0/1 sold" over a real sale for want of it. `confirmed` still reads the
+     offers, because whether the money has *landed* is per-sale and already in hand here. */
   const booked = offers.filter((offer) => offer.sale);
-  const money_cents = booked.reduce((sum, offer) => sum + (offer.sale?.price_cents ?? 0), 0);
+  const money_cents = run?.booked_cents ?? 0;
   const confirmed = booked.filter((offer) => offer.sale?.verified_at).length;
 
   return (

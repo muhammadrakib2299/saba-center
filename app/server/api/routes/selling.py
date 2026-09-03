@@ -436,7 +436,32 @@ def start_run(
     return TaskOut.model_validate(task)
 
 
-def _run_out(run: SellRun, keys: dict[int, str]) -> RunOut:
+def booked_by_run(session: Session, run_ids: list[int]) -> dict[int, tuple[int, int]]:
+    """``{run_id: (sales, cents)}`` — what each run actually handed over and booked.
+
+    One aggregate for the whole list rather than a query per row, and **one definition** of
+    the figure. The console used to compute this in the browser, from the offers it happened
+    to be holding, with a comment explaining why it could not use ``run.sold``; the Dashboard
+    never got the same treatment and printed ``0/1 sold`` over a sale. Two screens answering
+    one question have to answer it the same way, so the answer is computed here.
+    """
+    if not run_ids:
+        return {}
+    rows = session.execute(
+        select(
+            Offer.run_id,
+            func.count(Sale.id),
+            func.coalesce(func.sum(Sale.price_cents), 0),
+        )
+        .join(Sale, Sale.offer_id == Offer.id)
+        .where(Offer.run_id.in_(run_ids))
+        .group_by(Offer.run_id)
+    ).all()
+    return {int(run_id): (int(count), int(cents)) for run_id, count, cents in rows}
+
+
+def _run_out(run: SellRun, keys: dict[int, str], booked: dict[int, tuple[int, int]]) -> RunOut:
+    count, cents = booked.get(run.id, (0, 0))
     return RunOut(
         id=run.id,
         buyer=keys.get(run.buyer_id, "?"),
@@ -449,6 +474,8 @@ def _run_out(run: SellRun, keys: dict[int, str]) -> RunOut:
         failed=run.failed,
         unknown=run.unknown,
         earned_cents=run.earned_cents,
+        booked=count,
+        booked_cents=cents,
         stop_reason=run.stop_reason,
         started_at=run.started_at,
         ended_at=run.ended_at,
@@ -462,12 +489,11 @@ def list_runs(
     _: str = Depends(require_operator),
 ) -> list[RunOut]:
     keys = {b.id: b.key for b in buyers_service.list_buyers(session)}
-    return [
-        _run_out(run, keys)
-        for run in session.scalars(
-            select(SellRun).order_by(SellRun.started_at.desc()).limit(min(limit, 200))
-        )
-    ]
+    runs = list(
+        session.scalars(select(SellRun).order_by(SellRun.started_at.desc()).limit(min(limit, 200)))
+    )
+    booked = booked_by_run(session, [run.id for run in runs])
+    return [_run_out(run, keys, booked) for run in runs]
 
 
 @router.get("/sell/runs/{run_id}/live", response_model=LiveRunOut)
@@ -549,6 +575,7 @@ def live_run(
         )
 
     params = run.params or {}
+    booked_count, booked_cents = booked_by_run(session, [run.id]).get(run.id, (0, 0))
     return LiveRunOut(
         id=run.id,
         buyer=buyer.key if buyer else "?",
@@ -562,6 +589,8 @@ def live_run(
         failed=run.failed,
         unknown=run.unknown,
         earned_cents=run.earned_cents,
+        booked=booked_count,
+        booked_cents=booked_cents,
         stop_reason=run.stop_reason,
         started_at=run.started_at,
         ended_at=run.ended_at,
@@ -592,7 +621,7 @@ def stop_run(
     run = selling.request_stop(session, run_id)
     session.flush()
     keys = {b.id: b.key for b in buyers_service.list_buyers(session)}
-    return _run_out(run, keys)
+    return _run_out(run, keys, booked_by_run(session, [run.id]))
 
 
 @router.post("/offers/{offer_id}/review", response_model=dict)

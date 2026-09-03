@@ -667,7 +667,7 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
 
 - Alembic from the first commit; never `create_all` outside tests. `schema.ensure_schema()`
   upgrades to head on every startup — a desktop tool has no separate migrate step — so a new
-  column ships and applies in one boot. Head is **`d1c8b47e6a92`** as of 2026-09-02, over **35**
+  column ships and applies in one boot. Head is **`a2c5e81b4d90`** as of 2026-09-03, over **37**
   revisions. The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`) →
   `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →
   `c7d1e93a5b28` (**scrub the login codes that were stored in `tasks.result`**) →
@@ -675,7 +675,8 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
   buyer) → `b2e6d90a5c31` → `c4d8b1e73f20` → `d6a2f04b8e15` → `e8c3a51d97f4` →
   `f1a5b3c07e64` (a reconstructed sale learns whose account earned it) → `b3f7d2a19c84`
   (`proxies.retired_at`) → `c9e4b1f83d70` (`tasks.acknowledged_at`) → `d1c8b47e6a92` (TG GET's
-  `/start` becomes `once_per_run`).
+  `/start` becomes `once_per_run`) → `e4b7a2c19f36` (an offer learns whose account sent it) → `a2c5e81b4d90` (one row per
+  unreadable price shape, not one per shape per poll).
 - **One of those cannot be reversed, and says so.** `c7d1e93a5b28` nulls `tasks.result` for every
   historical `read_login_code` row; its `downgrade` is a deliberate no-op, because a migration
   cannot un-forget a secret. The task rows stay, so *that* a code was read on some date survives.

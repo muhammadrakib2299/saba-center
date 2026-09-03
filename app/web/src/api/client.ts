@@ -1550,6 +1550,9 @@ export type LiveRun = {
   failed: number;
   unknown: number;
   earned_cents: number;
+  /** Accounts this run handed over with a sale booked. Not `sold` — see `RunRow.booked`. */
+  booked: number;
+  booked_cents: number;
   stop_reason: string | null;
   started_at: string | null;
   ended_at: string | null;
@@ -1572,6 +1575,14 @@ export type RunRow = {
   failed: number;
   unknown: number;
   earned_cents: number;
+  /**
+   * What the run actually handed over and booked. `sold` counts a **sold verdict** — the
+   * buyer saying it has paid — and TG-Lion says that eighteen hours after the receipt, so a
+   * run that sold and signed out sixteen accounts scored `sold = 0`. Use this to report what
+   * a run did; use `sold` to report confirmed money.
+   */
+  booked: number;
+  booked_cents: number;
   stop_reason: string | null;
   started_at: string;
   ended_at: string | null;
@@ -1676,6 +1687,12 @@ export type SalesSummary = {
   unpriced_count: number;
   /** Sales in the window not traceable to an account this app still holds. */
   elsewhere_count: number;
+  /**
+   * How each sale in the window got onto the books: `app` (a run made it), `manual` (the
+   * operator recorded it), `buyer_history` (reconciliation reconstructed it from a buyer's
+   * own chat). `elsewhere_count` says how many name no account still held; this says why.
+   */
+  by_source: Record<string, number>;
   per_buyer: { buyer: string; sales: number; gross_cents: number; unpriced: number }[];
   per_country: { country: string; sales: number; gross_cents: number; unpriced: number }[];
 };

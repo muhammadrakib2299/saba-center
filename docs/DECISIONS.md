@@ -3,9 +3,10 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**. P0–P7 are shipped and the automated path has sold: 23 accounts offered,
-handed over, signed out and settled by live runs against real buyers on 2026-09-02
-(SESSION §115–§117). 1,083 tests, 35 migrations, schema head `d1c8b47e6a92`.
+All **Accepted**. P0–P7 are shipped and the automated path has sold: **17 accounts** offered,
+handed over, signed out and settled by live runs against real buyers on 2026-09-01–02, worth
+**$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not).
+1,120 tests, 37 migrations, schema head `a2c5e81b4d90`.
 
 ---
 

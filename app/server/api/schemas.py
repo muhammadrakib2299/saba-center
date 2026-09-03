@@ -1033,6 +1033,9 @@ class LiveRunOut(BaseModel):
     failed: int = 0
     unknown: int = 0
     earned_cents: int
+    booked: int = 0
+    """Accounts handed over with a sale booked against them. See :class:`RunOut.booked`."""
+    booked_cents: int = 0
     stop_reason: str | None = None
     started_at: Utc | None = None
     ended_at: Utc | None = None
@@ -1066,6 +1069,18 @@ class SalesSummaryOut(BaseModel):
 
     Without it every total on this page is ambiguous: a zero could mean the buyer paid
     nothing or that it said nothing, and only one of those is a fact about money."""
+    by_source: dict[str, int] = Field(default_factory=dict)
+    """How each sale in the window came to be on the books: ``app`` (a run made it),
+    ``manual`` (the operator recorded it) or ``buyer_history`` (reconciliation reconstructed
+    it from a buyer's own chat).
+
+    ``elsewhere_count`` says how many sales name no account this app still holds; this says
+    **why**, and the two answers are not the same shape. On the operator's machine 642 of 659
+    sales were read out of the ninety-day history of a Telegram account that has since been
+    deleted — the numbers in them overlap the current accounts' by seven — so the page was
+    97.8% another account's trading with nothing on screen saying so (§131). A scope control
+    cannot separate them, because both populations have a NULL seller for different reasons.
+    This is a typed column, not an inference."""
     net_cents: int
     net_display: str
     per_buyer: list[dict]
@@ -1203,6 +1218,21 @@ class RunOut(BaseModel):
     failed: int
     unknown: int
     earned_cents: int
+    booked: int = 0
+    """Accounts this run actually handed over and booked a sale for.
+
+    Not the same as ``sold``, and the difference is the whole reason this field exists.
+    ``sold`` counts a **sold verdict** — the buyer saying it has *paid* — and TG-Lion says
+    that eighteen hours after the receipt. So a run that offered an account, was given
+    "Account Received completed … Sell price: 0.20 USD", signed the credential out and wrote
+    a `sales` row scores `sold = 0`. Nine such runs on the operator's machine reported
+    `0 sold · $0.00` over sixteen accounts and $7.55 (§131).
+
+    Both numbers are true about different things and both are kept. A screen reporting what a
+    run *did* wants this one; a screen reporting confirmed money wants ``sold``.
+    """
+    booked_cents: int = 0
+    """What those sales were booked at, in cents. Pending until the buyer credits it."""
     stop_reason: str | None
     started_at: Utc
     ended_at: Utc | None

@@ -31,7 +31,6 @@ import {
   Dropdown,
   EmptyState,
   Field,
-  Grid,
   IconButton,
   MenuDivider,
   MenuItem,
@@ -42,7 +41,6 @@ import {
   Pill,
   RelativeTime,
   SkeletonTiles,
-  Stat,
   cx,
   inputClass,
   problemOf,
@@ -161,6 +159,30 @@ export function ProfilePage() {
         title="Telegram accounts"
         actions={
           <>
+            {/* The four figures that were a 75px tile row above the cards. Every one of them
+                either restated something the cards already show — "Connected 2" over two
+                countable cards, "Last checked" over a per-card *Checked* line — or was a sum
+                of them. §1.1 wants density over decoration and §121 put facts where they are
+                used; this is the compact form of both, and it costs no vertical space. */}
+            {rows.length > 0 && (
+              <span className="mr-1 hidden items-center gap-1.5 text-[11.5px] text-muted lg:flex">
+                <span className={cx("font-medium", connected ? "text-good" : "text-muted")}>
+                  {connected} connected
+                </span>
+                <span className="text-faint">·</span>
+                <span className={reading ? undefined : "text-warn"}>{reading} reading prices</span>
+                <span className="text-faint">·</span>
+                <span>{conversations.toLocaleString()} conversations</span>
+                {lastSync && (
+                  <>
+                    <span className="text-faint">·</span>
+                    <span className={attention ? "text-bad" : undefined}>
+                      checked <RelativeTime value={lastSync} />
+                    </span>
+                  </>
+                )}
+              </span>
+            )}
             {connected > 0 && (
               <Button onClick={() => syncAll.mutate()} loading={syncAll.isPending}>
                 <Icon.Refresh size={12} {...ICON} />
@@ -176,7 +198,10 @@ export function ProfilePage() {
       />
 
       <PageFill className="scroll-area">
-        <div className="mx-auto flex max-w-[1200px] flex-col gap-3">
+        {/* No width cap. Buyers — the other card page — has none, and neither do the five
+            table pages; Profile capped at 1200px and the account page it opens at 1100px,
+            so clicking View shifted the content 50px and narrowed it by 100 (§132). */}
+        <div className="flex flex-col gap-3">
           {worst && (
             <Banner tone="bad" icon={<Icon.Alert size={13} {...ICON} />}>
               {worst.label || worst.phone_masked}: {worst.state_detail}
@@ -208,19 +233,15 @@ export function ProfilePage() {
             </div>
           ) : (
             <>
-              <Grid cols={4}>
-                <Stat label="Connected" value={connected} icon={<Icon.Check size={14} {...ICON} />} tone={connected ? "good" : "neutral"} />
-                <Stat label="Reading prices" value={reading} icon={<Icon.Prices size={14} {...ICON} />} tone={reading ? "accent" : "warn"} />
-                <Stat label="Conversations" value={conversations} icon={<Icon.MessageSquare size={14} {...ICON} />} />
-                <Stat
-                  label="Last checked"
-                  value={lastSync ? <RelativeTime value={lastSync} /> : "never"}
-                  icon={<Icon.Clock size={14} {...ICON} />}
-                  tone={attention ? "bad" : "neutral"}
-                />
-              </Grid>
+              {/* As many columns as fit at 460px, which is the width this card actually needs:
+                  its min-content is 454px, and below that the buyer chips wrap and the history
+                  line truncates.
 
-              <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+                  Intrinsic, not a breakpoint. `xl:grid-cols-2` measured the *viewport* while
+                  the cards live in a box 216px narrower — the rail — so the decision was made
+                  on the wrong number, and a plain `2xl:grid-cols-3` put three 420px cards on a
+                  1536px screen and squeezed all of them. `auto-fill` asks the container. */}
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(460px,1fr))] gap-3">
                 {rows.map((seller, index) => (
                   <AccountCard
                     key={seller.phone}

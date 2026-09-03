@@ -151,6 +151,22 @@ export function SalesPage() {
     0,
     (summary.data?.count ?? 0) - (who === "all" ? elsewhere : 0),
   );
+  /* What the window is actually made of, in the words the operator asked the question in:
+     "is this still showing the previous account's data?". `elsewhere_count` answers a
+     different question — how many name no account held here — and lumps a sale reconstructed
+     from a deleted account's chat together with one the operator typed in. `source` is a
+     typed column and separates them without inferring anything. */
+  const composition = useMemo(() => {
+    const by = summary.data?.by_source ?? {};
+    const parts: string[] = [];
+    if (by.app) parts.push(`${by.app} sold by this app`);
+    if (by.buyer_history) parts.push(`${by.buyer_history} read from a buyer's chat`);
+    if (by.manual) parts.push(`${by.manual} recorded by hand`);
+    for (const [key, count] of Object.entries(by)) {
+      if (!["app", "buyer_history", "manual"].includes(key)) parts.push(`${count} ${key}`);
+    }
+    return parts.join(" · ");
+  }, [summary.data?.by_source]);
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
 
   /** A buyer's own name for its key, falling back to the key while the list is loading or
@@ -450,16 +466,24 @@ export function SalesPage() {
                     { value: "here", label: "Sold by this app", count: attributed },
                   ]}
                 />
+                {/* Where the rows came from, not just how many name a held account.
+                    "Every sale 659 / Sold by this app 15" is true and still leaves the
+                    operator asking what the other 644 are — and on this machine 642 of them
+                    were read out of the ninety-day history of a Telegram account that has
+                    since been deleted. `elsewhere_count` cannot say that: a reconstructed sale
+                    and a hand sale both have a NULL seller, for different reasons. `source` is
+                    a typed column that knows, so the line says it. */}
                 <span
                   className="text-[11px] text-faint"
                   title={
                     "Sold by this app: the sale's offer names a connected account still held here — a run, or a hand sale the record has since matched to an account's own history. " +
-                    "Everything else is on the books and stays there: a deleted account's takings, and hand sales the app was never part of, which have no observed seller to name."
+                    "Read from a buyer's chat: reconciliation reconstructed it from ninety days of the buyer's own messages, which may have been read through an account since disconnected — it is on the books and stays there. " +
+                    "Recorded by hand: the operator entered it; the app was never in that conversation."
                   }
                 >
                   {who === "here"
                     ? `${elsewhere} more not traceable to an account held here`
-                    : `${attributed} of these were sold through an account held here`}
+                    : composition}
                 </span>
               </>
             )}

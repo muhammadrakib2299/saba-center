@@ -34,7 +34,7 @@ from app.server.worker import run_once
 from tests.conftest import TEST_PASSPHRASE, make_pair, make_session_file, make_sidecar
 
 CSRF = {"X-Requested-With": "tg-sell"}
-PHONE_A = "2385912118"  # +238 Cape Verde
+PHONE_A = "2385912118"  # +238 Cabo Verde
 PHONE_B = "34643850914"  # +34 Spain
 PHONE_C = "963992400915"  # +963 Syria
 
@@ -136,7 +136,10 @@ def test_preview_is_an_endpoint(client: TestClient, data_dir: Path, tmp_path: Pa
         "/api/v1/imports/preview", json={"source_path": str(tmp_path / "d")}, headers=CSRF
     ).json()
     assert body["new"] == 1 and body["duplicates"] == 0
-    assert body["items"][0]["country_name"] == "Cape Verde"
+    # "Cabo Verde", not the bundled library's "Cape Verde": `phonenumbers` ships a CLDR
+    # snapshot that predates five renames, and the browser's own region names — which the
+    # price matrix uses — disagreed with it on every screen (§131).
+    assert body["items"][0]["country_name"] == "Cabo Verde"
 
 
 # ------------------------------------------------------------- health scan

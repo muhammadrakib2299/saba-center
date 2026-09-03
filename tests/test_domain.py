@@ -46,6 +46,32 @@ class TestPhones:
         assert resolved.iso == iso
         assert resolved.source is CountrySource.E164
 
+    @pytest.mark.parametrize(
+        "iso,name",
+        [
+            ("sz", "Eswatini"),  # not Swaziland, renamed 2018
+            ("mk", "North Macedonia"),  # not Macedonia, 2019
+            ("tr", "Türkiye"),  # not Turkey, 2022
+            ("cz", "Czechia"),
+            ("cv", "Cabo Verde"),
+        ],
+    )
+    def test_a_renamed_country_is_named_as_it_is_now(self, iso: str, name: str) -> None:
+        """`phonenumbers` ships a CLDR snapshot that predates these five.
+
+        The browser's own `Intl.DisplayNames` does not, and the price matrix uses it because a
+        price row carries only an ISO code — so Inventory and Sales named a country one thing
+        while Prices and the Dashboard named it another, about the same rows (§131). An
+        operator holding Eswatini stock had to know the two words meant one country.
+        """
+        assert phones.country_name(iso) == name
+
+    def test_a_country_that_was_never_renamed_is_left_to_the_library(self) -> None:
+        """The override is a patch over five stale entries, not a copy of CLDR."""
+        assert phones.country_name("es") == "Spain"
+        assert phones.country_name("br") == "Brazil"
+        assert phones.country_name("zz") is None
+
     def test_nanp_area_code_resolves(self) -> None:
         """R4: the predecessor refused to guess +1 and left those numbers untargetable."""
         assert phones.resolve_country("12125550123").iso == "us"

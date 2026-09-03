@@ -253,8 +253,12 @@ export function AccountDetailPage() {
         }
       />
 
-      <div className="border-b border-line bg-surface px-2">
-        <div className="mx-auto flex max-w-[1100px] items-center gap-0.5 overflow-x-auto scroll-x">
+      {/* px-3 to match `PageFill`'s p-3 below it. These were px-2 and p-3, and the tab
+          strip sits *outside* the scroll container while the content sits inside it, so
+          the two rows started at different x — 6px apart with the old centred wrappers,
+          4px apart without them. The tabs label the panels; they line up with them. */}
+      <div className="border-b border-line bg-surface px-3">
+        <div className="flex items-center gap-0.5 overflow-x-auto scroll-x">
           {([
             { value: "overview", label: "Overview", icon: <Icon.Dashboard size={13} {...ICON} /> },
             { value: "conversations", label: "Conversations", icon: <Icon.MessageSquare size={13} {...ICON} />, count: data?.conversations },
@@ -287,7 +291,7 @@ export function AccountDetailPage() {
       </div>
 
       <PageFill className="scroll-area">
-        <div className="mx-auto max-w-[1100px]">
+        <div className="flex flex-col gap-3">
           {seller.isLoading && <SkeletonText lines={10} />}
           {seller.isError && !(seller.error instanceof ApiError && seller.error.problem.status === 404) && (
             <ErrorState error={seller.error} onRetry={() => seller.refetch()} />

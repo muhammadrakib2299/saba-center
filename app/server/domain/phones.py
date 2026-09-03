@@ -21,6 +21,27 @@ from .states import CountrySource
 _DIGITS = re.compile(r"\D+")
 _ISO2 = re.compile(r"^[A-Za-z]{2}$")
 
+#: Countries that changed their name after the CLDR snapshot bundled with `phonenumbers`.
+#:
+#: The library's geocoder still answers "Swaziland" for SZ, and the browser's own
+#: `Intl.DisplayNames` — which the price matrix uses — answers "Eswatini". So Inventory and
+#: Sales printed one name for a country while Prices and the Dashboard printed another, about
+#: the same rows, in the same app (§131). An operator holding Eswatini stock had to know that
+#: the two words meant one country.
+#:
+#: Only genuine **renames** are listed. The library also words a few names differently from
+#: CLDR — "Congo" for CG, "Vatican" for VA, a straight apostrophe in Côte d'Ivoire — and
+#: chasing those would be maintaining a copy of CLDR by hand, which is the table this module
+#: was written to avoid. A rename is different in kind: the old word is wrong, not merely
+#: styled differently, and there are five of them.
+_RENAMED = {
+    "SZ": "Eswatini",  # 2018, from Swaziland
+    "MK": "North Macedonia",  # 2019, from Macedonia
+    "TR": "Türkiye",  # 2022, from Turkey
+    "CZ": "Czechia",  # the short-form name, ISO 3166 since 2016
+    "CV": "Cabo Verde",  # 2013
+}
+
 
 @lru_cache(maxsize=512)
 def country_name(iso: str | None) -> str | None:
@@ -31,6 +52,8 @@ def country_name(iso: str | None) -> str | None:
     if not iso or not _ISO2.match(iso):
         return None
     region = iso.upper()
+    if (renamed := _RENAMED.get(region)) is not None:
+        return renamed
     try:
         from phonenumbers import geocoder
 

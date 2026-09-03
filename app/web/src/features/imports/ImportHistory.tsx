@@ -65,21 +65,39 @@ export function ImportHistory({
       key: "source",
       header: "Source",
       ellipsis: true,
-      // A full Windows path, with the tail visible. It keeps the slack only after the outcome
-      // legend has what it needs: a path truncates with a tooltip, a legend that wraps reads
-      // as two half-sentences.
+      // The folder's own name leads, and the path it came from sits under it in the faint ink.
+      //
+      // This used to print the full path and truncate it, which on a real machine put every
+      // delivery's identity past the ellipsis: seven imports of
+      // `D:\projects\SB Pro\Telegram Accounts\Active\Batch01…07` rendered as seven identical
+      // rows reading `D:\projects\SB Pro\Telegram Accounts\Activ…`, and the only thing that
+      // told them apart was the timestamp (§131). A batch is named by its last segment.
       grow: true,
       width: "200px",
       value: (row) => `${row.source_path} ${row.operator_note ?? ""}`,
-      render: (row) => (
-        <span className="flex min-w-0 items-center gap-2" title={row.source_path}>
-          <Icon.File size={12} {...ICON} className="shrink-0 text-faint" />
-          <span className="min-w-0 truncate">
-            <span className="font-mono text-[11px] text-ink">{row.source_path}</span>
-            {row.operator_note && <span className="ml-2 text-faint">— {row.operator_note}</span>}
+      render: (row) => {
+        const segments = row.source_path.split(/[\\/]/).filter(Boolean);
+        const folder = segments[segments.length - 1] || row.source_path;
+        const parent = segments.slice(0, -1).join("\\");
+        return (
+          <span className="flex min-w-0 items-center gap-2" title={row.source_path}>
+            <Icon.File size={12} {...ICON} className="shrink-0 text-faint" />
+            <span className="min-w-0">
+              <span className="block truncate font-mono text-[11px] text-ink">
+                {folder}
+                {row.operator_note && (
+                  <span className="ml-2 text-faint">— {row.operator_note}</span>
+                )}
+              </span>
+              {parent && (
+                <span className="block truncate text-[10px] leading-tight text-faint">
+                  {parent}
+                </span>
+              )}
+            </span>
           </span>
-        </span>
-      ),
+        );
+      },
     },
     {
       key: "outcome",

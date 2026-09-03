@@ -404,6 +404,7 @@ GET    /sales/summary            ?from=&to=&seller=  → {count, gross_cents, ne
                                  through accounts no longer held; `unpriced_count` is the
                                  sales whose buyer never named an amount (BOT - STAR)
 GET    /sales/{id}/receipt       the raw buyer confirmation, verbatim
+                                 Built, and no caller in app/web/src/ — §130
 POST   /sales/{id}/verify        marks the buyer's credit as observed               (B18)
 POST   /sales/{id}/unverify      clears it again — the mirror, for one marked in error.
                                  NOT "the buyer refused": that is `rejected_at`, a different
@@ -418,7 +419,9 @@ GET    /sales/export.csv         ?from=&to=   (no secrets; phones masked by defa
 GET    /reports/reconciliation   sales without a sign-out, sign-outs without a sale
 GET    /reports/dashboard        the tiles: sold today/week, unreviewed, money outstanding
 GET    /reports/decay            dead-rate over time, per country                   (M9)
+                                 Built, and no caller in app/web/src/ — §130
 GET    /reports/otp              login-code success per country                     (R3)
+                                 Built, and no caller in app/web/src/ — §130
 ```
 
 Each buyer's own books ride on `GET /buyers`, read from the buyer's own account page — TG GET's
@@ -676,6 +679,12 @@ an HTTP request with an audit trail. If it drops, the UI falls back to polling a
 correct.
 
 ## 7b. Specified elsewhere, not built
+
+> **Built and unreachable is its own category.** `GET /reports/decay`, `GET /reports/otp` and
+> `GET /sales/{id}/receipt` exist, answer, and are called from nothing in `app/web/src/`
+> (§130). `test_docs_match_the_build.py` passes on all three because it asks whether a
+> documented endpoint *exists*, never whether a built one can be reached. They are marked in
+> the tables above rather than moved here, because the fix is a screen, not a deletion.
 
 Named in these documents and absent from the server. Listed rather than quietly deleted,
 because each one is a real gap with a real consequence — and because a document that

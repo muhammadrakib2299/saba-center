@@ -11235,3 +11235,102 @@ still being audited, and a run whose receipt classifies `unknown` reporting `boo
 `app/web/src/features/imports/ImportHistory.tsx` ·
 `app/web/src/features/sales/SalesPage.tsx` · three new test files ·
 `SESSION.md` · `docs/TODO.md`.
+
+---
+
+## 132 · 2026-09-03 — The Telegram accounts page, measured rather than looked at
+
+The operator asked for this one screen to be reviewed properly — *"margin, padding, width,
+height, everything"* — live, in the browser. Measured, not eyeballed: every number below came
+off `getBoundingClientRect` and `getComputedStyle` on the running app.
+
+First, §131 landed and works. The restart applied `a2c5e81b4d90` and loaded the new parser:
+`price_alerts` went **2,882 → 10** (one open `parse_failed`, the malformed NewOne line), and
+**BOT - STAR now carries 31 country prices** where it had none. The account page reads
+*"BOT - STAR · 31 countries · PRICE FEED · ACTIVE"*.
+
+### The layout is sound, and that is worth stating
+
+No console errors. No overflow, nothing clipped. The card's **min-content width is 454px**
+against 594px rendered, so it has 140px of headroom and does not break until phone widths —
+which is a partial answer to the standing *"the narrow layout is unverified"* item, at least
+for this screen. The feature set is complete too: every seller endpoint the API exposes has a
+control (View · Sync now / Reconnect · Buyers · Delete, and Rename or set role · Pause ·
+Scan conversations · Import buyer history · Copy phone · Copy Telegram id · Disconnect behind
+the ⋯). Nothing is missing. What was wrong is four smaller things.
+
+### A time in the future is not "just now"
+
+`RelativeTime` computed `now - then` and tested `minutes < 1`, which is true for **every**
+future moment however far away. `next_sync_at` was thirteen minutes out and the card said
+*"next just now"*; the account page's **Next check** row said the same. Both now read
+*"next in 15m"*.
+
+Two call sites feed it a future value and both are on this screen. The Sales page does its own
+deadline arithmetic and says *"overdue 48m"*, which is why this survived: the one place with a
+lot of future timestamps never used the component.
+
+### Six pixels, and why
+
+```
+tab strip   left 326   parent padding 0 8px    outside the scroll container
+content     left 320   parent padding 12px     inside it, minus a 12px scrollbar
+```
+
+Both were `max-w-[1100px] mx-auto`. The scrollbar narrows the inner box, so `mx-auto` centred
+the content six pixels left of the tabs that label it. `.scroll-area` already reserves a
+stable gutter — the gutter was never the problem; two containers with different padding was.
+They are both `px-3` now and measure `misalignment: 0`.
+
+### Three page widths across seven screens
+
+Profile capped at **1200px**, the account page it opens at **1100px**, and the other five
+screens at nothing at all. So clicking *View* shifted the content 50px and narrowed it by 100,
+and Profile left 84px of a 1536px window unused — more on a wider one.
+
+Buyers settled it: it is the other card page, it has no cap, and its cards are fine. Both caps
+are gone. Seven screens, one rule.
+
+### The card grid was asking the wrong element how wide it was
+
+With the cap gone the grid needed to earn the width, and `xl:grid-cols-2` could not: a Tailwind
+breakpoint measures the **viewport**, while these cards live in a box 216px narrower — the
+rail — so the decision was being made on a number that is never the one that matters. A plain
+`2xl:grid-cols-3` proved it: at exactly 1536px it put three **420px** cards on screen, under
+the 454px the card needs, and the buyer chips wrapped and the history line truncated. Caught by
+measuring after the change rather than by looking at it.
+
+`grid-cols-[repeat(auto-fill,minmax(460px,1fr))]` asks the container instead. Two columns of
+**636px** at this width (up from 594), a third only when 460px of room for it actually exists.
+
+### The tile row, and where its four numbers went
+
+`Connected 2` set in 26px type, directly above two cards you can count. `Conversations 136` is
+88 + 48 from the two cards under it. `Last checked 3m ago` is a phrase in a face meant for
+quantities, and every card already carries its own *Checked* line. All four either restated the
+cards or summed them.
+
+They are one line in the page header now — `2 connected · 2 reading prices · 136 conversations
+· checked just now` — which is **§121's own rule** (facts live where they are used) applied to
+a page that has no tabs to hang them on, and it costs no vertical space at all. The row is
+hidden below `lg`, where the header has no room for it.
+
+This is the operator's standing preference from 2026-09-02, and the *reason* it had been stuck:
+the destination that replaced the Imports tiles was the `PageHeader` subtitle, and §121 removed
+every one of those as a second title. With the `h1` now `sr-only` there is no second title to
+compete with, so the header bar is the place. **Sales, Buyers and Profile all carried a tile
+row; this closes Profile.** The other two are still open, because on Sales *Net $374.54* is the
+one figure that exists nowhere else on the page and moving it is a decision, not a cleanup.
+
+### Verified
+
+Live, at 1536×718: `misalignment: 0`; cards 636px with 182px of headroom over min-content;
+*"next in 15m"* and *"Next check: in 14m"*; content reaching 1512px where it stopped at 1420.
+`tsc --noEmit` clean, `npm run build` clean, and the UI-contract and documentation suites pass.
+No JS test runner exists in this project — the frontend is typechecked and built only — so the
+evidence here is the measurement, not a unit test.
+
+### Files
+
+`app/web/src/components/ui.tsx` · `app/web/src/features/profile/ProfilePage.tsx` ·
+`app/web/src/features/profile/AccountDetailPage.tsx` · `SESSION.md` · `docs/TODO.md`.

@@ -7,7 +7,17 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-03** (SESSION.md §131 — **the running app reviewed screen by screen
+Last updated: **2026-09-03** (SESSION.md §132 — **the Telegram accounts page measured rather
+than looked at**, live in the browser: the layout is sound and the feature set complete, and
+four smaller things were wrong. A time in the future read as *"just now"* because
+`RelativeTime` tested `now - then < 1 minute`; six pixels separated the tab strip from the
+panels it labels, because one sits outside the scroll container and one inside it; three
+different page widths across seven screens meant *View* shifted the content 50px; and the
+card grid asked the **viewport** how wide the cards were when they live in a box 216px
+narrower — a plain `2xl:grid-cols-3` put three 420px cards where the card needs 454. Profile's
+tile row went too, into one header line, which is §121's own rule applied to a page with no
+tabs. §131's fixes are confirmed live: `price_alerts` **2,882 → 10**, and BOT - STAR now
+carries **31 country prices** where it had none. §131 — **the running app reviewed screen by screen
 against the database**, and six things fixed out of it. The app works: no console errors, no
 clipped layout, every headline figure reconciles. The operator's own question — *"maybe still
 showing previously accounts data"* — was right: **642 of 659 sales were reconstructed from the
@@ -302,6 +312,44 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       account has been connected since, so reconciliation has not been able to look. What stood in the way was
       not the gate: it was the login code, which the run read with a live update listener alone
       while the hand-sale beside it had always asked the account's own service chat first.
+
+---
+
+## 🟠 The Telegram accounts page, measured (SESSION §132)
+
+Every number here came off `getBoundingClientRect` on the running app, not from reading the
+classes. **The layout is sound** — no overflow, nothing clipped, and the card's min-content
+width is 454px against 636px rendered, which is the first hard evidence against the standing
+*"the narrow layout is unverified"* item. The feature set is complete: every seller endpoint
+the API exposes has a control. Four smaller things were wrong and are fixed.
+
+- [x] **A time in the future read as "just now"** (done §132). `RelativeTime` tested
+      `now - then < 1 minute`, true for every future moment however distant, so a health check
+      thirteen minutes out read *"next just now"* on the card and *"Next check: just now"* on
+      the account page. Both now say *in 15m*. Only these two call sites pass a future value —
+      Sales does its own deadline arithmetic, which is why it survived.
+
+- [x] **Six pixels between the tabs and the panels they label** (done §132). The tab strip is
+      *outside* the scroll container and the content inside it, with `px-2` against `p-3`; the
+      scrollbar then narrowed the inner box and `mx-auto` re-centred the content 6px left.
+      `.scroll-area` already reserved a stable gutter — the gutter was never the cause. Both
+      `px-3` now, measured `misalignment: 0`.
+
+- [x] **Three page widths across seven screens** (done §132). Profile capped at 1200px, the
+      account page at 1100px, the other five at nothing — so *View* shifted the content 50px
+      and narrowed it by 100. Buyers settled it: the other card page has no cap. Both removed.
+
+- [x] **The card grid asked the viewport how wide the cards were** (done §132). A Tailwind
+      breakpoint measures the window; these cards sit in a box 216px narrower because of the
+      rail. `2xl:grid-cols-3` proved the point by putting three **420px** cards on a 1536px
+      screen — under the 454px the card needs — wrapping the chips and truncating the history
+      line. `grid-cols-[repeat(auto-fill,minmax(460px,1fr))]` asks the container instead.
+
+- [x] **Profile's stat-tile row** (done §132). All four figures either restated the cards
+      (`Connected 2` over two countable cards) or summed them (`Conversations 136` = 88 + 48).
+      They are one line in the page header now, which is §121's own rule — facts live where
+      they are used — on a page with no tabs to hang them on. **Sales and Buyers still carry
+      theirs**; see the §131 entry below, which is still the operator's call.
 
 ---
 

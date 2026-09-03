@@ -1027,14 +1027,23 @@ export function RelativeTime({ value }: { value: string | null }) {
   if (!value) return <span className="text-faint">never</span>;
   const then = new Date(value);
   const minutes = Math.round((Date.now() - then.getTime()) / 60000);
-  const label =
-    minutes < 1
-      ? "just now"
-      : minutes < 60
-        ? `${minutes}m ago`
-        : minutes < 60 * 24
-          ? `${Math.round(minutes / 60)}h ago`
-          : `${Math.round(minutes / 1440)}d ago`;
+  /* A time in the future is not "just now".
+     This measured `now - then` and tested `minutes < 1`, which is true for every future
+     moment however far away — so the two places that pass one, the seller card's *next check*
+     and the account page's **Next check** row, both read "just now" about a health check
+     thirteen minutes out. Nothing else feeds this a future value today; the Sales page does
+     its own deadline arithmetic and says "overdue 48m". */
+  const ahead = minutes < 0;
+  const size = Math.abs(minutes);
+  const span =
+    size < 1
+      ? null
+      : size < 60
+        ? `${size}m`
+        : size < 60 * 24
+          ? `${Math.round(size / 60)}h`
+          : `${Math.round(size / 1440)}d`;
+  const label = span === null ? "just now" : ahead ? `in ${span}` : `${span} ago`;
   return <span title={then.toLocaleString()}>{label}</span>;
 }
 

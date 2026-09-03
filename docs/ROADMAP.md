@@ -30,7 +30,7 @@ already exists.
 **Acceptance — met.** `D:\SB Pro\TG AC - Session & Json` → **31 found, 31 imported, 0
 quarantined**, countries exactly ES 7 · CU 5 · FJ 5 · GB 3 · SY 3 · CV 2 · BA/DE/FR/MX/SR/UA 1.
 Then `Accounts files/` → **5 found, 0 imported, 3 duplicates skipped, 2 quarantined** (one
-orphan session, one orphan sidecar), reported in the modal. 67 tests passed at P0 (1,083
+orphan session, one orphan sidecar), reported in the modal. 67 tests passed at P0 (1,098
 now), including a
 redaction test that walks the generated OpenAPI document and asserts no response body can
 carry a secret. `cli doctor` clean.
@@ -147,7 +147,7 @@ fit a run has a first-class path.*
 - Country names/dial codes everywhere, CSV export, an `/onboarding` reading of progress, and a
   `TGSELL_TELEGRAM_FAKE` switch for driving the whole UI without a real account.
 
-**Acceptance.** 245 tests at the time (1,083 now), the whole UI driven in a browser in both themes, and a first real
+**Acceptance.** 245 tests at the time (1,098 now), the whole UI driven in a browser in both themes, and a first real
 dry run against the operator's own data — which is what surfaced the two items below.
 
 ## What the first live test found — before a real automated run works
@@ -276,7 +276,7 @@ Ten gated phases, each stopping for approval, each with its own regression suite
   retry replaces its own rows, the drawer UI, an import opt-in gated on the account proving it
   signs in, and cancel/retry/CSV.
 
-**Acceptance.** 1,083 tests. And three things that only running it for real could find: Telethon
+**Acceptance.** 1,098 tests. And three things that only running it for real could find: Telethon
 dialling **direct** without `python-socks`; per-account proxy passwords collapsing into two rows;
 and "sellable" being shown without "can actually be sold" beside it. All three fixed. See
 [`TODO.md`](TODO.md) for what those fixes left open.
@@ -337,8 +337,8 @@ confirmations with their real dates; the ingest has to learn to use them. Tracke
 ## Since the phases — the automated path sells · 2026-09-02
 
 Twelve sessions (§106–§117) between the buyer record and the first automated sale. **P3's
-acceptance criterion — a live run of one account, watched — is met**, twenty-three times over,
-against real buyers.
+acceptance criterion — a live run of one account, watched — is met**, seventeen times over,
+against real buyers, for $8.20 (recounted from the database in §130).
 
 **What was actually in the way.** Not the gate. `otp_attempts=3, otp_received=0` on every
 offer: the run read the login code with a live update listener alone, three times, while the

@@ -508,16 +508,25 @@ observed_at)`.
 
 ### Parsing
 
-Four formats, each a pure function with a captured fixture:
+Five formats, each a pure function with a captured fixture:
 
 ```
 [🇺🇿]+998–UZ: 0.40$        → uz  +998  40   open      (TG-Lion /list → Sell)
 [🇰🇬]+996–KG: 0.80$ → Full → kg  +996  80   FULL      (TG-Lion /list → Sell)
 [🇵🇷]+1787–PR: 0.45$       → pr  +1    45   open      (TG-Lion — a NANP area code)
 🇽🇰XK +383 → $1            → xk  +383  100  unknown   (TG GET /cap)
+1-🇫🇰 +500-FK: $8          → fk  +500  800  unknown   (BOT - STAR /cap — $ in front)
 +7 | 🇷🇺 | Russia | 1.4$   → ru  +7    140  unknown   (TG-Lion channel — amount last)
 +964 | Iraq | 2.00$ | 🇮🇶   → iq  +964  200  unknown   (NewOne channel — flag last)
+-Croatia: 🇭🇷 - $0.80 - +385 → hr  +385  80   unknown   (BOT - STAR channel — named)
 ```
+
+**The fifth is the only one that names the country in words**, and the name is deliberately not
+what it is read by: the flag *is* an ISO code, and a calling code is not — `+7` is Kazakhstan
+and Russia both, and this list prices Kazakhstan. It went unread from the day the channel was
+attached: thirty-five lines re-parsed and re-failed every sixty seconds, so BOT - STAR's column
+in the matrix was empty, routing could never rank it, and the bell carried a standing
+*"prices have gone stale"* about a feed that was never late (§131).
 
 The two pipe shapes are one format with the columns swapped, so the dial code and the amount
 are **found** among the fields rather than counted to from either end. Counting read one of

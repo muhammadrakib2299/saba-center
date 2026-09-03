@@ -10931,3 +10931,307 @@ by country, TG-Lion off its own receipt. The audit was run against what is here.
 ### Files
 
 `SESSION.md` · `docs/TODO.md`.
+
+---
+
+## 130 · 2026-09-03 — The run that sold sixteen accounts and scored itself zero
+
+A full read of the tree before starting new work: the fifteen documents, the README, the
+selling path, and the operator's own database as it stands this morning. Nothing was changed
+in the app. What came out is one measured defect, three built things with no way in, and a set
+of documents that have drifted from the build again since §118 squared them.
+
+### The finding
+
+Runs 6–14 on 2026-09-02 handed over **sixteen accounts**, signed every one of them out, and
+booked sixteen `sales` rows worth **$7.55** with `source = "app"`. Every one of those nine runs
+reports:
+
+```
+sell_runs   sold = 0     unknown = N     earned_cents = 0
+offers      verdict = 'unknown'          price_cents = NULL
+```
+
+| run | buyer | the row says | what actually happened |
+|---|---|---|---|
+| 5 | TG GET | `sold=1 · earned=65c` | 1 sale, 65c — **the only one that agrees** |
+| 6 | TG GET | `sold=0 · unknown=2 · earned=0` | 1 sale, 35c |
+| 7 | TG-Lion | `sold=0 · unknown=1 · earned=0` | 1 sale, 70c |
+| 8 | TG-Lion | `sold=0 · unknown=3 · earned=0` | 2 sales, 160c — §116's "first automated sale" |
+| 9 | TG-Lion | `sold=0 · unknown=5 · earned=0` | 4 sales, 80c |
+| 10 | TG-Lion | `sold=0 · unknown=1 · earned=0` | 1 sale, 70c |
+| 11 | TG-Lion | `sold=0 · unknown=4 · earned=0` | 4 sales, 260c |
+| 13 | TG-Lion | `sold=0 · unknown=2 · earned=0` | 2 sales, 40c |
+| 14 | TG-Lion | `sold=0 · unknown=1 · earned=0` | 1 sale, 40c |
+
+Run 5 agrees because TG GET's `has been verified and .* has been added` marker matched — that
+buyer says *paid* in the same breath as *received*. TG-Lion never does, and eight runs pay for
+it.
+
+The receipt is not ambiguous. Offer 849's transcript ends:
+
+```
+Account Received completed-[ 🇵🇭 ]
+• Number: +639953995576
+• Sell price: 0.20 USD ✓
+• Country wait time: 18 hrs ✓
+```
+
+`classify()` returned `unknown` on that, sixteen times out of sixteen, and
+`_handover_acknowledged` rescued every one of them — which is why the money is on the books at
+all.
+
+**Why.** TG-Lion's `sold` marker is `\bcongrats\b.*\badd\b`, which is its *credit* message,
+eighteen hours later. The receipt has no marker. `parse_event` knows it perfectly well —
+`_TGLION_RECEIVED` in `domain/buyer_messages.py:94` reads both the number and the price out of
+that exact line — so the same sentence is legible to reconciliation and illegible to the
+classifier. That is the "**a marker is not an event, and nothing checks that they agree**" item
+already in TODO, firing in the direction nobody had measured: not a sentence arriving after a
+run, but the single most important sentence *inside* one.
+
+**Why it was never `sold`, and should it be.** Deliberately, per migration `f1c9a4e7b382`: the
+receipt says the buyer is holding the account, not that it has paid, and `sold` on this ledger
+means money. That argument stands. What does not stand is a run row whose only summary of a
+successful sale is `unknown`, and a scoreboard that adds it up as zero.
+
+**Where it shows.** `RunConsole.tsx:182` already works around it, with the comment saying so —
+it counts the offers that produced a `sale` rather than reading `run.sold`. The Dashboard was
+not given the same treatment: `DashboardPage.tsx:404` still renders
+`{lastRun.sold}/{lastRun.candidate_count} sold`, so the last run on this machine — one Eswatini
+number handed over, signed out and booked at $0.40 — reads **"0/1 sold"** on the first screen
+the operator sees.
+
+### Three things that are built and cannot be reached
+
+* `GET /reports/decay` — *"how fast stock rots. The one metric that changes what is worth
+  buying"* (`ops.py:54`, **M9**). No caller in `app/web/src/`.
+* `GET /reports/otp` — login-code success per country (**R3**). No caller.
+* `GET /sales/{id}/receipt` — no caller.
+
+All three are in `API.md`'s *real* endpoint table, so `test_docs_match_the_build.py` passes on
+them: it checks that a documented endpoint exists, never that a built one is reachable.
+
+### Two smaller ones, in the selling path
+
+* **Readiness has six checks and none of them is "can anything sell it".** `credentials ·
+  exit · alive · other_sessions · country · buyer` are all facts about the *account*. With
+  both Telegram accounts disconnected — which is how this machine stands right now — an
+  account can be `ready` and the rail can badge it, while no run could start. The preview
+  says so (`No connected Telegram account can sell`), which is the right place for the
+  refusal; the count that leads the operator there is still wrong.
+* **A blocked preview still mints a confirmation token.** `routes/selling.py:275` decides on
+  the token from `blockers`, and the seller blocker is appended twenty lines *below* it. The
+  run refuses on its own account (`run.no_seller`), so nothing is exploitable — but a token is
+  a permission slip over a named set of accounts, and one should not be issued for a run the
+  same response is calling impossible.
+
+### The Runs menu is gone, and three documents still offer it
+
+`7d90e19` ("the headers carry state, not a second copy of the navigation") removed the run list
+from the Inventory header. Its replacement comment is honest — *"What went with the menu is the
+way back into a console that was closed"* — but README:120 and TODO:541 both still say **Runs**
+in the Inventory header reopens any run's console. The Dashboard's footer carries the newest
+run and nothing carries the rest. §118 squared every document against the build and this one
+went past it, because it is a removal, and a removal leaves no new file to check.
+
+### Everything else the documents now get wrong
+
+| Claim | Where | Actually |
+|---|---|---|
+| 1,083 tests (1,078 pass, 5 skipped) across 89 files | README ×4, TECHNOLOGY, DECISIONS, ROADMAP ×3, TODO | **1,098 across 92 files** |
+| 35 migrations, head `d1c8b47e6a92` | ARCHITECTURE:449, DATABASE:670, DECISIONS:8 | **36, head `e4b7a2c19f36`** |
+| Office desktop: 2 accounts, 1 seller `@klmpopp`, 2 imports | TODO's machine table | **31 accounts, 9 imports, 659 sales, two sellers connected and then disconnected** |
+| "Ten screens behind one rail" / "eleven data-dense screens" | README ×2 | **Nine in the rail**, plus the account detail page |
+| 23 accounts sold by live runs, worth $15.30 | README, DECISIONS, ROADMAP, TODO | **17, worth $8.20** — 29 offers made by runs, 17 signed out, 17 sales |
+
+This is **N26** again — the finding that says a shipped session without a documentation pass
+behind it leaves the documents describing a design rather than a build. Four sessions (§125–
+§128) shipped since §118.
+
+### The machine, this morning
+
+```
+stock     210 pairs taken into custody · **182 numbers refused by Telegram** (87%) · 28 admitted
+accounts 31   sold 17 · quarantined-by-fate 7 · sellable 3 · unverified 3 · locked_2fa 1
+ready to sell 0        all three sellable accounts blocked on `alive`
+exits         31 live, every one dialled reachable at 14:50 yesterday
+sales    659  $374.54  ·  17 by a run ($8.20)  ·  827 offers unattributed by design
+sellers  2 connected, both disconnected at 15:03 yesterday — so prices are going stale
+schema   e4b7a2c19f36 (head)   ·   safe mode OFF in `settings`
+```
+
+**The seventeen are the number to act on.** Every one of them reads `verified_at = NULL`.
+TG-Lion credits eighteen hours after the receipt, so sales made between 09:19 and 12:57
+yesterday were due to be credited between 03:19 and 06:57 this morning — and both accounts were
+disconnected at 15:03, so `reconcile_all` has had nothing to read the buyer's chat *through*.
+Reconnecting one account and letting the first sync run is the first thing worth doing today,
+and it is on a clock: **[Q16]** says TG-Lion's spam rejections are recoverable for seven days
+and nothing here tracks that window.
+
+The count is also the reason README, DECISIONS, ROADMAP and this file's own TODO said
+**23 accounts · $15.30**. The database says **17 · $8.20** — 29 offers were created by runs,
+17 of them were signed out, and every one of those seventeen has a sale beside it. Corrected in
+all four.
+
+**And the number nobody has priced.** Seven batches were imported yesterday: 210 pairs went
+into the vault and **182 of them — 87% — were refused by Telegram as dead sessions**, which is
+what `quarantine_items` is full of. That is not a bug in this app; **D41** is working exactly as
+designed and the numbers never became inventory. It is the largest commercial fact in the
+database and it is stated nowhere on any screen, because a refused account has no row and the
+Quarantine tab counts *files*. **[Q1]** — what an account cost — is what turns 87% into a figure
+in dollars, and it is still one number per batch away from being answerable.
+
+The three sellable accounts are the second number. Their exits were proved reachable at
+14:50; their own last dial, at 09:47–10:07, said `unreachable`; and `verify_sweep` runs every
+twelve hours, so nothing re-asked. `check_proxies` runs hourly and proves the exit — the fact
+that would clear them — and there is no path from that proof back to the account it clears.
+*Fresh exit* is the operator's manual answer.
+
+### Files
+
+`SESSION.md` · `docs/TODO.md` · `README.md` · `docs/API.md` · `docs/ARCHITECTURE.md` ·
+`docs/DATABASE.md` · `docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `docs/ROADMAP.md`.
+No code was changed.
+
+---
+
+## 131 · 2026-09-03 — Nine screens against the database, and a buyer publishing prices nobody could read
+
+The operator asked for the running app to be reviewed screen by screen, with two questions:
+does it work, and *"maybe still showing previously accounts data"*. Both got an answer. The
+second one was right.
+
+### It works
+
+No console errors on any of the nine screens. No horizontal overflow and no clipped layout at
+1536px — the tile row on Sales ends 24px inside the viewport, and the two things that looked
+cut in a screenshot were the capture edge, not the page. Every headline figure reconciles with
+`data/app.db`. Both accounts connected, prices 30 minutes old, worker running.
+
+### The Sales page is 97.8% a deleted account's history, and nothing said so
+
+```
+sales                                        659
+  sold through an account still held           15
+  attributed to a former account                0
+  no seller on the offer                      644   (642 of them source=buyer_history)
+```
+
+Those 644 are not a residue to clean up and not a bug in the scope control. They were
+reconstructed by `reconcile_from_record` out of ninety days of a buyer's chat — read through
+the Telegram account that was deleted on 2026-09-01 (§108). The proof is the phone numbers:
+`buyer_messages` currently holds 2,835 messages from the two connected accounts naming **195**
+numbers; the reconstructed offers name **810**. The overlap is **seven**.
+
+**The attribution cannot be recovered.** Every message on record carries `seller_account_id`,
+and `reconciliation.py:317` passes it — but those 817 offers predate that line, the messages
+they were built from went with the account, and the reconcile watermarks have long since moved
+past them. There is nothing left to join to.
+
+So the answer is not a backfill. It is that `elsewhere_count` asks the wrong question: a sale
+reconstructed from a deleted account's chat and a hand sale the operator typed in both have a
+NULL seller, for entirely different reasons, and the page lumped them together. `sales.source`
+is a typed column that already knows, and the scope line now reads
+
+```
+15 sold by this app · 642 read from a buyer's chat · 1 recorded by hand
+```
+
+which is the operator's own question, answered without inferring anything.
+
+### BOT - STAR publishes a price list in a format nothing could read
+
+`price_alerts` held **1,006 rows, 972 of them BOT - STAR parse failures — 35 distinct lines,
+inserted in thirty-four minutes**, on their way to roughly 41,000 a day. The lines are not
+noise:
+
+```
+-Croatia: 🇭🇷 - $0.80 - +385      -Thailand: 🇹🇭 - $0.32 - +66
+-Venezuela: 🇻🇪 - $0.80 - +58     -Eswatini: 🇸🇿 - $0.40 - +268
+```
+
+A fifth format, and the only one that names the country in words. One pattern reads **35 of
+35**. The country name is deliberately not parsed — it is prose — and the flag is, because a
+flag *is* an ISO code and `+7` is Kazakhstan and Russia both. This list prices Kazakhstan.
+
+What that one gap was costing, all at once: an empty column in the matrix, a buyer routing
+could never rank, a permanent *"prices have gone stale"* about a feed that was never late, a
+permanent *"50 lines not understood"*, and the price the operator was leaving on the table —
+five Thai accounts went to TG-Lion at $0.20 while BOT - STAR publishes **$0.32**, and Croatia
+would gain **$0.30** an account.
+
+### A poll that changed nothing wrote two rows anyway
+
+Same file, `pricing.py`, two lines apart, and the same mistake in both: recording an *attempt*
+where the record holds a *fact*.
+
+* `audit.record` fired unconditionally. The channel poll runs every sixty seconds, so the
+  **sixteen most recent entries in the Activity log** were sixteen identical copies of
+  `parsed: 0 · updated: 0` for BOT - STAR, burying the `account.rejected` and
+  `settlement.signed_out` rows from a quarter of an hour earlier. It now writes only when
+  something moved; the structured log line still fires every pass.
+* a `PriceAlert` per unreadable line **per pass**. It is now one row per distinct unreadable
+  shape, left alone while it is still open. Migration `a2c5e81b4d90` collapses the 972 that are
+  already there — a price alert is a *derived* diagnostic, re-derived on the next poll, which
+  is why de-duplicating it is not the thing this project refuses to do to an `audit_events`
+  row. That flood is deliberately left where it is and ages out on its own.
+
+### "0/1 sold" over a sale, fixed at the source
+
+§130 found it in the code; the Dashboard was still printing it live. `sold` counts a **sold
+verdict** — the buyer saying it has paid — and TG-Lion says that eighteen hours after the
+receipt, so nine runs that handed over sixteen accounts and booked $7.55 all stored
+`sold = 0 · earned_cents = 0`.
+
+`booked` and `booked_cents` are computed on the **server** now, one aggregate per list, from
+the sales the run's offers actually produced. The console had been working this out in the
+browser with a comment explaining why it could not trust `run.sold`; the Dashboard never got
+the same treatment. Two screens answering one question now ask it in one place. `sold` is
+untouched — it is right about what it counts.
+
+### Two names for one country
+
+`phonenumbers` ships a CLDR snapshot that still says **Swaziland**; the browser's
+`Intl.DisplayNames`, which the price matrix uses because it has only an ISO code, says
+**Eswatini**. So Inventory and Sales named a country one thing while Prices and the Dashboard
+named it another, about the same rows. Five genuine renames are corrected at the source
+(SZ, MK, TR, CZ, CV), and `CountryCell` now leads with the browser's name and keeps the API's
+as the fallback — so the two can no longer disagree on a screen. Wording differences that are
+not renames (CLDR's "Congo - Brazzaville" for the library's "Congo") are left alone: chasing
+those means maintaining a copy of CLDR by hand, which is the table `phones.py` exists to avoid.
+
+### Seven imports that looked like one
+
+The Imports history printed the full source path and truncated it — and on this machine that
+put every delivery's identity past the ellipsis: seven rows of
+`D:\projects\SB Pro\Telegram Accounts\Activ…`, distinguishable only by their timestamps. The
+folder's own name (`Batch01`…`Batch07`) leads now, with its parent underneath in the faint ink.
+
+### Left for the operator to decide
+
+The **stat-tile rows** on Sales, Buyers and Profile. There is a recorded preference against
+them — *"remove all i don't want this section"*, 2026-09-02, about a four-tile row on Imports —
+and the mechanism that replaced them, the `PageHeader` subtitle, was itself removed in §121 as
+a second title. So the principle stands and its destination does not, and *Net $374.54* is the
+one figure on Sales that exists nowhere else. Moving it is a layout decision, not a defect,
+and it is the operator's to make.
+
+### Verified
+
+Sixteen new tests across three files: the thirty-five channel lines (verbatim), the
+flag-beats-dial rule, a poll that repeats itself writing nothing, a poll that moves a price
+still being audited, and a run whose receipt classifies `unknown` reporting `booked = 1`.
+`ruff check` and `ruff format` clean, `tsc --noEmit` clean, `npm run build` clean.
+
+### Files
+
+`app/server/domain/price_parsers.py` · `app/server/domain/phones.py` ·
+`app/server/services/pricing.py` · `app/server/api/schemas.py` ·
+`app/server/api/routes/selling.py` · `app/server/api/routes/sales.py` ·
+`app/server/migrations/versions/a2c5e81b4d90_one_row_per_unreadable_shape.py` ·
+`app/web/src/api/client.ts` · `app/web/src/components/ui.tsx` ·
+`app/web/src/features/dashboard/DashboardPage.tsx` ·
+`app/web/src/features/inventory/RunConsole.tsx` ·
+`app/web/src/features/imports/ImportHistory.tsx` ·
+`app/web/src/features/sales/SalesPage.tsx` · three new test files ·
+`SESSION.md` · `docs/TODO.md`.

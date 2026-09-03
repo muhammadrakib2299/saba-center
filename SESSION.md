@@ -11373,3 +11373,225 @@ and `npm run build` clean. `Checkbox` stays imported — the marker form still u
 ### Files
 
 `app/web/src/features/buyers/BuyersPage.tsx` · `SESSION.md` · `docs/TODO.md`.
+
+---
+
+## 134 · 2026-09-03 — The account the app speaks through, chosen rather than inherited
+
+The operator asked for a default account on Profile, and for the rest of the app to follow it.
+The interesting part is that **there has always been a default** — it was just never a choice.
+
+`sellers_for` ordered by `created_at` and every caller took `candidates[0]`, so the *oldest*
+connected account read the prices, mirrored the buyer books and sent the offers. That is a
+decision made by the order the operator happened to sign in, applied to the screen that stands
+between them and an irreversible action. §127 found the sharp end of it — with two accounts
+connected the newer one would never have sold anything — and made the sell dialog *name* the
+account it had resolved. This makes it something the operator sets.
+
+### Ordering, not permission
+
+The one rule the whole feature hangs on, and what the tests are mostly about:
+
+> The default changes **who is asked first, never who is eligible.**
+
+`sellers_for`'s four filters are untouched — authorised, active, role covers the job, not in a
+flood wait. A default that is paused, signed out or cooling down is skipped exactly as before
+and the others still answer. Choosing a default must never be able to stop the app working,
+because the moment it can, the feature is a foot-gun on the path to money.
+
+`created_at` remains the tie-break, so an installation where nobody has ever chosen behaves
+precisely as it did.
+
+### A column, not a setting
+
+`seller_accounts.is_default`, with `services.sellers.set_default` clearing every other row in
+the same transaction — "exactly one default" is a statement about *other* rows, which a column
+cannot make on its own, so it is made in one place.
+
+It is not a `settings` row holding a phone number, and the reason is what happens on delete: a
+stored phone would outlive the account it names and point at nothing, while a column goes when
+the row goes. There is a test for exactly that.
+
+**Migration `c6a4d9b21e08` writes down the default that was already in force** rather than
+resetting it — same predicate, same order, `authorized AND active ORDER BY created_at LIMIT 1`.
+On the operator's own database that marks *Md. Rakib*, which is who `sellers_for` was already
+returning first, so the first run after the upgrade behaves identically to the last one before
+it. Nobody has to re-choose to keep what they had.
+
+### What follows it
+
+* **Sell runs.** `sellers_for` leads with it, so a run started without picking an account uses
+  it. The sell dialog's first option said *"Whichever is free — now Md. Rakib"* about an
+  ordering nobody had chosen; it says **Default — Md. Rakib** when there is one, and each row
+  in the picker is marked.
+* **Prices and buyer books.** Same resolver, so the hourly price ask and `sync_buyer_books`
+  lead with it too.
+* **The Buyers page.** Its account filter now *starts* on the default instead of *Any account*,
+  which closes a §131 finding as a side effect: the card used to show one account's books
+  without saying whose — `#8852742852`, Adip Mahmud's, while the runs sold through Md. Rakib.
+  With an account selected by default the card names the one it is showing. The operator's own
+  choice on that screen still wins and stays for the visit; `null` (not yet chosen) and `""`
+  (deliberately *Any account*) are kept apart so that following the default is never confused
+  with overriding it.
+
+### The Sales page, on the second ask
+
+It was left out of the first pass with a reason: its scope control is `here` / `all` — *sold
+through any account this app still holds*, against `earned_here()` — which is a different
+question from *whose account*. The operator asked for it anyway, and they are right: once you
+have named a default, *what did this account earn* is a question the ledger should answer.
+
+So `earned_by(phone)` sits beside `earned_here()` rather than replacing it, and `/sales` and
+`/sales/summary` take three shapes of `seller`: omitted (everything), `here` (any held
+account), or a phone number. The same deliberate exclusion holds in both — an unattributed sale
+belongs to neither, and claiming it for whichever account happens to be selected would be
+exactly the inference this ledger refuses to make.
+
+On screen: the same 190px account select the Buyers page has, following the same default, and
+the **Scope segments hide while an account is named** — picking one *is* a scope and a narrower
+one, so offering to widen a choice just made is noise. In its place a line saying how many
+sales name that account, that it is the default, and a way back to *Every account*.
+
+**One thing that line deliberately does not say** is what share of the window it is. The
+summary's `elsewhere_count` is computed *without* the scope filter — by design, so both
+populations can sit on the segments — while `count` is scoped, so combining them across an
+account filter mixes two populations and produces a number that is not about anything. The
+first draft did exactly that; it says only what it can prove.
+
+### The control
+
+A **default** badge beside the role pill, and *Make default* in the ⋯ menu — both only where
+there is more than one connected account, because on a single-account machine every run already
+speaks through that account and the word would be furniture. An account that is not signed in
+is refused with a reason; a *paused* one can be chosen, because saying what should happen when
+it comes back is exactly when the operator would want to say it.
+
+### Verified
+
+Eleven tests, and the ones that matter are the negative ones: a paused default is skipped and
+the other account still answers; so is one in a flood wait; so is one whose role does not cover
+the job — while it stays the default for the role it *does* cover. The picker keeps listing an
+ineligible default, first and marked, or the operator cannot see why the run chose somebody
+else. Deleting the default takes the default with it.
+
+The migration was dry-run against a copy of the operator's live database: two accounts in,
+*Md. Rakib* marked, exactly one default out.
+
+### Files
+
+`app/server/infra/models.py` · `app/server/services/sellers.py` ·
+`app/server/services/price_sync.py` · `app/server/api/schemas.py` ·
+`app/server/api/routes/sellers.py` · `app/server/api/routes/selling.py` ·
+`app/server/migrations/versions/c6a4d9b21e08_one_account_is_the_default.py` ·
+`app/web/src/api/client.ts` · `app/web/src/features/profile/ProfilePage.tsx` ·
+`app/web/src/features/buyers/BuyersPage.tsx` ·
+`app/web/src/features/inventory/SellSelection.tsx` ·
+`app/server/services/reconciliation.py` · `app/server/api/routes/sales.py` ·
+`app/web/src/features/sales/SalesPage.tsx` ·
+`tests/test_one_account_is_the_default.py` · `SESSION.md` · `docs/TODO.md`.
+
+---
+
+## 135 · 2026-09-03 — The reconciler had lost its place, and had been reporting "nothing new" ever since
+
+The operator, on the Sales page: *"data are not showing accurately … verified pending but you
+will check the buyer chat history you will understand everything."*
+
+They were right, and the cause is the worst kind: a feature that switched itself off silently
+and kept reporting success.
+
+### What the chat actually said
+
+Fifteen sales sat *pending · overdue*. TG-Lion had answered thirteen of them, and every answer
+was already on record in `buyer_messages`, parsed, classified and stamped with the right phone:
+
+```
+03:23  🎉 Congrats +905446751013 Add 0.70$      sold
+03:33  ❄️ Freeze  +584241282748 No Add          rejected
+03:33  🎉 Congrats +584249523971 Add 0.80$      sold
+…      eleven credits in all
+06:58  ❄️ Freeze  +26876753314 No Add           rejected
+```
+
+Two of those are the sharp end: **584241282748 and 26876753314 were refused**, and the page was
+still counting $1.20 of them as pending revenue.
+
+### The cursor outlived the rows it pointed into
+
+`reconcile_from_record` read incrementally with a cursor per buyer in `settings` — the last
+`buyer_messages.id` applied — and on this machine that cursor read:
+
+```
+reconcile.watermark:tglion   9065        max(buyer_messages.id)  2927
+reconcile.watermark:tg_get2  8926
+reconcile.watermark:botstar  8751
+```
+
+`WHERE id > 9065` against a table whose highest id is 2,927 matches nothing. Not sometimes:
+**never, for every buyer.** The previous Telegram account was deleted on 2026-09-01 (§108), its
+messages cascaded away, SQLite reused the id space, the new accounts' ninety days came back
+numbered from 1 — and the cursor, which lives in `settings` and so survived the deletion, was
+left six thousand rows past the end of the table.
+
+Nothing raised. `reconcile_from_record` returned `None` — *nothing new* — every six hours,
+and the job log said it had run.
+
+### What was sitting unread
+
+| | |
+|---|---|
+| Credits the buyer had paid | **11**, showing *pending · overdue* |
+| Refusals | **3** — two `Freeze … No Add`, one *frozen by the company* — counted as pending |
+| Sales never booked at all | **130, worth $85.28** |
+
+The last row is the one worth stopping on. The ninety days of history pulled in when the two
+accounts were connected had **never once been read**, so five-sixths of what those accounts had
+actually earned was on record and not on the books.
+
+### A cursor is a fact about our reading; a mark is a fact about the message
+
+`buyer_messages.reconciled_at` replaces the cursor. It cannot point past the end of anything,
+it survives a re-sync, and a message that comes back after a deletion is unapplied again —
+which is the behaviour the incremental read was always meant to have. `ingest` was already
+idempotent, so applying one twice costs a `sales_already_known` and changes nothing.
+
+Migration `d3f81a6c05b7` adds the column, drops the three dead cursors, and **deliberately
+leaves every message unapplied**: the first pass afterwards reads the whole backlog. That is
+not a side effect, it is the repair — marking them applied to keep the first run small would
+have preserved the bug.
+
+### Proven on a copy of the operator's own database
+
+Not on a fixture. The live file was copied, migrated and reconciled:
+
+```
+BEFORE   sales  659 ($374.54)   verified 642 ($366.34)   refused 0   pending 17 ($8.20)
+AFTER    sales  789 ($459.82)   verified 783 ($457.22)   refused 2   pending  4 ($1.40)
+```
+
+and the fifteen rows the operator was looking at came out **11 verified · 2 refused · 2 still
+genuinely pending** — the two Philippine numbers TG-Lion has not answered yet. Nothing left
+unreconciled.
+
+### Verified
+
+Six tests, and the one that matters reproduces the failure rather than describing it: record a
+message, reconcile, delete every message the way `delete_account` does, let a fresh one arrive
+numbered **below** where the old cursor stood, and assert it is read. The old design could not
+pass it. Also: a credit verifies a pending sale, a refusal marks it refused without touching a
+verified one, a message is applied exactly once, and a `balance` mirror never counts as
+outstanding work — otherwise the backlog never empties and every pass pays to re-read it.
+
+### One test flaked, and it is not this
+
+`test_p6_manual_sales_and_scan.py::test_the_sign_out_window_is_renewed_for_the_operation_itself`
+failed once in a full run and passes in isolation. It is a timing assertion about a defuse
+window and it failed while a `vite` build was competing for the machine — the same shape as the
+**two Windows P6 flakes** already open in TODO, and it touches nothing this session changed.
+Recorded there rather than explained away.
+
+### Files
+
+`app/server/infra/models.py` · `app/server/services/reconciliation.py` ·
+`app/server/migrations/versions/d3f81a6c05b7_a_message_says_whether_it_has_been_applied.py` ·
+`tests/test_reconciliation_reads_the_record_it_has.py` · `SESSION.md` · `docs/TODO.md`.

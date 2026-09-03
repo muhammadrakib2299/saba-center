@@ -7,7 +7,21 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-03** (SESSION.md §133 — **the Buyers toolbar down to one control** at the
+Last updated: **2026-09-03** (SESSION.md §135 — **the reconciler had lost its place and had
+been reporting "nothing new" for two days**. Reported by the operator as *"Sales data are not
+showing accurately — check the buyer chat history"*, and they were right: TG-Lion had answered
+thirteen of the fifteen pending sales, every answer was already on record, and none had been
+applied. A per-buyer cursor in `settings` held a `buyer_messages.id` that the deletion of the
+previous account had left **six thousand rows past the end of the table**, so the incremental
+read matched nothing for every buyer, on every run. 11 credits, 3 refusals and **130 unbooked
+sales worth $85.28** were sitting unread. Fixed by marking the message rather than keeping a
+cursor. §134 — **the account the app speaks through is now
+chosen rather than inherited**. There has always been a default: `sellers_for` ordered by
+`created_at`, so the oldest connected account read the prices, mirrored the buyer books and
+sent the offers — decided by the order the operator happened to sign in. `is_default` makes it
+a choice, and it is **ordering, not permission**: a paused or signed-out default is skipped by
+the same rules as before and the rest still answer. The Buyers filter follows it and the sell
+dialog marks it. §133 — **the Buyers toolbar down to one control** at the
 operator's request: the name search, *active only* and the *Reachable through* label are gone and
 the account picker stays, with the two dead filters removed rather than left as state nothing
 could set. §132 — **the Telegram accounts page measured rather
@@ -315,6 +329,60 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       account has been connected since, so reconciliation has not been able to look. What stood in the way was
       not the gate: it was the login code, which the run read with a live update listener alone
       while the hand-sale beside it had always asked the account's own service chat first.
+
+---
+
+## 🔴 The reconciler had lost its place (SESSION §135)
+
+- [x] **`reconcile_from_record` matched nothing, for every buyer, since 2026-09-01** (fixed
+      §135). It read incrementally with a cursor in `settings` holding the last
+      `buyer_messages.id` applied; the previous Telegram account was deleted (§108), its
+      messages cascaded, SQLite reused the id space, and the cursor was left at **9065 against
+      a table whose highest id is 2,927**. `id > since` matched nothing, on every six-hourly
+      run, and the job reported *nothing new*. Unread when found: **11 paid credits** showing
+      *pending · overdue*, **3 refusals** counted as pending revenue, and **130 sales worth
+      $85.28 never booked at all** — the ninety days pulled in when the two accounts were
+      connected had never once been read. `buyer_messages.reconciled_at` replaces the cursor:
+      a fact about the message, not about our reading, so it cannot point past the end of
+      anything and a re-synced message is unapplied again. Migration `d3f81a6c05b7` leaves
+      every message unapplied on purpose — the first pass afterwards *is* the repair. Proven on
+      a copy of the operator's live database: 659 → 789 sales, $374.54 → $459.82.
+
+- [ ] **Nothing notices when a background job stops doing anything.** This one ran on time,
+      returned cleanly and did nothing, for two days. `job.last_run.*` records *that* a job
+      ran, never *whether it moved anything*, so a job that has silently become a no-op is
+      indistinguishable from a quiet week. `reconciliation.unreconciled()` now gives one job a
+      backlog figure it could complain about; the general shape — a job that reports it is
+      making no progress against work it can see — does not exist.
+
+---
+
+## 🟠 Screens and features the operator asked for by hand (SESSION §132–§134)
+
+- [x] **One account is the default, and the app follows it** (done §134). There has always
+      been a default — `sellers_for` ordered by `created_at`, so the *oldest* connected account
+      read the prices, mirrored the books and sent the offers, decided by the order the
+      operator happened to sign in. `seller_accounts.is_default` makes it a choice.
+      **Ordering, not permission**: a paused, signed-out or flood-waiting default is skipped by
+      exactly the same rules as before and the others still answer, because a default that can
+      stop the app working is a foot-gun on the path to money. Migration `c6a4d9b21e08` writes
+      down the default that was already in force rather than resetting it. The Buyers filter now
+      starts on it — which closes the §131 finding that a card showed one account's books
+      without saying whose — and the sell dialog marks it. The Sales page is deliberately left
+      alone: its scope is *sold through any account still held*, a different question from
+      *whose account*.
+
+- [x] **Sales answers "what did this account earn"** (done §134, on the operator's second
+      ask). `earned_by(phone)` beside `earned_here()`, and `/sales` + `/sales/summary` take
+      `seller` as omitted / `here` / a phone number. The account select follows the default and
+      the Scope segments hide while one is named, because picking an account *is* a scope and a
+      narrower one. An unattributed sale still belongs to neither.
+
+- [ ] **A default is still not visible on the Dashboard or the Prices matrix.** Both are
+      account-agnostic. That is right for the ledger
+      (a sale is a sale whoever made it) and arguably wrong for *Prices*, which are read
+      through one account and could differ per account if a buyer ever prices per customer.
+      No evidence it does. Watch for it before building anything.
 
 ---
 
@@ -1085,7 +1153,11 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       symptom is cheap — but the cause is still the one unexplained runtime behaviour in the
       system.
 
-- [~] **The two Windows P6 flakes.** §27 added a bounded retry to `vault._replace`
+- [~] **The Windows P6 flakes — now three sightings.**
+      §135 saw `test_the_sign_out_window_is_renewed_for_the_operation_itself` fail once in a
+      full run and pass in isolation, while a `vite` build was competing for the machine. It is
+      a timing assertion about a defuse window, so load is a plausible cause and the test may
+      simply need a budget rather than a wall-clock margin. §27 added a bounded retry to `vault._replace`
       (`WinError 32`). Not confirmed fixed: consecutive clean runs rule one cause out; they are
       not the same as a clean run seen *after* a failure. Leave open.
 

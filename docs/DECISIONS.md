@@ -6,7 +6,7 @@ the reason, what it costs, what would overturn it.
 All **Accepted**. P0–P7 are shipped and the automated path has sold: **17 accounts** offered,
 handed over, signed out and settled by live runs against real buyers on 2026-09-01–02, worth
 **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not).
-1,120 tests, 37 migrations, schema head `a2c5e81b4d90`.
+1,138 tests, 39 migrations, schema head `d3f81a6c05b7`.
 
 ---
 

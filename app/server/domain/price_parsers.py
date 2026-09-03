@@ -70,6 +70,23 @@ _BOTSTAR_CAP = re.compile(
     r"(?P<tail>.*)$"
 )
 
+#: ``-Croatia: 🇭🇷 - $0.80 - +385`` — BOT - STAR's price *channel*, which is not its ``/cap``.
+#:
+#: The fifth format, and the only one that names the country in words rather than in ISO
+#: letters. It has never been read: the channel was attached, the poll ran every sixty
+#: seconds, and all thirty-five lines failed every time — so BOT - STAR's column in the price
+#: matrix was empty, routing could never rank it, and the bell carried a permanent "prices
+#: have gone stale" about a buyer that publishes them continuously.
+#:
+#: The country **name is deliberately not parsed**. It is prose in an unknown locale, and the
+#: two fields that decide anything are already unambiguous: the flag *is* an ISO code
+#: (:func:`iso_from_flag`), and the calling code checks it the same way every other format is
+#: checked. A line whose flag and dial disagree is a line we have misread.
+_BOTSTAR_CHANNEL = re.compile(
+    r"^[A-Za-z][^:：]*[:：]\s*[–\-—]\s*\$\s*(?P<amount>[\d.,]+)\s*[–\-—]\s*"
+    r"\+(?P<dial>\d{1,4})\s*$"
+)
+
 #: ``+7 | 🇷🇺 | Russia | 1.4$`` — pipe-separated, with a variable number of fields. The dial
 #: code's ``+`` is optional: TG-Lion's channel prints ``62 | 🇮🇩 | Indonesia | 0.20$`` with the
 #: bare code. The ISO-agreement check downstream is what keeps a bare number honest.
@@ -264,6 +281,21 @@ def parse_line(line: str) -> PriceQuote | None:
             return None
         qty = _quantity(raw, after=text[m.end() :])
         return PriceQuote(iso, code, cents, Capacity.FULL if qty == 0 else capacity, qty, raw)
+
+    if (m := _BOTSTAR_CHANNEL.match(text)) is not None:
+        # The flag on the *raw* line, before `_strip_flags` took it off. A calling code alone
+        # would not do: +1 is twenty territories and +7 is two, so a line naming Kazakhstan
+        # would be filed under Russia and its stock routed to whoever pays most for the wrong
+        # country. Where the flag is missing the dial code is used only if it is unshared.
+        iso = iso_from_flag(raw) or _iso_from_dial(m.group("dial"))
+        if iso is None:
+            return None
+        if (code := _agreed_dial(m.group("dial"), iso)) is None:
+            return None
+        cents = to_cents(f"${m.group('amount')}")
+        if cents is None:
+            return None
+        return PriceQuote(iso, code, cents, capacity, _quantity(raw), raw)
 
     if "|" in raw:
         # Keep the trailing flag the pipe format needs, and drop a leading bullet or glyph off

@@ -347,7 +347,12 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       *Window* said what the pressed segment says, and `8/27/2026 → today` was a fixed start
       printed beside six rolling ranges, so it read as a calendar boundary the page has not
       got. `Segmented` grew an `ariaLabel` so the group keeps its name without the visible
-      one, and each segment carries its span as a hover.
+      one, and each segment carries its span as a hover. A third opened the page on **3d** and
+      rebuilt the first column as `Date & time` — day, clock and relative age on two lines, the
+      cell the Imports history has used since §119 — because *1d ago* alone cannot tell two
+      sales twenty hours apart apart, or be matched against the buyer's chat. `dayLabel` and
+      `timeLabel` moved into `components/ui` on the way, out of a feature folder Sales would
+      otherwise have had to reach into.
 
 ---
 

@@ -11652,7 +11652,31 @@ What the removal costs is the group's name in the accessibility tree: the button
 now take. Each segment also carries its own span as a `title`, so the hover says *"the last 3
 days, counted back from now"* where the removed text used to guess at it.
 
+### And the table's first column, twice over
+
+**Opens on 3d.** A run is checked the morning after it happened, and TG-Lion credits eighteen
+hours after the receipt, so three days covers last night and the two before it. 30d opened on
+82 rows of mostly settled history — a report, not a working view.
+
+**`When` is `Date & time`, and carries all three facts**, the same two-line cell the Imports
+history has used since §119:
+
+```
+03 Sept 2026
+03:21 · 17h ago
+```
+
+A relative age alone is what the eye reads when scanning for the newest and useless for
+anything else: two sales twenty hours apart both read *1d ago*, and a row cannot be checked
+against the buyer's own chat without a clock. The column went 104px → 168px to hold it.
+
+`dayLabel` and `timeLabel` moved from `features/imports/vocabulary` into `components/ui`,
+beside `RelativeTime`. A shared date formatter does not belong in a feature folder that another
+feature has to reach into, and Sales is the second caller.
+
 ### Files
 
 `app/web/src/features/sales/SalesPage.tsx` · `app/web/src/components/ui.tsx` ·
-`SESSION.md` · `docs/TODO.md`.
+`app/web/src/features/imports/vocabulary.tsx` ·
+`app/web/src/features/imports/ImportHistory.tsx` ·
+`app/web/src/features/imports/QuarantinePanel.tsx` · `SESSION.md` · `docs/TODO.md`.

@@ -1023,6 +1023,24 @@ export function CountryCell({
   );
 }
 
+/** `02 Sept 2026` — the day a row happened, unambiguous about the month.
+ *
+ *  Lived in `features/imports/vocabulary` until the Sales table wanted the same two-line
+ *  timestamp; a shared date formatter belongs beside `RelativeTime`, not in a feature folder
+ *  another feature has to reach into. */
+export function dayLabel(value: string): string {
+  return new Date(value).toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+/** `13:59` — 24-hour, because a sale at 01:12 and one at 13:12 are different sales. */
+export function timeLabel(value: string): string {
+  return new Date(value).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
 export function RelativeTime({ value }: { value: string | null }) {
   if (!value) return <span className="text-faint">never</span>;
   const then = new Date(value);

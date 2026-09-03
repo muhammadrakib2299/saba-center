@@ -43,6 +43,8 @@ import {
   Pill,
   RelativeTime,
   Segmented,
+  dayLabel,
+  timeLabel,
   SkeletonChart,
   Stat,
   cx,
@@ -78,7 +80,11 @@ const unpriced = (row: SaleRow) => row.price_source === "unstated";
 export function SalesPage() {
   useTicker(60_000);
 
-  const [range, setRange] = useState<string>("30");
+  /* 3d, not 30d. A run is checked the morning after it happened: TG-Lion credits eighteen
+     hours after the receipt, so three days covers last night and the two before it while
+     keeping the table short enough to read every row. A month opens on 82 rows of mostly
+     settled history, which is a report rather than a working view. */
+  const [range, setRange] = useState<string>("3");
   /* Whose sales.
      A deleted account's takings stay on the books — that is the ledger's answer and it is the
      right one — but they are not this account's trading, and totalling the two was how this
@@ -263,13 +269,25 @@ export function SalesPage() {
   const columns: Column<SaleRow>[] = [
     {
       key: "when",
-      header: "When",
-      width: "104px",
+      header: "Date & time",
+      width: "168px",
       sortable: true,
       value: (row) => row.sold_at,
+      // The same two-line cell the Imports history uses, for the same reasons. "16h ago" alone
+      // is what the eye reads when scanning for the newest and useless for anything else: two
+      // sales 20 hours apart both read "1d ago", and a row cannot be matched against the
+      // buyer's own chat without a clock. Three facts, two lines, one column.
       render: (row) => (
-        <span className="text-muted">
-          <RelativeTime value={row.sold_at} />
+        <span
+          className="flex flex-col leading-tight"
+          title={new Date(row.sold_at).toLocaleString()}
+        >
+          <span className="text-ink">{dayLabel(row.sold_at)}</span>
+          <span className="text-[10.5px] text-faint">
+            <span className="font-mono tabular-nums">{timeLabel(row.sold_at)}</span>
+            {" · "}
+            <RelativeTime value={row.sold_at} />
+          </span>
         </span>
       ),
     },

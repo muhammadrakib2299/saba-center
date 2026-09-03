@@ -268,19 +268,6 @@ export function importStatus(row: { status: string; operator_note?: string | nul
 
 /** `02 Sep 2026` — the day, unambiguous about the month so 02/09 and 09/02 cannot be read
  *  for each other. Locale-independent on purpose: the operator works across four countries. */
-export function dayLabel(value: string): string {
-  return new Date(value).toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-}
-
-/** `13:59` — 24-hour, because an import at 01:12 and one at 13:12 are different runs. */
-export function timeLabel(value: string): string {
-  return new Date(value).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-}
-
 /** `1.4 s` · `48 s` · `1m 52s`. */
 export function elapsed(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return "";

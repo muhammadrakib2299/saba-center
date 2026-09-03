@@ -15,8 +15,8 @@ import { MiniStack } from "../../components/charts";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
-import { EmptyState, Pill, RelativeTime } from "../../components/ui";
-import { dayLabel, duration, importStatus, outcomeParts, timeLabel } from "./vocabulary";
+import { EmptyState, Pill, RelativeTime, dayLabel, timeLabel } from "../../components/ui";
+import { duration, importStatus, outcomeParts } from "./vocabulary";
 
 export function ImportHistory({
   query,

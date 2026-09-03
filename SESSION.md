@@ -11783,3 +11783,65 @@ hide rows on a screen whose job is showing all of them.
 `app/web/src/features/imports/vocabulary.tsx` ·
 `app/web/src/features/imports/ImportHistory.tsx` ·
 `app/web/src/features/imports/QuarantinePanel.tsx` · `SESSION.md` · `docs/TODO.md`.
+
+## 137 · 2026-09-04 — "👎 Number already exists" is an answer, and the run waited it out anyway
+
+Reported by the operator, from a live TG-Lion batch: *"when selling automatically, the buyer bot
+replies `👎 Number already exists` after the number is sent — then skip that number, go to the
+next one."*
+
+It was already skipping it. The verdict was right, the account was untouched and the batch did
+carry on. What it was not doing is **finding out on time**, and it charged for the delay twice.
+
+### Ninety seconds, per number, waiting for a refusal that had already arrived
+
+`👎 Number already exists` has been a `duplicate` **marker** since §100, and a marker is read by
+`classify` — at the *end* of the dialogue. The dialogue does not end until every wait in it has
+run out. So the bot answered the number in the same second it landed, and the run then stood in
+`await code_requested` for its full **90 seconds**, polling in five-second slices, waiting to be
+asked for a login code the bot had just declined to ask for. Then `read_otp` refused it correctly
+(*"the buyer has not said it has the number"*) and the offer ended — ninety seconds after the
+answer, with every number behind it queued the whole time. Forty of these in TG-Lion's own
+ninety days (§100), and the operator hit them again in a live batch this morning.
+
+Measured on the fake: **20 listens for one number, now 2.** The same wait sat in front of three
+other refusals that arrive the same way — `This country is full`, TG GET's `is frozen by the
+company`, and `[⚠️]-Send Password [two-step]` — and none of them was ever going to be followed
+by a code request either.
+
+So it is read as an **event**, not only as a marker. `EventKind.DUPLICATE` covers the shared half
+of all three buyers' wording (TG-Lion's *"Number already exists"*, TG GET's and BOT - STAR's
+*"number is already registered"* — 137 messages in ninety days), and `NO_CODE_IS_COMING` names
+the four kinds that answer a number without taking it. `_note_event` sets a flag the way it
+already sets `buyer_acknowledged`, the patient wait breaks on either, and the script stops at the
+top of the next step. **Nothing new decides anything**: no code is read or sent, because that was
+already gated on the buyer's own acknowledgement (§77's fix), and the verdict is still the
+marker's.
+
+### And then it knocked on a door whose answer is in the configuration
+
+The second charge. `DUPLICATE` is in `DESTRUCTIVE_VERDICTS`, so the run took every one of these
+to settlement — which refuses them, by configuration, for all three buyers: *"is not set to sign
+out on a duplicate. The number is spent for this buyer, but the account is untouched"*
+(`signout_on_duplicate`, **B8**). That refusal depends on nothing the door can see, and it left
+behind a `run.settlement_refused` in the log and an offer parked in `needs_attention` carrying
+`settlement.pending` — a row in the review queue, per number, about an account nobody handed
+over and nobody can act on.
+
+A duplicate with no acknowledgement behind it, at a buyer that will not sign out on one, is now
+finished where it stands: `settled`, no error code, the account sellable. The door still decides
+for any buyer configured to use it.
+
+### The console said "Sold"
+
+`overall()` mapped `duplicate` to **Sold**, in green, next to a run whose money line counted it
+as nothing — because the money line counts *sales*, and a duplicate books none. It reads
+**Already sent**, in neutral, and the Verification column says the same. A duplicate a buyer
+*does* sign out on never reaches that branch: it has a sale, and the branches above it win.
+
+### Files
+
+`app/server/domain/buyer_messages.py` · `app/server/services/selling.py` ·
+`app/server/infra/models.py` · `app/web/src/features/inventory/RunConsole.tsx` ·
+`tests/test_a_number_the_buyer_already_has_moves_on.py` · `docs/BUYERS.md` · `SESSION.md` ·
+`docs/TODO.md`.

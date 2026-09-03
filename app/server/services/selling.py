@@ -115,6 +115,11 @@ class OfferOutcome:
     handover_ack: bool = False
     """The buyer acknowledged this number back to us, so the sign-out is owed whatever the
     verdict says. What makes a run settle without a `sold` classification."""
+    spent_with_this_buyer: bool = False
+    """A `duplicate` at a buyer whose door is shut on duplicates (**B8**), with no
+    acknowledgement behind it — settlement's own words for it are *"the number is spent for
+    this buyer, but the account is untouched"*. There is nothing to take through the door and
+    nothing for a person to decide, so the offer is finished rather than parked."""
     error: bool = False
     """The offer ended on an exception rather than a verdict — the account's exit would not
     connect, the seller's client threw mid-script. Recorded on the offer, never raised out of
@@ -412,6 +417,31 @@ _AWAIT_STAGE: dict[str, OfferStage] = {
     "received": OfferStage.AWAITING_RECEIPT,
 }
 
+#: Buyer events that answer the number and end the exchange with the account still ours.
+#:
+#: Each one is a reply to the number just sent that says the buyer will never ask for a login
+#: code: it has the number already, it has stopped taking the country, it wants a cloud
+#: password we do not improvise (**R2**), or it froze the account. Nothing was handed over in
+#: any of them.
+#:
+#: The verdicts were always read correctly — but only by `classify`, at the *end* of the
+#: script, and the script does not end until its waits run out. So a number TG-Lion answered
+#: with "👎 Number already exists" sat in `await code_requested` for the full 90 seconds
+#: waiting to be asked for a code the bot had just declined to ask for, and every number
+#: behind it waited with it. Read as events they end the offer where the buyer ended it, and
+#: the run moves to the next number.
+#:
+#: Only kinds that arrive *before* a hand-over belong here. A refusal that lands after one
+#: (`REJECTED`) is settlement's and reconciliation's business, not a reason to stop reading.
+NO_CODE_IS_COMING = frozenset(
+    {
+        EventKind.DUPLICATE,
+        EventKind.FULL,
+        EventKind.FROZEN,
+        EventKind.SECRET_REQUIRED,
+    }
+)
+
 
 class DialogueInterpreter:
     """Executes a buyer's declarative script.
@@ -500,6 +530,12 @@ class DialogueInterpreter:
         #: ( 0.50 )"* and expects the code next, while TG-Lion asks outright. Both set
         #: this; a bot that says something new sets it as soon as its marker is recorded.
         self.buyer_acknowledged = False
+        #: Did the buyer, in its own words, close the exchange without taking the number?
+        #:
+        #: The mirror of `buyer_acknowledged` and set the same way — by the buyer's own event,
+        #: never by a timeout or a guess. See `NO_CODE_IS_COMING` for what sets it and why the
+        #: run stops reading the moment it does.
+        self.no_code_is_coming = False
 
     def _log(self, direction: str, text: str) -> None:
         self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
@@ -552,6 +588,11 @@ class DialogueInterpreter:
         elif event.kind is EventKind.RECEIVED:
             self.buyer_acknowledged = True
             self._stage(OfferStage.ACCOUNT_RECEIVED)
+        elif event.kind in NO_CODE_IS_COMING and not self.no_code_is_coming:
+            # Said once, in the transcript, so the operator reading the timeline afterwards
+            # sees why it is three lines long instead of ten.
+            self.no_code_is_coming = True
+            self._log("system", f"{event.detail}; nothing was handed over — moving on")
 
     async def run(self, script: list[dict], phone: str) -> str:
         """Returns the final reply text, or '' when nothing came back."""
@@ -566,6 +607,15 @@ class DialogueInterpreter:
             # /start" once per account would be the same noise in a different column.
             if step.get("once_per_run") and self.chat_already_open:
                 continue
+
+            # The buyer has already answered in a way that ends the exchange. Everything left
+            # in the script waits on a code request that is not coming, and waits at full
+            # length — `read_otp` was refusing these one at a time ("the buyer has not said it
+            # has the number"), but only *after* the 90-second wait in front of it had been
+            # spent. This is the same refusal, taken at the top.
+            if self.no_code_is_coming:
+                self._stage(OfferStage.CLASSIFYING)
+                break
 
             if verb in ("send", "submit_account"):
                 # A number is handed over the way a person hands it over: **E.164, with the
@@ -724,10 +774,11 @@ class DialogueInterpreter:
                         self._note_event(reply.text)
                     if not patient:
                         break
-                    # What the wait was actually for: the buyer's own words saying it has
-                    # the number. Anything else was chatter — or a placeholder about to be
-                    # edited into the answer — so keep listening.
-                    if self.buyer_acknowledged:
+                    # What the wait was actually for: the buyer's own words, either way.
+                    # *It has the number* ends the wait; so does *it will not take this one*,
+                    # which is the same answer to the same question. Anything else was chatter
+                    # — or a placeholder about to be edited into the answer — so keep listening.
+                    if self.buyer_acknowledged or self.no_code_is_coming:
                         break
                 if not heard:
                     self._log("system", f"no reply within {timeout}s")
@@ -1062,6 +1113,7 @@ async def run_offers(
                     not dry_run
                     and result.offer_id is not None
                     and (result.verdict in DESTRUCTIVE_VERDICTS or result.handover_ack)
+                    and not result.spent_with_this_buyer
                 ):
                     from .settlement import SettlementRefused, settle
 
@@ -1482,6 +1534,7 @@ async def _offer_one(
         buyer_key = buyer.key
         buyer_display = buyer.display_name
         requires_sign_out = bool(buyer.requires_sign_out)
+        signs_out_on_duplicate = bool(buyer.signout_on_duplicate)
         account = get_account(session, phone)
         check = preflight(session, account, buyer, dry_run=dry_run, retry_tried=retry_tried)
 
@@ -1650,9 +1703,21 @@ async def _offer_one(
         if owed_sign_out:
             offer.handover_ack_at = utcnow()
 
+        # A duplicate at a buyer that will not sign out on one is finished where it stands.
+        #
+        # `settle` refuses it — *"is not set to sign out on a duplicate. The number is spent
+        # for this buyer, but the account is untouched"* (**B8**) — and that answer does not
+        # depend on anything the door can see, so asking produced a `run.settlement_refused`
+        # in the log and left the offer in `needs_attention` with `settlement.pending` on it.
+        # A row in the review queue, per number, about an account nobody handed over and
+        # nobody can act on. There is no decision here to hold open.
+        spent_with_this_buyer = (
+            result.verdict is Verdict.DUPLICATE and not signs_out_on_duplicate and not owed_sign_out
+        )
+
         # P2 stops here. Nothing below the door. `settlement.pending` is what the row says
         # until the door either opens (settle clears it) or refuses (the run writes why).
-        if result.verdict in DESTRUCTIVE_VERDICTS or owed_sign_out:
+        if (result.verdict in DESTRUCTIVE_VERDICTS or owed_sign_out) and not spent_with_this_buyer:
             offer.state = OfferState.NEEDS_ATTENTION
             offer.error_code = "settlement.pending" if not dry_run else None
             if owed_sign_out and not dry_run:
@@ -1724,4 +1789,5 @@ async def _offer_one(
         transcript=interpreter.transcript,
         sign_out_required=interpreter.sign_out_required or bool(requires_sign_out),
         handover_ack=owed_sign_out and not dry_run,
+        spent_with_this_buyer=spent_with_this_buyer,
     )

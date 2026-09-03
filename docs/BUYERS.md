@@ -597,6 +597,7 @@ gap reconciliation closes (**D24**).
 | Requires our session signed out? | **yes**, on the receipt (**D29**) | **yes** | Unpaid, unverified sales |
 | Opener | `/sell`, every number — it starts one sale | `/start`, `once_per_run` — it is a reset | A number landing in whatever flow the bot was left in |
 | Signs out on a duplicate? | no | no | A duplicate reaching the one-way door on wording captured once |
+| Answers a number it has seen | `👎 Number already exists` | `Error, the sent number is already registered` | Ninety seconds per number spent waiting to be asked for a code that is not coming |
 | Verification delay | immediate | 3600 s, 21600 s for `+44` | Counting money as final too early |
 | Capacity behaviour | `→ Full` in the list | refuses at submission | Runs that die halfway |
 | Rejection wording | `Freeze … No Add` | `Cannot verify …` | Verdicts falling through to `unknown` |

@@ -1496,14 +1496,25 @@ export function Segmented<T extends string>({
   value,
   onChange,
   size = "md",
+  ariaLabel,
 }: {
   options: { value: T; label: ReactNode; title?: string; count?: number }[];
   value: T;
   onChange: (next: T) => void;
   size?: "sm" | "md";
+  /** What the group of buttons is choosing between.
+   *
+   *  Needed wherever the visible label beside the control has been removed for density: the
+   *  buttons then read as "24h, 3d, 7d, 30d, All" with nothing saying they are a date range,
+   *  and a screen reader has no toolbar to infer it from. */
+  ariaLabel?: string;
 }) {
   return (
-    <div className="inline-flex rounded-[6px] border border-line-strong bg-sunken p-[2px]">
+    <div
+      role={ariaLabel ? "group" : undefined}
+      aria-label={ariaLabel}
+      className="inline-flex rounded-[6px] border border-line-strong bg-sunken p-[2px]"
+    >
       {options.map((option) => {
         const active = value === option.value;
         return (

@@ -11636,6 +11636,23 @@ unreconciled 0 · dead cursors 0
 and Venezuelan numbers read **VERIFIED**, and the only two still pending are the Philippine
 numbers TG-Lion has not answered.
 
+### And then the label and the date went too
+
+A second pass on the same row, at the operator's word: **3d** added, and both bits of text
+beside the control removed.
+
+The date range was the more misleading of the two. `8/27/2026 → today` is a fixed start
+printed beside six *rolling* ranges — every one of them counted back from now — so it read as
+a calendar boundary the page does not have, and it changed under the operator every day
+without the range changing at all. The word *Window* said what the pressed segment says.
+
+What the removal costs is the group's name in the accessibility tree: the buttons then read as
+"24h, 3d, 7d, 30d, 90d, All" with nothing saying they are a date range. `Segmented` grew an
+`ariaLabel` for it — `role="group"` plus the name — which every other use of the control can
+now take. Each segment also carries its own span as a `title`, so the hover says *"the last 3
+days, counted back from now"* where the removed text used to guess at it.
+
 ### Files
 
-`app/web/src/features/sales/SalesPage.tsx` · `SESSION.md` · `docs/TODO.md`.
+`app/web/src/features/sales/SalesPage.tsx` · `app/web/src/components/ui.tsx` ·
+`SESSION.md` · `docs/TODO.md`.

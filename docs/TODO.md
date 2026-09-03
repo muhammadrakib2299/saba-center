@@ -343,7 +343,11 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       of two buckets with it: buckets are *calendar* days and the window is *rolling*, so at one
       bucket a sale from sixteen hours ago was counted in every tile and drawn nowhere. The
       *"N sales name this account"* line came out; what it said that a control cannot is on the
-      select's `title`.
+      select's `title`. A second pass added **3d** and removed both texts beside the control:
+      *Window* said what the pressed segment says, and `8/27/2026 → today` was a fixed start
+      printed beside six rolling ranges, so it read as a calendar boundary the page has not
+      got. `Segmented` grew an `ariaLabel` so the group keeps its name without the visible
+      one, and each segment carries its span as a hover.
 
 ---
 

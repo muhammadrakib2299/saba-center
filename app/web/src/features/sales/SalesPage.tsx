@@ -58,6 +58,7 @@ const RANGES = [
   // eighteen hours after the receipt, so "did last night's batch get paid" does not fit inside
   // a calendar day.
   { value: "1", label: "24h" },
+  { value: "3", label: "3d" },
   { value: "7", label: "7d" },
   { value: "30", label: "30d" },
   { value: "90", label: "90d" },
@@ -535,16 +536,26 @@ export function SalesPage() {
                 select already carries the account's name and its `· default` mark, and it
                 already offers *Every account*. What the note said that the control does not is
                 in the select's `title` below. */}
-            <span className="ml-auto flex shrink-0 items-center gap-1.5">
-              <span className="text-[11.5px] text-muted">Window</span>
+            {/* The control alone. The word *Window* and the "8/27/2026 → today" beside it both
+                said what the pressed segment already says, and the date was the more misleading
+                of the two: every range here is a rolling one counted back from now, so a fixed
+                start date read as a calendar boundary the page does not have. `ariaLabel` keeps
+                the group named for a screen reader, which has no pressed segment to look at.
+                Each segment carries the span it means, for a hover. */}
+            <span className="ml-auto shrink-0">
               <Segmented
                 value={range}
                 onChange={setRange}
-                options={RANGES.map((entry) => ({ value: entry.value, label: entry.label }))}
+                ariaLabel="Date range"
+                options={RANGES.map((entry) => ({
+                  value: entry.value,
+                  label: entry.label,
+                  title:
+                    entry.value === "3650"
+                      ? "Every sale on record"
+                      : `The last ${entry.value} ${entry.value === "1" ? "day" : "days"}, counted back from now`,
+                }))}
               />
-              <span className="text-[11px] text-faint">
-                {new Date(from).toLocaleDateString()} → today
-              </span>
             </span>
           </>
         }

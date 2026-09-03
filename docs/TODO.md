@@ -376,6 +376,21 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       owes money. Verified/pending/refused now take `Verify`/`Pending`/`Fail` in
       good/warn/bad, matching the pill three cells left.
 
+- [x] **The Window column reads in clock units, and on the buyer's own scale** (done §136, on
+      request). It printed tenths of an hour — `6.8h`, `13.5h` — which is arithmetic asked of
+      someone chasing money; it reads `6h 48m` now. And `overdue 8h` said nothing about how
+      late that is: eight hours past TG-Lion's eighteen and past TG GET's one are different
+      situations that printed the same six characters, so a 3px bar carries the proportion from
+      `sold_at` to the buyer's own deadline. The six state branches are untouched — each had a
+      reason written beside it.
+
+- [ ] **The Window countdown has never been rendered.** Every pending sale on this machine is
+      overdue, so the in-window branch — the filling bar, and amber inside the last hour — has
+      not been seen with real data, and cannot be without making a sale. Its colour utilities
+      were checked against the built CSS, which is the failure that would be silent; the look
+      is not confirmed. Same family as the `refused` pill, which sat unrendered for weeks and
+      had a defect behind it when it finally drew.
+
 - [x] **`IconButton` would not take `text-good`** (fixed §136). Its default branch applies
       `text-muted`, and **Tailwind resolves competing utilities by stylesheet order, not
       attribute order** — so `text-good` (alphabetically before `text-muted`) silently lost

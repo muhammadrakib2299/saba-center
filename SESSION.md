@@ -11734,6 +11734,38 @@ a green at 14px, and it read as "green enough" in a screenshot; only reading the
 back and comparing it to the token caught it. The first measurement was wrong too — it sampled
 the table's own wrapper span rather than the icon — and said the *red* one was broken.
 
+### The Window column: two units, and the buyer's own scale
+
+Asked to think about how this column reads. Its **state logic is right and untouched** — six
+branches, each with a reason written beside it: verified and refused show `—` because there is
+no window left to watch, `blocked · sign out` takes precedence over the clock because the money
+cannot come until the account is signed out, and a buyer that named no window says so. What was
+weak is how the two numeric states read.
+
+**Tenths of an hour are not a unit anyone keeps time in.** The cell printed `6.8h`, `1.2h`,
+`13.5h`. Working out that 6.8h is a little before seven o'clock is arithmetic the column was
+asking for while the operator was chasing money. It reads `6h 48m`, `1h 12m`, `13h 30m` now —
+two units, largest first, the second dropped when zero, and `2d 2h` past two days.
+
+**And "overdue 8h" said nothing about how late that is.** Eight hours past TG-Lion's eighteen
+and eight hours past TG GET's one are different situations, and both printed the same six
+characters. A 3px bar under the figure carries the proportion, measured from `sold_at` to the
+buyer's own deadline — so it is the buyer's promise on its own scale rather than a fixed one.
+Filling toward the end while there is time, amber inside the last hour, full and red once the
+window has closed.
+
+### Verified, and what could not be
+
+The overdue branch is confirmed live: `overdue 8h 2m` with a full bar at `#b8232f`, the `--c-bad`
+token. `duration` was exercised over twelve cases including the boundaries — 59m/1h, 47h 59m/2d
+— all correct.
+
+**The countdown branch has not been seen with real data**, because every pending sale on this
+machine is already overdue and one cannot be manufactured without making a sale. What was
+checked instead: `bg-line-strong`, `bg-warn`, `bg-bad` and `bg-sunken` all generate in the built
+CSS, so the branch cannot fail the way `text-good` did an hour earlier — which is the failure
+mode worth guarding, a class that silently does not exist. Written down rather than called done.
+
 ### And the Filters button
 
 Gone, at the operator's word, by taking the five `filter:` declarations off the columns — which

@@ -445,8 +445,10 @@ export function SalesPage() {
       key: "window",
       header: "Window",
       title:
-        "How long the buyer said it would take. Money inside the window is not yours yet; a sale still pending after it has run out is the one to chase.",
-      width: "112px",
+        "How long the buyer said it would take, and how much of it has gone. Money inside the window is not yours yet; a sale still pending after it has run out is the one to chase.",
+      // 124px: `overdue 6h 48m` is the longest thing this cell says, and the bar under it wants
+      // the full width to be readable as a proportion.
+      width: "124px",
       // Sorts by how much time is left — overdue first, then the most urgent. `verified`
       // sorts last because it no longer has a deadline worth watching.
       value: (row) =>
@@ -894,34 +896,80 @@ function Window({ sale, nowMs }: { sale: SaleRow; nowMs: number }) {
       </span>
     );
 
-  const left = Date.parse(sale.verification_deadline_at) - nowMs;
+  const deadline = Date.parse(sale.verification_deadline_at);
+  const left = deadline - nowMs;
   const stamp = new Date(sale.verification_deadline_at).toLocaleString();
+
+  /* How much of the buyer's *own* window has gone. This is the fact the column could not say
+     before: "overdue 7h" against TG-Lion's eighteen hours and against TG GET's one hour are
+     different situations, and both printed the same six characters. The bar is measured from
+     `sold_at`, so it is the buyer's promise on its own scale rather than a fixed one. */
+  const opened = Date.parse(sale.sold_at);
+  const total = deadline - opened;
+  const elapsed = total > 0 ? Math.min(1, Math.max(0, (nowMs - opened) / total)) : 1;
+
   if (left <= 0)
     return (
       <span
-        className="text-[11.5px] font-semibold text-bad"
-        title={`The window closed at ${stamp}. Ask the buyer, or reconcile.`}
+        className="flex flex-col gap-[3px]"
+        title={`The window closed at ${stamp} — ${duration(-left)} ago. Ask the buyer, or reconcile.`}
       >
-        overdue {short(-left)}
+        <span className="text-[11.5px] font-semibold leading-none text-bad">
+          overdue {duration(-left)}
+        </span>
+        <Bar fraction={1} tone="bad" />
       </span>
     );
+
+  const urgent = left < 3_600_000;
   return (
-    <span
-      className={cx("text-[11.5px] font-mono tabular-nums", left < 3_600_000 ? "text-warn" : "text-muted")}
-      title={`The buyer's window closes at ${stamp}.`}
-    >
-      {short(left)} left
+    <span className="flex flex-col gap-[3px]" title={`The buyer's window closes at ${stamp}.`}>
+      <span
+        className={cx(
+          "font-mono text-[11.5px] leading-none tabular-nums",
+          urgent ? "text-warn" : "text-muted",
+        )}
+      >
+        {duration(left)} left
+      </span>
+      <Bar fraction={elapsed} tone={urgent ? "warn" : "neutral"} />
     </span>
   );
 }
 
-/** A duration in the largest unit that still says something useful: 6h, 45m, 2d. */
-function short(ms: number): string {
+/** How far through the buyer's window this sale is. Three pixels; the number above it is the
+ *  fact, this is the proportion. */
+function Bar({ fraction, tone }: { fraction: number; tone: "neutral" | "warn" | "bad" }) {
+  return (
+    <span className="block h-[3px] w-full overflow-hidden rounded-full bg-sunken" aria-hidden>
+      <span
+        className={cx(
+          "block h-full rounded-full",
+          tone === "bad" ? "bg-bad" : tone === "warn" ? "bg-warn" : "bg-line-strong",
+        )}
+        style={{ width: `${Math.round(fraction * 100)}%` }}
+      />
+    </span>
+  );
+}
+
+/** A duration in the units people read clocks in: `48m`, `6h 48m`, `2d 4h`.
+ *
+ *  This used to render tenths of an hour — `6.8h`, `1.2h`, `13.5h` — which is a unit nobody
+ *  keeps time in: working out that 6.8h is a bit before seven o'clock is arithmetic the column
+ *  was asking the operator to do while they were chasing money. Two units, largest first, and
+ *  the second is dropped when it is zero. */
+function duration(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));
   if (minutes < 60) return `${minutes}m`;
-  const hours = minutes / 60;
-  if (hours < 48) return `${hours < 10 ? Math.round(hours * 10) / 10 : Math.round(hours)}h`;
-  return `${Math.round(hours / 24)}d`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) {
+    const rest = minutes % 60;
+    return rest ? `${hours}h ${rest}m` : `${hours}h`;
+  }
+  const days = Math.floor(hours / 24);
+  const rest = hours % 24;
+  return rest ? `${days}d ${rest}h` : `${days}d`;
 }
 
 /** True when the buyer credited less than it quoted. */

@@ -11334,3 +11334,452 @@ evidence here is the measurement, not a unit test.
 
 `app/web/src/components/ui.tsx` · `app/web/src/features/profile/ProfilePage.tsx` ·
 `app/web/src/features/profile/AccountDetailPage.tsx` · `SESSION.md` · `docs/TODO.md`.
+
+---
+
+## 133 · 2026-09-03 — The Buyers toolbar, down to the one control that decides anything
+
+The operator, on the Buyers page: *"search bar, Name or handle, Reachable through — remove
+this from top bar i don't need this. Just keep account selection field."*
+
+Done, and the reasoning holds up on its own. There are **four buyers**, all four on screen at
+once:
+
+* the **name search** could only ever hide cards the operator can already see, and typing into
+  it is slower than looking;
+* **active only** filtered a list in which every row is active, and has been since the page was
+  built;
+* **Reachable through** was a label for a control whose own options read *Any account*,
+  *Md. Rakib*, *Adip Mahmud*. It named what the reader was about to read.
+
+§128 added that label six sessions ago for a good reason — a bare 190px select in a toolbar is
+ambiguous — and the reason has since expired: the toolbar now holds nothing else, so there is
+nothing for the select to be confused with. The `aria-label` keeps the full sentence for a
+screen reader, which has no toolbar to look at.
+
+**The filters went with their controls, not just their inputs.** `query` and `onlyActive`
+stayed as state nothing could set, and `rows` still branched on them — a filter with no way to
+change it is a branch that can only ever take one path, and the empty state still offered
+*"Clear the filter to see them all"* about filters that no longer existed. Both are gone, and
+the empty state now says the only true thing left: no buyer is reachable through that account,
+choose *Any account*.
+
+### Verified
+
+Live: the toolbar holds one control; picking *Adip Mahmud* drops BOT - STAR and leaves three,
+which is exactly what Profile says he reaches; *Any account* brings back four. `tsc --noEmit`
+and `npm run build` clean. `Checkbox` stays imported — the marker form still uses it.
+
+### Files
+
+`app/web/src/features/buyers/BuyersPage.tsx` · `SESSION.md` · `docs/TODO.md`.
+
+---
+
+## 134 · 2026-09-03 — The account the app speaks through, chosen rather than inherited
+
+The operator asked for a default account on Profile, and for the rest of the app to follow it.
+The interesting part is that **there has always been a default** — it was just never a choice.
+
+`sellers_for` ordered by `created_at` and every caller took `candidates[0]`, so the *oldest*
+connected account read the prices, mirrored the buyer books and sent the offers. That is a
+decision made by the order the operator happened to sign in, applied to the screen that stands
+between them and an irreversible action. §127 found the sharp end of it — with two accounts
+connected the newer one would never have sold anything — and made the sell dialog *name* the
+account it had resolved. This makes it something the operator sets.
+
+### Ordering, not permission
+
+The one rule the whole feature hangs on, and what the tests are mostly about:
+
+> The default changes **who is asked first, never who is eligible.**
+
+`sellers_for`'s four filters are untouched — authorised, active, role covers the job, not in a
+flood wait. A default that is paused, signed out or cooling down is skipped exactly as before
+and the others still answer. Choosing a default must never be able to stop the app working,
+because the moment it can, the feature is a foot-gun on the path to money.
+
+`created_at` remains the tie-break, so an installation where nobody has ever chosen behaves
+precisely as it did.
+
+### A column, not a setting
+
+`seller_accounts.is_default`, with `services.sellers.set_default` clearing every other row in
+the same transaction — "exactly one default" is a statement about *other* rows, which a column
+cannot make on its own, so it is made in one place.
+
+It is not a `settings` row holding a phone number, and the reason is what happens on delete: a
+stored phone would outlive the account it names and point at nothing, while a column goes when
+the row goes. There is a test for exactly that.
+
+**Migration `c6a4d9b21e08` writes down the default that was already in force** rather than
+resetting it — same predicate, same order, `authorized AND active ORDER BY created_at LIMIT 1`.
+On the operator's own database that marks *Md. Rakib*, which is who `sellers_for` was already
+returning first, so the first run after the upgrade behaves identically to the last one before
+it. Nobody has to re-choose to keep what they had.
+
+### What follows it
+
+* **Sell runs.** `sellers_for` leads with it, so a run started without picking an account uses
+  it. The sell dialog's first option said *"Whichever is free — now Md. Rakib"* about an
+  ordering nobody had chosen; it says **Default — Md. Rakib** when there is one, and each row
+  in the picker is marked.
+* **Prices and buyer books.** Same resolver, so the hourly price ask and `sync_buyer_books`
+  lead with it too.
+* **The Buyers page.** Its account filter now *starts* on the default instead of *Any account*,
+  which closes a §131 finding as a side effect: the card used to show one account's books
+  without saying whose — `#8852742852`, Adip Mahmud's, while the runs sold through Md. Rakib.
+  With an account selected by default the card names the one it is showing. The operator's own
+  choice on that screen still wins and stays for the visit; `null` (not yet chosen) and `""`
+  (deliberately *Any account*) are kept apart so that following the default is never confused
+  with overriding it.
+
+### The Sales page, on the second ask
+
+It was left out of the first pass with a reason: its scope control is `here` / `all` — *sold
+through any account this app still holds*, against `earned_here()` — which is a different
+question from *whose account*. The operator asked for it anyway, and they are right: once you
+have named a default, *what did this account earn* is a question the ledger should answer.
+
+So `earned_by(phone)` sits beside `earned_here()` rather than replacing it, and `/sales` and
+`/sales/summary` take three shapes of `seller`: omitted (everything), `here` (any held
+account), or a phone number. The same deliberate exclusion holds in both — an unattributed sale
+belongs to neither, and claiming it for whichever account happens to be selected would be
+exactly the inference this ledger refuses to make.
+
+On screen: the same 190px account select the Buyers page has, following the same default, and
+the **Scope segments hide while an account is named** — picking one *is* a scope and a narrower
+one, so offering to widen a choice just made is noise. In its place a line saying how many
+sales name that account, that it is the default, and a way back to *Every account*.
+
+**One thing that line deliberately does not say** is what share of the window it is. The
+summary's `elsewhere_count` is computed *without* the scope filter — by design, so both
+populations can sit on the segments — while `count` is scoped, so combining them across an
+account filter mixes two populations and produces a number that is not about anything. The
+first draft did exactly that; it says only what it can prove.
+
+### The control
+
+A **default** badge beside the role pill, and *Make default* in the ⋯ menu — both only where
+there is more than one connected account, because on a single-account machine every run already
+speaks through that account and the word would be furniture. An account that is not signed in
+is refused with a reason; a *paused* one can be chosen, because saying what should happen when
+it comes back is exactly when the operator would want to say it.
+
+### Verified
+
+Eleven tests, and the ones that matter are the negative ones: a paused default is skipped and
+the other account still answers; so is one in a flood wait; so is one whose role does not cover
+the job — while it stays the default for the role it *does* cover. The picker keeps listing an
+ineligible default, first and marked, or the operator cannot see why the run chose somebody
+else. Deleting the default takes the default with it.
+
+The migration was dry-run against a copy of the operator's live database: two accounts in,
+*Md. Rakib* marked, exactly one default out.
+
+### Files
+
+`app/server/infra/models.py` · `app/server/services/sellers.py` ·
+`app/server/services/price_sync.py` · `app/server/api/schemas.py` ·
+`app/server/api/routes/sellers.py` · `app/server/api/routes/selling.py` ·
+`app/server/migrations/versions/c6a4d9b21e08_one_account_is_the_default.py` ·
+`app/web/src/api/client.ts` · `app/web/src/features/profile/ProfilePage.tsx` ·
+`app/web/src/features/buyers/BuyersPage.tsx` ·
+`app/web/src/features/inventory/SellSelection.tsx` ·
+`app/server/services/reconciliation.py` · `app/server/api/routes/sales.py` ·
+`app/web/src/features/sales/SalesPage.tsx` ·
+`tests/test_one_account_is_the_default.py` · `SESSION.md` · `docs/TODO.md`.
+
+---
+
+## 135 · 2026-09-03 — The reconciler had lost its place, and had been reporting "nothing new" ever since
+
+The operator, on the Sales page: *"data are not showing accurately … verified pending but you
+will check the buyer chat history you will understand everything."*
+
+They were right, and the cause is the worst kind: a feature that switched itself off silently
+and kept reporting success.
+
+### What the chat actually said
+
+Fifteen sales sat *pending · overdue*. TG-Lion had answered thirteen of them, and every answer
+was already on record in `buyer_messages`, parsed, classified and stamped with the right phone:
+
+```
+03:23  🎉 Congrats +905446751013 Add 0.70$      sold
+03:33  ❄️ Freeze  +584241282748 No Add          rejected
+03:33  🎉 Congrats +584249523971 Add 0.80$      sold
+…      eleven credits in all
+06:58  ❄️ Freeze  +26876753314 No Add           rejected
+```
+
+Two of those are the sharp end: **584241282748 and 26876753314 were refused**, and the page was
+still counting $1.20 of them as pending revenue.
+
+### The cursor outlived the rows it pointed into
+
+`reconcile_from_record` read incrementally with a cursor per buyer in `settings` — the last
+`buyer_messages.id` applied — and on this machine that cursor read:
+
+```
+reconcile.watermark:tglion   9065        max(buyer_messages.id)  2927
+reconcile.watermark:tg_get2  8926
+reconcile.watermark:botstar  8751
+```
+
+`WHERE id > 9065` against a table whose highest id is 2,927 matches nothing. Not sometimes:
+**never, for every buyer.** The previous Telegram account was deleted on 2026-09-01 (§108), its
+messages cascaded away, SQLite reused the id space, the new accounts' ninety days came back
+numbered from 1 — and the cursor, which lives in `settings` and so survived the deletion, was
+left six thousand rows past the end of the table.
+
+Nothing raised. `reconcile_from_record` returned `None` — *nothing new* — every six hours,
+and the job log said it had run.
+
+### What was sitting unread
+
+| | |
+|---|---|
+| Credits the buyer had paid | **11**, showing *pending · overdue* |
+| Refusals | **3** — two `Freeze … No Add`, one *frozen by the company* — counted as pending |
+| Sales never booked at all | **130, worth $85.28** |
+
+The last row is the one worth stopping on. The ninety days of history pulled in when the two
+accounts were connected had **never once been read**, so five-sixths of what those accounts had
+actually earned was on record and not on the books.
+
+### A cursor is a fact about our reading; a mark is a fact about the message
+
+`buyer_messages.reconciled_at` replaces the cursor. It cannot point past the end of anything,
+it survives a re-sync, and a message that comes back after a deletion is unapplied again —
+which is the behaviour the incremental read was always meant to have. `ingest` was already
+idempotent, so applying one twice costs a `sales_already_known` and changes nothing.
+
+Migration `d3f81a6c05b7` adds the column, drops the three dead cursors, and **deliberately
+leaves every message unapplied**: the first pass afterwards reads the whole backlog. That is
+not a side effect, it is the repair — marking them applied to keep the first run small would
+have preserved the bug.
+
+### Proven on a copy of the operator's own database
+
+Not on a fixture. The live file was copied, migrated and reconciled:
+
+```
+BEFORE   sales  659 ($374.54)   verified 642 ($366.34)   refused 0   pending 17 ($8.20)
+AFTER    sales  789 ($459.82)   verified 783 ($457.22)   refused 2   pending  4 ($1.40)
+```
+
+and the fifteen rows the operator was looking at came out **11 verified · 2 refused · 2 still
+genuinely pending** — the two Philippine numbers TG-Lion has not answered yet. Nothing left
+unreconciled.
+
+### Verified
+
+Six tests, and the one that matters reproduces the failure rather than describing it: record a
+message, reconcile, delete every message the way `delete_account` does, let a fresh one arrive
+numbered **below** where the old cursor stood, and assert it is read. The old design could not
+pass it. Also: a credit verifies a pending sale, a refusal marks it refused without touching a
+verified one, a message is applied exactly once, and a `balance` mirror never counts as
+outstanding work — otherwise the backlog never empties and every pass pays to re-read it.
+
+### One test flaked, and it is not this
+
+`test_p6_manual_sales_and_scan.py::test_the_sign_out_window_is_renewed_for_the_operation_itself`
+failed once in a full run and passes in isolation. It is a timing assertion about a defuse
+window and it failed while a `vite` build was competing for the machine — the same shape as the
+**two Windows P6 flakes** already open in TODO, and it touches nothing this session changed.
+Recorded there rather than explained away.
+
+### Files
+
+`app/server/infra/models.py` · `app/server/services/reconciliation.py` ·
+`app/server/migrations/versions/d3f81a6c05b7_a_message_says_whether_it_has_been_applied.py` ·
+`tests/test_reconciliation_reads_the_record_it_has.py` · `SESSION.md` · `docs/TODO.md`.
+
+---
+
+## 136 · 2026-09-03 — The Sales toolbar, and a window short enough to answer "did last night get paid"
+
+Three changes the operator asked for on `/sales`, and one they did not that fell out of the
+first.
+
+**A 24-hour window.** The shortest range was 7d. TG-Lion credits eighteen hours after the
+receipt, so *"did last night's batch get paid"* is a question about roughly a day — and it does
+not fit inside a calendar one either, which is why the range is rolling like the others.
+
+**The chart had to be told about it.** `buckets = Math.min(days, 30)` gives a single bucket at
+24h, and the buckets are *calendar* days while the window is a *rolling* one — so a sale from
+sixteen hours ago is counted in every tile on the page and drawn nowhere. `Math.max(days, 2)`
+is the floor; a rolling day touches at most two dates. Caught by looking at the chart after
+adding the range rather than by adding the range.
+
+**Whose sales on the left, the period on the right.** The row now reads in the order the
+questions are asked: the narrowing choice first, the framing one last, with `ml-auto` between
+them.
+
+**And the line under the control is gone**, at the operator's request. Nothing went with it:
+the select already carries the account's name and its `· default` mark and already offers
+*Every account*. The one thing the note said that a control cannot — that only a sale whose
+offer *names* this account is counted, so a hand sale and a deleted account's reconstructed
+history belong to neither — moved onto the select's `title`.
+
+### Confirmed live, and so is §135
+
+The repair landed on the operator's own database and matched the dry run on the copy exactly:
+
+```
+789 sales · $459.82 · verified 783 · refused 2 · pending 4
+unreconciled 0 · dead cursors 0
+```
+
+`+26876753314` now reads **REFUSED** on the page where it read *pending · overdue*, the Thai
+and Venezuelan numbers read **VERIFIED**, and the only two still pending are the Philippine
+numbers TG-Lion has not answered.
+
+### And then the label and the date went too
+
+A second pass on the same row, at the operator's word: **3d** added, and both bits of text
+beside the control removed.
+
+The date range was the more misleading of the two. `8/27/2026 → today` is a fixed start
+printed beside six *rolling* ranges — every one of them counted back from now — so it read as
+a calendar boundary the page does not have, and it changed under the operator every day
+without the range changing at all. The word *Window* said what the pressed segment says.
+
+What the removal costs is the group's name in the accessibility tree: the buttons then read as
+"24h, 3d, 7d, 30d, 90d, All" with nothing saying they are a date range. `Segmented` grew an
+`ariaLabel` for it — `role="group"` plus the name — which every other use of the control can
+now take. Each segment also carries its own span as a `title`, so the hover says *"the last 3
+days, counted back from now"* where the removed text used to guess at it.
+
+### And the table's first column, twice over
+
+**Opens on 3d.** A run is checked the morning after it happened, and TG-Lion credits eighteen
+hours after the receipt, so three days covers last night and the two before it. 30d opened on
+82 rows of mostly settled history — a report, not a working view.
+
+**`When` is `Date & time`, and carries all three facts**, the same two-line cell the Imports
+history has used since §119:
+
+```
+03 Sept 2026
+03:21 · 17h ago
+```
+
+A relative age alone is what the eye reads when scanning for the newest and useless for
+anything else: two sales twenty hours apart both read *1d ago*, and a row cannot be checked
+against the buyer's own chat without a clock. The column went 104px → 168px to hold it.
+
+`dayLabel` and `timeLabel` moved from `features/imports/vocabulary` into `components/ui`,
+beside `RelativeTime`. A shared date formatter does not belong in a feature folder that another
+feature has to reach into, and Sales is the second caller.
+
+### The Actions column, which was offering to mark a refused sale paid
+
+Asked to look at it, and it turned out to hold a real defect rather than a layout question.
+
+The cell branched on `verified_at` alone — `row.verified_at ? "back to pending" : "mark
+verified"` — which is **two answers to a three-state fact**. A refused sale has no
+`verified_at`, so it fell into the else, and beside a number TG-Lion had said
+`❄️ Freeze +26876753314 No Add` about, the pinned action was a green tick reading *"Mark
+verified — you have seen the buyer credit this."*
+
+This is §101's bug in the action rather than in the column it fixed: *"Verified showed two
+states over a three-state fact."* The column was corrected then; the button beside it kept the
+boolean. It was unreachable until §135 taught reconciliation to read refusals at all — this
+machine had **zero** refused sales that morning and two by the afternoon — which is also why
+TODO's *"the `refused` pill has never been rendered"* had stood so long.
+
+**A refusal now gets no button.** Not a different one: none. `rejected_at` is the buyer's own
+word, and `/sales/{id}/unverify` already refuses to touch it in as many words — *"nothing here
+should be able to write it by looking like an undo"*. There is no endpoint to un-refuse a sale
+because there should not be one: recovering a refused number means offering it again
+(**[Q16]**, TG-Lion's seven-day window), not editing the ledger to say it was paid. The cell
+shows `—` with that sentence on hover.
+
+**The column stays.** It was the other option on the table — fold the action onto the *Verified*
+pill and reclaim 76px — and it is the wrong trade on this screen: a status badge that silently
+changes the books when clicked is a worse affordance than a button that looks like one, and
+manual verification is now a *correction* path (783 of 789 sales are verified by the buyer's own
+message) which is exactly the kind of action that should be deliberate rather than convenient.
+
+### The icon is the state, in the state's colour — and one of the three would not take it
+
+Asked for an icon per status, coloured by status. The cell had been drawing the *opposite*
+action instead — an amber clock on a verified row, a green tick on a pending one — which reads
+as the status being the other thing, on the one column whose colour the eye uses to scan for
+what still owes money. Now it matches the *Verified* pill three cells left, exactly:
+
+| state | icon | colour |
+|---|---|---|
+| verified | `Verify` | `--c-good` `#1b6e37` |
+| pending | `Pending` | `--c-warn` `#8f5304` |
+| refused | `Fail` | `--c-bad` `#b8232f` |
+
+Clicking still toggles the two that may be toggled, and the title says which.
+
+**And the green one would not take its colour.** `text-good` on the `IconButton` rendered
+`#4f6156` — muted — while `text-warn` on the button beside it rendered correctly. `IconButton`
+applies `text-muted` in its default branch, and **Tailwind resolves competing utilities by
+stylesheet order, not attribute order**: alphabetically `text-good` comes *before* `text-muted`
+and lost, `text-warn` comes *after* it and won. Two identical call sites, one silently wrong.
+
+Passing a class was the wrong door, so it is closed: `IconButton` takes `tone` —
+`good | warn | bad | danger` — and sets the colour in the same branch that would otherwise
+have set `text-muted`, so nothing competes. `danger` keeps the muted-until-hover destructive
+treatment it already had, and had no callers to break.
+
+Worth knowing this was measured, not seen. `#4f6156` against `#1b6e37` is a grey-green against
+a green at 14px, and it read as "green enough" in a screenshot; only reading the computed colour
+back and comparing it to the token caught it. The first measurement was wrong too — it sampled
+the table's own wrapper span rather than the icon — and said the *red* one was broken.
+
+### The Window column: two units, and the buyer's own scale
+
+Asked to think about how this column reads. Its **state logic is right and untouched** — six
+branches, each with a reason written beside it: verified and refused show `—` because there is
+no window left to watch, `blocked · sign out` takes precedence over the clock because the money
+cannot come until the account is signed out, and a buyer that named no window says so. What was
+weak is how the two numeric states read.
+
+**Tenths of an hour are not a unit anyone keeps time in.** The cell printed `6.8h`, `1.2h`,
+`13.5h`. Working out that 6.8h is a little before seven o'clock is arithmetic the column was
+asking for while the operator was chasing money. It reads `6h 48m`, `1h 12m`, `13h 30m` now —
+two units, largest first, the second dropped when zero, and `2d 2h` past two days.
+
+**And "overdue 8h" said nothing about how late that is.** Eight hours past TG-Lion's eighteen
+and eight hours past TG GET's one are different situations, and both printed the same six
+characters. A 3px bar under the figure carries the proportion, measured from `sold_at` to the
+buyer's own deadline — so it is the buyer's promise on its own scale rather than a fixed one.
+Filling toward the end while there is time, amber inside the last hour, full and red once the
+window has closed.
+
+### Verified, and what could not be
+
+The overdue branch is confirmed live: `overdue 8h 2m` with a full bar at `#b8232f`, the `--c-bad`
+token. `duration` was exercised over twelve cases including the boundaries — 59m/1h, 47h 59m/2d
+— all correct.
+
+**The countdown branch has not been seen with real data**, because every pending sale on this
+machine is already overdue and one cannot be manufactured without making a sale. What was
+checked instead: `bg-line-strong`, `bg-warn`, `bg-bad` and `bg-sunken` all generate in the built
+CSS, so the branch cannot fail the way `text-good` did an hour earlier — which is the failure
+mode worth guarding, a class that silently does not exist. Written down rather than called done.
+
+### And the Filters button
+
+Gone, at the operator's word, by taking the five `filter:` declarations off the columns — which
+is what `DataTable` counts to decide whether to draw it, so every other table keeps its own.
+
+Nothing it reached was unreachable. Country, Buyer, Verified and Source were `select` filters
+over columns that are already sortable and already searchable: the box beside it matches a
+number, a buyer or a country, the account picker narrows to one seller, and the range control
+narrows the period. A panel offering to narrow a three-day window further was a fifth way to
+hide rows on a screen whose job is showing all of them.
+
+### Files
+
+`app/web/src/features/sales/SalesPage.tsx` · `app/web/src/components/ui.tsx` ·
+`app/web/src/features/imports/vocabulary.tsx` ·
+`app/web/src/features/imports/ImportHistory.tsx` ·
+`app/web/src/features/imports/QuarantinePanel.tsx` · `SESSION.md` · `docs/TODO.md`.

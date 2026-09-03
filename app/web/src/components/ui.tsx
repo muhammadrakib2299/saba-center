@@ -1023,6 +1023,24 @@ export function CountryCell({
   );
 }
 
+/** `02 Sept 2026` — the day a row happened, unambiguous about the month.
+ *
+ *  Lived in `features/imports/vocabulary` until the Sales table wanted the same two-line
+ *  timestamp; a shared date formatter belongs beside `RelativeTime`, not in a feature folder
+ *  another feature has to reach into. */
+export function dayLabel(value: string): string {
+  return new Date(value).toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+/** `13:59` — 24-hour, because a sale at 01:12 and one at 13:12 are different sales. */
+export function timeLabel(value: string): string {
+  return new Date(value).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
 export function RelativeTime({ value }: { value: string | null }) {
   if (!value) return <span className="text-faint">never</span>;
   const then = new Date(value);
@@ -1374,8 +1392,27 @@ export function IconButton({
   label: string;
   active?: boolean;
   size?: "sm" | "md";
-  tone?: "danger";
+  /** The button's own colour.
+   *
+   *  Pass this rather than a `text-*` class in `className`: the default branch below applies
+   *  `text-muted`, and Tailwind resolves competing utilities by **stylesheet order, not
+   *  attribute order** — so `text-good` (alphabetically before `text-muted`) silently lost
+   *  while `text-warn` (after it) won, and a green tick rendered grey next to an amber clock
+   *  that rendered correctly. Setting the colour here means nothing competes.
+   *
+   *  `danger` is the muted-until-hover destructive treatment; the other three are stated. */
+  tone?: "good" | "warn" | "bad" | "danger";
 }) {
+  const toned =
+    tone === "good"
+      ? "text-good hover:bg-good-soft"
+      : tone === "warn"
+        ? "text-warn hover:bg-warn-soft"
+        : tone === "bad"
+          ? "text-bad hover:bg-bad-soft"
+          : tone === "danger"
+            ? "text-muted hover:bg-bad-soft hover:text-bad"
+            : "text-muted hover:bg-sunken hover:text-ink";
   return (
     <button
       type="button"
@@ -1385,11 +1422,7 @@ export function IconButton({
       className={cx(
         "press inline-flex items-center justify-center rounded-[6px]",
         size === "sm" ? "h-[24px] w-[24px]" : "h-[30px] w-[30px]",
-        active
-          ? "bg-accent-soft text-accent"
-          : tone === "danger"
-            ? "text-muted hover:bg-bad-soft hover:text-bad"
-            : "text-muted hover:bg-sunken hover:text-ink",
+        active ? "bg-accent-soft text-accent" : toned,
         "disabled:cursor-not-allowed disabled:opacity-45",
         className,
       )}
@@ -1496,14 +1529,25 @@ export function Segmented<T extends string>({
   value,
   onChange,
   size = "md",
+  ariaLabel,
 }: {
   options: { value: T; label: ReactNode; title?: string; count?: number }[];
   value: T;
   onChange: (next: T) => void;
   size?: "sm" | "md";
+  /** What the group of buttons is choosing between.
+   *
+   *  Needed wherever the visible label beside the control has been removed for density: the
+   *  buttons then read as "24h, 3d, 7d, 30d, All" with nothing saying they are a date range,
+   *  and a screen reader has no toolbar to infer it from. */
+  ariaLabel?: string;
 }) {
   return (
-    <div className="inline-flex rounded-[6px] border border-line-strong bg-sunken p-[2px]">
+    <div
+      role={ariaLabel ? "group" : undefined}
+      aria-label={ariaLabel}
+      className="inline-flex rounded-[6px] border border-line-strong bg-sunken p-[2px]"
+    >
       {options.map((option) => {
         const active = value === option.value;
         return (

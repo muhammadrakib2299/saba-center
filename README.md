@@ -17,7 +17,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > and each buyer's own books are read live — **near-real-time from buyer channels (every
 > minute), hourly from the bots** — and **ninety days of every buyer's bot conversation and
 > channel posts are kept per connected account**, topped up every six hours. The engine is
-> exercised by **1,120 tests (1,115 pass, 5 skipped)** across 95 files against an in-memory
+> exercised by **1,138 tests (1,133 pass, 5 skipped)** across 97 files against an in-memory
 > Telegram.
 >
 > **What made the automated path work** (§115–§117). The run was reading the login code with a
@@ -107,6 +107,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 **Profile / the accounts you sell *from***
 - [x] Connect an operator account by login (code, and cloud-password branch)
 - [x] **Auto-recognise** the operator's own buyers/channels among reachable chats and pre-select them ("Add all recognised")
+- [x] **One account is the default** — prices, buyer books and any run started without picking one go through it. It had always been the *oldest* connected account, decided by the order you signed in and stated nowhere; now it is a choice, marked on the card and in the sell dialog. Ordering, not permission: a paused or signed-out default is skipped and the others still answer
 - [x] Conversation drawer — reads live from Telegram, nothing stored; **download the last 90 days (or a year) of a chat** as text or JSON, built on the server and kept nowhere; jump-to-newest, richer per-chat info
 - [x] **Export every conversation** of an account — an Excel workbook (a sheet per kind), CSV or JSON; names, ids, usernames, standing flags, size, presence, mute/pin/archive state. Metadata only, every row, not a page
 - [x] **Delete** a connected account from its card — its scans, conversations, buyer record and books go with it; Telegram is never signed out (the session file is quarantined, not destroyed)
@@ -149,7 +150,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
 | Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 1,120 (1,115 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 1,138 (1,133 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
@@ -330,7 +331,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 1,120 tests
+.venv/Scripts/python.exe -m pytest                    # 1,138 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 
@@ -348,7 +349,7 @@ file would publish a live account.
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 1,120 tests, incl. acceptance against the real folders
+├── tests/                    # 1,138 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

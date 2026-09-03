@@ -314,6 +314,7 @@ def preview_run(
                 username=row.username,
                 eligible=ok,
                 reason=reason,
+                is_default=bool(row.is_default),
             )
             for row, ok, reason in choices
         ],

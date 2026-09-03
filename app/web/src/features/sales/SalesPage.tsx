@@ -43,6 +43,8 @@ import {
   Pill,
   RelativeTime,
   Segmented,
+  dayLabel,
+  timeLabel,
   SkeletonChart,
   Stat,
   cx,
@@ -54,6 +56,11 @@ import {
 } from "../../components/ui";
 
 const RANGES = [
+  // A rolling 24 hours, which is the window an operator checks after a run: TG-Lion credits
+  // eighteen hours after the receipt, so "did last night's batch get paid" does not fit inside
+  // a calendar day.
+  { value: "1", label: "24h" },
+  { value: "3", label: "3d" },
   { value: "7", label: "7d" },
   { value: "30", label: "30d" },
   { value: "90", label: "90d" },
@@ -73,7 +80,11 @@ const unpriced = (row: SaleRow) => row.price_source === "unstated";
 export function SalesPage() {
   useTicker(60_000);
 
-  const [range, setRange] = useState<string>("30");
+  /* 3d, not 30d. A run is checked the morning after it happened: TG-Lion credits eighteen
+     hours after the receipt, so three days covers last night and the two before it while
+     keeping the table short enough to read every row. A month opens on 82 rows of mostly
+     settled history, which is a report rather than a working view. */
+  const [range, setRange] = useState<string>("3");
   /* Whose sales.
      A deleted account's takings stay on the books — that is the ledger's answer and it is the
      right one — but they are not this account's trading, and totalling the two was how this
@@ -87,7 +98,19 @@ export function SalesPage() {
      showed *nothing at all* over a ledger holding $374.54. A page about money opens on the
      money. */
   const [who, setWho] = useState<"here" | "all">("all");
-  const seller = who === "here" ? "here" : undefined;
+  /* Which account's takings. `null` is "the operator has not chosen on this screen", which is
+     not the same as "" — deliberately every account — so following the default and overriding
+     it stay distinguishable. The default is set on Profile and every page that can be about
+     one account follows it. */
+  const [pickedAccount, setPickedAccount] = useState<string | null>(null);
+  const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
+  const connectedAccounts = (sellers.data ?? []).filter((row) => row.authorized);
+  const defaultAccount = connectedAccounts.find((row) => row.is_default);
+  const account = pickedAccount ?? defaultAccount?.phone ?? "";
+  /* One account beats the two-population scope: naming an account *is* a scope, and a
+     narrower one. `here` stays for "any account this app still holds", which is the question
+     §126 built the segments for and is still the right one with no account chosen. */
+  const seller = account || (who === "here" ? "here" : undefined);
   const [reconciling, setReconciling] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -126,7 +149,7 @@ export function SalesPage() {
   // nothing on screen to say so. That is the wrong failure for the page whose stated job is
   // "the only place a buyer quietly paying less than it promised becomes visible".
   const sales = useQuery({
-    queryKey: ["sales", days, who],
+    queryKey: ["sales", days, who, account],
     queryFn: async () => {
       const first = await api.sales({ from_: from, page_size: 200, seller });
       const items = [...first.items];
@@ -139,7 +162,7 @@ export function SalesPage() {
     },
   });
   const summary = useQuery({
-    queryKey: ["sales-summary", days, who],
+    queryKey: ["sales-summary", days, who, account],
     queryFn: () => api.salesSummary({ from_: from, seller }),
   });
   /* The two populations, whichever scope is showing.
@@ -182,7 +205,12 @@ export function SalesPage() {
   const daily = useMemo(() => {
     // One bucket per day, capped so the axis stays readable — stated rather than silently
     // drawing a month of a ninety-day range.
-    const buckets = Math.min(days, 30);
+    //
+    // Never fewer than two. The buckets are *calendar* days and the window is a *rolling* one,
+    // so 24h reaches back into yesterday: with a single bucket a sale from twenty hours ago is
+    // counted in every total on the page and drawn nowhere, which is the chart disagreeing
+    // with the tile beside it.
+    const buckets = Math.min(Math.max(days, 2), 30);
     const totals = new Map<string, number>();
     for (const sale of all) {
       const key = sale.sold_at.slice(0, 10);
@@ -238,16 +266,39 @@ export function SalesPage() {
   ).length;
   const overdue = onTheClock.length - pending;
 
+  /* No column filters, and so no **Filters** button — removed at the operator's request.
+     Nothing this table filtered by needed a panel to reach. Country, Buyer, Verified and
+     Source were `select` filters over four columns that are already sortable and already
+     searchable: the box to the left matches a number, a buyer or a country, the account picker
+     above narrows to one seller, and the range control narrows the period. A panel offering to
+     narrow a three-day window further was a fifth way to hide rows on a screen whose job is
+     showing all of them.
+
+     `filter:` declarations are what `DataTable` counts to decide whether to draw the button,
+     so they come off the columns rather than the button coming off the table — every other
+     table keeps its own. */
   const columns: Column<SaleRow>[] = [
     {
       key: "when",
-      header: "When",
-      width: "104px",
+      header: "Date & time",
+      width: "168px",
       sortable: true,
       value: (row) => row.sold_at,
+      // The same two-line cell the Imports history uses, for the same reasons. "16h ago" alone
+      // is what the eye reads when scanning for the newest and useless for anything else: two
+      // sales 20 hours apart both read "1d ago", and a row cannot be matched against the
+      // buyer's own chat without a clock. Three facts, two lines, one column.
       render: (row) => (
-        <span className="text-muted">
-          <RelativeTime value={row.sold_at} />
+        <span
+          className="flex flex-col leading-tight"
+          title={new Date(row.sold_at).toLocaleString()}
+        >
+          <span className="text-ink">{dayLabel(row.sold_at)}</span>
+          <span className="text-[10.5px] text-faint">
+            <span className="font-mono tabular-nums">{timeLabel(row.sold_at)}</span>
+            {" · "}
+            <RelativeTime value={row.sold_at} />
+          </span>
         </span>
       ),
     },
@@ -262,7 +313,6 @@ export function SalesPage() {
       // The tone follows this table's own question rather than Inventory's: is the money
       // confirmed. Verified reads good, refused bad, still-waiting warn.
       width: "184px",
-      filter: "text",
       pin: true,
       required: true,
       sortable: true,
@@ -294,7 +344,6 @@ export function SalesPage() {
       // same country read two different ways on two screens — and the dial is how an
       // operator recognises a country in a buyer's chat, where the flag is often absent.
       width: "176px",
-      filter: "select",
       sortable: true,
       value: (row) => (row.country_iso ?? "").toUpperCase(),
       render: (row) => (
@@ -305,7 +354,6 @@ export function SalesPage() {
       key: "buyer",
       header: "Buyer",
       width: "116px",
-      filter: "select",
       sortable: true,
       // The buyer's own name, not its key. The chart two panels up already says
       // "TG-LioN | API" while this column said `tglion`, and the CSV export below has always
@@ -372,7 +420,6 @@ export function SalesPage() {
       key: "verification",
       header: "Verified",
       width: "96px",
-      filter: "select",
       // Three states, because the fact has three. It read as two for as long as nothing
       // wrote `rejected_at` — so a sale the buyer had refused outright ("Number verification
       // expired .. Nothing was added to your balance") sat here saying *pending* for ever,
@@ -398,8 +445,10 @@ export function SalesPage() {
       key: "window",
       header: "Window",
       title:
-        "How long the buyer said it would take. Money inside the window is not yours yet; a sale still pending after it has run out is the one to chase.",
-      width: "112px",
+        "How long the buyer said it would take, and how much of it has gone. Money inside the window is not yours yet; a sale still pending after it has run out is the one to chase.",
+      // 124px: `overdue 6h 48m` is the longest thing this cell says, and the bar under it wants
+      // the full width to be readable as a proportion.
+      width: "124px",
       // Sorts by how much time is left — overdue first, then the most urgent. `verified`
       // sorts last because it no longer has a deadline worth watching.
       value: (row) =>
@@ -412,7 +461,6 @@ export function SalesPage() {
       key: "source",
       header: "Source",
       width: "80px",
-      filter: "select",
       value: (row) => row.source,
       render: (row) => <span className="text-[11px] text-faint">{row.source}</span>,
       hideBelow: "xl",
@@ -438,20 +486,37 @@ export function SalesPage() {
         }
         tools={
           <>
-            <span className="text-[11.5px] text-muted">Window</span>
-            <Segmented
-              value={range}
-              onChange={setRange}
-              options={RANGES.map((entry) => ({ value: entry.value, label: entry.label }))}
-            />
-            <span className="text-[11px] text-faint">
-              {new Date(from).toLocaleDateString()} → today
-            </span>
+            {/* Whose sales, on the left: it decides what the rest of the row is about.
+                Follows the default account set on Profile until the operator chooses here, and
+                is only drawn where there is a choice to make. */}
+            {connectedAccounts.length > 1 && (
+              <>
+                <span className="w-[190px] shrink-0">
+                  <select
+                    className={selectClass}
+                    aria-label="Show sales earned through"
+                    title="Only a sale whose offer names this account is counted. A hand sale has no observed seller, and a sale reconstructed from a deleted account's chat names one this app no longer holds — neither is claimed for whoever is selected here."
+                    value={account}
+                    onChange={(event) => setPickedAccount(event.target.value)}
+                  >
+                    <option value="">Every account</option>
+                    {connectedAccounts.map((row) => (
+                      <option key={row.phone} value={row.phone}>
+                        {row.label || row.phone_masked}
+                        {row.is_default ? " · default" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              </>
+            )}
 
-            {/* Offered only when both sides hold something. If every sale is attributed, or
-                none is, the choice decides nothing and the counts on it would be a row of
+            {/* Offered only when both sides hold something, and only with no account named:
+                picking one *is* a scope, and a narrower one, so the segments would then be
+                offering to widen a choice the operator just made. If every sale is attributed,
+                or none is, the choice decides nothing and the counts on it would be a row of
                 zeroes explaining an option that does not apply. */}
-            {elsewhere > 0 && attributed > 0 && (
+            {!account && elsewhere > 0 && attributed > 0 && (
               <>
                 <span className="mx-1 h-4 w-px bg-line" />
                 <span className="text-[11.5px] text-muted">Scope</span>
@@ -487,6 +552,37 @@ export function SalesPage() {
                 </span>
               </>
             )}
+
+            {/* Window on the right. `ml-auto` pushes it and everything after it to the far
+                end of the row, so the toolbar reads left to right as *whose sales* then *over
+                what period* — the narrowing choice first, the framing one last.
+
+                The "N sales name this account · your default · Every account" line that used
+                to sit here is gone at the operator's request. Nothing was lost with it: the
+                select already carries the account's name and its `· default` mark, and it
+                already offers *Every account*. What the note said that the control does not is
+                in the select's `title` below. */}
+            {/* The control alone. The word *Window* and the "8/27/2026 → today" beside it both
+                said what the pressed segment already says, and the date was the more misleading
+                of the two: every range here is a rolling one counted back from now, so a fixed
+                start date read as a calendar boundary the page does not have. `ariaLabel` keeps
+                the group named for a screen reader, which has no pressed segment to look at.
+                Each segment carries the span it means, for a hover. */}
+            <span className="ml-auto shrink-0">
+              <Segmented
+                value={range}
+                onChange={setRange}
+                ariaLabel="Date range"
+                options={RANGES.map((entry) => ({
+                  value: entry.value,
+                  label: entry.label,
+                  title:
+                    entry.value === "3650"
+                      ? "Every sale on record"
+                      : `The last ${entry.value} ${entry.value === "1" ? "day" : "days"}, counted back from now`,
+                }))}
+              />
+            </span>
           </>
         }
       />
@@ -664,41 +760,72 @@ export function SalesPage() {
               // The table pins these right and gives them a header. As a column with
               // `pin: "right"` they landed between Verified and Source with a blank
               // heading — that option is declared on Column and does nothing.
-              // One column, one question: is this money confirmed? The two actions are the
-              // answers to it, and they are mutually exclusive — a pending sale can be marked
-              // verified, a verified one can be put back. Icons because the words were already
-              // in the Verified column two cells to the left, said better.
+              // One column, one question: is this money confirmed?
+              //
+              // **The icon is the state, in the state's colour**, matching the *Verified* pill
+              // three cells to the left exactly: a green tick verified, an amber clock pending,
+              // a red cross refused. It used to draw the *opposite* action instead — an amber
+              // clock on a verified row, a green tick on a pending one — which reads as the
+              // status being the other thing, on the one column whose colour the eye uses to
+              // scan for what still owes money. Clicking still toggles, and the title says so.
+              //
+              // **Three states, three answers.** This branched on `verified_at` alone, which is
+              // §101's bug in the action rather than in the column it fixed: a *refused* sale
+              // has no `verified_at`, so it fell into the else and offered a green tick reading
+              // "Mark verified — you have seen the buyer credit this" beside a number TG-Lion
+              // had said `❄️ Freeze … No Add` about. Unreachable until §135 made reconciliation
+              // read refusals at all, and live on two rows the moment it did.
+              //
+              // A refusal gets no button. `rejected_at` is the buyer's own word, and
+              // `/sales/{id}/unverify` deliberately refuses to touch it — "nothing here should
+              // be able to write it by looking like an undo". There is no endpoint to un-refuse
+              // a sale because there should not be one: recovering a refused number means
+              // offering it again (**[Q16]**, TG-Lion's seven-day window), not editing the
+              // ledger to say it was paid.
               actionsWidth="76px"
               actions={(row) => {
                 const busy =
                   (unverify.isPending && unverify.variables === row.id) ||
                   (verify.isPending && verify.variables === row.id);
+                // A refusal is the buyer's own word: an icon, in the same red the pill uses,
+                // and not a button. There is nothing to click because there is no endpoint to
+                // un-refuse a sale, deliberately (see above).
+                if (row.rejected_at && !row.verified_at) {
+                  return (
+                    <span
+                      className="flex h-[26px] items-center justify-center text-bad"
+                      title="The buyer refused this one in its own words, and that is not something this screen may overturn. Recovering the number means offering it again, not marking the sale paid."
+                    >
+                      <Icon.Fail size={14} {...ICON} />
+                    </span>
+                  );
+                }
                 return row.verified_at ? (
                   <IconButton
                     size="sm"
-                    label="Back to pending — this was marked verified in error. It does not mean the buyer refused."
+                    label="Verified — the buyer's credit is on record. Click to put it back to pending; that does not mean the buyer refused."
                     disabled={busy}
                     onClick={() => unverify.mutate(row.id)}
-                    className="text-muted hover:bg-sunken hover:text-ink"
-                  >
-                    {busy ? (
-                      <Icon.Spinner size={14} {...ICON} className="animate-spin" />
-                    ) : (
-                      <Icon.Pending size={14} {...ICON} />
-                    )}
-                  </IconButton>
-                ) : (
-                  <IconButton
-                    size="sm"
-                    label="Mark verified — you have seen the buyer credit this. Reconciliation sets it too, from the buyer's own message."
-                    disabled={busy}
-                    onClick={() => verify.mutate(row.id)}
-                    className="text-good hover:bg-good-soft"
+                    tone="good"
                   >
                     {busy ? (
                       <Icon.Spinner size={14} {...ICON} className="animate-spin" />
                     ) : (
                       <Icon.Verify size={14} {...ICON} />
+                    )}
+                  </IconButton>
+                ) : (
+                  <IconButton
+                    size="sm"
+                    label="Not confirmed yet. Click to mark verified — you have seen the buyer credit this. Reconciliation sets it too, from the buyer's own message."
+                    disabled={busy}
+                    onClick={() => verify.mutate(row.id)}
+                    tone="warn"
+                  >
+                    {busy ? (
+                      <Icon.Spinner size={14} {...ICON} className="animate-spin" />
+                    ) : (
+                      <Icon.Pending size={14} {...ICON} />
                     )}
                   </IconButton>
                 );
@@ -769,34 +896,80 @@ function Window({ sale, nowMs }: { sale: SaleRow; nowMs: number }) {
       </span>
     );
 
-  const left = Date.parse(sale.verification_deadline_at) - nowMs;
+  const deadline = Date.parse(sale.verification_deadline_at);
+  const left = deadline - nowMs;
   const stamp = new Date(sale.verification_deadline_at).toLocaleString();
+
+  /* How much of the buyer's *own* window has gone. This is the fact the column could not say
+     before: "overdue 7h" against TG-Lion's eighteen hours and against TG GET's one hour are
+     different situations, and both printed the same six characters. The bar is measured from
+     `sold_at`, so it is the buyer's promise on its own scale rather than a fixed one. */
+  const opened = Date.parse(sale.sold_at);
+  const total = deadline - opened;
+  const elapsed = total > 0 ? Math.min(1, Math.max(0, (nowMs - opened) / total)) : 1;
+
   if (left <= 0)
     return (
       <span
-        className="text-[11.5px] font-semibold text-bad"
-        title={`The window closed at ${stamp}. Ask the buyer, or reconcile.`}
+        className="flex flex-col gap-[3px]"
+        title={`The window closed at ${stamp} — ${duration(-left)} ago. Ask the buyer, or reconcile.`}
       >
-        overdue {short(-left)}
+        <span className="text-[11.5px] font-semibold leading-none text-bad">
+          overdue {duration(-left)}
+        </span>
+        <Bar fraction={1} tone="bad" />
       </span>
     );
+
+  const urgent = left < 3_600_000;
   return (
-    <span
-      className={cx("text-[11.5px] font-mono tabular-nums", left < 3_600_000 ? "text-warn" : "text-muted")}
-      title={`The buyer's window closes at ${stamp}.`}
-    >
-      {short(left)} left
+    <span className="flex flex-col gap-[3px]" title={`The buyer's window closes at ${stamp}.`}>
+      <span
+        className={cx(
+          "font-mono text-[11.5px] leading-none tabular-nums",
+          urgent ? "text-warn" : "text-muted",
+        )}
+      >
+        {duration(left)} left
+      </span>
+      <Bar fraction={elapsed} tone={urgent ? "warn" : "neutral"} />
     </span>
   );
 }
 
-/** A duration in the largest unit that still says something useful: 6h, 45m, 2d. */
-function short(ms: number): string {
+/** How far through the buyer's window this sale is. Three pixels; the number above it is the
+ *  fact, this is the proportion. */
+function Bar({ fraction, tone }: { fraction: number; tone: "neutral" | "warn" | "bad" }) {
+  return (
+    <span className="block h-[3px] w-full overflow-hidden rounded-full bg-sunken" aria-hidden>
+      <span
+        className={cx(
+          "block h-full rounded-full",
+          tone === "bad" ? "bg-bad" : tone === "warn" ? "bg-warn" : "bg-line-strong",
+        )}
+        style={{ width: `${Math.round(fraction * 100)}%` }}
+      />
+    </span>
+  );
+}
+
+/** A duration in the units people read clocks in: `48m`, `6h 48m`, `2d 4h`.
+ *
+ *  This used to render tenths of an hour — `6.8h`, `1.2h`, `13.5h` — which is a unit nobody
+ *  keeps time in: working out that 6.8h is a bit before seven o'clock is arithmetic the column
+ *  was asking the operator to do while they were chasing money. Two units, largest first, and
+ *  the second is dropped when it is zero. */
+function duration(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));
   if (minutes < 60) return `${minutes}m`;
-  const hours = minutes / 60;
-  if (hours < 48) return `${hours < 10 ? Math.round(hours * 10) / 10 : Math.round(hours)}h`;
-  return `${Math.round(hours / 24)}d`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) {
+    const rest = minutes % 60;
+    return rest ? `${hours}h ${rest}m` : `${hours}h`;
+  }
+  const days = Math.floor(hours / 24);
+  const rest = hours % 24;
+  return rest ? `${days}d ${rest}h` : `${days}d`;
 }
 
 /** True when the buyer credited less than it quoted. */

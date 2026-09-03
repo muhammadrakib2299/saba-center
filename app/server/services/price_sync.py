@@ -110,9 +110,20 @@ class SyncReport:
 
 
 def sellers_for(session: Session, role: SellerRole) -> list[SellerAccount]:
-    """Connected, active accounts whose role covers ``role``, oldest first, skipping any in a
-    flood-wait cooldown. An ordered list — so a second account is failover and load-spreading
-    rather than decoration, which is all ``active_seller`` (the first row) ever gave.
+    """Connected, active accounts whose role covers ``role``, **the default first**, skipping
+    any in a flood-wait cooldown. An ordered list — so a second account is failover and
+    load-spreading rather than decoration, which is all ``active_seller`` (the first row) ever
+    gave.
+
+    The order used to be ``created_at`` alone, which made the *oldest* connected account the
+    one everything spoke through — a default decided by the order the operator happened to
+    connect them in, and never stated anywhere. `seller_accounts.is_default` is that choice
+    made explicit; `created_at` remains the tie-break, so an installation where nobody has
+    chosen behaves exactly as it did.
+
+    The default changes **who is asked first, not who is eligible**: the four rules below are
+    unchanged, so a default that is paused or unreachable is skipped like any other and the
+    rest still answer.
     """
     now = utcnow()
     return list(
@@ -127,7 +138,7 @@ def sellers_for(session: Session, role: SellerRole) -> list[SellerAccount]:
                 ),
                 SellerAccount.role.in_([role, SellerRole.BOTH]),
             )
-            .order_by(SellerAccount.created_at)
+            .order_by(SellerAccount.is_default.desc(), SellerAccount.created_at)
         )
     )
 
@@ -142,11 +153,17 @@ def seller_choices(
     and "it is not in the list" is the one answer a screen must never give. Same four rules,
     in the same order, each able to say why.
 
-    Ordered like `sellers_for` — oldest first — so the head of this list is the one a run with
-    no explicit choice would use.
+    Ordered like `sellers_for` — the default first — so the head of this list is the one a run
+    with no explicit choice would use.
     """
     now = utcnow()
-    rows = list(session.scalars(select(SellerAccount).order_by(SellerAccount.created_at)))
+    rows = list(
+        session.scalars(
+            select(SellerAccount).order_by(
+                SellerAccount.is_default.desc(), SellerAccount.created_at
+            )
+        )
+    )
     out: list[tuple[SellerAccount, bool, str | None]] = []
     for row in rows:
         if not row.authorized:

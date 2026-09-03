@@ -356,6 +356,12 @@ def patch_seller(
     if payload.active is not None:
         row.active = payload.active
         changed["active"] = payload.active
+    if payload.is_default:
+        # Through the service, because "exactly one default" is a rule about *other* rows and
+        # this route only holds one. It audits separately — which account stopped being the
+        # default is worth reading back, and `seller.updated` has nowhere to put it.
+        sellers_service.set_default(session, row.phone, actor=actor)
+        changed["is_default"] = True
     if changed:
         audit.record(
             session,

@@ -36,15 +36,15 @@ import {
   EmptyState,
   Pill,
   RelativeTime,
+  dayLabel,
   plural,
+  timeLabel,
 } from "../../components/ui";
 import {
   REASON_LABEL,
   REASON_TONE,
-  dayLabel,
   groupQuarantine,
   problemDetail,
-  timeLabel,
   type QuarantineGroup,
 } from "./vocabulary";
 

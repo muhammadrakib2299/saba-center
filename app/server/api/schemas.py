@@ -1293,6 +1293,9 @@ class SellerChoiceOut(BaseModel):
     eligible: bool
     reason: str | None = None
     """Why not, when `eligible` is false — a cooldown, a role, a lost authorisation."""
+    is_default: bool = False
+    """The operator's chosen account. The list is already ordered with it first; this lets the
+    dialog say *why* the first row is the first row rather than leaving it to be inferred."""
 
 
 class RunPreviewOut(BaseModel):
@@ -1450,6 +1453,9 @@ class SellerOut(BaseModel):
     authorized: bool
     active: bool
     role: str
+    is_default: bool = False
+    """The account the app speaks through when nothing else is named. Ordering, not
+    permission: a paused default is skipped like any other and the rest follow it."""
 
     state: str
     """`connected` · `paused` · `needs_reconnect` · `cooldown` · `error` — the one word the
@@ -1530,6 +1536,7 @@ class SellerOut(BaseModel):
             authorized=row.authorized,
             active=row.active,
             role=str(row.role),
+            is_default=bool(row.is_default),
             state=state,
             state_detail=detail,
             last_check_at=row.last_check_at,
@@ -1561,6 +1568,12 @@ class SellerPatch(BaseModel):
     role: str | None = Field(default=None, pattern="^(prices|offers|both)$")
     active: bool | None = None
     """The pause switch — reachable only by a DB edit before this."""
+    is_default: bool | None = None
+    """Make this the account the app speaks through when nothing else is named.
+
+    Only `true` is meaningful. Clearing the default by hand would leave the app back where it
+    started — picking the oldest account silently — so the way to change it is to name a
+    different one, and the service clears the previous in the same transaction."""
 
 
 class SyncRunOut(BaseModel):

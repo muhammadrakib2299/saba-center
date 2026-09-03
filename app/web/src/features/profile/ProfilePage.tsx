@@ -247,6 +247,7 @@ export function ProfilePage() {
                     key={seller.phone}
                     seller={seller}
                     rise={((index % 4) + 1) as 1 | 2 | 3 | 4}
+                    multiple={connected > 1}
                     onView={() => navigate(`/profile/${encodeURIComponent(seller.phone)}`)}
                     onReconnect={() => setConnecting({ phone: seller.phone })}
                     onBrowse={() => setBrowsing(seller)}
@@ -352,6 +353,7 @@ export function ProfilePage() {
 function AccountCard({
   seller,
   rise,
+  multiple,
   onView,
   onReconnect,
   onBrowse,
@@ -361,6 +363,8 @@ function AccountCard({
 }: {
   seller: SellerRow;
   rise: 1 | 2 | 3 | 4;
+  /** Whether there is more than one connected account — i.e. whether a default is a choice. */
+  multiple: boolean;
   onView: () => void;
   onReconnect: () => void;
   onBrowse: () => void;
@@ -388,6 +392,21 @@ function AccountCard({
       toast.success(updated.active ? "Resumed" : "Paused", updated.state_detail);
     },
     onError: (error) => toast.error("Could not change that", problemOf(error)?.detail),
+  });
+  const makeDefault = useMutation({
+    mutationFn: () => api.patchSeller(seller.phone, { is_default: true }),
+    onSuccess: (updated) => {
+      invalidate();
+      queryClient.invalidateQueries({ queryKey: ["seller", seller.phone] });
+      // The buyer cards read their books through an account, and the sell dialog resolves one;
+      // both follow the default, so both are stale the moment it moves.
+      queryClient.invalidateQueries({ queryKey: ["buyers"] });
+      toast.success(
+        "Default account",
+        `${updated.label || updated.phone_masked} is what the app uses when nothing else is named — prices, buyer books, and a run started without picking one.`,
+      );
+    },
+    onError: (error) => toast.error("Could not set the default", problemOf(error)?.detail),
   });
   const scan = useMutation({
     mutationFn: () => api.startSellerConversationScan(seller.phone, true),
@@ -431,11 +450,22 @@ function AccountCard({
               </>
             ) : null}
           </p>
-          <div className="mt-1.5">
+          <div className="mt-1.5 flex flex-wrap items-center gap-1">
             <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-[10.5px] font-medium text-muted ring-1 ring-line">
               <Icon.Prices size={10} {...ICON} />
               {ROLE_LABEL[seller.role]}
             </span>
+            {/* Only worth a badge where there is more than one account: on a single-account
+                machine every run already speaks through it, and the word would be noise. */}
+            {multiple && seller.is_default && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-good-soft px-2 py-0.5 text-[10.5px] font-medium text-good ring-1 ring-good/25"
+                title="Prices, buyer books and any run started without picking an account go through this one."
+              >
+                <Icon.Check size={10} {...ICON} />
+                default
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -574,6 +604,18 @@ function AccountCard({
           >
             {(close) => (
               <div className="py-1">
+                {/* Only where there is a choice to make. On a one-account machine every run
+                    already speaks through that account, and an item that cannot change
+                    anything is furniture. */}
+                {multiple && (
+                  <MenuItem
+                    icon={<Icon.Check size={13} {...ICON} />}
+                    disabled={seller.is_default || !seller.authorized || makeDefault.isPending}
+                    onClick={() => { close(); makeDefault.mutate(); }}
+                  >
+                    {seller.is_default ? "Already the default" : "Make default"}
+                  </MenuItem>
+                )}
                 <MenuItem icon={<Icon.Guide size={13} {...ICON} />} onClick={() => { close(); onEdit(); }}>
                   Rename or set role
                 </MenuItem>

@@ -228,14 +228,22 @@ export function SellSelectionModal({
                 value={sellerPhone}
                 onChange={(event) => setSellerPhone(event.target.value)}
               >
+                {/* The first option is what happens if nothing is chosen, and it now has a
+                    reason rather than an accident behind it: the default set on Profile leads
+                    `sellers_for`, and only falls through to the next account when it cannot
+                    sell. Before there was a default this said "whichever is free" about an
+                    ordering by `created_at` that nobody had picked. */}
                 <option value="">
                   {data?.seller_label || data?.seller_phone
-                    ? `Whichever is free — now ${data.seller_label ?? data.seller_phone}`
+                    ? `${
+                        data.sellers?.some((row) => row.is_default) ? "Default" : "Whichever is free"
+                      } — ${data.seller_label ?? data.seller_phone}`
                     : "Whichever is free"}
                 </option>
                 {data?.sellers?.map((row) => (
                   <option key={row.phone} value={row.phone} disabled={!row.eligible}>
                     {row.label || row.username || row.phone_masked}
+                    {row.is_default ? " · default" : ""}
                     {row.eligible ? "" : ` — ${row.reason ?? "cannot sell now"}`}
                   </option>
                 ))}

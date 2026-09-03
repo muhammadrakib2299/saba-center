@@ -400,8 +400,14 @@ export function DashboardPage() {
                       title="Open this run in the console"
                       onClick={() => navigate(`/inventory?run=${lastRun.id}`)}
                     >
+                      {/* `booked`, not `sold`. A sold *verdict* is the buyer saying it has
+                          paid, and TG-Lion says that eighteen hours after the receipt — so
+                          this line read "0/1 sold" over a run that handed an account over,
+                          signed it out and booked $0.40. The console has counted it this way
+                          all along; the server now answers the question once, for both. */}
                       Last run: {lastRun.buyer} #{lastRun.id}, {lastRun.dry_run ? "dry" : "live"},{" "}
-                      {lastRun.state} — {lastRun.sold}/{lastRun.candidate_count} sold
+                      {lastRun.state} — {lastRun.booked}/{lastRun.candidate_count} sold
+                      {lastRun.booked > 0 ? ` · ${money(lastRun.booked_cents)}` : ""}
                       <Icon.ChevronRight size={11} {...ICON} className="ml-0.5 inline align-[-1px] text-faint" />
                     </button>
                   ) : (

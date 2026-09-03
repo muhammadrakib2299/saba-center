@@ -197,6 +197,19 @@ def summary(
         ).all()
     ]
 
+    # Where each sale on the books came from. `elsewhere_count` below says how many name no
+    # account this app still holds; this says *why*, and the two are different shapes. On the
+    # operator's machine 642 of 659 sales were reconstructed from the ninety-day history of a
+    # Telegram account that has since been deleted, and no scope control can separate those
+    # from a hand sale — both have a NULL seller, for different reasons. `sales.source` is a
+    # typed column that already knows.
+    by_source = {
+        str(source or "unknown"): int(count)
+        for source, count in session.execute(
+            select(Sale.source, func.count(Sale.id)).where(*window).group_by(Sale.source)
+        ).all()
+    }
+
     # How much of the window is *not* this app's own accounts — the number that explains a
     # total which does not match what a buyer says about the account you are signed in as.
     elsewhere = (
@@ -212,6 +225,7 @@ def summary(
         from_=start,
         to=end,
         elsewhere_count=int(elsewhere),
+        by_source=by_source,
         count=int(total_count or 0),
         gross_cents=int(gross or 0),
         quoted_cents=int(quoted or 0),

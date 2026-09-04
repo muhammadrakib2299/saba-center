@@ -201,7 +201,12 @@ def preview_run(
     # against. The two used to be different filters: the token was minted over the sellable
     # subset and the run checked it against every phone ticked, so a selection with one held
     # or already-offered account in it could never start live.
-    accounts, skipped = selling.eligible(session, buyer, phones)
+    # `retry_tried` is **B6**'s deliberate re-offer, and the preview has to apply it or it
+    # describes a different set than the run: the token is minted over the accounts named
+    # here and `run_offers` verifies it against the accounts *it* takes. Retrying with a
+    # token issued for the un-retried set is the "accounts changed since you confirmed"
+    # refusal — which is why the flag was reachable from nothing in the browser.
+    accounts, skipped = selling.eligible(session, buyer, phones, retry_tried=payload.retry_tried)
     per_country: dict[str, int] = {}
     for account in accounts:
         iso = account.country_iso or "??"
@@ -219,7 +224,7 @@ def preview_run(
     blockers: list[str] = []
     by_reason: dict[str, int] = {}
     for _phone, reason in skipped:
-        by_reason[reason] = by_reason.get(reason, 0) + 1
+        by_reason[reason.text] = by_reason.get(reason.text, 0) + 1
     for reason, count in by_reason.items():
         warnings.append(f"{count} skipped — {reason}")
     unpriced = [iso for iso in per_country if iso not in prices]
@@ -326,7 +331,10 @@ def preview_run(
         warnings=warnings,
         blockers=blockers,
         live_blockers=live_blockers if not payload.dry_run else [],
-        skipped=[SkippedOut(phone_masked=mask(phone), reason=reason) for phone, reason in skipped],
+        skipped=[
+            SkippedOut(phone_masked=mask(phone), reason=reason.text, kind=reason.kind)
+            for phone, reason in skipped
+        ],
         confirm_token=token,
         confirm_expires_at=expires,
         confirmation_phrase=phrase,
@@ -598,7 +606,11 @@ def live_run(
         offers=items,
         skipped=[
             SkippedOut(
-                phone_masked=mask(str(entry.get("phone", ""))), reason=str(entry.get("reason", ""))
+                phone_masked=mask(str(entry.get("phone", ""))),
+                reason=str(entry.get("reason", "")),
+                # Empty for a run recorded before the kind existed — the sentence beside it
+                # was always the thing on screen, and it is still there.
+                kind=str(entry.get("kind", "")),
             )
             for entry in (params.get("skipped") or [])
             if isinstance(entry, dict)

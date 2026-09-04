@@ -317,8 +317,25 @@ def preflight(
     return PreflightResult(True)
 
 
-#: Why an account the operator ticked will not be offered, in the words the preview shows.
-SkipReason = str
+@dataclass(frozen=True, slots=True)
+class SkipReason:
+    """Why an account the operator ticked will not be offered.
+
+    Two halves, because two readers need different things. ``text`` is the sentence the
+    preview shows, which names the buyer and the country and is therefore no good to a
+    machine; ``kind`` is the stable word a screen can *branch* on. The re-offer control is
+    what made the second half necessary: the modal has always listed the numbers it would
+    skip, and could not tell which of them a `retry_tried` would recover, because the only
+    thing it knew about each was a sentence with the buyer's display name inside it.
+    """
+
+    kind: str
+    """``unknown_phone`` · ``not_sellable`` · ``already_offered`` · ``country_full`` ·
+    ``dead_exit``. **B6**'s deliberate re-offer covers exactly ``already_offered``."""
+    text: str
+
+    def __str__(self) -> str:  # so an f-string or a log line still reads as before
+        return self.text
 
 
 def eligible(
@@ -370,17 +387,28 @@ def eligible(
     for phone in dict.fromkeys(phones):  # the operator's order, once each
         account = known.get(phone)
         if account is None:
-            skipped.append((phone, "not in inventory"))
+            skipped.append((phone, SkipReason("unknown_phone", "not in inventory")))
         elif account.availability not in (Availability.SELLABLE, Availability.UNVERIFIED):
-            skipped.append((phone, f"is {account.availability.value}"))
+            skipped.append((phone, SkipReason("not_sellable", f"is {account.availability.value}")))
         elif phone in already_offered:
-            skipped.append((phone, f"already offered to {buyer.display_name}"))
+            skipped.append(
+                (
+                    phone,
+                    SkipReason("already_offered", f"already offered to {buyer.display_name}"),
+                )
+            )
         elif account.country_iso and account.country_iso in full:
             skipped.append(
-                (phone, f"{buyer.display_name} is full for {account.country_iso.upper()}")
+                (
+                    phone,
+                    SkipReason(
+                        "country_full",
+                        f"{buyer.display_name} is full for {account.country_iso.upper()}",
+                    ),
+                )
             )
         elif account.proxy_id is not None and account.proxy_id in dead_exits:
-            skipped.append((phone, "exit not working"))
+            skipped.append((phone, SkipReason("dead_exit", "exit not working")))
         else:
             taken.append(account)
     return taken, skipped
@@ -1053,7 +1081,10 @@ async def run_offers(
             confirm_token_hash=token_hash,
             params={
                 "phones": eligible_phones,
-                "skipped": [{"phone": phone, "reason": reason} for phone, reason in skipped],
+                "skipped": [
+                    {"phone": phone, "reason": reason.text, "kind": reason.kind}
+                    for phone, reason in skipped
+                ],
                 "limit": limit,
                 "retry_tried": retry_tried,
             },

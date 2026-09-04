@@ -603,7 +603,7 @@ export function ManualSellDrawer({
 
 /** What stands between this account and a sale, before the number is handed to anyone.
  *
- *  The same six checks, in the same words, as the readiness panel in the account drawer and
+ *  The same seven checks, in the same words, as the readiness panel in the account drawer and
  *  the blocker rows in the import report — one vocabulary for one question, so an operator
  *  who has read "exit not working" once does not have to learn it again here.
  *

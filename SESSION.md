@@ -11873,3 +11873,165 @@ them again.
 `app/server/infra/models.py` · `app/web/src/features/inventory/RunConsole.tsx` ·
 `tests/test_a_number_the_buyer_already_has_moves_on.py` · `docs/BUYERS.md` · `SESSION.md` ·
 `docs/TODO.md`.
+
+---
+
+## 138 · 2026-09-05 — The page knew the answer and made you tick it anyway
+
+Opened as a read of where the project stands and turned into four fixes on one screen. The
+state, first, because two numbers had moved since §137 and one of them matters: **1,138 tests
+green**, all eight roadmap phases shipped, and the database now holding **34 accounts** (5
+sellable, 4 locked on 2FA, 25 sold) against **733 sales / $429.14** — where §136 counted 789 /
+$459.82 two days ago. The difference is not a bug in the ledger: **708 of the 733 are
+`source = "buyer_history"`**, the connected account was replaced yesterday at 18:00, and the
+reconstructed sales went with the account whose chat they were read from. That is §131's find
+repeating itself, and it is written down again below, unfixed, because it is a bigger question
+than a day's work.
+
+What was fixed is `/inventory?availability=sellable` — the screen the operator opens to ask
+*"what can I sell?"*. Four things, and every one of them had the same shape: **the app already
+knew the answer and the screen made the operator work it out.**
+
+### The rows it can sell are ticked
+
+`readiness.evaluate` has answered *"can this be sold right now"* per row since P7. It is in the
+API response, the Ready column draws it, the rail badges the count — and the operator still went
+down the column ticking the green ones by hand before pressing *Sell*. Asked for in §129 and
+left open for six sessions.
+
+They are ticked on arrival now. Seeded **once per view**, and only from rows that belong to that
+view: the table refetches every twenty seconds and `placeholderData` keeps the previous page on
+screen while the next one loads, so a naive seed would both tick back a row the operator had
+just unticked and tick numbers from a page they had left. The guard is a ref keyed on the view,
+and `isPlaceholderData`.
+
+Ticking is not a decision, which is the only reason this is safe to do unasked: nothing on the
+selection bar acts without a further click, and the one action that matters still passes the
+buyer's live-runs switch, a server-issued token over this exact set, and the buyer's name typed
+out (**D48**).
+
+**"Per-account sellable counts"**, the other half of the §129 line, is read here as the counts
+that make the ticking legible, split between the two places they are used. The selection bar says
+what the ticks have in common — *ready to sell*, or *N cannot be sold yet* the moment a blocked
+row is ticked by hand — because a count the page produced with no reason beside it is the screen
+asserting something it has not said. The footer, beside the paging, carries the split: *5 ready
+to sell · 4 blocked — 3 no buyer wants it · 1 someone else is still signed in*, each account
+counted once against the **first** thing in its way, so the leading entry is the single fix that
+frees the most stock. Not under the heading: §121 took eight summary lines out of eight page
+headers, which is where the eye learns to skip a block.
+
+### Ready for nobody
+
+Readiness asks seven questions about the **account** and none about the app. With nothing
+connected, every sellable account still answers *ready*, the rail badges the count, the page
+would now tick them — and the run refuses at the confirmation modal with *"No connected Telegram
+account can sell"*. §130 named this and it has been true the whole time.
+
+A warning banner says it where the stock is, links to *Telegram accounts*, and **the page ticks
+nothing while it stands**. The count comes from `seller_choices` server-side — the same function
+the run itself resolves through, carried on `AccountStats.sellers_ready` — rather than a second
+copy of the four rules written in the browser, which is the drift this codebase keeps paying
+for. The *check* inside `readiness.py` is deliberately not touched: adding an eighth check would
+change `ready` for every account and the rail badge with it, and that is a decision about what
+the word means rather than a bug fix.
+
+### A blocker with two names
+
+Seven readiness keys, two screens showing them, and **two maps**. §119 added `other_sessions` to
+the Imports one after the Batch07 report read *"3 other_sessions"* on the operator's screen —
+because a key with no translation does not fail or warn, it falls through to the raw column name.
+Inventory kept its own copy and never got the fix, so the same account, blocked on the same
+check, read *"someone else is still signed in"* on one screen and `other_sessions` in a table
+cell on the other. Its `twofa` also said *"2FA password missing"*, which reads as though a
+six-digit code went astray; what is missing is a cloud password.
+
+One home now: `app/web/src/components/readiness.ts`, typed `Record<BlockerKey, …>` so the build
+fails if a key is added without words. Two lengths from one source, because a pill in a 132px
+column is `whitespace-nowrap` at 9.5px and takes about twenty characters while the report's list
+can take a sentence — short in the pill, the whole sentence on hover and in the report.
+
+The comment claiming the old map was "exhaustive by construction" was not a check, so the
+replacement is: a test reads the keys `readiness.for_account` actually emits and asserts them
+against the union the browser compiles, and a second test asserts no other file under
+`app/web/src` defines the map at all. Removing `other_sessions` again fails it by name.
+
+**And the count was wrong in eight places**, which is where the six-key map came from.
+`readiness.py`'s own module docstring opens *"Six things have to be true at once"* and
+`for_account` is documented as *"The six checks"* — above a function that appends seven, the
+seventh (`other_sessions`) added below `alive` with a paragraph of its own explaining why. Two
+schemas, `client.ts`, `ManualSell.tsx` and `API.md` all inherited the number. Corrected; **N26**
+again, in miniature, and the cheapest possible demonstration of it: a stale count in a docstring
+is how a map ends up with six entries for seven states.
+
+### A count and a button that described different sets
+
+*Fresh exit · N* filtered the **rows in view** and handed those to the re-proxy. A fresh import's
+unreachable accounts land together, so it covered the common case — and an import spread over
+three pages needed a click a page, with the number on the button describing one of them.
+`POST /accounts/reproxy:unreachable` takes no phone list: the query is the set, so the count
+(`AccountStats.unreachable`, over the whole inventory) and the action cannot disagree. A number
+already waiting for a re-proxy is not queued twice, guarded on the pending queue rather than an
+idempotency key — a key here lasts for ever and would refuse the *next* honest attempt.
+
+### The way back from "already offered"
+
+**B6** blocks a second offer of one number to one buyer and reserves the deliberate re-offer to
+the operator — who had no way to make it. `retry_tried` has existed on `RunRequest`, in
+`preflight`, in `eligible` and in `run_offers` since the beginning, and **nothing in
+`app/web/src` ever sent it**. It is what recovers offer 814: `settled`/`unknown`, nothing
+acknowledged, nothing handed over, and TG GET closed for ever to `+4915905471498` at **$1.10**,
+the best price on that country.
+
+Wiring the checkbox was not the work. `RunPreviewRequest` had no `retry_tried` at all and
+`preview_run` called `eligible()` without it — so a re-offer sent from the browser would have
+been **minted a token over the un-retried set and refused by the run** as a different set of
+accounts (**B15**). The flag was not merely unreachable; it could not have worked. The preview
+applies it now, and the test that proves it verifies the returned token against the retried
+phone rather than trusting the count.
+
+The control sits under the skipped numbers, where the ones it recovers are already named. It
+reads them off a new `SkipReason.kind` — `already_offered` — rather than off the sentence, which
+carries the buyer's display name and would stop matching the day a buyer is renamed. Off by
+default and reset with the buyer, because *"already offered"* is a fact about a **pair**: an
+answer given for one buyer must not outlive it.
+
+### Not done, and deliberately
+
+* **The sales ledger follows the connected account.** 708 of 733 sales are reconstructed from a
+  buyer's chat history, so replacing the connected account moved the total by $30. The page has
+  stated its composition since §131; what it does not state is that the population itself is not
+  stable. Bigger than a screen fix.
+* **Readiness's own eighth check.** The screen now refuses to tick when nothing can sell; `ready`
+  itself still means *the account is fine*, and the rail badge still counts stock no run could
+  move.
+* **A blocked preview still mints a confirmation token** (§130). Visible in the same function
+  edited here — the token is decided from `blockers` twenty lines above the seller blocker that
+  appends to it. Nothing is exploitable; it is still a permission slip issued for a run the same
+  response calls impossible.
+
+### Verified
+
+Ten new tests, each failing without its fix — checked by removing them again: the vocabulary
+guard names `other_sessions` when the key is taken back out, and the re-offer test fails on the
+missing token the moment `preview_run` drops `retry_tried`. **1,160 tests across 99 files**
+(1,155 pass, 5 skipped), where every document said 1,138 across 97 — stale before this session
+started, and squared here along with the six-versus-seven count. `ruff check`, `ruff format`,
+`tsc --noEmit` and `npm run build` all clean.
+
+Not driven in a browser: the app was already stopped when the work finished, and the server
+half needs a restart before any of it is visible.
+
+### Files
+
+`app/web/src/components/readiness.ts` (new) · `app/web/src/components/table.tsx` ·
+`app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/features/inventory/SellSelection.tsx` ·
+`app/web/src/features/inventory/ManualSell.tsx` ·
+`app/web/src/features/imports/vocabulary.tsx` · `app/web/src/features/imports/HealthScan.tsx` ·
+`app/web/src/api/client.ts` · `app/server/api/routes/accounts.py` ·
+`app/server/api/routes/selling.py` · `app/server/api/schemas.py` ·
+`app/server/services/inventory.py` · `app/server/services/readiness.py` ·
+`app/server/services/selling.py` · `tests/test_inventory_ticks_what_can_be_sold.py` (new) ·
+`tests/test_a_run_looks_after_itself.py` · `tests/test_audit_fixes.py` ·
+`tests/test_p2_selling.py` · `docs/API.md` · `docs/UI-UX.md` · `docs/TODO.md` ·
+`docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `README.md` · `SESSION.md`.

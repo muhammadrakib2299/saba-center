@@ -7,7 +7,21 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-04** (SESSION.md §137 — **a number the buyer already has moves on**.
+Last updated: **2026-09-05** (SESSION.md §138 — **the page knew the answer and made you tick
+it anyway**. Four fixes on `/inventory?availability=sellable`, all the same shape: the app
+already knew and the screen made the operator work it out. The rows `readiness.evaluate` calls
+*ready* are ticked on arrival (§129's request, open six sessions), with the split stated beside
+the paging and *ready for nobody* said in a banner when no connected account could carry an
+offer. The seven readiness blockers had **two** translation maps and had already drifted —
+`other_sessions` reached the Imports report in §119 and never reached Inventory, where it renders
+in a table cell — so they have one home and a test that fails when a key loses its words.
+*Fresh exit · N* counted the rows in view and acted on those; it acts on every unreachable
+account now, over an endpoint that takes no phone list. And **B6's re-offer is reachable**:
+`retry_tried` existed end to end on the server and nothing in the browser sent it — nor could it
+have worked, because `preview_run` never applied it and would have minted the confirm token over
+the wrong set. Also read, and not fixed: **733 sales / $429.14** where §136 counted 789 /
+$459.82, because 708 of them are `source = "buyer_history"` and the connected account was
+replaced on 2026-09-04. §137 — **a number the buyer already has moves on**.
 Reported from a live TG-Lion batch: `👎 Number already exists` was named correctly and then
 waited out — the marker is read at the *end* of the dialogue, so the run stood in
 `await code_requested` for its full 90 seconds per number waiting for a code request the bot
@@ -658,13 +672,15 @@ shipped sessions always owes.
       is the one with a business case) or move them to `API.md` §7b with the rest of the
       unreachable design.
 
-- [ ] **Readiness has six checks and none of them is "could anything sell it".**
-      `credentials · exit · alive · other_sessions · country · buyer` are all facts about the
-      account. With no Telegram account connected — which is how this machine stands right now
-      — an account can be `ready`, and the rail badge counts it, while no run could start. The
-      preview refuses correctly (*"No connected Telegram account can sell"*); it is the count
-      that walks the operator into it that is wrong. This is the forward half of the §129 audit,
-      with a name.
+- [~] **Readiness has seven checks and none of them is "could anything sell it".**
+      `credentials · exit · alive · other_sessions · twofa · country · buyer` are all facts about
+      the account. With no Telegram account connected an account can be `ready`, and the rail
+      badge counts it, while no run could start. **Half closed in §138**: Inventory now carries
+      `AccountStats.sellers_ready` (from `seller_choices`, the rule the run itself resolves
+      through), ticks nothing while it is zero, and says so in a banner. What is still open is
+      the *check*: `ready` and the rail badge still mean "the account is fine". Adding an eighth
+      check changes what the word means for every account and is a decision, not a bug fix.
+      This is the forward half of the §129 audit, with a name.
 
 - [ ] **A blocked preview still mints a confirmation token.** `routes/selling.py:275` decides
       on the token from `blockers`, and the seller blocker is appended twenty lines *below* it.
@@ -737,9 +753,28 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       zero, but the underlying question stands: is this buyer worth selling to at a price nobody
       records, and should routing rank a buyer it cannot price at all?
 
-- [ ] **Inventory does not pre-select eligible accounts, or show per-account counts.** Asked
-      for by the operator: open `/inventory?availability=sellable` and have the accounts that
-      can genuinely sell already ticked, with a stated reason beside the ones that cannot.
+- [x] **Inventory pre-selects the accounts that can genuinely sell** (done §138, asked for by
+      the operator). `readiness.evaluate` has answered "can this be sold right now" per row
+      since P7 and the operator still ticked the green ones by hand. They are ticked on arrival
+      now — seeded once per view and only from rows that belong to it, so a twenty-second poll
+      cannot tick back a row that was just unticked and `placeholderData` cannot tick numbers
+      from a page nobody is on. *Per-account sellable counts* is read as the counts that make
+      the ticking legible: the selection bar says what the ticks have in common (*ready to
+      sell*, or *N cannot be sold yet*), and the footer carries the split beside the paging —
+      each blocked account against its **first** blocker, so the leading entry is the one fix
+      that frees the most stock. **Ready for nobody** is said too: with no connected account
+      the page ticks nothing and a banner names the reason.
+
+- [ ] **The sales ledger follows whichever account is connected.** §131 found that 642 of 659
+      sales were reconstructed from the chat history of an account deleted on 2026-09-01 and
+      made the Sales page state its composition. The composition is not the whole problem: on
+      2026-09-05 the ledger reads **733 sales / $429.14** where §136 counted **789 / $459.82**
+      two days earlier, because 708 of the 733 are `source = "buyer_history"` and the two
+      accounts of §134 were replaced by one on 2026-09-04. So the *population* moves when the
+      operator changes account, silently, and every total on Sales, Buyers and the Dashboard
+      moves with it. The app's own 24 sales are stable; nothing else is. Decide what a
+      reconstructed sale belongs to — the installation or the account that read it — and say so
+      on screen either way.
 
 - [ ] **Audit the rest of the chain against the same question.** Profile → sync → inventory →
       buyers → sales was audited from Sales backwards; the forward direction (does a newly
@@ -757,11 +792,14 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       `unknown` means we do not know that anything happened; it should not read as a sale
       attempt the buyer remembers.
 
-- [ ] **The operator's re-offer has no control in the UI.** B6 reserves the deliberate re-offer
-      to the operator and `StartRunRequest.retry_tried` already implements it, but nothing in
-      `app/web/src/` ever sends it. The sell modal should offer it where it already lists the
-      accounts it is skipping as *"already offered"*. Without it, the number above cannot be
-      recovered from inside the app at all.
+- [x] **The operator's re-offer has a control** (done §138). A checkbox under the skipped
+      numbers in the sell dialog, shown when any of them is `already_offered` — read off a new
+      `SkipReason.kind` rather than the sentence, which carries the buyer's display name. Off by
+      default and reset with the buyer. **The flag could not have worked as it stood**:
+      `RunPreviewRequest` had no `retry_tried` and `preview_run` called `eligible()` without it,
+      so a re-offer would have been minted a confirm token over the un-retried set and refused
+      by the run as a different set of accounts (**B15**). The preview applies it now. This is
+      what recovers offer 814 and `+4915905471498` — the item above.
 
 - [ ] **There is no standalone sign-out.** The row menu offers Verify / Fresh exit / Hold back /
       Move to Banned·Frozen·Dead·Deleted; the drawer offers Verify now / Sell by hand. The only
@@ -862,12 +900,12 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
 
 ### Fresh exit for unreachable accounts (SESSION §82)
 
-- [ ] **The header "Fresh exit · N" acts on the current page only.** It hands the *rows in view*
-      to the re-proxy (a fresh import's unreachable accounts land together, so this covers the
-      common case), but an import whose unreachable accounts span pages needs a click per page. A
-      server-side "re-proxy every `unreachable` account" — a small endpoint over
-      `verify_result = 'unreachable'`, no phone list — would make it one action whatever the
-      paging. The per-row and bulk-selection actions already cover any account.
+- [x] **The header "Fresh exit · N" acts on every unreachable account** (done §138), exactly as
+      this item prescribed: `POST /accounts/reproxy:unreachable`, no phone list, because the
+      query is the set — so the count on the button (`AccountStats.unreachable`, over the whole
+      inventory) and the action can no longer describe different accounts. A number already
+      waiting for a re-proxy is not queued twice, guarded on the **pending queue** rather than an
+      idempotency key: a key here lasts for ever and would refuse the next honest attempt.
 
 - [x] **An import retries its own unreachable accounts** (done §84). The import's proofs carry
       `retry_unreachable`, so an `unreachable` verdict queues exactly one `reproxy_and_verify` —

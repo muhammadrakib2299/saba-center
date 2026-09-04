@@ -97,14 +97,21 @@ POST   /accounts/bulk            {action, phones[], reason?}. action ∈ verify 
                                  (a new IP in its own country) and re-verifies it — a proved
                                  sign-in turns it sellable on its own. The four fates set an
                                  account aside with a `disposition` (**D42**); `release` clears it
+POST   /accounts/reproxy:unreachable   the same fresh exit for **every** unreachable account,
+                                 whatever page it is on — no phone list, because the query is
+                                 the set, so the header button's count and its action cannot
+                                 describe different accounts. Answers {unreachable, queued};
+                                 a number already waiting for one is not queued twice
 GET    /accounts/stats           {total, by_availability, by_liveness, by_disposition, ready,
-                                 by_country, twofa_gap, stale, country_ambiguous,
-                                 open_quarantine, imports}. `by_liveness` is the second axis —
-                                 `banned` and `dead` live there and can never appear in
-                                 `by_availability`; `by_disposition` breaks `quarantined` into
+                                 by_country, twofa_gap, stale, country_ambiguous, unreachable,
+                                 sellers_ready, open_quarantine, imports}. `by_liveness` is the
+                                 second axis — `banned` and `dead` live there and can never appear
+                                 in `by_availability`; `by_disposition` breaks `quarantined` into
                                  its fates (`frozen`/`banned`/`dead`/`deleted`), the *Set aside*
                                  count being the remainder; `ready` is the count behind the
-                                 Ready tab
+                                 Ready tab; `unreachable` is what *Fresh exit · N* acts on; and
+                                 `sellers_ready` is how many connected accounts could carry an
+                                 offer — zero means every `ready` account is ready for nobody
 PATCH  /accounts/{phone}         {notes, held_reason, cost_cents, twofa_password}
 GET    /accounts/export.csv      the current filter as CSV; phones masked unless ?reveal=true
 
@@ -146,7 +153,7 @@ POST   /accounts/{phone}/manual-sale/cancel  gives a reserved account back, unso
                                              tab reserves an account by accident
 POST   /accounts/{phone}/manual-sale/preview
                                  also returns {ready, readiness_blocker, readiness_checks[]}
-                                 — the same six checks as /accounts/{phone}/readiness. The
+                                 — the same seven checks as /accounts/{phone}/readiness. The
                                  panel leads with them because its first step hands the
                                  number to a buyer and only its third touches Telegram; they
                                  are a warning, never a blocker, since recording never dials {buyer, sign_out} → entry hint, listed price,
@@ -166,10 +173,13 @@ POST   /accounts/{phone}/manual-sale         {buyer, price_cents, quoted_price_c
                                              the drawer still works
 
 GET    /accounts/{phone}/readiness    could this account be sold right now, and if not,
-                                      what is the FIRST thing to fix? The six checks in
-                                      dependency order: credentials → exit → alive → 2FA
-                                      → country → buyer. `sellable` says "in the pool";
-                                      this says "can actually be offered"
+                                      what is the FIRST thing to fix? The seven checks in
+                                      dependency order: credentials → exit → alive →
+                                      other_sessions → 2FA → country → buyer. `sellable`
+                                      says "in the pool"; this says "can actually be
+                                      offered". Every key here has its words in
+                                      `app/web/src/components/readiness.ts`, and a test
+                                      fails if the two lists differ
 GET    /accounts/readiness:summary    the whole inventory in one line — {ready, blockers{}},
                                       each account counted against its first blocker only
 ```

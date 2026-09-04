@@ -1,6 +1,6 @@
 """Is this account actually ready to sell?
 
-Six things have to be true at once, and until now they lived in six different places: the
+Seven things have to be true at once, and until now they lived in seven different places: the
 verify result, the sidecar's API credentials, the exit's health, the R2 2FA gap, the country
 resolution, and whether any buyer is currently paying for that country. An operator asking
 "can I sell this?" had to check all six by eye, and the honest answer to "why not?" was
@@ -91,7 +91,7 @@ def for_account(
     full: set[tuple[int, str]] | None = None,
     now=None,
 ) -> Readiness:
-    """The six checks for one account, in the order worth fixing them."""
+    """The seven checks for one account, in the order worth fixing them."""
     from ..infra.db import utcnow
 
     now = now or utcnow()
@@ -268,7 +268,7 @@ def evaluate(session: Session, accounts: list[Account]) -> dict[int, tuple[bool,
 
 
 def summarise(session: Session, accounts: list[Account] | None = None) -> ReadinessSummary:
-    """The same six checks across a set of accounts, counting only the first failure.
+    """The same seven checks across a set of accounts, counting only the first failure.
 
     Counting every failure would say "28 need verifying, 28 need an exit" about the same 28
     accounts and hide the fact that one fix clears both.

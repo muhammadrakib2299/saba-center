@@ -206,7 +206,11 @@ class TestADryRunIsDry:
         with session_scope() as session:
             latest = session.scalar(select(SellRun).order_by(SellRun.id.desc()))
             assert latest.params["skipped"] == [
-                {"phone": PHONE, "reason": "already offered to TG-LioN | API"}
+                {
+                    "phone": PHONE,
+                    "reason": "already offered to TG-LioN | API",
+                    "kind": "already_offered",
+                }
             ]
 
     async def test_retry_tried_is_the_documented_way_past_it(

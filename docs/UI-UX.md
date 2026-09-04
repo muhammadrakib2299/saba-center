@@ -148,11 +148,41 @@ Availability · Liveness · **Best price now** (buyer + $, from the matrix) · L
 Row actions: open drawer · verify · **try a fresh exit** · hold/release · set a fate · copy phone.
 Bulk: verify · **fresh exit** · **Sell selected →**.
 
+**The page ticks what can be sold** (2026-09-05, §138). Arriving asks *"what can I sell?"*, the
+view already opens on **Sellable**, and `readiness.evaluate` has answered that question per row
+since P7 — so the rows the server calls `ready` are ticked on arrival and the operator starts
+from the answer rather than from an empty column. Seeded **once per view**, and only from rows
+that belong to that view: a poll must never tick back a row the operator has just unticked, and
+`placeholderData` keeps the previous page on screen while the next one loads, so seeding from it
+would tick numbers nobody is looking at. Ticking is not a decision — nothing on the selection
+bar acts without a further click, and *Sell* still passes the buyer's live-runs switch, a
+server-issued token over the exact set, and the buyer's name typed out (**D48**).
+
+Beside the count, the bar says what the ticks have in common — *ready to sell*, or *N cannot be
+sold yet* the moment a blocked row is ticked by hand — because a count the page produced with no
+reason beside it is the screen asserting something it has not said.
+
+**And it says what cannot, and why.** The table footer, beside the paging, carries the split:
+*N ready to sell · N blocked — 3 no buyer wants it · 1 someone else is still signed in*. Each
+blocked account is counted once, against the **first** thing standing in its way, so the leading
+entry is the single fix that frees the most stock — the same rule the imports report counts by,
+in the same words (`components/readiness.ts`, one home for all seven since §138). Not under the
+heading: §121 took eight summary lines out of eight page headers, which is where the eye learns
+to skip a block.
+
+**Ready for nobody.** Readiness asks seven questions about the *account* and none about the app,
+so with no connected Telegram account every sellable row still reads *ready*, the rail badges the
+count, and the run refuses at the confirmation modal. A warning banner says so where the stock
+is, links to *Telegram accounts*, and the page ticks nothing while it stands.
+
 **Fresh exit** is the recovery for an `unreachable` account: it gives the account a new exit IP
 in its own country and re-verifies it, and a proved sign-in turns it sellable on its own
-(**D43**, `services/reproxy.py`). When a page holds unreachable accounts the header carries a
-**Fresh exit · N** button that hands exactly those to the re-proxy in one click — the answer to
-"why is it unreachable, and how do I fix it".
+(**D43**, `services/reproxy.py`). The header carries a **Fresh exit · N** button whenever the
+inventory holds any, and it acts on **all** of them — `POST /accounts/reproxy:unreachable`, which
+takes no phone list because the query is the set. It used to hand over the *rows in view*, so a
+delivery whose unreachable accounts spanned three pages needed a click a page and the count on
+the button described one of them (§138). A number already waiting for a re-proxy is not queued
+twice.
 
 State quick-tabs sit above the table with live counts:
 **All · Ready · Sellable · [Unverified] · [2FA] · [Held] · [Offered] · Sold · [Banned] ·
@@ -333,6 +363,14 @@ There is no longer a dedicated Sell screen. Selling now begins where the stock a
   the selection is the limit — and no second confirmation stacked on top, because a warning
   shown twice is a warning read once. Runs through the unchanged `POST /sell/runs/preview`
   (which issues the confirm token) and `POST /sell/runs`.
+  **The re-offer lives in that list** (2026-09-05, §138). **B6** blocks a second offer of one
+  number to one buyer and reserves the deliberate re-offer to the operator, who had no way to
+  make it: `retry_tried` existed on both requests and nothing in the browser sent either. A
+  checkbox appears under the skipped numbers when any of them is `already_offered` — read off
+  the skip's `kind`, never its sentence, which names the buyer — and it re-runs the preview,
+  because the preview is what mints the token and a token over the un-retried set refuses the
+  retried run. Off by default, and reset with the buyer: *"already offered"* is a fact about a
+  pair, so an answer given for one buyer cannot outlive it.
 - **A single account.** Its own drawer carries a manual-sale flow for one number.
 
 The **buyer × country price matrix** — the old page's best idea — was not lost: it is the

@@ -109,6 +109,13 @@ export const api = {
       { method: "POST" },
     ),
   accountStats: () => request<AccountStats>("/accounts/stats"),
+  /** Give every unreachable account a fresh exit, whatever page it is on. No phone list:
+   *  the query is the set, so the button and the action cannot describe different accounts. */
+  reproxyUnreachable: () =>
+    request<{ action: string; unreachable: number; queued: number }>(
+      "/accounts/reproxy:unreachable",
+      { method: "POST" },
+    ),
   /** The current filter as a spreadsheet. A URL, because the browser downloads it. */
   accountsExportUrl: (params: AccountQuery & { reveal?: boolean }) =>
     `${BASE}/accounts/export.csv${qs(params)}`,
@@ -411,6 +418,10 @@ export const api = {
     limit?: number;
     /** Which connected account does the talking. Omitted means the first able one. */
     seller_phone?: string;
+    /** Offer numbers this buyer has already seen (B6's deliberate re-offer). It belongs on
+     *  the preview as well as the start: the confirm token is minted over the accounts the
+     *  preview names, and a token for the un-retried set refuses the retried run. */
+    retry_tried?: boolean;
   }) => request<RunPreview>("/sell/runs/preview", { method: "POST", body: JSON.stringify(body) }),
   startRun: (body: {
     buyer: string;
@@ -420,6 +431,9 @@ export const api = {
     confirm_token?: string;
     /** Which connected account does the talking. Omitted means the first able one. */
     seller_phone?: string;
+    /** Offer numbers this buyer has already seen (B6). Must match the preview that issued
+     *  `confirm_token`, or the run is refused as a different set. */
+    retry_tried?: boolean;
   }) => request<Task>("/sell/runs", { method: "POST", body: JSON.stringify(body) }),
   runs: () => request<RunRow[]>("/sell/runs"),
   /** A run as it happens: each offer's live stage, its separate states and its timeline. */
@@ -701,7 +715,7 @@ export type AccountSummary = {
    *  null. Only ever set while `availability` is `quarantined`. */
   disposition: string | null;
   is_stale: boolean;
-  /** Server-derived: the six readiness checks. sellable = in the pool; ready = sellable now. */
+  /** Server-derived: the seven readiness checks. sellable = in the pool; ready = sellable now. */
   ready: boolean;
   blocker: string | null;
   /** Authorizations besides ours at the last verification — what a buyer refuses to pay for.
@@ -767,6 +781,12 @@ export type AccountStats = {
   twofa_gap: number;
   stale: number;
   country_ambiguous: number;
+  /** Accounts whose last dial never reached Telegram, across the whole inventory — not the
+   *  page in view. The header's *Fresh exit* acts on all of them. */
+  unreachable: number;
+  /** Connected Telegram accounts that could carry an offer right now. Zero means every
+   *  `ready` account above is ready for nobody. */
+  sellers_ready: number;
   open_quarantine: number;
   imports: number;
 };
@@ -1506,7 +1526,14 @@ export type RunPreview = {
   confirmation_phrase: string | null;
 };
 
-export type SkippedAccount = { phone_masked: string; reason: string };
+export type SkippedAccount = {
+  phone_masked: string;
+  reason: string;
+  /** The same reason as a stable word, for a screen that has to branch on it:
+   *  `unknown_phone` · `not_sellable` · `already_offered` · `country_full` · `dead_exit`.
+   *  A `retry_tried` recovers exactly the `already_offered` ones. */
+  kind: string;
+};
 
 export type TimelineEntry = { direction: string; text: string; at: string };
 

@@ -349,7 +349,7 @@ class TestPreflight:
         with session_scope() as session:
             run = session.scalar(select(SellRun))
             assert run.params["skipped"] == [
-                {"phone": PHONE, "reason": "TG-LioN | API is full for ES"}
+                {"phone": PHONE, "reason": "TG-LioN | API is full for ES", "kind": "country_full"}
             ]
 
     async def test_a_2fa_gap_is_caught_before_a_message_is_spent(

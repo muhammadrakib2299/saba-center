@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from ...domain.errors import NotFoundError
 from ...domain.phones import country_name, mask
 from ...domain.states import Availability
-from ...infra.models import ConversationScan, Proxy
+from ...infra.models import Account, ConversationScan, Proxy
 from ...infra.secrets import secret_box
 from ...infra.vault import Vault
 from ...services import audit, conversations, inventory, login_codes, manual_sales, readiness
@@ -277,6 +277,59 @@ def readiness_summary(
         blockers=summary.blockers,
         revenue_cents=summary.revenue_cents,
     )
+
+
+@router.post("/reproxy:unreachable", response_model=dict)
+def reproxy_unreachable(
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> dict:
+    """Give every unreachable account a fresh exit — whatever page it is on.
+
+    The header's *Fresh exit* used to hand the re-proxy the **rows in view**. A delivery whose
+    unreachable accounts land together is the common case and that covered it, but an import
+    spread over three pages needed a click per page, and the count on the button described one
+    of them. This takes no phone list: the query *is* the set, so the button and the action
+    cannot describe different accounts.
+
+    A number already waiting for this is not queued twice — `enqueue` de-duplicates only on an
+    idempotency key, and a key that lasts for ever would refuse the *next* honest attempt, so
+    the guard is the pending queue rather than a key.
+    """
+    from ...domain.states import TaskState
+    from ...infra.models import Task
+    from ...infra.telegram import VerifyOutcome
+
+    waiting = {
+        str((task.payload or {}).get("phone") or "")
+        for task in session.scalars(
+            select(Task).where(
+                Task.kind == "reproxy_and_verify",
+                Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+            )
+        )
+    }
+    rows = list(
+        session.scalars(
+            select(Account).where(
+                Account.deleted_at.is_(None),
+                Account.verify_result == VerifyOutcome.UNREACHABLE.value,
+            )
+        )
+    )
+    queued = 0
+    for account in rows:
+        if account.phone in waiting:
+            continue
+        enqueue(session, "reproxy_and_verify", {"phone": account.phone}, account_id=account.id)
+        queued += 1
+    audit.record(
+        session,
+        action="accounts.reproxy_unreachable",
+        entity_type="account",
+        after={"unreachable": len(rows), "queued": queued},
+    )
+    return {"action": "refresh_exit", "unreachable": len(rows), "queued": queued}
 
 
 @router.get("/{phone}", response_model=AccountDetail)

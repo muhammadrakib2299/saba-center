@@ -226,6 +226,26 @@ def stats(session: Session) -> dict[str, Any]:
     from . import readiness as readiness_service
 
     ready = readiness_service.summarise(session).ready
+    # Accounts whose last dial never reached Telegram. Counted over the whole inventory
+    # rather than the page in view, because the header's *Fresh exit* acts on all of them:
+    # a delivery whose unreachable accounts span three pages needed a click per page.
+    unreachable = (
+        session.scalar(
+            select(func.count(Account.id)).where(
+                Account.deleted_at.is_(None),
+                Account.verify_result == "unreachable",
+            )
+        )
+        or 0
+    )
+    # Can anything actually *sell* this stock? Readiness answers six questions about the
+    # account and none about the app: with nothing connected, every sellable account still
+    # reads `ready`, the rail badges it, and the run refuses at the last moment. The rule
+    # lives in `seller_choices` and is read from there rather than restated here.
+    from ..domain.states import SellerRole
+    from .price_sync import seller_choices
+
+    sellers_ready = sum(1 for _row, ok, _why in seller_choices(session, SellerRole.OFFERS) if ok)
 
     return {
         "total": sum(by_availability.values()),
@@ -237,6 +257,8 @@ def stats(session: Session) -> dict[str, Any]:
         "twofa_gap": twofa_gap,
         "stale": stale,
         "country_ambiguous": ambiguous,
+        "unreachable": unreachable,
+        "sellers_ready": sellers_ready,
         "open_quarantine": open_quarantine,
         "imports": session.scalar(select(func.count(ImportRun.id))) or 0,
     }

@@ -144,23 +144,10 @@ export const VERDICT_COLOR: Record<string, string> = {
   pending: "var(--c-line-strong)",
 };
 
-/**
- * Readiness blockers, keyed by `readiness.blockers`.
- *
- * `other_sessions` was missing, and a missing key falls through to the raw one: the report
- * for Batch07 read **"3 other_sessions"** on the operator's screen. Every key
- * `services/readiness.py` can emit is here, and the map is exhaustive by construction —
- * `credentials · exit · alive · other_sessions · twofa · country · buyer`.
- */
-export const BLOCKER_LABEL: Record<string, string> = {
-  credentials: "no API credentials",
-  exit: "exit not working",
-  alive: "not verified yet",
-  other_sessions: "someone else is still signed in",
-  twofa: "cloud password we do not hold",
-  country: "country unresolved",
-  buyer: "no buyer wants it",
-};
+/* Readiness blockers used to be translated here. Two screens showed the same check —
+   the Imports report and the Inventory table — and each kept its own map, so `other_sessions`
+   was added to one and not the other and the same account read two different things. The
+   words live in `components/readiness.ts` now; import `BLOCKER_SENTENCE` from there. */
 
 /* ============================================================== quarantine */
 

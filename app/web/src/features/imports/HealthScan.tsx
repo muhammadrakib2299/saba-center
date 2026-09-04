@@ -14,16 +14,10 @@ import type { ImportScan } from "../../api/client";
 import { MiniStack } from "../../components/charts";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
+import { BLOCKER_SENTENCE } from "../../components/readiness";
 import { Button, Callout, Progress, cx, money } from "../../components/ui";
 import { Exits } from "./Exits";
-import {
-  BLOCKER_LABEL,
-  Outcome,
-  VERDICT_COLOR,
-  VERDICT_LABEL,
-  VERDICT_ORDER,
-  VERDICT_TONE,
-} from "./vocabulary";
+import { Outcome, VERDICT_COLOR, VERDICT_LABEL, VERDICT_ORDER, VERDICT_TONE } from "./vocabulary";
 
 /** What the scan is doing right now, in one line. */
 export function scanCaption(scan: ImportScan | undefined): string {
@@ -198,10 +192,11 @@ function AdmissionVerdict({
               <span className="w-[34px] shrink-0 text-right font-mono font-semibold tabular-nums text-warn">
                 {count}
               </span>
-              {/* Every key `services/readiness.py` can emit has a sentence here. A missing one
-                  fell through to the raw column name and the report read "3 other_sessions". */}
-              <span className={cx("text-muted", !BLOCKER_LABEL[key] && "font-mono")}>
-                {BLOCKER_LABEL[key] ?? key}
+              {/* Every key `services/readiness.py` can emit has a sentence in
+                  `components/readiness.ts`. A missing one falls through to the raw column
+                  name, which is how this report once read "3 other_sessions". */}
+              <span className={cx("text-muted", !BLOCKER_SENTENCE[key] && "font-mono")}>
+                {BLOCKER_SENTENCE[key] ?? key}
               </span>
               {/* Each account is counted once, against the first thing standing in its way — so
                   the top row is the single fix that unblocks the most stock. */}

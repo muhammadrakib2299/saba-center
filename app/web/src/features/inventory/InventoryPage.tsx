@@ -17,13 +17,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, type AccountQuery, type AccountSummary, type BulkActionKind } from "../../api/client";
 import { MiniStack } from "../../components/charts";
 import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
+import { BLOCKER_LABEL, BLOCKER_SENTENCE } from "../../components/readiness";
 import { DataTable, Pagination, type Column, type SortState } from "../../components/table";
 import { useToast } from "../../components/toast";
 import {
@@ -63,16 +64,6 @@ const FATES = ["banned", "frozen", "dead", "deleted"] as const;
 const FATE_LABEL: Record<string, string> = { banned: "Banned", frozen: "Frozen", dead: "Dead", deleted: "Deleted" };
 const DEFAULT_PAGE_SIZE = 50;
 
-/** The six readiness checks, in plain words — the same vocabulary as the imports report. */
-const BLOCKER_LABEL: Record<string, string> = {
-  credentials: "no API credentials",
-  exit: "exit not working",
-  alive: "not verified yet",
-  twofa: "2FA password missing",
-  country: "country unresolved",
-  buyer: "no buyer wants it",
-};
-
 /** Server sort keys, and the table columns that map to them. */
 const SERVER_SORT: Record<string, string> = {
   phone: "phone",
@@ -86,6 +77,7 @@ export function InventoryPage() {
   useTicker(60_000);
 
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [openPhone, setOpenPhone] = useState<string | null>(null);
   const [selling, setSelling] = useState<AccountSummary | null>(null);
@@ -126,6 +118,12 @@ export function InventoryPage() {
   const viewKey = params.toString();
   useEffect(() => {
     setSelected(new Set());
+  }, [viewKey]);
+  /** The view the ticks below were seeded for, so a view is seeded once and never again —
+   *  an operator who unticks a row must not have it ticked back by the next 20-second poll. */
+  const seededFor = useRef<string | null>(null);
+  useEffect(() => {
+    seededFor.current = null;
   }, [viewKey]);
 
   const query: AccountQuery = useMemo(
@@ -275,6 +273,23 @@ export function InventoryPage() {
     onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
   });
 
+  /** Every unreachable account, whatever page it is on. The per-row and bulk-selection
+   *  actions still cover any account the operator picks; this one exists because the header
+   *  button's whole job is "all of them", and it used to mean "all of them on this page". */
+  const freshExitAll = useMutation({
+    mutationFn: () => api.reproxyUnreachable(),
+    onSuccess: (result) => {
+      refreshInventory({ worker: true });
+      toast.success(
+        `${result.queued} account${result.queued === 1 ? "" : "s"} queued for a fresh exit`,
+        result.queued < result.unreachable
+          ? `${result.unreachable - result.queued} were already waiting for one.`
+          : "Each gets a new exit IP in its own country, then is re-verified — a working one becomes sellable on its own.",
+      );
+    },
+    onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
+  });
+
   const verifyOne = useMutation({
     mutationFn: (phone: string) => api.verifyAccount(phone),
     onSuccess: (_task, phone) => {
@@ -305,10 +320,11 @@ export function InventoryPage() {
   };
 
   const rows = accounts.data?.items ?? [];
-  // Accounts whose exit could not carry a sign-in to Telegram — the ones a fresh exit is for.
-  // From the rows in view (a fresh import's unreachable accounts land together), so the header
-  // button can hand exactly them to a re-proxy without a second query.
-  const unreachable = rows.filter((row) => row.verify_result === "unreachable");
+  // Every account whose last dial never reached Telegram — the ones a fresh exit is for.
+  // Counted over the whole inventory rather than the rows in view: the header button now acts
+  // on all of them, and a button whose count and whose action describe different sets is worse
+  // than no button. (`stats` and `accounts` share a poll, so the two never disagree by long.)
+  const unreachable = stats.data?.unreachable ?? 0;
   const total = accounts.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const activeAvailability = params.getAll("availability");
@@ -336,6 +352,50 @@ export function InventoryPage() {
     } else if (value && value !== "multi") next.append("availability", value);
     setParams(next, { replace: true });
   };
+  /* ---- what can actually be sold, and what the page ticks ---------------------
+     The operator opens `/inventory?availability=sellable` to answer one question, and used
+     to have to answer it row by row and then tick the answers by hand. The rows the server
+     already calls `ready` are ticked on arrival; everything else is left alone with its
+     reason in the Ready column beside it.
+
+     Ticking is **not** a decision. Nothing on the selection bar acts without a further click,
+     and the one action that matters — Sell — still goes through the buyer's live-runs switch,
+     a server-issued token over this exact set, and the buyer's name typed out (D48). */
+  const readyRows = rows.filter((row) => row.ready);
+  const blockedRows = rows.filter((row) => row.availability === "sellable" && !row.ready);
+  /** Each blocked row against the first thing standing in its way, commonest first — the same
+   *  rule the imports report counts by, so the top entry is the one fix that frees the most. */
+  const blockedBy = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of blockedRows) {
+      const key = row.blocker ?? "blocked";
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    // `blockedRows` is derived from `accounts.data` each render; key on the data instead.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts.data]);
+  /** Can anything actually carry an offer? Readiness asks seven questions about the account
+   *  and none about the app, so with nothing connected every sellable account still reads *ready*
+   *  and a run refuses at the last moment. The count comes from `seller_choices` server-side,
+   *  which is the rule the run itself uses — not a second copy of it in the browser. */
+  const canSell = (stats.data?.sellers_ready ?? 0) > 0;
+
+  useEffect(() => {
+    // Only from data that belongs to *this* view: `placeholderData` keeps the previous page's
+    // rows on screen while the next one loads, and seeding from those ticks phones the
+    // operator is not looking at.
+    if (accounts.isPlaceholderData || !accounts.data) return;
+    if (seededFor.current === viewKey) return;
+    seededFor.current = viewKey;
+    // Nothing connected means nothing can be sold, whatever the rows say. Ticking them would
+    // be the page asserting something it is about to refuse.
+    if (!canSell) return;
+    const ready = rows.filter((row) => row.ready).map((row) => row.phone);
+    if (ready.length) setSelected(new Set(ready));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts.data, accounts.isPlaceholderData, viewKey, canSell]);
+
   const hasFilters = [...params.keys()].some((key) => !["page", "sort", "size"].includes(key));
   const mix = stats.data?.by_availability ?? {};
   const dispo = stats.data?.by_disposition ?? {};
@@ -468,7 +528,7 @@ export function InventoryPage() {
             tone={row.availability === "sellable" && !row.ready ? "neutral" : undefined}
             title={
               row.availability === "sellable" && !row.ready && row.blocker
-                ? `sellable, but not right now — ${BLOCKER_LABEL[row.blocker] ?? row.blocker}`
+                ? `sellable, but not right now — ${BLOCKER_SENTENCE[row.blocker] ?? row.blocker}`
                 : row.disposition
                   ? "set aside by hand"
                   : undefined
@@ -494,8 +554,11 @@ export function InventoryPage() {
           /* The reason, not the word "blocked". Every row on the operator's screen said
              `blocked` and the one thing they needed — *why* — was hidden in a tooltip, so
              seven identical amber pills conveyed nothing. */
+          /* Short in the pill, the whole sentence on hover: a 132px column at 9.5px takes
+             about twenty characters, and "someone else is still signed in" is not twenty. */
           <Pill
             value={row.blocker ? BLOCKER_LABEL[row.blocker] ?? row.blocker : "blocked"}
+            title={row.blocker ? BLOCKER_SENTENCE[row.blocker] ?? row.blocker : undefined}
             kind="plain"
             size="sm"
             tone="warn"
@@ -635,17 +698,15 @@ export function InventoryPage() {
                 ]}
               />
             </div>
-            {unreachable.length > 0 && (
+            {unreachable > 0 && (
               <Button
                 variant="primary"
-                onClick={() =>
-                  bulk.mutate({ action: "refresh_exit", phones: unreachable.map((row) => row.phone) })
-                }
-                loading={bulk.isPending}
-                title="Give each unreachable account a fresh exit IP in its own country, then re-verify. A working one becomes sellable on its own."
+                onClick={() => freshExitAll.mutate()}
+                loading={freshExitAll.isPending}
+                title="Give every unreachable account a fresh exit IP in its own country, then re-verify. A working one becomes sellable on its own. Acts on all of them, not just this page."
               >
                 <Icon.Refresh size={12} {...ICON} />
-                Fresh exit · {unreachable.length}
+                Fresh exit · {unreachable}
               </Button>
             )}
             <IconButton
@@ -685,6 +746,29 @@ export function InventoryPage() {
             ? ` — ${health.data?.pending_tasks} task(s) in the queue`
             : ""}
           . The console opens by itself the moment it starts.
+        </Banner>
+      )}
+
+      {/* Ready for nobody.
+          `readiness.py` asks seven questions about the account — credentials, exit, sign-in,
+          other sessions, 2FA, country, a buyer paying for it — and none about whether this
+          app can speak at all. With no connected account every one of them still answers
+          *ready*, the rail badges the count, and the operator finds out at the confirmation
+          modal. Said here instead, where the stock is, and the page ticks nothing while it
+          stands. */}
+      {readyRows.length > 0 && !canSell && (
+        <Banner
+          tone="warn"
+          icon={<Icon.Alert size={13} {...ICON} />}
+          action={
+            <Button size="sm" variant="ghost" onClick={() => navigate("/profile")}>
+              Telegram accounts
+            </Button>
+          }
+        >
+          {readyRows.length} account{readyRows.length === 1 ? " is" : "s are"} ready to sell and
+          nothing is connected that could sell {readyRows.length === 1 ? "it" : "them"}. Connect
+          a Telegram account first — it is the one that talks to the buyer.
         </Banner>
       )}
 
@@ -791,6 +875,21 @@ export function InventoryPage() {
             }}
             extraChips={extraChips}
             onClearAll={() => setParams(new URLSearchParams(), { replace: true })}
+            /* What the ticks have in common, beside the count that states them. The page
+               ticks the ready rows on arrival, so the bar can appear without the operator
+               having touched anything — and a count with no reason behind it is the screen
+               asserting something it has not said. It also stops being a claim the moment it
+               stops being true: tick a blocked row and the note counts it instead. */
+            selectionNote={(chosen) => {
+              const notReady = rows.filter((row) => chosen.has(row.phone) && !row.ready).length;
+              if (notReady > 0)
+                return (
+                  <span className="text-[11.5px] text-warn">
+                    {notReady} cannot be sold yet
+                  </span>
+                );
+              return <span className="text-[11.5px] text-muted">ready to sell</span>;
+            }}
             /* Two actions, because this bar is now where a sale starts. Hold, Release and
                Copy stay in each row's `…` menu, where they already were. */
             selectionActions={(chosen) => (
@@ -978,20 +1077,49 @@ export function InventoryPage() {
               />
             }
             footer={
-              <Pagination
-                page={page}
-                pages={pages}
-                total={total}
-                pageSize={pageSize}
-                onPageSize={(next) => {
-                  const search = new URLSearchParams(params);
-                  search.set("size", String(next));
-                  search.delete("page");
-                  setParams(search, { replace: true });
-                }}
-                onPage={(next) => patch("page", String(next))}
-                unit="account"
-              />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Pagination
+                  page={page}
+                  pages={pages}
+                  total={total}
+                  pageSize={pageSize}
+                  onPageSize={(next) => {
+                    const search = new URLSearchParams(params);
+                    search.set("size", String(next));
+                    search.delete("page");
+                    setParams(search, { replace: true });
+                  }}
+                  onPage={(next) => patch("page", String(next))}
+                  unit="account"
+                />
+                {/* The split, where the paging already says what is in view. Not under the
+                    heading: §121 took eight summary lines out of eight page headers, which is
+                    where the eye learns to skip a block. Each blocked account is counted once,
+                    against the *first* thing standing in its way, so the leading entry is the
+                    single fix that frees the most stock — the same rule the imports report
+                    counts by, and the same words. */}
+                {(readyRows.length > 0 || blockedRows.length > 0) && (
+                  <span className="ml-auto flex flex-wrap items-center gap-x-2 gap-y-1">
+                    {readyRows.length > 0 && (
+                      <span className="text-good">{readyRows.length} ready to sell</span>
+                    )}
+                    {blockedRows.length > 0 && (
+                      <>
+                        <span className="text-faint">·</span>
+                        <span className="text-muted">
+                          {blockedRows.length} blocked —{" "}
+                          {blockedBy
+                            .map(
+                              ([key, count]) =>
+                                `${count} ${BLOCKER_SENTENCE[key] ?? key}`,
+                            )
+                            .join(" · ")}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                )}
+              </div>
             }
           />
         </Panel>

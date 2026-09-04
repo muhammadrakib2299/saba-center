@@ -204,6 +204,7 @@ export function DataTable<T>({
   selected,
   onSelectedChange,
   selectionActions,
+  selectionNote,
   sort: controlledSort,
   onSortChange,
   filters: controlledFilters,
@@ -251,6 +252,10 @@ export function DataTable<T>({
   onSelectedChange?: (next: Set<string>) => void;
   /** Buttons for the bar that floats over the table while rows are selected. */
   selectionActions?: (selected: Set<string>) => ReactNode;
+  /** One short phrase about *this* selection, drawn beside the count in the same bar.
+   *  For the case where the page did the ticking rather than the operator: the bar says how
+   *  many are selected, and this says what they have in common. */
+  selectionNote?: (selected: Set<string>) => ReactNode;
   sort?: SortState;
   onSortChange?: (next: SortState) => void;
   filters?: Record<string, string>;
@@ -966,6 +971,7 @@ export function DataTable<T>({
             </span>
             selected
           </span>
+          {selectionNote?.(selected!)}
           <span className="h-5 w-px bg-line" />
           {selectionActions?.(selected!)}
           <IconButton size="sm" label="Clear the selection" onClick={() => onSelectedChange!(new Set())}>

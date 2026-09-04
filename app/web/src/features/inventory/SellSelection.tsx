@@ -77,6 +77,15 @@ export function SellSelectionModal({
      moment a second account is connected the newer one never sells anything and no screen
      says so. The preview names the resolved account either way. */
   const [sellerPhone, setSellerPhone] = useState<string>("");
+  /* **B6** — one number, one offer, and the re-offer is the operator's to make.
+     `retry_tried` has existed end to end on the server since the beginning and nothing in the
+     browser ever sent it, so a number burnt by an offer that achieved nothing (a `settled`
+     row with an `unknown` verdict, where the buyer acknowledged nothing and no account
+     changed hands) was closed to its best-paying buyer for ever, with no way back from
+     inside the app. Off by default and reset with the buyer, because a repeat costs an OTP
+     and can hand over an account that is already gone. */
+  const [retryTried, setRetryTried] = useState(false);
+  const retryId = useId();
   //: What the operator has typed to arm the run. Reset whenever the buyer changes, so a
   //: name typed for one buyer can never arm a run against another.
   const [typed, setTyped] = useState("");
@@ -108,14 +117,19 @@ export function SellSelectionModal({
     if (!buyer && sellable.length) setBuyer(sellable[0].key);
   }, [sellable, buyer]);
 
-  // A name typed for one buyer must never arm a run against another.
-  useEffect(() => setTyped(""), [buyer]);
+  // A name typed for one buyer must never arm a run against another. Nor may a re-offer
+  // agreed for one buyer's numbers carry over to the next — "already offered" is a fact
+  // about a *pair*, so the answer to it cannot outlive the buyer it was given for.
+  useEffect(() => {
+    setTyped("");
+    setRetryTried(false);
+  }, [buyer]);
 
   // The server decides what is sellable, what it is worth, and what stands in the way.
   // Asking it is also what mints the confirm token, so the token always describes exactly
   // the set shown here.
   const preview = useQuery<RunPreview>({
-    queryKey: ["sell-selection-preview", buyer, sellerPhone, phones.join(",")],
+    queryKey: ["sell-selection-preview", buyer, sellerPhone, retryTried, phones.join(",")],
     queryFn: () =>
       api.previewRun({
         buyer,
@@ -123,6 +137,7 @@ export function SellSelectionModal({
         dry_run: false,
         limit: phones.length,
         seller_phone: sellerPhone || undefined,
+        retry_tried: retryTried,
       }),
     enabled: !!buyer && phones.length > 0,
   });
@@ -136,6 +151,9 @@ export function SellSelectionModal({
         limit: phones.length,
         confirm_token: preview.data?.confirm_token ?? undefined,
         seller_phone: sellerPhone || undefined,
+        // Must match the preview that issued the token: it is minted over the accounts the
+        // preview named, and the run verifies it against the accounts *it* takes.
+        retry_tried: retryTried,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
@@ -157,6 +175,17 @@ export function SellSelectionModal({
   const blockers = data?.blockers ?? [];
   const liveBlockers = data?.live_blockers ?? [];
   const skipped = data?.skipped ?? [];
+  /** How many of the ticked numbers a re-offer would recover. Read from the skip's `kind`
+   *  rather than its sentence: the sentence names the buyer, so matching on it would break
+   *  the day a buyer is renamed. Counted from the *un-retried* preview — once `retryTried`
+   *  is on they are in `count` instead, so the control keeps its own tally. */
+  const [recoverable, setRecoverable] = useState(0);
+  useEffect(() => {
+    if (!data || retryTried) return;
+    setRecoverable(skipped.filter((entry) => entry.kind === "already_offered").length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, retryTried]);
+  useEffect(() => setRecoverable(0), [buyer]);
   const perCountry = Object.entries(data?.per_country ?? {}).sort((a, b) => b[1] - a[1]);
   const ready =
     !!data && blockers.length === 0 && data.count > 0 && liveBlockers.length === 0
@@ -300,6 +329,40 @@ export function SellSelectionModal({
                     </li>
                   ))}
                 </ul>
+              </div>
+            )}
+
+            {/* The way back from "already offered".
+                **B6** blocks a second offer of one number to one buyer, and reserves the
+                deliberate re-offer to the operator — who had no way to make it: `retry_tried`
+                was on `RunRequest`, in `preflight` and in `eligible`, and nothing in the
+                browser sent it. Nor would sending it have been enough: `RunPreviewRequest`
+                did not carry the flag at all, so the token would have been minted over the
+                un-retried set and the run would have refused it as a different one (**B15**).
+                It sits here because this is where the numbers it recovers are already named,
+                and it is a checkbox rather than a mode: it changes what the preview counts,
+                and the preview is what mints the token. */}
+            {(recoverable > 0 || retryTried) && (
+              <div className="mt-2 border-t border-line pt-2">
+                <label htmlFor={retryId} className="flex items-start gap-2 text-[11.5px]">
+                  <input
+                    id={retryId}
+                    type="checkbox"
+                    className="mt-[2px]"
+                    checked={retryTried}
+                    onChange={(event) => setRetryTried(event.target.checked)}
+                  />
+                  <span>
+                    <span className="text-ink">
+                      Offer {recoverable === 1 ? "the one" : `the ${recoverable}`}{" "}
+                      {data?.display_name ?? "this buyer"} has already seen
+                    </span>
+                    <span className="block text-faint">
+                      A repeat costs a login code and can hand over an account that is already
+                      gone. Worth it for a number whose first offer achieved nothing.
+                    </span>
+                  </span>
+                </label>
               </div>
             )}
           </div>

@@ -101,7 +101,7 @@ class AccountSummary(BaseModel):
     ``deleted`` — or null. Only ever set while ``availability`` is ``quarantined``."""
     is_stale: bool
     ready: bool = False
-    """Derived server-side from the six readiness checks. ``sellable`` says the account is
+    """Derived server-side from the seven readiness checks. ``sellable`` says the account is
     in the pool; ``ready`` says it can actually be sold right now. They are different
     facts and the UI must never present one as the other."""
     blocker: str | None = None
@@ -233,6 +233,13 @@ class AccountStats(BaseModel):
     twofa_gap: int
     stale: int
     country_ambiguous: int
+    unreachable: int = 0
+    """Accounts whose last dial never reached Telegram, over the whole inventory. The header's
+    *Fresh exit* acts on all of them, so it may not count only the page in view."""
+    sellers_ready: int = 0
+    """Connected Telegram accounts that could carry an offer right now — `seller_choices` for
+    the `offers` role. Zero means every `ready` account below is ready for nobody: readiness
+    asks seven questions about the account and none about whether the app can speak."""
     open_quarantine: int
     imports: int
 
@@ -1274,6 +1281,10 @@ class RunPreviewRequest(BaseModel):
     limit: int | None = Field(default=None, ge=1, le=1000)
     seller_phone: str | None = None
     """Which connected account would do the talking; omitted means the first able one."""
+    retry_tried: bool = False
+    """Offer numbers this buyer has already seen (**B6**). It must be here as well as on
+    `RunRequest`: the preview mints the confirm token over the accounts it names, and a token
+    for the un-retried set refuses the retried run."""
 
 
 class SkippedOut(BaseModel):
@@ -1281,6 +1292,9 @@ class SkippedOut(BaseModel):
 
     phone_masked: str
     reason: str
+    kind: str = ""
+    """The same reason as a stable word, for a screen that has to branch on it: the re-offer
+    control has to know which of these an ``already_offered`` is. See `selling.SkipReason`."""
 
 
 class SellerChoiceOut(BaseModel):

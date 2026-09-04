@@ -54,6 +54,16 @@ class AccountDisposition(StrEnum):
     Telegram refused at verification, which leaves no row at all (**D41**)."""
     DELETED = "deleted"
     """The Telegram account itself is gone. Kept here as a labelled record, not removed."""
+    WAITING = "waiting"
+    """Not gone — *not yet*. A 2FA reset timer that has not expired, an SMS recovery that has
+    not landed, a sessions reset still counting down. The sidecars in this stock already say
+    so in prose (``twofa_state: reset_pending``, ``sessions_reset_due``), and until now the
+    only way to act on that was to set the account aside as though it were dead. It is the
+    one fate that is expected to end: the note carries the date, and Release puts it back."""
+    DUPLICATE = "duplicate"
+    """The same account reached inventory twice, or the number was imported by mistake. Not a
+    fault of the account, so it is not ``dead``; kept rather than deleted so the second copy
+    is on record instead of quietly vanishing."""
 
 
 class CountrySource(StrEnum):

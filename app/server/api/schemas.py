@@ -203,6 +203,48 @@ class AccountDetail(AccountSummary):
     events: list[AccountEventOut] = Field(default_factory=list)
 
 
+class SidecarFileOut(BaseModel):
+    """The `<phone>.json` as the vault holds it, split into what the app used and what it
+    did not. Secrets arrive as `{"__secret__": true, "length": n}` — never as a value."""
+
+    present: bool = False
+    path: str | None = None
+    size: int | None = None
+    sha256: str | None = None
+    modified_at: Utc | None = None
+    error: str | None = None
+    keys: int = 0
+    mapped: dict = Field(default_factory=dict)
+    extra: dict = Field(default_factory=dict)
+    pending: dict = Field(default_factory=dict)
+    """Unfinished business — a 2FA reset timer, an SMS recovery, a sessions reset due."""
+
+
+class SessionFileOut(BaseModel):
+    """What the `.session` database *is*. The auth key is reported as a length and never
+    as bytes: 256 is the number that means the credential is whole (**V2**)."""
+
+    present: bool = False
+    path: str | None = None
+    size: int | None = None
+    sha256: str | None = None
+    modified_at: Utc | None = None
+    error: str | None = None
+    dc_id: int | None = None
+    server_address: str | None = None
+    port: int | None = None
+    auth_key_bytes: int | None = None
+    schema_version: int | None = None
+    tables: dict[str, int] = Field(default_factory=dict)
+
+
+class AccountFilesOut(BaseModel):
+    phone: str
+    directory: str
+    sidecar: SidecarFileOut
+    session: SessionFileOut
+
+
 class SecretOut(BaseModel):
     """One secret, handed over because someone asked for it by name and it was audited.
 
@@ -252,12 +294,14 @@ class AccountPatch(BaseModel):
 
 class BulkAction(BaseModel):
     action: str = Field(
-        pattern="^(hold|release|quarantine|verify|refresh_exit|frozen|banned|dead|deleted)$"
+        pattern="^(hold|release|quarantine|verify|refresh_exit"
+        "|frozen|banned|dead|deleted|waiting|duplicate)$"
     )
     """``hold`` · ``release`` · ``quarantine`` · ``verify`` are the standing actions;
     ``refresh_exit`` gives an unreachable account a fresh kookeey exit (a new IP in its own
-    country) and re-verifies it; the four fates — ``frozen`` · ``banned`` · ``dead`` ·
-    ``deleted`` — set an account aside with a recorded disposition, reversed by ``release``."""
+    country) and re-verifies it; the six fates — ``frozen`` · ``banned`` · ``dead`` ·
+    ``deleted`` · ``waiting`` · ``duplicate`` — set an account aside with a recorded
+    disposition, and every one of them is reversed by ``release``."""
     phones: list[str] = Field(min_length=1, max_length=500)
     reason: str | None = None
 

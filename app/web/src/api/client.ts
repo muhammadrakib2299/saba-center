@@ -102,6 +102,10 @@ export const api = {
   /** A URL, because the browser fetches the image itself. 404 when there is none. */
   accountPhotoUrl: (phone: string, at: string | null) =>
     `${BASE}/accounts/${phone}/photo${at ? `?v=${encodeURIComponent(at)}` : ""}`,
+  /** Both files as the vault holds them, read at the moment you ask. Carries no secret:
+   *  `api_hash`, `twoFA` and the proxy password arrive as `{ __secret__, length }`, and the
+   *  auth key only as a byte count. Values still come from `revealSecret`, which is audited. */
+  accountFiles: (phone: string) => request<AccountFiles>(`/accounts/${phone}/files`),
   /** Asked for by name, one at a time, and audited server-side. Never part of the detail. */
   revealSecret: (phone: string, field: "api_hash" | "twofa_password") =>
     request<{ phone: string; field: string; value: string }>(
@@ -664,7 +668,58 @@ export type Page<T> = { items: T[]; page: number; page_size: number; total: numb
 
 /** The four fates set an account aside with a recorded disposition; the standing three move
  *  availability; `release` reverses either. Named so the drawer and the row menu agree. */
-export type AccountFate = "frozen" | "banned" | "dead" | "deleted";
+/** A sidecar value that is a credential: present, this long, never itself. */
+export type RedactedSecret = { __secret__: true; length: number };
+
+export type SidecarFile = {
+  present: boolean;
+  path: string | null;
+  size: number | null;
+  sha256: string | null;
+  modified_at: string | null;
+  error: string | null;
+  keys: number;
+  /** Keys the importer read into a column. */
+  mapped: Record<string, unknown>;
+  /** Keys the file carries that the app has never looked at. */
+  extra: Record<string, unknown>;
+  /** The subset of `extra` describing unfinished business — a 2FA timer, an SMS recovery. */
+  pending: Record<string, unknown>;
+};
+
+export type SessionFile = {
+  present: boolean;
+  path: string | null;
+  size: number | null;
+  sha256: string | null;
+  modified_at: string | null;
+  error: string | null;
+  dc_id: number | null;
+  server_address: string | null;
+  port: number | null;
+  /** 256 means the credential is whole (**V2**). The bytes themselves never leave the server. */
+  auth_key_bytes: number | null;
+  schema_version: number | null;
+  tables: Record<string, number>;
+};
+
+export type AccountFiles = {
+  phone: string;
+  directory: string;
+  sidecar: SidecarFile;
+  session: SessionFile;
+};
+
+export type AccountFate =
+  | "frozen"
+  | "banned"
+  | "dead"
+  | "deleted"
+  /** Not gone, not yet: a 2FA reset timer or an SMS recovery still running. The one fate
+   *  that is expected to end — the reason carries the date and Release puts it back. */
+  | "waiting"
+  /** The same account twice, or a number imported by mistake. */
+  | "duplicate";
 /** `refresh_exit`: give an unreachable account a fresh kookeey exit (a new IP in its own
  *  country) and re-verify it — a proved sign-in promotes it to sellable on its own. */
 export type BulkActionKind = "hold" | "release" | "quarantine" | "verify" | "refresh_exit" | AccountFate;

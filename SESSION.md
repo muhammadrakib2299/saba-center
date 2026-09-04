@@ -10,10 +10,14 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-09-05
+## Where this stands · 2026-09-05, 05:30 local (2026-09-04 23:30Z)
 
 *Read from `data/app.db` (read-only), not from memory. Replace this block each session
 rather than appending to it; the dated entries below are the history.*
+
+> The **time** matters as much as the date. This block was read twice during §140 and the
+> numbers moved between the readings — a hand-sale of `+4915215693816` at $1.00 landed in
+> between. A count here is true as of the moment above and not a minute later.
 
 > ⚠️ **This block describes ONE workstation.** `data/` is git-ignored, so the database does not
 > travel with the code. This reading is from the laptop at
@@ -24,9 +28,9 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, **one commit ahead of `origin/dev`** (`e3fe2eb`, §138) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
-| **Tests** | **1,164 — 1,159 passed, 5 skipped, 0 failed** across **100 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
-| **Gates** | `ruff check` and `ruff format --check` clean over `app/` and `tests/`. `npm run build` not re-run this session — no file under `app/web/` was touched |
+| **Branch** | `dev`, **three commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, and §140) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,183 — 1,178 passed, 5 skipped, 0 failed** across **101 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Gates** | `ruff check`, `ruff format --check`, `tsc --noEmit` and `npm run build` all clean |
 | **Schema head** | `d3f81a6c05b7` in code *and* in the database. **39 migrations** |
 | **CI** | The `server` job runs ~7 min per matrix leg (3.12 and 3.14). It was 23 min until §110 |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
@@ -35,19 +39,19 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Stock** | **34 accounts held** — 5 sellable, 4 locked on 2FA, 25 sold. By liveness: 9 alive, 25 dead. This is a far smaller book than §117's 78: the database was cleared on 2026-09-02 and rebuilt from three imports |
+| **Stock** | **34 accounts held** — **4 sellable**, 4 locked on 2FA, **26 sold**. By liveness: 8 alive, 26 dead. This is a far smaller book than §117's 78: the database was cleared on 2026-09-02 and rebuilt from three imports |
 | **Imports** | 3 runs, all finished: `D:\Projects\2fa`, `D:\Projects\Active Accounts`, and `Batch-01-05-Sept-2026` (9 imported, 2026-09-04 19:56). **`Batch-02-05-Sept-2026` is the one §139 unblocked** — 452 of its 460 pairs are ready and it has not been run yet |
-| **The books** | **733 sale rows / $429.14**, 708 verified. 708 are reconstructed from the buyers' own chat ($414.94), **24 came from live runs ($13.40)** and 1 from a hand-sale ($0.80) |
+| **The books** | **734 sale rows / $430.14**, 708 verified. 708 are reconstructed from the buyers' own chat ($414.94), **24 came from live runs ($13.40)** and 2 from hand-sales ($1.80) |
 | **Sellers** | one connected account, `8801351643115` — authorised, active, and the default |
 | **Buyers** | four active. Live runs on for **tglion, tg_get2, botstar**; **`newone` is off** — it is the mini app, which v1 does not automate (**D20**) |
 | **Exits** | 70 proxies on record |
-| **Quarantine** | **74 open** — 72 `dead_session` and 2 `legacy_marker`. None resolved |
-| **Runs** | 8 sell runs on record |
+| **Quarantine** | **74 open** — 72 `dead_session` and 2 `legacy_marker`. None resolved, and **no account carries a `disposition`** — the six fate buckets are all empty on this machine |
+| **Runs** | 9 sell runs on record |
 | **Safe mode** | **ON** (`config.safe_mode = true`). It was off at §117; it is on now. A live run opens its own per-account window (**D48**) and does not need the baseline off |
 
 **Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The two items still blocked on the
 operator are the git-history purge of the leaked secrets and the vault-passphrase rotation.
-Immediately: **restart the server** so §139 is live, then import `Batch-02-05-Sept-2026`.
+Immediately: **restart the server** — §139 and §140 both need it (§139's UI half and §140's assets are already served, but both have Python behind them) — then import `Batch-02-05-Sept-2026`.
 
 ---
 
@@ -12123,3 +12127,116 @@ pass, 5 skipped — still only the acceptance folders), `ruff check` and `ruff f
 
 `app/server/services/importing.py` · `tests/test_the_files_a_real_delivery_holds.py` ·
 `SESSION.md`.
+
+---
+
+## 140 · 2026-09-05 — The drawer had been reading half the file, and a timer had nowhere to go
+
+**Asked:** review the account drawer and the Sell-by-hand panel on
+`/inventory?availability=sellable`; make the drawer show everything the `.session` and `.json`
+files hold; think about how to make selling by hand simpler; and add *sold* and whatever else
+belongs to the "Didn't sell?" buckets.
+
+### What the files say, and what the drawer was saying
+
+The importer maps a sidecar onto columns and keeps the file. Those are not the same thing, and
+the gap is bigger than it looks: across the 460 sidecars in `Batch-02-05-Sept-2026` there are
+**46 distinct keys**, and the `accounts` row has a home for about half. What was on disk and
+on no screen was not filler — it was the operator's own handwriting:
+
+```
+twofa_state:      reset_pending
+twofa_state_note: "ResetPassword timer started 2026-08-10 14:09. Ends 2026-08-17 14:50.
+                   Must wait. No recovery email. After timer expires, password is removed
+                   but needs SMS re-login. FILES LOST 2026-08-10 15:19 (WD)."
+sessions_reset_due: 1786370175
+reg_activation_id: "+2389223411|0257|2"   reg_service: "0257"   program: "SABA MoBeLa V0.1"
+```
+
+The `.session` half was worse: shown **nowhere at all**, though it is a SQLite database that
+will answer which datacentre the credential belongs to, which Telethon schema wrote it, and
+whether its auth key is still the 256 bytes that mean it is whole (**V2**).
+
+`GET /accounts/{phone}/files` now reads both from the vault at the moment you ask — not from a
+column, so it is current, and no migration. The drawer's new *The files themselves* section is
+collapsed by default (it hashes two files; most visits are not asking) and splits the sidecar
+into the keys that became columns and the ones **carried, but never read by the app**. The
+`twofa_*` and `sessions_reset_due` keys are lifted above both under *Still owed on this
+account*, because each is a thing that has to be waited for rather than a field.
+
+**No secret crosses that wire.** `api_hash`, `app_hash`, `twoFA` and the proxy password come
+back as `{__secret__, length}`; the auth key not even as that — a length is a fact about the
+file, the bytes are the account. The one door to a value is still the audited
+`POST /reveal/{field}`. Checked rather than asserted: every one of the 34 accounts on this
+machine was read, its response compared against the real values in its own file, and **nothing
+leaked**.
+
+### Sell by hand: one sentence that was false
+
+Step 2, when a buyer asks for the cloud password, said:
+
+> "it is in the account's sidecar — **the app never displays it**"
+
+It does. The account drawer has revealed it through the audited endpoint since P1. So at the
+one moment the value is needed — a buyer asking with the number already handed over — the app
+sent the operator to open a JSON file on disk, past a button that would have given it to them.
+Step 2 now reveals and copies it in place, same endpoint, same audit line, hidden until asked
+for.
+
+Beside it, the number that decides whether the sale completes at all: **other sessions**, said
+in step 1 *before* the number goes out rather than discovered when the buyer refuses. `null`
+is drawn as nothing, because "nobody has looked" is not "zero" (**M11**).
+
+### The buckets: a verdict and a wait are not the same thing
+
+*Frozen · Banned · Dead · Deleted* are verdicts — the account will not be sold. The sidecars
+above describe a fifth state that is **not** a verdict, and the only bucket it fitted was
+`dead`. Filing a timer under `dead` is how stock gets written off while it is still worth
+money. So the grid is now split under two headings:
+
+| it will not be sold | not yet, or not its fault |
+|---|---|
+| Frozen · Banned · Dead · Deleted | **Waiting** · **Duplicate** · **Set aside** |
+
+`waiting` is the one fate expected to end; `duplicate` is the same number twice; **Set aside**
+is the generic quarantine the tab has always shown and this panel could not reach. Neither new
+value needed a migration — `disposition` is `VARCHAR(32)` with no CHECK constraint. All six
+still reverse through Release, and the note typed in step 3 now travels with whichever is
+picked and is drawn in the account's own Activity list, where the reason had been recorded and
+never shown.
+
+**Sold is deliberately not one of these buttons.** A sale is money, and step 3 — directly
+above — is what writes it to the books with a price, a buyer and a verification window. A
+second, weaker path to marking something sold would let inventory and the ledger disagree,
+which is the one thing this schema is built not to allow. The panel says so in a line instead.
+
+### Verified
+
+Sixteen new tests, the load-bearing ones being the leak checks rather than the reads: a
+credential in the response fails the suite, and the auth key is asserted absent rather than
+redacted. **1,183 tests across 101 files** (1,178 pass, 5 skipped) — the +3 over the 16 written
+here are the project's own guard, which parametrises over every response model and picked up
+the three new schemas on its own. `ruff check`, `ruff format`, `tsc --noEmit` and
+`npm run build` all clean.
+
+Not driven in a browser: there is no Playwright in this project and the route sits behind a
+vault-backed session cookie, so the API response was verified in-process against real accounts
+and the UI from source. **The server must be restarted** — unlike §139's sibling change, this
+one is not only static assets.
+
+### Left open
+
+* **`waiting` has no due date of its own.** The date lives in the note and in the sidecar the
+  drawer now shows; nothing counts it down, and nothing releases the account when it expires.
+* **The registrator's `sex`, `work` and `avatar` keys are shown as they are read.** The
+  drawer's own avatar still refuses to infer a person from them, which remains right.
+
+### Files
+
+`app/server/services/account_files.py` (new) · `app/server/api/routes/accounts.py` ·
+`app/server/api/schemas.py` · `app/server/domain/states.py` ·
+`app/web/src/features/inventory/AccountDrawer.tsx` ·
+`app/web/src/features/inventory/ManualSell.tsx` ·
+`app/web/src/features/inventory/InventoryPage.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_the_drawer_reads_the_files_themselves.py` (new) · `docs/API.md` ·
+`docs/DATABASE.md` · `docs/DECISIONS.md` · `docs/UI-UX.md` · `README.md` · `SESSION.md`.

@@ -60,8 +60,15 @@ import { SellSelectionModal } from "./SellSelection";
 const LIVENESS = ["alive", "unknown", "dead", "banned"];
 /** The fates a hand-sale that did not sell can record. Each is a `quarantined` account with
  *  a `disposition`, so its tab filters on `disposition`, not `availability`. */
-const FATES = ["banned", "frozen", "dead", "deleted"] as const;
-const FATE_LABEL: Record<string, string> = { banned: "Banned", frozen: "Frozen", dead: "Dead", deleted: "Deleted" };
+const FATES = ["banned", "frozen", "dead", "deleted", "waiting", "duplicate"] as const;
+const FATE_LABEL: Record<string, string> = {
+  banned: "Banned",
+  frozen: "Frozen",
+  dead: "Dead",
+  deleted: "Deleted",
+  waiting: "Waiting",
+  duplicate: "Duplicate",
+};
 const DEFAULT_PAGE_SIZE = 50;
 
 /** Server sort keys, and the table columns that map to them. */
@@ -407,21 +414,21 @@ export function InventoryPage() {
 
   /* ---- table ↔ URL ---------------------------------------------------------- */
   // Availability is not here: the Status column no longer carries a filter (the quick tabs
-  // are its one control), so only the axes the tabs do not cover remain — country, health
-  // (liveness) and the 2FA gap.
+  // are its one control), so only the axes the tabs do not cover remain — country and
+  // health (liveness). The 2FA gap was a third; its column is gone, so its filter is a chip
+  // now (below) rather than a control with no column to hang off.
   const columnFilters: Record<string, string> = {
     country: params.getAll("country").join(","),
     health: params.getAll("liveness")[0] ?? "",
-    twofa: params.get("has_2fa") === "true" ? "set" : params.get("has_2fa") === "false" ? "none" : "",
   };
   const onColumnFilters = (next: Record<string, string>) => {
     const search = new URLSearchParams(params);
     search.delete("page");
-    for (const key of ["country", "liveness", "has_2fa"]) search.delete(key);
+    // `has_2fa` is deliberately not cleared here. It is no longer one of this panel's own
+    // axes, so touching country or health must leave it exactly as it was found.
+    for (const key of ["country", "liveness"]) search.delete(key);
     (next.country ?? "").split(",").filter(Boolean).forEach((iso) => search.append("country", iso.toLowerCase()));
     if (next.health) search.append("liveness", next.health);
-    if (next.twofa === "set") search.set("has_2fa", "true");
-    if (next.twofa === "none") search.set("has_2fa", "false");
     setParams(search, { replace: true });
   };
 
@@ -445,6 +452,14 @@ export function InventoryPage() {
   if (readyOnly)
     extraChips.push({ key: "ready", label: "", value: "ready to sell", onRemove: drop("ready") });
   if (params.get("stale") === "true") extraChips.push({ key: "stale", label: "", value: "stale", onRemove: drop("stale") });
+  /* The Number column's neighbour used to be a 2FA column, and it carried this filter. The
+     column is gone and the server still honours `has_2fa`, so a bookmark or a link that
+     carries it would otherwise filter the table with nothing on screen saying so — exactly
+     what the `ready` chip above exists to prevent. */
+  if (params.get("has_2fa") === "true")
+    extraChips.push({ key: "has_2fa", label: "2FA", value: "set", onRemove: drop("has_2fa") });
+  if (params.get("has_2fa") === "false")
+    extraChips.push({ key: "has_2fa", label: "2FA", value: "not set", onRemove: drop("has_2fa") });
   if (params.get("ambiguous") === "true") extraChips.push({ key: "ambiguous", label: "", value: "no country", onRemove: drop("ambiguous") });
   if (params.get("import")) extraChips.push({ key: "import", label: "import", value: `#${params.get("import")}`, onRemove: drop("import") });
 
@@ -462,7 +477,10 @@ export function InventoryPage() {
     {
       key: "phone",
       header: "Number",
-      width: "196px",
+      // Wide enough for the longest number there can be — `+` and 15 digits at 12px mono —
+      // beside the 26px status mark and the copy control, so nothing here ever ends in an
+      // ellipsis. Part of the width the 2FA column gave up.
+      width: "212px",
       pin: true,
       required: true,
       sortable: true,
@@ -481,7 +499,15 @@ export function InventoryPage() {
                     ? "warn"
                     : "neutral"
           }
-          primary={<PhoneCell phone={row.phone} masked={row.phone_masked} />}
+          /* Shown in full rather than masked behind a click.
+             Masking was the older default here, and the reasoning was sound: this table is a
+             working list of live credentials and screens get shared. The operator asked for
+             the whole number, which is the trade they are entitled to make — reading a number
+             off the screen to match it against a buyer's chat is the job this table exists
+             for, and `+3469…8320` cannot be matched against anything. Nothing secret moved:
+             **I7** covers passwords, `api_hash` and auth keys, and a phone number is none of
+             those. The Sales table has read the same way since §136. */
+          primary={<PhoneCell phone={row.phone} masked={row.phone_masked} reveal />}
           secondary={
             [row.first_name, row.last_name].filter(Boolean).join(" ") ||
             (row.username ? `@${row.username}` : "no name")
@@ -493,13 +519,25 @@ export function InventoryPage() {
       key: "country",
       header: "Country",
       title: "Resolved from the number itself; the sidecar is only a fallback (marked *).",
-      width: "176px",
+      // The other half of the 2FA column's width. The copy control is hidden until hover but
+      // still holds its 24px, so this is +32px for the button and its gap and +8 on top —
+      // the country name reads with slightly more room than it had, not less.
+      width: "208px",
       sortable: true,
       filter: "multi",
       options: countryOptions,
       value: (row) => row.country_iso ?? "",
       render: (row) => (
-        <CountryCell iso={row.country_iso} name={row.country_name} dial={row.dial_code} source={row.country_source} />
+        // `copy` gives this cell the number's own control — hidden until hover, same button,
+        // same confirmation — because the country is the other value that gets typed into a
+        // buyer's chat by hand.
+        <CountryCell
+          iso={row.country_iso}
+          name={row.country_name}
+          dial={row.dial_code}
+          source={row.country_source}
+          copy
+        />
       ),
     },
     {
@@ -600,30 +638,6 @@ export function InventoryPage() {
           </span>
         );
       },
-    },
-    {
-      key: "twofa",
-      // Narrow drops detail before it scrolls — a one-glyph column, first to go when there is no room.
-      hideBelow: "lg",
-      header: "2FA",
-      title: "Two-step verification. A gap — set, with no stored password — will stall a buyer that asks.",
-      width: "78px",
-      filter: "select",
-      options: [
-        { value: "set", label: "set" },
-        { value: "none", label: "not set" },
-      ],
-      value: (row) => (row.twofa_present ? (row.twofa_password_stored ? "stored" : "gap") : "none"),
-      render: (row) =>
-        row.twofa_present ? (
-          row.twofa_password_stored ? (
-            <Pill value="stored" kind="plain" tone="neutral" size="sm" />
-          ) : (
-            <Pill value="gap" kind="plain" tone="bad" size="sm" title="2FA is set and no password is stored (R2)" />
-          )
-        ) : (
-          <span className="text-faint">—</span>
-        ),
     },
     {
       key: "registered",

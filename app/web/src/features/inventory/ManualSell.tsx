@@ -381,6 +381,20 @@ export function ManualSellDrawer({
               <span>{shown.entry_hint}</span>
             </p>
           )}
+          {/* The number that decides whether the sale completes, said before the number is
+              handed over rather than after. TG GET's *"you have an active session you haven't
+              logged out from"* is about these, not ours — settlement revokes ours seconds
+              after the sale. `null` is "nobody has looked", which is not `0` and must not be
+              drawn as reassurance. */}
+          {account.other_sessions !== null && account.other_sessions > 0 && (
+            <Callout tone="warn" compact className="mt-2">
+              {account.other_sessions === 1
+                ? "One other session is still signed in to this account"
+                : `${account.other_sessions} other sessions are still signed in to this account`}
+              . A buyer that checks will refuse it, and no sign-out here removes them — they
+              are not ours.
+            </Callout>
+          )}
         </StepCard>
 
         {/* --------------------------------------------------------- step 2 */}
@@ -487,11 +501,7 @@ export function ManualSellDrawer({
           </div>
 
           {shown?.twofa_present && (
-            <Callout tone={shown.twofa_password_stored ? "info" : "warn"} compact className="mt-2.5">
-              {shown.twofa_password_stored
-                ? "This account has a cloud password stored. If the buyer asks for it, it is in the account's sidecar — the app never displays it."
-                : "Two-step verification is set and no password is stored. If the buyer asks for it, this sale will stall."}
-            </Callout>
+            <CloudPassword phone={account.phone} stored={shown.twofa_password_stored} />
           )}
         </StepCard>
 
@@ -567,7 +577,7 @@ export function ManualSellDrawer({
         {/* Didn't sell? Record the fate. The buyer that refused +5356672616 with "frozen by
             the company" is exactly this path — not a sale, and no longer sellable, but frozen.
             A reversible re-label: it makes no Telegram call and Release puts it back. */}
-        <FateSection account={account} suggested={fateFromNote(note)} onDone={close} />
+        <FateSection account={account} note={note} suggested={fateFromNote(note)} onDone={close} />
       </div>
 
       {confirming && (
@@ -677,14 +687,39 @@ function StepCard({
   );
 }
 
-/** The fates a hand-sale that did not sell can record. Reversible: each moves the account out
- *  of Sellable into a set-aside bucket with a disposition, makes no Telegram call, and is undone
- *  by Release from the row menu. */
-const FATE_OPTIONS: { key: AccountFate; label: string; blurb: string }[] = [
-  { key: "frozen", label: "Frozen", blurb: "Buyer/Telegram froze it (❄️)" },
-  { key: "banned", label: "Banned", blurb: "The account is banned" },
-  { key: "dead", label: "Dead", blurb: "Session dead or revoked" },
-  { key: "deleted", label: "Deleted", blurb: "The account was deleted" },
+/** Where an account can go when this sale does not end in a sale. Reversible to the last one:
+ *  each moves it out of Sellable into a set-aside bucket with a disposition, makes no Telegram
+ *  call, and is undone by Release from the row menu.
+ *
+ *  `gone` separates the two questions the grid used to blur. *Frozen · Banned · Dead · Deleted*
+ *  are verdicts — the account will not be sold. *Waiting · Duplicate · Set aside* are not:
+ *  waiting is a date that has not arrived yet, duplicate is a bookkeeping fact, and set aside
+ *  is the honest "not now, no reason recorded" that the tab has always shown and this panel
+ *  never offered. Filing a 2FA timer under `dead` because there was nowhere else to put it is
+ *  how stock gets written off while it is still worth money. */
+const FATE_OPTIONS: {
+  key: FateChoice;
+  label: string;
+  blurb: string;
+  gone: boolean;
+}[] = [
+  { key: "frozen", label: "Frozen", blurb: "Buyer/Telegram froze it (❄️)", gone: true },
+  { key: "banned", label: "Banned", blurb: "The account is banned", gone: true },
+  { key: "dead", label: "Dead", blurb: "Session dead or revoked", gone: true },
+  { key: "deleted", label: "Deleted", blurb: "The account was deleted", gone: true },
+  {
+    key: "waiting",
+    label: "Waiting",
+    blurb: "A 2FA timer or SMS recovery that has not finished",
+    gone: false,
+  },
+  { key: "duplicate", label: "Duplicate", blurb: "Same account twice, or wrong number", gone: false },
+  {
+    key: "quarantine",
+    label: "Set aside",
+    blurb: "Out of Sellable, no reason recorded yet",
+    gone: false,
+  },
 ];
 
 /** A gentle guess from what the operator pasted, so the buyer's own words pre-highlight the
@@ -696,30 +731,42 @@ function fateFromNote(note: string): AccountFate | null {
   if (/\bbanned?\b/.test(text)) return "banned";
   if (/deleted|deactivat/.test(text)) return "deleted";
   if (/\bdead\b|revoked|no authoriz|not registered/.test(text)) return "dead";
+  if (/\bwait|timer|recovery|reset_pending|flood/.test(text)) return "waiting";
+  if (/duplicate|already have|same account/.test(text)) return "duplicate";
   return null;
 }
+
+/** Where this account goes when the sale does not happen. `quarantine` sits alongside the
+ *  fates because it is the same move with no verdict attached — the generic *Set aside* the
+ *  tab has always had and this panel could not reach. */
+type FateChoice = AccountFate | "quarantine";
 
 /** "Didn't sell? Set its fate." The alternative outcome to recording a sale: the buyer
  *  refused it (the ❄️ frozen reply that motivated this), or the account is otherwise gone. */
 function FateSection({
   account,
+  note,
   suggested,
   onDone,
 }: {
   account: AccountSummary;
+  /** Whatever the operator typed in step 3. It travels with the fate as its reason — for
+   *  `waiting` especially, where *"timer ends 17 Aug 14:50"* is the whole point of the
+   *  bucket and a date nobody wrote down is a bucket nobody can empty. */
+  note: string;
   suggested: AccountFate | null;
   onDone: () => void;
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const setFate = useMutation({
-    mutationFn: (fate: AccountFate) => api.bulk(fate, [account.phone]),
+    mutationFn: (fate: FateChoice) => api.bulk(fate, [account.phone], note.trim() || undefined),
     onSuccess: (_result, fate) => {
       ["accounts", "account-stats", "readiness-summary", "dashboard", "onboarding"].forEach((key) =>
         queryClient.invalidateQueries({ queryKey: [key] }),
       );
       toast.success(
-        `Moved to ${fate}`,
+        fate === "quarantine" ? "Set aside" : `Moved to ${fate}`,
         `+${account.phone} is out of Sellable. Release it from the row menu to put it back.`,
       );
       onDone();
@@ -736,9 +783,50 @@ function FateSection({
       <p className="mt-1 text-[12px] leading-relaxed text-muted">
         If the buyer refused it or the account is gone, move it out of Sellable into the right
         bucket. Nothing is dialled and no sign-out happens — you can put it back any time.
+        {/* Said plainly, because the grid below now mixes verdicts with waits, and the
+            difference between them is the whole point of separating them. */}{" "}
+        <span className="text-faint">
+          If it <em>did</em> sell, record it in step 3 instead — that is what writes it to the
+          books.
+        </span>
       </p>
-      <div className="mt-2.5 grid grid-cols-2 gap-2">
-        {FATE_OPTIONS.map((opt) => (
+      {note.trim() && (
+        <p className="mt-2 text-[11.5px] text-muted">
+          Your note in step 3 is kept with whichever you pick.
+        </p>
+      )}
+      <p className="mt-2.5 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint">
+        it will not be sold
+      </p>
+      <div className="mt-1.5 grid grid-cols-2 gap-2">
+        {FATE_OPTIONS.filter((opt) => opt.gone).map((opt) => (
+          <button
+            key={opt.key}
+            type="button"
+            disabled={setFate.isPending}
+            onClick={() => setFate.mutate(opt.key)}
+            className={cx(
+              "flex flex-col items-start gap-0.5 rounded-[7px] border px-3 py-2 text-left transition disabled:opacity-60",
+              suggested === opt.key
+                ? "border-line-strong bg-warn-soft"
+                : "border-line bg-sunken hover:border-line-strong hover:bg-surface",
+            )}
+          >
+            <span className="text-[12.5px] font-medium text-ink">
+              {opt.label}
+              {suggested === opt.key && (
+                <span className="ml-1.5 text-[10px] font-semibold text-warn">suggested</span>
+              )}
+            </span>
+            <span className="text-[11px] text-muted">{opt.blurb}</span>
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint">
+        not yet, or not its fault
+      </p>
+      <div className="mt-1.5 grid grid-cols-2 gap-2">
+        {FATE_OPTIONS.filter((opt) => !opt.gone).map((opt) => (
           <button
             key={opt.key}
             type="button"
@@ -762,6 +850,62 @@ function FateSection({
         ))}
       </div>
     </section>
+  );
+}
+
+/**
+ * The cloud password, mid-sale.
+ *
+ * This panel used to say *"it is in the account's sidecar — the app never displays it"*, which
+ * was simply untrue: the account drawer has revealed it through the audited
+ * `POST /accounts/{phone}/reveal/twofa_password` since P1. So at the one moment the operator
+ * actually needs the value — a buyer asking for it with the number already handed over — the
+ * app sent them to open a JSON file on disk, past a button that would have given it to them.
+ *
+ * Same endpoint, same audit line, same deliberate click as the drawer. Hidden until asked for:
+ * a password that is never requested is never sent, never logged in between, and never sitting
+ * in a response the browser cached.
+ */
+function CloudPassword({ phone, stored }: { phone: string; stored: boolean }) {
+  const [value, setValue] = useState<string | null>(null);
+  const toast = useToast();
+  const reveal = useMutation({
+    mutationFn: () => api.revealSecret(phone, "twofa_password"),
+    onSuccess: (result) => setValue(result.value),
+    onError: (error) => toast.error("Could not read that", problemOf(error)?.detail),
+  });
+
+  if (!stored) {
+    return (
+      <Callout tone="warn" compact className="mt-2.5">
+        Two-step verification is set and no password is stored. If the buyer asks for it, this
+        sale will stall — there is nothing to send them.
+      </Callout>
+    );
+  }
+
+  return (
+    <div className="mt-2.5 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
+      <p className="text-[12px] font-medium text-ink">This account has a cloud password</p>
+      {value === null ? (
+        <div className="mt-1.5 flex items-center gap-2">
+          <Button size="sm" onClick={() => reveal.mutate()} loading={reveal.isPending}>
+            <Icon.Eye size={12} {...ICON} />
+            Show it
+          </Button>
+          <span className="text-[11px] text-faint">
+            asked for by name, and written to the activity log
+          </span>
+        </div>
+      ) : (
+        <div className="mt-1.5 flex items-center justify-between gap-3">
+          <span className="break-all font-mono text-[15px] font-semibold tracking-wide text-ink">
+            {value}
+          </span>
+          <CopyButton value={value}>Copy password</CopyButton>
+        </div>
+      )}
+    </div>
   );
 }
 

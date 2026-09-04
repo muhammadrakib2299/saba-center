@@ -70,7 +70,7 @@ asserts that no response schema contains a field named in the secret list (**I7*
 GET    /accounts                 ?availability=&liveness=&disposition=&undispositioned=
                                  &country=&q=&stale=&has_2fa=&buyer_offerable=<key>
                                  &import_id=&ready=&sort=&page=
-                                 `disposition=frozen|banned|dead|deleted` filters the fate a
+                                 `disposition=frozen|banned|dead|deleted|waiting|duplicate` filters the fate a
                                  set-aside account carries (**D42**); `undispositioned=true`
                                  narrows `availability=quarantined` to the generic *Set aside*
                                  (no fate), so the two never double-count.
@@ -86,16 +86,26 @@ POST   /accounts/{phone}/verify  → 202 task; also fetches the profile photo an
                                  counts the account's chats while it is connected
 GET    /accounts/{phone}/photo   the stored profile photo as image/jpeg, no-store.
                                  404 is a real answer and the drawer draws it
+GET    /accounts/{phone}/files   both of the account's own files, read from the vault at
+                                 the moment you ask. The sidecar's every key, split into
+                                 the ones the import became columns and the ones nothing
+                                 has ever read (a registrator's activation id, the SMS
+                                 service, the hand-written note saying what is still owed);
+                                 and what the .session database *is* — datacentre, Telethon
+                                 schema, whether the auth key is still 256 bytes. Carries
+                                 no secret: `api_hash`, `twoFA` and the proxy password come
+                                 back as {__secret__, length}, the auth key not even as that
 POST   /accounts/{phone}/reveal/{field}  one stored secret, by name — `api_hash` or
                                  `twofa_password`. A POST because it is a
                                  deliberate act, and it writes an audit line.
                                  Never a field on the account detail: a secret
                                  nobody asked for never crosses the wire
 POST   /accounts/bulk            {action, phones[], reason?}. action ∈ verify · refresh_exit ·
-                                 hold · release · quarantine · frozen · banned · dead · deleted.
+                                 hold · release · quarantine · frozen · banned · dead ·
+                                 deleted · waiting · duplicate.
                                  `refresh_exit` gives an unreachable account a fresh kookeey exit
                                  (a new IP in its own country) and re-verifies it — a proved
-                                 sign-in turns it sellable on its own. The four fates set an
+                                 sign-in turns it sellable on its own. The six fates set an
                                  account aside with a `disposition` (**D42**); `release` clears it
 POST   /accounts/reproxy:unreachable   the same fresh exit for **every** unreachable account,
                                  whatever page it is on — no phone list, because the query is
@@ -107,7 +117,7 @@ GET    /accounts/stats           {total, by_availability, by_liveness, by_dispos
                                  sellers_ready, open_quarantine, imports}. `by_liveness` is the
                                  second axis — `banned` and `dead` live there and can never appear
                                  in `by_availability`; `by_disposition` breaks `quarantined` into
-                                 its fates (`frozen`/`banned`/`dead`/`deleted`), the *Set aside*
+                                 its fates (`frozen`/`banned`/`dead`/`deleted`/`waiting`/`duplicate`), the *Set aside*
                                  count being the remainder; `ready` is the count behind the
                                  Ready tab; `unreachable` is what *Fresh exit · N* acts on; and
                                  `sellers_ready` is how many connected accounts could carry an

@@ -141,9 +141,21 @@ has 2FA · stale · import · search.
 `sellable` account with a dead exit is still `sellable`, so folding the two into one
 parameter would show a subset of a subset that no control on screen describes.
 
-Columns: select · Phone (masked) · Country (flag + ISO, marked when `ambiguous` — **R4**) ·
-Availability · Liveness · **Best price now** (buyer + $, from the matrix) · Last verified
-(relative + stale badge) · 2FA · Offers · Imported · Proxy dot.
+Columns: select · # · **Number** (in full, with copy) · **Country** (flag + name + dial · ISO,
+marked when `ambiguous` — **R4**, with copy) · Status · Ready · Health · **Worth** (best price
+now: buyer + $, from the matrix) · Registered · Imported · Username · actions.
+
+The number is shown whole rather than masked (2026-09-05, §140). It is the value this table
+exists to be read for — matched against a line in a buyer's chat, where it appears in full —
+and `+3469…8320` matches nothing. No secret moved with it: **I7** governs passwords,
+`api_hash` and auth keys, and a phone number is none of those. Country carries the same
+hover-to-copy control as the number, for the same reason: both get typed into a buyer's chat
+by hand.
+
+**2FA is not a column here.** It was one until §140 and earned its place when a 2FA gap was
+the common blocker; the Ready column now names that blocker in the row itself, so the glyph
+was a second answer to a question already answered. The server still honours `has_2fa`, and a
+URL carrying it shows a removable chip.
 
 Row actions: open drawer · verify · **try a fresh exit** · hold/release · set a fate · copy phone.
 Bulk: verify · **fresh exit** · **Sell selected →**.
@@ -186,7 +198,7 @@ twice.
 
 State quick-tabs sit above the table with live counts:
 **All · Ready · Sellable · [Unverified] · [2FA] · [Held] · [Offered] · Sold · [Banned] ·
-[Frozen] · [Dead] · [Deleted] · [Set aside]**.
+[Frozen] · [Dead] · [Deleted] · [Waiting] · [Duplicate] · [Set aside]**.
 
 In the ordinary case that is four tabs. The bracketed ones appear only when they hold
 something.
@@ -840,7 +852,7 @@ table."*
 One toolbar instead of three filter surfaces. Left to right: a search box (`/` focuses it),
 **quick tabs** for the one dimension everyone filters by (state, with counts), a **Filters**
 panel listing every filterable column — countries as a checklist with full names, states as
-any-of, health and 2FA as one-of — and chips for whatever is applied. On the right: the
+any-of, health as one-of — and chips for whatever is applied. On the right: the
 count, **View** (columns, compact rows, stripes, row numbers, all remembered per table).
 
 Headings are menus: sort ascending or descending, a filter for that column, hide. The sort

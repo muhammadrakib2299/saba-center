@@ -196,6 +196,8 @@ export function AccountDrawer({
             )}
           </Section>
 
+          <FilesSection phone={phone} />
+
           <Section title="Activity" icon={<Icon.Clock size={13} {...ICON} />}>
             {data.events.length === 0 ? (
               <p className="py-2 text-[12.5px] text-faint">No events yet.</p>
@@ -210,9 +212,15 @@ export function AccountDrawer({
                       <RelativeTime value={event.at} />
                     </span>
                     <span className="font-medium text-ink">{event.kind.replace(/_/g, " ")}</span>
+                    {/* The reason has always been recorded here and never drawn, so a
+                        fate set from the sell drawer read as a bare `quarantined` with the
+                        sentence explaining it one table away. */}
                     <span className="min-w-0 truncate text-muted">
                       {event.from_state ? `${event.from_state} → ` : ""}
                       {event.to_state ?? ""}
+                      {typeof event.detail?.reason === "string" && (
+                        <span className="ml-1.5 text-faint">— {event.detail.reason}</span>
+                      )}
                     </span>
                     <span className="ml-auto shrink-0 text-[11px] text-faint">{event.actor}</span>
                   </li>
@@ -221,7 +229,6 @@ export function AccountDrawer({
             )}
           </Section>
 
-          <p className="break-all font-mono text-[11px] text-faint">{data.vault_path}</p>
         </div>
       )}
     </Drawer>
@@ -814,5 +821,232 @@ function OperatorNotes({ account }: { account: AccountDetail }) {
         </div>
       </div>
     </Section>
+  );
+}
+/* ==================================================================== the files */
+
+/** Unix seconds, or a string that is already a date, or neither. Sidecars carry all three:
+ *  `register_time` is an int, `filed_at` is `"2026-08-12 13:57:58"`, `time` is
+ *  `"13:38:59(12.08.26)"`. Only the first is safely convertible, so only it is converted. */
+function asMoment(value: unknown): string | null {
+  if (typeof value !== "number" || value <= 0) return null;
+  // Seconds, not milliseconds: every timestamp in this stock is ten digits.
+  const date = new Date(value * 1000);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleString("en-GB");
+}
+
+function fileValue(value: unknown): ReactNode {
+  if (value === null || value === undefined || value === "")
+    return <span className="text-faint">—</span>;
+  if (typeof value === "object" && value !== null && "__secret__" in value) {
+    const length = (value as { length?: number }).length ?? 0;
+    return (
+      <span className="text-muted">
+        stored · {length} characters
+        <span className="ml-1.5 text-[10.5px] text-faint">reveal it under Device</span>
+      </span>
+    );
+  }
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  if (Array.isArray(value) || typeof value === "object") {
+    return <span className="break-all font-mono text-[11px]">{JSON.stringify(value)}</span>;
+  }
+  const moment = asMoment(value);
+  return (
+    <span className="break-all font-mono text-[11.5px]">
+      {String(value)}
+      {moment && <span className="ml-2 font-sans text-[11px] text-faint">{moment}</span>}
+    </span>
+  );
+}
+
+function bytes(size: number | null): string {
+  if (size === null) return "—";
+  return size < 1024 ? `${size} B` : `${(size / 1024).toFixed(1)} KB`;
+}
+
+/**
+ * What the two files say, as opposed to what the import kept.
+ *
+ * The importer maps a sidecar onto columns and keeps the file; those are not the same thing.
+ * A sidecar in this stock carries 37–46 keys and the row has a home for about half, so the
+ * registrator's activation id, the SMS service that produced the number, and the note
+ * someone typed saying *"ResetPassword timer ends 2026-08-17 14:50. Must wait."* have been
+ * sitting on disk unread since the import. The session half answers what no column records
+ * at all: which datacentre this credential belongs to, and whether its key is still whole.
+ *
+ * Fetched when the section is opened rather than on drawer open — it reads two files and
+ * hashes them, and most visits to this drawer are not asking this question.
+ */
+function FilesSection({ phone }: { phone: string }) {
+  const [open, setOpen] = useState(false);
+  const files = useQuery({
+    queryKey: ["account-files", phone],
+    queryFn: () => api.accountFiles(phone),
+    enabled: open,
+  });
+  const data = files.data;
+
+  return (
+    <section>
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="mb-1.5 flex w-full items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-faint hover:text-ink"
+      >
+        <Icon.File size={13} {...ICON} />
+        The files themselves
+        <Icon.ChevronDown
+          size={12}
+          {...ICON}
+          className={cx("ml-auto transition-transform", open && "rotate-180")}
+        />
+      </button>
+      {!open && (
+        <p className="pb-1 text-[12px] text-faint">
+          Every key in the sidecar, and what the session database holds — read from the vault.
+        </p>
+      )}
+
+      {open && files.isLoading && <SkeletonText lines={6} />}
+      {open && files.isError && <ErrorState error={files.error} onRetry={() => files.refetch()} />}
+
+      {open && data && (
+        <div className="space-y-4">
+          {/* Unfinished business first. These keys were written by hand to say what is still
+              owed on the account — a reset timer, an SMS recovery, a sessions reset — and
+              they are the reason this section is worth opening at all. */}
+          {Object.keys(data.sidecar.pending).length > 0 && (
+            <Callout tone="warn" compact>
+              <span className="font-medium">Still owed on this account</span>
+              <dl className="mt-1">
+                {Object.entries(data.sidecar.pending).map(([key, value]) => (
+                  <Row key={key} label={key}>
+                    {fileValue(value)}
+                  </Row>
+                ))}
+              </dl>
+            </Callout>
+          )}
+
+          <Section title={`Sidecar · ${data.sidecar.keys} keys`}>
+            {!data.sidecar.present ? (
+              <p className="py-2 text-[12.5px] text-faint">
+                No sidecar in the vault for this account.
+              </p>
+            ) : data.sidecar.error ? (
+              <p className="py-2 text-[12.5px] text-bad">{data.sidecar.error}</p>
+            ) : (
+              <>
+                {Object.entries(data.sidecar.mapped).map(([key, value]) => (
+                  <Row key={key} label={key}>
+                    {fileValue(value)}
+                  </Row>
+                ))}
+                {Object.keys(data.sidecar.extra).length > 0 && (
+                  <>
+                    {/* Named for what it is: the rows above became columns, these never did.
+                        Shown because the operator's own notes live down here — not because
+                        the app intends to start reading them. */}
+                    <p className="mt-2.5 border-t border-line pt-2 text-[11px] uppercase tracking-[0.05em] text-faint">
+                      carried, but never read by the app
+                    </p>
+                    {Object.entries(data.sidecar.extra).map(([key, value]) => (
+                      <Row key={key} label={key}>
+                        {fileValue(value)}
+                      </Row>
+                    ))}
+                  </>
+                )}
+              </>
+            )}
+          </Section>
+
+          <Section title="Session database">
+            {!data.session.present ? (
+              <p className="py-2 text-[12.5px] text-faint">
+                No session file in the vault. A sold account's session is archived beside it at
+                settlement, so this is expected once it has been handed over.
+              </p>
+            ) : data.session.error ? (
+              <p className="py-2 text-[12.5px] text-bad">{data.session.error}</p>
+            ) : (
+              <>
+                <Row label="Datacentre">
+                  {data.session.dc_id ?? "—"}
+                  {data.session.server_address && (
+                    <span className="ml-2 font-mono text-[11.5px] text-muted">
+                      {data.session.server_address}:{data.session.port}
+                    </span>
+                  )}
+                </Row>
+                <Row label="Auth key">
+                  {data.session.auth_key_bytes === null ? (
+                    "—"
+                  ) : (
+                    <span
+                      className={data.session.auth_key_bytes === 256 ? "text-good" : "text-bad"}
+                    >
+                      {data.session.auth_key_bytes} bytes
+                      <span className="ml-1.5 text-[11px] text-faint">
+                        {data.session.auth_key_bytes === 256 ? "whole" : "expected 256"}
+                      </span>
+                    </span>
+                  )}
+                </Row>
+                <Row label="Telethon schema">{data.session.schema_version ?? "—"}</Row>
+                <Row label="Remembers">
+                  {/* `entities` is how many peers this session has already met. A session that
+                      has spoken to nobody reads differently from a lived-in one. */}
+                  {data.session.tables.entities ?? 0} peers
+                  <span className="ml-2 text-[11px] text-faint">
+                    {Object.entries(data.session.tables)
+                      .filter(([name]) => name !== "entities")
+                      .map(([name, count]) => `${name} ${count}`)
+                      .join(" · ")}
+                  </span>
+                </Row>
+              </>
+            )}
+          </Section>
+
+          <Section title="On disk">
+            <Row label="Folder">
+              <span className="break-all font-mono text-[11px]">{data.directory}</span>
+            </Row>
+            <Row label="sidecar.json">
+              {data.sidecar.present ? (
+                <>
+                  {bytes(data.sidecar.size)}
+                  <span className="ml-2 font-mono text-[11px] text-faint">
+                    {(data.sidecar.sha256 ?? "").slice(0, 12)}
+                  </span>
+                  <span className="ml-2 text-[11px] text-faint">
+                    <RelativeTime value={data.sidecar.modified_at} />
+                  </span>
+                </>
+              ) : (
+                <span className="text-faint">missing</span>
+              )}
+            </Row>
+            <Row label="account.session">
+              {data.session.present ? (
+                <>
+                  {bytes(data.session.size)}
+                  <span className="ml-2 font-mono text-[11px] text-faint">
+                    {(data.session.sha256 ?? "").slice(0, 12)}
+                  </span>
+                  <span className="ml-2 text-[11px] text-faint">
+                    <RelativeTime value={data.session.modified_at} />
+                  </span>
+                </>
+              ) : (
+                <span className="text-faint">missing</span>
+              )}
+            </Row>
+          </Section>
+        </div>
+      )}
+    </section>
   );
 }

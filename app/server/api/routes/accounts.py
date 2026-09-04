@@ -21,6 +21,7 @@ from ...domain.states import Availability
 from ...infra.models import Account, ConversationScan, Proxy
 from ...infra.secrets import secret_box
 from ...infra.vault import Vault
+from ...services import account_files as account_file_reader
 from ...services import audit, conversations, inventory, login_codes, manual_sales, readiness
 from ...services.inventory import AccountFilter
 from ...worker import enqueue
@@ -30,6 +31,7 @@ from ..schemas import (
     AccountConversationOut,
     AccountDetail,
     AccountEventOut,
+    AccountFilesOut,
     AccountPatch,
     AccountStats,
     AccountSummary,
@@ -399,6 +401,29 @@ def account_photo(
     if not account.has_photo or not path.is_file():
         raise NotFoundError(f"{mask(phone)} has no stored profile photo.")
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/{phone}/files", response_model=AccountFilesOut)
+def account_files(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> AccountFilesOut:
+    """Everything the account's two files say, read from the vault at the moment you ask.
+
+    The importer keeps the pair and maps part of it onto columns; this is the rest. A real
+    sidecar here carries 37–46 keys and the row has a home for about half — the registrator's
+    activation id, the SMS service, and the hand-written note explaining what is still owed
+    on the account survive only in the file. The session half answers what no column records:
+    which datacentre this credential belongs to, and whether its auth key is still whole.
+
+    Read, never written, and no secret in the response (**I7**): `api_hash`, `twoFA` and the
+    proxy password come back as a length, and the auth key not even as that. The one door to
+    a value is ``POST /{phone}/reveal/{field}``, which writes an audit line.
+    """
+    account = inventory.get_account(session, phone)
+    files = account_file_reader.read_files(account.phone)
+    return AccountFilesOut.model_validate(files, from_attributes=True)
 
 
 @router.post("/{phone}/reveal/{field}", response_model=SecretOut)
@@ -801,14 +826,16 @@ def bulk(
 
     from ...domain.states import AccountDisposition
 
-    # The four fates set an account aside with a recorded disposition; the standing three
+    # The six fates set an account aside with a recorded disposition; the standing three
     # move availability with no fate. `release` clears both, which is what makes a fate
-    # reversible.
+    # reversible — including `waiting`, which is the one that is *expected* to be released.
     fate = {
         "frozen": AccountDisposition.FROZEN,
         "banned": AccountDisposition.BANNED,
         "dead": AccountDisposition.DEAD,
         "deleted": AccountDisposition.DELETED,
+        "waiting": AccountDisposition.WAITING,
+        "duplicate": AccountDisposition.DUPLICATE,
     }.get(payload.action)
     if fate is not None:
         target = Availability.QUARANTINED

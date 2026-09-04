@@ -928,7 +928,10 @@ export function PhoneCell({
           event.stopPropagation();
           setRevealed((value) => !value);
         }}
-        title={shown ? "Hide" : "Reveal for 10 seconds"}
+        /* Forced open, the toggle has nothing to toggle — so it does not offer to. It stays
+           a button rather than becoming a span because the click must still be swallowed:
+           a bare span here would open the row drawer under it. */
+        title={forceReveal ? undefined : revealed ? "Hide" : "Reveal for 10 seconds"}
         className="press font-mono text-[12px] tabular-nums text-ink hover:text-accent"
       >
         {shown ? `+${phone}` : masked}
@@ -965,6 +968,7 @@ export function CountryCell({
   dial,
   source,
   compact,
+  copy = false,
 }: {
   iso: string | null;
   name?: string | null;
@@ -972,6 +976,11 @@ export function CountryCell({
   source?: string;
   /** One line: flag + code. For matrices where the country is the row's title. */
   compact?: boolean;
+  /** Offer the country name to the clipboard, the way `PhoneCell` offers the number:
+   *  hidden until the cell is hovered, confirming itself, same control. Off by default —
+   *  a copy button in the price matrix, where the country *is* the row heading, would be
+   *  six hundred buttons for a string already in the URL. */
+  copy?: boolean;
 }) {
   if (!iso) {
     return (
@@ -999,7 +1008,7 @@ export function CountryCell({
   const code = isoLabel(iso);
   return (
     <span
-      className="inline-flex min-w-0 items-center gap-2"
+      className={cx("inline-flex min-w-0 items-center gap-2", copy && "group")}
       title={source === "sidecar" ? `${label} — from the sidecar, not the number` : undefined}
     >
       <Flag iso={iso} size={compact ? 16 : 20} />
@@ -1019,6 +1028,13 @@ export function CountryCell({
           </span>
         )}
       </span>
+      {/* The name, not the ISO code: it is what the cell leads with, what a buyer's chat
+          calls the country, and the one of the three that cannot be retyped from memory. */}
+      {copy && (
+        <span className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100">
+          <CopyButton value={label} label={`Copy ${label}`} />
+        </span>
+      )}
     </span>
   );
 }

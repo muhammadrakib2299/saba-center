@@ -58,6 +58,21 @@ SIDECAR_EXT = ".json"
 #: not state, so they are quarantined rather than interpreted (docs/MIGRATION.md §3).
 LEGACY_MARKER_EXTS = {".dead_session", ".code_hash"}
 
+#: Files a filesystem writes *about* other files. macOS puts an AppleDouble stub (``._<name>``)
+#: beside everything it copies onto a non-Apple volume, so a delivery that passed through a Mac
+#: or a phone carries one per file: ``._905376195445.json`` strips to the same phone as the real
+#: pair and holds 4 KB of binary where the JSON should be. Left in, they cost twice — the folder
+#: reads as twice its true size (564 candidates over 460 real ones on the 2026-09-05 batch), and
+#: each stub is then filed in quarantine *under a live account's number* as a bad sidecar — 168
+#: rows against 84 numbers that in fact imported cleanly, on that same batch. They
+#: describe the transfer, not an account, and are dropped rather than reported file by file
+#: (**B20** still holds: dropped from the scan, never from the disk).
+_NOISE_NAMES = {".ds_store", "thumbs.db", "desktop.ini"}
+
+
+def _is_filesystem_noise(name: str) -> bool:
+    return name.startswith("._") or name.lower() in _NOISE_NAMES
+
 
 @dataclass
 class ImportItemResult:
@@ -108,9 +123,13 @@ def scan(root: Path) -> tuple[list[_Candidate], list[str]]:
     """Group a directory's files by filename stem. Pure enough to test on its own."""
     grouped: dict[str, _Candidate] = {}
     warnings: list[str] = []
+    noise = 0
 
     for entry in sorted(root.iterdir()):
         if entry.is_dir():
+            continue
+        if _is_filesystem_noise(entry.name):
+            noise += 1
             continue
         stem, ext = entry.stem, entry.suffix.lower()
         phone = phones.normalise_phone(stem)
@@ -125,6 +144,12 @@ def scan(root: Path) -> tuple[list[_Candidate], list[str]]:
             candidate.extras.append(entry)
         else:
             warnings.append(f"ignored unrelated file: {entry.name}")
+
+    if noise:
+        warnings.append(
+            f"ignored {noise} filesystem metadata files (._*, .DS_Store, Thumbs.db) — "
+            "these describe how the folder was copied, not accounts"
+        )
 
     return list(grouped.values()), warnings
 
@@ -274,6 +299,25 @@ def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) ->
         report.warnings.append(f"exit {label}: {detail}")
 
 
+def _read_sidecar(path: Path, *, fallback_phone: str) -> Sidecar:
+    """Parse one sidecar so that every way it can fail arrives as an exception the callers
+    already handle.
+
+    ``read_text`` raises ``UnicodeDecodeError`` on a file that is not text at all — an
+    AppleDouble stub, a truncated copy, an image someone renamed ``.json``. It is a
+    ``ValueError`` but *not* a ``JSONDecodeError``, so it escaped the handler at both call
+    sites and failed the **whole folder**: one 4 KB stub returned a 500 from
+    ``/imports/preview`` and 456 good pairs became unpreviewable. Same shape as the numeric
+    ``api_hash`` bug, arriving from a different direction — so the fix is the same one, in
+    the one place both callers share.
+    """
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise SidecarError(f"not text at all — {exc.reason} at byte {exc.start}") from exc
+    return parse_sidecar(json.loads(text), fallback_phone=fallback_phone)
+
+
 def _preview_one(session: Session, cand: _Candidate) -> tuple[PreviewItem, Sidecar | None]:
     """One candidate's verdict, plus its parsed sidecar so the caller can probe exits.
 
@@ -341,8 +385,7 @@ def _preview_one(session: Session, cand: _Candidate) -> tuple[PreviewItem, Sidec
         )
 
     try:
-        raw = json.loads(sidecar_file.read_text(encoding="utf-8-sig"))
-        sidecar = parse_sidecar(raw, fallback_phone=cand.phone)
+        sidecar = _read_sidecar(sidecar_file, fallback_phone=cand.phone)
     except (OSError, json.JSONDecodeError, SidecarError) as exc:
         return (
             PreviewItem(cand.stem, cand.phone, masked, "unreadable", f"bad sidecar: {exc}"),
@@ -1050,8 +1093,7 @@ class Importer:
             )
 
         try:
-            raw = json.loads(sidecar_file.read_text(encoding="utf-8-sig"))
-            sidecar = parse_sidecar(raw, fallback_phone=cand.phone)
+            sidecar = _read_sidecar(sidecar_file, fallback_phone=cand.phone)
         except (OSError, json.JSONDecodeError, SidecarError) as exc:
             self._quarantine(
                 session,

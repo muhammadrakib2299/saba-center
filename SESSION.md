@@ -10,7 +10,7 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-09-02
+## Where this stands · 2026-09-05
 
 *Read from `data/app.db` (read-only), not from memory. Replace this block each session
 rather than appending to it; the dated entries below are the history.*
@@ -24,10 +24,10 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, one commit ahead of `origin/dev` and not pushed at the operator's request. `main` is at PR #6 (`b3bdc0e`); §113–§117 have not been merged to it |
-| **Tests** | **1,083 — 1,078 passed, 5 skipped, 0 failed** across **89 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
-| **Gates** | `ruff check` and `ruff format --check` clean over `app/` and `tests/`; `npm run build` clean |
-| **Schema head in code** | `d1c8b47e6a92` — TG GET's `/start` marked `once_per_run`. 35 migrations |
+| **Branch** | `dev`, **one commit ahead of `origin/dev`** (`e3fe2eb`, §138) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,164 — 1,159 passed, 5 skipped, 0 failed** across **100 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Gates** | `ruff check` and `ruff format --check` clean over `app/` and `tests/`. `npm run build` not re-run this session — no file under `app/web/` was touched |
+| **Schema head** | `d3f81a6c05b7` in code *and* in the database. **39 migrations** |
 | **CI** | The `server` job runs ~7 min per matrix leg (3.12 and 3.14). It was 23 min until §110 |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
 
@@ -35,18 +35,19 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Stock** | 78 accounts held: **23 sold** and **55 quarantined**. Nothing sellable is left on this machine — the run sold it |
-| **Automated sales** | **23 accounts offered, handed over, signed out and settled by live runs**, worth **$15.30** at the buyers' own quoted prices. That is the milestone: before §115 the automated path could not read a login code at all |
-| **The books** | 745 sale rows, 726 verified. 722 of them are reconstructed from the buyers' own ninety days of chat; 11 came from live runs and 12 from hand-sales |
-| **Sellers** | one connected Telegram account, authorised and active |
-| **Exits** | 78 in service of 254 rows — the other 176 were retired by §112 because no account we still hold dials through them |
-| **Quarantine** | 19 numbers open. The 144 that §113 resolved are still on record, marked seen, with their files untouched in `data/quarantine/` |
-| **Buyers** | all four have live runs enabled |
-| **Safe mode** | **OFF** — the operator's own setting, changed from Site Settings and audited. Worth revisiting: a live run opens its own per-account window (**D48**) and never needs the baseline off |
-| **Backups** | 26 encrypted pairs written; the daily job is on. A pre-change copy of `app.db` sits at `data/backups/app.db.before-clear-20260902-070332` |
+| **Stock** | **34 accounts held** — 5 sellable, 4 locked on 2FA, 25 sold. By liveness: 9 alive, 25 dead. This is a far smaller book than §117's 78: the database was cleared on 2026-09-02 and rebuilt from three imports |
+| **Imports** | 3 runs, all finished: `D:\Projects\2fa`, `D:\Projects\Active Accounts`, and `Batch-01-05-Sept-2026` (9 imported, 2026-09-04 19:56). **`Batch-02-05-Sept-2026` is the one §139 unblocked** — 452 of its 460 pairs are ready and it has not been run yet |
+| **The books** | **733 sale rows / $429.14**, 708 verified. 708 are reconstructed from the buyers' own chat ($414.94), **24 came from live runs ($13.40)** and 1 from a hand-sale ($0.80) |
+| **Sellers** | one connected account, `8801351643115` — authorised, active, and the default |
+| **Buyers** | four active. Live runs on for **tglion, tg_get2, botstar**; **`newone` is off** — it is the mini app, which v1 does not automate (**D20**) |
+| **Exits** | 70 proxies on record |
+| **Quarantine** | **74 open** — 72 `dead_session` and 2 `legacy_marker`. None resolved |
+| **Runs** | 8 sell runs on record |
+| **Safe mode** | **ON** (`config.safe_mode = true`). It was off at §117; it is on now. A live run opens its own per-account window (**D48**) and does not need the baseline off |
 
 **Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The two items still blocked on the
 operator are the git-history purge of the leaked secrets and the vault-passphrase rotation.
+Immediately: **restart the server** so §139 is live, then import `Batch-02-05-Sept-2026`.
 
 ---
 
@@ -12035,3 +12036,90 @@ half needs a restart before any of it is visible.
 `tests/test_a_run_looks_after_itself.py` · `tests/test_audit_fixes.py` ·
 `tests/test_p2_selling.py` · `docs/API.md` · `docs/UI-UX.md` · `docs/TODO.md` ·
 `docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `README.md` · `SESSION.md`.
+
+---
+
+## 139 · 2026-09-05 — A folder that had been through a Mac, and the one byte that took it down
+
+**Asked:** the import of `D:\Projects\TG AC Files\Batch-02-05-Sept-2026` fails at
+`/imports` with *"The operation failed. The details are in the log under this id."* — find
+out why and fix it.
+
+### What the log said
+
+Three attempts on 2026-09-04, correlation ids `8673831d…`, `848e352f…` and `bf39e75e…`, all
+the same shape and all a **500 out of `POST /api/v1/imports/preview`**:
+
+```
+UnicodeDecodeError: 'utf-8' codec can't decode byte 0xb0 in position 37: invalid start byte
+  importing.py:344 in _preview_one
+    raw = json.loads(sidecar_file.read_text(encoding="utf-8-sig"))
+```
+
+### What is actually in the folder
+
+1,106 files. **460 real sidecars and 456 real sessions** — every one of the 460 decodes as
+UTF-8 and parses as JSON, so nothing the operator was delivered is malformed. Beside them sit
+**168 AppleDouble stubs**, `._<name>.json` and `._<name>.session`, 4,096 bytes each, opening
+`00 05 16 07` then `Mac OS X`. macOS writes one next to every file it copies onto a non-Apple
+volume; this batch came through a Mac or a phone. Byte 37 of that header is `0xB0` — the byte
+in the traceback, in all 168 of them.
+
+Two independent defects, one visible and one not.
+
+### The 500: a decode error is not a decode error's fault
+
+`read_text` raises `UnicodeDecodeError` on a file that is not text at all. It is a
+`ValueError` but **not** a `JSONDecodeError`, so it walked straight through
+`except (OSError, json.JSONDecodeError, SidecarError)` at *both* call sites and failed the
+**whole folder**: one 4 KB stub, and 456 good pairs became unpreviewable behind a correlation
+id. Exactly the shape of the numeric-`api_hash` bug of 2026-08-31 — a parse failure that is
+not the type the handler names — arriving from the other side of the read. Fixed in the one
+place both callers share: `_read_sidecar` raises `SidecarError`, so a file that is not text is
+one pair's verdict, quarantined by the import and shown as *unreadable* by the preview.
+
+### The stubs themselves: not a lost account, a lie about a good one
+
+`._905376195445` strips to the same phone as the real pair, so `scan` returned **564
+candidates for 460 pairs**. The account was never at risk — a stub can never parse, so it can
+never become one, and this was checked rather than assumed: with the decode fixed but the
+stubs still admitted, the real pair imports and the stub is quarantined. That is the damage.
+It is filed **under the live account's own number**, so the operator would have been shown
+168 quarantine rows saying a number they had just imported cleanly has an unreadable file,
+against a folder whose counts never reconciled with what was in it. `scan` now drops
+filesystem metadata — `._*`, `.DS_Store`, `Thumbs.db` — as one counted warning rather than 168
+lines. All 168 stubs were confirmed to have their real counterpart present, so nothing is lost
+by dropping them, and **B20** is untouched: dropped from the scan, never from the disk.
+
+### Verified
+
+Against the operator's real folder, which is the point:
+
+| | before | after |
+|---|---|---|
+| `POST /imports/preview` | **500** | 460 found · 452 new · 4 orphans · 4 incomplete · 0 unreadable |
+| candidates from `scan` | 564 | 480 (460 pairs + 20 `.bak-repair` stems with no half) |
+| phones claimed twice | 85 | 1 — `4915562667712` and `…_recovery`, a real duplicate |
+
+The counts reconcile against the disk without being told to: 460 sidecars − 456 sessions = the
+4 orphans, and 452 new + 4 incomplete = the 456 sessions. With proxy probing on, as the button
+sends it, the same folder previews in **24.8 s** — 451 exits reachable, 5 pairs with no proxy.
+
+Four new tests, whose AppleDouble fixture is byte-for-byte the real header, so `A[37] == 0xB0`
+is the operator's own failure and not an invented one. **1,164 tests across 100 files** (1,159
+pass, 5 skipped — still only the acceptance folders), `ruff check` and `ruff format` clean.
+
+### Left open
+
+* **The running server has the old code.** `run.cmd` calls `cli serve` without `--reload`, so
+  the fix is not live until it is restarted.
+* **Two `.session-journal` files**, for `33676193313` and `351960377704`. `read_credential`
+  opens with `immutable=1`, which ignores a journal — both previewed fine, but a session left
+  mid-transaction is read as it was before the transaction, not after.
+* **20 `.bak-repair-*` files** still warn one line each. They are genuinely unrelated files, so
+  the warning is right; it is the volume that is unhelpful.
+
+### Files
+
+`app/server/services/importing.py` · `tests/test_the_files_a_real_delivery_holds.py` ·
+`SESSION.md`.

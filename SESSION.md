@@ -13729,8 +13729,13 @@ code in this application — so the run suites were run beside it:
 `test_a_run_reports_what_it_handed_over`, `test_three_workflows_fit_on_one_screen` and
 `test_docs_match_the_build`, all green. `ruff`, `tsc --noEmit`, `npm run build` clean.
 
-The whole suite was still running when this was committed; its result is recorded below the
-moment it lands rather than assumed here.
+The whole suite was still running when this was committed, so it was not claimed. It has since
+finished: **1,277 passed, 5 skipped, 0 failed**.
+
+Pushed to `origin/dev` (`92d6984..d4a5551`, seven commits) and **CI is green on all four jobs** —
+run `33957885094`: the secret scan, `web`, and `server` on **both 3.12 and 3.14**. The 3.14 leg
+is the one worth naming: nothing local runs it, it is what the office desktop actually has, and
+it is the only part of this push that had never been executed anywhere before CI did it.
 
 **The server needs a restart** — the counters and the two new `LiveRunOut` fields are Python.
 

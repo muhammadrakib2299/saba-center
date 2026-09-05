@@ -157,6 +157,15 @@ proof"*.
 
 ## 4. Workflow B — sell a batch
 
+**Several batches may run at once — one per connected Telegram account** (2026-09-05, §148).
+Twenty German numbers through one account while thirty Venezuelan go through another is two
+conversations in two chats; the same account twice would be one chat with two scripts talking
+over each other, so that is the boundary and the only one. `run_offers` refuses a second live
+run on a busy account **by name** — *"already selling — run #12 is still going"* — before it
+writes a run row, the picker shows a busy account disabled with that reason, and *whichever is
+free* now means free rather than merely able. The inventory page carries a chip per live run,
+naming the buyer **and** the account, because two runs may differ in nothing else.
+
 ### 4.1 Phase 1 — scope and the price matrix (read-only, instant)
 
 ```
@@ -338,10 +347,21 @@ It deserves the same treatment.
         │    no run's pre-flight and no second tab can take the number
         │
         │  step 1 — copy the number, paste it into the buyer's bot
+        │  POST …/manual-sale/handed-over  ← the copy IS the hand-over
         ▼
+  WATCHING · one task reads that buyer's chat every 8s, for 45 minutes
+        │    from the hand-over. Before §149 it started when the drawer
+        │    *opened* — polling a chat the buyer had been sent nothing in,
+        │    and counting the deadline from the wrong end
+        │
   the buyer starts a sign-in, and asks us for the code
-        │  step 2 — "The buyer asked — get the code"
-        │  POST …/login-code  → reservation stage = otp_requested
+        │  detected: a stored message classified `code_requested`, from
+        │  the bot, naming THIS number, at THIS buyer, after the hand-over
+        │  → stage = otp_requested, with the message id in the audit line
+        │
+        │  step 2 — "Read the code now"  (or the manual fallback, for a
+        │  sale made from an account this app does not hold)
+        │  POST …/login-code
         ▼
   the reader dials the account through its own exit, and the code is
   held in memory for five minutes — never in the database              (§86)

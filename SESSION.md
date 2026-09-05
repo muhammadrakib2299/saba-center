@@ -28,8 +28,8 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, **thirteen commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, `832038e` §143, `55d1e07` §144, `f26afc7` §145, `9b5c994` §146, `fa00acd` §147, and §148) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
-| **Tests** | **1,229 — 1,224 passed, 5 skipped, 0 failed** across **104 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Branch** | `dev`, **fifteen commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, `832038e` §143, `55d1e07` §144, `f26afc7` §145, `9b5c994` §146, `fa00acd` §147, `640af2a` §148, and §149) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,243 — 1,238 passed, 5 skipped, 0 failed** across **105 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc --noEmit` and `npm run build` all clean |
 | **Schema head** | `d3f81a6c05b7` in code *and* in the database. **39 migrations** |
 | **CI** | The `server` job runs ~7 min per matrix leg (3.12 and 3.14). It was 23 min until §110 |
@@ -12999,3 +12999,117 @@ worker change and the run fields are all Python.
 `app/web/src/features/inventory/InventoryPage.tsx` · `app/web/src/api/client.ts` ·
 `tests/test_two_runs_are_two_accounts.py` (new) ·
 `tests/test_a_thousand_accounts_is_not_five_hours.py` · `SESSION.md`.
+
+---
+
+## 149 · 2026-09-05 — The table an operator works in, and a watch that starts when the number goes out
+
+**Asked**, across two messages: trim the selection bar to *Verify* and *Sell*; drop *Username*;
+build the country filter from the rows on the page with counts; take the explanatory tooltips
+off *Country*, *Status* and *Ready*; filter *Worth* by buyer; merge the fate buckets and add
+*Sold*; put a **Note** column on every inventory view. Then: start the hand-sale watch when the
+operator **copies the number**, and be patient with a slow buyer.
+
+### The table
+
+*Fresh exit* came off the selection bar — it is a repair, not a step in selling, and it is still
+on each row's menu and on the header button that acts on every unreachable account at once.
+*Username* is gone.
+
+**Country** and **Worth** now build their choices from **the rows in view**, each with a count:
+`Venezuela (VE) · 12`. Country was built from `stats.by_country` — every country in the whole
+inventory — so a view of twelve sellable accounts offered two dozen countries, most of which
+would have filtered it to nothing. *A filter that can select an empty result is offering to hide
+everything.*
+
+**Worth** filters by **who would pay**, which needed a new `sortValue` on the column type: the
+useful filter (a buyer's name, a handful of choices) and the useful order (how much, a number)
+are different questions, and one accessor cannot be both without making one of them wrong.
+
+The tooltips on *Country*, *Status* and *Ready* are gone. *Status* and *Ready* have no filter,
+deliberately — the quick tabs are that axis's one control — and a heading menu offering nothing
+but *Hide column* should not also open a paragraph about a filter that is not there.
+
+### The Note column, and the bug under it
+
+Two or three words, typed in the table, saved on blur. `PATCH /accounts/{phone}` has taken
+`notes` since P0 and the column has always existed; what it never had was a place on a **list**,
+which is exactly when a note is worth writing — and after §144 removed *Your notes* it had no
+place at all.
+
+Putting it on a list found the bug immediately. The handler read:
+
+```python
+if payload.notes is not None:
+    account.notes = payload.notes
+```
+
+*Sent as null* and *not sent at all* arrive at Pydantic as the same value, so that line accepted
+every note and **refused every deletion**. A field you edit in place is a field you expect to be
+able to empty. `model_fields_set` is what Pydantic knows about the body that actually arrived,
+which is the question being asked.
+
+A second one followed: `AccountDetail` inherits `AccountSummary`, so moving `notes` up made the
+detail route pass it twice — Python rejected it outright, which is the good failure.
+
+### The buckets
+
+*Frozen*, *Banned* and spam-blocked are one decision in practice; so are *Dead* and *Deleted*.
+Four buttons became two — **Frozen or banned**, **Dead or deleted** — and the **stored
+dispositions are untouched**, so the tabs, the filters and every row already carrying one read
+exactly as before. What merged is the choice, not the data.
+
+**It sold** was asked for twice and is built the only way it safely can be: it takes you to
+step 3 rather than marking anything. A sale is money — the price, the buyer, the verification
+window — and step 3 is what writes them to the books. A second button that marked an account
+sold without them would let inventory and the ledger disagree, which is the one thing this
+schema exists to prevent.
+
+### The watch starts when the number goes out
+
+It used to start when the **drawer opened**, which is the wrong moment twice over: a poll every
+eight seconds against a buyer who had been sent nothing, and a deadline counted from then — so a
+number copied twenty-five minutes into a sale got five minutes of watching.
+
+Copying the number *is* the hand-over, and it is the operator's own act, observed because they
+clicked it. **D44** forbids inferring what the *buyer* did; it does not forbid noticing what the
+operator did. `POST …/manual-sale/handed-over` stamps `stage_at`, starts the watch, and is
+idempotent. The window is **45 minutes from the hand-over** rather than 30 from the reservation —
+a buyer bot usually asks within seconds, but it queues, it rate-limits, and the operator's
+connection is not always quick. Matching still reaches back to the reservation, so a buyer that
+asked between the copy and the click registering is not missed.
+
+### Verified
+
+**1,243 tests across 105 files** (1,238 pass, 5 skipped). `ruff`, `tsc --noEmit`,
+`npm run build` clean.
+
+Two of the project's own guards earned their keep: `test_docs_match_the_build` failed because
+`handed-over` existed and `API.md` did not list it, and the watcher tests failed because the
+trigger moved — both updated rather than silenced.
+
+Docs brought level with the code: `API.md` (the new endpoint), `UI-UX.md` (the table as it now
+is — the merged date column, the Note column, the Sold columns, filters from rows in view,
+sorting on the heading), `WORKFLOWS.md` (the hand sale with the watch in it, and concurrent runs
+on Workflow B), `README.md` (the features checklist caught up with §139–§149).
+
+**The server needs a restart** — `notes` on the row model, the clearable PATCH, the hand-over
+endpoint and the watch window are all Python.
+
+### Left open
+
+* **The Note column has no test of its own.** The clearable-PATCH bug beneath it does; the cell
+  itself is `.tsx`, and there is still no test runner for that here.
+* **45 minutes and 8 seconds remain guesses.** Nothing has measured how long a buyer bot
+  actually takes to ask.
+* **None of this has been seen rendered.**
+
+### Files
+
+`app/server/api/schemas.py` · `app/server/api/routes/accounts.py` ·
+`app/server/services/manual_sales.py` · `app/server/services/hand_sale_watch.py` ·
+`app/web/src/components/table.tsx` · `app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/features/inventory/ManualSell.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_the_buyer_asking_is_not_something_you_tell_us.py` ·
+`tests/test_the_drawer_reads_the_files_themselves.py` · `docs/API.md` · `docs/UI-UX.md` ·
+`docs/WORKFLOWS.md` · `README.md` · `docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `SESSION.md`.

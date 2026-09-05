@@ -73,6 +73,13 @@ export type Column<T> = {
   align?: Align;
   /** The comparable, filterable, searchable value. Without it a column cannot sort or filter. */
   value?: (row: T) => string | number | null | undefined;
+  /** Sort on something other than `value`, when the useful filter and the useful order are
+   *  different questions.
+   *
+   *  Inventory's *Worth* is the case: the filter worth having is *which buyer would pay*
+   *  (a name, a handful of choices), and the order worth having is *how much* (a number).
+   *  One accessor cannot be both without making one of them wrong. */
+  sortValue?: (row: T) => string | number | null | undefined;
   /** What is drawn. Defaults to `value`. */
   render?: (row: T, index: number) => ReactNode;
   sortable?: boolean;
@@ -410,11 +417,12 @@ export function DataTable<T>({
 
     if (!serverSorted && sort) {
       const column = columns.find((entry) => entry.key === sort.key);
-      if (column?.value) {
+      const order = column?.sortValue ?? column?.value;
+      if (order) {
         const direction = sort.dir === "asc" ? 1 : -1;
         out = [...out].sort((a, b) => {
-          const left = column.value!(a);
-          const right = column.value!(b);
+          const left = order(a);
+          const right = order(b);
           // Missing values sort last in both directions — an empty cell is not "smallest".
           if (left === null || left === undefined || left === "") return 1;
           if (right === null || right === undefined || right === "") return -1;
@@ -698,7 +706,7 @@ export function DataTable<T>({
 
                 {visibleColumns.map((column) => {
                   const sorted = sort?.key === column.key;
-                  const canSort = !!(column.sortable && column.value);
+                  const canSort = !!(column.sortable && (column.value || column.sortValue));
                   const canFilter = !!(column.filter && column.value);
                   const hasMenu = canSort || canFilter || !column.required;
                   const filtered = !!filters[column.key];

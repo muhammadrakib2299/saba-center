@@ -406,7 +406,9 @@ def get_account(
         reg_provider=account.reg_provider,
         sidecar_country=account.sidecar_country,
         cost_cents=account.cost_cents,
-        notes=account.notes,
+        # `notes` arrives in `**base.model_dump()` now that the row model carries it for the
+        # table's Note column. Passing it again here is the same value twice, which Python
+        # rejects outright — the good failure, caught the moment the field moved up.
         vault_path=account.vault_path,
         proxy=proxy,
         events=[AccountEventOut.model_validate(e) for e in account.events[:20]],
@@ -498,11 +500,16 @@ def patch_account(
     _: str = Depends(require_operator),
 ) -> AccountDetail:
     account = inventory.get_account(session, phone)
-    if payload.notes is not None:
+    # *Sent as null* and *not sent at all* are different requests, and treating them the same
+    # made a field un-clearable: `if payload.notes is not None` accepted every note and refused
+    # every deletion, so an operator could write a note and never take it back. `model_fields_set`
+    # is what Pydantic knows about the body that arrived, which is the question being asked.
+    sent = payload.model_fields_set
+    if "notes" in sent:
         account.notes = payload.notes
-    if payload.held_reason is not None:
+    if "held_reason" in sent:
         account.held_reason = payload.held_reason
-    if payload.cost_cents is not None:
+    if "cost_cents" in sent:
         account.cost_cents = payload.cost_cents
     session.flush()
     return get_account(phone, session=session, _="operator")
@@ -620,6 +627,22 @@ def start_manual_sale(
     return ManualSaleReservationOut(
         **manual_sales.start(session, phone, payload.buyer, actor=actor)
     )
+
+
+@router.post("/{phone}/manual-sale/handed-over", response_model=ManualSaleReservationOut)
+def manual_sale_handed_over(
+    phone: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> ManualSaleReservationOut:
+    """The number has gone to the buyer — start watching that chat for the code request.
+
+    Sent when the operator copies the number, which is the moment the sale actually begins.
+    Watching used to start when the *drawer opened*: a poll every eight seconds against a buyer
+    who had been sent nothing, and a half-hour deadline counted from the wrong end. Idempotent —
+    a second click, a reload and a second tab all join the one watch.
+    """
+    return ManualSaleReservationOut(**manual_sales.note_handed_over(session, phone, actor=actor))
 
 
 @router.post("/{phone}/manual-sale/cancel", response_model=ManualSaleCancelOut)

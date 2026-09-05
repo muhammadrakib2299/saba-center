@@ -31,6 +31,7 @@ import {
   Drawer,
   Field,
   Pill,
+  RelativeTime,
   cx,
   humanWindow,
   inputClass,
@@ -129,6 +130,18 @@ export function ManualSellDrawer({
   // Noticed once, not on every poll. The toast is the whole notification: the operator is
   // usually in their Telegram when this fires, and a drawer that has already moved on is the
   // thing they come back to.
+  /* Copying the number *is* the hand-over. It is the operator's own act, observed because
+   * they clicked it — recording it breaks no rule (**D44** forbids inferring what the buyer
+   * did, not noticing what the operator did) — and it is the moment the sale actually starts.
+   *
+   * Fire-and-forget: the copy must never wait on a request, and a failed call costs the
+   * automatic detection, not the sale. The manual button below is still there. */
+  const handedOver = useMutation({
+    mutationFn: () => api.handedOverManualSale(account.phone),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["manual-sale-state", account.phone] }),
+  });
+  const sentAt = watched.data?.stage === "submitting_number" ? watched.data.stage_at : null;
+
   const announced = useRef(false);
   useEffect(() => {
     if (!otpRequested || announced.current) return;
@@ -405,8 +418,17 @@ export function ManualSellDrawer({
         >
           <div className="flex items-center justify-between gap-3 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
             <span className="font-mono text-[18px] font-semibold tracking-wide text-ink">+{account.phone}</span>
-            <CopyButton value={`+${account.phone}`}>Copy number</CopyButton>
+            <span onClickCapture={() => handedOver.mutate()}>
+              <CopyButton value={`+${account.phone}`}>Copy number</CopyButton>
+            </span>
           </div>
+          {sentAt && (
+            <p className="mt-2 flex items-center gap-1.5 text-[12px] text-muted">
+              <Icon.Spinner size={12} {...ICON} className="animate-spin text-accent" />
+              Sent <RelativeTime value={sentAt} /> — watching{" "}
+              {shown?.display_name ?? "the buyer"} for the code request.
+            </p>
+          )}
           {shown && (
             <p className="mt-2 flex items-start gap-2 text-[12px] leading-relaxed text-muted">
               <Icon.Info size={13} {...ICON} className="mt-0.5 shrink-0 text-faint" />
@@ -562,7 +584,12 @@ export function ManualSellDrawer({
         </StepCard>
 
         {/* --------------------------------------------------------- step 3 */}
-        <StepCard number={3} title="Record what the buyer said" active={phase === "found"}>
+        <StepCard
+          number={3}
+          title="Record what the buyer said"
+          active={phase === "found"}
+          id="hand-sale-record"
+        >
           <div className="grid grid-cols-2 gap-2.5">
             <Field
               label="Price paid (USD)"
@@ -633,7 +660,15 @@ export function ManualSellDrawer({
         {/* Didn't sell? Record the fate. The buyer that refused +5356672616 with "frozen by
             the company" is exactly this path — not a sale, and no longer sellable, but frozen.
             A reversible re-label: it makes no Telegram call and Release puts it back. */}
-        <FateSection account={account} note={note} suggested={fateFromNote(note)} onDone={close} />
+        <FateSection
+          account={account}
+          note={note}
+          suggested={fateFromNote(note)}
+          onDone={close}
+          onRecordSale={() =>
+            document.getElementById("hand-sale-record")?.scrollIntoView({ behavior: "smooth", block: "center" })
+          }
+        />
       </div>
 
       {confirming && (
@@ -743,15 +778,20 @@ function StepCard({
   done,
   active,
   children,
+  id,
 }: {
   number: number;
   title: string;
   done?: boolean;
   active?: boolean;
   children: React.ReactNode;
+  id?: string;
 }) {
   return (
-    <section className={cx("rounded-[9px] border p-3.5", active ? "border-accent-line bg-surface" : "border-line bg-surface")}>
+    <section
+      id={id}
+      className={cx("rounded-[9px] border p-3.5", active ? "border-accent-line bg-surface" : "border-line bg-surface")}
+    >
       <h3 className="mb-2.5 flex items-center gap-2.5 text-[13px] font-semibold text-ink">
         <span
           className={cx(
@@ -784,10 +824,21 @@ const FATE_OPTIONS: {
   blurb: string;
   gone: boolean;
 }[] = [
-  { key: "frozen", label: "Frozen", blurb: "Buyer/Telegram froze it (❄️)", gone: true },
-  { key: "banned", label: "Banned", blurb: "The account is banned", gone: true },
-  { key: "dead", label: "Dead", blurb: "Session dead or revoked", gone: true },
-  { key: "deleted", label: "Deleted", blurb: "The account was deleted", gone: true },
+  /* Four buttons became two, at the operator's request.
+   *
+   * *Frozen*, *Banned* and spam-blocked are one decision in practice — Telegram or the buyer
+   * has shut the account, and none of the three changes what happens next. Same for *Dead* and
+   * *Deleted*: the session is gone either way. The stored dispositions are untouched, so the
+   * tabs, the filters and every row already carrying one still read exactly as before; what
+   * merged is the choice, not the data. The value each button writes is named below so a
+   * future reader can see which of the pair it lands on. */
+  {
+    key: "frozen",
+    label: "Frozen or banned",
+    blurb: "Telegram or the buyer shut it (❄️, banned, spam-blocked)",
+    gone: true,
+  },
+  { key: "dead", label: "Dead or deleted", blurb: "Session revoked, or the account is gone", gone: true },
   {
     key: "waiting",
     label: "Waiting",
@@ -808,10 +859,10 @@ const FATE_OPTIONS: {
 function fateFromNote(note: string): AccountFate | null {
   const text = note.toLowerCase();
   if (!text.trim()) return null;
-  if (/frozen|freeze|❄/.test(text)) return "frozen";
-  if (/\bbanned?\b/.test(text)) return "banned";
-  if (/deleted|deactivat/.test(text)) return "deleted";
-  if (/\bdead\b|revoked|no authoriz|not registered/.test(text)) return "dead";
+  // Aimed at the buttons that exist: `banned` and `deleted` are still valid dispositions and
+  // still set from the row menu, but this grid now offers the pair they belong to.
+  if (/frozen|freeze|❄|\bbanned?\b|spam/.test(text)) return "frozen";
+  if (/\bdead\b|revoked|no authoriz|not registered|deleted|deactivat/.test(text)) return "dead";
   if (/\bwait|timer|recovery|reset_pending|flood/.test(text)) return "waiting";
   if (/duplicate|already have|same account/.test(text)) return "duplicate";
   return null;
@@ -829,7 +880,9 @@ function FateSection({
   note,
   suggested,
   onDone,
+  onRecordSale,
 }: {
+  onRecordSale: () => void;
   account: AccountSummary;
   /** Whatever the operator typed in step 3. It travels with the fate as its reason — for
    *  `waiting` especially, where *"timer ends 17 Aug 14:50"* is the whole point of the
@@ -870,7 +923,27 @@ function FateSection({
           Your note in step 3 is kept with whichever you pick.
         </p>
       )}
-      <p className="mt-2.5 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint">
+      {/* Sold, asked for twice and built the only way it can safely be built.
+          A sale is money: the price, the buyer and the verification window all belong on it,
+          and step 3 above is what writes them to the books. A second button that marked an
+          account sold without them would let inventory and the ledger disagree, which is the
+          one thing this schema exists to prevent. So it takes you there rather than doing it
+          here — one click, same place, nothing lost. */}
+      <button
+        type="button"
+        onClick={onRecordSale}
+        className="press mt-2.5 flex w-full items-center gap-2 rounded-[7px] border border-good-line bg-good-soft px-3 py-2 text-left hover:border-good"
+      >
+        <Icon.Money size={14} {...ICON} className="shrink-0 text-good" />
+        <span>
+          <span className="block text-[12.5px] font-medium text-ink">It sold</span>
+          <span className="block text-[11px] text-muted">
+            Record the price in step 3 — that is what books it
+          </span>
+        </span>
+      </button>
+
+      <p className="mt-3 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint">
         it will not be sold
       </p>
       <div className="mt-1.5 grid grid-cols-2 gap-2">

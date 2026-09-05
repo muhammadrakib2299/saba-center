@@ -168,6 +168,15 @@ POST   /accounts/{phone}/manual-sale/start   {buyer} → reserves the account fo
                                              so a reload resumes the sale instead of opening
                                              another. → {offer_id, phone, buyer, stage,
                                              started_at, availability}
+POST   /accounts/{phone}/manual-sale/handed-over  the number has gone to the buyer — sent
+                                             when the operator copies it. Starts the watch on
+                                             that buyer's chat and starts the clock; both used
+                                             to begin when the drawer *opened*, which polled a
+                                             chat the buyer had been sent nothing in and counted
+                                             the deadline from the wrong end. Stamps
+                                             `stage_at`; the stage stays `submitting_number`.
+                                             Idempotent — a second click, a reload and a second
+                                             tab all join the one watch
 POST   /accounts/{phone}/manual-sale/cancel  gives a reserved account back, unsold, restoring
                                              the availability it had before. → {cancelled,
                                              availability}. `cancelled:false` when there was

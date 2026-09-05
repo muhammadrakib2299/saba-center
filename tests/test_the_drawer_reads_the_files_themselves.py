@@ -246,3 +246,51 @@ def test_the_table_counts_come_back(tmp_path: Path) -> None:
         con.close()
 
     assert read_session(path).tables["entities"] == 2
+
+
+# ------------------------------------------------------- a note you can take back
+
+
+def test_a_note_can_be_cleared_and_not_only_written(data_dir: Path, tmp_path: Path) -> None:
+    """`if payload.notes is not None` accepted every note and refused every deletion.
+
+    *Sent as null* and *not sent at all* arrive at Pydantic as the same value, so a handler
+    that tests for `None` cannot tell "clear this" from "leave it alone" — and an operator
+    could write a note and never take it back. The Note column on the inventory table is what
+    made that reachable: a field you edit in place is a field you expect to be able to empty.
+    """
+    from sqlalchemy import select
+
+    from app.server.api.routes.accounts import patch_account
+    from app.server.api.schemas import AccountPatch
+    from app.server.infra.db import session_scope
+    from app.server.infra.models import Account
+    from app.server.services.importing import Importer
+    from tests.conftest import make_pair
+
+    source = tmp_path / "delivery"
+    make_pair(source, PHONE)
+    Importer().run(source, verify_after=False, check_proxies=False)
+
+    with session_scope() as session:
+        patch_account(PHONE, AccountPatch(notes="ask again Friday"), session=session, _="operator")
+    with session_scope() as session:
+        assert (
+            session.scalar(select(Account.notes).where(Account.phone == PHONE))
+            == "ask again Friday"
+        )
+
+    # Cleared.
+    with session_scope() as session:
+        patch_account(PHONE, AccountPatch(notes=None), session=session, _="operator")
+    with session_scope() as session:
+        assert session.scalar(select(Account.notes).where(Account.phone == PHONE)) is None
+
+    # And a body that does not mention notes leaves them alone.
+    with session_scope() as session:
+        patch_account(PHONE, AccountPatch(notes="second"), session=session, _="operator")
+        patch_account(PHONE, AccountPatch(cost_cents=25), session=session, _="operator")
+    with session_scope() as session:
+        row = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert row.notes == "second", "an unmentioned field is untouched"
+        assert row.cost_cents == 25

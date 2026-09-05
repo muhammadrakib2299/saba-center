@@ -47,10 +47,16 @@ from . import audit, buyer_history, inventory, manual_sales
 
 log = get_logger("hand_sale_watch")
 
-#: How long to keep looking at one sale. A hand sale that has not reached the code request in
-#: half an hour is not in progress — the operator walked away, or the buyer never started.
-#: ``manual_sales.release_abandoned`` gives the account itself back at sixty minutes.
-WATCH_FOR = timedelta(minutes=30)
+#: How long to keep looking **after the number went out**. Counted from the hand-over rather
+#: than from the reservation, because the two can be half an hour apart: an operator opens a
+#: sale, reads the checks, and sends the number when they are ready. Measured from the wrong
+#: end, a number copied at minute twenty-five got five minutes of watching.
+#:
+#: Generous on purpose. A buyer bot usually asks within seconds, but it queues, it rate-limits,
+#: and the operator's connection is not always quick — the failure this exists to avoid is a
+#: watch that gives up while the buyer is still thinking. ``release_abandoned`` gives the
+#: account itself back at sixty minutes, which is the real backstop.
+WATCH_FOR = timedelta(minutes=45)
 
 #: Seconds between passes. Each is one `get_messages` against one bot chat, which is cheap —
 #: but every account in this stock shares an api_id, so flood limits are shared (**V5**) and
@@ -168,8 +174,12 @@ async def watch_once(phone: str) -> WatchResult:
                 stop=True,
                 detail="already at the code request",
             )
+        # Matching still reaches back to the reservation — a buyer that asked between the
+        # operator copying and the click registering must not be missed — but the *deadline*
+        # runs from the hand-over, which is when the buyer was actually given anything.
         started = offer.queued_at or utcnow()
-        if utcnow() - started > WATCH_FOR:
+        handed_over = offer.stage_at or started
+        if utcnow() - handed_over > WATCH_FOR:
             return WatchResult(
                 phone, stage=str(offer.stage), stop=True, detail="watched long enough"
             )

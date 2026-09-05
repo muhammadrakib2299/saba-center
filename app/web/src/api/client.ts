@@ -178,6 +178,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ buyer, sign_out: false }),
     }),
+  /** The number has gone to the buyer. Starts the watch on that buyer's chat, and starts the
+   *  clock — both used to begin when the drawer opened, which is before anything was sent. */
+  handedOverManualSale: (phone: string) =>
+    request<ManualSaleReservation>(`/accounts/${phone}/manual-sale/handed-over`, {
+      method: "POST",
+    }),
   cancelManualSale: (phone: string) =>
     request<{ cancelled: boolean; availability: string }>(
       `/accounts/${phone}/manual-sale/cancel`,
@@ -465,7 +471,7 @@ export const api = {
    *  the three could be entered and `notes` was not even displayed. */
   patchAccount: (
     phone: string,
-    body: Partial<{ notes: string; held_reason: string; cost_cents: number }>,
+    body: Partial<{ notes: string | null; held_reason: string | null; cost_cents: number | null }>,
   ) => request<AccountDetail>(`/accounts/${phone}`, { method: "PATCH", body: JSON.stringify(body) }),
 
   /** Retire a marker. Never deleted — `rules_version` has to stay traceable (**N4**). */
@@ -785,6 +791,8 @@ export type AccountSummary = {
    *  mid-conversation; this distinguishes a sale the operator started and has not finished, so
    *  the row can offer the way back into it. */
   hand_sale_offer_id: number | null;
+  /** The operator's own short note. Editable straight from the table. */
+  notes: string | null;
 
   /* The sale that ended this account, when there is one. Absent on everything not sold.
      The row carried nothing about it, so `?availability=sold` showed twenty-six numbers under
@@ -907,6 +915,9 @@ export type ManualSaleReservation = {
   phone: string;
   buyer: string | null;
   stage: string | null;
+  /** When the sale reached that stage. For `submitting_number` this is the hand-over — the
+   *  moment the number was copied — which is what the watch's clock runs from. */
+  stage_at: string | null;
   started_at: string | null;
   availability: string;
 };

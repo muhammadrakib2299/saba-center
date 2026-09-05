@@ -342,12 +342,18 @@ async def test_a_sale_already_at_the_code_request_stops_the_watch(world) -> None
 
 @pytest.mark.asyncio
 async def test_a_sale_that_has_gone_quiet_for_long_enough_stops_the_watch(world) -> None:
-    """Half an hour without the buyer asking is an operator who walked away."""
+    """Long enough **after the number went out** — not after the drawer opened.
+
+    The deadline is counted from `stage_at`, the hand-over. Counted from the reservation, an
+    operator who opened a sale, read the checks and sent the number half an hour later got no
+    watching at all.
+    """
     with session_scope() as session:
         manual_sales.start(session, SOLD, "tg_get2")
+        manual_sales.note_handed_over(session, SOLD)
         account = session.scalar(select(Account).where(Account.phone == SOLD))
         offer = manual_sales.open_reservation(session, account)
-        offer.queued_at = utcnow() - hand_sale_watch.WATCH_FOR - timedelta(minutes=1)
+        offer.stage_at = utcnow() - hand_sale_watch.WATCH_FOR - timedelta(minutes=1)
 
     result = await hand_sale_watch.watch_once(SOLD)
 
@@ -355,17 +361,51 @@ async def test_a_sale_that_has_gone_quiet_for_long_enough_stops_the_watch(world)
     assert "long enough" in result.detail
 
 
+@pytest.mark.asyncio
+async def test_an_old_reservation_still_watched_if_the_number_just_went_out(world) -> None:
+    """The other half of the same rule, and the case that was broken: a sale opened an hour ago
+    whose number was copied a minute ago is a live sale."""
+    with session_scope() as session:
+        manual_sales.start(session, SOLD, "tg_get2")
+        account = session.scalar(select(Account).where(Account.phone == SOLD))
+        offer = manual_sales.open_reservation(session, account)
+        offer.queued_at = utcnow() - timedelta(hours=1)
+    with session_scope() as session:
+        manual_sales.note_handed_over(session, SOLD)
+
+    result = await hand_sale_watch.watch_once(SOLD)
+
+    assert result.stop is False, result.detail
+
+
 # ------------------------------------------------------------------------- the plumbing
 
 
-def test_starting_a_sale_starts_its_watch(world) -> None:
-    """And starting it twice — two tabs, a reload — joins the one watch rather than adding a
-    second. `start` is idempotent and so is this."""
+def test_opening_a_sale_does_not_start_a_watch(world) -> None:
+    """Nothing has been sent yet.
+
+    The watch used to begin here, which meant polling a buyer's chat every eight seconds about
+    a number they had not been given — flood-limit budget spent on a conversation that had not
+    started.
+    """
     from app.server.infra.models import Task
 
     with session_scope() as session:
         manual_sales.start(session, SOLD, "tg_get2")
+
+    with session_scope() as session:
+        assert not list(session.scalars(select(Task).where(Task.kind == "watch_hand_sale")))
+
+
+def test_handing_the_number_over_starts_the_watch(world) -> None:
+    """Copying the number is the hand-over, and doing it twice — two tabs, a reload, a second
+    click — joins the one watch rather than adding a second."""
+    from app.server.infra.models import Task
+
+    with session_scope() as session:
         manual_sales.start(session, SOLD, "tg_get2")
+        manual_sales.note_handed_over(session, SOLD)
+        manual_sales.note_handed_over(session, SOLD)
 
     with session_scope() as session:
         watches = session.scalars(select(Task).where(Task.kind == "watch_hand_sale")).all()
@@ -374,6 +414,8 @@ def test_starting_a_sale_starts_its_watch(world) -> None:
         assert watches[0].account_id is None, (
             "tagging the watch with the account would block read_login_code behind it (B23)"
         )
+        account = session.scalar(select(Account).where(Account.phone == SOLD))
+        assert manual_sales.open_reservation(session, account).stage_at is not None
 
 
 def test_the_state_endpoint_reads_without_reserving(world) -> None:

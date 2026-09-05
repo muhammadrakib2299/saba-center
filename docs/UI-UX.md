@@ -141,9 +141,23 @@ has 2FA · stale · import · search.
 `sellable` account with a dead exit is still `sellable`, so folding the two into one
 parameter would show a subset of a subset that no control on screen describes.
 
-Columns: select · # · **Number** (in full, with copy) · **Country** (flag + name + dial · ISO,
-marked when `ambiguous` — **R4**, with copy) · Status · Ready · Health · **Worth** (best price
-now: buyer + $, from the matrix) · Registered · Imported · Username · actions.
+Columns: select · # · **Registered & imported** (both in one cell) · **Number** (in full, with
+copy) · **Country** (flag + name + dial · ISO, marked when `ambiguous` — **R4**, with copy) ·
+Status · Ready · Health · **Worth** (best price now: buyer + $, from the matrix) · **Note** ·
+actions.
+
+On **Sold**, the three columns about stock — *Ready*, *Health*, *Worth* — give way to five
+about the sale: **Buyer · Price · Paid · How · Sold**. They said nothing about a number that
+has already gone, and the row carried no sale facts at all until §147.
+
+**Note** is two or three words, typed in the table and saved on blur. `PATCH /accounts/{phone}`
+has taken `notes` since P0; what it never had was a place on a *list*, which is exactly when a
+note is worth writing.
+
+Sorting is a click on the heading; the chevron beside it opens the filter and *Hide column*.
+The toolbar's **Filters** button is off here — every column carries its own. Country and *Worth*
+build their choices from **the rows in view**, each with a count, because a filter offering a
+country that is not on the page is offering to empty the table.
 
 The number is shown whole rather than masked (2026-09-05, §140). It is the value this table
 exists to be read for — matched against a line in a buyer's chat, where it appears in full —
@@ -151,6 +165,9 @@ and `+3469…8320` matches nothing. No secret moved with it: **I7** governs pass
 `api_hash` and auth keys, and a phone number is none of those. Country carries the same
 hover-to-copy control as the number, for the same reason: both get typed into a buyer's chat
 by hand.
+
+**Paging sits beside View**, top right, as an icon stepper; the footer keeps the count and the
+total **Worth** of the rows in view.
 
 **2FA is not a column here.** It was one until §140 and earned its place when a 2FA gap was
 the common blocker; the Ready column now names that blocker in the row itself, so the glyph

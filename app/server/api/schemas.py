@@ -110,6 +110,13 @@ class AccountSummary(BaseModel):
     """Authorizations besides ours at the last verification — what a buyer refuses to pay for
     (**B7b**). ``None`` is "nobody has looked", which is not the same as ``0``."""
     hand_sale_offer_id: int | None = None
+    notes: str | None = None
+    """The operator's own words about this account.
+
+    `PATCH /accounts/{phone}` has taken this since P0 and the column has always existed; what
+    it never had was a place on a *list*. A note is worth writing down precisely when you are
+    looking at forty rows and one of them needs remembering, and until now that meant opening
+    a drawer per account."""
 
     # --- the sale, for a row that has one ---------------------------------------------
     #
@@ -152,6 +159,7 @@ class AccountSummary(BaseModel):
         sale: Any = None,
     ) -> AccountSummary:
         return cls(
+            notes=account.notes,
             sold_at=getattr(sale, "sold_at", None),
             sold_to=getattr(sale, "buyer_key", None),
             sold_price_cents=getattr(sale, "price_cents", None),
@@ -229,7 +237,7 @@ class AccountDetail(AccountSummary):
     reg_provider: str | None = None
     sidecar_country: str | None = None
     cost_cents: int | None = None
-    notes: str | None = None
+    # `notes` is inherited from `AccountSummary`, which carries it for the table's Note column.
     vault_path: str
     proxy: ProxyOut | None = None
     events: list[AccountEventOut] = Field(default_factory=list)
@@ -762,6 +770,7 @@ class ManualSaleReservationOut(BaseModel):
     phone: str
     buyer: str | None = None
     stage: str | None = None
+    stage_at: Utc | None = None
     started_at: Utc | None = None
     availability: str
 

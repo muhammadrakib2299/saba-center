@@ -487,13 +487,45 @@ export function InventoryPage() {
   if (params.get("ambiguous") === "true") extraChips.push({ key: "ambiguous", label: "", value: "no country", onRemove: drop("ambiguous") });
   if (params.get("import")) extraChips.push({ key: "import", label: "import", value: `#${params.get("import")}`, onRemove: drop("import") });
 
-  const countryOptions = useMemo(
-    () =>
-      Object.keys(stats.data?.by_country ?? {})
-        .filter((iso) => iso !== "??")
-        .sort((a, b) => countryName(a).localeCompare(countryName(b)))
-        .map((iso) => ({ value: iso, label: `${countryName(iso)} (${iso.toUpperCase()})` })),
-    [stats.data],
+  /* Which buyers would take something on this page, and how much of it each would take.
+   *
+   * Built from the rows in view for the same reason the country list is: a buyer that would
+   * take nothing here is a filter that empties the table. */
+  const bestBuyerOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const name = row.country_iso ? best.get(row.country_iso)?.name : undefined;
+      if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([name, count]) => ({ value: name, label: `${name} · ${count}` }));
+    // `rows` and `best` are both derived each render; key on the data they come from.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts.data, best]);
+
+  /* The countries **on this page**, each with how many rows it holds.
+   *
+   * This was built from `stats.by_country` — every country in the whole inventory — so the
+   * filter for a view of twelve sellable accounts offered a list of two dozen countries, most
+   * of which would have filtered it to nothing. A filter that can select an empty result is
+   * offering to hide everything. Counted from the rows in view, so the number beside each name
+   * is what picking it would leave. */
+  const countryOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      if (!row.country_iso) continue;
+      counts.set(row.country_iso, (counts.get(row.country_iso) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || countryName(a[0]).localeCompare(countryName(b[0])))
+      .map(([iso, count]) => ({
+        value: iso,
+        label: `${countryName(iso)} (${iso.toUpperCase()}) · ${count}`,
+      }));
+    // `rows` is derived from `accounts.data` each render; key on the data instead.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts.data],
   );
 
   /* ---- columns --------------------------------------------------------------- */
@@ -571,7 +603,6 @@ export function InventoryPage() {
     {
       key: "country",
       header: "Country",
-      title: "Resolved from the number itself; the sidecar is only a fallback (marked *).",
       // The other half of the 2FA column's width. The copy control is hidden until hover but
       // still holds its 24px, so this is +32px for the button and its gap and +8 on top —
       // the country name reads with slightly more room than it had, not less.
@@ -600,7 +631,9 @@ export function InventoryPage() {
       // axis. It used to carry a `multi` dropdown of the same seven states the tabs show —
       // the same states under two controls, one naming them `unverified`/`quarantined` and
       // the other `Unverified`/`Set aside`. The column still sorts.
-      title: "May we sell it? Filter by the tabs above. Only sellable accounts enter a run.",
+      //
+      // No `title` either: a heading menu that offers nothing but *Hide column* should not
+      // also open a paragraph explaining a filter that is not there.
       width: "112px",
       sortable: true,
       value: (row) => row.availability,
@@ -632,8 +665,6 @@ export function InventoryPage() {
     {
       key: "ready",
       header: "Ready",
-      title:
-        "Can it be sold right now? A sellable account can still be blocked — a dead exit, a missing buyer, a 2FA gap. Checked server-side, never guessed.",
       width: "132px",
       value: (row) => (row.ready ? "ready" : row.blocker ?? ""),
       render: (row) =>
@@ -673,10 +704,17 @@ export function InventoryPage() {
       // Narrow drops detail before it scrolls — price and buyer, both secondary to knowing which account this is.
       hideBelow: "md",
       header: "Worth",
-      title: "The best live price for this account's country, at an active buyer",
       width: "118px",
       align: "right",
-      value: (row) => (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
+      // Filtered by **who would pay**, not by the amount. A price range is a poor question to
+      // ask of this column — the figure is derived per country and moves on its own — whereas
+      // "show me what TG GET would take" is the question an operator actually has, and it is
+      // the same routing the column already draws underneath the money.
+      filter: "select",
+      filterLabel: "Best buyer",
+      options: bestBuyerOptions,
+      value: (row) => (row.country_iso ? (best.get(row.country_iso)?.name ?? "") : ""),
+      sortValue: (row) => (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
       total: (shown) =>
         money(shown.reduce((sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0), 0)),
       render: (row) => {
@@ -692,16 +730,24 @@ export function InventoryPage() {
         );
       },
     },
-    {
-      key: "username",
-      header: "Username",
-      width: "130px",
-      defaultHidden: true,
-      value: (row) => row.username,
-      render: (row) => (row.username ? <span className="text-muted">@{row.username}</span> : <span className="text-faint">—</span>),
-    },
   ];
 
+
+  /* A short note, written where the operator is looking.
+   *
+   * `PATCH /accounts/{phone}` has taken `notes` since P0 and the column has always existed;
+   * what it never had was a place on a *list*. A note is worth writing precisely when you are
+   * looking at forty rows and one of them needs remembering — and until §144 that meant
+   * opening a drawer per account, after which it meant nothing at all.
+   *
+   * Two or three words, in place, saved on blur or Enter. Escape puts it back. */
+  const noteColumn: Column<AccountSummary> = {
+    key: "notes",
+    header: "Note",
+    width: "150px",
+    value: (row) => row.notes ?? "",
+    render: (row) => <NoteCell phone={row.phone} note={row.notes} />,
+  };
 
   /* The sale that ended the account, for the Sold tab only. Everything here comes off the
      `sales` row the API now joins; nothing is inferred, and an account with no sale row simply
@@ -812,8 +858,9 @@ export function InventoryPage() {
     ? [
         ...baseColumns.filter((column) => !["ready", "health", "worth"].includes(column.key)),
         ...soldColumns,
+        noteColumn,
       ]
-    : baseColumns;
+    : [...baseColumns, noteColumn];
 
   /* An account is sellable by hand unless selling it again would be a mistake.
      `offered` was missing from this list: an account already in flight through a run could
@@ -1076,8 +1123,10 @@ export function InventoryPage() {
                 );
               return <span className="text-[11.5px] text-muted">ready to sell</span>;
             }}
-            /* Two actions, because this bar is now where a sale starts. Hold, Release and
-               Copy stay in each row's `…` menu, where they already were. */
+            /* Two actions, because this bar is where a sale starts. *Fresh exit* came off it
+               by request — it is a repair, not a step in selling, and it is still on each
+               row's `…` menu and on the header button that acts on every unreachable account
+               at once. Hold, Release and Copy stay in that menu too. */
             selectionActions={(chosen) => (
               <>
                 <Button
@@ -1087,15 +1136,6 @@ export function InventoryPage() {
                 >
                   <Icon.Verify size={12} {...ICON} />
                   Verify
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => bulk.mutate({ action: "refresh_exit", phones: [...chosen] })}
-                  loading={bulk.isPending}
-                  title="Give each a fresh exit IP in its own country, then re-verify. Use it on unreachable accounts."
-                >
-                  <Icon.Refresh size={12} {...ICON} />
-                  Fresh exit
                 </Button>
                 <Button size="sm" variant="primary" onClick={() => setSellingBatch([...chosen])}>
                   <Icon.Sell size={12} {...ICON} />
@@ -1428,5 +1468,68 @@ function HealthCell({ row }: { row: AccountSummary }) {
         </span>
       </span>
     </span>
+  );
+}
+
+/**
+ * One account's note, edited where it is read.
+ *
+ * Saved on blur and on Enter, put back on Escape, and only sent when the text actually
+ * changed — a table where every click through a cell writes to the server is a table that
+ * fights its own refetch. The row is patched in place on success rather than refetching the
+ * page, so a note typed on row forty does not scroll row forty away.
+ */
+function NoteCell({ phone, note }: { phone: string; note: string | null }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [draft, setDraft] = useState(note ?? "");
+  const [editing, setEditing] = useState(false);
+
+  // A note changed elsewhere — the drawer, another tab — wins while this cell is idle.
+  useEffect(() => {
+    if (!editing) setDraft(note ?? "");
+  }, [note, editing]);
+
+  const save = useMutation({
+    mutationFn: (text: string) => api.patchAccount(phone, { notes: text || null }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["account", phone] });
+    },
+    onError: (error) => {
+      setDraft(note ?? "");
+      toast.error("Couldn't save note", problemOf(error)?.detail);
+    },
+  });
+
+  const commit = () => {
+    setEditing(false);
+    if ((draft.trim() || "") === (note ?? "")) return;
+    save.mutate(draft.trim());
+  };
+
+  return (
+    <input
+      value={draft}
+      placeholder="—"
+      aria-label={`Note for ${phone}`}
+      onClick={(event) => event.stopPropagation()}
+      onFocus={() => setEditing(true)}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+        if (event.key === "Escape") {
+          setDraft(note ?? "");
+          setEditing(false);
+          event.currentTarget.blur();
+        }
+      }}
+      className={cx(
+        "w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-[12px] text-ink",
+        "placeholder:text-faint hover:border-line focus:border-accent-line focus:bg-surface focus:outline-none",
+        save.isPending && "opacity-60",
+      )}
+    />
   );
 }

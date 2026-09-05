@@ -194,6 +194,23 @@ export function InventoryPage() {
     enabled: watchSince !== null,
     refetchInterval: 1200,
   });
+
+  /* Every run that is still going.
+   *
+   * Runs can overlap now — one per connected account — which is the point: twenty German
+   * numbers through one Telegram account while thirty Venezuelan go through another. That
+   * only works if both can be *reached*. The run list came off this page deliberately (§121)
+   * and the note left behind said what it cost: no way back into a console that was closed.
+   * With one run that was a small loss; with several it is the feature.
+   *
+   * Polls only while something is live, and stops the moment nothing is. */
+  const liveRuns = useQuery({
+    queryKey: ["runs", "live"],
+    queryFn: () => api.runs(),
+    refetchInterval: (query) =>
+      (query.state.data ?? []).some((run) => run.state === "running") ? 4000 : 20000,
+  });
+  const running = (liveRuns.data ?? []).filter((run) => run.state === "running");
   useEffect(() => {
     if (watchSince === null) return;
     const newest = startedRun.data?.[0];
@@ -867,6 +884,38 @@ export function InventoryPage() {
           said nothing at all for the whole of it — the toast claimed the run had started, the
           console was waiting for a run that did not exist yet, and there was no third thing to
           look at. This is that third thing. */}
+      {/* One line per live run: which buyer, through which account, and a way in. The account
+          is the part that matters — two runs on the same buyer differ by nothing else. */}
+      {running.length > 0 && (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-faint">
+            {running.length} run{running.length === 1 ? "" : "s"} live
+          </span>
+          {running.map((run) => (
+            <button
+              key={run.id}
+              type="button"
+              onClick={() => openConsole(run.id)}
+              className={cx(
+                "press flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px]",
+                run.id === consoleRunId
+                  ? "border-accent-line bg-accent-soft text-ink"
+                  : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink",
+              )}
+            >
+              <Icon.Spinner size={11} {...ICON} className="animate-spin text-accent" />
+              <span className="font-medium text-ink">{buyerName(run.buyer)}</span>
+              {run.seller_label || run.seller_phone ? (
+                <span className="text-faint">via {run.seller_label ?? run.seller_phone}</span>
+              ) : null}
+              <span className="tabular-nums text-faint">
+                {run.offered}/{run.candidate_count}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {watchSince !== null && consoleRunId === null && (
         <Banner
           tone="info"

@@ -18,6 +18,7 @@ from ...infra.models import (
     Offer,
     PriceAlert,
     Sale,
+    SellerAccount,
     SellRun,
     Task,
     Transcript,
@@ -293,10 +294,14 @@ def preview_run(
     from ...services.price_sync import seller_choices
 
     choices = seller_choices(session, SellerRole.OFFERS)
+    busy_sellers = selling.sellers_running(session)
+    # The same rule the run uses, so the modal names the account the run would actually take.
+    # A preview that says "Default — 8801…115" and a run that then picks the other account is
+    # the screen and the thing disagreeing about what is about to happen.
     chosen = next(
         (row for row, ok, _ in choices if ok and row.phone == payload.seller_phone),
         None,
-    ) or next((row for row, ok, _ in choices if ok), None)
+    ) or next((row for row, ok, _ in choices if ok and row.id not in busy_sellers), None)
     if payload.seller_phone and chosen is not None and chosen.phone != payload.seller_phone:
         # Asked for one that cannot sell: say so here rather than let the run pick another.
         chosen = None
@@ -311,14 +316,21 @@ def preview_run(
         dry_run=payload.dry_run,
         seller_phone=chosen.phone if chosen else None,
         seller_label=(chosen.label or chosen.username or None) if chosen else None,
+        # An account already mid-run is not eligible for a second, and the picker has to say so
+        # *before* it is picked. `eligible`/`reason` is the shape that already exists for a
+        # cooldown or a lost authorisation, so being busy uses it too.
         sellers=[
             SellerChoiceOut(
                 phone=row.phone,
                 phone_masked=mask(row.phone),
                 label=row.label,
                 username=row.username,
-                eligible=ok,
-                reason=reason,
+                eligible=ok and row.id not in busy_sellers,
+                reason=(
+                    f"already selling — run #{busy_sellers[row.id]}"
+                    if row.id in busy_sellers
+                    else reason
+                ),
                 is_default=bool(row.is_default),
             )
             for row, ok, reason in choices
@@ -469,7 +481,20 @@ def booked_by_run(session: Session, run_ids: list[int]) -> dict[int, tuple[int, 
     return {int(run_id): (int(count), int(cents)) for run_id, count, cents in rows}
 
 
-def _run_out(run: SellRun, keys: dict[int, str], booked: dict[int, tuple[int, int]]) -> RunOut:
+def _sellers_map(session: Session) -> dict[int, tuple[str, str | None]]:
+    """`{id: (phone, label)}` for every connected account — one query, like `keys` above."""
+    return {
+        row.id: (row.phone, row.label or row.username or None)
+        for row in session.scalars(select(SellerAccount))
+    }
+
+
+def _run_out(
+    run: SellRun,
+    keys: dict[int, str],
+    booked: dict[int, tuple[int, int]],
+    sellers: dict[int, tuple[str, str | None]] | None = None,
+) -> RunOut:
     count, cents = booked.get(run.id, (0, 0))
     return RunOut(
         id=run.id,
@@ -488,6 +513,8 @@ def _run_out(run: SellRun, keys: dict[int, str], booked: dict[int, tuple[int, in
         stop_reason=run.stop_reason,
         started_at=run.started_at,
         ended_at=run.ended_at,
+        seller_phone=(sellers or {}).get(run.seller_account_id or -1, (None, None))[0],
+        seller_label=(sellers or {}).get(run.seller_account_id or -1, (None, None))[1],
     )
 
 
@@ -502,7 +529,7 @@ def list_runs(
         session.scalars(select(SellRun).order_by(SellRun.started_at.desc()).limit(min(limit, 200)))
     )
     booked = booked_by_run(session, [run.id for run in runs])
-    return [_run_out(run, keys, booked) for run in runs]
+    return [_run_out(run, keys, booked, _sellers_map(session)) for run in runs]
 
 
 @router.get("/sell/runs/{run_id}/live", response_model=LiveRunOut)
@@ -634,7 +661,7 @@ def stop_run(
     run = selling.request_stop(session, run_id)
     session.flush()
     keys = {b.id: b.key for b in buyers_service.list_buyers(session)}
-    return _run_out(run, keys, booked_by_run(session, [run.id]))
+    return _run_out(run, keys, booked_by_run(session, [run.id]), _sellers_map(session))
 
 
 @router.post("/offers/{offer_id}/review", response_model=dict)

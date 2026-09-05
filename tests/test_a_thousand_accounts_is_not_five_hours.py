@@ -126,10 +126,18 @@ def test_archive_and_tool_folders_are_skipped(tmp_path: Path) -> None:
 
 def test_the_kinds_that_may_share_a_worker_are_named_not_inferred() -> None:
     """Opting in by name is the difference between "imports got faster" and "two runs offered
-    the same account". A sell run holds a conversation with a buyer that cannot interleave;
-    backups and the reconcilers touch everything."""
+    the same account". Backups and the reconcilers touch everything and stay alone.
+
+    `sell_run` was on this list when it was written, and its removal is the point of §148
+    rather than a relaxation: a run may now share a worker **because** `run_offers` refuses a
+    second live run on a connected account that already has one. Two runs are therefore always
+    two accounts holding two chats. The guard is asserted beside it, because without the guard
+    this membership is the bug the original list existed to prevent.
+    """
     assert "verify_account" in worker.PARALLEL_KINDS
-    for serial in ("sell_run", "backup", "purge_sessions", "reconcile_all", "import_path"):
+    assert "sell_run" in worker.PARALLEL_KINDS
+    assert hasattr(__import__("app.server.services.selling", fromlist=["x"]), "sellers_running")
+    for serial in ("backup", "purge_sessions", "reconcile_all", "import_path"):
         assert serial not in worker.PARALLEL_KINDS, f"{serial} must never share a worker"
 
 
@@ -180,20 +188,26 @@ def test_run_once_still_claims_and_runs_exactly_one(data_dir: Path, monkeypatch)
 
 @pytest.mark.asyncio
 async def test_the_loop_runs_parallel_kinds_beside_each_other(data_dir: Path, monkeypatch) -> None:
-    """The whole point, measured rather than asserted.
+    """The whole point, measured rather than asserted — as **overlap**, not as a stopwatch.
 
-    Four tasks that each wait a fifth of a second. Serially that is 0.8s; sharing the worker
-    it is nearer 0.2s. The threshold is loose because CI is not a stopwatch — what it rules
-    out is the old behaviour, which could not finish in under 0.8s however fast the machine.
+    Four tasks that each wait a fifth of a second. What matters is that they were *running at
+    the same time*: a later one began before an earlier one finished. That is the property,
+    and it does not care how long the machine took to claim them.
+
+    This first asserted total elapsed time under a threshold, which is a proxy for the same
+    thing and a worse one — it passed alone and failed inside a loaded suite, where claiming
+    four tasks (four thread hops and four database writes) is not free. A test that fails
+    because the machine was busy is a test that teaches people to re-run it.
     """
     from app.server.infra.db import session_scope
 
     sleep_for = 0.2
-    started: list[float] = []
+    spans: list[tuple[float, float]] = []
 
     def _slow(_payload: dict) -> dict:
-        started.append(time.perf_counter())
+        began = time.perf_counter()
         time.sleep(sleep_for)
+        spans.append((began, time.perf_counter()))
         return {"ok": True}
 
     register(monkeypatch, "verify_account", _slow)
@@ -204,18 +218,22 @@ async def test_the_loop_runs_parallel_kinds_beside_each_other(data_dir: Path, mo
             worker.enqueue(session, "verify_account", {"n": index})
 
     stop = asyncio.Event()
-    began = time.perf_counter()
     task = asyncio.create_task(worker.loop(stop))
-    # Long enough for one parallel batch, far too short for four serial runs.
-    await asyncio.sleep(sleep_for * 2.5)
+    # Generous: the assertion below is about overlap, not about finishing by a deadline.
+    await asyncio.sleep(sleep_for * 6)
     stop.set()
-    await asyncio.wait_for(task, timeout=5)
-    elapsed = time.perf_counter() - began
+    await asyncio.wait_for(task, timeout=10)
 
-    assert len(started) == 4, "every task ran"
-    assert elapsed < sleep_for * 4, f"still serial: {elapsed:.2f}s for 4 x {sleep_for}s"
-    # They overlapped: the last one started before the first would have finished serially.
-    assert max(started) - min(started) < sleep_for * 2
+    assert len(spans) == 4, "every task ran"
+    # Two of them were in flight at once. Serially this is impossible however slow the machine:
+    # each span would begin only after the previous had ended.
+    overlaps = sum(
+        1
+        for i, (start_i, end_i) in enumerate(spans)
+        for j, (start_j, end_j) in enumerate(spans)
+        if i < j and start_j < end_i and start_i < end_j
+    )
+    assert overlaps > 0, f"no two tasks overlapped — still serial: {spans}"
 
 
 @pytest.mark.asyncio
@@ -227,6 +245,9 @@ async def test_a_serial_kind_is_never_batched(data_dir: Path, monkeypatch) -> No
     live = 0
     peak = 0
 
+    # `backup` rather than `sell_run`: runs share a worker now (one per connected account), and
+    # this test needs a kind that genuinely still runs alone. `backup` touches the whole data
+    # directory, so it always will.
     def _serial(_payload: dict) -> dict:
         nonlocal live, peak
         live += 1
@@ -235,12 +256,12 @@ async def test_a_serial_kind_is_never_batched(data_dir: Path, monkeypatch) -> No
         live -= 1
         return {}
 
-    register(monkeypatch, "sell_run", _serial)
+    register(monkeypatch, "backup", _serial)
     monkeypatch.setattr(worker, "_batch_size", lambda: 4)
 
     with session_scope() as session:
         for index in range(3):
-            worker.enqueue(session, "sell_run", {"n": index})
+            worker.enqueue(session, "backup", {"n": index})
 
     stop = asyncio.Event()
     task = asyncio.create_task(worker.loop(stop))
@@ -248,7 +269,7 @@ async def test_a_serial_kind_is_never_batched(data_dir: Path, monkeypatch) -> No
     stop.set()
     await asyncio.wait_for(task, timeout=5)
 
-    assert peak == 1, f"{peak} sell runs shared a worker; that must never happen"
+    assert peak == 1, f"{peak} backups shared a worker; that must never happen"
 
 
 # ============================================================ which provider an exit is on

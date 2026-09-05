@@ -970,6 +970,29 @@ class DialogueInterpreter:
 # ------------------------------------------------------------------- the run
 
 
+def sellers_running(session: Session) -> dict[int, int]:
+    """Which connected accounts are mid-run, and which run holds each.
+
+    The one thing that makes concurrent selling safe. Two runs sharing a connected account
+    would interleave in the **same buyer chat** — `/sell`, a number, a code, all of it — and a
+    buyer's dialogue is a sequence, not a set. Different accounts hold different chats with
+    the same bot and cannot collide; the same account twice is the only shape that can, and it
+    is the one refused.
+
+    Returns ``{seller_account_id: run_id}``, so a caller can name the run rather than saying
+    "busy".
+    """
+    rows = session.execute(
+        select(SellRun.seller_account_id, SellRun.id)
+        .where(SellRun.state == RunState.RUNNING, SellRun.seller_account_id.is_not(None))
+        .order_by(SellRun.id)
+    ).all()
+    held: dict[int, int] = {}
+    for seller_id, run_id in rows:
+        held.setdefault(int(seller_id), int(run_id))
+    return held
+
+
 async def run_offers(
     *,
     buyer_key: str,
@@ -1058,10 +1081,17 @@ async def run_offers(
         from .price_sync import sellers_for
 
         candidates = sellers_for(session, SellerRole.OFFERS)
+        busy = sellers_running(session)
         if seller_phone:
             seller = next((s for s in candidates if s.phone == seller_phone), None)
         else:
-            seller = candidates[0] if candidates else None
+            # *Whichever is free* — which the modal has always called this option, and which
+            # only became true when runs could overlap. `sellers_for` knows about roles,
+            # cooldowns and lost authorisations; it does not know who is mid-run. Without this,
+            # starting a second run without naming an account would pick the default, find it
+            # busy, and refuse — the one path an operator takes when they do not care which
+            # account is used.
+            seller = next((s for s in candidates if s.id not in busy), None)
         if seller is None:
             raise ConflictError(
                 "No connected Telegram account to sell through. Connect one in Profile first."
@@ -1070,6 +1100,17 @@ async def run_offers(
                 code="run.no_seller",
             )
         seller_phone = seller.phone
+
+        # One live run per connected account (see `sellers_running`). Concurrency across
+        # *different* accounts is the point — twenty German numbers through one and thirty
+        # Venezuelan through another is two conversations in two chats — but the same account
+        # twice is one chat with two scripts talking over each other.
+        if seller.id in busy:
+            raise ConflictError(
+                f"{seller.label or seller.phone} is already selling — run #{busy[seller.id]} is "
+                "still going. Pick another connected account, or wait for it to finish.",
+                code="run.seller_busy",
+            )
 
         markers = live_markers(session, buyer)
         version = rules_version(markers, buyer.dialogue)

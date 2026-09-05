@@ -1345,6 +1345,11 @@ class RunOut(BaseModel):
     stop_reason: str | None
     started_at: Utc
     ended_at: Utc | None
+    seller_phone: str | None = None
+    """Which connected account this run speaks through. Now that runs can overlap, two may
+    differ in nothing else an operator can see — same buyer, same minute — so a list that omits
+    this cannot tell them apart."""
+    seller_label: str | None = None
 
 
 class MarkerRequest(BaseModel):

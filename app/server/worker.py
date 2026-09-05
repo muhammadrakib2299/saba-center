@@ -67,6 +67,11 @@ PARALLEL_KINDS = frozenset(
         # sale — and it must not queue behind a two-minute verification, because a live
         # workflow that lags by one slow neighbour is the thing it exists to stop being.
         "watch_hand_sale",
+        # A selling run. Safe **because of the guard, not despite it**: `run_offers` refuses a
+        # second live run on a connected account that already has one, so two runs here are
+        # always two accounts holding two chats. Without that guard this line would interleave
+        # two scripts in one conversation.
+        "sell_run",
     }
 )
 

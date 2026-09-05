@@ -1697,6 +1697,11 @@ export type RunRow = {
   stop_reason: string | null;
   started_at: string;
   ended_at: string | null;
+  /** Which connected account this run speaks through. Two live runs may differ in nothing else
+   *  an operator can see — same buyer, same minute — so a list without this cannot tell them
+   *  apart. */
+  seller_phone: string | null;
+  seller_label: string | null;
 };
 
 export type OfferRow = {

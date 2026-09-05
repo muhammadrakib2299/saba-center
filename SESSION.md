@@ -28,7 +28,7 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, **eleven commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, `832038e` §143, `55d1e07` §144, `f26afc7` §145, `9b5c994` §146, and §147) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Branch** | `dev`, **thirteen commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, `832038e` §143, `55d1e07` §144, `f26afc7` §145, `9b5c994` §146, `fa00acd` §147, and §148) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
 | **Tests** | **1,229 — 1,224 passed, 5 skipped, 0 failed** across **104 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc --noEmit` and `npm run build` all clean |
 | **Schema head** | `d3f81a6c05b7` in code *and* in the database. **39 migrations** |
@@ -1997,7 +1997,14 @@ $0.35 in §15. Routing would have sent all thirteen to a buyer that has stopped 
 `seed_buyers` never overwrites an existing buyer — operator edits win — which also means a seed
 correction never reaches a database seeded earlier. Migration `c3a81f24d7b0` updates the TG-Lion
 and TG GET rows **only where the stored value still equals the old seeded default**, so anything
-edited by hand is left alone. Verified against the live database: both now carry the observed
+edited by hand is left alone.
+
+A third failed only *inside* the loaded suite: §142's timing test asserted four parallel tasks
+finish under a wall-clock threshold, which is a proxy for concurrency and a poor one — claiming
+four tasks is four thread hops and four database writes, and none of that is free on a busy
+machine. It asserts **overlap** now: two spans in flight at once, which is impossible serially
+however slow the machine, and does not care how long claiming took. A test that fails because
+the machine was busy teaches people to re-run it. Verified against the live database: both now carry the observed
 workflow, and `tglion.commands["prices"] == "/start"`.
 
 ### Verified
@@ -12895,3 +12902,100 @@ particular touches every table in the app and deserves a click before it is trus
 `app/server/api/schemas.py` · `app/server/api/routes/accounts.py` ·
 `app/web/src/components/table.tsx` · `app/web/src/features/inventory/InventoryPage.tsx` ·
 `app/web/src/api/client.ts` · `SESSION.md`.
+
+---
+
+## 148 · 2026-09-05 — Two runs are two accounts
+
+**Asked:** run several automatic selling workflows at once from
+`/inventory?availability=sellable` — twenty German numbers to one buyer through one connected
+Telegram account, then thirty Venezuelan to another buyer through another, both live together.
+
+### Most of it was already here
+
+The exploration is most of the answer, and it is a short one:
+
+| | |
+|---|---|
+| `sell_runs.seller_account_id` | already a column |
+| `run_offers(seller_phone=…)` | already resolves a named account |
+| the seller picker in the modal | already there, shown when there is more than one |
+| `GET /sell/runs` | already returns a list |
+| a global *one run at a time* guard | **there was none** |
+
+So the thing standing between the operator and this feature was not the run model. It was that
+the **worker ran one task at a time**: run two simply waited for run one.
+
+### The decision, which is the whole of the safety
+
+Lifting that alone would have been a bug wearing a feature's clothes. Two runs sharing one
+connected account interleave in the **same buyer chat** — `/sell`, a number, a code — and a
+buyer's dialogue is a sequence, not a set.
+
+So concurrency is bounded by the thing that actually collides:
+
+> **At most one live run per connected Telegram account.**
+
+Different accounts hold different chats with the same bot and cannot corrupt each other, which
+is exactly the operator's own description of the workflow. `sellers_running` is the guard;
+`run_offers` refuses a second run by name — *"already selling — run #12 is still going"* —
+before it writes a run row or touches an account. `sell_run` joins `PARALLEL_KINDS` **because
+of** that guard, not despite it.
+
+### Whichever is free, at last
+
+The modal's first option has always read *whichever is free*, and only became true today.
+`sellers_for` knows about roles, cooldowns and lost authorisations; it did not know who was
+mid-run. Without this, the second run an operator starts *without naming an account* would pick
+the default, find it busy, and be refused — on the one path taken by somebody who does not care
+which account is used. The implicit choice now takes the first **free** account, and the
+preview names the same one, so the modal and the run cannot disagree about what is about to
+happen.
+
+A busy account is still **listed** in the picker, disabled, with the run that holds it as the
+reason. *It is not in the list* is the one answer a picker must never give.
+
+### Reaching them both
+
+The run list came off this page deliberately (§121), and the note left behind said what it
+cost: no way back into a console that was closed. With one run that was small. With several it
+is the feature. There is a line above the table now — one chip per live run, naming the buyer
+**and the account**, because two runs on one buyer differ by nothing else — and it polls only
+while something is live.
+
+### Two tests that caught me
+
+Two of §142's own tests failed: they asserted `sell_run` must **never** share a worker. That
+was the right assertion when it was written and it is the decision this session changes, so
+they are updated rather than deleted — and the new one asserts the guard exists *beside* the
+membership, because without the guard that membership is precisely the bug the original list
+was written to prevent. The serial-kind test now uses `backup`, which really will always run
+alone.
+
+### Verified
+
+**1,240 tests, 1,235 pass, 5 skipped.** Eleven new, and the load-bearing ones are the ways
+matching goes wrong: a finished run frees its account, a run with no account holds nothing, the
+error names the oldest run, a busy account is disabled rather than hidden, and the guard
+refuses through `run_offers` *before* a run row exists.
+
+`ruff`, `tsc --noEmit`, `npm run build` clean. **The server needs a restart** — the guard, the
+worker change and the run fields are all Python.
+
+### Left open
+
+* **Two accounts is the ceiling here**, because two are connected. The design scales with
+  connected accounts, not with a concurrency number.
+* **Flood limits are still shared** where accounts share an `api_id` (**V5**). Two runs through
+  two Telegram accounts are two clients, but the buyer bot is one bot; nothing here rate-limits
+  across runs.
+* **Not driven live.** The guard and the picker were exercised in tests and against the
+  database; two real runs at once have not been watched happening.
+
+### Files
+
+`app/server/services/selling.py` · `app/server/api/routes/selling.py` ·
+`app/server/api/schemas.py` · `app/server/worker.py` ·
+`app/web/src/features/inventory/InventoryPage.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_two_runs_are_two_accounts.py` (new) ·
+`tests/test_a_thousand_accounts_is_not_five_hours.py` · `SESSION.md`.

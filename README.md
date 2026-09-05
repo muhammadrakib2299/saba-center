@@ -272,8 +272,8 @@ sale), **Inventory** (the working table: country with flag, name and dial code; 
 worth at today's best price; a pinned actions column, with a **Dead** tab), **Prices**,
 **Sales**, **Buyers**, **Users** and **Teams** (who can sign in — owners and admins only),
 **Imports**, **Activity log**, **Telegram accounts** (the accounts you sell *from* — connect
-one before anything else), **My account** (you: profile, password, two-factor, login activity)
-and **Settings**. `Help` in the topbar starts
+one before anything else) and **Settings** — plus **My account** (you: profile, password,
+two-factor, login activity), opened from your own icon at the foot of the rail. `Help` in the topbar starts
 a spotlight tour; `Ctrl+K` jumps anywhere or finds a number.
 
 The rail badges Inventory with the number of accounts that are **ready to sell** — live

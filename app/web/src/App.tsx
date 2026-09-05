@@ -122,8 +122,8 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // always was. `Icon.Phone` over `Icon.Profile` for the same reason — the avatar glyph
       // said "your account here", when the page is about several accounts elsewhere.
       { to: "/profile", label: "Telegram accounts", icon: Icon.Phone, key: "u" },
-      // The person, at last: the page that *is* about you.
-      { to: "/account", label: "My account", icon: Icon.Account, key: "y" },
+      // *My account* is deliberately not here: the person's own icon at the foot of the rail
+      // opens it, and a page reachable from two places on the same strip is one place too many.
       { to: "/settings", label: "Settings", icon: Icon.Settings, key: "," },
       { to: "/activity", label: "Activity log", icon: Icon.ActivityLog, key: "a" },
     ],
@@ -334,6 +334,15 @@ function Shell() {
         group: "Go to",
         keywords: "selling workflows monitor console board live",
         run: () => navigate("/runs"),
+      },
+      {
+        // Not in the rail (the foot icon opens it); still one keystroke away from anywhere.
+        id: "account",
+        label: "My account",
+        icon: <Icon.Account size={14} {...ICON} />,
+        group: "Go to",
+        keywords: "profile password two-factor login activity me",
+        run: () => navigate("/account"),
       },
       {
         id: "tour",

@@ -76,7 +76,6 @@ Fixed left sidebar, grouped by what you are *doing*.
 │ SYSTEM             │                                                     │
 │  ▸ Imports         │                                                     │
 │  ▸ Telegram accts  │   ← the accounts you sell *from*                    │
-│  ▸ My account      │   ← the person who is signed in                     │
 │  ▸ Settings        │                                                     │
 │  ▸ Activity log    │                                                     │
 │ ──────────────     │                                                     │
@@ -89,7 +88,8 @@ appears for owners and admins (`users.read`); a member's rail simply has no such
 rather than a page that refuses. The first icon in the rail foot is the signed-in person —
 their picture or initials, name and role in its tooltip — and opens their account, their
 login activity, or signs them out; it replaced a two-line name-and-role chip the operator
-asked to have removed. The lock button beside it drops the key for *everyone* and is live
+asked to have removed, and then the *My account* rail item too, because a page reachable
+from two places on the same strip is one place too many. The palette still lists it. The lock button beside it drops the key for *everyone* and is live
 only for owners and admins (`vault.lock`).
 
 **There is no Sell item.** Selling a selection starts from Inventory (tick rows → *Sell

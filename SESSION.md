@@ -14006,6 +14006,10 @@ Owner* on every screen — went; the person is the fourth icon in the foot now, 
 theme and collapse: their picture or initials in the same 30px button, name and role in the
 tooltip and at the head of the menu, the same three things to do.
 
+**And then the rail item.** *My account* left the System group at the operator's request:
+the foot icon opens it, the palette lists it, and a page reachable from two places on the
+same strip is one place too many. `g y` went with it; `g o` and `g w` stay.
+
 **The whole suite is running as this is committed** — the last complete run (§156: 1,353
 passed, 5 skipped) predates the daily series, a one-function backend change with its own test.
 Its result is recorded in the entry that follows, not claimed here.

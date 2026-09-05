@@ -39,7 +39,8 @@ export const MAIN_TOUR: TourStep[] = [
           prices. <strong className="text-ink">Money</strong> is what came in and from whom.{" "}
           <strong className="text-ink">People</strong> is who can sign in — owners see it,
           members do not. <strong className="text-ink">System</strong> is the machinery:
-          imports, your own Telegram accounts, your account, settings, and the audit log.
+          imports, your own Telegram accounts, settings, and the audit log. Your own account is
+          the first icon at the foot of the rail.
         </p>
         <p className="mt-2">
           The badges are live: things waiting for you on Sell, files in quarantine on

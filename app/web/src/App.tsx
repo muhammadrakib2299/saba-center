@@ -84,8 +84,8 @@ type NavItem = {
 /**
  * The navigation, grouped by what you are *doing* rather than listed flat.
  *
- * Ten equal-weight items is a list you re-read every time. Four short groups — the day's
- * work, the money, the people, the machinery — is a shape you learn once.
+ * Ten equal-weight items is a list you re-read every time. Three short groups — the day's
+ * work, the money, the machinery — is a shape you learn once.
  */
 const NAV: { label: string; items: NavItem[] }[] = [
   {
@@ -104,24 +104,22 @@ const NAV: { label: string; items: NavItem[] }[] = [
     ],
   },
   {
-    label: "People",
-    // Who can sign in, and how they are grouped. Drawn only for someone who may read them;
-    // a member sees the group vanish rather than a page that refuses.
-    items: [
-      { to: "/users", label: "Users", icon: Icon.People, key: "o", permission: "users.read" },
-      { to: "/teams", label: "Teams", icon: Icon.Team, key: "w", permission: "users.read" },
-    ],
-  },
-  {
     label: "System",
     // Order asked for by the operator, and it happens to be the order of the work: bring
-    // stock in, connect the accounts that sell it, configure, then read what happened.
+    // stock in, connect the accounts that sell it, decide who else may sign in, configure,
+    // then read what happened.
     items: [
       { to: "/imports", label: "Imports", icon: Icon.Imports, badge: "quarantine", key: "t" },
       // "Profile" described a person; this page is a list of connected Telegram accounts and
       // always was. `Icon.Phone` over `Icon.Profile` for the same reason — the avatar glyph
       // said "your account here", when the page is about several accounts elsewhere.
       { to: "/profile", label: "Telegram accounts", icon: Icon.Phone, key: "u" },
+      // Who can sign in, and how they are grouped. They had a group of their own for a day;
+      // the operator put them here, between the accounts the app sells from and the
+      // settings. Drawn only for someone who may read them — a member sees no such rows
+      // rather than a page that refuses.
+      { to: "/users", label: "Users", icon: Icon.People, key: "o", permission: "users.read" },
+      { to: "/teams", label: "Teams", icon: Icon.Team, key: "w", permission: "users.read" },
       // *My account* is deliberately not here: the person's own icon at the foot of the rail
       // opens it, and a page reachable from two places on the same strip is one place too many.
       { to: "/settings", label: "Settings", icon: Icon.Settings, key: "," },

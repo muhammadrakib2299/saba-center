@@ -70,12 +70,11 @@ Fixed left sidebar, grouped by what you are *doing*.
 │ MONEY              │                                                     │
 │  ▸ Sales           │                                                     │
 │  ▸ Buyers          │                                                     │
-│ PEOPLE             │   ← owners and admins only                          │
-│  ▸ Users           │                                                     │
-│  ▸ Teams           │                                                     │
 │ SYSTEM             │                                                     │
 │  ▸ Imports         │                                                     │
 │  ▸ Telegram accts  │   ← the accounts you sell *from*                    │
+│  ▸ Users           │   ← owners and admins only                          │
+│  ▸ Teams           │                                                     │
 │  ▸ Settings        │                                                     │
 │  ▸ Activity log    │                                                     │
 │ ──────────────     │                                                     │
@@ -83,9 +82,11 @@ Fixed left sidebar, grouped by what you are *doing*.
 └────────────────────┴────────────────────────────────────────────────────┘
 ```
 
-**People is drawn only for a person who may read it.** The group holds Users and Teams and
-appears for owners and admins (`users.read`); a member's rail simply has no such group,
-rather than a page that refuses. The first icon in the rail foot is the signed-in person —
+**Users and Teams are drawn only for a person who may read them.** They sit in System,
+between the Telegram accounts and Settings — the operator's order — and appear for owners
+and admins (`users.read`); a member's rail simply has no such rows, rather than a page that
+refuses. They had a group of their own for a day (§156); one heading over two rows was
+furniture. The first icon in the rail foot is the signed-in person —
 their picture or initials, name and role in its tooltip — and opens their account, their
 login activity, or signs them out; it replaced a two-line name-and-role chip the operator
 asked to have removed, and then the *My account* rail item too, because a page reachable

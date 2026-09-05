@@ -63,6 +63,10 @@ PARALLEL_KINDS = frozenset(
         "verify_account",
         "reproxy_and_verify",
         "conversation_scan",
+        # One open sale's buyer chat. Read-only, network-bound, and independent of every other
+        # sale — and it must not queue behind a two-minute verification, because a live
+        # workflow that lags by one slow neighbour is the thing it exists to stop being.
+        "watch_hand_sale",
     }
 )
 
@@ -300,6 +304,39 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
         "liveness": report.liveness,
         "availability": report.availability,
         "detail": report.detail,
+    }
+
+
+@handler("watch_hand_sale")
+async def _watch_hand_sale(payload: dict[str, Any]) -> dict[str, Any]:
+    """Look once at the buyer's chat for an open hand sale, then decide whether to look again.
+
+    Self-requeueing rather than a long-running loop: the worker owns one task at a time and a
+    thirty-minute handler would hold a slot for the whole sale. Each pass is a few seconds of
+    network and then the queue again, so a busy worker interleaves other work between passes
+    and a restart simply picks up from the next one.
+
+    **No `account_id` on the requeue, deliberately.** `claim_one` refuses to hand out two tasks
+    for one account (**B23**), so tagging this with the account would block the very thing the
+    operator needs next — `read_login_code` for that same number — behind a watcher polling
+    every eight seconds.
+    """
+    from .services import hand_sale_watch
+
+    phone = str(payload["phone"])
+    result = await hand_sale_watch.watch_once(phone)
+
+    if not result.stop:
+        with session_scope() as session:
+            follow = enqueue(session, "watch_hand_sale", {"phone": phone})
+            follow.next_run_at = utcnow() + timedelta(seconds=hand_sale_watch.WATCH_EVERY_SECONDS)
+
+    return {
+        "phone": result.phone,
+        "stage": result.stage,
+        "detected": result.detected,
+        "buyer_message_id": result.message_id,
+        "detail": result.detail,
     }
 
 

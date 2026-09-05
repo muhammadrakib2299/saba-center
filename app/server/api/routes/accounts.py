@@ -556,6 +556,24 @@ def login_code(
     return TaskOut.model_validate(task)
 
 
+@router.get("/{phone}/manual-sale", response_model=ManualSaleReservationOut | None)
+def manual_sale_state(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ManualSaleReservationOut | None:
+    """Where this account's open hand sale has got to — the drawer's poll.
+
+    `stage` is what moves without anybody clicking: `watch_hand_sale` reads the buyer's own
+    chat every few seconds while a sale is open and advances it to `otp_requested` the moment
+    the bot asks. Being a plain read, it also answers after a refresh, after the drawer was
+    closed and reopened, and after a backend restart — the state is on the offer row, not in
+    the page.
+    """
+    found = manual_sales.state(session, phone)
+    return ManualSaleReservationOut(**found) if found else None
+
+
 @router.post("/{phone}/manual-sale/start", response_model=ManualSaleReservationOut)
 def start_manual_sale(
     phone: str,

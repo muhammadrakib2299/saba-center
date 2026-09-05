@@ -144,6 +144,22 @@ POST   /accounts/{phone}/login-code/reveal   takes the held code — **once** �
                                              it aged out, or it has already been shown. Same
                                              shape as /reveal/{field}: a deliberate POST, never
                                              a field on a GET
+GET    /accounts/{phone}/manual-sale       where an open hand sale has got to, or `null`.
+                                             `{offer_id, phone, buyer, stage, started_at,
+                                             availability}`. **The drawer's poll**, and the
+                                             reason it no longer needs to be told things: while
+                                             a sale is open, `watch_hand_sale` reads that
+                                             buyer's own chat every few seconds and moves
+                                             `stage` to `otp_requested` the moment the bot asks
+                                             for the code — matched on buyer **and** number
+                                             **and** a time after the sale started, so one
+                                             operator selling three numbers advances the right
+                                             one. A read, so it survives a refresh, a closed
+                                             drawer and a backend restart; the state is on the
+                                             offer row, never in the page. `start` returns the
+                                             same shape and is idempotent, but polling a POST
+                                             that reserves an account is how a refresh quietly
+                                             takes a number out of `sellable`
 POST   /accounts/{phone}/manual-sale/start   {buyer} → reserves the account for a hand-sale:
                                              it becomes `offered` — which is what `offered`
                                              means — so no run's pre-flight and no second tab

@@ -105,6 +105,37 @@ export function ManualSellDrawer({
   // account already signed out elsewhere — even though the API takes `sign_out: false` and
   // the preview returns `requires_sign_out` per buyer. Now the buyer's policy sets the
   // default and the operator can override it.
+  /* ---- the sale watches itself ----------------------------------------
+   *
+   * `watch_hand_sale` reads this buyer's own chat every few seconds while the reservation is
+   * open and advances the offer to `otp_requested` the moment the bot asks for the code. This
+   * is the drawer noticing. It polls a plain GET rather than holding a socket — the app has
+   * no SSE or WebSocket, and `ImportsPage` has polled live work at 1.5s since it was written,
+   * so this is the house pattern rather than a second one.
+   *
+   * Polling stops as soon as the stage arrives: there is nothing after it that this query
+   * answers, and a drawer left open on a finished sale should not talk to the server for ever.
+   *
+   * The state is on the offer row, so this also answers after a refresh, after the drawer was
+   * closed and reopened, and after a backend restart. Nothing about it lives in this component. */
+  const watched = useQuery({
+    queryKey: ["manual-sale-state", account.phone],
+    queryFn: () => api.manualSaleState(account.phone),
+    refetchInterval: (query) =>
+      query.state.data?.stage === "otp_requested" ? false : 3000,
+  });
+  const otpRequested = watched.data?.stage === "otp_requested";
+
+  // Noticed once, not on every poll. The toast is the whole notification: the operator is
+  // usually in their Telegram when this fires, and a drawer that has already moved on is the
+  // thing they come back to.
+  const announced = useRef(false);
+  useEffect(() => {
+    if (!otpRequested || announced.current) return;
+    announced.current = true;
+    toast.success("The buyer asked for the code", `Read it below for +${account.phone}.`);
+  }, [otpRequested, account.phone, toast]);
+
   const [signOut, setSignOut] = useState<boolean | null>(null);
   // `sign_out: false`, and that is the point: asking for the sign-out flavour of the preview
   // *mints a confirmation token*, and this query runs on mount, on every buyer change and on
@@ -406,7 +437,27 @@ export function ManualSellDrawer({
           active={phase !== "idle" && phase !== "found"}
         >
           <div>
-            {phase === "idle" ? (
+            {phase === "idle" && otpRequested ? (
+              /* Detected, not asserted. The button below still exists for the case this
+                 cannot see — a sale made from a Telegram account the app does not hold — but
+                 it is no longer the way the workflow moves, and it no longer claims to be the
+                 thing that *makes* the code readable. */
+              <div className="space-y-2">
+                <Callout tone="good" compact>
+                  <span className="font-medium">The buyer has asked for the code.</span> Seen in{" "}
+                  {shown?.display_name ?? "the buyer"}&apos;s own chat — you did not have to
+                  tell us.
+                </Callout>
+                <Button
+                  variant="primary"
+                  onClick={() => fetchCode.mutate()}
+                  loading={fetchCode.isPending}
+                >
+                  <Icon.Otp size={12} {...ICON} />
+                  Read the code now
+                </Button>
+              </div>
+            ) : phase === "idle" ? (
               /* The buyer's turn comes first, and the button used to pretend otherwise.
                  "Get the login code" invites a click the moment the drawer opens — but
                  Telegram only sends a code once the *buyer* starts the sign-in, so a click
@@ -425,10 +476,18 @@ export function ManualSellDrawer({
                     ask — reading early finds nothing and spends an attempt.
                   </span>
                 </p>
-                <Button variant="primary" onClick={() => fetchCode.mutate()} loading={fetchCode.isPending}>
-                  <Icon.Otp size={12} {...ICON} />
-                  The buyer asked — get the code
-                </Button>
+                {/* Secondary now. The primary path is the watcher above; this is the fallback
+                    for a sale the app cannot see, and it writes the same stage. */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[12px] text-muted">
+                    <Icon.Spinner size={12} {...ICON} className="animate-spin text-accent" />
+                    Watching {shown?.display_name ?? "the buyer"}&apos;s chat…
+                  </span>
+                  <Button size="sm" onClick={() => fetchCode.mutate()} loading={fetchCode.isPending}>
+                    <Icon.Otp size={12} {...ICON} />
+                    It asked already — read it
+                  </Button>
+                </div>
               </div>
             ) : phase === "none" || phase === "failed" ? (
               /* A miss gets a paragraph, not a caption. It used to read "Nothing arrived in

@@ -196,6 +196,33 @@ def start(session: Session, phone: str, buyer_key: str, *, actor: str = "operato
         entity_id=offer.id,
         after={"phone": account.phone, "buyer": buyer.key, "from": previous.value},
     )
+
+    # Start watching this buyer's chat for the code request, so the operator does not have to
+    # come back and tell us about it. Keyed on the offer, so the idempotent `start` above — two
+    # tabs, a reload — joins the existing watch instead of starting a second one. No
+    # `account_id`: see the handler for why that would block the login-code read.
+    from ..worker import enqueue
+
+    enqueue(
+        session,
+        "watch_hand_sale",
+        {"phone": account.phone},
+        idempotency_key=f"watch:{offer.id}",
+    )
+    return _reservation_state(session, account, offer)
+
+
+def state(session: Session, phone: str) -> dict | None:
+    """Where this account's open hand sale has got to, or ``None`` when there is not one.
+
+    A **read**. `start` returns the same shape and is idempotent, so the drawer could have
+    polled that instead — but polling a POST that reserves an account is how a page refresh
+    quietly takes a number out of `sellable`. This is the door for watching.
+    """
+    account = inventory.get_account(session, phone)
+    offer = open_reservation(session, account)
+    if offer is None:
+        return None
     return _reservation_state(session, account, offer)
 
 

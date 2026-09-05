@@ -28,8 +28,8 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, **seven commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, `832038e` §143, and §144) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
-| **Tests** | **1,214 — 1,209 passed, 5 skipped, 0 failed** across **103 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Branch** | `dev`, **eight commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, `832038e` §143, `55d1e07` §144, and §145) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,229 — 1,224 passed, 5 skipped, 0 failed** across **104 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc --noEmit` and `npm run build` all clean |
 | **Schema head** | `d3f81a6c05b7` in code *and* in the database. **39 migrations** |
 | **CI** | The `server` job runs ~7 min per matrix leg (3.12 and 3.14). It was 23 min until §110 |
@@ -12634,3 +12634,95 @@ rendered.
 ### Files
 
 `app/web/src/features/inventory/AccountDrawer.tsx` · `SESSION.md`.
+
+---
+
+## 145 · 2026-09-05 — The buyer asking is not something you should have to tell us
+
+**Asked:** make the hand sale event-driven — when the buyer bot asks for the OTP, detect it and
+move the drawer on, without the operator returning to press *"The buyer asked — get the code"*.
+
+### Almost all of this already existed
+
+The investigation is most of the answer. The buyer's request arrives as a message in the
+**connected seller account's own chat** with that bot — the operator hand-sells from the account
+the app holds, which is why any of this is possible. `domain.buyer_messages.parse_event` has
+classified it as `CODE_REQUESTED` since reconciliation existed, and it is stored with the phone
+it names and a unique message id. On this machine: **310 such events already on disk**, one of
+them naming `584241216408` at 00:13 while that number was being hand-sold.
+
+So nothing needed *detecting*. The whole gap was **when**: `sync_buyer_history` reads those
+chats **every six hours** — a ledger's cadence, useless to somebody standing at a drawer.
+
+There is no SSE and no WebSocket in this app. `ImportsPage` has polled live work at 1.5 s since
+it was written, so that is the house pattern rather than a second one.
+
+### What was added
+
+`services/hand_sale_watch.py` — reads **one** chat, for **one** open sale, every 8 s, and stops.
+`watch_hand_sale` is a self-requeueing task rather than a long-running handler: a thirty-minute
+handler would hold the worker's one slot for the whole sale, where this interleaves and survives
+a restart by simply being claimed again.
+
+Three things that would have been bugs, decided rather than discovered:
+
+* **No `account_id` on the task.** `claim_one` refuses two tasks for one account (**B23**), so
+  tagging the watch would have blocked `read_login_code` — the very thing the operator needs
+  next — behind a poll running every eight seconds.
+* **It joins `PARALLEL_KINDS`.** One sale's chat is read-only and independent of every other;
+  queued behind a two-minute verification, a live workflow lags by its slowest neighbour.
+* **`GET /accounts/{phone}/manual-sale` is a new read.** `start` returns the same shape and is
+  idempotent, so the drawer could have polled it — but polling a POST that reserves an account
+  is how a refresh quietly takes a number out of `sellable`.
+
+The drawer polls that read every 3 s, stops the moment the stage arrives, and announces once.
+Step 2 now leads with *"The buyer has asked for the code"* when it has been seen. **The manual
+button stays**, demoted to *"It asked already — read it"* beside a *Watching…* spinner — it is
+the fallback for the one case this cannot cover, a sale made from a Telegram account the app
+does not hold, and it writes the same stage.
+
+### Matching, which is the part worth testing
+
+**D44** is the rule the manual flow was built on: a stage nobody observed is a progress bar
+lying about a sale. The stage moves only on a stored message that is `code_requested`, **from**
+the bot, naming **this** number, at **this** buyer, **after** this sale started — four columns,
+no inference — and the audit line carries the message id, so *"the buyer asked at 00:13"* is a
+claim with its evidence attached.
+
+Fifteen tests, and the ones that matter are the four ways it could go wrong: another buyer
+asking for the same number, the same buyer asking for a different number, yesterday's request
+for the same pair, and our own outgoing message. Plus idempotency — the same event applied twice
+moves nothing twice and writes one audit line — because every pass re-reads the same chat.
+
+One test taught me something: the end-to-end case first failed with *"1 new message, no code
+request yet"*. My invented wording did not match. The classifier is marker-driven, and TG GET's
+real words are `🇩🇪 The code sent to number +…`, copied out of the operator's own stored chat.
+The test uses those now, and the failure was the right one to have.
+
+### Verified
+
+**1,229 tests across 104 files** (1,224 pass, 5 skipped, 0 failed). `ruff`, `tsc --noEmit`,
+`npm run build` clean.
+
+Not driven against a live buyer. The end-to-end test runs through the fake gateway; the real
+path — an actual bot asking, on the operator's real chat — has not been watched happening.
+**The server needs a restart**: the watcher, the task kind and the endpoint are all Python.
+
+### Left open
+
+* **It cannot see a sale made from a Telegram account the app does not hold.** That is what the
+  manual button remains for, and it is the honest boundary of the feature.
+* **Only the code request is detected.** The brief's fuller timeline — *number copied*, *buyer
+  interaction started*, *OTP received* — is deliberately not built: **D44** again. Two of those
+  are the operator's own actions and one is already the `read_login_code` result; inventing
+  stages between them is what the rule forbids.
+* **8 s and 30 min are guesses**, not measurements. Every account here shares an `api_id`, so
+  flood limits are shared (**V5**), which is why the loop is not tighter.
+
+### Files
+
+`app/server/services/hand_sale_watch.py` (new) · `app/server/services/manual_sales.py` ·
+`app/server/worker.py` · `app/server/api/routes/accounts.py` ·
+`app/web/src/features/inventory/ManualSell.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_the_buyer_asking_is_not_something_you_tell_us.py` (new) · `docs/API.md` ·
+`README.md` · `docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `SESSION.md`.

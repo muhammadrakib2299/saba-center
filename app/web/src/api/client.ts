@@ -168,6 +168,11 @@ export const api = {
       `/accounts/${phone}/login-code/reveal`,
       { method: "POST" },
     ),
+  /** Where an open hand sale has got to — `null` when there is not one. A **read**, so it is
+   *  safe to poll: `startManualSale` returns the same shape and is idempotent, but polling a
+   *  POST that reserves an account is how a refresh quietly takes a number out of `sellable`. */
+  manualSaleState: (phone: string) =>
+    request<ManualSaleReservation | null>(`/accounts/${phone}/manual-sale`),
   startManualSale: (phone: string, buyer: string) =>
     request<ManualSaleReservation>(`/accounts/${phone}/manual-sale/start`, {
       method: "POST",

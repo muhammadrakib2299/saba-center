@@ -7,7 +7,12 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-06** (SESSION.md §167 — **the record is read every five minutes, and
+Last updated: **2026-09-06** (SESSION.md §168 — **a number that was never ours**. A re-imported
+number that TG GET had refused nine days earlier answered the run's first request with *The key
+is not registered in the system* — the buyer's own device had ended our session. The run now
+queues a verification on a revoked session so Telegram's answer takes the number out of stock
+(**D41**), the console says *Not contacted*, and the import writes a number's history on its note.
+§167 — **the record is read every five minutes, and
 the screens follow the connected account**. The buyer record is topped up on a Site Setting
 (five minutes, was six hours) with Telegram's own cursor; six live events carry the record,
 settling sales, sellers, accounts, books and syncs to the browser; the chat list is re-read
@@ -1333,8 +1338,21 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
 - [ ] **[Q17] The seven "key not registered" scan failures (2026-08-27).** Accounts that
       answered `whoami` seconds earlier, through the same exit, in the same process. The scan
       now returns terminally on a revoked session instead of retrying three times, so the
-      symptom is cheap — but the cause is still the one unexplained runtime behaviour in the
-      system.
+      symptom is cheap. §168 explained one sighting end to end: the error is Telegram's
+      `AUTH_KEY_UNREGISTERED` — *our session was terminated from another device* — and the
+      device was the buyer's, still signed in to a number that had been handed over nine days
+      earlier and came back in an old folder. The seven are not in the database any more (the
+      tasks were dismissed); the next one should be read against the record first —
+      `buyer_messages.event_phone`, and the row's *other sessions* — before it is called
+      unexplained.
+
+- [ ] **[Q18] Should a re-imported number the record knows as handed over be set aside?** §168
+      writes the history on its note and leaves it in stock. A number a buyer refused as spam —
+      and may still be signed in to — will fail the next run's pre-flight the same way, and one
+      a buyer *credited* is theirs to keep. The choices: import it *frozen* with the note; refuse
+      the pair at import as `sold_before`, beside `dead_session`; or leave it as now and let the
+      note speak. The folder that taught this (`D:\Deepseek\AC files`, 2026-09-06) was old stock:
+      seventeen files, thirteen dead at verification, one handed over before. Ask the operator.
 
 - [~] **The Windows P6 flakes — now three sightings.**
       §135 saw `test_the_sign_out_window_is_renewed_for_the_operation_itself` fail once in a

@@ -528,8 +528,11 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  submitting_number → awaiting_otp_request → otp_requested →
                                  reading_code → code_sent → awaiting_receipt → account_received
                                  → buyer_processing), `stage_at`, `state` (the ledger's
-                                 lifecycle), `verdict`, `handover_ack`/`signed_out`, the `sale`
-                                 (deadline, verified, blocked) and the `timeline` — the
+                                 lifecycle), `verdict`, `handover_ack`/`signed_out`,
+                                 `contacted` (whether a message ever reached the buyer about
+                                 this account — `false` on an offer that failed at pre-flight,
+                                 which the console reads as *Not contacted*, not *Answered*),
+                                 the `sale` (deadline, verified, blocked) and the `timeline` — the
                                  transcript written as it goes. Five dimensions, kept apart on
                                  purpose; the login code is never in any of them. Per run:
                                  `skipped[]` (ticked, never taken, with reasons), `error`

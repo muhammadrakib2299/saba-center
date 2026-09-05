@@ -29,9 +29,9 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); two commits past it — `a54be96` (§166, D62) and §167 (D63) — **committed locally and not pushed**: the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
-| **Tests** | **1,442 — 1,437 passed, 5 skipped, 0 failed** across **120 files** — §166's full run plus §167's nine; §167's own full run is recorded in the follow-up commit. The 5 skips are the acceptance tests, whose real folders are not on this machine |
-| **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean (build 12.8 s) |
+| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); three commits past it — `a54be96` (§166, D62), `0614186` (§167, D63) and §168 — **committed locally and not pushed**: the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,446 — 1,441 passed, 5 skipped, 0 failed** across **121 files** — §168's own full run (§167's, 1,443 — 1,438 passed, is recorded in §167). The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean (build 10.6 s) |
 | **Schema head** | `f3a8b2c9d4e1` in code; the database is at `e9c4d7f21a58`, because the operator restarted the app at 02:43 local on this working tree before the follow-up existed (§166). The next start applies it. **46 migrations** |
 | **CI** | Green on `f929f61` and `429da6d` (PR #14, 2026-09-05 19:27Z–19:57Z): `secrets`, `server (py3.12)` ~13 min, `server (py3.14)` ~13 min, `web`. §166's own run is recorded in §166. The `server` legs take ~13 min each now, against ~7 in §110–§149 — worth a look at what the suite grew |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
@@ -57,10 +57,12 @@ history.*
 **Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The two items still blocked on the
 operator are the git-history purge of the leaked secrets and the vault-passphrase rotation.
 Immediately: **restart the app** — it applies `f3a8b2c9d4e1`, and the five-minute top-up, the
-hourly rescan and the six new live events (§167) all start with it; the next record pass then
-moves the fourteen refused numbers to *Frozen* with their notes and their sales read *Refused*
-on the Sales page's new tile. Dismiss the thirteen dead tasks; then import
-`Batch-02-05-Sept-2026`.
+hourly rescan and the six new live events (§167) all start with it, as does §168 (a run that
+meets a revoked session queues the verification itself, and an import writes a number's history
+on its note); the next record pass then moves the fourteen refused numbers to *Frozen* with
+their notes and their sales read *Refused* on the Sales page's new tile. Dismiss the thirteen
+dead tasks; then import `Batch-02-05-Sept-2026` — and read the *Notes* column before ticking
+anything from an old folder.
 
 ---
 
@@ -14578,8 +14580,8 @@ at ten thousand.
 ```
 pytest  the new file — cadence · cursor · balance · stream · cards · rescan · counts   9 passed
 pytest  settings · guard · record · sellers · prices · notices · docs … (19 files)      265 passed
-pytest -q  (the whole suite, 120 files)   running at the time of this commit — its result is
-                                          the follow-up commit's one line
+pytest -q  (the whole suite, 120 files)   1,443 — 1,438 passed, 5 skipped, 0 failed
+                                          (ran after the commit; recorded in §168)
 ruff check app tests                      All checks passed!
 ruff format --check app tests             215 files already formatted
 tsc -b --noEmit                           clean
@@ -14600,3 +14602,86 @@ npm run build                             ✓ built in 12.82s
 **Left open.** The live app runs the tree of 02:43 local: the five-minute top-up, the hourly
 rescan, the follow-up migration and the new events all start at the next restart. Committed
 locally, not pushed, as asked. The two data warts above are in `TODO.md`.
+
+## 168 · 2026-09-06 — A number that was never ours
+
+**The operator, at 03:40 local:** a run to TG-LioN for `+447585086117` had failed at pre-flight
+with *"could not sign the other devices out: The key is not registered in the system (caused by
+GetAuthorizationsRequest)"* — *"just imported, after import it go in Sellable table but i can't
+sell the number. why? where have the issues, where is gap?? explore step by step line by line,
+file by file end to end."*
+
+**What the record says, in order (UTC).** The number is not new to this app.
+
+- **2026-08-28 19:28:46** — offer `1188` handed it to TG GET; the receipt was edited into
+  *rejected due to spam! 🔓 : ZN3ujA* seconds later. Under **D62** (§166) that sale is one of the
+  fourteen voided; the buyer's own login — *Dragon*, a Vostro 3510 — stayed signed in to it.
+- **2026-09-05 21:31:26** — the operator imported `D:\Deepseek\AC files` (batch 8): seventeen old
+  files, thirteen dead at verification. Task `2281` verified this one *alive · sellable* at
+  21:31:41, and noted two other devices (the buyer's, and a Telegram Desktop in Runcorn) and a
+  cloud password the sidecar had never mentioned. Nothing in the import looked at the record.
+- **21:35:38** — run `34`, offer `1190`: the run's first request, `GetAuthorizations` (**D57**'s
+  pre-flight, which signs the other devices out before the hand-over), answered
+  `AUTH_KEY_UNREGISTERED` — Telegram's words for *your session was terminated from another
+  device*. One of those two devices had ended ours in the four minutes between. The run recorded
+  a generic pre-flight failure, left the row in *Sellable*, and the console read *Buyer:
+  Answered* about a buyer that never heard of the number.
+- **21:47:34** — the operator pressed *Sign the others out* on the row: task `2315` found the
+  session revoked, queued the verification (**D41**), and task `2316` had Telegram's own answer
+  three seconds later — *holds no authorisation*. At 21:47:39 the pair went to
+  `data/quarantine/dead_session/`. The row is gone; nothing is owed on it.
+
+**The three gaps, file by file.**
+
+1. `services/importing.py` — the import created the row and never asked whether the app had
+   sold, or been refused, this number before. The buyer record (`buyer_messages.event_phone`)
+   and the sales both knew.
+2. `services/selling.py` — `_offer_one`'s possession step caught every exception alike. A
+   revoked session is not *could not sign the other devices out*: it is *the account is not
+   ours*, and the answer to that is a verification, not a row left in stock for the next run to
+   trip over. The hourly sweep and the *Sign the others out* task already did this (**D57**,
+   **D59**); the run did not.
+3. `api/routes/selling.py` · `RunConsole.tsx` — the console derived *Buyer* from the verdict
+   alone, so an offer that failed before a message was sent read *Answered*.
+
+**What was built.** The run treats a revoked session as what it is: `possession.session_revoked`
+on the pre-flight and on the dialogue's own exception, `_verify_after_revoked` queues one
+`verify_account` an hour (`verify:<phone>:<hour>`), and the offer's detail says *the account's
+session is no longer registered at Telegram — another device that holds this number terminated
+ours … Verification is queued; if Telegram confirms, the number leaves inventory*. The live
+offer carries `contacted` (a message reached the buyer) and the console reads **Not
+contacted** for an aborted offer without one. The import asks the record about every number it
+takes in — `_note_prior_handover`: the latest incoming *received · sold · rejected · blocked ·
+frozen* event and the latest sale — and writes *Handed over before: TG GET refused it on
+2026-08-28 19:28Z (🔓 : ZN3ujA); a sale of $0.40 is on the books from 2026-08-28. Imported again
+2026-09-06.* on the row's note, with an `account.sold_before` audit event. The row is still
+imported: whether such a number is sellable again is the operator's call, and that question is
+**[Q18]** in `TODO.md`.
+
+**Not a gap, and said so.** Verification calling a number with two foreign devices *sellable* is
+**D57**'s design — the run's pre-flight is where the other devices are signed out, and a
+day-old session is allowed to — so the row was right to be in stock; what it lacked was the
+note. The 🔓 code (**[Q17]**) is still unexplained, but this number strengthens one reading: it
+had a cloud password the sidecar never held, set after the hand-over.
+
+### Verified
+
+```
+pytest  tests/test_a_number_that_was_never_ours.py                                 3 passed
+pytest  possession (D57) · importing · import active · the run looks after itself  68 passed
+pytest -q  (the whole suite, 121 files)   1,446 — 1,441 passed, 5 skipped, 0 failed
+ruff check app tests                      All checks passed!
+ruff format --check app tests             216 files already formatted
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 10.58s
+```
+
+**Files.** `services/selling.py`, `services/importing.py`, `api/schemas.py`,
+`api/routes/selling.py`; `web/src/api/client.ts`, `features/inventory/RunConsole.tsx`;
+`tests/test_a_number_that_was_never_ours.py`; and `OPERATIONS.md` (the incident entry),
+`UI-UX.md` (the console's word, the import's note), `API.md` (`contacted`), `TODO.md` (Q17
+updated, **Q18**), `README.md` (the count).
+
+**Left open.** The live app runs the tree of 03:26 local and does not have this yet; the next
+restart picks it up. **Q18** is the operator's: set a re-imported number the record knows aside
+on import, refuse it, or leave it as now with the note. Committed locally, not pushed, as asked.

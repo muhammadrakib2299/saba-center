@@ -2081,6 +2081,8 @@ export type LiveOffer = {
   handover_ack: boolean;
   sign_out_required: boolean;
   signed_out: boolean;
+  /** Whether a message ever reached the buyer about this account. */
+  contacted: boolean;
   detail: string | null;
   dry_run: boolean;
   sale: LiveSale | null;

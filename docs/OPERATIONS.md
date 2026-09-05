@@ -101,6 +101,16 @@ different problem from a stale number. Then hit its own refresh and check the lo
 disagrees with the buyer's list is an announcement from weeks ago; the command should win
 (**D26**), and its own per-buyer refresh will restore it.
 
+**A run failed at pre-flight with *The key is not registered in the system*.** Telegram's
+`AUTH_KEY_UNREGISTERED`: our session was terminated from another device that holds the number —
+which is what a buyer who was handed the account does, and what TG GET's own login did to
+`+447585086117` four minutes after verification had called it *alive* (§168). Nothing reached
+the buyer, and the console's *Buyer* column says so: *Not contacted*. The run queues a
+verification, and Telegram's own answer — *holds no authorisation* — quarantines the pair
+(**D41**); the hourly possession sweep does the same if it gets there first, as it did that
+night at 21:47Z. Before importing an old folder, expect this: a number the record already knows
+as handed over arrives with *Handed over before* on its note. Read the note before ticking it.
+
 **An account was signed out that should not have been.** It is gone; there is no recovery.
 What remains is forensics, and they exist: `matched_marker_id`, `rules_version`, the
 transcript, the audit event. Fix the marker, run the danger report against the corpus to see

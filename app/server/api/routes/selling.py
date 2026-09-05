@@ -794,6 +794,7 @@ def live_run(
                 handover_ack=offer.handover_ack_at is not None,
                 sign_out_required=bool(offer.sign_out_required),
                 signed_out=bool(offer.signed_out),
+                contacted=offer.sent_at is not None,
                 detail=offer.error_detail,
                 dry_run=bool(offer.dry_run),
                 sale=(

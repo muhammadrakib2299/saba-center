@@ -1673,6 +1673,22 @@ def _upsert_transcript(
         row.raw_reply = raw_reply
 
 
+def _verify_after_revoked(phone: str) -> None:
+    """Queue the verification that turns a revoked session into a fact (D41), once an hour."""
+    from ..worker import enqueue
+
+    with session_scope() as session:
+        account = get_account(session, phone)
+        enqueue(
+            session,
+            "verify_account",
+            {"phone": phone},
+            idempotency_key=f"verify:{phone}:{utcnow():%Y%m%d%H}",
+            account_id=account.id,
+        )
+    log.warning("offer.session_revoked", phone=phone)
+
+
 def _offer_failed_before_contact(
     offer_id: int, phone: str, detail: str, *, actor: str, run_id: int
 ) -> OfferOutcome:
@@ -2004,6 +2020,26 @@ async def _offer_one(
             except Exception as exc:
                 with contextlib.suppress(Exception):
                     await account_client.close()
+                if possession.session_revoked(exc):
+                    # The very first thing the run asked the account was refused: its key is
+                    # no longer registered at Telegram, which is what a session terminated
+                    # from another device answers on its next connection. Seen 2026-09-06 on
+                    # a number handed to TG GET nine days earlier and refused as spam — the
+                    # buyer's device was still on it and ended our session four minutes after
+                    # verification. Not ours to sell, and not a row to leave in *Sellable* for
+                    # the next run to trip over: verification is queued, and Telegram's own
+                    # answer takes the number out of inventory (D41).
+                    _verify_after_revoked(phone)
+                    return _offer_failed_before_contact(
+                        offer_id,
+                        phone,
+                        "the account's session is no longer registered at Telegram — another "
+                        "device that holds this number terminated ours "
+                        f"({str(exc)[:160] or exc.__class__.__name__}). Verification is "
+                        "queued; if Telegram confirms, the number leaves inventory",
+                        actor=actor,
+                        run_id=run_id,
+                    )
                 return _offer_failed_before_contact(
                     offer_id,
                     phone,
@@ -2052,6 +2088,11 @@ async def _offer_one(
     try:
         reply = await interpreter.run(dialogue, phone)
     except Exception as exc:
+        from .possession import session_revoked
+
+        if session_revoked(exc):
+            # The same fact, met while reading the login code: the account is gone from us.
+            _verify_after_revoked(phone)
         return _offer_failed_mid_dialogue(
             offer_id,
             phone,

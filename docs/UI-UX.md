@@ -554,7 +554,10 @@ it shows three things:
 - **The account it is on** — country, number, stage, and the elapsed time on that stage, so a
   five-minute wait for a receipt reads as *waiting on the buyer* rather than a hang. Beneath it
   the four dimensions side by side — **Account · Buyer · Verification · Revenue** — because they
-  answer different questions and one status field can only answer one (**D44**).
+  answer different questions and one status field can only answer one (**D44**). *Buyer* reads
+  **Not contacted** for an offer that failed before a message reached the buyer — a dead exit,
+  a session another device had already terminated (§168) — where it used to read *Answered*
+  about a buyer that never heard of the number.
 - **The timeline**, from the transcript the run wrote, offset from the first message. The login
   code is never in it: the hand-over reads *"«login code»"*, and a green line says *code received
   and submitted through the authorized flow* without ever showing the value.
@@ -951,6 +954,15 @@ be checked against a row instead of believed: the first four, then *and N more* 
 
 Accounts Telegram *refused* (**D41**) have no inventory row at all — their pairs are here, under
 `dead_session` / `banned_account`, with the verdict on them.
+
+**A number the record already knows arrives with that on its note** (§168). The import asks the
+buyer record and the sales about every number it takes in. One that was handed over before — a
+folder of old files re-imported on 2026-09-06 held a number TG GET had refused as spam nine days
+earlier, with the buyer's own device still signed in to it — is still imported, but its row
+carries *Handed over before: TG GET refused it on 2026-08-28 19:28Z (🔓 : …); a sale of $0.40 is
+on the books from 2026-08-28. Imported again 2026-09-06.* in the table's *Notes* column, and an
+`account.sold_before` audit event. Whether such a number is sellable again is the operator's
+call; the note is what lets them make it before ticking the row.
 
 **Not built, and why.** The concept sketch for this screen offered a *drag a .zip or a folder
 here* upload. There is no endpoint for it: `POST /imports` takes a server-side `source_path` and

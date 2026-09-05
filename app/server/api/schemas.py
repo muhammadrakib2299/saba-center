@@ -1214,6 +1214,10 @@ class LiveOfferOut(BaseModel):
     """The buyer named this number back to us — it is holding the account (**D29**)."""
     sign_out_required: bool = False
     signed_out: bool = False
+    contacted: bool = False
+    """Whether a message ever reached the buyer about this account. An offer that failed at
+    pre-flight — a dead exit, a revoked session — has a verdict and no conversation, and the
+    console used to read it as *Buyer: Answered*."""
     detail: str | None = None
     dry_run: bool = False
     sale: LiveSaleOut | None = None

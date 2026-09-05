@@ -120,11 +120,15 @@ function dimensions(offer: LiveOffer) {
         ? "Signing in"
         : stage === "account_received" || stage === "buyer_processing"
           ? "Processing"
-          : offer.verdict
-            ? "Answered"
-            : WAITING.has(stage)
-              ? "Waiting"
-              : "—";
+          : // A verdict with no conversation behind it — the exit was down, the session was
+            // revoked — is not the buyer answering; the buyer never heard of the number.
+            !offer.contacted && offer.state === "aborted"
+            ? "Not contacted"
+            : offer.verdict
+              ? "Answered"
+              : WAITING.has(stage)
+                ? "Waiting"
+                : "—";
 
   // The buyer's verdict on the account, and then the sale's own verification.
   const verification = offer.sale?.verified_at

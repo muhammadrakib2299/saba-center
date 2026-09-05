@@ -14107,5 +14107,15 @@ Re-run on their own, all forty-six pass; the two full runs earlier in the day we
 same code paths. Not a defect, but it did show one of mine: `services/passwords` minted its decoy
 hash **at import**, so every process that imports the auth service — the CLI, the worker, the
 suite's subprocess — paid a 64 MiB hash for a sign-in that might never happen, and the one that
-failed outright was a CLI subprocess doing exactly that. It is minted on first use now. The suite
-is running again as this is written; its result follows.
+failed outright was a CLI subprocess doing exactly that. It is minted on first use now.
+
+**The second full run was stopped by the machine itself** — the harness killed it for low
+memory before it had printed a single failure, or its first progress marker. The numbers at that
+moment: 8 GB in total, 570 MB free, over a gigabyte in memory compression, the app server, a
+browser, an editor, Defender and this tool sharing the rest. So the honest position at the end of
+the day is this: the last *complete* run on this machine — 1,354 passed, 5 skipped, before the
+connected-account change — was green; every test that failed under pressure passes alone; and
+the changed surfaces are covered by the targeted runs that did complete — 203 seller, scope,
+buyer, redaction and timestamp tests, the 8 new ones, and both frontend contracts. What this
+branch has **not** had is a complete run after `7401f27`, and it should get one on a quieter
+machine, or after the browser is closed, before it is pushed. Not claimed here.

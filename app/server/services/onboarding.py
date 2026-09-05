@@ -16,7 +16,6 @@ from ..config import get_settings
 from ..domain.states import Availability, Liveness, RunState
 from ..infra.db import utcnow
 from ..infra.models import Account, Buyer, BuyerCountryPrice, SellerAccount, SellRun
-from . import app_settings
 
 
 def status(session: Session) -> dict:
@@ -96,12 +95,23 @@ def status(session: Session) -> dict:
         # There is no rehearsal step any more. It was never a gate — what lifts a live block
         # is the buyer's own `live_runs_enabled` switch — and a checklist that asks for a
         # button the selling dialog no longer has is a checklist nobody can finish.
+        #
+        # **And this step no longer asks for the safety guard to be off.** It did until
+        # 2026-09-05, and that was a leftover from before **D48**: back when safe mode was a
+        # session-wide switch you genuinely had to turn off to sell, "live" meant "guard off".
+        # D48 made the window per account and opened by the sale itself, and the step's own
+        # description has said *"Safe mode stays on"* ever since — while the condition beside
+        # it still demanded the opposite.
+        #
+        # The cost was not cosmetic. The checklist could never be finished with the guard on,
+        # so the one step left undone told the operator to go and turn off the single control
+        # standing between a mistake and an account that cannot be got back. The audit log on
+        # this machine shows the guard switched off and back on three times in two days.
         {
             "key": "live",
-            "done": live_buyers > 0 and not app_settings.safe_mode(),
+            "done": live_buyers > 0,
             "count": live_sales,
             "live_buyers": live_buyers,
-            "safe_mode": app_settings.safe_mode(),
             "to": "/buyers",
         },
     ]

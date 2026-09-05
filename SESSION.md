@@ -13209,3 +13209,125 @@ complaint §121 left behind when the run list first came off Inventory.
 `app/web/src/components/ui.tsx` · `app/web/src/App.tsx` · `app/web/src/api/client.ts` ·
 `tests/test_three_workflows_fit_on_one_screen.py` · `docs/API.md` · `docs/UI-UX.md` ·
 `docs/WORKFLOWS.md` · `docs/DECISIONS.md` (**D54**) · `README.md` · `SESSION.md`.
+
+---
+
+## 151 · 2026-09-05 — The guard was working. The application was telling them to turn it off
+
+The operator asked me to check whether the safety guard was broken. **The mechanism is not.**
+There is not one `telegram.safe_mode` refusal in this installation's entire history, and today's
+sales at 06:45–06:56 all went through with the guard **on**, by both routes — `operator` for the
+hand sales, `worker` for the run.
+
+What is broken is that the application kept asking them to switch it off, and the audit log says
+they did.
+
+### What the audit log said
+
+```
+2026-09-04 18:25:17  Safety guard: True → False
+2026-09-04 18:25:28  Safety guard: False → True     11 seconds
+2026-09-04 20:05:04  Safety guard: True → False
+2026-09-04 20:36:11  Safety guard: False → True     31 minutes
+2026-09-05 05:10:52  Safety guard: True → False
+2026-09-05 05:11:19  Safety guard: False → True     27 seconds
+```
+
+Eleven seconds and twenty-seven seconds are not policy changes. They are somebody flipping a
+switch to see whether a screen changes. **Inside the 31-minute one, five accounts were signed
+out** — every one of them a real sale that would have worked identically with the guard on,
+because each would have opened its own window. The whole vault was unguarded for half an hour
+and bought nothing by it.
+
+Nothing had failed beforehand. The twelve minutes before that flip are seller admin — connect,
+sync, export, disconnect, delete — and then straight to Settings.
+
+### 1. The checklist demanded it
+
+```python
+{"key": "live", "done": live_buyers > 0 and not app_settings.safe_mode(), ...}
+```
+
+The step is titled *"Turn live runs on for the buyer"* and its own description reads **"Safe
+mode stays on; each live run opens the door for its own accounts only."** The condition beside
+it required the opposite. So on a correctly configured machine the checklist could never be
+finished, `complete` was never true, the panel never went away, and the one item left undone
+pointed at the single control standing between a mistake and an account that cannot be got back.
+
+It is a leftover from before **D48** (2026-09-01), when safe mode genuinely *was* a session-wide
+switch you had to turn off to sell. D48 made the window per-account and opened by the sale
+itself; the description was updated and the condition was not.
+
+`"done": live_buyers > 0`. The dead `safe_mode` field on the step went with it — nothing on
+screen read it, and a dead field carrying a retired idea is how the idea comes back.
+
+### 2. The last lock had no test
+
+`log_out()` is guarded twice: `settlement.settle` checks safe mode, and
+`TelethonAccountSession.log_out` checks it again immediately before the call. The second is the
+one that survives a refactor of the first.
+
+**Nothing tested it.** `FakeGateway.log_out` signed out unconditionally, so the check in the real
+adapter could have been deleted and the whole suite would have stayed green — on the one control
+this product is built around.
+
+The fake now enforces the guard exactly as the adapter does. Every existing test that asserts on
+`logged_out` still passes, because the real path already defuses before it gets there.
+
+### 3. Ninety seconds against a five-minute lease
+
+`record_sold` opens the window and enqueues `settle_offer`; `settle` asks whether it is still
+open. Between them sits the queue — and `settle_offer` carries an `account_id`, so **B23** makes
+`claim_one` skip it while that same number is leased by anything else. A lease is
+`worker.LEASE_SECONDS`, **300 seconds**, and a worker that dies mid-task holds it for all of it.
+
+The budget was 90. It was chosen against "a worker that is busy" without reference to the number
+that actually bounds the wait. The failure it allows is quiet and lands at the worst possible
+moment: the sale written, the buyer already given the number, the sign-out refused, the account
+still signed in. **360 seconds**, with a test asserting it stays above the lease.
+
+This is not a weaker guard. The window is still opened only by a confirmed sale, still scoped to
+one account, and still shut the instant settlement finishes either way. Expiry is the backstop
+for a process that dies, and a backstop that fires during normal operation is a bug.
+
+### What was checked and found sound
+
+* `log_out` has exactly **one call site**, and it is guarded.
+* `defuse`/`relock` are correctly paired on both paths — `manual_sales` → `settlement`, and
+  `run_offers` per account with a `finally` **and** a second sweep after the loop.
+* The window is in memory, so a crash leaves everything locked rather than open.
+* `safety.active(phone)` is asked with `account.phone` and defused with `account.phone` — one
+  format, no normalisation gap.
+* Nothing in the codebase can turn the guard off except the operator, through
+  `PUT /settings/safe_mode`, audited.
+* `SafeModeIndicator`, the help menu and the tour all state the rule correctly.
+
+### Left open
+
+* **`set_value` writes through the cache before the transaction commits.** If the request rolled
+  back after it, `safe_mode()` would answer with a value that was never persisted for up to
+  `CACHE_TTL` (2s). Nothing between the two can realistically raise, and the write-through is
+  what makes the toggle correct in the same response — noted rather than changed.
+* **Nothing notices the guard has been left off.** It is a standing state with an indicator and
+  no clock. If the operator turns it off and forgets, only the indicator says so.
+
+### Verified
+
+**9 new tests** in `test_the_guard_is_not_something_you_turn_off.py`, all passing.
+
+Making the fake enforce the guard is the change that could have broken things quietly, so it was
+checked against **every test file in the suite that asserts on `logged_out`** — fourteen of them,
+including `test_p3_settlement`, `test_p6_manual_sales_and_scan`, `test_a_run_looks_after_itself`
+and `test_the_whole_flow`. All green. None needed changing, because the real path already opens
+the window before it reaches the door — which is the point.
+
+`ruff`, `tsc --noEmit`, `npm run build` clean. `test_docs_match_the_build` green.
+
+**The server needs a restart** — all three fixes are Python.
+
+### Files
+
+`app/server/services/onboarding.py` · `app/server/services/safety.py` ·
+`app/server/infra/telegram/fake.py` · `app/web/src/api/client.ts` ·
+`tests/test_the_guard_is_not_something_you_turn_off.py` · `docs/SECURITY.md` · `docs/API.md` ·
+`SESSION.md`.

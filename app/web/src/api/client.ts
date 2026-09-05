@@ -672,7 +672,6 @@ export type OnboardingStep = {
   pending?: number;
   age_seconds?: number | null;
   live_buyers?: number;
-  safe_mode?: boolean;
   to: string;
 };
 

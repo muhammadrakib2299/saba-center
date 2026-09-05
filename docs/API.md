@@ -334,7 +334,9 @@ POST   /quarantine/resolve       {ids | reason} -> mark open items as seen. NOTH
                                  sessions Telegram refused (D41), counted for ever. Asking for
                                  neither ids nor a reason is a 400: there is no "empty it"
 GET    /onboarding               the five steps from an empty app to a live sale, each read
-                                 from the tables: seller · import · verify · prices · dry_run · live
+                                 from the tables: seller · import · verify · prices · live.
+                                 No step asks for the safety guard to be off — `live` means the
+                                 buyer's `live_runs_enabled` switch and nothing else (§151)
 ```
 
 **Long-running work can be stopped and restarted.** Both endpoints accept only `import_path`

@@ -33,10 +33,29 @@ import time
 
 from . import app_settings
 
-#: How long a queued sign-out has to reach the worker before the window lapses. The task
-#: goes on the same queue as imports and price syncs, so this covers a worker that is busy,
-#: not a worker that is idle.
-DEFUSE_SECONDS = 90.0
+#: How long a queued sign-out has to reach the worker before the window lapses.
+#:
+#: This has to outlast the **queue**, not the network, because that is what sits between
+#: ``record_sold`` opening the window and ``settle`` asking whether it is open. Two things
+#: bound that wait and neither is small:
+#:
+#: * ``settle_offer`` carries an ``account_id``, and **B23** makes ``claim_one`` skip a task
+#:   whose account is already leased. So a sign-out queued while that same number is being
+#:   verified or scanned waits for the other task to let go.
+#: * A lease is ``worker.LEASE_SECONDS`` — **300 seconds** — and that is the real ceiling,
+#:   because a worker that dies mid-task holds the account until the lease expires.
+#:
+#: It was 90 seconds, chosen against "a worker that is busy" without reference to the number
+#: that actually bounds the wait. The failure it allowed is quiet and lands at the worst
+#: moment: the sale is written, the window has lapsed, settlement refuses with
+#: ``telegram.safe_mode``, and the account the buyer has already been given stays signed in.
+#: ``test_the_safety_guard_is_a_switch_not_a_file_edit`` asserts this stays above the lease.
+#:
+#: This is not a weaker guard. The window is still opened only by a confirmed sale, still
+#: scoped to one account, and still shut the instant settlement finishes either way — expiry
+#: is only the backstop for a process that dies, and a backstop that fires *during* normal
+#: operation is not a backstop, it is a bug.
+DEFUSE_SECONDS = 360.0
 
 #: Renewed budget for the sign-out itself, granted when settlement actually begins. The
 #: archive copy plus a Telegram connect through a SOCKS5 exit routinely outlast the queue

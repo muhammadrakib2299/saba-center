@@ -28,8 +28,8 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, **four commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, and §141) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
-| **Tests** | **1,202 — 1,197 passed, 5 skipped, 0 failed** across **102 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Branch** | `dev`, **five commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, and §142) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,214 — 1,209 passed, 5 skipped, 0 failed** across **103 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc --noEmit` and `npm run build` all clean |
 | **Schema head** | `d3f81a6c05b7` in code *and* in the database. **39 migrations** |
 | **CI** | The `server` job runs ~7 min per matrix leg (3.12 and 3.14). It was 23 min until §110 |
@@ -12337,3 +12337,129 @@ the endpoints were called in-process against the real ledger and the UI verified
 `app/web/src/features/dashboard/DashboardPage.tsx` · `app/web/src/api/client.ts` ·
 `tests/test_the_ledger_is_the_whole_ledger.py` (new) · `docs/API.md` · `docs/UI-UX.md` ·
 `README.md` · `docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `SESSION.md`.
+
+---
+
+## 142 · 2026-09-05 — A folder it could not see, and a queue it walked one at a time
+
+**Asked:** a full audit of `/imports` — frontend, backend, proxy architecture — plus two
+concrete problems: normalise imported accounts onto the configured proxy provider, and explain
+why ~1,000 accounts / ~2,000 files takes **4–5 hours**.
+
+### The measurement first, because the brief asked for one
+
+Benchmarked against the operator's own delivery (`scripts/bench_import.py`, new), 459 real
+pairs into a throwaway data directory:
+
+| stage | total | per account |
+|---|---:|---:|
+| `scan` | 0.10 s | 0.2 ms |
+| `preview` (parse every sidecar, read every session, dedupe) | 2.03 s | 4.5 ms |
+| `import` (copy 918 files, encrypt, insert, commit) | 15.39 s | 34.1 ms |
+| **file pipeline total** | **17.5 s** | **38.8 ms** |
+
+**That is ~39 seconds for a thousand accounts.** The files were never the problem, and no
+amount of batching the database would have helped: the four to five hours are the *thousand
+proofs of sign-in queued afterwards*, each one a Telegram dial through a SOCKS5 exit —
+
+```python
+async def loop(stop):          # worker.py, before
+    ran = await asyncio.to_thread(run_once, owner)   # claim and run exactly one
+```
+
+— run strictly one at a time. 1,000 × ~15 s ≈ 4.2 h, which is the number the operator
+reported, from the other side.
+
+`config.py` has carried **`verify_concurrency: int = 4` since the beginning, read by nothing
+at all.** It is the knob now. `run_once` split into `_claim` (a short serial write, unchanged)
+and `_execute` (a minute of network), and the loop claims up to N and runs them together.
+
+**Only named kinds share a worker** — `verify_account`, `reproxy_and_verify`,
+`conversation_scan`. Opting in by name rather than out is the difference between "imports got
+faster" and "two runs offered the same account": a sell run holds a conversation that cannot
+interleave, and backups and the reconcilers touch everything. `claim_one`'s per-account guard
+(**B23**) and its leases are untouched, so account-level serialisation is exactly as it was.
+SQLite is already WAL with a 15 s busy timeout, and `verify_account` holds no transaction
+across its network call — checked, because that is what would have made this unsafe.
+
+### The bug that made all of it moot
+
+**`Batch-02-05-Sept-2026` has been reorganised into 24 country folders**, and `scan` skipped
+every directory. Pointing the importer at it today returns **zero candidates and zero
+warnings** — an import that reports success having done nothing, with 459 pairs sitting one
+level below where it looked. The operator's whole batch was unimportable and the screen said
+nothing.
+
+`scan` walks subfolders now, to a bounded depth, skipping `__MACOSX` and friends, and says
+which folders it read. Pairs are grouped by **directory and stem** rather than stem alone: two
+folders may hold the same number, and the old key would have paired one folder's session with
+another folder's sidecar — a Frankenstein account assembled from two deliveries. In a flat
+folder every entry shares a parent, so this is the old behaviour exactly.
+
+### The proxy architecture, and what it is really tied to
+
+`Proxy` is a **reusable pool row** keyed on `(kind, host, port, username, credential
+fingerprint)`; accounts hold `proxy_id` against it. On import, `_upsert_proxy` takes whatever
+the sidecar carries, resolves the credentials, and `get_or_create`s a pool row. **There is no
+provider column** — the provider is inferred from the hostname, and all 70 rows on this
+machine are `gate.kookeey.info`.
+
+So the system does **not** assume every account is on kookeey. What is kookeey-shaped is
+narrower and more interesting: `resolve_password` expands the `KOOKEEY_AUTHPWD-…` template,
+`resolve_username` rewrites the security name, and `fresh_exit_candidates` composes a new
+sticky session out of kookeey's own password grammar (`security-ISO-session[-rotate]`). All
+three are gated on `is_kookeey(host)`. An account on another provider therefore imports and
+dials perfectly well, and is **second class in exactly one way that matters**: *Fresh exit* —
+the main recovery path for an unreachable account — does nothing for it.
+
+`provider_of(host)` now names that inference in one place, and the preview carries
+`proxy_provider` per pair and warns once per batch when an exit is not on the configured
+provider.
+
+### Proxy normalisation: analysed, deliberately not built
+
+The brief asks that an account arriving on provider B be moved onto kookeey. Two things stopped
+me building it, both worth stating rather than quietly skipping:
+
+1. **It has nothing to act on here.** Across all 459 sidecars: **454 kookeey, 5 with no proxy
+   at all, 0 on another provider.** (Also 403 declare SOCKS5 and 51 declare HTTP — both are
+   supported by `probe`, so that heterogeneity is already handled.)
+2. **There is nowhere to get a kookeey exit from.** `fresh_exit_candidates` *derives* a session
+   from an existing kookeey password; it cannot invent one, and `config.py` holds only the two
+   secrets, no gateway host. Normalising a foreign account needs a per-country kookeey template
+   taken from the pool — which is a real design with a real decision in it, and the operator
+   should make that decision rather than find it made.
+
+The five no-proxy accounts, meanwhile, are already handled correctly: `readiness.evaluate`
+refuses them with *"no exit configured — it would dial from your own IP"* (**R5**), so they can
+never reach a run.
+
+### Verified
+
+**1,214 tests across 103 files** (1,209 pass, 5 skipped, 0 failed). Twelve are new: the
+country-folder delivery, the flat one unchanged, the two-folders-same-number splice, the depth
+bound, `__MACOSX`, the claim/execute split, `run_once` still running exactly one, and a
+**timed** test that four parallel tasks finish in under the serial time — plus one asserting a
+`sell_run` never shares a worker, which is the guard that makes the rest safe.
+
+`ruff check`, `ruff format`, `tsc --noEmit` and `npm run build` clean. **The server needs a
+restart**: the scan, the worker loop and the provider field are all Python.
+
+### Left open
+
+* **Proxy normalisation itself**, for the reasons above — the decision is where a per-country
+  kookeey template comes from.
+* **`verify_concurrency` stays at 4.** Every account in this stock shares `api_id` 6 or 4 —
+  official app ids — so Telegram's flood limits are **shared across the whole batch** (**V5**).
+  Raising it is a knob, not a free win, and wants measuring against a real batch first.
+* **The 4× is arithmetic, not a stopwatch.** The file pipeline is measured; the verification
+  speed-up is proved concurrent in a timed test but has not been run against a thousand real
+  Telegram dials.
+
+### Files
+
+`app/server/services/importing.py` · `app/server/services/proxies.py` ·
+`app/server/worker.py` · `app/server/api/routes/imports.py` · `app/server/api/schemas.py` ·
+`scripts/bench_import.py` (new) ·
+`tests/test_a_thousand_accounts_is_not_five_hours.py` (new) · `docs/API.md` ·
+`docs/UI-UX.md` · `README.md` · `docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `SESSION.md`.

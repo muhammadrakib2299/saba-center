@@ -349,6 +349,8 @@ class ImportPreviewItemOut(BaseModel):
     proxy_code: str | None = None
     """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported"""
     proxy_detail: str | None = None
+    proxy_provider: str | None = None
+    """`kookeey` · `other` · `none` — inferred from the hostname, never stored."""
 
 
 class ImportPreviewOut(BaseModel):

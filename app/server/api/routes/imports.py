@@ -93,6 +93,7 @@ def preview_import(
                 proxy_label=item.proxy_label,
                 proxy_code=item.proxy_code,
                 proxy_detail=item.proxy_detail,
+                proxy_provider=item.proxy_provider,
             )
             for item in report.items
         ],

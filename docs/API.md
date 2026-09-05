@@ -239,13 +239,29 @@ POST   /imports/preview          {source_path, check_proxies=true, scan_conversa
                                  {found, new, duplicates, resolves_orphans, orphans,
                                   unreadable, legacy, by_country, items[{status, detail…}]}
                                  `check_proxies=false` skips the synchronous exit probe —
-                                 the probe is the slow part of a preview
+                                 the probe is the slow part of a preview.
+                                 **Subfolders are read** (2026-09-05, §142). A delivery sorted
+                                 into country folders used to return zero candidates and zero
+                                 warnings — a clean, successful import of nothing, with 459
+                                 pairs one level down. Bounded depth; `__MACOSX` and tool
+                                 folders skipped; pairs grouped by directory *and* stem so two
+                                 folders holding the same number cannot be spliced into one
+                                 account. Each item carries `proxy_provider`
+                                 (`kookeey`/`other`/`none`), inferred from the hostname
 POST   /imports                  {source_path, note?(≤500)}
                                  → 202 task. Every import runs the full pipeline: the
                                  request still ACCEPTS verify_after / check_proxies /
                                  scan_conversations for compatibility and IGNORES them, so
                                  a half-checked import cannot be asked for. When the copy
-                                 finishes, one verify_account task is queued per new account
+                                 finishes, one verify_account task is queued per new account.
+                                 **Those run `verify_concurrency` at a time** (default 4, in
+                                 `config.py` since the beginning and read by nothing until
+                                 §142). The files are fast — 459 pairs copied, encrypted and
+                                 inserted in **17.5 s**, measured — and the hours were always
+                                 the proofs of sign-in, one Telegram dial each, run one at a
+                                 time. Only `verify_account`, `reproxy_and_verify` and
+                                 `conversation_scan` share a worker; sell runs, backups and the
+                                 reconcilers stay strictly serial
                                  and one check_proxies naming exactly the exits this import's
                                  accounts use — not every exit in the database.
                                  A second POST for a folder already in flight returns the

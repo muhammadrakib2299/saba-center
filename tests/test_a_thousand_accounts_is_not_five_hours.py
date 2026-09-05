@@ -1,0 +1,289 @@
+"""The two things that made a large import unusable: a folder it could not see, and a queue
+it walked one item at a time.
+
+Measured on the operator's own delivery before any of this changed. 42 real pairs:
+
+    scan       0.1 ms/account
+    preview    9.1 ms/account
+    import    34.0 ms/account   (copy two files, encrypt, insert, commit)
+
+That is **43 seconds** for a thousand accounts. The four-to-five hours were never the files —
+they were the thousand proofs of sign-in queued afterwards, each one a Telegram dial through a
+SOCKS5 exit, run strictly one at a time by a worker that claimed a single task per cycle.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from pathlib import Path
+
+import pytest
+
+from app.server import worker
+from app.server.services.importing import scan
+from tests.conftest import make_pair
+
+
+def register(monkeypatch, kind: str, func) -> None:
+    """Register a handler for one test only.
+
+    ``worker.handler`` writes into a module-level dict and has no way back, so a fake
+    ``verify_account`` registered here would still be registered for every test that ran
+    after it — including the ones that verify accounts for real.
+    """
+    monkeypatch.setitem(worker._handlers, kind, func)
+
+
+GOOD = "2385912118"
+OTHER = "34643850914"
+THIRD = "905376195445"
+
+
+# ============================================================ the folder it could not see
+
+
+def test_a_delivery_sorted_into_country_folders_is_found(tmp_path: Path) -> None:
+    """`Batch-02-05-Sept-2026`, as it actually sits on the operator's disk.
+
+    It was reorganised into 24 country folders holding 459 pairs. `scan` skipped every
+    directory, so it returned **zero candidates and zero warnings** — and the import that
+    followed reported success having done nothing. A thousand accounts one level below where
+    the importer looked, and not one word on screen about it.
+    """
+    source = tmp_path / "Batch-02"
+    make_pair(source / "France-FR", OTHER)
+    make_pair(source / "Germany-DE", THIRD)
+    make_pair(source / "Cape Verde-CV", GOOD)
+
+    candidates, warnings = scan(source)
+
+    assert len(candidates) == 3, "one per country folder"
+    assert all(c.session and c.sidecar for c in candidates), "and each is a whole pair"
+    assert {c.phone for c in candidates} == {OTHER, THIRD, GOOD}
+    assert any("subfolder" in w for w in warnings), "found somewhere else, and says so"
+
+
+def test_a_flat_delivery_reads_exactly_as_it_always_did(tmp_path: Path) -> None:
+    """The shape the predecessor produced, unchanged — and no subfolder note when there are
+    no subfolders."""
+    source = tmp_path / "delivery"
+    make_pair(source, GOOD)
+    make_pair(source, OTHER)
+
+    candidates, warnings = scan(source)
+
+    assert len(candidates) == 2
+    assert not any("subfolder" in w for w in warnings)
+
+
+def test_pairs_are_grouped_by_folder_so_two_folders_cannot_be_spliced(tmp_path: Path) -> None:
+    """The risk recursion introduces, closed as it is opened.
+
+    Two folders may hold the same number — a batch split by country and re-sorted, the same
+    account filed twice. Grouped by stem alone, one folder's session would be paired with the
+    *other* folder's sidecar: a Frankenstein account built from two deliveries.
+    """
+    source = tmp_path / "Batch"
+    make_pair(source / "first", GOOD)
+    make_pair(source / "second", GOOD)
+
+    candidates, _ = scan(source)
+
+    assert len(candidates) == 2, "the same number in two folders is two candidates"
+    for candidate in candidates:
+        assert candidate.session is not None and candidate.sidecar is not None
+        # The halves of each pair came out of the same directory.
+        assert candidate.session.parent == candidate.sidecar.parent
+
+
+def test_the_walk_does_not_descend_for_ever(tmp_path: Path) -> None:
+    """A folder pointed at a whole drive must not walk it."""
+    deep = tmp_path / "a" / "b" / "c" / "d" / "e" / "f"
+    make_pair(deep, GOOD)
+    make_pair(tmp_path / "a", OTHER)
+
+    candidates, _ = scan(tmp_path)
+
+    phones = {c.phone for c in candidates}
+    assert OTHER in phones, "the shallow pair is found"
+    assert GOOD not in phones, "and the one past MAX_SCAN_DEPTH is not"
+
+
+def test_archive_and_tool_folders_are_skipped(tmp_path: Path) -> None:
+    """`__MACOSX` is the folder-shaped sibling of the `._*` stubs §139 dropped."""
+    source = tmp_path / "delivery"
+    make_pair(source, GOOD)
+    make_pair(source / "__MACOSX", OTHER)
+
+    candidates, _ = scan(source)
+
+    assert {c.phone for c in candidates} == {GOOD}
+
+
+# ============================================================ the queue it walked one at a time
+
+
+def test_the_kinds_that_may_share_a_worker_are_named_not_inferred() -> None:
+    """Opting in by name is the difference between "imports got faster" and "two runs offered
+    the same account". A sell run holds a conversation with a buyer that cannot interleave;
+    backups and the reconcilers touch everything."""
+    assert "verify_account" in worker.PARALLEL_KINDS
+    for serial in ("sell_run", "backup", "purge_sessions", "reconcile_all", "import_path"):
+        assert serial not in worker.PARALLEL_KINDS, f"{serial} must never share a worker"
+
+
+def test_claiming_and_running_are_separable(data_dir: Path, monkeypatch) -> None:
+    """The split the batch depends on: the claim is a short write and must stay serial, the
+    run is a minute of network and is the part worth parallelising."""
+    from app.server.infra.db import session_scope
+
+    ran: list[str] = []
+
+    def _noop(payload: dict) -> dict:
+        ran.append(str(payload.get("tag")))
+        return {"ok": True}
+
+    register(monkeypatch, "bench_noop", _noop)
+
+    with session_scope() as session:
+        worker.enqueue(session, "bench_noop", {"tag": "one"})
+
+    claimed = worker._claim("tester")
+    assert claimed is not None
+    assert claimed[1] == "bench_noop"
+    assert ran == [], "claiming does not run it"
+
+    assert worker._execute(*claimed) is True
+    assert ran == ["one"]
+
+
+def test_run_once_still_claims_and_runs_exactly_one(data_dir: Path, monkeypatch) -> None:
+    """The single-task door every test and every caller uses. Unchanged."""
+    from app.server.infra.db import session_scope
+
+    ran: list[str] = []
+
+    def _single(payload: dict) -> dict:
+        ran.append(str(payload.get("tag")))
+        return {}
+
+    register(monkeypatch, "bench_single", _single)
+
+    with session_scope() as session:
+        worker.enqueue(session, "bench_single", {"tag": "a"})
+        worker.enqueue(session, "bench_single", {"tag": "b"})
+
+    assert worker.run_once("tester") is True
+    assert len(ran) == 1, "one task, not the queue"
+
+
+@pytest.mark.asyncio
+async def test_the_loop_runs_parallel_kinds_beside_each_other(data_dir: Path, monkeypatch) -> None:
+    """The whole point, measured rather than asserted.
+
+    Four tasks that each wait a fifth of a second. Serially that is 0.8s; sharing the worker
+    it is nearer 0.2s. The threshold is loose because CI is not a stopwatch — what it rules
+    out is the old behaviour, which could not finish in under 0.8s however fast the machine.
+    """
+    from app.server.infra.db import session_scope
+
+    sleep_for = 0.2
+    started: list[float] = []
+
+    def _slow(_payload: dict) -> dict:
+        started.append(time.perf_counter())
+        time.sleep(sleep_for)
+        return {"ok": True}
+
+    register(monkeypatch, "verify_account", _slow)
+    monkeypatch.setattr(worker, "_batch_size", lambda: 4)
+
+    with session_scope() as session:
+        for index in range(4):
+            worker.enqueue(session, "verify_account", {"n": index})
+
+    stop = asyncio.Event()
+    began = time.perf_counter()
+    task = asyncio.create_task(worker.loop(stop))
+    # Long enough for one parallel batch, far too short for four serial runs.
+    await asyncio.sleep(sleep_for * 2.5)
+    stop.set()
+    await asyncio.wait_for(task, timeout=5)
+    elapsed = time.perf_counter() - began
+
+    assert len(started) == 4, "every task ran"
+    assert elapsed < sleep_for * 4, f"still serial: {elapsed:.2f}s for 4 x {sleep_for}s"
+    # They overlapped: the last one started before the first would have finished serially.
+    assert max(started) - min(started) < sleep_for * 2
+
+
+@pytest.mark.asyncio
+async def test_a_serial_kind_is_never_batched(data_dir: Path, monkeypatch) -> None:
+    """A kind outside `PARALLEL_KINDS` claimed first runs on its own, which is exactly the
+    behaviour the loop had before any of this."""
+    from app.server.infra.db import session_scope
+
+    live = 0
+    peak = 0
+
+    def _serial(_payload: dict) -> dict:
+        nonlocal live, peak
+        live += 1
+        peak = max(peak, live)
+        time.sleep(0.05)
+        live -= 1
+        return {}
+
+    register(monkeypatch, "sell_run", _serial)
+    monkeypatch.setattr(worker, "_batch_size", lambda: 4)
+
+    with session_scope() as session:
+        for index in range(3):
+            worker.enqueue(session, "sell_run", {"n": index})
+
+    stop = asyncio.Event()
+    task = asyncio.create_task(worker.loop(stop))
+    await asyncio.sleep(0.45)
+    stop.set()
+    await asyncio.wait_for(task, timeout=5)
+
+    assert peak == 1, f"{peak} sell runs shared a worker; that must never happen"
+
+
+# ============================================================ which provider an exit is on
+
+
+def test_the_provider_is_named_rather_than_left_to_the_eye() -> None:
+    """There is no `provider` column — it is inferred from the hostname, and every one of the
+    70 pool rows on this machine is kookeey. Naming the inference in one function is what makes
+    a second provider a change here rather than a hunt through `is_kookeey` call sites."""
+    from app.server.services import proxies as proxy_service
+
+    assert proxy_service.provider_of("gate.kookeey.info") == "kookeey"
+    assert proxy_service.provider_of("proxy.someone-else.net") == proxy_service.OTHER_PROVIDER
+    assert proxy_service.provider_of(None) == proxy_service.NO_PROVIDER
+    assert proxy_service.provider_of("") == proxy_service.NO_PROVIDER
+
+
+def test_an_exit_on_another_provider_is_reported_not_refused(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    """It imports and dials like any other — what it cannot do is be rescued by *Fresh exit*,
+    because that path composes kookeey's own password grammar. Worth seeing before the import,
+    not discovering afterwards."""
+    from app.server.services.importing import preview
+    from tests.conftest import make_session_file, make_sidecar
+
+    source = tmp_path / "delivery"
+    make_session_file(source / f"{GOOD}.session")
+    make_sidecar(
+        source / f"{GOOD}.json",
+        GOOD,
+        proxy=[2, "proxy.some-other-provider.net", 8080, True, "user", "pass"],
+    )
+
+    report = preview(source, check_proxies=False)
+
+    assert report.found == 1
+    assert report.new == 1, "another provider is not a reason to refuse the account"

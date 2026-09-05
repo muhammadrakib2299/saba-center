@@ -2058,11 +2058,6 @@ class NoticeOut(BaseModel):
 # --------------------------------------------------------------------------
 
 
-class TeamRef(BaseModel):
-    id: int
-    name: str
-
-
 class UserOut(BaseModel):
     """One person, as every response carries them. No secret of any kind."""
 
@@ -2090,7 +2085,8 @@ class UserOut(BaseModel):
     created_at: Utc
     updated_at: Utc
     deleted_at: Utc | None = None
-    teams: list[TeamRef] = []
+    team: str = ""
+    """A label and nothing more — no permission, no scope (**D60**)."""
 
 
 class UserCreateRequest(BaseModel):
@@ -2099,6 +2095,7 @@ class UserCreateRequest(BaseModel):
     password: str = Field(min_length=1, max_length=256)
     phone: str | None = Field(default=None, max_length=32)
     full_name: str | None = Field(default=None, max_length=120)
+    team: str | None = Field(default=None, max_length=60)
     role: str = "member"
     extra_permissions: list[str] = []
     must_change_password: bool = True
@@ -2110,6 +2107,7 @@ class UserPatchRequest(BaseModel):
     email: str | None = Field(default=None, min_length=3, max_length=254)
     phone: str | None = Field(default=None, max_length=32)
     full_name: str | None = Field(default=None, max_length=120)
+    team: str | None = Field(default=None, max_length=60)
     role: str | None = None
     extra_permissions: list[str] | None = None
     active: bool | None = None
@@ -2286,40 +2284,6 @@ class LoginOverviewOut(BaseModel):
     locked_total: int
     people_signed_in_7d: int
     unknown_names_7d: int
-
-
-class TeamMemberOut(BaseModel):
-    id: int
-    username: str
-    full_name: str = ""
-    role: str
-    active: bool
-    avatar_at: Utc | None = None
-
-
-class TeamOut(BaseModel):
-    id: int
-    name: str
-    description: str = ""
-    created_by: int | None = None
-    created_at: Utc
-    updated_at: Utc
-    member_count: int
-    members: list[TeamMemberOut] = []
-
-
-class TeamCreateRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=60)
-    description: str = Field(default="", max_length=500)
-
-
-class TeamPatchRequest(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=60)
-    description: str | None = Field(default=None, max_length=500)
-
-
-class TeamMemberRequest(BaseModel):
-    user_id: int
 
 
 # `SessionOut` names `UserOut`, which is declared below it. Resolve the reference now.

@@ -1,4 +1,4 @@
-"""The Users and Teams pages, through the API: create, edit, group, stand down, reset.
+"""The Users page, through the API: create, edit, label, stand down, reset.
 
 Uniqueness is by lower-cased key, a phone is stored as E.164 or refused, a deleted name is
 free again, and a reset hands out a temporary password that opens nothing but the page on
@@ -228,49 +228,23 @@ def test_a_profile_picture_is_a_real_image_under_a_megabyte(owner) -> None:
 # ------------------------------------------------------------------- teams
 
 
-def test_teams_group_people_and_nothing_more(owner) -> None:
-    sam = _create(owner)
-    created = owner.post(
-        "/api/v1/teams",
-        json={"name": " Night  shift ", "description": "sells after 22:00"},
-        headers=CSRF,
-    )
-    assert created.status_code == 201, created.text
-    team = created.json()
-    assert team["name"] == "Night shift"
-    assert team["member_count"] == 0
-
-    dupe = owner.post("/api/v1/teams", json={"name": "night SHIFT"}, headers=CSRF)
-    assert dupe.status_code == 409
-
-    added = owner.post(
-        f"/api/v1/teams/{team['id']}/members", json={"user_id": sam["id"]}, headers=CSRF
-    )
-    assert added.status_code == 200, added.text
-    assert [m["username"] for m in added.json()["members"]] == ["sam"]
-    assert owner.get(f"/api/v1/users/{sam['id']}").json()["teams"] == [
-        {"id": team["id"], "name": "Night shift"}
-    ]
-    assert owner.get("/api/v1/users", params={"team_id": team["id"]}).json()["total"] == 1
-    # Membership changes nothing about what sam may do.
+def test_a_team_is_a_label_and_nothing_more(owner) -> None:
+    """Two tables, a page and seven routes used to change what a person is called (D60)."""
+    sam = _create(owner, team=" Night  shift ")
+    assert sam["team"] == "Night shift"
+    assert owner.get(f"/api/v1/users/{sam['id']}").json()["team"] == "Night shift"
+    assert owner.get("/api/v1/users", params={"team": "night SHIFT"}).json()["total"] == 1
+    assert owner.get("/api/v1/users", params={"team": "day shift"}).json()["total"] == 0
+    # The label changes nothing about what sam may do.
     assert owner.get(f"/api/v1/users/{sam['id']}").json()["permissions"] == []
 
-    renamed = owner.patch(f"/api/v1/teams/{team['id']}", json={"name": "Day shift"}, headers=CSRF)
-    assert renamed.status_code == 200 and renamed.json()["name"] == "Day shift"
-
-    removed = owner.delete(f"/api/v1/teams/{team['id']}/members/{sam['id']}", headers=CSRF)
-    assert removed.status_code == 200 and removed.json()["member_count"] == 0
-    assert (
-        owner.delete(f"/api/v1/teams/{team['id']}/members/{sam['id']}", headers=CSRF).status_code
-        == 404
-    )
-
-    owner.post(f"/api/v1/teams/{team['id']}/members", json={"user_id": sam["id"]}, headers=CSRF)
-    deleted = owner.delete(f"/api/v1/teams/{team['id']}", headers=CSRF)
-    assert deleted.status_code == 200
-    assert owner.get("/api/v1/teams").json() == []
-    assert owner.get(f"/api/v1/users/{sam['id']}").json()["teams"] == []
-    assert owner.post("/api/v1/teams", json={"name": "Day shift"}, headers=CSRF).status_code == 201
+    renamed = owner.patch(f"/api/v1/users/{sam['id']}", json={"team": "Day shift"}, headers=CSRF)
+    assert renamed.status_code == 200 and renamed.json()["team"] == "Day shift"
+    cleared = owner.patch(f"/api/v1/users/{sam['id']}", json={"team": ""}, headers=CSRF)
+    assert cleared.status_code == 200 and cleared.json()["team"] == ""
+    too_long = owner.patch(f"/api/v1/users/{sam['id']}", json={"team": "x" * 61}, headers=CSRF)
+    assert too_long.status_code == 422
+    assert owner.get("/api/v1/teams").status_code == 404, "the page and its routes are gone"
 
 
 def test_every_action_on_a_person_is_in_the_activity_log(owner) -> None:
@@ -280,8 +254,7 @@ def test_every_action_on_a_person_is_in_the_activity_log(owner) -> None:
         f"/api/v1/users/{sam['id']}", json={"extra_permissions": ["sell.run"]}, headers=CSRF
     )
     owner.post(f"/api/v1/users/{sam['id']}/deactivate", headers=CSRF)
-    team = owner.post("/api/v1/teams", json={"name": "A"}, headers=CSRF).json()
-    owner.post(f"/api/v1/teams/{team['id']}/members", json={"user_id": sam["id"]}, headers=CSRF)
+    owner.patch(f"/api/v1/users/{sam['id']}", json={"team": "A"}, headers=CSRF)
 
     actions = set(owner.get("/api/v1/audit/actions").json())
     assert {
@@ -289,8 +262,7 @@ def test_every_action_on_a_person_is_in_the_activity_log(owner) -> None:
         "user.role_changed",
         "user.permissions_changed",
         "user.deactivated",
-        "team.created",
-        "team.member_added",
+        "user.updated",
         "installation.claimed",
         "auth.login",
     } <= actions

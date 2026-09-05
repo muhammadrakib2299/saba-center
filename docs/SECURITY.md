@@ -220,7 +220,7 @@ the device and the reason — and the actions around people are audit rows too: 
 `auth.login_failed`, `auth.login_locked`, `auth.logout`, `auth.password_changed`,
 `auth.password_reset` (never the value), `auth.twofa_enrolled` / `_disabled`,
 `user.created` / `updated` / `role_changed` / `permissions_changed` / `activated` /
-`deactivated` / `deleted`, `team.*`, `installation.claimed`, `vault.locked`. And every row
+`deactivated` / `deleted`, `installation.claimed`, `vault.locked`. And every row
 written since 2026-09-05 carries the **name of the person** who was signed in: the literal
 `operator` the services still pass means *whoever holds the session*, resolved once in
 `services/audit.py` from a context set by the request middleware.

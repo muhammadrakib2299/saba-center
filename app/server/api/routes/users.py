@@ -58,7 +58,7 @@ def list_users(
     q: str | None = None,
     role: str | None = None,
     status: str | None = None,
-    team_id: int | None = None,
+    team: str | None = None,
     page: int = 1,
     page_size: int = 50,
     session: Session = Depends(db_session),
@@ -69,7 +69,7 @@ def list_users(
     if status is not None and status not in {"active", "inactive"}:
         raise ValidationError("status must be active or inactive.")
     rows, total = users_service.list_users(
-        session, q=q, role=role, status=status, team_id=team_id, page=page, page_size=page_size
+        session, q=q, role=role, status=status, team=team, page=page, page_size=page_size
     )
     return Page[UserOut](
         items=[_out(session, user) for user in rows],
@@ -101,6 +101,7 @@ def create_user(
         password=payload.password,
         phone=payload.phone,
         full_name=payload.full_name,
+        team=payload.team,
         role=role,
         extra_permissions=payload.extra_permissions,
         created_by=principal.user_id,
@@ -137,6 +138,7 @@ def patch_user(
         email=payload.email,
         phone=payload.phone,
         full_name=payload.full_name,
+        team=payload.team,
         actor=principal.username,
     )
     if payload.role is not None:

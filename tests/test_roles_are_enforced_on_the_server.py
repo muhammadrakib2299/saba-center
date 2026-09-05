@@ -96,14 +96,13 @@ def test_a_member_reads_the_screens_and_changes_nothing_consequential(people) ->
         ("POST", "/api/v1/accounts/bulk", {"action": "hold", "phones": ["1"]}),
         ("POST", "/api/v1/backup", None),
         ("POST", "/api/v1/users", {"username": "x", "email": "x@x.io", "password": "p"}),
-        ("POST", "/api/v1/teams", {"name": "x"}),
     ]
     for method, path, body in forbidden:
         response = member.request(method, path, json=body, headers=CSRF)
         assert response.status_code == 403, (method, path, response.text)
         assert response.json()["code"] == "auth.forbidden"
 
-    for path in ("/api/v1/users", "/api/v1/teams", "/api/v1/audit", "/api/v1/login-history"):
+    for path in ("/api/v1/users", "/api/v1/audit", "/api/v1/login-history"):
         assert member.get(path).status_code == 403, path
 
 

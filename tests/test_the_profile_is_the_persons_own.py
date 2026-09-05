@@ -70,7 +70,7 @@ def test_the_profile_carries_everything_the_page_shows_and_no_secret(owner) -> N
     assert me["active"] is True
     assert me["twofa_enrolled"] is False
     assert me["created_at"] and me["last_login_at"] and me["login_count"] == 1
-    assert me["teams"] == []
+    assert me["team"] == ""
     assert not {"password", "password_hash", "twofa_enc"} & set(me)
 
 

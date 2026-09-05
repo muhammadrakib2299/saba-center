@@ -1111,13 +1111,14 @@ not in a grey box.
 A person signed in with a temporary password is sent here on arrival and can reach nothing
 else until the password is theirs; both Profile and Security say so in amber.
 
-### 4.11 Users and Teams
+### 4.11 Users
 
 Owners and admins only (`users.read` to look, `users.manage` to touch). **Users**
 (`features/people/UsersPage.tsx`) is a table — person with picture, email, role stamp, status
 stamp (active · deactivated · locked out · temporary password), two-factor, last sign-in,
-sign-ins with failures beside them, teams — filtered by a search box, a role segment and a
-status segment. A row opens the person in a drawer: details form, role select and the grants
+sign-ins with failures beside them, the team label — filtered by a search box, a role segment
+and a status segment. A row opens the person in a drawer: details form (name, username,
+email, phone, team), role select and the grants
 checklist (keys the role already carries are shown ticked and greyed; only an owner may tick
 more), a *Sign-ins* card with the counters and an expandable list of their recent attempts,
 and a *Standing* card — deactivate or reactivate, reset the password (a temporary one is shown
@@ -1132,10 +1133,10 @@ locked out over 24 hours with the week beside each, and *unknown names* this wee
 that reads as someone guessing — over the same table with the person column added, a search
 across name, email, address and browser, and a result segment with *Failed* one click away.
 
-**Teams** (`features/people/TeamsPage.tsx`) is a card grid: name, what it is for, the faces in
-it with their role stamps, *Manage members* (a drawer with a picker of people not yet in it),
-edit and remove. The page opens with the one sentence the word needs: a team carries no
-permission of its own.
+**There is no Teams page** (2026-09-05, **D60**). It opened with the one sentence the word
+needed — a team carries no permission of its own — and the operator made one team and could
+not say what it was for. A team is a label on the person now: a field on the Users drawer and
+the *Add person* dialog, a column, a `?team=` filter. `/teams` redirects to Users.
 
 ## 5. Forms
 

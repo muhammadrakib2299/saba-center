@@ -1287,3 +1287,27 @@ under `inventory.write`, audited.
 **Cost:** one dial to request, one to complete; a week of waiting per account, which is
 Telegram's price, not ours. **Reconsider if:** Telegram shortens or removes the timer, or a
 recovery email is found on any of this stock — then the email path is the faster one.
+
+### D60 — A team is a label on the person, not a page
+
+*2026-09-05. The operator: "this page feels useless — I made a team and I am confused."*
+
+**What Teams was.** Two tables, a page, a member drawer and seven routes, opening with the
+one sentence the word needed: *a permission belongs to a person, never to a team, so putting
+someone in a team changes what they are called, not what they may do.* That sentence is the
+whole feature. The spec that asked for teams asked for them beside roles and permissions, and
+D55 built the roles and permissions on the person — correctly, because a grant is audited under
+a name and a team is not a name. What was left for a team to do was to be a word.
+
+**The choice.** A word is a column. `users.team` is a free label — *night shift*, *Dhaka
+office* — shown on the Users table, edited in the person's drawer and the *Add person* dialog,
+filterable with `?team=`, and carrying nothing. The migration writes every membership on
+record into it (the first team a person was in) and drops the two tables; `/teams` redirects
+to Users. The other reading — a team that owns Telegram accounts and buyers, so members see
+and sell only their team's stock — is real tenant isolation inside one installation, and it is
+not built, because one operator sells here today and a scope nobody uses is a scope nobody
+tests. If a second person ever sells from their own accounts, that is the feature to build,
+and it starts from this column.
+
+**Cost:** a page and seven routes gone; anyone who had made a team keeps its name on each
+member. **Reconsider if:** two people sell from separate stock on one installation.

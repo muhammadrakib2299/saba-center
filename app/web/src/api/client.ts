@@ -186,17 +186,6 @@ export const api = {
   loginHistory: (params: LoginHistoryQuery) =>
     request<Page<LoginEvent>>(`/login-history${qs(params)}`),
   loginOverview: () => request<LoginOverview>("/login-history/stats"),
-  teams: () => request<Team[]>("/teams"),
-  team: (id: number) => request<Team>(`/teams/${id}`),
-  createTeam: (payload: { name: string; description?: string }) =>
-    request<Team>("/teams", { method: "POST", body: JSON.stringify(payload) }),
-  updateTeam: (id: number, patch: { name?: string; description?: string }) =>
-    request<Team>(`/teams/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
-  deleteTeam: (id: number) => request<Team>(`/teams/${id}`, { method: "DELETE" }),
-  addTeamMember: (teamId: number, user_id: number) =>
-    request<Team>(`/teams/${teamId}/members`, { method: "POST", body: JSON.stringify({ user_id }) }),
-  removeTeamMember: (teamId: number, userId: number) =>
-    request<Team>(`/teams/${teamId}/members/${userId}`, { method: "DELETE" }),
 
   health: () => request<Health>("/health"),
   onboarding: () => request<Onboarding>("/onboarding"),
@@ -752,8 +741,6 @@ export type Session = {
 
 export type UserRole = "owner" | "admin" | "member";
 
-export type TeamRef = { id: number; name: string };
-
 /** One person, as every response carries them. No secret of any kind. */
 export type User = {
   id: number;
@@ -780,7 +767,8 @@ export type User = {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
-  teams: TeamRef[];
+  /** A label and nothing more — no permission, no scope (D60). Empty when unset. */
+  team: string;
 };
 
 export type OwnerPayload = {
@@ -804,12 +792,14 @@ export type UserCreate = {
   password: string;
   phone?: string;
   full_name?: string;
+  team?: string;
   role?: UserRole;
   extra_permissions?: string[];
   must_change_password?: boolean;
 };
 
 export type UserPatch = ProfilePatch & {
+  team?: string;
   role?: UserRole;
   extra_permissions?: string[];
   active?: boolean;
@@ -819,7 +809,7 @@ export type UserQuery = {
   q?: string;
   role?: string;
   status?: string;
-  team_id?: number;
+  team?: string;
   page?: number;
   page_size?: number;
 };
@@ -922,26 +912,6 @@ export type LoginOverview = {
   locked_total: number;
   people_signed_in_7d: number;
   unknown_names_7d: number;
-};
-
-export type TeamMember = {
-  id: number;
-  username: string;
-  full_name: string;
-  role: UserRole;
-  active: boolean;
-  avatar_at: string | null;
-};
-
-export type Team = {
-  id: number;
-  name: string;
-  description: string;
-  created_by: number | null;
-  created_at: string;
-  updated_at: string;
-  member_count: number;
-  members: TeamMember[];
 };
 
 export type TwoFactorSetup = {

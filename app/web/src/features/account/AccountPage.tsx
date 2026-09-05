@@ -414,12 +414,8 @@ function ProfileTab({ user }: { user: User }) {
               <Pill value="Off" kind="plain" tone="warn" />
             )}
           </Row>
-          <Row label="Teams">
-            {user.teams.length ? (
-              user.teams.map((team) => team.name).join(", ")
-            ) : (
-              <span className="text-faint">none</span>
-            )}
+          <Row label="Team">
+            {user.team ? user.team : <span className="text-faint">none</span>}
           </Row>
           <Row label="Member since">
             <span title={new Date(user.created_at).toLocaleString()}>{dayLabel(user.created_at)}</span>

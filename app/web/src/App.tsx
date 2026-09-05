@@ -64,7 +64,6 @@ import { InventoryPage } from "./features/inventory/InventoryPage";
 import { RunsPage } from "./features/inventory/RunsPage";
 import { HelpMenu, Shortcuts, WelcomeDialog } from "./features/onboarding/HelpMenu";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
-import { TeamsPage } from "./features/people/TeamsPage";
 import { UsersPage } from "./features/people/UsersPage";
 import { PricesPage } from "./features/prices/PricesPage";
 import { AccountDetailPage } from "./features/profile/AccountDetailPage";
@@ -120,7 +119,6 @@ const NAV: { label: string; items: NavItem[] }[] = [
       // settings. Drawn only for someone who may read them — a member sees no such rows
       // rather than a page that refuses.
       { to: "/users", label: "Users", icon: Icon.People, key: "o", permission: "users.read" },
-      { to: "/teams", label: "Teams", icon: Icon.Team, key: "w", permission: "users.read" },
       // *My account* is deliberately not here: the person's own icon at the foot of the rail
       // opens it, and a page reachable from two places on the same strip is one place too many.
       { to: "/settings", label: "Settings", icon: Icon.Settings, key: "," },
@@ -488,10 +486,8 @@ function Shell() {
                 path="/users"
                 element={can("users.read") ? <UsersPage /> : <Navigate to="/account" replace />}
               />
-              <Route
-                path="/teams"
-                element={can("users.read") ? <TeamsPage /> : <Navigate to="/account" replace />}
-              />
+              {/* The Teams page went on 2026-09-05 (D60): a team is a label on the person. */}
+              <Route path="/teams" element={<Navigate to="/users" replace />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>

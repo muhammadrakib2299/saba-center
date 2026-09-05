@@ -64,12 +64,12 @@ PERMISSIONS: tuple[Permission, ...] = (
         "Read a stored api_hash, cloud password or login code back out of the vault. Audited.",
     ),
     Permission("vault.lock", "Lock the vault", "Drop the data key and end every session."),
-    Permission("users.read", "See people", "The Users and Teams pages, without editing."),
+    Permission("users.read", "See people", "The Users page, without editing."),
     Permission(
         "users.manage",
         "Manage people",
         "Create, edit, activate, deactivate and delete members; reset their passwords; "
-        "manage teams.",
+        "set their team label.",
     ),
     Permission(
         "audit.read",

@@ -780,15 +780,16 @@ exception, the *temporary* password a reset mints, is shown once and audited wit
 ```
 GET    /permissions              every permission key with its label, description, whether it
                                  is owner-only, and the roles that carry it
-GET    /users                    ?q=&role=&status=&team_id=&page=&page_size= — needs
+GET    /users                    ?q=&role=&status=&team=&page=&page_size= — needs
                                  `users.read`. `q` matches username, email, name and phone
-POST   /users                    {username, email, password, phone?, full_name?, role?,
-                                 extra_permissions?, must_change_password?} → 201. Needs
+POST   /users                    {username, email, password, phone?, full_name?, team?,
+                                 role?, extra_permissions?, must_change_password?} → 201. Needs
                                  `users.manage`; `admin` needs `users.manage_admins`, `owner`
                                  an owner, grants `permissions.manage`. The password is
                                  temporary by default — they choose their own at first sign-in
-GET    /users/{id}               one person, with resolved `permissions`, counters and teams
-PATCH  /users/{id}               {username?, email?, phone?, full_name?, role?,
+GET    /users/{id}               one person, with resolved `permissions`, counters and the
+                                 team label (**D60**: a label, never a permission)
+PATCH  /users/{id}               {username?, email?, phone?, full_name?, team?, role?,
                                  extra_permissions?, active?} — each guarded on its own
 POST   /users/{id}/activate
 POST   /users/{id}/deactivate    their sessions end now, not at their next sign-in
@@ -807,14 +808,6 @@ GET    /login-history            ?user_id=&status=&q=&from_=&to=&page=&page_size
 GET    /login-history/stats      installation-wide figures: signed in / failed / locked out
                                  over 24h, 7d and all time; people signed in this week;
                                  names that matched nobody this week
-
-GET    /teams                    every team with its members
-POST   /teams                    {name, description?} → 201. Needs `users.manage`
-GET    /teams/{id}
-PATCH  /teams/{id}               {name?, description?}
-DELETE /teams/{id}               soft; the people keep their accounts and permissions
-POST   /teams/{id}/members       {user_id}
-DELETE /teams/{id}/members/{user_id}
 
 GET    /me                       the signed-in person. 409 for a passphrase-only session
 PATCH  /me                       {username?, email?, phone?, full_name?} — never role or

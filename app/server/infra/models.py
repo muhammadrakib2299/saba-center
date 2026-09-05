@@ -1179,6 +1179,11 @@ class User(Base):
     """E.164 with the ``+`` — a person's contact number, not stock. Never masked: it is
     theirs, shown to them and to whoever manages them."""
     full_name: Mapped[str] = mapped_column(String(120), default="")
+    team: Mapped[str | None] = mapped_column(String(60))
+    """A label — *night shift*, *Dhaka office* — and nothing more (**D60**). It carries no
+    permission and scopes nothing; it says what a person is called on the Users page. The
+    `teams` and `team_members` tables it replaced said the same thing with two tables, a
+    page and seven routes."""
     password_hash: Mapped[str] = mapped_column(String(255))
     """argon2id, via ``services/passwords``. Never plaintext, and no response model carries
     it — ``TestRedaction`` walks the real OpenAPI document."""
@@ -1215,44 +1220,6 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
     """Soft deletion. The row stays because audit rows and login history name it."""
-
-    memberships: Mapped[list[TeamMember]] = relationship(
-        back_populates="user", cascade="all, delete-orphan"
-    )
-
-
-class Team(Base):
-    """A named group of people. Grouping only: permissions belong to the person."""
-
-    __tablename__ = "teams"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(60))
-    name_key: Mapped[str] = mapped_column(String(80), unique=True)
-    description: Mapped[str] = mapped_column(Text, default="")
-    created_by: Mapped[int | None] = mapped_column(Integer)
-    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
-    deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
-
-    members: Mapped[list[TeamMember]] = relationship(
-        back_populates="team", cascade="all, delete-orphan"
-    )
-
-
-class TeamMember(Base):
-    __tablename__ = "team_members"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), index=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    added_by: Mapped[int | None] = mapped_column(Integer)
-    added_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
-
-    team: Mapped[Team] = relationship(back_populates="members")
-    user: Mapped[User] = relationship(back_populates="memberships")
-
-    __table_args__ = (UniqueConstraint("team_id", "user_id", name="uq_team_members_team_user"),)
 
 
 class LoginEvent(Base):

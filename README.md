@@ -143,7 +143,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] Passphrase-sealed vault for every stored secret (no recovery — write it down)
 - [x] **A person signs in, not a passphrase** (**D55**) — username or email and an argon2id
       password; three roles (owner · admin · member) and named grants on top, enforced on the
-      server for every consequential route; teams; an account page with the picture, the
+      server for every consequential route; a team label; an account page with the picture, the
       password, the second factor and *where you are signed in*. The passphrase keeps its one
       job — unlocking the vault — and an installation nobody has claimed still opens with it
       alone until an owner exists
@@ -270,7 +270,7 @@ Every flow, end to end: [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md).
 Twelve screens behind one rail (plus the account detail page they open into): **Dashboard** (a getting-started checklist until the first live
 sale), **Inventory** (the working table: country with flag, name and dial code; state; health;
 worth at today's best price; a pinned actions column, with a **Dead** tab), **Prices**,
-**Sales**, **Buyers**, **Users** and **Teams** (who can sign in — owners and admins only),
+**Sales**, **Buyers**, **Users** (who can sign in — owners and admins only),
 **Imports**, **Activity log**, **Telegram accounts** (the accounts you sell *from* — connect
 one before anything else) and **Settings** — plus **My account** (you: profile, password,
 two-factor, login activity), opened from your own icon at the foot of the rail. `Help` in the topbar starts

@@ -426,7 +426,7 @@ app/server/
 │   ├── deps.py  errors.py  schemas.py
 │   └── routes/  accounts.py  auth.py  buyers.py  health.py  imports.py
 │                me.py  ops.py  sales.py  sellers.py  selling.py  site_settings.py
-│                teams.py  users.py
+│                users.py
 ├── services/
 │   ├── inventory.py  importing.py  selling.py  buyers.py  pricing.py  price_sync.py
 │   ├── manual_sales.py  settlement.py  verification.py  conversations.py
@@ -502,7 +502,7 @@ app/web/src/
     ├── account/                 # the signed-in person: AccountPage, Claim (the owner form and
     │                            # dialog), TwoFactor, Avatar, LoginEventsTable, session.ts
     │                            # (the permissions the rail reads)
-    └── people/                  # UsersPage (people + the sign-in log), TeamsPage
+    └── people/                  # UsersPage (people + the sign-in log)
 ```
 
 Layers are directories, so an illegal import shows up in a diff. The frontend is

@@ -31,7 +31,7 @@ from ..config import get_settings
 from ..domain.errors import AppError, ConflictError, NotFoundError, ValidationError
 from ..domain.states import UserRole
 from ..infra.db import utcnow
-from ..infra.models import Team, TeamMember, User
+from ..infra.models import User
 from . import audit, passwords, permissions
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$")
@@ -107,6 +107,16 @@ def normalise_phone(raw: str | None, *, required: bool = False) -> str:
     return phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
 
 
+def normalise_team(raw: str | None) -> str | None:
+    """A label, tidied: inner whitespace collapsed, at most 60 characters, empty is none."""
+    value = " ".join((raw or "").split())
+    if not value:
+        return None
+    if len(value) > 60:
+        raise ValidationError("A team label is at most 60 characters.")
+    return value
+
+
 def normalise_full_name(raw: str | None) -> str:
     value = " ".join((raw or "").split())
     if len(value) > 120:
@@ -158,7 +168,7 @@ def list_users(
     q: str | None = None,
     role: str | None = None,
     status: str | None = None,
-    team_id: int | None = None,
+    team: str | None = None,
     page: int = 1,
     page_size: int = 50,
 ) -> tuple[list[User], int]:
@@ -177,10 +187,8 @@ def list_users(
         stmt = stmt.where(User.active.is_(True))
     elif status == "inactive":
         stmt = stmt.where(User.active.is_(False))
-    if team_id is not None:
-        stmt = stmt.where(
-            User.id.in_(select(TeamMember.user_id).where(TeamMember.team_id == team_id))
-        )
+    if team:
+        stmt = stmt.where(func.lower(User.team) == team.strip().lower())
     total = session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
     page = max(1, page)
     page_size = max(1, min(page_size, 200))
@@ -190,17 +198,6 @@ def list_users(
         )
     )
     return rows, total
-
-
-def teams_of(session: Session, user_id: int) -> list[Team]:
-    return list(
-        session.scalars(
-            select(Team)
-            .join(TeamMember, TeamMember.team_id == Team.id)
-            .where(TeamMember.user_id == user_id, Team.deleted_at.is_(None))
-            .order_by(Team.name_key)
-        )
-    )
 
 
 def summarise(session: Session, user: User) -> dict:
@@ -229,7 +226,7 @@ def summarise(session: Session, user: User) -> dict:
         "created_at": user.created_at,
         "updated_at": user.updated_at,
         "deleted_at": user.deleted_at,
-        "teams": [{"id": team.id, "name": team.name} for team in teams_of(session, user.id)],
+        "team": user.team or "",
     }
 
 
@@ -310,6 +307,7 @@ def create_user(
     password: str,
     phone: str | None = None,
     full_name: str | None = None,
+    team: str | None = None,
     role: UserRole | str = UserRole.MEMBER,
     extra_permissions: list[str] | None = None,
     created_by: int | None = None,
@@ -333,6 +331,7 @@ def create_user(
         email_key=email_key(email),
         phone=phone,
         full_name=full_name,
+        team=normalise_team(team),
         password_hash=passwords.hash_password(password),
         role=role,
         extra_permissions=grants,
@@ -362,6 +361,7 @@ def update_profile(
     email: str | None = None,
     phone: str | None = None,
     full_name: str | None = None,
+    team: str | None = None,
     actor: str | None = None,
 ) -> User:
     before: dict = {}
@@ -386,6 +386,11 @@ def update_profile(
         if value != (user.full_name or ""):
             before["full_name"], after["full_name"] = user.full_name, value
             user.full_name = value
+    if team is not None:
+        label = normalise_team(team)
+        if label != user.team:
+            before["team"], after["team"] = user.team, label
+            user.team = label
 
     if after:
         audit.record(
@@ -462,8 +467,6 @@ def soft_delete(session: Session, user: User, *, actor: str | None) -> User:
     # Free the name and the address for someone else; the row keeps what was written.
     user.username_key = f"{user.username_key}#{user.id}"
     user.email_key = f"{user.email_key}#{user.id}"
-    for membership in list(user.memberships):
-        session.delete(membership)
     audit.record(
         session,
         action="user.deleted",
@@ -564,176 +567,6 @@ def remove_avatar(session: Session, user: User, *, actor: str | None) -> User:
         session, action="user.avatar_removed", actor=actor, entity_type="user", entity_id=user.id
     )
     return user
-
-
-# --------------------------------------------------------------------- teams
-
-
-def normalise_team_name(raw: str) -> str:
-    value = " ".join((raw or "").split())
-    if not value or len(value) > 60:
-        raise ValidationError("A team name is 1–60 characters.")
-    return value
-
-
-def get_team(session: Session, team_id: int) -> Team:
-    team = session.get(Team, team_id)
-    if team is None or team.deleted_at is not None:
-        raise NotFoundError("There is no such team.")
-    return team
-
-
-def list_teams(session: Session) -> list[Team]:
-    return list(
-        session.scalars(select(Team).where(Team.deleted_at.is_(None)).order_by(Team.name_key))
-    )
-
-
-def summarise_team(session: Session, team: Team) -> dict:
-    members = list(
-        session.scalars(
-            select(User)
-            .join(TeamMember, TeamMember.user_id == User.id)
-            .where(TeamMember.team_id == team.id, User.deleted_at.is_(None))
-            .order_by(User.username_key)
-        )
-    )
-    return {
-        "id": team.id,
-        "name": team.name,
-        "description": team.description or "",
-        "created_by": team.created_by,
-        "created_at": team.created_at,
-        "updated_at": team.updated_at,
-        "member_count": len(members),
-        "members": [
-            {
-                "id": m.id,
-                "username": m.username,
-                "full_name": m.full_name or "",
-                "role": UserRole(m.role).value,
-                "active": bool(m.active),
-                "avatar_at": m.avatar_at,
-            }
-            for m in members
-        ],
-    }
-
-
-def create_team(
-    session: Session, *, name: str, description: str = "", created_by: int | None, actor: str | None
-) -> Team:
-    name = normalise_team_name(name)
-    if session.scalar(select(Team).where(Team.name_key == name.lower())) is not None:
-        raise ConflictError("A team with that name already exists.")
-    team = Team(
-        name=name,
-        name_key=name.lower(),
-        description=(description or "").strip(),
-        created_by=created_by,
-    )
-    session.add(team)
-    session.flush()
-    audit.record(
-        session,
-        action="team.created",
-        actor=actor,
-        entity_type="team",
-        entity_id=team.id,
-        note=name,
-    )
-    return team
-
-
-def update_team(
-    session: Session,
-    team: Team,
-    *,
-    name: str | None = None,
-    description: str | None = None,
-    actor: str | None,
-) -> Team:
-    before: dict = {}
-    after: dict = {}
-    if name is not None:
-        value = normalise_team_name(name)
-        if value != team.name:
-            clash = session.scalar(select(Team).where(Team.name_key == value.lower()))
-            if clash is not None and clash.id != team.id:
-                raise ConflictError("A team with that name already exists.")
-            before["name"], after["name"] = team.name, value
-            team.name, team.name_key = value, value.lower()
-    if description is not None and description.strip() != (team.description or ""):
-        before["description"], after["description"] = team.description, description.strip()
-        team.description = description.strip()
-    if after:
-        audit.record(
-            session,
-            action="team.updated",
-            actor=actor,
-            entity_type="team",
-            entity_id=team.id,
-            before=before,
-            after=after,
-        )
-    return team
-
-
-def delete_team(session: Session, team: Team, *, actor: str | None) -> Team:
-    team.deleted_at = utcnow()
-    team.name_key = f"{team.name_key}#{team.id}"
-    for membership in list(team.members):
-        session.delete(membership)
-    audit.record(
-        session,
-        action="team.deleted",
-        actor=actor,
-        entity_type="team",
-        entity_id=team.id,
-        note=team.name,
-    )
-    return team
-
-
-def add_member(
-    session: Session, team: Team, user: User, *, added_by: int | None, actor: str | None
-) -> TeamMember:
-    existing = session.scalar(
-        select(TeamMember).where(TeamMember.team_id == team.id, TeamMember.user_id == user.id)
-    )
-    if existing is not None:
-        return existing
-    membership = TeamMember(team_id=team.id, user_id=user.id, added_by=added_by)
-    session.add(membership)
-    session.flush()
-    audit.record(
-        session,
-        action="team.member_added",
-        actor=actor,
-        entity_type="team",
-        entity_id=team.id,
-        after={"user_id": user.id, "username": user.username},
-        note=f"{user.username} → {team.name}",
-    )
-    return membership
-
-
-def remove_member(session: Session, team: Team, user: User, *, actor: str | None) -> None:
-    membership = session.scalar(
-        select(TeamMember).where(TeamMember.team_id == team.id, TeamMember.user_id == user.id)
-    )
-    if membership is None:
-        raise NotFoundError(f"{user.username} is not in {team.name}.")
-    session.delete(membership)
-    audit.record(
-        session,
-        action="team.member_removed",
-        actor=actor,
-        entity_type="team",
-        entity_id=team.id,
-        before={"user_id": user.id, "username": user.username},
-        note=f"{user.username} ← {team.name}",
-    )
 
 
 def touch_lockout(user: User, until: datetime | None) -> None:

@@ -638,7 +638,9 @@ when it was *read* (**D26**); this is the line behind it.
 One person with a sign-in — never a Telegram account, which is `seller_accounts`. `id` ·
 `username` · `username_key` (lower-cased, **UNIQUE**; a soft-deleted row's key is suffixed
 `#<id>` so the name is free again) · `email` · `email_key` (same) · `phone` (E.164 with the
-`+`, or empty) · `full_name` · `password_hash` (**argon2id**, `services/passwords`) · `role`
+`+`, or empty) · `full_name` · `team` (a label — *night shift* — and nothing more: no
+permission, no scope, **D60**; it replaced the `teams` / `team_members` tables on 2026-09-05)
+· `password_hash` (**argon2id**, `services/passwords`) · `role`
 (`owner · admin · member`, CHECK) · `extra_permissions` (JSON list of grantable keys from
 `services/permissions.PERMISSIONS`) · `active` · `must_change_password` · `twofa_enc` (the
 sealed TOTP secret and recovery-code hashes, AAD `users:twofa:<id>`, or NULL) · `avatar_at`
@@ -651,18 +653,7 @@ brute-force lockout that survives a restart) · `password_changed_at` · `create
 `TestRedaction` walks the real OpenAPI document. The guards — nobody edits their own
 standing, rank is guarded upward, the last owner stays — are in `services/users.py`.
 
-### 3.27 `teams`
-
-`id` · `name` · `name_key` (lower-cased, **UNIQUE**, freed on soft delete like a username) ·
-`description` · `created_by` · `created_at` · `updated_at` · `deleted_at`. Grouping only: a
-permission belongs to a person, never to a team.
-
-### 3.28 `team_members`
-
-`id` · `team_id` (FK, CASCADE) · `user_id` (FK, CASCADE) · `added_by` · `added_at`.
-`UNIQUE (team_id, user_id)`.
-
-### 3.29 `login_events`
+### 3.27 `login_events`
 
 *Rules: I8*
 
@@ -733,7 +724,7 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
 
 - Alembic from the first commit; never `create_all` outside tests. `schema.ensure_schema()`
   upgrades to head on every startup — a desktop tool has no separate migrate step — so a new
-  column ships and applies in one boot. Head is **`b2e8f6d13c57`** as of 2026-09-05, over **43**
+  column ships and applies in one boot. Head is **`c3f9a7e25d18`** as of 2026-09-05, over **44**
   revisions. The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`) →
   `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →
   `c7d1e93a5b28` (**scrub the login codes that were stored in `tasks.result`**) →
@@ -750,7 +741,8 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
   installation that never creates a user behaves exactly as before, **D55**) → `a1d7e5c92b40`
   (`accounts.other_sessions_detail` / `session_created_at` / `waiting_until`, `offers.sessions_ended`
   — the account is ours alone before it is handed over, **D57**) → `b2e8f6d13c57`
-  (`accounts.waiting_kind` — a Waiting fate knows what it waits for, **D59**).
+  (`accounts.waiting_kind` — a Waiting fate knows what it waits for, **D59**) → `c3f9a7e25d18`
+  (`users.team`; the `teams` and `team_members` tables go — a team is a label, **D60**).
 - **One of those cannot be reversed, and says so.** `c7d1e93a5b28` nulls `tasks.result` for every
   historical `read_login_code` row; its `downgrade` is a deliberate no-op, because a migration
   cannot un-forget a secret. The task rows stay, so *that* a code was read on some date survives.

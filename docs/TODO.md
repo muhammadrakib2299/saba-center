@@ -23,7 +23,7 @@ account* on `/account` or the banner; nothing else changes until that is done; t
 have still only been seen on the operator's monitor; remote/TLS would want the `secure` cookie
 and a rethink of who opens the vault; there is no email transport, so an invitation is a
 temporary password handed over. §156 — **a person signs in, not a passphrase**. Accounts,
-three roles with named grants, teams, an account page, per-person two-factor and a sign-in
+three roles with named grants, a team label, an account page, per-person two-factor and a sign-in
 history, on top of the passphrase rather than instead of it (**D55**). §138 — **the page knew the answer and
 made you tick it anyway**. Four fixes on `/inventory?availability=sellable`, all the same shape: the app
 already knew and the screen made the operator work it out. The rows `readiness.evaluate` calls

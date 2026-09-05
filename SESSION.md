@@ -14270,3 +14270,28 @@ readiness says how to clear it. The nineteen D57 tests pass with the sweep's new
 docs-versus-build and client-path contracts are clean; `tsc` and the build are clean. Run one
 file at a time today — the machine had three hundred megabytes free and the vault's KDF wants
 sixty-four of them per hash.
+
+## 163 · 2026-09-05 — A team is a label on the person
+
+**The operator:** *"this page feels useless — I made a team and I am confused."* The Teams page
+opened with the one sentence the word needed — a team carries no permission of its own — and
+that sentence was the whole feature: two tables, a page, a member drawer and seven routes to
+change what a person is called. D55 had put roles and grants on the person, correctly, because a
+grant is audited under a name; what was left for a team was to be a word.
+
+**What was built (D60).** A word is a column. `users.team` is a free label, shown on the Users
+table, edited in the person's drawer and the *Add person* dialog, filterable with `?team=`, and
+carrying nothing. Migration `c3f9a7e25d18` writes every membership on record into it (the first
+team a person was in) and drops `teams` and `team_members`; `/teams` redirects to Users; the
+routes, the page, the client functions and the schemas are gone. The other reading — a team that
+owns Telegram accounts and buyers so members sell only their own stock — is real tenant isolation
+and is written down as the thing to build if a second person ever sells from separate stock.
+
+### Verified
+
+`test_users_and_teams.py` (eight tests, the teams one rewritten as *a team is a label and nothing
+more*: tidied, filterable case-blind, cleared, capped at sixty characters, `/teams` a 404),
+`test_roles_are_enforced_on_the_server.py`, `test_the_profile_is_the_persons_own.py`, the
+docs-versus-build and client-path contracts; `tsc` and the build are clean. A first cut of the
+client edit took the wrong slice of `client.ts` and the type-checker caught it at once; redone
+from the committed file with exact boundaries.

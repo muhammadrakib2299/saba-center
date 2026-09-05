@@ -33,7 +33,6 @@ from .api.routes import (
     sellers,
     selling,
     site_settings,
-    teams,
     users,
 )
 from .api.routes import auth as auth_routes
@@ -222,7 +221,6 @@ def create_app() -> FastAPI:
     app.include_router(sellers.router, prefix=api_prefix)
     app.include_router(site_settings.router, prefix=api_prefix)
     app.include_router(users.router, prefix=api_prefix)
-    app.include_router(teams.router, prefix=api_prefix)
     app.include_router(me.router, prefix=api_prefix)
 
     if WEB_DIST.is_dir():

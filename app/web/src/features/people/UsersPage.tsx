@@ -2,7 +2,7 @@
  * Users — the people who can sign in, and the record of every time anyone tried.
  *
  * Two tabs. **People** is the table: who, what role, whether they are active, when they last
- * signed in, which teams. A row opens the person in a drawer where an owner or admin edits
+ * signed in, which team (a label, D60). A row opens the person in a drawer where an owner or admin edits
  * their details, moves their role, grants a permission, stands them down, resets their
  * password or removes them — every one of those refused on the server for anyone without
  * the key, whatever this page draws. **Sign-in log** is everyone's attempts, newest first,
@@ -228,13 +228,14 @@ function PeopleTab() {
       hideBelow: "xl",
     },
     {
-      key: "teams",
-      header: "Teams",
+      key: "team",
+      header: "Team",
+      title: "A label and nothing more — it carries no permission (D60).",
       width: "150px",
-      value: (row) => row.teams.map((team) => team.name).join(", "),
+      value: (row) => row.team,
       render: (row) =>
-        row.teams.length ? (
-          <span className="truncate text-muted">{row.teams.map((team) => team.name).join(", ")}</span>
+        row.team ? (
+          <span className="truncate text-muted">{row.team}</span>
         ) : (
           <span className="text-faint">—</span>
         ),
@@ -337,7 +338,6 @@ function UserDrawer({
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["users"] });
-    queryClient.invalidateQueries({ queryKey: ["teams"] });
   };
   const fail = (title: string) => (error: unknown) => toast.error(title, problemOf(error)?.detail);
 
@@ -586,12 +586,14 @@ function DetailsForm({
     username: user.username,
     email: user.email,
     phone: user.phone,
+    team: user.team,
   });
   const dirty =
     form.full_name !== user.full_name ||
     form.username !== user.username ||
     form.email !== user.email ||
-    form.phone !== user.phone;
+    form.phone !== user.phone ||
+    form.team !== user.team;
   return (
     <Panel title="Details" icon={<Icon.Badge size={13} {...ICON} />} rise={1}>
       <form
@@ -612,6 +614,9 @@ function DetailsForm({
         </Field>
         <Field label="Phone">
           <input className={cx(inputClass, "font-mono")} disabled={disabled} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+        </Field>
+        <Field label="Team" hint="A label — night shift, Dhaka office. It carries no permission.">
+          <input className={inputClass} disabled={disabled} value={form.team} maxLength={60} onChange={(e) => setForm({ ...form, team: e.target.value })} />
         </Field>
         {!disabled && (
           <div className="sm:col-span-2">
@@ -770,6 +775,7 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
     full_name: "",
     email: "",
     phone: "",
+    team: "",
     password: "",
     role: "member" as UserRole,
     must_change_password: true,
@@ -820,6 +826,9 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
         </Field>
         <Field label="Phone" hint="Optional. With the country code.">
           <input className={cx(inputClass, "font-mono")} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+        </Field>
+        <Field label="Team" hint="Optional. A label, not a permission.">
+          <input className={inputClass} value={form.team} maxLength={60} onChange={(e) => setForm({ ...form, team: e.target.value })} />
         </Field>
         <Field label="Role">
           <select className={selectClass} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}>

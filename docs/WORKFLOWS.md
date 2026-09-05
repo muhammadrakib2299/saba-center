@@ -163,8 +163,15 @@ conversations in two chats; the same account twice would be one chat with two sc
 over each other, so that is the boundary and the only one. `run_offers` refuses a second live
 run on a busy account **by name** — *"already selling — run #12 is still going"* — before it
 writes a run row, the picker shows a busy account disabled with that reason, and *whichever is
-free* now means free rather than merely able. The inventory page carries a chip per live run,
-naming the buyer **and** the account, because two runs may differ in nothing else.
+free* now means free rather than merely able.
+
+**Watching several at once** (2026-09-05, §150). The chip per live run that first sat above the
+Inventory table is now a **board** — *Live runs* in the header, with the count, opening `/runs`:
+one card per workflow, each naming the buyer **and** the connected account, because two runs may
+differ in nothing else. The card carries the bar (filled on what has come *back*, not what was
+sent), the account in flight with the buyer's own step and the clock on it, the money booked, and
+*Stop*. `GET /sell/runs/live` draws the whole board in one request; the per-run console is
+unchanged and one click away.
 
 ### 4.1 Phase 1 — scope and the price matrix (read-only, instant)
 
@@ -329,7 +336,8 @@ cannot drift from what the run understood. The login code is never among them: i
 **Events:** `offer.state` on each transition, `offer.stage` as the conversation moves.
 `GET /sell/runs/{id}/live` serves both, plus each offer's separate dimensions and its timeline;
 the console polls it and shows one row per account with its stage and status, the account it is
-on, and that account's timeline. `run.finished` carries totals, earned cents, per-country
+on, and that account's timeline. `GET /sell/runs/live` answers the same question across *every*
+run at once, without the transcripts, for the board. `run.finished` carries totals, earned cents, per-country
 breakdown, and every state change.
 
 ---

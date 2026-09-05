@@ -37,7 +37,9 @@ one irreversible button feel deliberate. Everything else is subtraction.
    * **The page icon** — the same glyph the rail was showing, in the one spot the title needs.
    * **The title itself.** It is `sr-only` now, not deleted: a screen reader has no rail to
      look at, and a page with no `h1` has nothing to announce. Drawn, it was the third thing
-     on screen saying *Prices*.
+     on screen saying *Prices*. — *Reversed on 2026-09-05 (§150): the space beside the title
+     now carries page state, and a chip floating alone at the left edge of an unlabelled bar
+     has nothing to be beside. It is drawn again, and still the `h1`.*
    * **The search box, everywhere but the Dashboard.** It is how you *leave* a page, which is
      a thing you do from the screen you arrive at rather than the one you are working in.
      Drawn on nine headers it was nine copies of one affordance; it is wider on the one that
@@ -429,6 +431,42 @@ it shows three things:
 which halts after the current offer settles and never mid-settlement. The run id is not known
 when the run is requested (the worker creates the row when it claims the task), so the page
 watches the run list briefly and opens on the newest run that began after the click.
+
+**The board — every workflow at once** (2026-09-05, §150). Runs overlap since §148 — one per
+connected Telegram account — so *"how is the run going"* became *"how are the three going"*, and
+a modal cannot answer that: it is singular by construction, and opening the second closes the
+first. `/runs` is the answer. One card per workflow, laid out in a grid, each carrying the four
+things an operator leans in to check — **who it is selling to** (the buyer, and through which of
+our accounts, which is the only thing telling two same-buyer runs apart), **how far it has got**,
+**what it is doing this second**, and **what it has earned**. The two controls that matter are on
+the card: *Open* (the console, unchanged) and *Stop*.
+
+The *Now* box is the point of the page, and it obeys **D44** like everything else: it prints the
+account in flight, the buyer's own step, and **the clock since it reached that step** — because
+a run held nine minutes at *Waiting for the buyer to ask* and one that arrived a second ago are
+the same card without it, and the first is the one worth looking at. It is empty, in words, when
+the run has not reached an account yet; a finished run has no *Now* at all.
+
+The progress bar fills on **`done`, not `offered`**. `offered` counts what went out, and the last
+account is still mid-conversation when that counter moves — a bar built on it reads complete
+while the buyer is still typing. Both figures are shown; only one fills the bar.
+
+One request draws the whole board (`GET /sell/runs/live`, 2.5s while anything is live, 20s
+otherwise). The obvious build — `GET /sell/runs/{id}/live` per card — re-sends every offer's
+full transcript for every run, twice a second, to draw one line of text.
+
+The way in is a **Live runs** button in the Inventory header, beside the page title, which
+appears only while something is selling and carries the count. It replaced the row of run chips
+that sat above the table: that was the same list in less room, and two lists of the same runs on
+one screen is one too many. Finished runs stay on the board under *Earlier*, and the command
+palette reaches it when nothing is live — without both, the page would be unreachable on exactly
+the day you want to read what a run did.
+
+**The page titles came back** (2026-09-05). They were `sr-only` from §1.4 — the rail names the
+page two hundred pixels to the left, so a heading repeating the word earned nothing. What changed
+is that the space beside the title now carries page state, and a chip floating alone at the left
+edge of an unlabelled bar has nothing to be *beside*. The title is what makes that row read as
+this page's own.
 
 **Every run has a way back** (2026-09-01, §96). The run the console watches lives in the URL
 (`/inventory?run=<id>`), so a reload mid-run comes straight back to it and a closed console is

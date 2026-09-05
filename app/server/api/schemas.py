@@ -1361,6 +1361,49 @@ class RunOut(BaseModel):
     seller_label: str | None = None
 
 
+class RunCurrentOut(BaseModel):
+    """The one account a run is talking about **right now**.
+
+    A card the size of a postcard cannot list thirty offers, and the operator watching three
+    workflows at once is not asking for thirty — they are asking *what is each one doing this
+    second*. That is one offer per run: the first that has started and not finished, which is
+    the same offer :class:`RunConsole` highlights, chosen here so the board and the console
+    can never disagree about which account a run is on.
+    """
+
+    offer_id: int
+    phone_masked: str
+    country_iso: str | None = None
+    country_name: str | None = None
+    stage: str | None = None
+    """A :class:`~...domain.states.OfferStage` value. The board prints the buyer's own step —
+    *waiting for the buyer to ask*, *code sent* — never a spinner standing in for one (**D44**)."""
+    stage_at: Utc | None = None
+    """When it reached that stage, so the card can show how long it has been there. A run
+    stuck for nine minutes at `awaiting_otp_request` and one that arrived there a second ago
+    look identical without it."""
+
+
+class RunCardOut(RunOut):
+    """One selling workflow, as a card on the board.
+
+    Everything :class:`RunOut` already carried, plus the three things a list of runs could not
+    answer: which buyer this is in words, where the run has got to, and what it is doing now.
+    It exists as its own shape so the board is **one poll for every card** — the alternative,
+    a `/live` call per card, re-sends every offer's full transcript several times a second.
+    """
+
+    display_name: str | None = None
+    """The buyer's name as the operator knows it. `buyer` is the key (`tglion`); a card headed
+    by a key makes the reader translate."""
+    done: int = 0
+    """Offers that have finished, settled or aborted alike. `offered` counts what was *sent*,
+    which on a live run is ahead of what has come back — a progress bar built on it reads
+    complete while the last account is still mid-conversation."""
+    current: RunCurrentOut | None = None
+    """`None` before the run reaches its first account, and after the last one finishes."""
+
+
 class MarkerRequest(BaseModel):
     kind: str = Field(pattern="^(duplicate|blocked|needs_2fa|country_full|failed|rejected|sold)$")
     pattern: str = Field(min_length=1, max_length=500)

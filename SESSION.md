@@ -13113,3 +13113,99 @@ endpoint and the watch window are all Python.
 `tests/test_the_buyer_asking_is_not_something_you_tell_us.py` ·
 `tests/test_the_drawer_reads_the_files_themselves.py` · `docs/API.md` · `docs/UI-UX.md` ·
 `docs/WORKFLOWS.md` · `README.md` · `docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `SESSION.md`.
+
+---
+
+## 150 · 2026-09-05 — Three workflows, one screen
+
+The operator had been selling through several automatic runs at once since §148 and the screen
+had never caught up. The only thing that showed a run was a **modal**, and a modal is singular by
+construction: open the second and the first closes. So *"how is the run going"* had quietly
+become *"how are the three going"*, and nothing could answer it.
+
+### The board
+
+`/runs`. One card per workflow, in a grid, each carrying the four things an operator leans in to
+check:
+
+| | |
+|---|---|
+| **who it is selling to** | the buyer in words, and the connected account speaking for it |
+| **how far it has got** | a bar, and the two counts underneath |
+| **what it is doing this second** | the account in flight, the buyer's own step, the clock on it |
+| **what it has earned** | booked sales and their money, already sent, failed |
+
+*via acct 3115* is not decoration. Two live runs on the same buyer in the same minute differ in
+**nothing else an operator can see**, so a board without it is a row of identical cards.
+
+**The *Now* box is the point of the page**, and it obeys **D44** like everything else. It prints
+a real offer at a real `OfferStage`, chosen by the console's own rule — the first that has
+started and has not reached `done` — so the two screens can never name different accounts. And it
+prints **how long it has been there**, because a run held nine minutes at *waiting for the buyer
+to ask* and one that arrived a second ago are otherwise the same card, and the first is the one
+worth looking at.
+
+**The bar fills on `done`, not `offered`.** `offered` counts what went *out*, and the last
+account is still mid-conversation when that counter moves — a bar built on it reads complete
+while the buyer is still typing. Both figures are true about different things, so both are shown
+and only one fills the bar.
+
+### One request, not one per card
+
+The obvious build is a `GET /sell/runs/{id}/live` per card. That endpoint carries **every offer's
+full transcript**; five cards polling it twice a second to draw one line of text each is a lot of
+bytes to spend on a sentence. `GET /sell/runs/live` is the whole board in one request — three
+columns per run, the offers fetched once for every card, one country lookup for the handful of
+numbers actually on screen.
+
+### A tie that was opening the wrong conversation
+
+Found while writing the ordering test, and it was not a test artefact. Runs were ordered by
+`started_at` alone; SQLite stores it to the second, and starting three workflows takes about as
+long as three clicks — so all three carry the same timestamp and come back in whatever order the
+file happens to hold them.
+
+That is worse than a shuffled board. Inventory opens the console on `runs()[0]` to show *the run
+you just started*, so a tie there opens **somebody else's conversation**. Both list endpoints now
+order by `started_at desc, id desc`.
+
+### What went, and what came back
+
+The row of chips above the Inventory table listed every live run: buyer, account, a fraction. It
+was the board in less room and with less of it, and two lists of the same runs on one screen is
+one too many — so it went, and the table got its two lines back.
+
+**The page titles came back**, reversing §1.4. They were `sr-only` because the rail names the
+page two hundred pixels to the left. What changed is that the space beside the title now carries
+state — the *Live runs* button — and a chip floating alone at the left edge of an unlabelled bar
+has nothing to be *beside*.
+
+The button appears only while something is selling, and carries the count. Finished runs stay on
+the board under *Earlier*, and the command palette reaches it when nothing is live: without both,
+the page would be unreachable on exactly the day you want to read what a run did — which is the
+complaint §121 left behind when the run list first came off Inventory.
+
+### Verified
+
+**13 new tests** in `test_three_workflows_fit_on_one_screen.py`, full suite green. `ruff`,
+`tsc --noEmit`, `npm run build` clean.
+
+**The server needs a restart** — `GET /sell/runs/live` and the ordering fix are Python.
+
+### Left open
+
+* **The board has never been seen rendered**, like everything else `.tsx` here.
+* **2.5s is a guess.** It is the poll a person watching three conversations tolerates, not a
+  number anyone measured against how fast a stage actually moves.
+* The card shows *one* account per run. A run with four offers in flight cannot have four, and
+  nothing today puts four in flight — but if `sell_run` ever fans out, this becomes a lie by
+  omission rather than a wrong number.
+
+### Files
+
+`app/server/api/schemas.py` · `app/server/api/routes/selling.py` ·
+`app/web/src/features/inventory/RunsPage.tsx` (new) ·
+`app/web/src/features/inventory/RunConsole.tsx` · `app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/components/ui.tsx` · `app/web/src/App.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_three_workflows_fit_on_one_screen.py` · `docs/API.md` · `docs/UI-UX.md` ·
+`docs/WORKFLOWS.md` · `docs/DECISIONS.md` (**D54**) · `README.md` · `SESSION.md`.

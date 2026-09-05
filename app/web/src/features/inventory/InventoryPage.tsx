@@ -62,6 +62,7 @@ import {
 import { AccountDrawer } from "./AccountDrawer";
 import { ManualSellDrawer } from "./ManualSell";
 import { RunConsole } from "./RunConsole";
+import { LIVE_RUN_STATES } from "./RunsPage";
 import { SellSelectionModal } from "./SellSelection";
 
 const LIVENESS = ["alive", "unknown", "dead", "banned"];
@@ -208,9 +209,13 @@ export function InventoryPage() {
     queryKey: ["runs", "live"],
     queryFn: () => api.runs(),
     refetchInterval: (query) =>
-      (query.state.data ?? []).some((run) => run.state === "running") ? 4000 : 20000,
+      (query.state.data ?? []).some((run) => LIVE_RUN_STATES.has(run.state)) ? 4000 : 20000,
   });
-  const running = (liveRuns.data ?? []).filter((run) => run.state === "running");
+  /* Every state the board calls live, not `running` alone — a run mid-`stopping` is still in a
+     buyer's chat, and a `queued` one is the workflow just started. Both belong behind a button
+     that says *live*, and the second is why the poll widened too: it used to slow to twenty
+     seconds for exactly the run somebody was waiting on. */
+  const running = (liveRuns.data ?? []).filter((run) => LIVE_RUN_STATES.has(run.state));
   useEffect(() => {
     if (watchSince === null) return;
     const newest = startedRun.data?.[0];
@@ -880,6 +885,28 @@ export function InventoryPage() {
       <PageHeader
         title="Inventory"
         tourId="inventory-header"
+        lead={
+          /* The way into the board, and the reason it is *here* rather than among the actions
+             on the right: it is not something you do to this page, it is the state of another
+             one. It appears only while something is selling, so the bar is quiet on the many
+             days nothing is — and the count is on the button because "are they all still
+             going?" is answered by a number, not by opening anything.
+             Between "Start selling" and a run existing there is a gap (the API enqueues a
+             task; the worker creates the run when it claims it), so this cannot be the only
+             sign that a click worked — the banner below still covers that wait. */
+          running.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => navigate("/runs")}
+              title="Watch every selling workflow that is running right now, side by side"
+              className="press inline-flex h-[26px] items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft pl-2 pr-2.5 text-[11.5px] font-medium text-accent hover:brightness-105"
+            >
+              <span className="h-[6px] w-[6px] animate-pulse rounded-full bg-current" />
+              Live runs
+              <span className="tabular-nums opacity-70">{running.length}</span>
+            </button>
+          ) : null
+        }
         actions={
           <>
             {/* Every state, so the bar is the whole inventory rather than most of it —
@@ -925,43 +952,11 @@ export function InventoryPage() {
         }
       />
 
-      {/* Between "Start selling" and the console opening there is a gap, and it is not always
-          short: the API enqueues a task and the worker creates the run when it claims it. On a
-          machine that has just imported a folder that can be minutes, and until now the screen
-          said nothing at all for the whole of it — the toast claimed the run had started, the
-          console was waiting for a run that did not exist yet, and there was no third thing to
-          look at. This is that third thing. */}
-      {/* One line per live run: which buyer, through which account, and a way in. The account
-          is the part that matters — two runs on the same buyer differ by nothing else. */}
-      {running.length > 0 && (
-        <div className="mb-2 flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-faint">
-            {running.length} run{running.length === 1 ? "" : "s"} live
-          </span>
-          {running.map((run) => (
-            <button
-              key={run.id}
-              type="button"
-              onClick={() => openConsole(run.id)}
-              className={cx(
-                "press flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px]",
-                run.id === consoleRunId
-                  ? "border-accent-line bg-accent-soft text-ink"
-                  : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink",
-              )}
-            >
-              <Icon.Spinner size={11} {...ICON} className="animate-spin text-accent" />
-              <span className="font-medium text-ink">{buyerName(run.buyer)}</span>
-              {run.seller_label || run.seller_phone ? (
-                <span className="text-faint">via {run.seller_label ?? run.seller_phone}</span>
-              ) : null}
-              <span className="tabular-nums text-faint">
-                {run.offered}/{run.candidate_count}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
+      {/* A row of chips listing every live run used to sit here. It was the same list the board
+         now draws, in less room and with less of it: buyer, account, a fraction. Two lists of
+         the same runs on one screen is one too many, and the one that had to go is the one
+         that cost the table two lines of height on every page load. The button in the header
+         replaces it — same information, one glance, and the whole board a click away. */}
 
       {watchSince !== null && consoleRunId === null && (
         <Banner

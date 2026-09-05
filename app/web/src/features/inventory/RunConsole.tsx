@@ -45,12 +45,15 @@ const STAGE_LABEL: Record<string, string> = {
   done: "Done",
 };
 
-/** Stages where we are waiting on the buyer rather than doing something. */
-const WAITING = new Set(["awaiting_prompt", "awaiting_otp_request", "awaiting_receipt", "buyer_processing"]);
+/** Stages where we are waiting on the buyer rather than doing something.
+ *  Exported so the runs board reads a stalled workflow the same way this does. */
+export const WAITING = new Set(["awaiting_prompt", "awaiting_otp_request", "awaiting_receipt", "buyer_processing"]);
 /** Stages after which the buyer can sign in as the account. */
 const HANDED_OVER = new Set(["code_sent", "awaiting_receipt", "account_received", "buyer_processing", "classifying", "signing_out"]);
 
-const label = (stage: string | null) => (stage ? (STAGE_LABEL[stage] ?? stage.replace(/_/g, " ")) : "—");
+/** One stage in the operator's words. Exported so the board and the console cannot drift
+ *  into two vocabularies for the same step. */
+export const label = (stage: string | null) => (stage ? (STAGE_LABEL[stage] ?? stage.replace(/_/g, " ")) : "—");
 
 /** The four dimensions, derived from the fields the run actually writes.
  *
@@ -144,7 +147,7 @@ function overall(offer: LiveOffer): { text: string; tone: "good" | "warn" | "bad
   return { text: "Processing", tone: "accent" };
 }
 
-const mmss = (ms: number) => {
+export const mmss = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 };

@@ -423,6 +423,16 @@ POST   /sell/runs/preview        {buyer, phones[], limit, dry_run}
 POST   /sell/runs                {buyer, seller_account_id, account_ids, limit, dry_run,
                                   retry_tried, confirm_token}          → 202 run
 GET    /sell/runs                ?state=&buyer=&page=
+GET    /sell/runs/live           ?limit= — every workflow as a card, newest first: `RunOut`
+                                 plus `display_name` (the buyer in words), `done` (offers that
+                                 have *come back*, which trails `offered` on a live run) and
+                                 `current` — the one account the run is talking about this
+                                 second: `{offer_id, phone_masked, country_iso, country_name,
+                                 stage, stage_at}`, `null` once the run is over. Deliberately
+                                 one request for the whole board: a `/live` call per card
+                                 re-sends every transcript twice a second to draw one line.
+                                 Finished runs stay in the list — a board that empties when
+                                 the last run ends is a board you cannot check afterwards
 GET    /sell/runs/{id}/live      the run as it happens — what the console watches. Per offer:
                                  `stage` (the live position in the buyer's own sequence:
                                  submitting_number → awaiting_otp_request → otp_requested →

@@ -451,6 +451,9 @@ export const api = {
     retry_tried?: boolean;
   }) => request<Task>("/sell/runs", { method: "POST", body: JSON.stringify(body) }),
   runs: () => request<RunRow[]>("/sell/runs"),
+  /** Every selling workflow as a card: where each one is, and what it is doing this second.
+   *  One request for the whole board — `liveRun` per card would re-send every transcript. */
+  runsBoard: (limit = 12) => request<RunCard[]>(`/sell/runs/live${qs({ limit })}`),
   /** A run as it happens: each offer's live stage, its separate states and its timeline. */
   liveRun: (id: number) => request<LiveRun>(`/sell/runs/${id}/live`),
   offers: (params: { run?: number; verdict?: string; unreviewed?: boolean } = {}) =>
@@ -1713,6 +1716,30 @@ export type RunRow = {
    *  apart. */
   seller_phone: string | null;
   seller_label: string | null;
+};
+
+/** The one account a run is talking about right now — the same offer the console highlights. */
+export type RunCurrent = {
+  offer_id: number;
+  phone_masked: string;
+  country_iso: string | null;
+  country_name: string | null;
+  /** An `OfferStage` value. The card prints the buyer's own step, never a stand-in (D44). */
+  stage: string | null;
+  /** When it reached that stage. A run stuck nine minutes at "waiting for the buyer to ask"
+   *  and one that arrived a second ago are the same card without this. */
+  stage_at: string | null;
+};
+
+/** One selling workflow on the board: `RunRow`, plus where it has got to and what it is on. */
+export type RunCard = RunRow & {
+  /** The buyer in the operator's words. `buyer` is the key, and a card headed by a key makes
+   *  the reader translate. */
+  display_name: string | null;
+  /** Offers that have finished. `offered` counts what was *sent*, which on a live run runs
+   *  ahead of what has come back. */
+  done: number;
+  current: RunCurrent | null;
 };
 
 export type OfferRow = {

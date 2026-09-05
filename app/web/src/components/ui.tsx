@@ -70,6 +70,7 @@ export const HeaderToolsContext = createContext<HeaderTools>({});
 export function PageHeader({
   title,
   subtitle,
+  lead,
   actions,
   tools,
   tourId,
@@ -79,6 +80,12 @@ export function PageHeader({
    *  a place for a summary line: eight of those read as second titles and were removed on
    *  2026-09-02 (§1.4). */
   subtitle?: ReactNode;
+  /** The page's own left-hand content, beside its title.
+   *
+   *  Reserved for state you must be able to reach *from anywhere on the page* rather than an
+   *  action you perform on it — Inventory puts the live-runs button here. Actions belong in
+   *  `actions`, on the right, where every other page keeps them. */
+  lead?: ReactNode;
   actions?: ReactNode;
   tools?: ReactNode;
   tourId?: string;
@@ -88,19 +95,23 @@ export function PageHeader({
     <header className="shrink-0 border-b border-line bg-surface" data-tour={tourId}>
       <div className="flex h-[56px] items-center justify-between gap-4 px-4">
         <div className="flex min-w-0 items-center gap-3">
-          {/* The title is read, not drawn.
-              The rail already names the page and marks it selected, two hundred pixels to the
-              left, so the heading was the third thing on screen saying the same word — after
-              the icon, which went for the same reason. It stays in the document as the page's
-              accessible name, because a screen reader has no rail to look at and a page with
-              no `h1` has nothing to announce. */}
-          <h1 className="sr-only">{title}</h1>
+          {/* The title, drawn.
+              It was `sr-only` from 2026-09-02: the rail names the page two hundred pixels to
+              the left, so a heading repeating that word earned nothing. What changed is that
+              the space beside it now carries page state — the live-runs button — and a chip
+              floating alone at the left edge of an unlabelled bar has nothing to be *beside*.
+              The title is what makes the row read as this page's own, so it is back.
+              It stays the document's `h1` either way: a screen reader has no rail to look at. */}
+          <h1 className="shrink-0 text-[13.5px] font-semibold tracking-[-0.01em] text-ink">
+            {title}
+          </h1>
           {/* Only the connected-account page draws anything here now: a breadcrumb. */}
           {subtitle && (
             <div className="min-w-0">
               <p className="truncate text-[12.5px] leading-tight text-muted">{subtitle}</p>
             </div>
           )}
+          {lead}
           {global.lead}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">

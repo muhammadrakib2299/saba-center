@@ -791,6 +791,23 @@ class HealthOut(BaseModel):
     worker_running: bool
     telegram_fake: bool = False
     """True only in a development instance routed at the in-memory Telegram."""
+    worker_heartbeat_at: Utc | None = None
+    """The scheduler's last tick (**D61**). ``worker_running`` is this process's own task;
+    the heartbeat is the fact, and it covers a worker running as a separate process too."""
+    schema_revision: str | None = None
+    db_size_bytes: int = 0
+    disk_free_bytes: int = 0
+    backups_count: int = 0
+    last_backup_at: Utc | None = None
+
+
+class BackupFileOut(BaseModel):
+    """One encrypted file in ``data/backups``. Names and sizes; never contents."""
+
+    name: str
+    kind: str
+    bytes: int
+    at: Utc
 
 
 # --- selling one account by hand ---------------------------------------------

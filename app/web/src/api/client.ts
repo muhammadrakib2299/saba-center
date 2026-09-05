@@ -188,6 +188,7 @@ export const api = {
   loginOverview: () => request<LoginOverview>("/login-history/stats"),
 
   health: () => request<Health>("/health"),
+  backups: () => request<BackupFile[]>("/backups"),
   onboarding: () => request<Onboarding>("/onboarding"),
 
   accounts: (params: AccountQuery) => request<Page<AccountSummary>>(`/accounts${qs(params)}`),
@@ -933,7 +934,7 @@ export type TwoFactorStatus = { enrolled: boolean; recovery_codes_left: number |
 export type SiteSetting = {
   key: string;
   kind: "bool" | "int" | "float";
-  section: "safety" | "selling" | "security" | "backup";
+  section: "safety" | "selling" | "prices" | "security" | "backup";
   label: string;
   description: string;
   env_var: string;
@@ -964,7 +965,17 @@ export type Health = {
   worker_running: boolean;
   /** Only true in a development instance routed at the in-memory Telegram. */
   telegram_fake: boolean;
+  /** The scheduler's last tick (D61) — the fact; `worker_running` is this process's own task. */
+  worker_heartbeat_at: string | null;
+  schema_revision: string | null;
+  db_size_bytes: number;
+  disk_free_bytes: number;
+  backups_count: number;
+  last_backup_at: string | null;
 };
+
+/** One encrypted file in data/backups. Names and sizes; never contents. */
+export type BackupFile = { name: string; kind: string; bytes: number; at: string };
 
 export type OnboardingStep = {
   key: "seller" | "import" | "verify" | "prices" | "live";

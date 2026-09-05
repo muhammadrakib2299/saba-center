@@ -753,7 +753,10 @@ GET    /sellers/{phone}/conversations/export.json  ?scan_id=  the same rows type
                                  with the account and the scan alongside
 GET    /health                   version, safe mode, vault, worker, queue depth, accounts,
                                  `sellable` (live stock — what the rail badges Inventory
-                                 with) and `open_quarantine` (in **numbers**, not files)
+                                 with) and `open_quarantine` (in **numbers**, not files);
+                                 since **D61** also `worker_heartbeat_at` (the scheduler's
+                                 last tick), `schema_revision`, `db_size_bytes`,
+                                 `disk_free_bytes`, `backups_count`, `last_backup_at`
 GET    /jobs                     every scheduled job with its age and whether it is due
 GET    /tasks/{id}               one task's state, result and `acknowledged_at` — what the
                                  UI polls
@@ -767,6 +770,8 @@ GET    /onboarding               the five steps from an empty app to a live sale
 GET    /audit                    ?entity=&action=&actor=&q=&from=&to=               (I8)
 GET    /audit/actions            the action names actually present, for the filter
 POST   /backup                   → 202 task: an **encrypted** database + vault snapshot
+GET    /backups                  every encrypted file in `data/backups`, newest first —
+                                 name, kind, bytes, date. Never a byte of a file
 ```
 
 ### People
@@ -832,9 +837,11 @@ in `services/app_settings.DEFINITIONS`: a key with no definition there has no ro
 all, which is why the kookeey pair, `TGSELL_PASSPHRASE` and the seller api hash cannot be read
 or written through this API — `PUT /settings/kookeey_master_password` is a 404, not a
 redaction. Resolution order is **database override → `.env` → the code's default**, so an
-installation nobody has touched still behaves exactly as its file says. Twelve keys in four
+installation nobody has touched still behaves exactly as its file says. Fifteen keys in five
 sections — safety, **selling** (`sole_possession_before_handover`, `offer_shared_accounts`,
-**D57**), security, backup.
+**D57**), **prices** (`price_channel_seconds`, `price_refresh_seconds`,
+`price_drop_alert_percent` — the scheduler and the alert read them live, **D61**), security,
+backup.
 
 ```
 GET    /settings                 every changeable setting: its value now, the `.env` default

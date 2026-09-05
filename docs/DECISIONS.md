@@ -1311,3 +1311,28 @@ and it starts from this column.
 
 **Cost:** a page and seven routes gone; anyone who had made a team keeps its name on each
 member. **Reconsider if:** two people sell from separate stock on one installation.
+
+### D61 — The pace of prices is a setting, and the worker has a pulse
+
+*2026-09-06. The operator asked what the Settings page was missing.*
+
+**Three numbers that were code.** How often the price channels are read (a constant in the job
+table), how often the bots are asked (`.env`, read once at startup), and how far a payout may
+fall before an alert (a constant in `pricing`). Each is a decision about money — a slower read
+is a staler matrix, a lower bar is more alerts — and each needed an edit and a restart. They are
+Site Settings under *Prices* now; a job may name the setting that sets its pace
+(`Job.interval_setting`), and `jobs.due` and the alert read the running value, so a change on
+the page moves the scheduler within a tick.
+
+**An absence with a date.** A worker that stops is the one failure every screen was blind to:
+prices stop moving, reconciliation stops, the sweeps stop, and nothing says so, because a
+missing tick is not an event. The scheduler now writes a heartbeat every tick; `/health`
+reports it beside the process-local `worker_running`, and a heartbeat five minutes old is a
+critical notice. The same endpoint carries the database size, the free disk, the schema
+revision and the copies in `data/backups`, and the Settings page shows them on a *Diagnostics*
+card that reads and never sets. Restoring stays a command: a restore over a live database is
+the one move the page will not offer.
+
+**Cost:** one settings read per scheduler pass; one `settings` row rewritten every twenty
+seconds. **Reconsider if:** the worker moves to its own process on another machine — the
+heartbeat then needs the shared database, which it already uses.

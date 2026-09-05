@@ -14295,3 +14295,73 @@ more*: tidied, filterable case-blind, cleared, capped at sixty characters, `/tea
 docs-versus-build and client-path contracts; `tsc` and the build are clean. A first cut of the
 client edit took the wrong slice of `client.ts` and the type-checker caught it at once; redone
 from the committed file with exact boundaries.
+
+## 164 · 2026-09-06 — The Settings page sets the pace, and hears the worker
+
+**The ask.** *"Settings — how to improve, what can we add."* The page held ten values in three
+sections; what was missing was everything a price decision depends on, and the one failure no
+screen could see.
+
+**What was built (D61).** A *Prices* section: how often the channels are read (a constant in
+the job table until now), how often the bots are asked (`.env`, read once at startup), and how
+far a payout may fall before an alert (a constant in `pricing`). A job may now name the setting
+that sets its pace (`Job.interval_setting`); `jobs.due`, `jobs.status`, the alert, the stale-price
+notice and `price_sync` read the running value, so a change on the page moves the scheduler
+within a tick. And a pulse: the scheduler writes `worker.heartbeat` every tick, `/health`
+reports it beside the process-local `worker_running` together with the database size, the free
+disk, the schema revision and the copies in `data/backups` (`GET /backups` lists them, newest
+first, never a byte of them), and a heartbeat five minutes old is the critical *The worker has
+gone quiet* notice — the absence that used to have no date. The page grew a *Diagnostics* card
+that reads and never sets, with the restore command beside the copies; restoring stays a
+command, because a restore over a live database is the one move the page will not offer.
+
+### Verified
+
+Eight tests in `test_the_settings_page_sets_the_pace_and_hears_the_worker.py`: the three
+settings live under *prices* with their `.env` defaults; a job runs at the pace the operator set
+(and is due, or not, by it); the alert threshold is the setting; a value out of range is refused;
+the scheduler leaves a heartbeat and health reports it with the revision, the size and the disk;
+a quiet worker is a critical notice that clears when the beat returns; the backups on disk are
+listed and counted; the running value is read where prices are used.
+
+The first pass through the gates broke on the machine, not the code. Chrome held three of the
+laptop's eight gigabytes: the settings suite errored at fixture setup — twenty-six
+`argon2.exceptions.HashingError: Memory allocation error`, the vault's Argon2id key derivation
+unable to get its memory, and not one assertion failed — and `tsc` stopped because Node could not
+allocate a heap. With Chrome closed (3.1 GB free) the same commands ran to the end, on 2026-09-06
+from 00:41 local:
+
+```
+pytest  jobs · health · notices · settings · docs contract (18 files)   227 passed
+pytest -q  (the whole suite, 118 files)   1,389 passed, 5 skipped, 21 failed
+ruff check app tests                      All checks passed!
+ruff format --check app tests             211 files already formatted
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 14.67s
+```
+
+The twenty-one failures are all in `test_twofa.py`, `test_twofa_flow.py` and the two enrolment
+tests of `test_a_person_signs_in_not_a_passphrase.py`, every one an `AttributeError: module
+'app.server.services.twofa' has no attribute …` — nothing to do with this entry, and older than
+it: **§162 (D59) wrote its cloud-password service over the TOTP module of the same name.** Found
+here because this is the first full run since; fixed in §165.
+
+And on the live server, started at 00:35 local on this code: `GET /health` returned
+`worker_heartbeat_at = 2026-09-05T18:43:44Z`, eighteen seconds before the read, with
+`schema_revision c3f9a7e25d18`, `db_size_bytes 15531536`, `disk_free_bytes 117682688000`,
+`backups_count 28` and `last_backup_at 2026-09-05T18:36:12Z`; the `settings` table carries the
+`worker.heartbeat` row, `updated_by = scheduler`. The pulse is real, not only tested.
+
+**Files.** `config.py` (two fields, one docstring), `services/app_settings.py` (a *prices*
+section, three definitions), `jobs.py` (`Job.interval_setting`, `every()`, `heartbeat()`,
+`last_heartbeat()`; `due` and `status` read the pace), `services/pricing.py`,
+`services/price_sync.py` and `services/notifications.py` (the running value; the quiet-worker
+notice), `api/routes/health.py` and `api/schemas.py` (diagnostics on `/health`, `GET /backups`,
+`BackupFileOut`), `web/src/api/client.ts` and `features/settings/SiteSettings.tsx` (*Prices* and
+*Diagnostics*), `.env.example`, `docs/API.md`, `DECISIONS.md` (D61), `OPERATIONS.md` (§4b),
+`UI-UX.md`, `env.md`, `TODO.md` (the silent-job item closed), and the test file.
+
+**Left open.** The heartbeat is one `settings` row rewritten every twenty seconds; anything that
+ever audits that table must skip it. The Diagnostics card's disk warning is a fixed two
+gigabytes. And the eight-gigabyte laptop is a gate of its own: with a browser open, the suite and
+the build fail for memory before they can fail for anything else.

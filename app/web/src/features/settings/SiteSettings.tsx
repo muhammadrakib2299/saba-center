@@ -81,6 +81,12 @@ export function SiteSettingsTab({
         shared={find("offer_shared_accounts")}
         loading={settings.isLoading}
       />
+      <PricesSection
+        channels={find("price_channel_seconds")}
+        bots={find("price_refresh_seconds")}
+        drop={find("price_drop_alert_percent")}
+        loading={settings.isLoading}
+      />
       <SecuritySection
         ttl={find("session_ttl_minutes")}
         lockAfter={find("login_max_failures")}
@@ -96,6 +102,7 @@ export function SiteSettingsTab({
         onBackup={onBackup}
         backupPending={backupPending}
       />
+      <DiagnosticsSection />
     </div>
   );
 }
@@ -496,6 +503,135 @@ function SellingSection({
           <SettingSwitch setting={shared} loading={loading} />
         </div>
       </Panel>
+    </section>
+  );
+}
+
+/* ==================================================================== prices */
+function PricesSection({
+  channels,
+  bots,
+  drop,
+  loading,
+}: {
+  channels: SiteSetting | undefined;
+  bots: SiteSetting | undefined;
+  drop: SiteSetting | undefined;
+  loading: boolean;
+}) {
+  return (
+    <section>
+      <SectionTitle
+        icon={<Icon.Prices size={13} {...ICON} />}
+        title="Prices"
+        hint="how often the buyers are read, and how far a price may fall before you hear of it"
+      />
+      <Panel rise={1}>
+        <SettingNumber setting={channels} loading={loading} />
+        <Divider />
+        <SettingNumber setting={bots} loading={loading} />
+        <Divider />
+        <SettingNumber setting={drop} loading={loading} />
+        <p className="mt-2.5 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-muted">
+          <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
+          A channel post is live and a bot answer is the buyer's whole list, so the two paces
+          are different on purpose. The live feed tells the browser the moment a read finds a
+          change; these set how often a read happens.
+        </p>
+      </Panel>
+    </section>
+  );
+}
+
+/* =============================================================== diagnostics */
+function bytes(value: number): string {
+  if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(1)} GB`;
+  if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(1)} MB`;
+  if (value >= 1024) return `${Math.round(value / 1024)} KB`;
+  return `${value} B`;
+}
+
+/** The facts behind "is this machine in a state worth trusting" (D61): the scheduler's
+ *  heartbeat, the database and the disk, the schema, and the copies on disk. */
+function DiagnosticsSection() {
+  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 30_000 });
+  const backups = useQuery({ queryKey: ["backups"], queryFn: api.backups, refetchInterval: 60_000 });
+  const data = health.data;
+  const beat = data?.worker_heartbeat_at ? Date.now() - new Date(data.worker_heartbeat_at).getTime() : null;
+  const quiet = beat !== null && beat > 5 * 60_000;
+  return (
+    <section>
+      <SectionTitle
+        icon={<Icon.Verify size={13} {...ICON} />}
+        title="Diagnostics"
+        hint="what the machine says about itself — read, never set"
+      />
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Panel title="This installation" icon={<Icon.Monitor size={13} {...ICON} />} rise={1}>
+          {!data ? (
+            <SkeletonText lines={4} />
+          ) : (
+            <>
+              <Row label="Worker">
+                {data.worker_heartbeat_at ? (
+                  <span className={cx(quiet ? "text-bad" : "text-good")}>
+                    {quiet ? "quiet" : "ticking"} · last heartbeat{" "}
+                    <RelativeTime value={data.worker_heartbeat_at} />
+                  </span>
+                ) : data.worker_running ? (
+                  <span className="text-muted">running · no heartbeat yet</span>
+                ) : (
+                  <span className="text-bad">not running</span>
+                )}
+              </Row>
+              <Row label="Queue">{data.pending_tasks} task{data.pending_tasks === 1 ? "" : "s"} waiting</Row>
+              <Row label="Database">
+                {bytes(data.db_size_bytes)}
+                {data.schema_revision && (
+                  <span className="ml-2 font-mono text-[11px] text-faint">{data.schema_revision}</span>
+                )}
+              </Row>
+              <Row label="Disk free">
+                <span className={cx(data.disk_free_bytes < 2 * 1024 ** 3 && "text-warn")}>
+                  {bytes(data.disk_free_bytes)}
+                </span>
+              </Row>
+              <Row label="Version">
+                <span className="font-mono text-[11.5px]">{data.version}</span>
+                {data.telegram_fake && <span className="ml-2 text-warn">in-memory Telegram</span>}
+              </Row>
+            </>
+          )}
+        </Panel>
+        <Panel title="Copies on disk" icon={<Icon.Download size={13} {...ICON} />} rise={2}>
+          {!backups.data ? (
+            <SkeletonText lines={3} />
+          ) : backups.data.length === 0 ? (
+            <p className="text-[12px] text-warn">No backup on this machine yet.</p>
+          ) : (
+            <ul className="space-y-1 text-[12px]">
+              {backups.data.slice(0, 6).map((file) => (
+                <li key={file.name} className="flex items-baseline justify-between gap-3">
+                  <span className="truncate font-mono text-[11.5px] text-ink">{file.name}</span>
+                  <span className="shrink-0 text-muted">
+                    {bytes(file.bytes)} · <RelativeTime value={file.at} />
+                  </span>
+                </li>
+              ))}
+              {backups.data.length > 6 && (
+                <li className="text-faint">and {backups.data.length - 6} more</li>
+              )}
+            </ul>
+          )}
+          <p className="mt-2.5 text-[11.5px] leading-relaxed text-muted">
+            Restoring is a command, not a button — a restore over a live database is the one
+            move this page will not offer:{" "}
+            <code className="rounded bg-sunken px-1 font-mono text-[11px]">
+              tgsell backup --restore data/backups/&lt;file&gt; --to scratch/app.db
+            </code>
+          </p>
+        </Panel>
+      </div>
     </section>
   );
 }

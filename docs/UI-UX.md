@@ -1047,11 +1047,15 @@ rows and no new colour.
 and `?tab=backup` all redirect to the first, because those are now *sections* of one page
 rather than tabs of their own.
 
-**Site Settings** is where twelve values live that used to need a file edit and a restart: safe
+**Site Settings** is where fifteen values live that used to need a file edit and a restart: safe
 mode, the login-code hold, the staleness window, the two *Selling* switches (sign other devices
-out before a hand-over; hand over a still-shared account anyway — **D57**), the session timeout,
+out before a hand-over; hand over a still-shared account anyway — **D57**), the three *Prices*
+numbers (how often the channels are read, how often the bots are asked, how far a price may
+fall before an alert — the scheduler follows within a tick, **D61**), the session timeout,
 the sign-in lockout (attempts and minutes), the sign-in history retention, the
-session-retention window, and both backup settings. Two-factor authentication **left this page** on 2026-09-05: it is per person
+session-retention window, and both backup settings. Below them a *Diagnostics* card, read and
+never set: the worker's heartbeat, the queue, the database size and schema revision, the free
+disk, and the encrypted copies on disk with the restore command beside them. Two-factor authentication **left this page** on 2026-09-05: it is per person
 now, on My account → Security. Turning a `danger_off` switch off is refused for anyone but an
 owner, and the page says so. Each is written through `PUT /settings/{key}` into the `settings`
 table, and the resolution order is **database override → `.env` → code default** — clearing

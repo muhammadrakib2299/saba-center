@@ -17,7 +17,7 @@ from ...infra.secrets import secret_box
 from ...services import app_settings
 from ...services.importing import open_quarantine_count
 from ..deps import db_session, require_operator
-from ..schemas import HealthOut, JobStatusOut
+from ..schemas import BackupFileOut, HealthOut, JobStatusOut
 
 router = APIRouter(tags=["ops"])
 
@@ -61,4 +61,78 @@ def health(session: Session = Depends(db_session)) -> HealthOut:
         or 0,
         worker_running=worker_is_running(),
         telegram_fake=settings.telegram_fake,
+        **_diagnostics(session),
     )
+
+
+def _diagnostics(session: Session) -> dict:
+    """The facts the Settings page's Diagnostics card shows (**D61**). Each guarded: a
+    diagnostic that cannot be read is a blank, never a failed health check."""
+    import shutil
+    from datetime import UTC
+
+    from ... import jobs
+    from ...schema import current_revision
+
+    settings = get_settings()
+    out: dict = {}
+    try:
+        out["worker_heartbeat_at"] = jobs.last_heartbeat(session)
+    except Exception:  # pragma: no cover
+        out["worker_heartbeat_at"] = None
+    try:
+        out["schema_revision"] = current_revision()
+    except Exception:  # pragma: no cover
+        out["schema_revision"] = None
+    try:
+        size = settings.db_path.stat().st_size if settings.db_path.exists() else 0
+        wal = settings.db_path.with_name(settings.db_path.name + "-wal")
+        if wal.exists():
+            size += wal.stat().st_size
+        out["db_size_bytes"] = int(size)
+    except Exception:  # pragma: no cover
+        out["db_size_bytes"] = 0
+    try:
+        out["disk_free_bytes"] = int(shutil.disk_usage(settings.data_dir).free)
+    except Exception:  # pragma: no cover
+        out["disk_free_bytes"] = 0
+    files = list_backups()
+    out["backups_count"] = len(files)
+    out["last_backup_at"] = files[0].at if files else None
+    if out["last_backup_at"] is not None and out["last_backup_at"].tzinfo is None:
+        out["last_backup_at"] = out["last_backup_at"].replace(tzinfo=UTC)
+    return out
+
+
+def list_backups() -> list[BackupFileOut]:
+    """Every encrypted backup on disk, newest first. Names and sizes; never a byte of them."""
+    from datetime import UTC, datetime
+
+    from ...services.backup import SUFFIX
+
+    settings = get_settings()
+    directory = settings.backups_dir
+    if not directory.is_dir():
+        return []
+    rows: list[BackupFileOut] = []
+    for path in directory.iterdir():
+        if not path.is_file() or not path.name.endswith(SUFFIX):
+            continue
+        stat = path.stat()
+        rows.append(
+            BackupFileOut(
+                name=path.name,
+                kind="database" if path.name.startswith("app-") else "vault",
+                bytes=int(stat.st_size),
+                at=datetime.fromtimestamp(stat.st_mtime, tz=UTC),
+            )
+        )
+    rows.sort(key=lambda row: row.at, reverse=True)
+    return rows
+
+
+@router.get("/backups", response_model=list[BackupFileOut])
+def backups(_: str = Depends(require_operator)) -> list[BackupFileOut]:
+    """What is in ``data/backups``, newest first — so "is there a copy" has a date and a
+    size, not a directory to open. Restoring is a command (OPERATIONS §5), not a button."""
+    return list_backups()

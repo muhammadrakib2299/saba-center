@@ -33,7 +33,8 @@ from . import audit
 
 log = get_logger("pricing")
 
-#: A payout moving more than this in one update is worth a human glance before a run.
+#: A payout moving more than this in one update is worth a human glance before a run. The
+#: ``.env`` default; the running value is Site Settings' ``price_drop_alert_percent`` (D61).
 DROP_ALERT_PERCENT = 30
 
 #: How old a price may be before the matrix shows it in amber and routing refuses it.
@@ -254,7 +255,9 @@ def _maybe_alert(
     if before <= 0:
         return
     change = (quote.price_cents - before) / before * 100
-    if change > -DROP_ALERT_PERCENT:
+    from . import app_settings
+
+    if change > -float(app_settings.value("price_drop_alert_percent")):
         return
     session.add(
         PriceAlert(

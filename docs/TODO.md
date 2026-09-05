@@ -7,7 +7,13 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-05** (SESSION.md §159 — **Buyers and Sales follow the connected
+Last updated: **2026-09-06** (SESSION.md §164 — **the Settings page sets the pace, and hears
+the worker**. Three numbers a price decision depends on — how often the channels are read, how
+often the bots are asked, how far a payout may fall before an alert — are Site Settings under
+*Prices*, and the scheduler follows within a tick; the scheduler leaves a heartbeat every tick,
+`/health` reports it with the database size, the free disk, the schema revision and the copies on
+disk, and a heartbeat five minutes old is the critical *worker has gone quiet* notice (**D61**).
+§159 — **Buyers and Sales follow the connected
 account**. The old Telegram account was disconnected, not deleted, kept the default flag, and
 both pages followed nobody: *Sold by this app 848* above *64 sold by this app*. The default is a
 connected account now (**D56**), a page's one scope is an account with every choice counted,
@@ -455,7 +461,9 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       every message unapplied on purpose — the first pass afterwards *is* the repair. Proven on
       a copy of the operator's live database: 659 → 789 sales, $374.54 → $459.82.
 
-- [ ] **Nothing notices when a background job stops doing anything.** This one ran on time,
+- [x] **Nothing notices when a background job stops doing anything.** Done 2026-09-06
+      (**D61**): the scheduler writes a heartbeat every tick, `/health` reports it, and a
+      critical *worker has gone quiet* notice fires when it is five minutes old. This one ran on time,
       returned cleanly and did nothing, for two days. `job.last_run.*` records *that* a job
       ran, never *whether it moved anything*, so a job that has silently become a no-op is
       indistinguishable from a quiet week. `reconciliation.unreconciled()` now gives one job a

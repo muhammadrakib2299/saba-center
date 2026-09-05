@@ -64,7 +64,16 @@ class Settings(BaseSettings):
     own; inventory accounts always dial with the api_id stored in their own sidecar."""
 
     price_refresh_seconds: int = 3600
-    """How often prices are pulled. Buyers move them within a day (**N17**)."""
+    """How often each buyer's bot is asked for its prices. Buyers move them within a day
+    (**N17**). Initial value only; Site Settings changes it at runtime (**D61**)."""
+
+    price_channel_seconds: int = 60
+    """How often the buyers' price channels are read — only what is new since the last
+    parsed post. Initial value only; Site Settings changes it at runtime."""
+
+    price_drop_alert_percent: float = 30.0
+    """A payout falling by more than this in one update raises an alert worth a glance before
+    a run. Initial value only; Site Settings changes it at runtime."""
 
     telegram_fake: bool = False
     """Development only. Route every Telegram call to the in-memory fake, so the UI can be

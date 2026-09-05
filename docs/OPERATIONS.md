@@ -152,9 +152,9 @@ waiting out a full period.
 
 | Job (`jobs.py`) | Cadence | Output |
 |-----|---------|--------|
-| `sync_price_channels` | Every 60s | Near-real-time channel prices — reads only what is *new* since the last parsed post (incremental). A channel post is live; a bot ask is not |
+| `sync_price_channels` | Every `price_channel_seconds` (60 s) | Near-real-time channel prices — reads only what is *new* since the last parsed post (incremental). A channel post is live; a bot ask is not. The pace is a Site Setting (**D61**) |
 | `seller_health` | Every 5 min | A cheap `whoami` per connected account, so a sign-out shows within minutes. The operator's own durable accounts only — never stock |
-| `sync_prices_all` | Hourly, and before every run | Buyer-bot prices and capacity per buyer, plus a full channel re-read; alerts on drops, disappearances, parse failures |
+| `sync_prices_all` | Every `price_refresh_seconds` (hourly), and before every run | Buyer-bot prices and capacity per buyer, plus a full channel re-read; alerts on drops (at `price_drop_alert_percent`), disappearances, parse failures |
 | `sync_buyer_books` | Hourly, and once on connect | Each connected account's own books at every buyer it has an observed route to — balance, buyer-side account id, verified/unverified counts, rank. Per account, since a buyer keeps separate books for each; the buyer's word, never our ledger (**D24**) |
 | `release_abandoned_sales` | Every 15 min | Gives back accounts reserved by a hand-sale nobody finished. Opening the *Sell by hand* drawer reserves the account (`offered`) so no run and no second tab can take it mid-sale; closing the tab instead of the drawer leaves that reservation behind, and without this the number never returns to stock. Releases only — a reservation that became a sale is never touched, and a fate recorded meanwhile (frozen, banned) is left alone |
 | `check_proxies` | Hourly when idle, before every run | First **retires** every exit no held account dials through, in its own committed transaction; then dials only the exits in service. Health transitions, breaker state. Retirement is not deletion — the row holds a sealed credential and is named by offers — and attaching an account puts one straight back |
@@ -167,6 +167,16 @@ waiting out a full period.
 
 Every job writes a row the Dashboard reads, so a silently dead job shows as an ageing
 timestamp rather than an absence.
+
+## 4b. The worker's heartbeat
+
+The scheduler writes `worker.heartbeat` into `settings` on every tick (twenty seconds), and
+`/health` reports it as `worker_heartbeat_at` beside `worker_running` — the first is the fact,
+the second is this process's own task. A heartbeat five minutes old raises the critical
+*The worker has gone quiet* notice, which is the one that used to be an absence: no price
+read, no reconciliation, no sweep, and nothing on any screen saying so (**D61**). The Settings
+page's *Diagnostics* card shows the heartbeat, the queue depth, the database size and schema
+revision, the free disk, and the encrypted copies in `data/backups` with their dates.
 
 ## 5. Backup and restore
 

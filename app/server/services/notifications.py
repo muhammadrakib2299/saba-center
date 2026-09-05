@@ -24,7 +24,6 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
 from ..domain.states import Availability, Liveness, OfferState, Verdict
 from ..infra.db import utcnow
 from ..infra.models import (
@@ -43,6 +42,10 @@ from .reconciliation import RECONSTRUCTED
 
 #: Highest first. A feed sorted by time alone buries the one thing that matters.
 SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
+
+#: How old the scheduler's heartbeat may be before the worker is reported quiet. The tick
+#: is twenty seconds; five minutes is fifteen missed ticks, not a slow one.
+WORKER_SILENT_AFTER = timedelta(minutes=5)
 
 
 @dataclass
@@ -288,7 +291,9 @@ def collect(session: Session) -> list[dict]:
         )
 
     # A price older than the refresh window routes stock on stale information.
-    window = timedelta(seconds=get_settings().price_refresh_seconds * 3)
+    from . import app_settings
+
+    window = timedelta(seconds=int(app_settings.value("price_refresh_seconds")) * 3)
     stale_buyers: list[str] = []
     for buyer in session.scalars(select(Buyer).where(Buyer.active.is_(True))):
         newest = session.scalar(
@@ -485,6 +490,29 @@ def collect(session: Session) -> list[dict]:
                 ),
                 to="/inventory",
                 count=twofa_gap,
+            )
+        )
+
+    # The scheduler writes a heartbeat every tick (D61). One that is five minutes old means
+    # nothing periodic is happening — no price read, no reconciliation, no sweep — and until
+    # now that was an absence nobody could see rather than a fact with a date.
+    from .. import jobs
+
+    beat = jobs.last_heartbeat(session)
+    if beat is not None and now - beat > WORKER_SILENT_AFTER:
+        minutes = int((now - beat).total_seconds() // 60)
+        out.append(
+            Notice(
+                key="worker_silent",
+                severity="critical",
+                title="The worker has gone quiet",
+                detail=(
+                    f"The scheduler's last heartbeat was {minutes} minutes ago. Nothing periodic "
+                    "— prices, reconciliation, the sweeps — is running until it is back. "
+                    "Restart the app, or check the log for worker.crash."
+                ),
+                to="/settings?tab=jobs",
+                count=1,
             )
         )
 

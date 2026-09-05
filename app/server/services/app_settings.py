@@ -61,7 +61,7 @@ PREFIX = "config."
 CACHE_TTL = 2.0
 
 Kind = Literal["bool", "int", "float"]
-Section = Literal["safety", "selling", "security", "backup"]
+Section = Literal["safety", "selling", "prices", "security", "backup"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,6 +260,51 @@ DEFINITIONS: tuple[Definition, ...] = (
             "own session could take it anyway."
         ),
         env_var="TGSELL_OFFER_SHARED_ACCOUNTS",
+    ),
+    # ---------------------------------------------------------------- prices
+    Definition(
+        key="price_channel_seconds",
+        kind="int",
+        section="prices",
+        label="Read the price channels every",
+        description=(
+            "How often each buyer's price channel is read for new posts. A channel post is "
+            "live, so this is the pace the matrix moves at; the live feed tells the browser "
+            "the moment a read finds a change."
+        ),
+        env_var="TGSELL_PRICE_CHANNEL_SECONDS",
+        minimum=30,
+        maximum=3600,
+        unit="seconds",
+    ),
+    Definition(
+        key="price_refresh_seconds",
+        kind="int",
+        section="prices",
+        label="Ask each buyer's bot every",
+        description=(
+            "How often /list and /cap are sent to each buyer's bot. A bot answer is the "
+            "buyer's whole list and outranks its channel (D26); it costs a message per buyer, "
+            "so hourly is the usual pace. A price older than three of these reads as stale."
+        ),
+        env_var="TGSELL_PRICE_REFRESH_SECONDS",
+        minimum=300,
+        maximum=86400,
+        unit="seconds",
+    ),
+    Definition(
+        key="price_drop_alert_percent",
+        kind="float",
+        section="prices",
+        label="Alert when a price falls by",
+        description=(
+            "A payout dropping by at least this much in one update raises a price alert, "
+            "which the Dashboard and the bell show until it is acknowledged."
+        ),
+        env_var="TGSELL_PRICE_DROP_ALERT_PERCENT",
+        minimum=5,
+        maximum=90,
+        unit="%",
     ),
 )
 

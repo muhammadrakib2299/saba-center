@@ -113,7 +113,9 @@ Defaults are the code's own. Blank means unset, and unset is meaningful for the 
 
 | Variable | Default | What it is |
 |---|---|---|
-| `TGSELL_PRICE_REFRESH_SECONDS` | `3600` | How often buyer **bots** are asked for prices. Buyer price **channels** are read every 60 s on a separate job. |
+| `TGSELL_PRICE_REFRESH_SECONDS` | `3600` | **UI.** How often each buyer's **bot** is asked for prices. A price older than three of these reads as stale. |
+| `TGSELL_PRICE_CHANNEL_SECONDS` | `60` | **UI.** How often the buyers' price **channels** are read — only what is new since the last parsed post. |
+| `TGSELL_PRICE_DROP_ALERT_PERCENT` | `30` | **UI.** A payout falling by at least this much in one update raises a price alert. |
 | `TGSELL_VERIFICATION_STALE_DAYS` | `7` | **UI.** An account verified longer ago than this shows as stale. |
 | `TGSELL_VERIFY_CONCURRENCY` | `4` | How many accounts verify at once. |
 | `TGSELL_VERIFY_TIMEOUT_S` | `45` | How long one dial may take before it is abandoned, so a single hung exit cannot stall a whole import. |

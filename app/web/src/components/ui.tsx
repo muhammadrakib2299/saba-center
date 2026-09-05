@@ -141,7 +141,23 @@ export function PageBody({ children, className }: { children: ReactNode; classNa
 }
 
 /** A region that fills the window exactly. Whatever is inside scrolls, not the page. */
-export function PageFill({ children, className }: { children: ReactNode; className?: string }) {
+export function PageFill({
+  children,
+  className,
+  flush,
+}: {
+  children: ReactNode;
+  className?: string;
+  /** Drop the gutter and let the content meet the frame.
+   *
+   *  For a page that is **one panel filling the window** — Inventory is the case. The 12px
+   *  gutter is right when a page is a set of cards floating on the background; on a single
+   *  full-height table it is a stripe of empty app colour between the table's own border and
+   *  the rail, the topbar and the status strip, which reads as a misalignment rather than as
+   *  breathing room. A class cannot do this: `cx` is a plain join, so `p-3 p-0` leaves both in
+   *  the list and the winner is whichever Tailwind emitted last. */
+  flush?: boolean;
+}) {
   // Vertical scroll is the default now, not opt-in. A page whose content grows past the
   // viewport — a tall preview, a long form on a short laptop screen — scrolls rather than
   // clipping silently, which is exactly the "content I cannot reach" the fixed `overflow-hidden`
@@ -149,7 +165,13 @@ export function PageFill({ children, className }: { children: ReactNode; classNa
   // matrix) carries its own `scroll-x`. Pages that fill and scroll internally still pass
   // `scroll-area` to keep their reserved gutter.
   return (
-    <div className={cx("min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-app p-3", className)}>
+    <div
+      className={cx(
+        "min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-app",
+        flush ? "p-0" : "p-3",
+        className,
+      )}
+    >
       {children}
     </div>
   );

@@ -13458,3 +13458,92 @@ applies on boot and backfills the four short names only where the column is stil
 `app/web/src/features/buyers/BuyersPage.tsx` · `app/web/src/api/client.ts` ·
 `tests/test_a_column_a_hundred_pixels_wide.py` (new) · `docs/UI-UX.md` · `docs/API.md` ·
 `SESSION.md`.
+
+---
+
+## 153 · 2026-09-05 — Five small things on one page, and the second half of a bug
+
+Four of these are exactly what they look like. The fifth is the other half of §152.
+
+### The headings read as two classes when they are one
+
+The operator noticed *Registered & imported* reading stronger than its neighbours and asked for
+that colour everywhere. It had it only because it happened to be the **sorted** column, picking
+up the accent; the rest sat a step down in `--c-muted` grey.
+
+`.thead th` is `--c-ink` now, across every table in the application. The accent still marks
+sorted-or-filtered, and now has to earn that against ink rather than against grey — which is
+what makes it a signal instead of the default.
+
+### The chevron was on the wrong columns
+
+It was drawn only where `canSort && (canFilter || hideable)`. So *Health* and *Worth* —
+filterable, **not** sortable — had a menu with nothing pointing at it, and the only way in was
+to click a label that looks exactly like the labels that sort. Drawn on every heading whose menu
+holds something now. One chevron, one meaning: *there is more here*.
+
+### …which is how the other half of §152 surfaced
+
+Chasing why *Worth* was not sortable: it carries a `sortValue`, and `table.tsx`'s own comment
+holds *Worth* up as the reason `sortValue` exists. Nothing could ever call it.
+
+Identical shape to the filter bug fixed hours earlier. `onSortChange` being defined told the
+table the **server** sorted, so it sorted nothing itself — and Inventory answered a key it had
+no server column for with `patch("sort", null)`: *there is no `?sort=` for this, so sort by
+nothing*. Two independent reasons, either enough on its own.
+
+`Column.serverSort` marks the five the API orders; everything else is ordered in the browser and
+rides in the URL as `col.sort`, the same way `col.<key>` carries a filter. **The five Sold
+columns were affected too** — all declared `sortable` and all did nothing when clicked.
+
+### Registered & imported says when, not just how long ago
+
+    reg  5 Sep 2026 12:30 · 2h ago
+    imp  5 Sep 2026 02:30 · 4h ago #4
+
+It had only the clock, which is the wrong half to keep alone. *2h ago* cannot be matched against
+a delivery folder, a line in a buyer's chat or another screen; it is only ever a feel for
+freshness. An absolute stamp alone makes the reader do the arithmetic this table exists to save
+them. Both, stamp first because that is the one you compare, clock following in the faint type
+the eye skips unless it wants it. 150px → 240px.
+
+The month is the browser's own locale and the clock is 24-hour, deliberately not
+`toLocaleString()`: that yields `05/09/2026, 12:30:00` here — four characters of seconds nobody
+reads, and a day/month order that is ambiguous to half the world in a cell meant to be scanned.
+
+The filter menu's opening sentence went with it. *"When the account was created, and when it
+reached this inventory"* is what the heading already says in three words, and a paragraph at the
+top of every menu is a paragraph people stop reading.
+
+### The page meets its frame
+
+`PageFill flush`, and the panel gives up its radius, its outer border and its shadow with it.
+This screen is one table filling the window, not a set of cards floating on the background — so
+the 12px gutter was a stripe of empty app colour between the table's own border and the rail,
+the topbar and the status strip, and a rounded corner against a straight edge reads as a
+misalignment rather than as breathing room.
+
+A prop rather than a class, because `cx` is a plain join: `p-3 p-0` leaves both in the list and
+the winner is whichever Tailwind emitted last. Pages that genuinely *are* a set of cards — the
+Dashboard, Buyers — keep the gutter.
+
+### Verified
+
+`tsc --noEmit`, `npm run build`, `ruff` clean; `test_docs_match_the_build` green. The cascade
+order was checked in the built CSS rather than assumed: `.thead th` at 11406 and `.rounded-none`
+at 29501, so the utilities that strip the panel's frame do win over `@layer components`.
+
+### Left open
+
+* **None of it has been seen rendered.** The two visual judgements here — ink headings, and a
+  flush page against the rail — are exactly the kind that want an eye on them.
+* **The table is 90px wider.** Registered & imported went 150 → 240 to hold both halves of two
+  dates. It fits the columns I can count, but *Note* is elastic and I have not seen it crowded.
+* **`SERVER_SORT` still lists `verified`,** which no column uses. Harmless — a URL carrying it
+  resolves to a key nothing renders and sorts by nothing — and left alone rather than tidied
+  under an unrelated change.
+
+### Files
+
+`app/web/src/styles.css` · `app/web/src/components/table.tsx` · `app/web/src/components/ui.tsx` ·
+`app/web/src/features/inventory/InventoryPage.tsx` · `docs/UI-UX.md` · `SESSION.md`.

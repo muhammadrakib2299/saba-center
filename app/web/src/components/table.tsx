@@ -102,6 +102,15 @@ export type Column<T> = {
    *  broken. Mark the columns the parent really does send (country, health); everything else
    *  filters here, where its value actually lives. */
   serverFilter?: boolean;
+  /** This column's **sort** is turned into a request by the parent; do not also sort here.
+   *
+   *  The same shape as `serverFilter`, and it was the same bug in the other half: providing
+   *  `onSortChange` told the table the server sorted, so it sorted nothing itself — and
+   *  Inventory's handler discarded any key it had no server column for. *Worth* is the case
+   *  again: it carried a `sortValue` that this file's own comment holds up as the reason
+   *  `sortValue` exists, and nothing could ever call it, because the price is derived in the
+   *  browser and `?sort=worth` means nothing to the API. */
+  serverSort?: boolean;
   /** Fixed choices for a select filter; otherwise built from the rows present. */
   options?: Option[];
   /** Label in the Filters panel and on chips, when the header is too terse. */
@@ -447,8 +456,11 @@ export function DataTable<T>({
       );
     }
 
-    if (!serverSorted && sort) {
-      const column = columns.find((entry) => entry.key === sort.key);
+    /* Per column, like the filters above: a column the parent orders server-side arrives
+       already ordered; every other one is ordered here, where its value lives. */
+    const sortColumn = sort ? columns.find((entry) => entry.key === sort.key) : undefined;
+    if (sort && !(serverSorted && sortColumn?.serverSort)) {
+      const column = sortColumn;
       const order = column?.sortValue ?? column?.value;
       if (order) {
         const direction = sort.dir === "asc" ? 1 : -1;
@@ -823,9 +835,14 @@ export function DataTable<T>({
                               </span>
                             )}
                           </button>
-                          {/* The menu's own handle, now that the label sorts. Drawn only when
-                              the menu still holds something — a filter, or Hide. */}
-                          {canSort && (canFilter || !column.required) && (
+                          {/* The menu's own handle, now that the label sorts. Drawn whenever
+                              the menu holds something — a filter, or Hide.
+                              It used to require `canSort` as well, so a column that could be
+                              filtered but not sorted had a menu and nothing pointing at it:
+                              the only way in was to click a label that looks exactly like the
+                              labels that sort. One chevron, one meaning — *there is more
+                              here* — on every heading that has more. */}
+                          {hasMenu && (canFilter || !column.required) && (
                             <button
                               type="button"
                               aria-label={`${typeof column.header === "string" ? column.header : "Column"} menu`}

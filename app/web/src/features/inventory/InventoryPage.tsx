@@ -81,6 +81,12 @@ const FATE_LABEL: Record<string, string> = {
 const DEFAULT_PAGE_SIZE = 50;
 
 /** Server sort keys, and the table columns that map to them. */
+/** Columns the **API** orders, and the `?sort=` each becomes.
+ *
+ *  Every column carrying one is marked `serverSort` so the table leaves its order alone. A
+ *  column outside this map is ordered in the browser, by its own `sortValue` — which is what
+ *  *Worth* needs, and never had, because a key the server did not recognise used to be
+ *  answered by clearing the sort entirely. */
 const SERVER_SORT: Record<string, string> = {
   phone: "phone",
   country: "country_iso",
@@ -554,18 +560,40 @@ export function InventoryPage() {
     setParams(search, { replace: true });
   };
 
+  /* Two kinds of sort, and the second used to be thrown away.
+   *
+   * `SERVER_SORT` maps a column to a `?sort=` the API understands. Anything outside it was
+   * answered with `patch("sort", null)` — *there is no server column for this, so sort by
+   * nothing* — and because `onSortChange` exists at all the table sorted nothing either. That
+   * is why *Worth* carried a `sortValue` nobody could reach: the price is derived in the
+   * browser from the live price list, and `?sort=worth` means nothing to the API.
+   *
+   * A key the server does not know now rides in the URL as `col.sort` and the table orders by
+   * it, exactly as `col.<key>` does for a filter. */
+  const CLIENT_SORT_KEY = "col.sort";
   const sort: SortState = useMemo(() => {
-    const desc = sortParam.startsWith("-");
-    const server = sortParam.replace(/^-/, "");
-    const key = Object.entries(SERVER_SORT).find(([, value]) => value === server)?.[0];
-    return key ? { key, dir: desc ? "desc" : "asc" } : null;
-  }, [sortParam]);
-  const onSortChange = (next: SortState) => {
-    if (!next || !SERVER_SORT[next.key]) {
-      patch("sort", null);
-      return;
+    if (sortParam) {
+      const desc = sortParam.startsWith("-");
+      const server = sortParam.replace(/^-/, "");
+      const key = Object.entries(SERVER_SORT).find(([, value]) => value === server)?.[0];
+      if (key) return { key, dir: desc ? "desc" : "asc" };
     }
-    patch("sort", `${next.dir === "desc" ? "-" : ""}${SERVER_SORT[next.key]}`);
+    const client = params.get(CLIENT_SORT_KEY) ?? "";
+    if (!client) return null;
+    return { key: client.replace(/^-/, ""), dir: client.startsWith("-") ? "desc" : "asc" };
+  }, [sortParam, params]);
+
+  const onSortChange = (next: SortState) => {
+    const search = new URLSearchParams(params);
+    search.delete("page");
+    search.delete("sort");
+    search.delete(CLIENT_SORT_KEY);
+    if (next) {
+      const prefix = next.dir === "desc" ? "-" : "";
+      if (SERVER_SORT[next.key]) search.set("sort", prefix + SERVER_SORT[next.key]);
+      else search.set(CLIENT_SORT_KEY, prefix + next.key);
+    }
+    setParams(search, { replace: true });
   };
 
   const extraChips: FilterChip[] = [];
@@ -644,21 +672,23 @@ export function InventoryPage() {
       // by default it would have vanished for the operator who asked for it to lead.
       key: "dates",
       header: "Registered & imported",
-      title: "When the account was created, and when it reached this inventory.",
-      width: "150px",
+      // No `title`. The menu carried "When the account was created, and when it reached this
+      // inventory", which is what the heading already says in three words — a sentence at the
+      // top of every filter menu is a sentence people stop reading.
+      // +90px: the cell now carries the date and the clock on both lines, because *when* and
+      // *how long ago* answer different questions and the row had only ever offered the second.
+      width: "240px",
       sortable: true,
+      serverSort: true,
       value: (row) => row.imported_at,
       render: (row) => (
+        /* Two lines, each: the moment it happened, then how long ago that was.
+           `2h ago` alone cannot be matched against a delivery folder, a buyer's message or
+           another screen — and an absolute stamp alone makes the reader do the arithmetic
+           this table exists to save them. Both, in the operator's own order. */
         <span className="flex flex-col leading-tight">
-          <span className="text-[11.5px] text-muted">
-            <span className="mr-1 text-[10px] uppercase tracking-[0.04em] text-faint">reg</span>
-            <RelativeTime value={row.register_time} />
-          </span>
-          <span className="text-[11.5px] text-muted">
-            <span className="mr-1 text-[10px] uppercase tracking-[0.04em] text-faint">imp</span>
-            <RelativeTime value={row.imported_at} />
-            {row.import_id && <span className="ml-1 text-faint">#{row.import_id}</span>}
-          </span>
+          <StampLine label="reg" at={row.register_time} />
+          <StampLine label="imp" at={row.imported_at} batch={row.import_id} />
         </span>
       ),
     },
@@ -672,6 +702,7 @@ export function InventoryPage() {
       pin: true,
       required: true,
       sortable: true,
+      serverSort: true,
       value: (row) => row.phone,
       render: (row) => (
         <IdentityCell
@@ -711,6 +742,7 @@ export function InventoryPage() {
       // the country name reads with slightly more room than it had, not less.
       width: "208px",
       sortable: true,
+      serverSort: true,
       filter: "multi",
       // The API takes `?country=`, so the rows that arrive are already narrowed.
       serverFilter: true,
@@ -741,6 +773,7 @@ export function InventoryPage() {
       // also open a paragraph explaining a filter that is not there.
       width: "112px",
       sortable: true,
+      serverSort: true,
       value: (row) => row.availability,
       render: (row) => (
         <span className="inline-flex flex-col items-start gap-0.5">
@@ -819,6 +852,10 @@ export function InventoryPage() {
       // ask of this column — the figure is derived per country and moves on its own — whereas
       // "show me what TG GET would take" is the question an operator actually has, and it is
       // the same routing the column already draws underneath the money.
+      // Ordered by the money, filtered by the buyer — the two useful questions about this
+      // column are different, which is what `sortValue` is for. It is sorted in the browser:
+      // the figure comes from the live price list and the API has never heard of it.
+      sortable: true,
       filter: "select",
       filterLabel: "Best buyer",
       options: bestBuyerOptions,
@@ -1145,8 +1182,16 @@ export function InventoryPage() {
         </Banner>
       )}
 
-      <PageFill>
-        <Panel fill bodyClassName="p-0" rise={1}>
+      {/* Flush, and the panel gives up its frame with it.
+          This page is one table filling the window, not a set of cards floating on the
+          background — so the 12px gutter was a stripe of empty app colour between the table's
+          own border and the rail, the topbar and the status strip, and a rounded corner
+          against a straight edge reads as a misalignment rather than as breathing room. The
+          radius, the outer border and the shadow go for the same reason: there is nothing
+          left for them to separate this from. `@layer components` holds `.panel`, so these
+          utilities win. */}
+      <PageFill flush>
+        <Panel fill bodyClassName="p-0" className="rounded-none border-0 shadow-none">
           <DataTable
             id="inventory"
             tourId="inventory-table"
@@ -1732,6 +1777,67 @@ export function InventoryPage() {
       )}
     </Page>
   );
+}
+
+/** One dated event: what it was, when, and how long ago.
+ *
+ *  The relative time was on its own here until 2026-09-05, and it is the wrong half to keep
+ *  alone. *2h ago* cannot be matched against a delivery folder, a line in a buyer's chat or
+ *  another screen; it is only ever a feel for freshness. The stamp is the one you compare, so
+ *  it leads, and the clock follows it in the faint type the eye skips unless it wants it. */
+function StampLine({
+  label,
+  at,
+  batch,
+}: {
+  label: string;
+  at: string | null;
+  /** The import this account arrived in, so a whole batch can be traced back to its folder. */
+  batch?: number | null;
+}) {
+  return (
+    <span className="flex items-baseline gap-1 whitespace-nowrap text-[11px] text-muted">
+      <span className="w-[20px] shrink-0 text-[9.5px] uppercase tracking-[0.04em] text-faint">
+        {label}
+      </span>
+      {at ? (
+        <>
+          <span className="tabular-nums">{stamp(at)}</span>
+          <span className="text-faint">
+            · <RelativeTime value={at} />
+          </span>
+        </>
+      ) : (
+        <span className="text-faint">—</span>
+      )}
+      {batch ? (
+        <span className="text-faint" title={`Import #${batch}`}>
+          #{batch}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** `5 Sep 2026 12:30` — the browser's own locale for the month, 24-hour clock for the time.
+ *
+ *  Deliberately not `toLocaleString()`: that yields `05/09/2026, 12:30:00` here, which is four
+ *  characters of seconds nobody reads and a day/month order that is ambiguous to half the
+ *  world in a cell that has to be scanned, not parsed. */
+function stamp(value: string): string {
+  const when = new Date(value);
+  if (Number.isNaN(when.getTime())) return "—";
+  const date = when.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const time = when.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  return `${date} ${time}`;
 }
 
 /** Liveness, the last proof, and the exit — one glance says whether this can be sold. */

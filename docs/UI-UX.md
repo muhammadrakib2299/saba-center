@@ -147,6 +147,14 @@ Columns: select · # · **Registered & imported** (both in one cell) · **Number
 copy) · **Country** (flag + name + dial · ISO, marked when `ambiguous` — **R4**, with copy) ·
 Status · Ready · Health · **Worth** · **Note** · actions.
 
+**Registered & imported carries both halves of a date** (2026-09-05, §153): the stamp and the
+clock, on each line — `reg 5 Sep 2026 12:30 · 2h ago`, `imp 5 Sep 2026 02:30 · 4h ago #4`. It
+had only the clock, which is the wrong half to keep alone: *2h ago* cannot be matched against a
+delivery folder, a line in a buyer's chat or another screen, and an absolute stamp alone makes
+the reader do the arithmetic this table exists to save them. The stamp leads because it is the
+one you compare; the clock follows in faint type. `#4` is the import the account arrived in, so
+a whole batch traces back to its folder.
+
 **Worth says three things** (2026-09-05, §152), where it used to say one price and one name:
 
 * **The price**, at the best live offer for that country.
@@ -190,6 +198,23 @@ keys ride in the URL under `col.<key>`, so they survive a reload and a shared li
 other filter on this page, and a view emptied by one gets *"No row matches — clear a filter"*
 rather than the parent's *"no accounts yet"*, which was a different and wrong sentence.
 
+**Sorting had the same hole, and §153 closed it.** `onSortChange` made the table sort nothing
+itself, and Inventory answered a key it had no server column for by clearing the sort — so
+*Worth* carried a `sortValue` that nothing could ever call, and the five Sold columns declared
+`sortable` and did nothing when clicked. `serverSort` marks the five the API orders
+(`SERVER_SORT`); everything else is ordered in the browser and rides in the URL as `col.sort`.
+
+**Every heading that has a menu now shows the chevron.** It was drawn only on columns that
+*also* sorted, so *Health* and *Worth* — filterable, not sortable — had a menu with nothing
+pointing at it: the only way in was to click a label that looks exactly like the labels that
+sort. One chevron, one meaning: there is more here.
+
+**Heading text is `--c-ink`, not `--c-muted`** (§153). The operator noticed *Registered &
+imported* reading stronger than its neighbours and asked for that everywhere — it had it only
+because it happened to be the sorted column, picking up the accent. The rest sat a step down in
+grey, so the row read as two classes of heading when they are all the same thing. The accent
+still marks sorted-or-filtered, and now has to earn that against ink rather than against grey.
+
 The number is shown whole rather than masked (2026-09-05, §140). It is the value this table
 exists to be read for — matched against a line in a buyer's chat, where it appears in full —
 and `+3469…8320` matches nothing. No secret moved with it: **I7** governs passwords,
@@ -199,6 +224,14 @@ by hand.
 
 **Paging sits beside View**, top right, as an icon stepper; the footer keeps the count and the
 total **Worth** of the rows in view.
+
+**The page is flush** (2026-09-05, §153) — `PageFill flush`, and the panel gives up its radius,
+its outer border and its shadow with it. This screen is one table filling the window, not a set
+of cards floating on the background, so the 12px gutter was a stripe of empty app colour between
+the table's own border and the rail, the topbar and the status strip; a rounded corner against a
+straight edge reads as a misalignment rather than as breathing room. It is a prop rather than a
+class because `cx` is a plain join: `p-3 p-0` leaves both in the list and the winner is whichever
+Tailwind emitted last. Pages that *are* a set of cards — the Dashboard, Buyers — keep the gutter.
 
 **2FA is not a column here.** It was one until §140 and earned its place when a 2FA gap was
 the common blocker; the Ready column now names that blocker in the row itself, so the glyph

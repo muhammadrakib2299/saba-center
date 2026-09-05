@@ -660,8 +660,16 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
 
 *New screen, and the reason revenue moves.*
 
-- Full buyer × country grid: price, capacity, source, age, direction.
-- Per-country history sparkline; click for the full chart.
+- Full buyer × country grid: price, capacity, source, age, **direction** (a ▲ / ▼ beside a
+  price that moved in the last day, with from → to and when in the tooltip — built
+  2026-09-05, **D58**).
+- Per-country history sparkline — the *Trend* column, thirty daily closes of the best
+  buyer's price — and **click the row for the full chart**: every buyer's line for that
+  country as a step through time, with the sales made there dotted at the price paid.
+- **Opens on the countries we hold stock in**, with *All* one click away; a country nobody
+  has priced readably shows *unreadable*, never `$0.00`.
+- **Live.** The page refetches every thirty seconds and the moment the server reads a new
+  price (`GET /events`); a dot in the header says *live*, *reconnecting* or *polling*.
 - Parse failures at the top: raw text, which buyer, which format, and "fix the parser or enter
   it manually".
 - **Quote vs paid** panel: where confirmed sale prices differ from advertised ones beyond
@@ -694,6 +702,12 @@ it into a live-price screen made a current-price surface read as half a stock re
 - **Show: All · Verified · Pending · Not stated** beside the range — one control, not the
   Filters panel that came off this page by request. Each tile names a population and this is
   how it opens; it filters rows already loaded, so it cannot disagree with the tiles above.
+- **What a country is worth, over time** (2026-09-05, **D58**). Below the revenue chart: each
+  buyer's advertised price for one country as a step line, and every priced sale there as a
+  dot at the price paid — a dot under its line is a buyer paying less than it promised, seen
+  where it happened. The four countries with the most sales in the window are one click
+  each, the rest a list; the range follows the page's, never shorter than a week; the scope
+  follows the account picker.
 - **One scope: the account** (2026-09-05, §159). The toolbar opens on the *connected* account
   — the default if it is connected, else the only one — and offers every account the app holds
   with its count: *Md. Rakib · connected · default (104)*, *klmpopp · signed out (744)*, *Not
@@ -1157,7 +1171,7 @@ Acceptance criteria, not polish. Every screen implements all eight.
 | Background work | A persistent, non-blocking banner ("Verifying 24 accounts… 12 done") |
 | Stale | Prices and verifications past their window are amber with their age — never silently trusted |
 | Error | Human message + code + retry + copy diagnostics; never a raw exception |
-| Degraded | The backend not answering is a screen of its own, not a banner behind a working-looking app: `/auth/session` failing shows a retry, and until `/health` answers the status row says *checking…* rather than asserting "Worker stopped · Safe mode OFF", which it used to do on every cold start. **There is no WebSocket** (ARCHITECTURE §9), so there is nothing to reconnect — the screens poll |
+| Degraded | The backend not answering is a screen of its own, not a banner behind a working-looking app: `/auth/session` failing shows a retry, and until `/health` answers the status row says *checking…* rather than asserting "Worker stopped · Safe mode OFF", which it used to do on every cold start. The live feed (`GET /events`, **D58**) is one direction and advisory: when it drops, the Prices page's dot reads *reconnecting*, the hook retries on a slow clock, and every screen keeps its own timer — nothing on screen depends on the stream being up |
 
 ## 8. Accessibility and the small things
 

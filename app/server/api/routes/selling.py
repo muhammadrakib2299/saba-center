@@ -32,7 +32,7 @@ from ...infra.models import (
 )
 from ...services import audit as audit_service
 from ...services import buyers as buyers_service
-from ...services import pricing, selling
+from ...services import price_history, pricing, selling
 from ...worker import enqueue
 from ..deps import db_session, require_operator, require_permission
 from ..schemas import (
@@ -42,6 +42,8 @@ from ..schemas import (
     MarkerOut,
     MarkerRequest,
     MarkerTestResult,
+    PriceChangeOut,
+    PriceHistoryOut,
     PriceIngestRequest,
     PriceRowOut,
     PriceSyncOut,
@@ -168,6 +170,53 @@ def price_alerts(
             .limit(100)
         )
     ]
+
+
+@router.get("/prices/history", response_model=PriceHistoryOut)
+def price_history_for(
+    country: str,
+    days: int = 30,
+    buyer: str | None = None,
+    seller: str | None = None,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> PriceHistoryOut:
+    """One country, every buyer, as a step through time — plus the sales made there.
+
+    Read out of ``buyer_price_history``, which took a row on every observation since June and
+    was drawn nowhere (**M13**). Consecutive equal observations collapse into one point, so
+    the line is flat between moves and the last point is the price as it stands now. ``seller``
+    scopes the sale dots the way the Sales page is scoped (a phone, ``here``, ``none``).
+    """
+    iso = country.strip().lower()
+    if len(iso) != 2 or not iso.isalpha():
+        raise ConflictError("country must be a two-letter ISO code.")
+    data = price_history.series(
+        session, country_iso=iso, days=days, buyer_keys=[buyer] if buyer else None
+    )
+    data["country_name"] = country_name(iso)
+    data["sales"] = price_history.sales_points(session, country_iso=iso, days=days, seller=seller)
+    return PriceHistoryOut(**data)
+
+
+@router.get("/prices/changes", response_model=list[PriceChangeOut])
+def price_changes(
+    hours: int = 24,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> list[PriceChangeOut]:
+    """The last move per buyer × country inside the window, newest first — the ▲ / ▼ marks."""
+    return [PriceChangeOut(**row) for row in price_history.changes(session, hours=hours)]
+
+
+@router.get("/prices/sparklines", response_model=dict[str, list[int]])
+def price_sparklines(
+    days: int = 30,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> dict[str, list[int]]:
+    """Daily closes per ``buyer:country``, oldest first, for a line in a matrix cell."""
+    return price_history.sparklines(session, days=days)
 
 
 # ---------------------------------------------------------------- the matrix

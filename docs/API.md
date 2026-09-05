@@ -467,6 +467,15 @@ POST   /buyers/{key}/prices/refresh  ask one buyer now, through the connected ac
 POST   /buyers/{key}/prices          paste a /list or /cap reply in
 GET    /prices/alerts                drops, disappearances, parse failures
 POST   /prices/alerts/{id}/ack       acknowledge one, so the panel can be cleared
+GET    /prices/history               ?country=es&days=30&buyer=&seller=  one country, every
+                                     buyer, as a step through time: consecutive equal
+                                     observations collapse into one point, the last point is
+                                     the price now — plus the priced sales made there in the
+                                     window, scoped like the Sales page (**D58**, **M13**)
+GET    /prices/changes               ?hours=24  the last move per buyer × country inside the
+                                     window, newest first: from, to, when, direction
+GET    /prices/sparklines            ?days=30  daily closes per `buyer:country`, oldest first,
+                                     a day with no observation carrying the last one forward
 ```
 
 The buyer × country matrix is `POST /sell/overview`, not a `/prices/matrix` — it takes a
@@ -892,43 +901,43 @@ Status mapping: `400` malformed · `401` locked · `403` role · `404` missing �
 conflict (the common one) · `422` semantic validation · `429` local rate limit · `503` worker
 down or breaker open.
 
-## 7. WebSocket — **specified, not built**
+## 7. Live events — server-sent, built 2026-09-05
 
-> Nothing below exists. There is no `/events` route, no event bus and no socket client:
-> `websocket` appears zero times in the Python and zero times in the TypeScript. The UI
-> polls instead, with `refetchInterval` on the queries that need to be live, and every
-> screen is correct without it — which is why this went unnoticed for so long.
->
-> It is kept here because the event shapes are the right ones and this is the design to
-> build against, not because any of it is running. **ARCHITECTURE §9** and **UI-UX §7**
-> (the "Degraded — live updates reconnecting" state) describe the same unbuilt thing.
+Every screen polls on a timer and is correct without this; what the stream adds is latency
+(**D58**). `GET /events` is one direction, cookie-authenticated, same origin, and read off the
+same tables the worker writes — every two seconds from a cursor opened at connect, so nothing
+old is replayed. The browser treats each event as **refetch this**, never as the fact: a
+`price.updated` invalidates the price queries, it does not patch a cell. If the stream drops
+the timers are still there and the screen stays correct. **No command travels this way** —
+every action is an HTTP request with an audit trail.
 
 ```
-GET /api/v1/events        (cookie-authenticated, same origin only)
+GET    /events                   text/event-stream. `hello` first, then one frame per fact,
+                                 and a comment line every fifteen quiet seconds
 ```
 
-```jsonc
-{"type":"run.started",      "run_id":41,"buyer":"tglion","dry_run":false,"count":18}
-{"type":"offer.state",      "run_id":41,"offer_id":903,"phone_masked":"90537…445",
-                            "state":"awaiting_reply","stage_ms":12400}
-{"type":"offer.classified", "run_id":41,"offer_id":903,"verdict":"sold",
-                            "price_cents":64,"quoted_price_cents":70,"signed_out":true}
-{"type":"run.paused",       "run_id":41,"reason":"country_full","country":"th"}
-{"type":"run.finished",     "run_id":41,"sold":11,"duplicate":1,"failed":3,"unknown":3,
-                            "earned_cents":704,"expected_cents":770}
-{"type":"import.progress",  "import_id":7,"done":24,"total":31,"duplicates":2,"quarantined":1}
-{"type":"account.verified", "phone_masked":"90537…445","liveness":"alive"}
-{"type":"price.updated",    "buyer":"tglion","country":"ru","price_cents":140,"source":"channel"}
-{"type":"price.alert",      "buyer":"tg_get2","country":"th","code":"drop","from":55,"to":35}
-{"type":"balance.updated",  "buyer":"newone","balance_cents":0,"pending_cents":120}
-{"type":"proxy.health",     "proxy_id":2,"health":"degraded","fail_count":3}
-{"type":"alert",            "level":"warning","code":"otp_failure_rate",
-                            "message":"4 of 5 offers to TH had no login code"}
+```
+event: hello           {"type":"hello","at":"…","poll_seconds":2}
+event: price.updated   {"type":"price.updated","buyer":"tglion","country":"ru",
+                        "price_cents":140,"from_cents":100,"source":"channel","at":"…"}
+event: price.alert     {"type":"price.alert","id":9,"buyer":"tg_get2","country":"th",
+                        "code":"price_drop","detail":"TH fell 36%","from_cents":55,"to_cents":35}
+event: sale.recorded   {"type":"sale.recorded","id":884,"buyer":"tglion","country":"es",
+                        "phone_masked":"34600…214","price_cents":90,"source":"app","at":"…"}
+event: run.finished    {"type":"run.finished","run_id":41,"buyer":"tglion","state":"completed",
+                        "dry_run":false,"sold":11,"failed":3,"earned_cents":704}
 ```
 
-Client → server: `{"type":"ping"}` only. **The socket carries no commands** — every action is
-an HTTP request with an audit trail. If it drops, the UI falls back to polling and stays
-correct.
+A `price.updated` is a history row whose price differs from the last one the stream saw for
+that buyer × country: sixty identical channel reads an hour send nothing. The frontend hook is
+`api/live.ts`; the Prices page shows the feed's state as a dot (*live · reconnecting ·
+polling*).
+
+**Not built, and no longer planned as a socket:** `run.started` · `offer.state` ·
+`offer.classified` · `run.paused` · `import.progress` · `account.verified` ·
+`balance.updated` · `proxy.health` · `alert`. The run console polls its own endpoint every
+five seconds and an import its progress at 1.5 s; both are inside the latency the stream
+would buy. Add one of them to `services/live.poll` when a screen actually waits on it.
 
 ## 7b. Specified elsewhere, not built
 

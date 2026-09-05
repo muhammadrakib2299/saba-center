@@ -576,6 +576,12 @@ result.
          sale price differs from the advertised one beyond tolerance
         ▼
  matrix + routing recompute; expected revenue shown before any run
+        ▼
+ the browser hears about it (D58): every history row is a candidate
+ `price.updated` on GET /events, sent only when the price differs from the
+ last one the stream saw for that buyer × country; the Prices page refetches
+ within seconds instead of on its thirty-second timer. The same table feeds
+ the Trend column, the ▲ / ▼ marks, and the Sales page's country chart.
 ```
 
 Four formats are parsed today, each a pure function with fixture tests:

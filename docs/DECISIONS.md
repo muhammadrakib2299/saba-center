@@ -1211,3 +1211,43 @@ reads and one reset, a few seconds), and the registrator's leftover session is e
 rather than by the buyer a day later. **Reconsider if:** a buyer is observed paying for a shared
 account — the step would become per-buyer (it already only *stops* for a buyer that requires
 sole possession) — or if Telegram changes the day-old rule.
+
+### D58 — Prices have a history and a pulse: a step line, and a server-sent stream
+
+*2026-09-05. The operator asked for "a pricing up and down graph" on Sales, and for prices
+that "always update and are realtime".*
+
+**The history was already there.** `buyer_price_history` has taken a row on every
+observation since June — the hourly bot answer, the per-minute channel pass, every paste —
+sixteen thousand rows on the operator's machine, and not one screen drew a line through them
+(**M13**). A buyer cutting a country from 1.00 to 0.70 was invisible until the totals looked
+wrong. `services/price_history` reads it three ways: one country's price per buyer as change
+points (`GET /prices/history`), the last move per buyer × country (`/prices/changes`), and a
+daily close per cell (`/prices/sparklines`). None of it writes.
+
+**A price is a step, not a curve.** A price holds until the buyer moves it, so the chart draws
+it flat between moves and vertical at them; a smoothed line would draw prices that were never
+offered. Consecutive equal observations collapse into one point — sixty identical channel
+reads an hour are one flat segment — and the last point is always the price as it stands
+now, so a series never looks as though the price stopped existing. One axis, from zero; a
+legend whenever there is more than one buyer; and the sales made in that country dotted at
+the price actually paid, hollow while pending. A dot under its buyer's line is the *Paid
+under quote* tile, seen where it happened. This is the fourth chart the roadmap allows: it
+answers *is this country still worth selling into, and to whom*.
+
+**Realtime is a stream, not a socket.** API.md §7 specified a WebSocket and nothing was ever
+built; every screen polled and was correct. What was missing was latency, and the smallest
+thing that buys it is `GET /events`: server-sent, one direction, cookie-authenticated, read
+off the same tables the worker writes every two seconds from a cursor opened at connect. It
+forwards `price.updated` (only when the price differs from the last the stream saw for that
+key), `price.alert`, `sale.recorded` and `run.finished`. The browser treats each as *refetch
+this*, never as truth, and keeps every timer — the Prices page's went from two minutes to
+thirty seconds as the fallback. A poll of the database rather than a bus because the writer
+and the reader are separate processes when the worker runs apart, and the tables already
+carry every fact. The matrix opens on the countries we hold stock in, a zero reads
+*unreadable*, and a row click opens the country's chart.
+
+**Cost:** four cheap queries every two seconds per open shell; one more chart on Sales.
+**Reconsider if:** a screen genuinely waits on a per-offer stage — then `offer.state` joins
+the stream — or if two operators share a server and the polling multiplies, at which point
+the cursor moves server-side and the stream becomes a fan-out of one poll.

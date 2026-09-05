@@ -23,6 +23,7 @@ import { api, type SaleRow } from "../../api/client";
 import { STATE_WORD, accountName, effectiveDefault } from "../profile/accounts";
 import { useToast } from "../../components/toast";
 import { AreaLine, HBars } from "../../components/charts";
+import { PricePanel } from "./PricePanel";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
@@ -789,6 +790,11 @@ export function SalesPage() {
               )}
             </Panel>
           </div>
+
+          {/* The price up-and-down graph the operator asked for: what each buyer advertised
+              for a country over time, and what this ledger was actually paid there, on one
+              axis. Scoped to the same account and range as everything above it. */}
+          <PricePanel countries={summary.data?.per_country ?? []} days={days} seller={seller} />
 
           {/* A fixed height, ~15 dense rows tall (`DataTable` is `h-full` and scrolls its own
               body, so it needs a bounded parent). In the old fill layout the table took only the

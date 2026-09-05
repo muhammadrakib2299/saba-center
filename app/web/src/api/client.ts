@@ -377,6 +377,14 @@ export const api = {
   buyers: (activeOnly = false) => request<BuyerSummary[]>(`/buyers${qs({ active_only: activeOnly })}`),
   prices: (buyer?: string) => request<PriceRow[]>(`/prices${qs({ buyer })}`),
   priceAlerts: () => request<PriceAlert[]>("/prices/alerts"),
+  /** One country, every buyer, as a step through time — plus the sales made there (D58). */
+  priceHistory: (country: string, days: number, seller?: string, buyer?: string) =>
+    request<PriceHistory>(`/prices/history${qs({ country, days, seller, buyer })}`),
+  /** The last move per buyer × country inside the window, newest first. */
+  priceChanges: (hours = 24) => request<PriceChange[]>(`/prices/changes${qs({ hours })}`),
+  /** Daily closes per `buyer:country`, oldest first, for a line in a cell. */
+  priceSparklines: (days = 30) =>
+    request<Record<string, number[]>>(`/prices/sparklines${qs({ days })}`),
   ingestPrices: (buyer: string, text: string, source = "command") =>
     request<Record<string, unknown>>(`/buyers/${buyer}/prices`, {
       method: "POST",
@@ -1720,6 +1728,46 @@ export type PriceRow = {
   /** How many the buyer still wants, when the list says so. `null` is "not published",
    *  which is not the same as none wanted. */
   qty_wanted: number | null;
+};
+
+export type PricePoint = { at: string; price_cents: number; source: string };
+
+/** One buyer's price for one country as change points; the last point is the present. */
+export type PriceSeries = {
+  buyer: string;
+  display_name: string;
+  current_cents: number | null;
+  first_cents: number | null;
+  change_cents: number | null;
+  changed_at: string | null;
+  points: PricePoint[];
+};
+
+export type SalePoint = {
+  at: string;
+  buyer: string;
+  price_cents: number;
+  quoted_price_cents: number | null;
+  verified: boolean;
+};
+
+export type PriceHistory = {
+  country_iso: string;
+  country_name: string | null;
+  days: number;
+  since: string;
+  series: PriceSeries[];
+  /** What we were actually paid there in the window — dots on the same axis. */
+  sales: SalePoint[];
+};
+
+export type PriceChange = {
+  buyer: string;
+  country_iso: string;
+  from_cents: number;
+  to_cents: number;
+  at: string;
+  direction: "up" | "down";
 };
 
 export type PriceSync = {

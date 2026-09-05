@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -178,3 +178,23 @@ def run_backup(
 ) -> TaskOut:
     """Encrypt or move the result off this machine — it is a full credential copy."""
     return TaskOut.model_validate(enqueue(session, "backup", {}))
+
+
+@router.get("/events")
+async def events(request: Request, _: str = Depends(require_operator)):
+    """Live events, server-sent (**D58**). One direction, cookie-authenticated, same origin.
+
+    ``hello`` first, then ``price.updated`` · ``price.alert`` · ``sale.recorded`` ·
+    ``run.finished`` as the tables change, and a comment line every fifteen quiet seconds.
+    The browser treats each as *refetch this*, never as the fact itself; if the stream drops
+    the timers are still there and every screen stays correct. No command travels this way.
+    """
+    from fastapi.responses import StreamingResponse
+
+    from ...services import live
+
+    return StreamingResponse(
+        live.stream(request.is_disconnected),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )

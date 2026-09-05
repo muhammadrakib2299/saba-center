@@ -369,21 +369,20 @@ becomes `unknown` while accounts and OTPs are spent (**R5**).
 
 ## 9. Events, logging, monitoring
 
-- **There is no event bus and no WebSocket.** Neither was ever built: `websocket` appears
-  zero times in the Python and zero times in the TypeScript. The design below is kept as the
-  shape to build against — and marked, because describing it as running is the failure this
-  paragraph now exists to stop.
+- **There is no event bus and no WebSocket; there is a server-sent stream** (**D58**,
+  2026-09-05). `GET /events` (`services/live`) re-reads the tables the worker writes every
+  two seconds from a cursor opened at connect and forwards what is new — `price.updated`,
+  `price.alert`, `sale.recorded`, `run.finished` — as SSE frames. It is a poll of the
+  database, not a bus, because the writer and the reader are separate processes when the
+  worker runs apart from the server, and the tables already carry every fact. The frontend
+  (`api/live.ts`) treats every event as **cache invalidation**, never as truth: a
+  `price.updated` refetches the price queries, it does not patch a cell.
 
-  *Designed:* the worker publishes to an in-process bus and a socket forwards
-  `run.started · offer.state · offer.classified · run.paused · run.finished ·
-  import.progress · account.verified · price.updated · price.alert · balance.updated ·
-  proxy.health · alert`. The frontend treats them as **cache invalidation plus a progress
-  feed**, never as truth.
-
-  *Built:* the frontend polls. Every query that needs to be live carries a
-  `refetchInterval` — runs every 5s, notifications every 60s, a task while it is pending —
-  and every screen is correct without a socket, which is why the gap went unnoticed for so
-  long. What is missing is latency, not correctness.
+  *Still polling, and correct without the stream:* every query that needs to be live keeps
+  its `refetchInterval` — prices every 30 s, runs every 5 s, notifications every 60 s, a task
+  while it is pending. If the stream drops the screen loses latency, not correctness. The
+  run console's per-offer stages, import progress and proxy health are not on the stream;
+  each polls its own endpoint inside the latency the stream would buy.
 - **Logs** are JSON lines carrying `run_id`, `offer_id`, `buyer`, `step`, and a masked phone.
   A scrubber processor drops secret keys (**I7**). One `grep` reconstructs a run.
 - **Health** is one endpoint and one panel: worker heartbeat, seller authorisation, channel

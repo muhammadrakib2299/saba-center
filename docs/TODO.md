@@ -617,12 +617,10 @@ what the screens could not say, and six of them are now fixed.
       sold through *Md. Rakib*. A buyer keeps separate books per account, which is the whole
       point of `sync_buyer_books`, so the card must name the account its figures came from.
 
-- [ ] **The Prices matrix renders all 232 countries at once, and $0.00 is drawn as a price.**
-      No pagination and no virtualisation, on a page where the operator holds stock in two
-      countries; and Egypt and the United States show a TG GET price of **$0.00**, which is a
-      parse failure wearing a number. §128 fixed exactly this on the Buyers page (*never
-      priced*) and the matrix never got it. A "we hold stock here" filter would make the table
-      answer the question it is opened with.
+- [x] **The Prices matrix renders all 232 countries at once, and $0.00 is drawn as a price.**
+      Done 2026-09-05 (**D58**): the matrix opens on the countries we hold stock in with *All*
+      one click away, a zero reads *unreadable* and takes no part in best or spread, and the
+      table gained a Trend column, ▲ / ▼ marks and a per-country chart on click.
 
 ---
 

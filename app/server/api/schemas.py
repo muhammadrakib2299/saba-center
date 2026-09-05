@@ -1366,6 +1366,51 @@ class PriceIngestRequest(BaseModel):
     source: str = Field(default="command", pattern="^(command|channel|manual)$")
 
 
+class PricePointOut(BaseModel):
+    at: Utc
+    price_cents: int
+    source: str
+
+
+class PriceSeriesOut(BaseModel):
+    """One buyer's price for one country as a step through time (**M13**)."""
+
+    buyer: str
+    display_name: str
+    current_cents: int | None
+    first_cents: int | None
+    change_cents: int | None
+    changed_at: Utc | None
+    points: list[PricePointOut]
+
+
+class SalePointOut(BaseModel):
+    at: Utc
+    buyer: str
+    price_cents: int
+    quoted_price_cents: int | None
+    verified: bool
+
+
+class PriceHistoryOut(BaseModel):
+    country_iso: str
+    country_name: str | None = None
+    days: int
+    since: Utc
+    series: list[PriceSeriesOut]
+    sales: list[SalePointOut] = Field(default_factory=list)
+    """What we were actually paid there in the window — dots on the same axis."""
+
+
+class PriceChangeOut(BaseModel):
+    buyer: str
+    country_iso: str
+    from_cents: int
+    to_cents: int
+    at: Utc
+    direction: str
+
+
 class PriceRowOut(BaseModel):
     buyer: str
     country_iso: str

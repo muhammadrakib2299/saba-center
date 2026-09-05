@@ -14184,3 +14184,56 @@ facts without a secret; the Waiting fate takes a date; readiness follows the pol
 after our sign-out asks for nothing; the two settings sit in *Selling*. Thirty-one existing
 selling, inventory, reconciliation, worker and settings files pass unchanged; the
 docs-versus-build and client-path contracts are clean; `tsc` and the build are clean.
+
+## 161 · 2026-09-05 — Prices have a history and a pulse
+
+**The ask.** *"I need a pricing up and down graph chart on the Sales page"*, and *"how to make
+the pricing always update and realtime."*
+
+**What was already true, and unseen.** The server has been near-realtime for weeks — the
+channel pass reads only what is new every sixty seconds, bots are asked hourly, a failed parse
+never overwrites — and `buyer_price_history` has taken a row on *every* observation since June:
+16,496 rows on this machine, read by nothing. The browser polled the matrix every two minutes,
+so a post the server had in one minute was up to two minutes old on screen, and no line was
+ever drawn through the history. API.md §7 specified a WebSocket; `websocket` appeared zero
+times in either language.
+
+**What was built (D58).** `services/price_history` reads the table three ways: one country's
+price per buyer as *change points* (`GET /prices/history` — consecutive equal observations
+collapse, the last point is the price now, and the priced sales made there ride alongside,
+scoped like the Sales page); the last move per buyer × country (`/prices/changes`); and a
+daily close per cell (`/prices/sparklines`). `services/live` is the pulse: `GET /events`,
+server-sent, one direction, cookie-authenticated, reading the same tables every two seconds
+from a cursor opened at connect and forwarding `price.updated` (only when the price differs
+from the last the stream saw for that key), `price.alert`, `sale.recorded` and `run.finished`.
+The browser (`api/live.ts`, mounted once in the shell) treats each as *refetch this*, never as
+truth, and keeps every timer — the matrix's fell from two minutes to thirty seconds as the
+fallback.
+
+**On screen.** Sales gained *What Spain is worth*: each buyer's advertised price as a **step**
+line — a price holds until it moves, and a smoothed curve would draw prices never offered —
+with every priced sale there dotted at the price paid, hollow while pending; a dot under its
+line is *Paid under quote*, seen where it happened. The four countries with the most sales in
+the window are one click each, the rest a list. `charts.tsx` grew `Lines` for it: one axis
+from zero, a legend past one series, a crosshair that reads every series at the hovered moment.
+The Prices matrix opens on the countries we hold stock in with *All* one click away, shows a
+▲ / ▼ beside a price that moved in the last day, a *Trend* column of thirty daily closes, a
+row click that opens the country's chart, *unreadable* where it used to print `$0.00`, and a
+dot in the header that says *live*, *reconnecting* or *polling*.
+
+**A check that had been asleep.** `test_docs_match_the_build` paired only bare fences, so a
+tagged block's closing fence opened a phantom block and shifted every pair after it — which
+is how the old §7's `GET /api/v1/events` sat in a fenced block for weeks without the phantom
+check noticing. It pairs tagged fences now; nothing else surfaced.
+
+### Verified
+
+Twelve tests in `test_prices_have_a_history_and_a_pulse.py`: a series is made of moves, not
+observations; one buyer can be asked for alone; the dots are what we were paid and never an
+unstated amount; changes report the last move per key; sparklines carry the close forward; the
+history route answers and refuses a bad country; changes and sparklines answer; the live cursor
+forwards only what moved and never replays; a frame is one event line and one data line; the
+stream says hello, pings in the quiet and stops when the browser leaves; the stream needs a
+signed-in person; nothing in a history row is a secret. Eleven price, sales, reporting and
+notification files pass unchanged; the docs-versus-build and client-path contracts are clean;
+`tsc` and the build are clean.

@@ -23,6 +23,7 @@ import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "reac
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError } from "./api/client";
+import { useLiveEvents } from "./api/live";
 import type { Session, User } from "./api/client";
 import { ErrorBoundary } from "./components/boundary";
 import { CommandPalette, useCommandHotkey, type Command } from "./components/command";
@@ -211,6 +212,9 @@ function useCramped(): boolean {
 }
 
 function Shell() {
+  // One live feed per signed-in shell: prices, alerts, sales and runs invalidate their
+  // queries the moment the server writes them (D58). Every timer below it stays.
+  useLiveEvents();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();

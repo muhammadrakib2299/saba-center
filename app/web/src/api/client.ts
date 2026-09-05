@@ -1643,6 +1643,16 @@ export type BuyerSummary = {
   sales_by_account: BuyerSalesByAccount[];
   /** Connected accounts proven to reach this buyer. Empty means no scan has proved a route. */
   sources: BuyerSource[];
+  /** Sales this buyer refused after the hand-over — counted in `sales_count`, void in money
+   *  terms (D62). */
+  refused_count: number;
+  refused_cents: number;
+  /** The last twenty-four hours of this buyer's bot, from the record (D63). */
+  lately_messages: number;
+  lately_received: number;
+  lately_sold: number;
+  lately_refused: number;
+  last_message_at: string | null;
   price_countries: number;
   best_price_cents: number | null;
   prices_observed_at: string | null;
@@ -1873,6 +1883,8 @@ export type BuyerChannelPostRow = {
 export type SellerHistory = {
   phone: string;
   days: number;
+  /** How often the record is topped up — the `buyer_history_seconds` setting (D63). */
+  every_seconds: number;
   synced_at: string | null;
   messages: number;
   posts: number;

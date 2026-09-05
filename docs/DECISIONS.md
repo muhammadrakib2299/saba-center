@@ -1373,3 +1373,40 @@ of a run; one row per new message on `buyer_messages`. **Reconsider if:** a buye
 after the receipt rather than seconds — then the record pass is the reader and the run's
 listening is decoration; or if what the `🔓` code unlocks turns out to be worth acting on
 (**Q17**).
+
+### D63 — The record is read every five minutes, and the screens follow the connected account
+
+*2026-09-06. The operator asked for the profile's Buyer history to be read every five minutes,
+for prices that move as the channels do, and for every connected page to be faster and truer.*
+
+**What was slow.** The buyer record — everything a buyer's bot has said to a connected account,
+which is what verifies a sale, voids a refused one (**D62**) and fills the Buyer history tab —
+was topped up every six hours. A credit the buyer sent at 10:05 reached the Sales page at 16:00.
+The tab never refetched on its own; the Sales page never heard a sale settle; a connected
+account's chat counts were the day it was connected; BOT - STAR's balance read *not read*
+because its wording was unknown. Prices were already live (**D58**); nothing else was.
+
+**The top-up is a setting** — `buyer_history_seconds`, five minutes, under *Prices and the
+buyers* — and it is cheap enough to be one: a top-up now asks Telegram only for what came after
+the newest stored message (its own `min_id` cursor, less fifty so an edited receipt is seen),
+which is one request per chat that comes back empty most of the time, where the old read paged
+five hundred messages the record already held. Reconciliation follows every top-up that stored
+something, as before.
+
+**The screens follow the fact, not a clock.** The live stream carries six more events —
+`record.updated`, `sale.updated`, `seller.updated`, `account.updated`, `books.updated`,
+`sync.finished` — each a fact the worker writes on its own schedule, and each screen refetches
+on it: the Buyer history tab and the profile card, the Sales page and its tiles, the Buyers
+cards, the Inventory table, the sync history. A sale's state is *compared*, never clocked,
+because the record pass stamps a sale with the buyer's own message time, which can be hours
+before the stream opened. The timers stay underneath as the fallback.
+
+**The chat list is re-read hourly**, and a completed scan writes the card's counts. **BOT -
+STAR's balance parses.** The Sales page gains a *Refused* tile and filter (D62 made the state
+real and nothing showed it); the Buyers card a *Lately* line — the day's trade, from the record
+— and the refusals beside its sales.
+
+**Cost:** one history request per buyer chat per five minutes per connected account, one
+`dialogs` read per account per hour, and seven cheap queries every two seconds per open browser
+tab. **Reconsider if:** Telegram answers a top-up with a flood wait — the setting's floor is
+sixty seconds and its default five minutes for that reason.

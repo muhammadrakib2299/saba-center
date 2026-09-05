@@ -64,6 +64,45 @@ const STALE: Record<string, string[][]> = {
     ["dashboard"],
     ["notifications"],
   ],
+  // D63 — the screens follow the connected account. Each of these is a fact the worker
+  // writes on its own clock (the five-minute record top-up, the hourly rescan, the health
+  // check, a run's read-back), and each screen used to learn of it on its own timer or not
+  // at all: the Buyer history tab never refetched, the Sales page never heard a sale settle.
+  "record.updated": [
+    ["seller-history"],
+    ["seller-history-messages"],
+    ["seller-history-posts"],
+    ["seller"],
+    ["sellers"],
+    ["buyers"],
+  ],
+  "sale.updated": [
+    ["sales"],
+    ["sales-summary"],
+    ["dashboard"],
+    ["buyers"],
+    ["accounts"],
+    ["account-stats"],
+    ["notifications"],
+  ],
+  "seller.updated": [
+    ["sellers"],
+    ["seller"],
+    ["seller-scan"],
+    ["seller-conversations"],
+    ["seller-sync-runs"],
+    ["seller-history"],
+  ],
+  "account.updated": [
+    ["accounts"],
+    ["account-stats"],
+    ["account"],
+    ["sell-overview"],
+    ["dashboard"],
+    ["notifications"],
+  ],
+  "books.updated": [["buyers"], ["dashboard"]],
+  "sync.finished": [["seller-sync-runs"], ["seller"], ["seller-history"], ["prices"]],
 };
 
 const RETRY_MS = 5_000;

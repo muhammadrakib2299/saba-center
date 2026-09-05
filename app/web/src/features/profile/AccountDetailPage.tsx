@@ -14,7 +14,7 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, ApiError } from "../../api/client";
 import type {
@@ -632,7 +632,8 @@ function HistorySummaryPanel({
           <li className="px-3 py-1.5 text-[10.5px] text-faint">
             {data.synced_at ? (
               <>
-                Last brought up to date <RelativeTime value={data.synced_at} /> · topped up every six hours
+                Last brought up to date <RelativeTime value={data.synced_at} /> · topped up every{" "}
+                {everyWord(data.every_seconds)}
               </>
             ) : (
               "Not brought up to date yet"
@@ -645,6 +646,30 @@ function HistorySummaryPanel({
 }
 
 const HISTORY_ROWS = 50;
+
+/** A cadence in the operator's words: "5 min", "6 h", "90 s". */
+function everyWord(seconds: number): string {
+  if (!seconds) return "—";
+  if (seconds % 3600 === 0) return `${seconds / 3600} h`;
+  if (seconds % 60 === 0) return `${seconds / 60} min`;
+  return `${seconds} s`;
+}
+
+/** What a message was read as, in the operator's words. The wire names are the parser's
+ *  (`rejected`, `code_requested`, `secret_required`); a column that printed those was a column
+ *  in a language the operator does not speak. */
+const MEANING_LABEL: Record<string, string> = {
+  sold: "credited",
+  received: "received",
+  rejected: "refused",
+  frozen: "frozen",
+  blocked: "blocked",
+  full: "country full",
+  duplicate: "duplicate",
+  secret_required: "password asked",
+  code_requested: "code asked",
+  balance: "balance",
+};
 
 const KIND_TONE: Record<string, Tone> = {
   sold: "good",
@@ -660,11 +685,13 @@ const KIND_TONE: Record<string, Tone> = {
 
 const KIND_OPTIONS = [
   { value: "", label: "Everything" },
-  { value: "sold", label: "Sold" },
+  { value: "sold", label: "Credited" },
   { value: "received", label: "Received" },
   { value: "rejected", label: "Refused" },
   { value: "frozen", label: "Frozen" },
+  { value: "blocked", label: "Blocked" },
   { value: "code_requested", label: "Code asked" },
+  { value: "duplicate", label: "Duplicate" },
   { value: "balance", label: "Balance" },
 ] as const;
 
@@ -685,7 +712,14 @@ function HistoryTab({ phone, onImport, importing }: { phone: string; onImport: (
     return () => clearTimeout(timer);
   }, [q]);
 
-  const summary = useQuery({ queryKey: ["seller-history", phone], queryFn: () => api.sellerHistory(phone) });
+  // The live feed invalidates these the moment the record moves (`record.updated`, D63);
+  // the minute timer is the fallback for a browser whose stream is down. Before this the tab
+  // never refetched on its own: what it showed was whatever was on record when it opened.
+  const summary = useQuery({
+    queryKey: ["seller-history", phone],
+    queryFn: () => api.sellerHistory(phone),
+    refetchInterval: 60_000,
+  });
   const messages = useQuery({
     queryKey: ["seller-history-messages", phone, buyer, kind, needle, page],
     queryFn: () =>
@@ -697,12 +731,16 @@ function HistoryTab({ phone, onImport, importing }: { phone: string; onImport: (
         page_size: HISTORY_ROWS,
       }),
     enabled: view === "messages",
+    refetchInterval: 60_000,
+    placeholderData: (previous) => previous,
   });
   const posts = useQuery({
     queryKey: ["seller-history-posts", phone, buyer, needle, page],
     queryFn: () =>
       api.sellerHistoryPosts(phone, { buyer: buyer || undefined, q: needle || undefined, page, page_size: HISTORY_ROWS }),
     enabled: view === "posts",
+    refetchInterval: 60_000,
+    placeholderData: (previous) => previous,
   });
 
   const active = view === "messages" ? messages : posts;
@@ -757,6 +795,17 @@ function HistoryTab({ phone, onImport, importing }: { phone: string; onImport: (
           />
         )}
         <SearchInput value={q} onChange={setQ} placeholder="Search the text" className="w-48" />
+        {summary.data && (
+          <span className="ml-auto text-[10.5px] text-faint" title="The record is topped up on this clock, and the moment the server reads it this table follows.">
+            {summary.data.synced_at ? (
+              <>
+                Read <RelativeTime value={summary.data.synced_at} /> · every {everyWord(summary.data.every_seconds)}
+              </>
+            ) : (
+              "Not read yet"
+            )}
+          </span>
+        )}
       </div>
 
       {active.isLoading ? (
@@ -836,7 +885,11 @@ function MessageRow({ row }: { row: BuyerMessageRow }) {
         {row.buyer_name}
       </td>
       <td className="whitespace-nowrap px-3 py-2">
-        {kind ? <Pill size="sm" kind="plain" tone={KIND_TONE[kind] ?? "neutral"} value={kind} /> : <span className="text-faint">—</span>}
+        {kind ? (
+          <Pill size="sm" kind="plain" tone={KIND_TONE[kind] ?? "neutral"} value={MEANING_LABEL[kind] ?? kind.replace(/_/g, " ")} />
+        ) : (
+          <span className="text-faint">—</span>
+        )}
       </td>
       <td className="px-3 py-2">
         {/* The whole message, not the first two lines of it.
@@ -845,7 +898,16 @@ function MessageRow({ row }: { row: BuyerMessageRow }) {
             show what the buyer said showed the part that says nothing. These rows are
             already `align-top`, so a long one grows its own row and leaves the rest alone. */}
         <span className="whitespace-pre-wrap break-words text-ink">{row.text}</span>
-        {row.event_phone && <span className="mt-0.5 block font-mono text-[11px] text-faint">+{row.event_phone}</span>}
+        {row.event_phone && (
+          // The number a message is about is a row in Inventory; the link opens it there.
+          <Link
+            to={`/inventory?q=${encodeURIComponent(row.event_phone)}`}
+            className="mt-0.5 block font-mono text-[11px] text-faint hover:text-accent"
+            title="Open this number in Inventory"
+          >
+            +{row.event_phone}
+          </Link>
+        )}
       </td>
       <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums text-muted">
         {row.price_cents !== null ? money(row.price_cents) : <span className="text-faint">—</span>}
@@ -968,11 +1030,16 @@ function ConversationsTab({ phone, onReconnect }: { phone: string; onReconnect: 
             className="w-56"
           />
           <Segmented value={type} onChange={(next) => { setType(next); setPage(1); }} options={TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} size="sm" />
-          {(rows.length > 0 || (scan.data?.total_conversations ?? 0) > 0) && (
-            <div className="ml-auto">
+          <span className="ml-auto flex items-center gap-2">
+            {scan.data?.finished_at && !running && (
+              <span className="text-[10.5px] text-faint" title="The chat list is re-read every hour on its own; Rescan reads it now.">
+                Scanned <RelativeTime value={scan.data.finished_at} /> · hourly
+              </span>
+            )}
+            {(rows.length > 0 || (scan.data?.total_conversations ?? 0) > 0) && (
               <ExportMenu phone={phone} total={scan.data?.total_conversations ?? total} />
-            </div>
-          )}
+            )}
+          </span>
         </div>
 
         {scan.data?.error && (
@@ -1160,7 +1227,8 @@ function SyncHistoryPanel({ phone, onSyncNow, syncing }: { phone: string; onSync
   const runs = useQuery({
     queryKey: ["seller-sync-runs", phone, page],
     queryFn: () => api.sellerSyncRuns(phone, page, HISTORY_PAGE),
-    refetchInterval: 5000,
+    // The stream says when a sync finishes (`sync.finished`, D63); the timer is the fallback.
+    refetchInterval: 20_000,
   });
   const rows = runs.data?.items ?? [];
   const total = runs.data?.total ?? 0;

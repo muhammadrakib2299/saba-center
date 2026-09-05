@@ -744,9 +744,18 @@ class TelethonSellerSession:
                 return await self._client.get_messages(entity, **kwargs)
 
     async def history(
-        self, peer: PinnedPeer, limit: int = 100, since: datetime | None = None
+        self,
+        peer: PinnedPeer,
+        limit: int = 100,
+        since: datetime | None = None,
+        after_id: int | None = None,
     ) -> list[Message]:
-        messages = await self._fetch(peer, limit=limit)
+        # `min_id` is Telegram's own cursor: the server returns only what is newer than it, so
+        # a top-up that has everything on record costs one request that comes back empty.
+        kwargs: dict = {"limit": limit}
+        if after_id:
+            kwargs["min_id"] = int(after_id)
+        messages = await self._fetch(peer, **kwargs)
         out = [_to_message(m, peer.peer_id, outgoing=bool(m.out)) for m in reversed(messages)]
         if since is not None:
             # Bound by time rather than by count: a channel posting sixty times a day is read

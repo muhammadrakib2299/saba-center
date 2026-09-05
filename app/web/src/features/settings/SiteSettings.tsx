@@ -85,6 +85,7 @@ export function SiteSettingsTab({
         channels={find("price_channel_seconds")}
         bots={find("price_refresh_seconds")}
         drop={find("price_drop_alert_percent")}
+        record={find("buyer_history_seconds")}
         loading={settings.isLoading}
       />
       <SecuritySection
@@ -512,18 +513,20 @@ function PricesSection({
   channels,
   bots,
   drop,
+  record,
   loading,
 }: {
   channels: SiteSetting | undefined;
   bots: SiteSetting | undefined;
   drop: SiteSetting | undefined;
+  record: SiteSetting | undefined;
   loading: boolean;
 }) {
   return (
     <section>
       <SectionTitle
         icon={<Icon.Prices size={13} {...ICON} />}
-        title="Prices"
+        title="Prices and the buyers"
         hint="how often the buyers are read, and how far a price may fall before you hear of it"
       />
       <Panel rise={1}>
@@ -531,11 +534,14 @@ function PricesSection({
         <Divider />
         <SettingNumber setting={bots} loading={loading} />
         <Divider />
+        <SettingNumber setting={record} loading={loading} />
+        <Divider />
         <SettingNumber setting={drop} loading={loading} />
         <p className="mt-2.5 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-muted">
           <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
           A channel post is live and a bot answer is the buyer's whole list, so the two paces
-          are different on purpose. The live feed tells the browser the moment a read finds a
+          are different on purpose; the buyers' chats are the record that verifies a sale or
+          hands an account back. The live feed tells the browser the moment a read finds a
           change; these set how often a read happens.
         </p>
       </Panel>

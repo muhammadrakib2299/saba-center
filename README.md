@@ -16,8 +16,9 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > the earlier "twenty-three · $15.30" was not.) Real operator accounts sign in; prices
 > and each buyer's own books are read live — **near-real-time from buyer channels (every
 > minute), hourly from the bots** — and **ninety days of every buyer's bot conversation and
-> channel posts are kept per connected account**, topped up every six hours. The engine is
-> exercised by **1,359 tests (1,354 pass, 5 skipped)** across 113 files against an in-memory
+> channel posts are kept per connected account**, topped up every five minutes, with every
+> screen following the record live. The engine is
+> exercised by **1,442 tests (1,437 pass, 5 skipped)** across 120 files against an in-memory
 > Telegram.
 >
 > **What made the automated path work** (§115–§117). The run was reading the login code with a
@@ -120,6 +121,9 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] Five price formats parsed, incl. TG-Lion's channel "no-plus" line `62 | 🇮🇩 | Indonesia | 0.20$` and BOT - STAR's `-Croatia: 🇭🇷 - $0.80 - +385`, which names the country in words and is read off its **flag** (§131)
 - [x] **Near-real-time channel prices** — buyer price channels re-read every **60 s** (incremental)
 - [x] Bots asked hourly; account status refreshed every 5 min
+- [x] **The buyers' chats every five minutes** — the record that verifies a sale or hands an account back is topped up on a Site Setting (was six hours), and a top-up asks Telegram only for what came after the newest stored message (**D63**)
+- [x] **The screens follow the connected account** — the live stream carries the record, the sales that settle, the accounts, the buyers' books and finished syncs, so the profile's Buyer history, the Sales tiles, the Buyers cards and Inventory refetch the moment the fact lands; the chat list is re-read hourly (**D63**)
+- [x] **A buyer's refusal after the hand-over is read** — TG GET edits its receipt into *rejected due to spam!* seconds after our sign-out; a run reads its chat back, the sale is void, the console reads *Refused*, the account is set aside as *frozen* with the buyer's words on it, and notices name their numbers (**D62**)
 
 **Buyers**
 - [x] Buyers are **data, not code** — two transports, five price formats, four rulebooks

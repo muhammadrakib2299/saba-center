@@ -394,8 +394,13 @@ class FakeSellerSession:
         return rows[:limit]
 
     async def history(
-        self, peer: PinnedPeer, limit: int = 100, since: datetime | None = None
+        self,
+        peer: PinnedPeer,
+        limit: int = 100,
+        since: datetime | None = None,
+        after_id: int | None = None,
     ) -> list[Message]:
+        self._gateway.seller_calls.append(("history", self._phone, after_id))
         chat = self._gateway.chat(peer.peer_id)
         if chat.edits and chat.edits_after > 0:
             chat.edits_after -= 1
@@ -404,6 +409,8 @@ class FakeSellerSession:
                 if not message.outgoing and message.text in chat.edits:
                     chat.history[index] = replace(message, text=chat.edits.pop(message.text))
         messages = list(chat.history)
+        if after_id:
+            messages = [m for m in messages if int(m.id) > int(after_id)]
         if since is not None:
             # An unstamped message is kept: the bound is a floor on age, not a demand for
             # a timestamp, and most scripted chats do not bother with one.

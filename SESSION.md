@@ -29,9 +29,9 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); §166 is the one commit past it, **committed locally and not pushed** — the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
-| **Tests** | **1,433 — 1,428 passed, 5 skipped, 0 failed** across **119 files** (§166 added eighteen). The 5 skips are the acceptance tests, whose real folders are not on this machine |
-| **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean |
+| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); two commits past it — `a54be96` (§166, D62) and §167 (D63) — **committed locally and not pushed**: the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,442 — 1,437 passed, 5 skipped, 0 failed** across **120 files** — §166's full run plus §167's nine; §167's own full run is recorded in the follow-up commit. The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean (build 12.8 s) |
 | **Schema head** | `f3a8b2c9d4e1` in code; the database is at `e9c4d7f21a58`, because the operator restarted the app at 02:43 local on this working tree before the follow-up existed (§166). The next start applies it. **46 migrations** |
 | **CI** | Green on `f929f61` and `429da6d` (PR #14, 2026-09-05 19:27Z–19:57Z): `secrets`, `server (py3.12)` ~13 min, `server (py3.14)` ~13 min, `web`. §166's own run is recorded in §166. The `server` legs take ~13 min each now, against ~7 in §110–§149 — worth a look at what the suite grew |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
@@ -56,10 +56,11 @@ history.*
 
 **Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The two items still blocked on the
 operator are the git-history purge of the leaked secrets and the vault-passphrase rotation.
-Immediately: **restart the app** (it applies `f3a8b2c9d4e1`), then press **Reconcile** for TG
-GET on the Buyers page — or wait for the six-hourly pass — and the fourteen refused numbers
-move to *Frozen* with their notes and their sales read *rejected*; dismiss the thirteen dead
-tasks; then import `Batch-02-05-Sept-2026`.
+Immediately: **restart the app** — it applies `f3a8b2c9d4e1`, and the five-minute top-up, the
+hourly rescan and the six new live events (§167) all start with it; the next record pass then
+moves the fourteen refused numbers to *Frozen* with their notes and their sales read *Refused*
+on the Sales page's new tile. Dismiss the thirteen dead tasks; then import
+`Batch-02-05-Sept-2026`.
 
 ---
 
@@ -14520,3 +14521,82 @@ applies it, and the next record pass — the six-hourly job, *Reconcile* on the 
 run's own read-back — moves the seventeen. The `🔓` code's meaning (**Q17**). Two numbers with
 two pending sales each. Other refusals after the hand-over still leave the account `sold`.
 Three sign-outs timed out on connect in one day. All four in `TODO.md`.
+
+## 167 · 2026-09-06 — The record is read every five minutes, and the screens follow the connected account
+
+**The operator, at 03:20 local:** *"deeply explore each tabs pages, everythings a-z, especially
+the Buyer History tab page, every 5 minutes need this scan this page or get the bots update text,
+and also the changes text for real time prices update … all the whole things, workflows, UI each
+and everything need to improve for faster and better … find the bugs, gaps, errors, verify is
+data showing are accurate ??"* — the profile page (`/profile/8801611345818`: Overview ·
+Conversations 90 · Buyer history 3330 · Bots & channels, and the conversation drawer) together
+with Buyers, Sales, Prices and Inventory. And: commit locally, do not push.
+
+**What the audit found.** The figures are accurate. *Conversations 90* is the latest completed
+scan's ninety rows, and the snapshot's `total`; *Buyer history 3330* is the 1,998 buyer-bot
+messages stored for this account plus the 1,332 posts of the four channels it can see; the
+Buyers cards' sales and the Sales tiles agree with the tables; the TG-Lion channel's prices
+differ from the table for 45 of 60 countries because the bot's `/list` outranks the channel by
+design (**D26**). What was wrong was *time*. The buyer record — the thing that verifies a sale,
+voids a refused one (**D62**) and fills the tab — was topped up every **six hours**, and read
+five hundred messages per chat to do it. The tab never refetched on its own. The Sales page
+never heard a sale settle: the stream said `sale.recorded` and nothing for verified, refused or
+blocked. The Buyers cards, the sellers and Inventory refetched on their own timers or on focus.
+The card's Chats · Bots · Groups · Channels · Unread were the snapshot from the moment of
+connecting — *40 unread* since 11:03. The Conversations tab had been scanned once, by hand.
+BOT - STAR's balance read *not read*, because its `/coin` wording was unknown: 71 of its
+messages on this record, none parsed. *Read as* printed the parser's own words
+(`code_requested`, `rejected`). And the Sales page had nowhere to show a refused sale, though
+D62 now writes fourteen. Two data warts are left for the operator, in `TODO.md`: a second
+NewOne "channel" row (peer `4389208643`, three posts, a support channel attached as a price
+feed), and the Sales page loading every row of its window into the browser — fine at 905, slow
+at ten thousand.
+
+**What was built (D63).**
+
+- The top-up is a Site Setting, `buyer_history_seconds` = 300, under *Prices and the buyers*;
+  the job follows it (D61's `interval_setting`). A top-up asks Telegram only for what came after
+  the newest stored message — `history(after_id=…)`, Telegram's own `min_id`, less fifty so an
+  edited receipt is seen — one request per chat that is usually empty. Reconciliation follows
+  every top-up that stored something, as before.
+- Six live events — `record.updated` · `sale.updated` (the state compared, never clocked, because
+  the record pass stamps a sale with the buyer's own message time) · `seller.updated` ·
+  `account.updated` · `books.updated` · `sync.finished` — and the browser's stale map refetches
+  the right queries on each. The timers stay as the fallback: the History tab a minute, sync
+  history twenty seconds instead of five.
+- The chat list is re-read hourly (`seller_conversation_rescan`: one `dialogs` read per account,
+  as its own scan task), and a completed scan writes the card's counts.
+- Profile: the tab says *Read 2 min ago · every 5 min*; *Read as* in the operator's words, with
+  every meaning in the filter; the number a message is about opens that row in Inventory; the
+  Conversations tab says *Scanned … · hourly*; the summary panel names the pace.
+- Sales: a **Refused** tile and *Show → Refused*. Buyers: a **Lately** line (messages · received
+  · credited · refused in the last 24 h, and when the bot last spoke) and *N refused* beside
+  Sales; BOT - STAR's balance parses. Inventory and Prices: the live invalidation only.
+
+### Verified
+
+```
+pytest  the new file — cadence · cursor · balance · stream · cards · rescan · counts   9 passed
+pytest  settings · guard · record · sellers · prices · notices · docs … (19 files)      265 passed
+pytest -q  (the whole suite, 120 files)   running at the time of this commit — its result is
+                                          the follow-up commit's one line
+ruff check app tests                      All checks passed!
+ruff format --check app tests             215 files already formatted
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 12.82s
+```
+
+**Files.** `config.py`, `services/app_settings.py`, `jobs.py`, `worker.py`,
+`services/conversations.py`, `services/buyer_history.py`, `services/live.py`,
+`domain/buyer_messages.py`, `api/schemas.py`, `api/routes/buyers.py`,
+`infra/telegram/gateway.py`, `infra/telegram/telethon_gateway.py`, `infra/telegram/fake.py`,
+`.env.example`; `web/src/api/live.ts`, `web/src/api/client.ts`,
+`features/profile/AccountDetailPage.tsx`, `features/buyers/BuyersPage.tsx`,
+`features/sales/SalesPage.tsx`, `features/settings/SiteSettings.tsx`;
+`tests/test_the_record_is_read_every_five_minutes_and_the_screens_follow.py`; and
+`DECISIONS.md` (D63), `OPERATIONS.md` (two job rows — one of them missing since D39),
+`API.md`, `UI-UX.md`, `env.md`, `BUYERS.md`, `README.md`, `TODO.md`.
+
+**Left open.** The live app runs the tree of 02:43 local: the five-minute top-up, the hourly
+rescan, the follow-up migration and the new events all start at the next restart. Committed
+locally, not pushed, as asked. The two data warts above are in `TODO.md`.

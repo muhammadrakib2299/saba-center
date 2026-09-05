@@ -7,7 +7,12 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-06** (SESSION.md §166 — **a buyer's refusal after the hand-over is read,
+Last updated: **2026-09-06** (SESSION.md §167 — **the record is read every five minutes, and
+the screens follow the connected account**. The buyer record is topped up on a Site Setting
+(five minutes, was six hours) with Telegram's own cursor; six live events carry the record,
+settling sales, sellers, accounts, books and syncs to the browser; the chat list is re-read
+hourly; the Sales page has a *Refused* tile and the Buyers card a *Lately* line (**D63**).
+§166 — **a buyer's refusal after the hand-over is read,
 and a spam refusal is a fate**. TG GET edits its receipt into *rejected due to spam!* seconds
 after the sign-out; seventeen of those sat unread on the record. The parser reads it, a run reads
 its chat back after every settlement, the sale is void, the offer reads *Refused*, the account is
@@ -902,6 +907,18 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       dialogue, and decide whether it joins the active three (**D23**: a form, a marker set, a
       dry run). *The stored copy went with the 2026-09-01 reset; the chat itself is still in
       Telegram, and `sync_buyer_history` pulls ninety days back on connect.*
+
+- [ ] **A support channel is attached to NewOne as a price feed.** `buyer_channels` row 2
+      (peer `4389208643`, the same title as the real price channel, three posts, one of them
+      *"This is a support channel. Join this channel to use the bot"*) is `joined · active` and
+      has never parsed a price. The profile's Buyer history lists it as *prices for NewOne · 3
+      posts*. Detach it on the Buyers page, or mark it inactive; nothing reads a price off it.
+
+- [ ] **The Sales page loads every row of its window into the browser.** Pages of 200 in a
+      loop, so the tiles and charts are computed from all of them (§141's fix). Right at 905
+      rows; at ten thousand the page will take seconds to open. The summary endpoint already
+      carries the tiles' figures — the table could page on the server and the charts read a
+      per-day endpoint.
 
 - [ ] **[Q17] What TG GET's `🔓` code unlocks.** Every spam refusal carries six characters
       (`🔓 : TGX0gQ`) — seventeen on this record — and none has ever been sent back to the bot or

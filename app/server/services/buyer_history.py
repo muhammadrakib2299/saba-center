@@ -60,6 +60,11 @@ HISTORY_POST_LIMIT = 3000
 #: that landed while the previous read was in flight is never missed.
 INCREMENTAL_OVERLAP = timedelta(minutes=30)
 INCREMENTAL_LIMIT = 500
+#: A top-up asks Telegram only for what came after a message already on record — its own
+#: ``min_id`` cursor — less this many, so the last few stored bubbles are read again and an
+#: edit among them (a receipt turned into a refusal, **D62**) is seen. One request every five
+#: minutes per chat, instead of five pages of a chat the record already holds (**D63**).
+EDIT_LOOKBACK = 50
 #: Prices read off a channel post carry this source in ``buyer_price_history``: they are
 #: stamped with the post's own date, unlike the pass-time ``channel`` rows the price table
 #: writes.
@@ -363,6 +368,31 @@ def _last_post_at(session: Session, channel_id: int) -> datetime | None:
     )
 
 
+def _last_message_id(session: Session, seller_id: int, peer_id: int) -> int | None:
+    value = session.scalar(
+        select(func.max(BuyerMessage.message_id)).where(
+            BuyerMessage.seller_account_id == seller_id, BuyerMessage.peer_id == peer_id
+        )
+    )
+    return int(value) if value is not None else None
+
+
+def _last_post_id(session: Session, channel_id: int) -> int | None:
+    value = session.scalar(
+        select(func.max(BuyerChannelPost.message_id)).where(
+            BuyerChannelPost.channel_id == channel_id
+        )
+    )
+    return int(value) if value is not None else None
+
+
+def _after(last_id: int | None) -> int | None:
+    """Where a top-up starts: a little before the newest stored message, or nowhere."""
+    if last_id is None:
+        return None
+    return max(0, last_id - EDIT_LOOKBACK) or None
+
+
 def _as_messages(rows, peer_id: int) -> list[Message]:
     """``read()`` hands back what a person reads; the record keeps what the bot said. The same
     message in the narrower shape ``store_*`` takes."""
@@ -493,9 +523,13 @@ async def sync_seller_history(
                     since, limit = _window(
                         floor, _last_message_at(session, seller_id, peer_id), HISTORY_MESSAGE_LIMIT
                     )
+                    after_id = _after(_last_message_id(session, seller_id, peer_id))
                 try:
                     messages = await client.history(
-                        PinnedPeer(peer_id=peer_id, kind="bot"), limit=limit, since=since
+                        PinnedPeer(peer_id=peer_id, kind="bot"),
+                        limit=limit,
+                        since=since,
+                        after_id=after_id,
                     )
                 except Exception as exc:  # one chat failing must not lose the others
                     report.errors.append(f"{key}: {exc}")
@@ -539,9 +573,13 @@ async def sync_seller_history(
                     since, limit = _window(
                         floor, _last_post_at(session, channel_id), HISTORY_POST_LIMIT
                     )
+                    after_id = _after(_last_post_id(session, channel_id))
                 try:
                     messages = await client.history(
-                        PinnedPeer(peer_id=peer_id, kind="channel"), limit=limit, since=since
+                        PinnedPeer(peer_id=peer_id, kind="channel"),
+                        limit=limit,
+                        since=since,
+                        after_id=after_id,
                     )
                 except Exception as exc:
                     report.errors.append(f"{key} channel {title or peer_id}: {exc}")
@@ -696,9 +734,12 @@ def summary(session: Session, seller: SellerAccount) -> dict:
             }
         )
 
+    from . import app_settings
+
     return {
         "phone": seller.phone,
         "days": int(get_settings().buyer_history_days),
+        "every_seconds": int(app_settings.value("buyer_history_seconds")),
         "synced_at": seller.history_synced_at,
         "messages": sum(b["messages"] for b in buyers_out),
         "posts": sum(c["posts"] for c in channels_out),

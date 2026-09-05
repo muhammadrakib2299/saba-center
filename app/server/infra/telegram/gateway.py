@@ -527,12 +527,19 @@ class SellerSession(Protocol):
     async def send(self, peer: PinnedPeer, text: str) -> Message: ...
 
     async def history(
-        self, peer: PinnedPeer, limit: int = 100, since: datetime | None = None
+        self,
+        peer: PinnedPeer,
+        limit: int = 100,
+        since: datetime | None = None,
+        after_id: int | None = None,
     ) -> list[Message]:
         """The newest ``limit`` messages in a chat, oldest first.
 
         ``since`` bounds the read by time rather than by count: a price channel that posts
         sixty times a day is read as *the last three days*, not *the last forty posts*.
+        ``after_id`` bounds it by message id — only what came after a message already on
+        record — which is what makes a five-minute top-up one request rather than five
+        pages of a chat the record already holds (**D63**).
         """
         ...
 

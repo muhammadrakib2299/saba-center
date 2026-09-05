@@ -666,7 +666,8 @@ GET    /sellers/{phone}/first-sync ?tasks=1,2,3  where those exact tasks got to.
                                  account's first sync. No ids answers `{tasks: []}`
 GET    /sellers/{phone}/photo    the account's own profile photo as image/jpeg, no-store.
                                  404 is a real answer the card draws (no photo ≠ never looked)
-GET    /sellers/{phone}/history  what is on record for this account (D39): its buyer-bot
+GET    /sellers/{phone}/history  what is on record for this account (D39), and
+                                 `every_seconds` — how often it is topped up (**D63**): its buyer-bot
                                  conversations and the posts of the price channels it follows —
                                  how many, from whom, how far back, and when last synced
 GET    /sellers/{phone}/history/messages  ?buyer=&q=&kind=&page=&page_size=  the buyer-bot
@@ -838,11 +839,11 @@ in `services/app_settings.DEFINITIONS`: a key with no definition there has no ro
 all, which is why the kookeey pair, `TGSELL_PASSPHRASE` and the seller api hash cannot be read
 or written through this API — `PUT /settings/kookeey_master_password` is a 404, not a
 redaction. Resolution order is **database override → `.env` → the code's default**, so an
-installation nobody has touched still behaves exactly as its file says. Fifteen keys in five
+installation nobody has touched still behaves exactly as its file says. Sixteen keys in five
 sections — safety, **selling** (`sole_possession_before_handover`, `offer_shared_accounts`,
 **D57**), **prices** (`price_channel_seconds`, `price_refresh_seconds`,
-`price_drop_alert_percent` — the scheduler and the alert read them live, **D61**), security,
-backup.
+`price_drop_alert_percent` — the scheduler and the alert read them live, **D61** — and
+`buyer_history_seconds`, how often the buyers' chats are read, **D63**), security, backup.
 
 ```
 GET    /settings                 every changeable setting: its value now, the `.env` default
@@ -938,7 +939,21 @@ event: sale.recorded   {"type":"sale.recorded","id":884,"buyer":"tglion","countr
                         "phone_masked":"34600…214","price_cents":90,"source":"app","at":"…"}
 event: run.finished    {"type":"run.finished","run_id":41,"buyer":"tglion","state":"completed",
                         "dry_run":false,"sold":11,"failed":3,"earned_cents":704}
+event: record.updated  {"type":"record.updated","messages":2,"posts":0,"reread":false,"at":"…"}
+event: sale.updated    {"type":"sale.updated","id":884,"buyer":"tg_get2","phone_masked":"44793…217",
+                        "state":"rejected","price_cents":40,"at":"…"}
+event: seller.updated  {"type":"seller.updated","phone_masked":"88016…818","what":"history","at":"…"}
+event: account.updated {"type":"account.updated","count":3,"at":"…"}
+event: books.updated   {"type":"books.updated","buyer":"tg_get2","balance_cents":690,"at":"…"}
+event: sync.finished   {"type":"sync.finished","kind":"buyer_history","target":"8801611345818",
+                        "status":"completed","updated":2,"at":"…"}
 ```
+
+The six after `run.finished` arrived with **D63**: the record moved (a message or post stored, or
+a stored bubble re-read after the buyer edited it — `reread`), a sale on the books changed state
+(verified · rejected · blocked · pending — compared, never clocked, because the record pass stamps
+a sale with the buyer's own message time), a connected account was checked, scanned or topped up
+(`what`), inventory rows changed, a buyer's books were read again, a sync run ended.
 
 A `price.updated` is a history row whose price differs from the last one the stream saw for
 that buyer × country: sixty identical channel reads an hour send nothing. The frontend hook is
@@ -946,10 +961,11 @@ that buyer × country: sixty identical channel reads an hour send nothing. The f
 polling*).
 
 **Not built, and no longer planned as a socket:** `run.started` · `offer.state` ·
-`offer.classified` · `run.paused` · `import.progress` · `account.verified` ·
-`balance.updated` · `proxy.health` · `alert`. The run console polls its own endpoint every
-five seconds and an import its progress at 1.5 s; both are inside the latency the stream
-would buy. Add one of them to `services/live.poll` when a screen actually waits on it.
+`offer.classified` · `run.paused` · `import.progress` · `proxy.health` · `alert`. The run
+console polls its own endpoint every five seconds and an import its progress at 1.5 s; both are
+inside the latency the stream would buy. Add one of them to `services/live.poll` when a screen
+actually waits on it. (`account.verified` and `balance.updated` were on this list; they are
+`account.updated` and `books.updated` now, **D63**.)
 
 ## 7b. Specified elsewhere, not built
 

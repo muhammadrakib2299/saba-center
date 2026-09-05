@@ -101,7 +101,7 @@ export function SalesPage() {
    * population, and a number you cannot open is a number you have to take on trust. It
    * filters the rows already loaded, so it is instant and cannot disagree with the tiles —
    * both describe the same window, and only the tiles ever describe money. */
-  const [show, setShow] = useState<"all" | "verified" | "pending" | "unstated">("all");
+  const [show, setShow] = useState<"all" | "verified" | "pending" | "refused" | "unstated">("all");
   /* Whose sales — the one scope this page has (§159).
 
      It had two: an account picker drawn only when more than one account was *connected*, and
@@ -211,6 +211,7 @@ export function SalesPage() {
     if (show === "verified") return all.filter((sale) => sale.verified_at);
     if (show === "pending")
       return all.filter((sale) => !sale.verified_at && !sale.rejected_at && !sale.blocked_at);
+    if (show === "refused") return all.filter((sale) => sale.rejected_at);
     if (show === "unstated") return all.filter(unpriced);
     return all;
   }, [all, show]);
@@ -583,6 +584,11 @@ export function SalesPage() {
                     title: "Agreed, still inside the verification window",
                   },
                   {
+                    value: "refused",
+                    label: "Refused",
+                    title: "Sales the buyer refused after the hand-over — void, not pending",
+                  },
+                  {
                     value: "unstated",
                     label: "Not stated",
                     title: "Confirmed sales whose buyer never named an amount",
@@ -615,7 +621,7 @@ export function SalesPage() {
           left the table a handful of rows tall and nothing ever overflowed to scroll. */}
       <PageFill>
         <div className="flex flex-col gap-3">
-          <Grid cols={5}>
+          <Grid cols={6}>
             <Stat
               label="Sales"
               value={summary.data?.count ?? 0}
@@ -688,6 +694,21 @@ export function SalesPage() {
                   : quotedCount === 0
                     ? "no sale in this window carried a quote to compare"
                     : `every sale paid what was quoted (${quotedCount} compared)`
+              }
+            />
+            {/* A refusal is money that will not come, and until D62 nothing wrote it, so this
+                tile would always have read zero. It is its own bucket: not pending (it is
+                over), not verified (nothing landed), and it must not hide inside either. */}
+            <Stat
+              label="Refused"
+              value={money(summary.data?.rejected_cents ?? 0)}
+              tone={(summary.data?.rejected_count ?? 0) > 0 ? "bad" : undefined}
+              icon={<Icon.Alert size={13} {...ICON} />}
+              loading={summary.isLoading}
+              sub={
+                summary.data?.rejected_count
+                  ? `${summary.data.rejected_count} sale${summary.data.rejected_count === 1 ? "" : "s"} the buyer handed back — void, not pending`
+                  : "no sale in this window was refused"
               }
             />
             {/* *Average sale* stood here and is gone at the operator's request. It was one

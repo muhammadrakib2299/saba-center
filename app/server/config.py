@@ -75,6 +75,11 @@ class Settings(BaseSettings):
     """A payout falling by more than this in one update raises an alert worth a glance before
     a run. Initial value only; Site Settings changes it at runtime."""
 
+    buyer_history_seconds: int = 300
+    """How often each connected account's buyer conversations are brought up to date — the
+    receipts, credits and refusals that verify a sale or hand an account back (**D63**). Was
+    six hours. Initial value only; Site Settings changes it at runtime."""
+
     telegram_fake: bool = False
     """Development only. Route every Telegram call to the in-memory fake, so the UI can be
     exercised end to end against a throwaway data directory. Reported by /health."""

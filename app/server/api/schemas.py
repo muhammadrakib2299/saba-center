@@ -1053,6 +1053,18 @@ class BuyerOut(BaseModel):
     best_price_cents: int | None = None
     prices_observed_at: Utc | None = None
     channels: list[BuyerChannelOut] = []
+    refused_count: int = 0
+    """Sales this buyer refused after the hand-over (``rejected_at``) — counted in
+    ``sales_count``, void in money terms (**D62**)."""
+    refused_cents: int = 0
+    lately_messages: int = 0
+    """What the buyer's bot said in the last twenty-four hours, across every connected
+    account: how many messages, and how many of them were a receipt, a credit or a refusal —
+    the day's trade with this buyer, from the record (**D63**)."""
+    lately_received: int = 0
+    lately_sold: int = 0
+    lately_refused: int = 0
+    last_message_at: Utc | None = None
     """The buyer's price feeds. The picker uses these to show a followed channel as already
     attached rather than offering to attach it again."""
 
@@ -2003,6 +2015,8 @@ class SellerHistoryOut(BaseModel):
 
     phone: str
     days: int
+    every_seconds: int = 21600
+    """How often the record is topped up — the ``buyer_history_seconds`` setting (**D63**)."""
     synced_at: Utc | None = None
     messages: int = 0
     posts: int = 0

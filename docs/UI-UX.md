@@ -681,7 +681,10 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
 - **Opens on the countries we hold stock in**, with *All* one click away; a country nobody
   has priced readably shows *unreadable*, never `$0.00`.
 - **Live.** The page refetches every thirty seconds and the moment the server reads a new
-  price (`GET /events`); a dot in the header says *live*, *reconnecting* or *polling*.
+  price (`GET /events`); a dot in the header says *live*, *reconnecting* or *polling*. Since
+  **D63** the same stream carries the record, the sales that settle, the connected accounts,
+  the inventory rows, the buyers' books and finished syncs, so the profile, Sales, Buyers and
+  Inventory screens refetch the moment the fact lands rather than on their own clocks.
 - Parse failures at the top: raw text, which buyer, which format, and "fix the parser or enter
   it manually".
 - **Quote vs paid** panel: where confirmed sale prices differ from advertised ones beyond
@@ -705,13 +708,15 @@ it into a live-price screen made a current-price surface read as half a stock re
   what the buyer confirmed; *Pending* is agreed, still inside its window, and still refusable.
   A single *Net* tile answered *what was agreed* and was read as *what came in* — on the
   operator's own books that is $430.14 against $414.94 received, and on the dashboard $17.00
-  against $1.80. Tiles: **Sales · Verified · Pending · Paid under quote · Not stated**.
+  against $1.80. Tiles: **Sales · Verified · Pending · Refused · Paid under quote · Not
+  stated** — *Refused* since **D63**: a sale the buyer handed back is void, not pending, and
+  until **D62** nothing wrote the state it counts.
 - **"Not stated" is a state, not a zero.** BOT - STAR confirms a sale on an inline button,
   which is not message text, so 144 real confirmed sales here carry no amount. They count as
   sales and move no money total. *Average sale* stood where *Not stated* now does and was
   removed by request: it was one number over two populations, and the honest version needed a
   footnote longer than the tile.
-- **Show: All · Verified · Pending · Not stated** beside the range — one control, not the
+- **Show: All · Verified · Pending · Refused · Not stated** beside the range — one control, not the
   Filters panel that came off this page by request. Each tile names a population and this is
   how it opens; it filters rows already loaded, so it cannot disagree with the tiles above.
 - **What a country is worth, over time** (2026-09-05, **D58**). Below the revenue chart: each
@@ -785,6 +790,12 @@ it into a live-price screen made a current-price surface read as half a stock re
 
 One card per buyer — three active, one dormant — showing transport, pinned status,
 live-runs status, offerable count, average payout, and price freshness.
+
+**Lately** (2026-09-06, **D63**): what the buyer's bot said in the last twenty-four hours, from
+the record — messages, received, credited, refused — and when it last spoke; beside *Sales*, how
+many of them the buyer refused after the hand-over (**D62**). BOT - STAR's `/coin` balance is read
+now, so its *Their balance* is a figure rather than *not read*. The cards refetch on the live
+stream's `record.updated`, `sale.updated` and `books.updated`.
 
 **Their side of the books** (2026-08-28). Each card also shows the buyer's *own* view of us:
 **Their account** (`#id · rank`) and **Their balance** (`$ · N accounts · unverified · age`),
@@ -1048,6 +1059,17 @@ tab — messages and channel posts, by buyer, searchable, and filterable by what
 (sold · received · refused · frozen · code asked · balance) — and Overview a *Buyer history on
 record* panel summarising it per buyer and per channel. No gradients anywhere; the card grew two
 rows and no new colour.
+
+**The record follows the account** (2026-09-06, **D63**). The top-up is a Site Setting — five
+minutes, was six hours — and the tab says when it last read and how often; the live stream's
+`record.updated` refetches the tab the moment the server stores or re-reads a message, with a
+minute timer underneath for a browser whose stream is down. *Read as* speaks the operator's
+language — *credited · received · refused · frozen · blocked · code asked · password asked* —
+the filter offers every meaning, and the number a message is about opens that row in Inventory.
+The chat list is re-read hourly (the tab says *Scanned 12 min ago · hourly*), and a completed
+scan refreshes the card's Chats · Bots · Groups · Channels · Unread, which had been the day the
+account was connected. Sync history polls every twenty seconds instead of five and hears
+`sync.finished`.
 
 ### 4.9 Settings
 

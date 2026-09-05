@@ -246,6 +246,12 @@ def _to_out(session: Session, buyer) -> BuyerOut:
         .order_by(BuyerBalanceRow.fetched_at.desc())
     )
     countries, best, observed = _price_summary(session, buyer)
+    refused = session.execute(
+        select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
+            Sale.buyer_id == buyer.id, Sale.rejected_at.is_not(None)
+        )
+    ).one()
+    lately = _lately(session, buyer)
     return BuyerOut(
         key=buyer.key,
         display_name=buyer.display_name,
@@ -283,7 +289,48 @@ def _to_out(session: Session, buyer) -> BuyerOut:
         price_countries=countries,
         best_price_cents=best,
         prices_observed_at=observed,
+        refused_count=int(refused[0] or 0),
+        refused_cents=int(refused[1] or 0),
+        **lately,
     )
+
+
+def _lately(session: Session, buyer) -> dict:
+    """The last twenty-four hours of this buyer's bot, from the record: every message it sent
+    to any connected account, and how many of them were a receipt, a credit or a refusal."""
+    from datetime import timedelta
+
+    from ...infra.db import utcnow
+    from ...infra.models import BuyerMessage
+
+    since = utcnow() - timedelta(hours=24)
+    scope = (
+        BuyerMessage.buyer_id == buyer.id,
+        BuyerMessage.outgoing.is_(False),
+    )
+    total, newest = session.execute(
+        select(func.count(BuyerMessage.id), func.max(BuyerMessage.sent_at)).where(*scope)
+    ).one()
+    kinds = dict(
+        session.execute(
+            select(BuyerMessage.event_kind, func.count())
+            .where(*scope, BuyerMessage.sent_at >= since, BuyerMessage.event_kind.is_not(None))
+            .group_by(BuyerMessage.event_kind)
+        ).all()
+    )
+    recent = (
+        session.scalar(
+            select(func.count(BuyerMessage.id)).where(*scope, BuyerMessage.sent_at >= since)
+        )
+        or 0
+    )
+    return {
+        "lately_messages": int(recent),
+        "lately_received": int(kinds.get("received", 0)),
+        "lately_sold": int(kinds.get("sold", 0)),
+        "lately_refused": int(kinds.get("rejected", 0) + kinds.get("frozen", 0)),
+        "last_message_at": newest if total else None,
+    }
 
 
 @router.get("", response_model=list[BuyerOut])

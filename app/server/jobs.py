@@ -89,10 +89,20 @@ JOBS: tuple[Job, ...] = (
     ),
     Job(
         kind="sync_buyer_history",
-        every=timedelta(hours=6),
+        every=timedelta(minutes=5),
         payload={},
+        interval_setting="buyer_history_seconds",
         description="Keep each connected account's buyer conversations and price-channel posts "
-        "on record: ninety days on connect, then only what is new (D39).",
+        "on record: ninety days on connect, then only what is new (D39) — every five minutes, "
+        "so a credit or a refusal reaches the books and the screens within minutes (D63).",
+    ),
+    Job(
+        kind="seller_conversation_rescan",
+        every=timedelta(hours=1),
+        payload={},
+        description="Re-read each connected account's chat list — one dialogs call per "
+        "account — so the Conversations tab, the chat counts and the unread figures on the "
+        "profile follow the account rather than the day it was connected (D63).",
     ),
     Job(
         kind="check_proxies",

@@ -13,7 +13,20 @@ two seconds *from a cursor* and forwards what is new:
   for that buyer × country;
 * ``price.alert`` — a new alert row;
 * ``sale.recorded`` — a new sale row;
-* ``run.finished`` — a run that ended since the last read.
+* ``run.finished`` — a run that ended since the last read;
+
+and, since **D63**, the facts the profile, Sales, Buyers and Inventory screens wait on:
+
+* ``record.updated`` — the buyer record moved: a message or a post stored, or a stored bubble
+  re-read after the buyer edited it;
+* ``sale.updated`` — a sale on the books changed state: verified, refused or blocked, whether
+  a person clicked or the record pass read the buyer's own words (a backdated stamp counts:
+  the *state* is compared, never the clock);
+* ``seller.updated`` — a connected account was health-checked, scanned, or had its record
+  topped up;
+* ``account.updated`` — an inventory row changed (a verification, a sale, a fate, a sweep);
+* ``books.updated`` — a buyer's own books were read again;
+* ``sync.finished`` — a sync run ended.
 
 The browser treats every one of them as **cache invalidation plus a note**, never as truth
 (the same rule the WebSocket design gave itself, **API.md §7**): a ``price.updated`` refetches
@@ -32,7 +45,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -40,7 +53,20 @@ from sqlalchemy.orm import Session
 from ..domain.phones import mask
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Buyer, BuyerCountryPrice, BuyerPriceHistory, PriceAlert, Sale, SellRun
+from ..infra.models import (
+    Account,
+    Buyer,
+    BuyerBalanceRow,
+    BuyerChannelPost,
+    BuyerCountryPrice,
+    BuyerMessage,
+    BuyerPriceHistory,
+    PriceAlert,
+    Sale,
+    SellerAccount,
+    SellRun,
+    SyncRun,
+)
 
 log = get_logger("live")
 
@@ -61,6 +87,19 @@ class Cursor:
     runs_after: datetime = field(default_factory=utcnow)
     last_price: dict[tuple[int, str], int] = field(default_factory=dict)
     buyers: dict[int, str] = field(default_factory=dict)
+    # D63 — the screens follow the connected account.
+    record_mark: tuple[int, int, int, int] = (0, 0, 0, 0)
+    """``(newest message id, unreconciled messages, newest post id, posts)`` — a stored bubble
+    the buyer edited keeps its id and clears ``reconciled_at``, so the count is what moves."""
+    sale_marks: dict[int, tuple[str | None, str | None, str | None]] = field(default_factory=dict)
+    """Per recent sale: ``(verified_at, rejected_at, blocked_at)`` as strings. Compared, not
+    clocked, because the record pass stamps a sale with the buyer's own message time, which
+    can be hours before this stream opened."""
+    seller_marks: dict[int, tuple[str | None, str | None, str | None]] = field(default_factory=dict)
+    """Per connected account: ``(last_check_at, dialogs_at, history_synced_at)``."""
+    accounts_after: datetime = field(default_factory=utcnow)
+    balance_id: int = 0
+    syncs_after: datetime = field(default_factory=utcnow)
 
 
 def _max_id(session: Session, column) -> int:
@@ -76,7 +115,52 @@ def open_cursor(session: Session) -> Cursor:
     cursor.buyers = {row.id: row.key for row in session.scalars(select(Buyer))}
     for row in session.scalars(select(BuyerCountryPrice)):
         cursor.last_price[(row.buyer_id, row.country_iso)] = row.price_cents
+    cursor.record_mark = _record_mark(session)
+    cursor.sale_marks = _sale_marks(session)
+    cursor.seller_marks = _seller_marks(session)
+    cursor.balance_id = _max_id(session, BuyerBalanceRow.id)
     return cursor
+
+
+#: How far back a sale is watched for a state change. Reconciliation verifies or refuses a
+#: sale on the buyer's word within its window — an hour, a day at most — and a person's click
+#: lands on something recent; a sale older than this that moves is caught by the timers.
+SALE_WATCH = timedelta(days=30)
+
+
+def _record_mark(session: Session) -> tuple[int, int, int, int]:
+    return (
+        _max_id(session, BuyerMessage.id),
+        int(
+            session.scalar(
+                select(func.count(BuyerMessage.id)).where(
+                    BuyerMessage.reconciled_at.is_(None), BuyerMessage.outgoing.is_(False)
+                )
+            )
+            or 0
+        ),
+        _max_id(session, BuyerChannelPost.id),
+        int(session.scalar(select(func.count(BuyerChannelPost.id))) or 0),
+    )
+
+
+def _stamp(value) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def _sale_marks(session: Session) -> dict[int, tuple[str | None, str | None, str | None]]:
+    since = utcnow() - SALE_WATCH
+    return {
+        row.id: (_stamp(row.verified_at), _stamp(row.rejected_at), _stamp(row.blocked_at))
+        for row in session.scalars(select(Sale).where(Sale.sold_at >= since))
+    }
+
+
+def _seller_marks(session: Session) -> dict[int, tuple[str | None, str | None, str | None]]:
+    return {
+        row.id: (_stamp(row.last_check_at), _stamp(row.dialogs_at), _stamp(row.history_synced_at))
+        for row in session.scalars(select(SellerAccount))
+    }
 
 
 def poll(session: Session, cursor: Cursor) -> list[dict]:
@@ -155,6 +239,117 @@ def poll(session: Session, cursor: Cursor) -> list[dict]:
             }
         )
         cursor.runs_after = max(cursor.runs_after, run.ended_at)
+
+    # --- D63: the record, the books, the sellers, the accounts, the syncs ---------------
+    mark = _record_mark(session)
+    if mark != cursor.record_mark:
+        events.append(
+            {
+                "type": "record.updated",
+                "messages": max(0, mark[0] - cursor.record_mark[0]),
+                "posts": max(0, mark[2] - cursor.record_mark[2]),
+                "reread": mark[1] > cursor.record_mark[1] and mark[0] == cursor.record_mark[0],
+                "at": utcnow().isoformat(),
+            }
+        )
+        cursor.record_mark = mark
+
+    marks = _sale_marks(session)
+    changed = [sid for sid, state in marks.items() if cursor.sale_marks.get(sid) != state]
+    if changed:
+        rows = {row.id: row for row in session.scalars(select(Sale).where(Sale.id.in_(changed)))}
+        for sid in changed:
+            row = rows.get(sid)
+            if row is None or sid not in cursor.sale_marks:
+                # A sale this stream has not seen before is `sale.recorded`, above.
+                continue
+            before = cursor.sale_marks[sid]
+            after = marks[sid]
+            state = (
+                "verified"
+                if after[0] and after[0] != before[0]
+                else "rejected"
+                if after[1] and after[1] != before[1]
+                else "blocked"
+                if after[2] and after[2] != before[2]
+                else "pending"
+            )
+            events.append(
+                {
+                    "type": "sale.updated",
+                    "id": row.id,
+                    "buyer": buyers.get(row.buyer_id, "?"),
+                    "phone_masked": mask(row.account_phone),
+                    "state": state,
+                    "price_cents": row.price_cents,
+                    "at": utcnow().isoformat(),
+                }
+            )
+    cursor.sale_marks = marks
+
+    sellers = _seller_marks(session)
+    for seller_id, state in sellers.items():
+        before = cursor.seller_marks.get(seller_id)
+        if before == state:
+            continue
+        row = session.get(SellerAccount, seller_id)
+        what = (
+            "history"
+            if before is not None and state[2] != before[2]
+            else "scanned"
+            if before is not None and state[1] != before[1]
+            else "checked"
+        )
+        events.append(
+            {
+                "type": "seller.updated",
+                "phone_masked": mask(row.phone) if row is not None else "?",
+                "what": what,
+                "at": utcnow().isoformat(),
+            }
+        )
+    cursor.seller_marks = sellers
+
+    moved, newest = session.execute(
+        select(func.count(Account.id), func.max(Account.updated_at)).where(
+            Account.updated_at > cursor.accounts_after
+        )
+    ).one()
+    if moved:
+        events.append({"type": "account.updated", "count": int(moved), "at": newest.isoformat()})
+        cursor.accounts_after = max(cursor.accounts_after, newest)
+
+    for row in session.scalars(
+        select(BuyerBalanceRow)
+        .where(BuyerBalanceRow.id > cursor.balance_id)
+        .order_by(BuyerBalanceRow.id)
+    ):
+        events.append(
+            {
+                "type": "books.updated",
+                "buyer": buyers.get(row.buyer_id, "?"),
+                "balance_cents": row.balance_cents,
+                "at": row.fetched_at.isoformat() if row.fetched_at else utcnow().isoformat(),
+            }
+        )
+        cursor.balance_id = row.id
+
+    for run in session.scalars(
+        select(SyncRun)
+        .where(SyncRun.finished_at > cursor.syncs_after)
+        .order_by(SyncRun.finished_at)
+    ):
+        events.append(
+            {
+                "type": "sync.finished",
+                "kind": run.kind,
+                "target": str(run.target_id or ""),
+                "status": str(run.status),
+                "updated": run.updated,
+                "at": run.finished_at.isoformat(),
+            }
+        )
+        cursor.syncs_after = max(cursor.syncs_after, run.finished_at)
 
     return events
 

@@ -1699,6 +1699,10 @@ export type LiveRun = {
   skipped: SkippedAccount[];
   /** Why a `failed` run failed, in one line. */
   error: string | null;
+  /** Which connected account this run speaks through — the fact that tells two open
+   *  consoles apart now that runs overlap one per account. */
+  seller_phone: string | null;
+  seller_label: string | null;
 };
 
 export type RunRow = {

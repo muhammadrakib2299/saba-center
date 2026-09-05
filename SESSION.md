@@ -13632,3 +13632,122 @@ reads ink. None of the four draws icons in a heading.
 
 `app/web/src/components/table.tsx` · `app/web/src/features/inventory/InventoryPage.tsx` ·
 `docs/UI-UX.md` · `SESSION.md`.
+
+---
+
+## 155 · 2026-09-05 — The console said two contradictory things about itself
+
+The operator sent a screenshot of the selling modal and asked how to improve it. The screenshot
+answered first:
+
+    Selling · TG-LioN | API
+    0 of 3 offered · 1 sold · $0.90 pending
+
+A sale it had already booked, above a count that had not moved. And further down, under the
+heading where an error goes:
+
+    settlement:archived
+
+Two real bugs, photographed. Neither would have been found by reading the code with intent.
+
+### Every counter was written once, at the end
+
+`run.offered`, `sold`, `duplicate`, `failed`, `unknown`, `earned_cents` — all six assigned in
+the block *after* the loop. So for the whole of a live run every one of them read zero, while
+`booked` (computed from the sales table) was already counting. Same row, two sources of truth,
+one of them not being kept.
+
+The board had the same hole: every card read `0 sent` until its run ended.
+
+`_publish_progress` writes the tally after each account. Deliberately **only the counters** —
+`state`, `stop_reason` and `ended_at` are the ending's business, and writing them here would
+make a run that is still selling look finished to the board, to the *Live runs* count and to
+`sellers_running`, which is the thing that stops two runs sharing an account. Best-effort, too:
+the accounts are the work and this is the commentary, so a failed write is logged and the loop
+carries on.
+
+The subtitle drops the offered count and leads with what was **booked**, which is the figure
+somebody watching a run is actually asking about.
+
+### `settlement:archived` is a resume token, not a sentence
+
+`settlement._journal` stamps each step of the one-way door into `error_detail` so a worker that
+dies part-way through resumes exactly where it stopped. That is load-bearing and still written.
+What it must not do is surface raw, in the slot an error occupies — an operator reading
+`settlement:archived` beside a live sale has no way to know it is progress rather than a fault.
+Five steps, five sentences, at the display layer only.
+
+*The smell is left standing:* a progress journal living in a column called `error_detail`. Fixing
+that properly is a schema and crash-recovery change, and it is not what a UI ask should drag in.
+
+### What the operator asked for
+
+**Minimise.** A control beside close, and a pill at the bottom right — buyer, `done/total`,
+money — one click from open again. Closing a console was always safe, because the run carries on
+either way; it never *read* as safe, so anyone with something live on screen left it open and
+could not use the table underneath. On `/runs` minimise just closes: the board behind the dialog
+is already the list of everything running, drawn larger, and a dock of pills over a board of
+cards is the same runs twice.
+
+**Start another run**, on the left of the footer, away from the two controls that end things.
+Runs overlap one per connected account (§148), and the moment an operator learns that is the
+moment they are watching one — so the offer belongs here, not only on a table they would have to
+close this to reach. It minimises, clears the ticks (the accounts that started *this* run are
+exactly the ones the next must not take) and hands the page back. Drawn only while the run is
+live, and disabled **with the reason** when every connected account is busy: the same arithmetic
+`run_offers` does, said early enough to be useful rather than as a refusal.
+
+**A progress bar that does not scroll**, in the new `Modal head` slot. The accounts table grows
+with the run; on a batch of twenty the header figures were the first thing off the top, so *how
+far through is this* had become a scroll. It fills on offers that have finished, not on
+`offered`, for the same reason the board's does.
+
+And the console now says **which connected account it is speaking through** — missing all along,
+and merely missing while there was one run at a time. With overlapping runs it is the fact that
+tells two open consoles apart: same buyer, same minute, different account.
+
+### One test that was measuring nothing
+
+The first version of the counter test ran a **one**-account run and asserted the spy had fired.
+It passed, and it proved nothing: `settle` runs before the account is appended, so `offered` is
+legitimately 0 at that moment whether the fix is present or not.
+
+Rewritten with two accounts and the row read during the **second** settlement, where the first is
+already through. Then checked the way that claim has to be checked — the fix was removed and the
+test run again:
+
+    E  AssertionError: the row still read 0 offered while the second account was settling
+    E  assert 0 == 1
+
+Restored, green. A regression test nobody has watched fail is a guess.
+
+### Verified
+
+**5 new tests** in `test_a_run_counts_as_it_goes.py`, one of them checked by removing the fix
+and watching it fail. `_publish_progress` sits inside the selling loop — the most consequential
+code in this application — so the run suites were run beside it:
+`test_a_run_reports_what_it_handed_over`, `test_three_workflows_fit_on_one_screen` and
+`test_docs_match_the_build`, all green. `ruff`, `tsc --noEmit`, `npm run build` clean.
+
+The whole suite was still running when this was committed; its result is recorded below the
+moment it lands rather than assumed here.
+
+**The server needs a restart** — the counters and the two new `LiveRunOut` fields are Python.
+
+### Left open
+
+* **Not seen rendered**, as ever — including the minimised pill, which is new furniture at a
+  screen position (bottom right) nothing else uses.
+* **The minimised list is component state.** Reload the page and a put-away run is gone from the
+  dock; it is still on `/runs`, and still one click from the header button, but the pill does
+  not survive a refresh the way `?run=` does.
+* **The progress journal still lives in `error_detail`.** Handled at the display layer, as above.
+
+### Files
+
+`app/server/services/selling.py` · `app/server/api/schemas.py` ·
+`app/server/api/routes/selling.py` · `app/web/src/components/ui.tsx` ·
+`app/web/src/components/icons.tsx` · `app/web/src/features/inventory/RunConsole.tsx` ·
+`app/web/src/features/inventory/RunsPage.tsx` ·
+`app/web/src/features/inventory/InventoryPage.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_a_run_counts_as_it_goes.py` · `docs/API.md` · `docs/UI-UX.md` · `SESSION.md`.

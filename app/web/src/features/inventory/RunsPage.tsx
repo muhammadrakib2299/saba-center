@@ -55,15 +55,10 @@ import {
   useTicker,
   type Tone,
 } from "../../components/ui";
-import { RunConsole, WAITING, label, mmss } from "./RunConsole";
+import { LIVE_RUN_STATES, RunConsole, WAITING, label, mmss } from "./RunConsole";
 
-/** Run states where the workflow is still going. The board splits on this and nothing else —
- *  "live" is a fact about the run, not about how recently it was started.
- *
- *  Exported because Inventory's *Live runs* button counts the same thing, and it counted
- *  `running` alone: a run mid-`stopping` is still talking to a buyer, and a `queued` one is the
- *  workflow the operator just started. Both belong behind a button that says *live*. */
-export const LIVE_RUN_STATES = new Set(["queued", "running", "stopping", "paused"]);
+/** Re-exported from the console, which is where it lives now: the console needs it too, and
+ *  it already imports *from* there — the other direction would be a cycle. */
 const LIVE = LIVE_RUN_STATES;
 
 const STATE_TONE: Record<string, Tone> = {
@@ -406,7 +401,12 @@ export function RunsPage() {
       </PageFill>
 
       {openId !== null && !Number.isNaN(openId) && (
-        <RunConsole runId={openId} onClose={() => openConsole(null)} />
+        /* Minimising here just closes it. On this page there is nothing to minimise *to* —
+           the board behind the dialog is already the list of everything running, drawn larger
+           and with more of it. A dock of pills over a board of cards would be the same runs
+           twice. `onStartAnother` is likewise absent: a run starts from a set of ticked
+           accounts, and those live on Inventory. */
+        <RunConsole runId={openId} onClose={() => openConsole(null)} onMinimize={() => openConsole(null)} />
       )}
     </Page>
   );

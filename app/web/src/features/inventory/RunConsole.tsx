@@ -23,7 +23,18 @@ import { api, type LiveOffer, type LiveRun } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
-import { Button, CountryCell, Modal, Pill, cx, money, problemOf, useTicker } from "../../components/ui";
+import {
+  Button,
+  CountryCell,
+  Modal,
+  Pill,
+  Progress,
+  cx,
+  money,
+  plural,
+  problemOf,
+  useTicker,
+} from "../../components/ui";
 
 /** The buyer's sequence, in the operator's words. Keys are `OfferStage` values, so this cannot
  *  drift from what the backend publishes without failing loudly (an unknown key shows raw). */
@@ -43,6 +54,28 @@ const STAGE_LABEL: Record<string, string> = {
   classifying: "Classifying",
   signing_out: "Signing out",
   done: "Done",
+};
+
+/** Run states where the workflow is still going.
+ *
+ *  Lives here rather than in `RunsPage` because both need it and the board already imports
+ *  from this file — the other direction would be a module cycle. "Live" is a fact about the
+ *  run: a run mid-`stopping` is still talking to a buyer, and a `queued` one is the workflow
+ *  somebody just started. */
+export const LIVE_RUN_STATES = new Set(["queued", "running", "stopping", "paused"]);
+
+/** The settlement journal, in the operator's words.
+ *
+ *  `settlement._journal` stamps each step of the irreversible sequence into the offer so a
+ *  worker that dies part-way through can resume exactly where it stopped. The steps are real
+ *  and worth showing — this is the minute in which an account stops being ours — but
+ *  `settlement:archived` is a resume token, not a sentence. */
+const SETTLEMENT_STEP: Record<string, string> = {
+  asserted: "Checks passed — the sign-out will be attempted.",
+  archived: "A hash-verified copy of the credential is safely archived.",
+  sold: "The sale is on the books; the credential goes next.",
+  signed_out: "Signed out. The session file is deleted.",
+  purged: "The working copy has been purged.",
 };
 
 /** Stages where we are waiting on the buyer rather than doing something.
@@ -152,7 +185,20 @@ export const mmss = (ms: number) => {
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 };
 
-export function RunConsole({ runId, onClose }: { runId: number; onClose: () => void }) {
+export function RunConsole({
+  runId,
+  onClose,
+  onMinimize,
+  onStartAnother,
+}: {
+  runId: number;
+  onClose: () => void;
+  /** Put it away and keep watching. See `Modal.onMinimize`. */
+  onMinimize?: () => void;
+  /** Begin a second workflow while this one runs. Absent when there is nothing to begin it
+   *  with — see `freeSellers` below, which is the same rule `run_offers` enforces. */
+  onStartAnother?: () => void;
+}) {
   const toast = useToast();
   const queryClient = useQueryClient();
   useTicker(1000); // the elapsed clock, and nothing else
@@ -179,6 +225,38 @@ export function RunConsole({ runId, onClose }: { runId: number; onClose: () => v
   const [picked, setPicked] = useState<number | null>(null);
   const current = offers.find((o) => o.offer_id === (picked ?? activeId)) ?? null;
 
+  /* Is there another connected account to run through?
+   *
+   * Runs overlap one-per-connected-account (§148), so *start another* is only an honest offer
+   * when an account is actually free — and if it is not, the reason is worth saying rather
+   * than greying a button. Both halves are already on screen elsewhere: the connected accounts
+   * and the runs that hold them. This is the same arithmetic `run_offers` does server-side;
+   * it is not a second rule, it is the same rule said early enough to be useful.
+   *
+   * Only asked while a run is live, which is the only time the button is drawn. */
+  const sellers = useQuery({
+    queryKey: ["sellers"],
+    queryFn: api.sellers,
+    enabled: !!onStartAnother,
+    staleTime: 30_000,
+  });
+  const liveRuns = useQuery({
+    queryKey: ["runs", "live"],
+    queryFn: () => api.runs(),
+    enabled: !!onStartAnother,
+    refetchInterval: 8000,
+  });
+  const freeSellers = useMemo(() => {
+    const busy = new Set(
+      (liveRuns.data ?? [])
+        .filter((entry) => LIVE_RUN_STATES.has(entry.state) && entry.seller_phone)
+        .map((entry) => entry.seller_phone as string),
+    );
+    return (sellers.data ?? []).filter(
+      (seller) => seller.authorized && seller.active && !busy.has(seller.phone),
+    );
+  }, [sellers.data, liveRuns.data]);
+
   const stop = useMutation({
     mutationFn: () => api.stopRun(runId),
     onSuccess: () => {
@@ -204,6 +282,13 @@ export function RunConsole({ runId, onClose }: { runId: number; onClose: () => v
   const money_cents = run?.booked_cents ?? 0;
   const confirmed = booked.filter((offer) => offer.sale?.verified_at).length;
 
+  /* What has actually finished, for the bar.
+     `offered` counts what went *out*, which runs ahead of what has come back — the last
+     account is mid-conversation when that counter moves — so a bar built on it reads complete
+     while the buyer is still typing. The board draws the same distinction the same way. */
+  const done = offers.filter((offer) => !offer.stage || offer.stage === "done").length;
+  const total = Math.max(run?.candidate_count ?? 0, offers.length);
+
   return (
     <Modal
       width="lg"
@@ -211,12 +296,15 @@ export function RunConsole({ runId, onClose }: { runId: number; onClose: () => v
       subtitle={
         run
           ? [
-              `${run.offered} of ${run.candidate_count} offered`,
+              // `booked`, not `sold`: both chat buyers acknowledge a number hours before they
+              // credit it. This line used to read "0 of 3 offered · 1 sold" over the operator's
+              // own screen — a sale it had already booked, above a count that had not moved,
+              // because every counter on the run row was written once at the end (§155).
               booked.length
                 ? `${booked.length} sold · ${money(money_cents)}${confirmed < booked.length ? " pending" : " confirmed"}`
                 : run.dry_run
                   ? "a rehearsal — nothing sold"
-                  : "nothing sold",
+                  : "nothing sold yet",
               run.stop_reason && run.stop_reason !== "completed"
                 ? run.stop_reason === "error"
                   ? "stopped on an error"
@@ -229,8 +317,64 @@ export function RunConsole({ runId, onClose }: { runId: number; onClose: () => v
       }
       icon={<Icon.Sell size={16} {...ICON} />}
       onClose={onClose}
+      onMinimize={onMinimize}
+      /* The one line that must not scroll away. The accounts table below it grows with the
+         run, and on a batch of twenty the header figures were the first thing off the top —
+         so "how far through is this" became a scroll. */
+      head={
+        run ? (
+          <div className="flex items-center gap-3">
+            <Progress
+              value={done}
+              max={Math.max(total, 1)}
+              tone={run.state === "failed" ? "bad" : running ? "accent" : "good"}
+              className="flex-1"
+            />
+            <span className="shrink-0 tabular-nums text-[11.5px] text-muted">
+              <span className="font-semibold text-ink">{done}</span> of {total}
+            </span>
+            {run.seller_label || run.seller_phone ? (
+              <span
+                className="hidden shrink-0 truncate text-[11px] text-faint sm:block"
+                title="The connected account this run is speaking through"
+              >
+                via {run.seller_label ?? run.seller_phone}
+              </span>
+            ) : null}
+          </div>
+        ) : null
+      }
       footer={
         <>
+          {/* On the left, away from the two that end things.
+              Runs overlap one-per-connected-account, and the moment an operator learns that is
+              the moment they are watching one — so the offer belongs here rather than only
+              back on a table they would have to close this to reach. Drawn only while this run
+              is live and another account is genuinely free; a greyed button teaches nothing,
+              and the sentence beside it is the same reason `run_offers` would give. */}
+          {running && onStartAnother && (
+            <span className="mr-auto flex items-center gap-2">
+              <Button
+                onClick={onStartAnother}
+                disabled={freeSellers.length === 0}
+                title={
+                  freeSellers.length
+                    ? `Pick another set of accounts and sell them through ${
+                        freeSellers[0].label || freeSellers[0].phone_masked
+                      }${freeSellers.length > 1 ? ` or ${freeSellers.length - 1} other` : ""}`
+                    : "Every connected account is already selling — one run each"
+                }
+              >
+                <Icon.Plus size={12} {...ICON} />
+                Start another run
+              </Button>
+              <span className="hidden text-[11px] text-faint lg:inline">
+                {freeSellers.length
+                  ? `${plural(freeSellers.length, "account")} free`
+                  : "every account is busy"}
+              </span>
+            </span>
+          )}
           <Button onClick={onClose}>Close</Button>
           {running && (
             <Button variant="danger" loading={stop.isPending} onClick={() => stop.mutate()}>
@@ -402,7 +546,21 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
         </p>
       )}
 
-      {offer.detail && <p className="mt-2 text-[11.5px] text-muted">{offer.detail}</p>}
+      {/* `settlement:archived` is a **crash-recovery journal marker**, not a sentence.
+          `settlement._journal` writes each step of the one-way door into `error_detail` so a
+          worker that dies mid-settlement resumes where it stopped — which is load-bearing and
+          must keep being written. What it must not do is appear on screen raw, under the
+          heading where an error would go: an operator reading `settlement:archived` beside a
+          live sale has no way to know it is progress rather than a fault. */}
+      {offer.detail &&
+        (offer.detail.startsWith("settlement:") ? (
+          <p className="mt-2 text-[11.5px] text-muted">
+            {SETTLEMENT_STEP[offer.detail.slice("settlement:".length)] ??
+              "Going through the one-way door."}
+          </p>
+        ) : (
+          <p className="mt-2 text-[11.5px] text-muted">{offer.detail}</p>
+        ))}
 
       {/* ---- the timeline, from the transcript the run wrote ---------------
           Boxed and scrolled inside itself. A buyer's receipt is not one line: TG-Lion's is

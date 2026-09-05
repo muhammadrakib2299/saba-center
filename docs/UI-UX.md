@@ -537,6 +537,39 @@ it shows three things:
   code is never in it: the hand-over reads *"«login code»"*, and a green line says *code received
   and submitted through the authorized flow* without ever showing the value.
 
+**The console can be put away** (2026-09-05, §155). A minimise control sits beside the close
+one, and a minimised run waits as a pill at the bottom right — buyer, `done/total`, money — one
+click from being open again. Closing a console was always safe (the run carries on either way)
+but it never *read* as safe, so an operator with something live on screen left it open and could
+not use the table underneath. Minimising says out loud what closing only implied. On `/runs`
+minimise simply closes: the board behind the dialog is already the list of everything running,
+drawn larger, and a dock of pills over a board of cards would be the same runs twice.
+
+**Start another run**, on the left of the same footer. Runs overlap one per connected account,
+and the moment an operator learns that is the moment they are watching one — so the offer
+belongs here rather than only on a table they would have to close this to reach. It minimises
+the current console, clears the ticks (the accounts that started *this* run are exactly the ones
+the next must not take) and hands the page back. It is drawn only while this run is live, and
+disabled with the reason when every connected account is already selling — the same arithmetic
+`run_offers` does, said early enough to be useful instead of as a refusal.
+
+**A progress bar under the title**, which does not scroll. The accounts table grows with the run,
+and on a batch of twenty the header figures were the first thing off the top — so *how far
+through is this* had become a scroll. It fills on offers that have **finished**, not on
+`offered`, for the reason the board's does.
+
+**The header line said two contradictory things** until §155: *"0 of 3 offered · 1 sold"*. Every
+counter on the run row was written once, after the loop, so during a live run they all read zero
+— above a sale the same row had already booked. `_publish_progress` now writes the tally after
+each account. The subtitle drops the offered count entirely and leads with what was **booked**,
+because that is the figure a person watching a run is actually asking about.
+
+**`settlement:archived` no longer reaches the screen.** `settlement._journal` stamps each step of
+the one-way door into `error_detail` so a worker that dies part-way through resumes where it
+stopped — load-bearing, and it keeps being written. What it must not do is appear raw under the
+heading where an *error* would go: an operator reading `settlement:archived` beside a live sale
+has no way to know it is progress rather than a fault. The five steps have sentences now.
+
 **Stop after this account** is in the footer while a run is going — `POST /sell/runs/{id}/stop`,
 which halts after the current offer settles and never mid-settlement. The run id is not known
 when the run is requested (the worker creates the row when it claims the task), so the page

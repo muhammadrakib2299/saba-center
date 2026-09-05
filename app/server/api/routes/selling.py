@@ -769,6 +769,8 @@ def live_run(
             if isinstance(entry, dict)
         ],
         error=params.get("error") or None,
+        seller_phone=(_sellers_map(session)).get(run.seller_account_id or -1, (None, None))[0],
+        seller_label=(_sellers_map(session)).get(run.seller_account_id or -1, (None, None))[1],
     )
 
 

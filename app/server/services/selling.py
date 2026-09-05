@@ -1233,6 +1233,18 @@ async def run_offers(
                     safety.relock(phone)
 
             outcome.offers.append(result)
+            # Publish the tally now, not at the end.
+            #
+            # Every counter on the run row — `offered`, `sold`, `duplicate`, `failed`,
+            # `unknown`, `earned_cents` — used to be written once, after the loop. So while a
+            # run was actually happening they all read **zero**, and the console's own header
+            # said "0 of 3 offered · 1 sold · $0.90 pending": a sale it had already booked,
+            # over a count that had not moved. Both numbers came from the same run row and
+            # one of them was simply not being kept.
+            #
+            # It costs one short write per account, on a loop whose other steps are a
+            # conversation with a bot.
+            _publish_progress(run_id, outcome)
             errors_in_a_row = errors_in_a_row + 1 if result.error else 0
             if errors_in_a_row >= 2:
                 # One account's exit can be down; two in a row is the seller's connection or
@@ -1357,6 +1369,32 @@ def request_stop(session: Session, run_id: int, *, actor: str = "operator") -> S
         after={"state": RunState.STOPPING.value},
     )
     return run
+
+
+def _publish_progress(run_id: int, outcome) -> None:
+    """Write what the run has done **so far** onto its own row.
+
+    Called after every account, so a screen watching a live run sees it move. Deliberately
+    only the counters: `state`, `stop_reason` and `ended_at` are the ending's business and
+    writing them here would make a run that is still going look finished.
+
+    Best-effort. A run must never fail because a progress write did — the accounts are the
+    work, this is the commentary — so a failure is logged and the loop carries on.
+    """
+    try:
+        counts = outcome.counts()
+        with session_scope() as session:
+            run = session.get(SellRun, run_id)
+            if run is None:  # pragma: no cover - defensive
+                return
+            run.offered = len(outcome.offers)
+            run.sold = counts.get("sold", 0)
+            run.duplicate = counts.get("duplicate", 0)
+            run.failed = counts.get("failed", 0) + counts.get("rejected", 0)
+            run.unknown = counts.get("unknown", 0)
+            run.earned_cents = outcome.earned_cents
+    except Exception as exc:  # pragma: no cover - commentary must not stop the work
+        log.info("run.progress_write_failed", run_id=run_id, error=str(exc))
 
 
 def _stop_requested(run_id: int) -> bool:

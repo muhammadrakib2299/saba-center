@@ -1154,6 +1154,13 @@ class LiveRunOut(BaseModel):
     for five ticked numbers can say where the other two went."""
     error: str | None = None
     """Why a `failed` run failed, in one line."""
+    seller_phone: str | None = None
+    """Which connected account this run speaks through.
+
+    The console never said. With one run at a time that was merely missing; now that runs
+    overlap one-per-connected-account (§148) it is the fact that tells two open consoles
+    apart — same buyer, same minute, different account."""
+    seller_label: str | None = None
 
 
 class SalesSummaryOut(BaseModel):

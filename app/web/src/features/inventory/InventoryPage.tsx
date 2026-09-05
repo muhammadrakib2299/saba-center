@@ -62,8 +62,8 @@ import {
 } from "../../components/ui";
 import { AccountDrawer } from "./AccountDrawer";
 import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
-import { RunConsole } from "./RunConsole";
-import { LIVE_RUN_STATES } from "./RunsPage";
+import { LIVE_RUN_STATES, RunConsole } from "./RunConsole";
+
 import { SellSelectionModal } from "./SellSelection";
 
 const LIVENESS = ["alive", "unknown", "dead", "banned"];
@@ -115,6 +115,9 @@ export function InventoryPage() {
   const [selling, setSelling] = useState<AccountSummary | null>(null);
   /** The sold account whose sign-out never completed, waiting on a confirmation. */
   const [signingOut, setSigningOut] = useState<AccountSummary | null>(null);
+  /** Runs the operator put away without closing. They keep running either way — what this
+   *  buys is the page underneath, and a way back that is not a menu. */
+  const [minimized, setMinimized] = useState<number[]>([]);
   const [confirm, setConfirm] = useState<"hold" | "release" | "quarantine" | null>(null);
   /** The numbers the operator ticked, once they have asked to sell them. */
   const [sellingBatch, setSellingBatch] = useState<string[] | null>(null);
@@ -1723,7 +1726,52 @@ export function InventoryPage() {
       )}
 
       {consoleRunId !== null && !Number.isNaN(consoleRunId) && (
-        <RunConsole runId={consoleRunId} onClose={() => openConsole(null)} />
+        <RunConsole
+          runId={consoleRunId}
+          onClose={() => {
+            setMinimized((ids) => ids.filter((id) => id !== consoleRunId));
+            openConsole(null);
+          }}
+          /* Put away, not ended. The run was never held up by this dialog — closing it was
+             always safe — but nothing said so, so an operator watching one could not use the
+             table underneath without feeling they had abandoned it. */
+          onMinimize={() => {
+            setMinimized((ids) => (ids.includes(consoleRunId) ? ids : [...ids, consoleRunId]));
+            openConsole(null);
+          }}
+          /* Start a second workflow without leaving this one. It minimises rather than
+             closes — the first run is still going and is still worth a glance — and clears
+             the ticks, because the accounts that started *this* run are exactly the ones the
+             next one must not take. */
+          onStartAnother={() => {
+            setMinimized((ids) => (ids.includes(consoleRunId) ? ids : [...ids, consoleRunId]));
+            openConsole(null);
+            setSelected(new Set());
+            toast.success(
+              "Pick the next set",
+              "Tick the accounts for the second run and press Sell. It goes through a different connected account — the first run keeps its own.",
+            );
+          }}
+        />
+      )}
+
+      {/* ---- what is put away ------------------------------------------------
+          Bottom right, clear of the selection bar (bottom centre) and the status strip. One
+          pill per minimised run: the buyer, how far through, and a click back in. Without it
+          "minimise" is just a second word for close. */}
+      {minimized.filter((id) => id !== consoleRunId).length > 0 && (
+        <div className="fixed bottom-9 right-4 z-40 flex flex-col items-end gap-1.5">
+          {minimized
+            .filter((id) => id !== consoleRunId)
+            .map((id) => (
+              <MinimizedRun
+                key={id}
+                runId={id}
+                onOpen={() => openConsole(id)}
+                onDismiss={() => setMinimized((ids) => ids.filter((entry) => entry !== id))}
+              />
+            ))}
+        </div>
       )}
 
       {signingOut && signingOut.sold_offer_id !== null && (
@@ -1776,6 +1824,64 @@ export function InventoryPage() {
         />
       )}
     </Page>
+  );
+}
+
+/** A run the operator put away: what it is, how far through, and the way back.
+ *
+ *  It polls the same board endpoint every card on `/runs` reads, so the figures here and
+ *  there cannot disagree — and it keeps polling only while the run is live, then goes quiet.
+ *  A finished run stays on screen until dismissed rather than vanishing: a pill that removes
+ *  itself the moment the thing it describes ends is a pill you never see the result of. */
+function MinimizedRun({
+  runId,
+  onOpen,
+  onDismiss,
+}: {
+  runId: number;
+  onOpen: () => void;
+  onDismiss: () => void;
+}) {
+  const run = useQuery({
+    queryKey: ["runs", "board"],
+    queryFn: () => api.runsBoard(24),
+    refetchInterval: (query) =>
+      (query.state.data ?? []).some((entry) => LIVE_RUN_STATES.has(entry.state)) ? 3000 : 20_000,
+    select: (rows) => rows.find((entry) => entry.id === runId),
+  });
+  const card = run.data;
+  const live = card ? LIVE_RUN_STATES.has(card.state) : true;
+  const total = card ? Math.max(card.candidate_count, card.offered, card.done) : 0;
+
+  return (
+    <div className="float flex items-center gap-2 rounded-full py-1 pl-2.5 pr-1.5 text-[11.5px]">
+      <button
+        type="button"
+        onClick={onOpen}
+        title="Open the console for this run again"
+        className="press flex items-center gap-2 text-ink"
+      >
+        {live ? (
+          <Icon.Spinner size={11} {...ICON} className="animate-spin text-accent" />
+        ) : (
+          <Icon.Ok size={11} {...ICON} className="text-good" />
+        )}
+        <span className="max-w-[140px] truncate font-medium">
+          {card?.display_name ?? card?.buyer ?? `Run #${runId}`}
+        </span>
+        {card && (
+          <span className="tabular-nums text-faint">
+            {card.done}/{total}
+          </span>
+        )}
+        {card && card.booked_cents > 0 && (
+          <span className="tabular-nums text-good">{money(card.booked_cents)}</span>
+        )}
+      </button>
+      <IconButton size="sm" label="Dismiss" onClick={onDismiss}>
+        <Icon.X size={11} {...ICON} />
+      </IconButton>
+    </div>
   );
 }
 

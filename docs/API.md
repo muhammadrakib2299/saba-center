@@ -448,8 +448,11 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  (deadline, verified, blocked) and the `timeline` — the
                                  transcript written as it goes. Five dimensions, kept apart on
                                  purpose; the login code is never in any of them. Per run:
-                                 `skipped[]` (ticked, never taken, with reasons) and `error`
-                                 (why a `failed` run failed, one line)
+                                 `skipped[]` (ticked, never taken, with reasons), `error`
+                                 (why a `failed` run failed, one line) and `seller_phone` /
+                                 `seller_label` — which connected account it speaks through,
+                                 the fact that tells two open consoles apart now that runs
+                                 overlap one per account
 POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement
 GET    /sell/recovery            what the last restart found; nothing is ever re-sent
 GET    /offers                   ?verdict=&run=&unreviewed=&limit=

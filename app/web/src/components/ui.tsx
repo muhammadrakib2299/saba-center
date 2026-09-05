@@ -2052,6 +2052,8 @@ export function Modal({
   title,
   subtitle,
   onClose,
+  onMinimize,
+  head,
   children,
   footer,
   width = "md",
@@ -2062,6 +2064,16 @@ export function Modal({
   title: string;
   subtitle?: ReactNode;
   onClose: () => void;
+  /** Put it away without ending it.
+   *
+   *  For a dialog that is **watching** rather than asking — the run console. Closing one of
+   *  those has always been safe (the run carries on either way), but it does not read as safe,
+   *  so an operator with something live on screen leaves it open and cannot use the page
+   *  underneath. Minimising says out loud what closing only implied. */
+  onMinimize?: () => void;
+  /** Drawn full width under the title, above the scrolling body. For the one line that has to
+   *  stay put while the body moves — a progress bar over a list that scrolls past it. */
+  head?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   width?: "sm" | "md" | "lg" | "xl";
@@ -2104,10 +2116,23 @@ export function Modal({
               )}
             </div>
           </div>
-          <IconButton label="Close" onClick={onClose} className="-mr-1 -mt-0.5">
-            <Icon.X size={14} {...ICON} />
-          </IconButton>
+          <span className="-mr-1 -mt-0.5 flex shrink-0 items-center gap-0.5">
+            {onMinimize && (
+              <IconButton
+                label="Minimize"
+                title="Put it away and keep it running — it waits at the bottom of the screen"
+                onClick={onMinimize}
+              >
+                <Icon.Minimize size={14} {...ICON} />
+              </IconButton>
+            )}
+            <IconButton label="Close" onClick={onClose}>
+              <Icon.X size={14} {...ICON} />
+            </IconButton>
+          </span>
         </div>
+
+        {head && <div className="shrink-0 border-b border-line px-4 py-2">{head}</div>}
 
         <div className={cx("scroll-area min-h-0 flex-1", bodyClassName ?? "px-4 py-3.5")}>
           {children}

@@ -28,7 +28,7 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, **six commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, and §143) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Branch** | `dev`, **seven commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, `832038e` §143, and §144) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
 | **Tests** | **1,214 — 1,209 passed, 5 skipped, 0 failed** across **103 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc --noEmit` and `npm run build` all clean |
 | **Schema head** | `d3f81a6c05b7` in code *and* in the database. **39 migrations** |
@@ -12554,4 +12554,83 @@ demonstrably hurt today; it is fixed. The rest wants a session with the screen o
 ### Files
 
 `app/web/src/features/inventory/ManualSell.tsx` ·
+`app/web/src/features/inventory/AccountDrawer.tsx` · `SESSION.md`.
+
+---
+
+## 144 · 2026-09-05 — A download button for a file with nothing in it
+
+**Asked**, in four messages while the drawer was open: the conversation CSV downloads empty;
+`ipv6: no` means what?; *Chat counts* and *Conversation scan* are the same section twice;
+remove *Your notes*.
+
+### The CSV
+
+Not empty by accident. The button was gated on **`storeDetails`** — the checkbox beside it,
+a `useState` describing what the *next* scan should do — used as a claim about what the *last*
+scan did. Ticking the box made the button appear for a scan that had stored nothing, and the
+file came down with a header and no rows.
+
+The scan is the reason there were none: an import queues it with `store_details: false`, so it
+counts conversations and keeps none. Across this database that is **36 of 37 scans** — only one
+account has any rows at all. The section already *said* so, in a sentence directly under the
+button it contradicted.
+
+Gated on the rows now, which this section is already fetching, so the button and the sentence
+cannot disagree; the count is on the button (*Download CSV (8)*); and the empty case says why
+and how to fix it. The export itself was checked against the one account that has rows —
+**9 lines, header + 8**, matching the 8 stored — so nothing about the feature is broken and it
+stays.
+
+### `ipv6: no`
+
+It is Telethon's `use_ipv6` client flag, so *no* means IPv4 — the account is not missing a
+network. The value stays exactly as it is (this section exists so a fingerprint can be compared
+byte for byte when a sign-in starts failing), with the meaning beside it. Two neighbours got
+the same treatment: `perf_cat: 3` → *high-end device*, and `tz_offset: -14400` → *UTC-4*, which
+on a Venezuelan account is a small proof the fingerprint is coherent.
+
+### Two sections that were one
+
+*Chat counts* and *Conversation scan* answered "what is in this account?" twice, from two
+sources — the dialog count taken during verification, and the scan's own classification — and
+**disagreed by a row**, because the scan splits supergroups from groups and the dialog count
+does not. Merged into **Conversations**: the scan's numbers when it has run, the verification's
+otherwise, and a line saying which of the two you are reading.
+
+### *Your notes*, removed
+
+Gone at the operator's request, and with it the only UI door to `PATCH /accounts/{phone}`'s
+`notes`, `held_reason` and `cost_cents`. The endpoint and the columns are untouched. Worth
+writing down rather than leaving to be found: **[Q1]** — what an account cost to produce — is
+once again unanswerable from inside the app, so margin stays unknowable.
+
+### Also removed, and it was mine
+
+`services/hand_sale_watch.py`, written earlier in this session for the automatic OTP-request
+detection, deleted **unwired**. The investigation behind it stands and is worth keeping:
+
+* the buyer's request for the code already arrives in the connected seller account's own chat,
+  is already classified `EventKind.CODE_REQUESTED`, and is already stored with `event_phone`
+  and a unique `message_id` — **310 of them**, one naming `584241216408` while it was being
+  hand-sold;
+* `store_buyer_messages` is already idempotent on `(seller, peer, message id)`;
+* so nothing needs *detecting* — `sync_buyer_history` reads those chats **every six hours**,
+  which is a ledger's cadence and useless to somebody waiting at a drawer.
+
+What is missing is a short watch on the one open sale, a `GET` for the reservation state, and
+polling in the drawer (this app has no SSE or WebSocket — `ImportsPage` polls at 1.5 s while
+work is live, and that is the house pattern). That is a real change to the money path and it
+wants its own session with tests, not the tail of this one. Shipping the module with no caller
+would have been worse than not having written it.
+
+### Verified
+
+`tsc --noEmit`, `npm run build`, `ruff` clean; **1,214 tests, 1,209 pass, 5 skipped**. The CSV
+export and the 36-of-37 figure were read out of the live database. As with §143, none of these
+are frontend-tested — there is no test runner for `.tsx` here — and none have been seen
+rendered.
+
+### Files
+
 `app/web/src/features/inventory/AccountDrawer.tsx` · `SESSION.md`.

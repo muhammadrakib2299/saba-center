@@ -29,15 +29,12 @@ import {
   CountryCell,
   Drawer,
   ErrorState,
-  Field,
   Pill,
   RelativeTime,
   SkeletonText,
   cx,
-  inputClass,
   money,
   problemOf,
-  textareaClass,
 } from "../../components/ui";
 
 export function AccountDrawer({
@@ -171,11 +168,20 @@ export function AccountDrawer({
             <Row label="Cost">{data.cost_cents !== null ? money(data.cost_cents) : "unknown"}</Row>
           </Section>
 
-          <OperatorNotes account={data} />
+          {/* One section, not three.
+              *Your notes* is gone at the operator's request — with it goes the only UI door
+              to `PATCH /accounts/{phone}`'s `notes`, `held_reason` and `cost_cents`. The
+              endpoint and the columns are untouched on the server; **[Q1]** (cost to produce)
+              is once again unanswerable from the app, which is worth writing down rather than
+              leaving to be rediscovered.
 
-          <ConversationsSection account={data} />
-
-          <ConversationScanSection phone={phone} />
+              *Chat counts* and *Conversation scan* were the same six numbers twice — one
+              counted during verification (`account.dialogs`), one classified by the scan — and
+              they disagreed by a row, because the scan splits groups from supergroups and the
+              dialog count does not. Two panels answering "what is in this account?" with
+              different arithmetic is worse than either. Merged, with the scan's own
+              classification preferred when it has run. */}
+          <ConversationScanSection phone={phone} account={data} />
 
           <Section title="Device" icon={<Icon.Fingerprint size={13} {...ICON} />}>
             <Row label="api_id">{data.api_id ?? "—"}</Row>
@@ -196,7 +202,19 @@ export function AccountDrawer({
               ...Object.keys(data.device_fingerprint).filter((key) => !FINGERPRINT_ORDER.includes(key)),
             ].map((key) => (
               <Row key={key} label={key}>
-                <span className="font-mono text-[11.5px]">{formatFingerprint(data.device_fingerprint[key])}</span>
+                <span className="font-mono text-[11.5px]">
+                  {formatFingerprint(data.device_fingerprint[key])}
+                </span>
+                {/* The raw value stays — this whole section exists so a fingerprint can be
+                    compared byte for byte when a sign-in starts failing — but a bare "no"
+                    against a key called `ipv6` is a riddle. It is the Telethon client flag for
+                    which IP stack to connect over, so `no` means IPv4, and the account is not
+                    lacking a network. Said beside the value, never instead of it. */}
+                {FINGERPRINT_GLOSS[key]?.(data.device_fingerprint[key]) && (
+                  <span className="ml-2 text-[11px] text-faint">
+                    {FINGERPRINT_GLOSS[key]?.(data.device_fingerprint[key])}
+                  </span>
+                )}
               </Row>
             ))}
             {Object.keys(data.device_fingerprint).length === 0 && (
@@ -255,6 +273,21 @@ const FINGERPRINT_ORDER = [
   "perf_cat",
   "ipv6",
 ];
+
+/** Plain English for the fingerprint keys that do not read as themselves.
+ *
+ *  Deliberately tiny. Most of these keys *are* their own explanation — `device` is a phone,
+ *  `lang_code` is a language — and glossing them all would bury the two that are not. */
+const FINGERPRINT_GLOSS: Record<string, (value: unknown) => string | null> = {
+  // Telethon's `use_ipv6` client flag. False is not an absence; it is IPv4.
+  ipv6: (value) => (typeof value === "boolean" ? (value ? "connects over IPv6" : "connects over IPv4") : null),
+  // Telegram's own performance class for the "device", 1–3. Nothing is wrong with a 3.
+  perf_cat: (value) =>
+    typeof value === "number" ? ["", "low-end device", "mid-range device", "high-end device"][value] ?? null : null,
+  // Seconds, and a negative one is a real timezone rather than a bug.
+  tz_offset: (value) =>
+    typeof value === "number" ? `UTC${value >= 0 ? "+" : "-"}${Math.abs(value) / 3600}` : null,
+};
 
 function formatFingerprint(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
@@ -332,60 +365,6 @@ function IdentityCard({ account, phone }: { account: AccountDetail; phone: strin
 }
 
 /**
- * How lived-in the account is.
- *
- * A blank number and one with a year of chats behind it are worth different money and carry
- * different risk, and the count is nearly free while verification already has the client
- * open. No timestamp means nobody has looked, which is why it says so rather than drawing a
- * row of zeroes that would read as "this account is empty".
- */
-function ConversationsSection({ account }: { account: AccountDetail }) {
-  const counts = account.dialogs ?? {};
-  const kinds: { label: string; value: number | undefined; icon: ReactNode }[] = [
-    { label: "Private", value: counts.private, icon: <Icon.Users size={12} {...ICON} /> },
-    { label: "Bots", value: counts.bots, icon: <Icon.Buyers size={12} {...ICON} /> },
-    { label: "Groups", value: counts.groups, icon: <Icon.MessageSquare size={12} {...ICON} /> },
-    { label: "Channels", value: counts.channels, icon: <Icon.Megaphone size={12} {...ICON} /> },
-  ];
-
-  return (
-    <Section title="Chat counts" icon={<Icon.MessageSquare size={13} {...ICON} />}>
-      {!account.dialogs_at ? (
-        <p className="py-2 text-[12.5px] text-faint">
-          Not counted yet. Verifying the account looks inside and counts what is there.
-        </p>
-      ) : (
-        <>
-          <div className="grid grid-cols-4 gap-2 py-1.5">
-            {kinds.map((kind) => (
-              <div key={kind.label} className="rounded-md border border-line px-2 py-1.5">
-                <p className="flex items-center gap-1 text-[10.5px] uppercase tracking-[0.04em] text-faint">
-                  {kind.icon}
-                  {kind.label}
-                </p>
-                <p className="font-mono text-[16px] font-medium tabular-nums text-ink">{kind.value ?? 0}</p>
-              </div>
-            ))}
-          </div>
-          <Row label="Total chats">
-            <span className="font-mono tabular-nums">{counts.total ?? 0}</span>
-            {(counts.unread ?? 0) > 0 && (
-              <span className="ml-2 text-warn">{counts.unread} unread</span>
-            )}
-            {(counts.archived ?? 0) > 0 && (
-              <span className="ml-2 text-faint">{counts.archived} archived</span>
-            )}
-          </Row>
-          <Row label="Counted">
-            <RelativeTime value={account.dialogs_at} />
-          </Row>
-        </>
-      )}
-    </Section>
-  );
-}
-
-/**
  * The classification scan — what an account's conversations are made of.
  *
  * This is a separate, deliberate workflow: it opens the account read-only through the
@@ -393,7 +372,13 @@ function ConversationsSection({ account }: { account: AccountDetail }) {
  * stores counts (and optionally one metadata row per conversation). No message content is
  * ever collected or shown.
  */
-function ConversationScanSection({ phone }: { phone: string }) {
+function ConversationScanSection({
+  phone,
+  account,
+}: {
+  phone: string;
+  account: AccountDetail;
+}) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [storeDetails, setStoreDetails] = useState(true);
@@ -453,17 +438,64 @@ function ConversationScanSection({ phone }: { phone: string }) {
 
   const running = scan.data?.status === "pending" || scan.data?.status === "running";
   const finished = scan.data?.status === "completed";
-  const counts: { key: keyof ConversationScan; label: string; icon: ReactNode }[] = [
-    { key: "total_conversations", label: "Total", icon: <Icon.MessageSquare size={12} {...ICON} /> },
-    { key: "person_count", label: "People", icon: <Icon.Users size={12} {...ICON} /> },
-    { key: "bot_count", label: "Bots", icon: <Icon.Buyers size={12} {...ICON} /> },
-    { key: "group_count", label: "Groups", icon: <Icon.Users size={12} {...ICON} /> },
-    { key: "supergroup_count", label: "Supergroups", icon: <Icon.MessageSquare size={12} {...ICON} /> },
-    { key: "channel_count", label: "Channels", icon: <Icon.Megaphone size={12} {...ICON} /> },
-  ];
+  //: How many per-conversation rows this scan actually kept. A scan can complete, report 65
+  //  conversations, and store none of them — the counts and the rows are written by the same
+  //  pass but only the counts are unconditional.
+  const rows = conversations.data?.length ?? 0;
+  // The scan's classification when it has run, the verification's dialog count otherwise.
+  // Both are real; the scan is the finer of the two (it separates supergroups from groups),
+  // so when both exist the coarser one would only ever contradict it.
+  const dialogs = account.dialogs ?? {};
+  const scanned = finished && scan.data;
+  const tiles = scanned
+    ? [
+        { label: "People", value: scan.data?.person_count },
+        { label: "Bots", value: scan.data?.bot_count },
+        { label: "Groups", value: (scan.data?.group_count ?? 0) + (scan.data?.supergroup_count ?? 0) },
+        { label: "Channels", value: scan.data?.channel_count },
+      ]
+    : [
+        { label: "People", value: dialogs.private },
+        { label: "Bots", value: dialogs.bots },
+        { label: "Groups", value: dialogs.groups },
+        { label: "Channels", value: dialogs.channels },
+      ];
+  const total = scanned ? scan.data?.total_conversations : dialogs.total;
+  const countedAt = scanned ? scan.data?.finished_at : account.dialogs_at;
 
   return (
-    <Section title="Conversation scan" icon={<Icon.Megaphone size={13} {...ICON} />}>
+    <Section title="Conversations" icon={<Icon.MessageSquare size={13} {...ICON} />}>
+      {countedAt ? (
+        <>
+          <div className="grid grid-cols-4 gap-2 py-1.5">
+            {tiles.map((tile) => (
+              <div key={tile.label} className="rounded-md border border-line px-2 py-1.5">
+                <p className="text-[10.5px] uppercase tracking-[0.04em] text-faint">{tile.label}</p>
+                <p className="font-mono text-[16px] font-medium tabular-nums text-ink">
+                  {tile.value ?? 0}
+                </p>
+              </div>
+            ))}
+          </div>
+          <Row label="Total">
+            <span className="font-mono tabular-nums">{total ?? 0}</span>
+            {(dialogs.unread ?? 0) > 0 && (
+              <span className="ml-2 text-warn">{dialogs.unread} unread</span>
+            )}
+            {(dialogs.archived ?? 0) > 0 && (
+              <span className="ml-2 text-faint">{dialogs.archived} archived</span>
+            )}
+            <span className="ml-2 text-[11px] text-faint">
+              {scanned ? "classified by the scan" : "counted while verifying"} ·{" "}
+              <RelativeTime value={countedAt} />
+            </span>
+          </Row>
+        </>
+      ) : (
+        <p className="py-2 text-[12.5px] text-faint">
+          Not counted yet. Verifying the account looks inside and counts what is there.
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2 py-1">
         <Button
           size="sm"
@@ -480,7 +512,15 @@ function ConversationScanSection({ phone }: { phone: string }) {
             Cancel scan
           </Button>
         )}
-        {finished && storeDetails && (
+        {/* Offered only when there is something to download.
+            This was gated on `storeDetails` — the checkbox beside it, which is a `useState`
+            describing what the *next* scan should do. Using it as a claim about what the
+            *last* scan did meant ticking the box made the button appear for a scan that had
+            stored nothing, and the file came down empty. On this machine that is not an edge
+            case: 36 of 37 scans stored no rows, because the scan an import queues after a
+            verification passes `store_details: false`. `rows` is the list this section is
+            already drawing, so the button and the sentence below it can no longer disagree. */}
+        {finished && rows > 0 && (
           <Button
             size="sm"
             variant="ghost"
@@ -489,7 +529,7 @@ function ConversationScanSection({ phone }: { phone: string }) {
             }
           >
             <Icon.Export size={12} {...ICON} />
-            Download CSV
+            Download CSV ({rows})
           </Button>
         )}
         <label className="flex items-center gap-1.5 text-[12px] text-muted">
@@ -533,21 +573,10 @@ function ConversationScanSection({ phone }: { phone: string }) {
 
           {scan.data.error && <Callout tone="bad" compact>{scan.data.error}</Callout>}
 
-          {finished && (
-            <div className="grid grid-cols-3 gap-2 py-1.5">
-              {counts.map((item) => (
-                <div key={item.key} className="rounded-md border border-line px-2 py-1.5">
-                  <p className="flex items-center gap-1 text-[10.5px] uppercase tracking-[0.04em] text-faint">
-                    {item.icon}
-                    {item.label}
-                  </p>
-                  <p className="font-mono text-[16px] font-medium tabular-nums text-ink">
-                    {scan.data?.[item.key] ?? 0}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
+          {/* The six-tile breakdown stood here and is the other half of the duplication:
+              the four tiles at the top of this section are already drawn from these same
+              numbers when a scan has run. `Supergroups` is folded into `Groups` there, which
+              is the one distinction lost — and the one nobody sells on. */}
 
           {scan.data.unknown_count > 0 && (
             <Row label="Unclassified">
@@ -583,7 +612,14 @@ function ConversationRows({
   if (loading) return <SkeletonText lines={4} />;
   if (error) return <ErrorState error={error} onRetry={onRetry} />;
   if (conversations.length === 0) {
-    return <p className="py-1 text-[12.5px] text-faint">This scan stored no per-conversation rows.</p>;
+    return (
+      <p className="py-1 text-[12.5px] text-faint">
+        This scan counted the conversations but kept none of them — it ran without{" "}
+        <span className="text-muted">store one row per conversation</span>, which is how a scan
+        queued automatically after an import always runs. Tick it above and rescan to get rows
+        worth exporting.
+      </p>
+    );
   }
   return (
     <div className="py-1">
@@ -804,82 +840,6 @@ function ReadinessChecks({
 }
 
 
-/**
- * The three fields the operator owns about an account.
- *
- * `PATCH /accounts/{phone}` has taken `notes`, `held_reason` and `cost_cents` since P0 and
- * no screen ever called it — so none of them could be entered, and `notes` was not even
- * displayed anywhere. `cost_cents` is **[Q1]**: the column exists precisely so the answer
- * has somewhere to go the day it is known, and without a way to type it, it never could be.
- */
-function OperatorNotes({ account }: { account: AccountDetail }) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const [notes, setNotes] = useState(account.notes ?? "");
-  const [cost, setCost] = useState(
-    account.cost_cents !== null && account.cost_cents !== undefined
-      ? (account.cost_cents / 100).toFixed(2)
-      : "",
-  );
-
-  const dirty =
-    notes !== (account.notes ?? "") ||
-    cost !==
-      (account.cost_cents !== null && account.cost_cents !== undefined
-        ? (account.cost_cents / 100).toFixed(2)
-        : "");
-
-  const save = useMutation({
-    mutationFn: () =>
-      api.patchAccount(account.phone, {
-        notes,
-        ...(cost.trim() ? { cost_cents: Math.round(parseFloat(cost) * 100) } : {}),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["account", account.phone] });
-      queryClient.invalidateQueries({ queryKey: ["accounts"] });
-      toast.success("Saved", "Your note is on the account.");
-    },
-    onError: (error) => toast.error("Could not save that", problemOf(error)?.detail),
-  });
-
-  return (
-    <Section title="Your notes" icon={<Icon.Guide size={13} {...ICON} />}>
-      <div className="space-y-2 px-0.5 py-1">
-        <textarea
-          className={cx(textareaClass, "min-h-[52px]")}
-          value={notes}
-          placeholder="Anything worth remembering about this account."
-          onChange={(event) => setNotes(event.target.value)}
-        />
-        <div className="flex items-end gap-2">
-          <Field
-            label="Cost to produce (USD)"
-            hint="Q1 — nothing has ever recorded this, so margin is unknowable."
-          >
-            <input
-              type="number"
-              step="0.01"
-              min={0}
-              className={cx(inputClass, "font-mono")}
-              value={cost}
-              placeholder="—"
-              onChange={(event) => setCost(event.target.value)}
-            />
-          </Field>
-          <Button
-            size="sm"
-            disabled={!dirty}
-            loading={save.isPending}
-            onClick={() => save.mutate()}
-          >
-            Save
-          </Button>
-        </div>
-      </div>
-    </Section>
-  );
-}
 /* ==================================================================== the files */
 
 /** Unix seconds, or a string that is already a date, or neither. Sidecars carry all three:

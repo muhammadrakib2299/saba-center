@@ -725,11 +725,29 @@ export function DataTable<T>({
                         width={240}
                         className="inline-block"
                         anchor={
+                          <span className="inline-flex items-center">
                           <button
                             type="button"
-                            title={column.title}
+                            title={
+                              canSort
+                                ? `Sort by ${typeof column.header === "string" ? column.header : "this column"}`
+                                : column.title
+                            }
                             disabled={!hasMenu}
-                            onClick={() => setMenuKey(menuKey === column.key ? null : column.key)}
+                            /* Sorting is a click on the header, which is what the arrow beside
+                               it has always implied. It used to live only in the heading menu,
+                               two clicks deep, under *Sort ascending* / *Sort descending* —
+                               removed at the operator's request, and removing them without
+                               this would have left no way to sort at all.
+
+                               A column that cannot sort keeps the old behaviour: the label
+                               opens the menu, because for it the menu is the only thing there
+                               is. */
+                            onClick={() =>
+                              canSort
+                                ? toggleSort(column)
+                                : setMenuKey(menuKey === column.key ? null : column.key)
+                            }
                             className={cx(
                               "press inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 -mx-1",
                               hasMenu && "hover:bg-sunken hover:text-ink",
@@ -760,17 +778,25 @@ export function DataTable<T>({
                               </span>
                             )}
                           </button>
+                          {/* The menu's own handle, now that the label sorts. Drawn only when
+                              the menu still holds something — a filter, or Hide. */}
+                          {canSort && (canFilter || !column.required) && (
+                            <button
+                              type="button"
+                              aria-label={`${typeof column.header === "string" ? column.header : "Column"} menu`}
+                              onClick={() => setMenuKey(menuKey === column.key ? null : column.key)}
+                              className="press ml-0.5 rounded px-0.5 text-faint hover:bg-sunken hover:text-ink"
+                            >
+                              <Icon.ChevronDown size={11} {...ICON} />
+                            </button>
+                          )}
+                          </span>
                         }
                       >
                         <HeaderMenu
                           column={column}
-                          sort={sort}
                           filterValue={filters[column.key] ?? ""}
                           options={optionsFor.get(column.key) ?? []}
-                          onSort={(dir) => {
-                            toggleSort(column, dir);
-                            setMenuKey(null);
-                          }}
                           onFilter={(value) => setFilters({ ...filters, [column.key]: value })}
                           onHide={() => {
                             setPrefs({ ...prefs, hidden: [...prefs.hidden, column.key] });
@@ -1015,22 +1041,17 @@ function groupSpans<T>(columns: Column<T>[]): { label?: string; count: number }[
 
 function HeaderMenu<T>({
   column,
-  sort,
   filterValue,
   options,
-  onSort,
   onFilter,
   onHide,
 }: {
   column: Column<T>;
-  sort: SortState;
   filterValue: string;
   options: Option[];
-  onSort: (dir: "asc" | "desc") => void;
   onFilter: (value: string) => void;
   onHide: () => void;
 }) {
-  const canSort = !!(column.sortable && column.value);
   const canFilter = !!(column.filter && column.value);
   return (
     <div className="py-1">
@@ -1039,27 +1060,8 @@ function HeaderMenu<T>({
           {column.title}
         </p>
       )}
-      {canSort && (
-        <>
-          <MenuItem
-            icon={<Icon.SortAsc size={13} {...ICON} />}
-            active={sort?.key === column.key && sort.dir === "asc"}
-            onClick={() => onSort("asc")}
-          >
-            Sort ascending
-          </MenuItem>
-          <MenuItem
-            icon={<Icon.SortDesc size={13} {...ICON} />}
-            active={sort?.key === column.key && sort.dir === "desc"}
-            onClick={() => onSort("desc")}
-          >
-            Sort descending
-          </MenuItem>
-        </>
-      )}
       {canFilter && (
         <>
-          {canSort && <MenuDivider />}
           <MenuLabel>Filter</MenuLabel>
           <div className="px-2.5 pb-1.5">
             <FilterControl column={column} value={filterValue} options={options} onChange={onFilter} />
@@ -1068,7 +1070,7 @@ function HeaderMenu<T>({
       )}
       {!column.required && (
         <>
-          {(canSort || canFilter) && <MenuDivider />}
+          {canFilter && <MenuDivider />}
           <MenuItem icon={<Icon.EyeOff size={13} {...ICON} />} onClick={onHide}>
             Hide column
           </MenuItem>

@@ -110,6 +110,29 @@ class AccountSummary(BaseModel):
     """Authorizations besides ours at the last verification — what a buyer refuses to pay for
     (**B7b**). ``None`` is "nobody has looked", which is not the same as ``0``."""
     hand_sale_offer_id: int | None = None
+
+    # --- the sale, for a row that has one ---------------------------------------------
+    #
+    # An account row carried nothing at all about the sale that ended it, so `?availability=sold`
+    # showed twenty-six numbers under columns built for stock — *Ready*, *Health*, *Worth* — and
+    # not one fact about who bought them, for how much, or whether the money arrived. The sale
+    # is a separate table joined on the phone; every sold account here has exactly one row in it.
+    sold_at: Utc | None = None
+    sold_to: str | None = None
+    """The buyer's key. `null` on an account that has not been sold."""
+    sold_price_cents: int | None = None
+    """What the buyer paid. `0` with `sold_unpriced` is a buyer that named no figure."""
+    sold_unpriced: bool = False
+    """The buyer confirmed without stating an amount — `price_source = "unstated"`. A zero
+    that means *unknown*, not *nothing*, and the two must never be drawn the same."""
+    sold_source: str | None = None
+    """How it got onto the books: `app` (a run), `manual` (by hand), `buyer_history`
+    (reconstructed from the buyer's own chat)."""
+    sold_verified_at: Utc | None = None
+    """When the buyer confirmed the money. `null` while it is still owed."""
+    sold_rejected_at: Utc | None = None
+    sold_blocked_at: Utc | None = None
+    """Set when the buyer will not verify while our session is live (TG GET's *wait 24 hours*)."""
     """The hand-sale holding this account, if one is open.
 
     An `offered` account is normally a run mid-conversation, and the row refuses *Sell by hand*
@@ -126,8 +149,17 @@ class AccountSummary(BaseModel):
         ready: bool = False,
         blocker: str | None = None,
         hand_sale_offer_id: int | None = None,
+        sale: Any = None,
     ) -> AccountSummary:
         return cls(
+            sold_at=getattr(sale, "sold_at", None),
+            sold_to=getattr(sale, "buyer_key", None),
+            sold_price_cents=getattr(sale, "price_cents", None),
+            sold_unpriced=getattr(sale, "price_source", None) == "unstated",
+            sold_source=getattr(sale, "source", None),
+            sold_verified_at=getattr(sale, "verified_at", None),
+            sold_rejected_at=getattr(sale, "rejected_at", None),
+            sold_blocked_at=getattr(sale, "blocked_at", None),
             phone=account.phone,
             phone_masked=mask(account.phone),
             username=account.username or "",

@@ -15,7 +15,7 @@
  * click away in the same place.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
@@ -175,6 +175,12 @@ export function InventoryPage() {
   const stats = useQuery({ queryKey: ["account-stats"], queryFn: api.accountStats, refetchInterval: beat });
   const prices = useQuery({ queryKey: ["prices"], queryFn: () => api.prices() });
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  /** A buyer's own name, falling back to its key — a sale can name a buyer since removed, and
+   *  a row that says `tg_get2` is still better than one that says nothing. */
+  const buyerName = useCallback(
+    (key: string) => buyers.data?.find((b) => b.key === key)?.display_name ?? key,
+    [buyers.data],
+  );
   // Shared with the frame's own poll (same key), so this costs nothing extra. It is here for
   // one line of text: how much work is in front of a run that has not started yet.
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
@@ -342,6 +348,13 @@ export function InventoryPage() {
   const total = accounts.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const activeAvailability = params.getAll("availability");
+  /** The Sold tab answers a different question from every other one.
+   *
+   *  *Ready*, *Health* and *Worth* are about stock that might sell: whether it can go out
+   *  today, whether it still signs in, what a buyer would pay for it. None of that means
+   *  anything about a number that has already gone, and on this tab all three were still
+   *  drawn — three columns of "—" where the buyer, the price and the money should have been. */
+  const viewingSold = activeAvailability.length === 1 && activeAvailability[0] === "sold";
   const activeDisposition = params.getAll("disposition");
   const undispositioned = params.get("undispositioned") === "true";
   const readyOnly = params.get("ready") === "true";
@@ -467,7 +480,7 @@ export function InventoryPage() {
   );
 
   /* ---- columns --------------------------------------------------------------- */
-  const columns: Column<AccountSummary>[] = [
+  const baseColumns: Column<AccountSummary>[] = [
     {
       // Two columns of one kind of fact, joined. They were never read apart: *registered* is
       // how old the account is, *imported* is how long we have had it, and the gap between them
@@ -671,6 +684,119 @@ export function InventoryPage() {
       render: (row) => (row.username ? <span className="text-muted">@{row.username}</span> : <span className="text-faint">—</span>),
     },
   ];
+
+
+  /* The sale that ended the account, for the Sold tab only. Everything here comes off the
+     `sales` row the API now joins; nothing is inferred, and an account with no sale row simply
+     draws nothing. */
+  const soldColumns: Column<AccountSummary>[] = [
+    {
+      key: "sold_to",
+      header: "Buyer",
+      width: "140px",
+      sortable: true,
+      filter: "select",
+      value: (row) => row.sold_to ?? "",
+      render: (row) =>
+        row.sold_to ? (
+          <span className="text-ink">{buyerName(row.sold_to)}</span>
+        ) : (
+          <span className="text-faint">—</span>
+        ),
+    },
+    {
+      key: "sold_price",
+      header: "Price",
+      width: "104px",
+      align: "right",
+      sortable: true,
+      value: (row) => row.sold_price_cents ?? 0,
+      total: (shown) =>
+        money(shown.reduce((sum, row) => sum + (row.sold_unpriced ? 0 : (row.sold_price_cents ?? 0)), 0)),
+      render: (row) =>
+        // "Nothing was said" is not "nothing was paid" — the same distinction the Sales page
+        // draws, in the same words, because it is the same 144 rows underneath.
+        row.sold_unpriced ? (
+          <span className="font-mono text-faint" title="The buyer confirmed without naming a price">
+            not stated
+          </span>
+        ) : (
+          <span className="font-mono font-medium tabular-nums text-good">
+            {money(row.sold_price_cents ?? 0)}
+          </span>
+        ),
+    },
+    {
+      key: "sold_paid",
+      header: "Paid",
+      title: "Has the buyer confirmed the money? Until it does, a price is a promise.",
+      width: "128px",
+      value: (row) =>
+        row.sold_verified_at ? "paid" : row.sold_rejected_at ? "refused" : row.sold_blocked_at ? "blocked" : "waiting",
+      render: (row) =>
+        row.sold_verified_at ? (
+          <Pill value="paid" kind="plain" size="sm" tone="good" />
+        ) : row.sold_rejected_at ? (
+          <Pill value="refused" kind="plain" size="sm" tone="bad" />
+        ) : row.sold_blocked_at ? (
+          <Pill
+            value="blocked"
+            kind="plain"
+            size="sm"
+            tone="bad"
+            title="The buyer will not verify while our session is live — sign the account out"
+          />
+        ) : (
+          <Pill value="waiting" kind="plain" size="sm" tone="warn" />
+        ),
+    },
+    {
+      key: "sold_how",
+      header: "How",
+      title: "Which path put this on the books.",
+      width: "96px",
+      sortable: true,
+      filter: "select",
+      value: (row) => row.sold_source ?? "",
+      render: (row) =>
+        row.sold_source ? (
+          <span className="text-[11.5px] text-muted">
+            {row.sold_source === "app"
+              ? "run"
+              : row.sold_source === "manual"
+                ? "by hand"
+                : "buyer's chat"}
+          </span>
+        ) : (
+          <span className="text-faint">—</span>
+        ),
+    },
+    {
+      key: "sold_when",
+      header: "Sold",
+      width: "116px",
+      sortable: true,
+      value: (row) => row.sold_at ?? "",
+      render: (row) =>
+        row.sold_at ? (
+          <span className="text-muted">
+            <RelativeTime value={row.sold_at} />
+          </span>
+        ) : (
+          <span className="text-faint">—</span>
+        ),
+    },
+  ];
+
+  /* Sold swaps the three stock columns for the five sale ones. Number, Country, Status and the
+     dates stay: they answer "which account was this" and "how long did we hold it", which are
+     as worth knowing after a sale as before one. */
+  const columns = viewingSold
+    ? [
+        ...baseColumns.filter((column) => !["ready", "health", "worth"].includes(column.key)),
+        ...soldColumns,
+      ]
+    : baseColumns;
 
   /* An account is sellable by hand unless selling it again would be a mistake.
      `offered` was missing from this list: an account already in flight through a run could

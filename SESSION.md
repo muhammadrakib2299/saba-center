@@ -28,7 +28,7 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, **nine commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, `832038e` §143, `55d1e07` §144, `f26afc7` §145, and §146) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Branch** | `dev`, **eleven commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, `832038e` §143, `55d1e07` §144, `f26afc7` §145, `9b5c994` §146, and §147) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
 | **Tests** | **1,229 — 1,224 passed, 5 skipped, 0 failed** across **104 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc --noEmit` and `npm run build` all clean |
 | **Schema head** | `d3f81a6c05b7` in code *and* in the database. **39 migrations** |
@@ -12806,3 +12806,92 @@ which remains the gap: no `.tsx` test runner, and none of this has been seen ren
 `app/web/src/components/table.tsx` · `app/web/src/features/inventory/InventoryPage.tsx` ·
 `app/web/src/features/inventory/ManualSell.tsx` ·
 `app/web/src/features/inventory/AccountDrawer.tsx` · `SESSION.md`.
+
+---
+
+## 147 · 2026-09-05 — The Sold tab knew nothing about the sale
+
+**Asked:** review `?availability=sold`, `?disposition=waiting` and the 2FA page; add the
+sold-specific facts that are missing; combine Waiting and 2FA if they are the same thing;
+remove *Sort ascending* / *Sort descending* from the column menu; and check both selling
+workflows for gaps.
+
+### The Sold tab
+
+`AccountSummary` carried **nothing at all about the sale** — no buyer, no price, no date, no
+payment state. So `?availability=sold` drew twenty-six numbers under columns built for stock —
+*Ready*, *Health*, *Worth* — three columns of "—" standing where the buyer, the price and the
+money should have been. It was not that the information was formatted badly; it never reached
+the page.
+
+It was one join away. Every one of the 26 sold accounts has **exactly one** row in `sales`, so
+the lookup is unambiguous: one grouped query per page (never one per row, like the two
+page-wide lookups already beside it), newest first so a re-sold number keeps its current sale.
+
+Sold now swaps the three stock columns for five about the sale:
+
+`Registered & imported · Number · Country · Status · Buyer · Price · Paid · How · Sold`
+
+*Price* says **not stated** rather than `$0.00` for a buyer that confirmed without naming a
+figure — the same distinction §141 drew on the Sales page, in the same words, because it is the
+same rows underneath. *How* reads `run` / `by hand` / `buyer's chat`. *Paid* is the one worth
+having: on this machine **20 of the 26 sold accounts are still waiting for the buyer to confirm
+the money**, and nothing on this screen said so.
+
+### Waiting and 2FA are not the same thing
+
+Asked to combine them if they overlap; they do not, and merging would have lost something.
+
+* `locked_2fa` is an **availability**, assigned by the machine —
+  `verification.py` maps `VerifyOutcome.NEEDS_2FA → LOCKED_2FA` on a dial.
+* `waiting` is a **disposition**, set by a person: *a timer is running, come back*.
+
+Same outward meaning — not sellable now, maybe later — different cause and different author.
+`locked_2fa` is currently **0** and `waiting` is **6** because the operator has already moved
+them by hand, which is the two working as intended rather than evidence they are one. The 2FA
+tab draws only when it holds something, so it is already invisible; collapsing the states would
+delete the distinction between *Telegram told us* and *I decided*.
+
+There is no separate 2FA **page** — `twofa_required` in `App.tsx` is the operator's own login to
+this application, a different thing entirely.
+
+### Sorting moved to the header
+
+*Sort ascending* and *Sort descending* are gone from the column menu, as asked — but they were
+the **only** way to sort. `toggleSort` had exactly one caller, in that menu, and the header
+button opened the menu rather than sorting. Removing them alone would have removed sorting.
+
+The header label sorts now, which is what the arrow beside it has always implied, and a small
+chevron opens what remains of the menu — the filter, and *Hide column*. A column that cannot
+sort keeps the old behaviour, because for it the menu is all there is.
+
+### Both selling workflows: no gaps
+
+Checked in both directions rather than read:
+
+| | |
+|---|---|
+| sold accounts with no sale row | **0** |
+| sale rows whose account is not sold | **0** |
+| sold accounts with no `sold_offer_id` | **0** |
+| sales missing `sold_at`, `buyer_id` or `price_source` | **0** |
+
+24 sales came from runs and 2 from hand-sales, and both paths write the same complete row. The
+gap was never in the recording; it was that the Sold table displayed none of it.
+
+### Verified
+
+**1,229 tests, 1,224 pass, 5 skipped.** `ruff`, `tsc --noEmit`, `npm run build` clean. The sale
+fields were read back through `list_accounts` against the live database; the two column sets
+were checked by parsing the built arrays.
+
+Still no `.tsx` test runner, and none of this has been seen rendered — the header-sort change in
+particular touches every table in the app and deserves a click before it is trusted.
+
+**The server needs a restart**: the sale fields on the row model are Python.
+
+### Files
+
+`app/server/api/schemas.py` · `app/server/api/routes/accounts.py` ·
+`app/web/src/components/table.tsx` · `app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/api/client.ts` · `SESSION.md`.

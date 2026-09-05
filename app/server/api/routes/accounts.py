@@ -8,7 +8,7 @@ deleted by a request.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import FileResponse
@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from ...domain.errors import NotFoundError
 from ...domain.phones import country_name, mask
 from ...domain.states import Availability
-from ...infra.models import Account, ConversationScan, Proxy
+from ...infra.models import Account, Buyer, ConversationScan, Proxy, Sale
 from ...infra.secrets import secret_box
 from ...infra.vault import Vault
 from ...services import account_files as account_file_reader
@@ -56,6 +56,30 @@ from ..schemas import (
 )
 
 router = APIRouter(prefix="/accounts", tags=["inventory"])
+
+
+def _sales_for(session: Session, accounts: list) -> dict[str, Any]:
+    """The most recent sale for each of these accounts, keyed by phone.
+
+    Only the accounts on this page, and only one query for all of them. An account that was
+    never sold is simply absent, which is what the row model reads as "no sale".
+    """
+    phones = [a.phone for a in accounts if str(a.availability) == "sold"]
+    if not phones:
+        return {}
+    rows = session.execute(
+        select(Sale, Buyer.key)
+        .join(Buyer, Buyer.id == Sale.buyer_id)
+        .where(Sale.account_phone.in_(phones))
+        .order_by(Sale.sold_at.desc())
+    ).all()
+    found: dict[str, Any] = {}
+    for sale, buyer_key in rows:
+        # First wins: the query is newest-first, so a re-sold number keeps its latest sale.
+        if sale.account_phone not in found:
+            sale.buyer_key = buyer_key
+            found[sale.account_phone] = sale
+    return found
 
 
 def _proxy_health(session: Session) -> dict[int, str]:
@@ -132,6 +156,10 @@ def list_accounts(
     # Which of these an operator is already selling by hand — one query for the page, so the row
     # can tell "a run is offering this" from "you left this sale open".
     reserved = manual_sales.open_reservations_for(session, rows)
+    # What each sold account sold for. One grouped query for the page, like the two above —
+    # never one per row. Newest first so an account sold twice (a re-sale after a return)
+    # shows the sale that is current rather than whichever the database happened to return.
+    sales_by_phone = _sales_for(session, rows)
     return Page[AccountSummary](
         items=[
             AccountSummary.from_account(
@@ -141,6 +169,7 @@ def list_accounts(
                 ready=ready_map[a.id][0],
                 blocker=ready_map[a.id][1],
                 hand_sale_offer_id=reserved.get(a.phone),
+                sale=sales_by_phone.get(a.phone),
             )
             for a in rows
         ],

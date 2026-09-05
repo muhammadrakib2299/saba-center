@@ -785,6 +785,22 @@ export type AccountSummary = {
    *  mid-conversation; this distinguishes a sale the operator started and has not finished, so
    *  the row can offer the way back into it. */
   hand_sale_offer_id: number | null;
+
+  /* The sale that ended this account, when there is one. Absent on everything not sold.
+     The row carried nothing about it, so `?availability=sold` showed twenty-six numbers under
+     columns built for stock and not one fact about who bought them. */
+  sold_at: string | null;
+  /** The buyer's key. */
+  sold_to: string | null;
+  sold_price_cents: number | null;
+  /** The buyer confirmed without naming a figure. A zero that means *unknown*, not *nothing*. */
+  sold_unpriced: boolean;
+  /** `app` (a run), `manual` (by hand), `buyer_history` (read back from the buyer's chat). */
+  sold_source: string | null;
+  sold_verified_at: string | null;
+  sold_rejected_at: string | null;
+  /** The buyer will not verify while our session is live — TG GET's "wait 24 hours". */
+  sold_blocked_at: string | null;
 };
 
 export type AccountEvent = {

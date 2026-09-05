@@ -29,11 +29,11 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, **six commits ahead of `origin/dev`** (`f684e69` §161, `c86af9e` §162, `9254dc9` the CI fix, `0de82d5` §163, `ce9d6f4` §164 and §165), pushed and merged to `main` in this session — §165 records how that went. `origin/main` was at `2115a0d` (PR #13, 2026-09-05 09:52Z) when this was written. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Branch** | `dev`, pushed: `origin/dev` is at `f929f61` (§165) plus this record. **PR #14** *dev → main* carries the sixteen commits since PR #13 (§150–§165) and merges on green — after that `origin/main` is level with `dev`; it was at `2115a0d` (PR #13, 2026-09-05 09:52Z) when this was written. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
 | **Tests** | **1,415 — 1,410 passed, 5 skipped, 0 failed** across **118 files**, after §165; before it, 21 failed (§164). The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean |
 | **Schema head** | `c3f9a7e25d18` in code *and* in the database. **44 migrations** |
-| **CI** | The last run on `dev` before this session (`a4fd877`, 2026-09-05 17:07Z) **failed** on the two vault-job assertions `9254dc9` fixed. `main` was green at `2115a0d`. The `server` job runs ~7 min per matrix leg (3.12 and 3.14) |
+| **CI** | **Green on `f929f61`** — run 33987174195 (push, 2026-09-05 19:27Z) and PR #14's run 33987220192: `secrets`, `server (py3.12)` 13m31s, `server (py3.14)` 12m42s, `web`. The run before it (`a4fd877`, 17:07Z) had failed on the two vault-job assertions `9254dc9` fixed. The `server` legs now take ~13 min each, against ~7 in §110–§149 — worth a look at what the suite grew |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
 | **The machine** | 8 GB. With Chrome open the suite errors on Argon2id memory and Node cannot allocate a heap (§164); close the browser before the gates |
 
@@ -14408,5 +14408,10 @@ ruff format --check app tests             212 files already formatted
 `app/server/worker.py`, `tests/test_a_cloud_password_can_be_cleared.py`, `docs/DECISIONS.md`,
 `docs/ARCHITECTURE.md`.
 
-**Then, in the same session:** `dev` pushed, CI watched, `dev → main` merged — recorded below
-once it has happened.
+**Then, in the same session.** `dev` pushed at 01:27 local, `a4fd877..f929f61`. CI on `f929f61`
+— the push run (33987174195) and PR #14's own run (33987220192) — green on all four jobs:
+`secrets`, `server (py3.12)` 13m31s, `server (py3.14)` 12m42s, `web`. The first green `dev`
+since `72e390a`; the `server` legs took thirteen minutes against the seven they used to. PR #14,
+*dev → main: people sign in, price history, sole possession, cloud passwords, and the Settings
+page hears the worker* — sixteen commits since PR #13, §150–§165 — merges on the green of this
+record's own run, as PR #13 did on `72e390a`.

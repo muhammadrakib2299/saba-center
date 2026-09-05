@@ -58,6 +58,21 @@ SIDECAR_EXT = ".json"
 #: not state, so they are quarantined rather than interpreted (docs/MIGRATION.md §3).
 LEGACY_MARKER_EXTS = {".dead_session", ".code_hash"}
 
+#: Files a filesystem writes *about* other files. macOS puts an AppleDouble stub (``._<name>``)
+#: beside everything it copies onto a non-Apple volume, so a delivery that passed through a Mac
+#: or a phone carries one per file: ``._905376195445.json`` strips to the same phone as the real
+#: pair and holds 4 KB of binary where the JSON should be. Left in, they cost twice — the folder
+#: reads as twice its true size (564 candidates over 460 real ones on the 2026-09-05 batch), and
+#: each stub is then filed in quarantine *under a live account's number* as a bad sidecar — 168
+#: rows against 84 numbers that in fact imported cleanly, on that same batch. They
+#: describe the transfer, not an account, and are dropped rather than reported file by file
+#: (**B20** still holds: dropped from the scan, never from the disk).
+_NOISE_NAMES = {".ds_store", "thumbs.db", "desktop.ini"}
+
+
+def _is_filesystem_noise(name: str) -> bool:
+    return name.startswith("._") or name.lower() in _NOISE_NAMES
+
 
 @dataclass
 class ImportItemResult:
@@ -104,18 +119,71 @@ class _Candidate:
     extras: list[Path] = field(default_factory=list)
 
 
-def scan(root: Path) -> tuple[list[_Candidate], list[str]]:
-    """Group a directory's files by filename stem. Pure enough to test on its own."""
-    grouped: dict[str, _Candidate] = {}
-    warnings: list[str] = []
+#: Directories that hold no accounts and are never worth walking into. `__MACOSX` is the
+#: archive-shaped sibling of the `._*` stubs; the rest are tool state.
+_SKIP_DIRS = {
+    "__macosx",
+    ".git",
+    ".svn",
+    "node_modules",
+    "$recycle.bin",
+    "system volume information",
+}
 
-    for entry in sorted(root.iterdir()):
+#: How deep to look. A delivery organised by country is one level; two is room for
+#: `Batch/Country/Provider`. Bounded so a folder pointed at a whole drive cannot walk it.
+MAX_SCAN_DEPTH = 4
+
+
+def _walk(root: Path, depth: int = 0):
+    """Every file under ``root``, subfolders included, deepest-last and stable."""
+    try:
+        entries = sorted(root.iterdir())
+    except OSError:  # pragma: no cover - unreadable directory
+        return
+    for entry in entries:
         if entry.is_dir():
+            if depth >= MAX_SCAN_DEPTH or entry.name.lower() in _SKIP_DIRS:
+                continue
+            yield from _walk(entry, depth + 1)
+        else:
+            yield entry
+
+
+def scan(root: Path) -> tuple[list[_Candidate], list[str]]:
+    """Group a delivery's files into pairs, **subfolders included**.
+
+    This walked one level and skipped every directory, which was right for the flat deliveries
+    the predecessor produced and silently wrong for the shape an operator actually keeps:
+    `Batch-02-05-Sept-2026` was reorganised into 24 country folders holding 459 pairs, and
+    pointing the importer at it found **nothing** — zero candidates, zero warnings, and an
+    import that reported success having done nothing at all. A folder of accounts one click
+    away from where you looked is the worst possible thing to be silent about.
+
+    Pairs are grouped by **directory and stem**, not stem alone. Two folders may hold the same
+    number — a delivery split by country and then re-sorted, the same account filed twice — and
+    keying on the stem alone would pair *one folder's session with another folder's sidecar*.
+    In a flat folder every entry shares a parent, so this is exactly the old behaviour.
+    """
+    grouped: dict[tuple[str, str], _Candidate] = {}
+    warnings: list[str] = []
+    noise = 0
+    folders: set[str] = set()
+
+    for entry in _walk(root):
+        if _is_filesystem_noise(entry.name):
+            noise += 1
             continue
         stem, ext = entry.stem, entry.suffix.lower()
         phone = phones.normalise_phone(stem)
+        try:
+            where = entry.parent.relative_to(root).as_posix()
+        except ValueError:  # pragma: no cover - defensive
+            where = ""
+        if where and where != ".":
+            folders.add(where)
         candidate = grouped.setdefault(
-            stem, _Candidate(stem=stem, phone=phone, session=None, sidecar=None)
+            (where, stem), _Candidate(stem=stem, phone=phone, session=None, sidecar=None)
         )
         if ext == SESSION_EXT:
             candidate.session = entry
@@ -125,6 +193,19 @@ def scan(root: Path) -> tuple[list[_Candidate], list[str]]:
             candidate.extras.append(entry)
         else:
             warnings.append(f"ignored unrelated file: {entry.name}")
+
+    if noise:
+        warnings.append(
+            f"ignored {noise} filesystem metadata files (._*, .DS_Store, Thumbs.db) — "
+            "these describe how the folder was copied, not accounts"
+        )
+    if folders:
+        # Said out loud, because "found 459" from a folder that looks empty needs a reason.
+        warnings.append(
+            f"read {len(folders)} subfolder(s) as well as the top level: "
+            + ", ".join(sorted(folders)[:6])
+            + (" …" if len(folders) > 6 else "")
+        )
 
     return list(grouped.values()), warnings
 
@@ -149,6 +230,13 @@ class PreviewItem:
     proxy_code: str | None = None
     """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported"""
     proxy_detail: str | None = None
+    proxy_provider: str | None = None
+    """``kookeey`` · ``other`` · ``none``. Which provider this pair's exit belongs to.
+
+    An account on another provider imports and dials like any other, so this is not a
+    blocker — but it is worth seeing before the import rather than discovering later, because
+    the credential templating and the *Fresh exit* recovery path are both composed from
+    kookeey's own password grammar and do nothing for anything else."""
 
 
 @dataclass
@@ -253,11 +341,13 @@ def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) ->
         if sidecar is None:
             continue
         if sidecar.proxy is None:
+            item.proxy_provider = proxy_service.NO_PROVIDER
             item.proxy_code = "no_proxy"
             item.proxy_detail = "this pair would dial over your own IP"
             report.proxy_failing += 1
             continue
         item.proxy_label = f"{sidecar.proxy.host}:{sidecar.proxy.port}"
+        item.proxy_provider = proxy_service.provider_of(sidecar.proxy.host)
         result = results.get(proxy_service.probe_key(resolved[item.stem]))
         if result is None:
             continue
@@ -272,6 +362,40 @@ def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) ->
     }
     for label, detail in sorted(failing):
         report.warnings.append(f"exit {label}: {detail}")
+
+    foreign = sorted(
+        {
+            item.proxy_label
+            for item in report.items
+            if item.proxy_provider == proxy_service.OTHER_PROVIDER and item.proxy_label
+        }
+    )
+    if foreign:
+        report.warnings.append(
+            f"{len(foreign)} exit(s) are not on the configured provider ({', '.join(foreign[:3])}"
+            + (" …" if len(foreign) > 3 else "")
+            + "). They import and dial normally, but *Fresh exit* cannot rescue them and their "
+            "credentials are not templated — kookeey's password grammar is what both are built on"
+        )
+
+
+def _read_sidecar(path: Path, *, fallback_phone: str) -> Sidecar:
+    """Parse one sidecar so that every way it can fail arrives as an exception the callers
+    already handle.
+
+    ``read_text`` raises ``UnicodeDecodeError`` on a file that is not text at all — an
+    AppleDouble stub, a truncated copy, an image someone renamed ``.json``. It is a
+    ``ValueError`` but *not* a ``JSONDecodeError``, so it escaped the handler at both call
+    sites and failed the **whole folder**: one 4 KB stub returned a 500 from
+    ``/imports/preview`` and 456 good pairs became unpreviewable. Same shape as the numeric
+    ``api_hash`` bug, arriving from a different direction — so the fix is the same one, in
+    the one place both callers share.
+    """
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise SidecarError(f"not text at all — {exc.reason} at byte {exc.start}") from exc
+    return parse_sidecar(json.loads(text), fallback_phone=fallback_phone)
 
 
 def _preview_one(session: Session, cand: _Candidate) -> tuple[PreviewItem, Sidecar | None]:
@@ -341,8 +465,7 @@ def _preview_one(session: Session, cand: _Candidate) -> tuple[PreviewItem, Sidec
         )
 
     try:
-        raw = json.loads(sidecar_file.read_text(encoding="utf-8-sig"))
-        sidecar = parse_sidecar(raw, fallback_phone=cand.phone)
+        sidecar = _read_sidecar(sidecar_file, fallback_phone=cand.phone)
     except (OSError, json.JSONDecodeError, SidecarError) as exc:
         return (
             PreviewItem(cand.stem, cand.phone, masked, "unreadable", f"bad sidecar: {exc}"),
@@ -1050,8 +1173,7 @@ class Importer:
             )
 
         try:
-            raw = json.loads(sidecar_file.read_text(encoding="utf-8-sig"))
-            sidecar = parse_sidecar(raw, fallback_phone=cand.phone)
+            sidecar = _read_sidecar(sidecar_file, fallback_phone=cand.phone)
         except (OSError, json.JSONDecodeError, SidecarError) as exc:
             self._quarantine(
                 session,

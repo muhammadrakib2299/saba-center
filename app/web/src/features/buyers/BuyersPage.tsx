@@ -287,6 +287,9 @@ function BuyerCard({
       footer={<PinnedPeer buyer={buyer} />}
     >
       <div className="grid grid-cols-2 gap-x-4">
+        <Row label="Short name">
+          <ShortName buyer={buyer} />
+        </Row>
         <Row label="Transport">{buyer.transport.replace(/_/g, " ")}</Row>
         {/* Two populations, never added together.
             A buyer keeps separate books per Telegram account and so does this card. The
@@ -839,6 +842,75 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
  * Turning it **on** is the direction that costs something, so that is the direction that
  * asks. Turning it off is always safe and takes effect immediately.
  */
+/** The buyer's name where a column has no room for `display_name`.
+ *
+ *  Editable here because it is a **preference**, not a fact. *BOT - STAR* to *Bot star* is a
+ *  rule anyone would agree on; *TG GET* to *Tg_gete* is what this operator wants to read, and
+ *  a preference belongs somewhere they can change it rather than in a function they cannot.
+ *  Inventory's *Worth* cell is the one place it shows: a hundred and fifty pixels, on every
+ *  row, where `TG-LioN | API` truncates to `TG-LioN | A…`.
+ *
+ *  Emptying it is allowed and means *use the display name* — so this can never leave the cell
+ *  blank, only put the long name back. */
+function ShortName({ buyer }: { buyer: BuyerSummary }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const save = useMutation({
+    mutationFn: (value: string) => api.patchBuyer(buyer.key, { short_name: value }),
+    onSuccess: (updated) => {
+      setDraft(null);
+      queryClient.invalidateQueries({ queryKey: ["buyers"] });
+      toast.success(
+        "Short name saved",
+        updated.short_name
+          ? `Inventory's Worth column now reads ${updated.short_name}.`
+          : `Cleared — Inventory falls back to ${updated.display_name}.`,
+      );
+    },
+    onError: (error) => {
+      setDraft(null);
+      toast.error("Could not save that", problemOf(error)?.detail);
+    },
+  });
+
+  const current = buyer.short_name ?? "";
+  const value = draft ?? current;
+
+  return (
+    <input
+      aria-label={`Short name for ${buyer.display_name}`}
+      title="How this buyer is drawn in Inventory's Worth column. Empty falls back to the full name."
+      value={value}
+      maxLength={40}
+      placeholder={buyer.display_name}
+      disabled={save.isPending}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => {
+        if (draft === null || draft.trim() === current) {
+          setDraft(null);
+          return;
+        }
+        save.mutate(draft.trim());
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+        // Escape reverts, the way the Inventory note cell does — one gesture for "no".
+        if (event.key === "Escape") {
+          setDraft(null);
+          event.currentTarget.blur();
+        }
+      }}
+      className={cx(
+        inputClass,
+        "h-[22px] w-full max-w-[150px] px-1.5 text-[11.5px]",
+        save.isPending && "opacity-60",
+      )}
+    />
+  );
+}
+
 function LiveRunsSwitch({ buyer }: { buyer: BuyerSummary }) {
   const queryClient = useQueryClient();
   const toast = useToast();

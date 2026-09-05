@@ -37,7 +37,9 @@ one irreversible button feel deliberate. Everything else is subtraction.
    * **The page icon** — the same glyph the rail was showing, in the one spot the title needs.
    * **The title itself.** It is `sr-only` now, not deleted: a screen reader has no rail to
      look at, and a page with no `h1` has nothing to announce. Drawn, it was the third thing
-     on screen saying *Prices*.
+     on screen saying *Prices*. — *Reversed on 2026-09-05 (§150): the space beside the title
+     now carries page state, and a chip floating alone at the left edge of an unlabelled bar
+     has nothing to be beside. It is drawn again, and still the `h1`.*
    * **The search box, everywhere but the Dashboard.** It is how you *leave* a page, which is
      a thing you do from the screen you arrive at rather than the one you are working in.
      Drawn on nine headers it was nine copies of one affordance; it is wider on the one that
@@ -141,22 +143,191 @@ has 2FA · stale · import · search.
 `sellable` account with a dead exit is still `sellable`, so folding the two into one
 parameter would show a subset of a subset that no control on screen describes.
 
-Columns: select · Phone (masked) · Country (flag + ISO, marked when `ambiguous` — **R4**) ·
-Availability · Liveness · **Best price now** (buyer + $, from the matrix) · Last verified
-(relative + stale badge) · 2FA · Offers · Imported · Proxy dot.
+Columns: select · # · **Registered & imported** (both in one cell) · **Number** (in full, with
+copy) · **Country** (flag + name + dial · ISO, marked when `ambiguous` — **R4**, with copy) ·
+Status · Ready · Health · **Worth** · **Note** · actions.
 
-Row actions: open drawer · verify · **try a fresh exit** · hold/release · set a fate · copy phone.
-Bulk: verify · **fresh exit** · **Sell selected →**.
+**Registered & imported carries both halves of a date** (2026-09-05, §153), stacked (§154):
+
+    REG 05 Sep 2026        IMP 05 Sep 2026
+        12:30 · 2h ago         02:30 · 4h ago #4
+
+It had only the clock, which is the wrong half to keep alone: *2h ago* cannot be matched against
+a delivery folder, a line in a buyer's chat or another screen, and an absolute stamp alone makes
+the reader do the arithmetic this table exists to save them. The date leads because it is the
+one you compare; the time and the age sit under it in fainter type, for the glance that only
+wants freshness. `#4` is the import the account arrived in, so a whole batch traces back to its
+folder.
+
+On one line this needed **240px** of a table with no spare width. Stacked it is the **150px**
+the column always had — the same two facts, in a quarter of the room.
+
+**Worth says three things** (2026-09-05, §152), where it used to say one price and one name:
+
+* **The price**, at the best live offer for that country.
+* **Who pays it — all of them.** Buyers tie: three pay $1.00 for Germany, and naming whichever
+  the price list yielded first read as a decision that had been made when the choice was free.
+  Worse, filtering by *best buyer* hid the row from the two who would pay exactly the same. Ties
+  are drawn together with a `=`, and the filter matches **any** of them (`filterValue`, a column
+  may match on several values now).
+* **The next best**, underneath. One number cannot answer *what is this country still worth if
+  that buyer fills up*, and that question had nowhere to be asked.
+
+The names are **short names** (`buyers.short_name`), because `TG-LioN | API` truncates to
+`TG-LioN | A…` in this cell — the one place a buyer is read most often was the one place it
+could not be read. Not derived: *BOT - STAR* → *Bot star* is a rule, but *TG GET* → *Tg_gete*
+is a preference, so it is a column an operator edits on the Buyers page. `NULL` falls back to
+the display name, so a buyer added later reads correctly without anyone remembering it exists.
+
+On **Sold**, the three columns about stock — *Ready*, *Health*, *Worth* — give way to five
+about the sale: **Buyer · Price · Paid · How · Sold**. They said nothing about a number that
+has already gone, and the row carried no sale facts at all until §147.
+
+**Note** is two or three words, typed in the table and saved on blur. `PATCH /accounts/{phone}`
+has taken `notes` since P0; what it never had was a place on a *list*, which is exactly when a
+note is worth writing.
+
+Sorting is a click on the heading; the chevron beside it opens the filter and *Hide column*.
+The toolbar's **Filters** button is off here — every column carries its own. Country and *Worth*
+build their choices from **the rows in view**, each with a count, because a filter offering a
+country that is not on the page is offering to empty the table.
+
+**The Worth filter did nothing at all** until 2026-09-05 (§152), and the cause was structural
+rather than local. `onFiltersChange` was all-or-nothing: providing it told the table the
+*server* had filtered, so the table applied none of them itself — and Inventory's handler read
+`country` and `liveness` and dropped every other key on the floor. *Worth* is derived in the
+browser from the live price list, which the API knows nothing about, so picking a best buyer
+set a chip, changed nothing, and read as broken.
+
+Filtering is now **per column, not per table**. A column marked `serverFilter` is the parent's
+to turn into a request; every other one is applied where its value actually lives. Client-side
+keys ride in the URL under `col.<key>`, so they survive a reload and a shared link like every
+other filter on this page, and a view emptied by one gets *"No row matches — clear a filter"*
+rather than the parent's *"no accounts yet"*, which was a different and wrong sentence.
+
+**Sorting had the same hole, and §153 closed it.** `onSortChange` made the table sort nothing
+itself, and Inventory answered a key it had no server column for by clearing the sort — so
+*Worth* carried a `sortValue` that nothing could ever call, and the five Sold columns declared
+`sortable` and did nothing when clicked. `serverSort` marks the five the API orders
+(`SERVER_SORT`); everything else is ordered in the browser and rides in the URL as `col.sort`.
+
+**One icon per heading, and it is the state** (§154). There were up to three — a funnel, a sort
+indicator and a menu chevron — and all three answer the same question: *is anything set on this
+column, and where do I change it*. So one glyph, always in the same place, always the way in:
+
+    ↑ ↓        sorted, and which way        (accent)
+    funnel     filtered                     (accent)
+    ⌄          neither — there is a menu    (faint)
+
+It is drawn on every heading whose menu holds something. Before §153 it needed the column to
+sort as well, so *Health* and *Worth* — filterable, not sortable — had a menu with nothing
+pointing at it, and the only way in was to click a label that looks exactly like the labels that
+sort.
+
+**Heading text is `--c-ink` and stays there** (§153, finished in §154). The operator noticed
+*Registered & imported* reading stronger than its neighbours and asked for that everywhere. Two
+causes, and the first fix only got one: the others were `--c-muted` grey, *and* the sorted
+column's label turned accent. Every heading is ink in every state now, and the icon carries
+sorted-or-filtered — which is what makes it a signal rather than a second thing to read.
+
+**No prose at the top of a filter menu** (§154). `column.title` opened every menu as a
+paragraph explaining a heading that already says the same thing in two or three words, and prose
+above a control is prose people learn to skip. It is the heading cell's own `title` now — where
+you go looking when a column name is not enough — and on a sortable column that is a gain, not a
+move: the label's tooltip said *"Sort by …"*, so the sentence was not reachable at all.
+
+The number is shown whole rather than masked (2026-09-05, §140). It is the value this table
+exists to be read for — matched against a line in a buyer's chat, where it appears in full —
+and `+3469…8320` matches nothing. No secret moved with it: **I7** governs passwords,
+`api_hash` and auth keys, and a phone number is none of those. Country carries the same
+hover-to-copy control as the number, for the same reason: both get typed into a buyer's chat
+by hand.
+
+**Paging sits beside View**, top right, as an icon stepper; the footer keeps the count and the
+total **Worth** of the rows in view.
+
+**The page is flush** (2026-09-05, §153) — `PageFill flush`, and the panel gives up its radius,
+its outer border and its shadow with it. This screen is one table filling the window, not a set
+of cards floating on the background, so the 12px gutter was a stripe of empty app colour between
+the table's own border and the rail, the topbar and the status strip; a rounded corner against a
+straight edge reads as a misalignment rather than as breathing room. It is a prop rather than a
+class because `cx` is a plain join: `p-3 p-0` leaves both in the list and the winner is whichever
+Tailwind emitted last. Pages that *are* a set of cards — the Dashboard, Buyers — keep the gutter.
+
+**2FA is not a column here.** It was one until §140 and earned its place when a 2FA gap was
+the common blocker; the Ready column now names that blocker in the row itself, so the glyph
+was a second answer to a question already answered. The server still honours `has_2fa`, and a
+URL carrying it shows a removable chip.
+
+**Row actions are grouped** (2026-09-05, §152). It was a flat list of eleven items with one
+divider — *Open details* next to *Move to Deleted*, six near-identical fates at the bottom, and
+nothing saying it held four different kinds of decision. The headings are those four questions:
+
+    Open details
+    Sell it            Sell by hand · Get the login code
+    Check it           Verify now · Try a fresh exit
+    Move it            Hold back / Put back to sellable · the five fates
+    Finish the sale    Sign out          ← only on a sale that never signed out
+
+The fates are the **sell-by-hand drawer's five**, imported rather than re-listed, so one account
+offers the same choices wherever the operator reaches it. (Six became five when Frozen/Banned
+and Dead/Deleted were merged at the operator's request; this menu had never caught up. The
+*stored* dispositions are still all six — what merged is the choice, not the data.)
+
+**Sign out** is the only item here that destroys anything, so it is last, on its own, behind a
+confirmation, and drawn only on a row that needs it: a sale whose credential is still signed in.
+TG GET will not credit while our own session is live, which is what the Sold tab has been
+calling *blocked* with nothing on the row to act on. It is **not a new door** — it re-runs
+`POST /offers/{id}/settle`, the resume that already existed, through the same confirm token, the
+same hash-verified archive and the same account-scoped safety window (**D48**). There is no way
+here to sign out an account that was never sold, and there should not be.
+
+**Bulk actions.** Verify · **Sell selected →** · and a **More** menu carrying the same moves
+over the whole selection, in the same order and the same words as the row menu: fresh exit, hold,
+release, and the five fates. Ticking twelve accounts and then opening twelve separate menus to
+move them was the selection being thrown away at the moment it became useful. *Sign out* is
+deliberately **not** in it: it is per-sale, needs that sale's own token, and a bulk version would
+be one click that destroys twelve credentials.
+
+**The page ticks what can be sold** (2026-09-05, §138). Arriving asks *"what can I sell?"*, the
+view already opens on **Sellable**, and `readiness.evaluate` has answered that question per row
+since P7 — so the rows the server calls `ready` are ticked on arrival and the operator starts
+from the answer rather than from an empty column. Seeded **once per view**, and only from rows
+that belong to that view: a poll must never tick back a row the operator has just unticked, and
+`placeholderData` keeps the previous page on screen while the next one loads, so seeding from it
+would tick numbers nobody is looking at. Ticking is not a decision — nothing on the selection
+bar acts without a further click, and *Sell* still passes the buyer's live-runs switch, a
+server-issued token over the exact set, and the buyer's name typed out (**D48**).
+
+Beside the count, the bar says what the ticks have in common — *ready to sell*, or *N cannot be
+sold yet* the moment a blocked row is ticked by hand — because a count the page produced with no
+reason beside it is the screen asserting something it has not said.
+
+**And it says what cannot, and why.** The table footer, beside the paging, carries the split:
+*N ready to sell · N blocked — 3 no buyer wants it · 1 someone else is still signed in*. Each
+blocked account is counted once, against the **first** thing standing in its way, so the leading
+entry is the single fix that frees the most stock — the same rule the imports report counts by,
+in the same words (`components/readiness.ts`, one home for all seven since §138). Not under the
+heading: §121 took eight summary lines out of eight page headers, which is where the eye learns
+to skip a block.
+
+**Ready for nobody.** Readiness asks seven questions about the *account* and none about the app,
+so with no connected Telegram account every sellable row still reads *ready*, the rail badges the
+count, and the run refuses at the confirmation modal. A warning banner says so where the stock
+is, links to *Telegram accounts*, and the page ticks nothing while it stands.
 
 **Fresh exit** is the recovery for an `unreachable` account: it gives the account a new exit IP
 in its own country and re-verifies it, and a proved sign-in turns it sellable on its own
-(**D43**, `services/reproxy.py`). When a page holds unreachable accounts the header carries a
-**Fresh exit · N** button that hands exactly those to the re-proxy in one click — the answer to
-"why is it unreachable, and how do I fix it".
+(**D43**, `services/reproxy.py`). The header carries a **Fresh exit · N** button whenever the
+inventory holds any, and it acts on **all** of them — `POST /accounts/reproxy:unreachable`, which
+takes no phone list because the query is the set. It used to hand over the *rows in view*, so a
+delivery whose unreachable accounts spanned three pages needed a click a page and the count on
+the button described one of them (§138). A number already waiting for a re-proxy is not queued
+twice.
 
 State quick-tabs sit above the table with live counts:
 **All · Ready · Sellable · [Unverified] · [2FA] · [Held] · [Offered] · Sold · [Banned] ·
-[Frozen] · [Dead] · [Deleted] · [Set aside]**.
+[Frozen] · [Dead] · [Deleted] · [Waiting] · [Duplicate] · [Set aside]**.
 
 In the ordinary case that is four tabs. The bracketed ones appear only when they hold
 something.
@@ -333,6 +504,14 @@ There is no longer a dedicated Sell screen. Selling now begins where the stock a
   the selection is the limit — and no second confirmation stacked on top, because a warning
   shown twice is a warning read once. Runs through the unchanged `POST /sell/runs/preview`
   (which issues the confirm token) and `POST /sell/runs`.
+  **The re-offer lives in that list** (2026-09-05, §138). **B6** blocks a second offer of one
+  number to one buyer and reserves the deliberate re-offer to the operator, who had no way to
+  make it: `retry_tried` existed on both requests and nothing in the browser sent either. A
+  checkbox appears under the skipped numbers when any of them is `already_offered` — read off
+  the skip's `kind`, never its sentence, which names the buyer — and it re-runs the preview,
+  because the preview is what mints the token and a token over the un-retried set refuses the
+  retried run. Off by default, and reset with the buyer: *"already offered"* is a fact about a
+  pair, so an answer given for one buyer cannot outlive it.
 - **A single account.** Its own drawer carries a manual-sale flow for one number.
 
 The **buyer × country price matrix** — the old page's best idea — was not lost: it is the
@@ -358,10 +537,79 @@ it shows three things:
   code is never in it: the hand-over reads *"«login code»"*, and a green line says *code received
   and submitted through the authorized flow* without ever showing the value.
 
+**The console can be put away** (2026-09-05, §155). A minimise control sits beside the close
+one, and a minimised run waits as a pill at the bottom right — buyer, `done/total`, money — one
+click from being open again. Closing a console was always safe (the run carries on either way)
+but it never *read* as safe, so an operator with something live on screen left it open and could
+not use the table underneath. Minimising says out loud what closing only implied. On `/runs`
+minimise simply closes: the board behind the dialog is already the list of everything running,
+drawn larger, and a dock of pills over a board of cards would be the same runs twice.
+
+**Start another run**, on the left of the same footer. Runs overlap one per connected account,
+and the moment an operator learns that is the moment they are watching one — so the offer
+belongs here rather than only on a table they would have to close this to reach. It minimises
+the current console, clears the ticks (the accounts that started *this* run are exactly the ones
+the next must not take) and hands the page back. It is drawn only while this run is live, and
+disabled with the reason when every connected account is already selling — the same arithmetic
+`run_offers` does, said early enough to be useful instead of as a refusal.
+
+**A progress bar under the title**, which does not scroll. The accounts table grows with the run,
+and on a batch of twenty the header figures were the first thing off the top — so *how far
+through is this* had become a scroll. It fills on offers that have **finished**, not on
+`offered`, for the reason the board's does.
+
+**The header line said two contradictory things** until §155: *"0 of 3 offered · 1 sold"*. Every
+counter on the run row was written once, after the loop, so during a live run they all read zero
+— above a sale the same row had already booked. `_publish_progress` now writes the tally after
+each account. The subtitle drops the offered count entirely and leads with what was **booked**,
+because that is the figure a person watching a run is actually asking about.
+
+**`settlement:archived` no longer reaches the screen.** `settlement._journal` stamps each step of
+the one-way door into `error_detail` so a worker that dies part-way through resumes where it
+stopped — load-bearing, and it keeps being written. What it must not do is appear raw under the
+heading where an *error* would go: an operator reading `settlement:archived` beside a live sale
+has no way to know it is progress rather than a fault. The five steps have sentences now.
+
 **Stop after this account** is in the footer while a run is going — `POST /sell/runs/{id}/stop`,
 which halts after the current offer settles and never mid-settlement. The run id is not known
 when the run is requested (the worker creates the row when it claims the task), so the page
 watches the run list briefly and opens on the newest run that began after the click.
+
+**The board — every workflow at once** (2026-09-05, §150). Runs overlap since §148 — one per
+connected Telegram account — so *"how is the run going"* became *"how are the three going"*, and
+a modal cannot answer that: it is singular by construction, and opening the second closes the
+first. `/runs` is the answer. One card per workflow, laid out in a grid, each carrying the four
+things an operator leans in to check — **who it is selling to** (the buyer, and through which of
+our accounts, which is the only thing telling two same-buyer runs apart), **how far it has got**,
+**what it is doing this second**, and **what it has earned**. The two controls that matter are on
+the card: *Open* (the console, unchanged) and *Stop*.
+
+The *Now* box is the point of the page, and it obeys **D44** like everything else: it prints the
+account in flight, the buyer's own step, and **the clock since it reached that step** — because
+a run held nine minutes at *Waiting for the buyer to ask* and one that arrived a second ago are
+the same card without it, and the first is the one worth looking at. It is empty, in words, when
+the run has not reached an account yet; a finished run has no *Now* at all.
+
+The progress bar fills on **`done`, not `offered`**. `offered` counts what went out, and the last
+account is still mid-conversation when that counter moves — a bar built on it reads complete
+while the buyer is still typing. Both figures are shown; only one fills the bar.
+
+One request draws the whole board (`GET /sell/runs/live`, 2.5s while anything is live, 20s
+otherwise). The obvious build — `GET /sell/runs/{id}/live` per card — re-sends every offer's
+full transcript for every run, twice a second, to draw one line of text.
+
+The way in is a **Live runs** button in the Inventory header, beside the page title, which
+appears only while something is selling and carries the count. It replaced the row of run chips
+that sat above the table: that was the same list in less room, and two lists of the same runs on
+one screen is one too many. Finished runs stay on the board under *Earlier*, and the command
+palette reaches it when nothing is live — without both, the page would be unreachable on exactly
+the day you want to read what a run did.
+
+**The page titles came back** (2026-09-05). They were `sr-only` from §1.4 — the rail names the
+page two hundred pixels to the left, so a heading repeating the word earned nothing. What changed
+is that the space beside the title now carries page state, and a chip floating alone at the left
+edge of an unlabelled bar has nothing to be *beside*. The title is what makes that row read as
+this page's own.
 
 **Every run has a way back** (2026-09-01, §96). The run the console watches lives in the URL
 (`/inventory?run=<id>`), so a reload mid-run comes straight back to it and a closed console is
@@ -413,10 +661,26 @@ it into a live-price screen made a current-price surface read as half a stock re
 
 ### 4.5 Sales
 
-- A date range that is **always visible and always applied** (**C8**), defaulting to 30 days
-  with "all time" one click away.
-- Totals: count, gross, promised, adjustments, net. Per-buyer cards with the buyer's **own**
-  balance/pending beside our figure (**B31**).
+- A date range that is **always visible and always applied** (**C8**), **defaulting to all of
+  it** (2026-09-05, §141). It defaulted to three days, which is the right window for *did last
+  night get paid* and the wrong one for the page that is meant to be the record: three days was
+  79 of 734 sales here, and a narrow default reads as an empty ledger rather than a filtered
+  one. The API had the same bug more quietly — omitting `from` meant thirty days, so the total
+  shrank every day as the window slid forward. Both mean everything now.
+- **Money is split by what happened to it, never summed into one figure** (§141). *Verified* is
+  what the buyer confirmed; *Pending* is agreed, still inside its window, and still refusable.
+  A single *Net* tile answered *what was agreed* and was read as *what came in* — on the
+  operator's own books that is $430.14 against $414.94 received, and on the dashboard $17.00
+  against $1.80. Tiles: **Sales · Verified · Pending · Paid under quote · Not stated**.
+- **"Not stated" is a state, not a zero.** BOT - STAR confirms a sale on an inline button,
+  which is not message text, so 144 real confirmed sales here carry no amount. They count as
+  sales and move no money total. *Average sale* stood where *Not stated* now does and was
+  removed by request: it was one number over two populations, and the honest version needed a
+  footnote longer than the tile.
+- **Show: All · Verified · Pending · Not stated** beside the range — one control, not the
+  Filters panel that came off this page by request. Each tile names a population and this is
+  how it opens; it filters rows already loaded, so it cannot disagree with the tiles above.
+- Per-buyer cards with the buyer's **own** balance/pending beside our figure (**B31**).
 - Table: date · phone (masked) · country · buyer · **quoted** · **paid** · verification
   (Verified ✓ / Pending) · **Window** · price source (`bot` / `parsed` — legacy rows visibly
   different, **F4**) · receipt.
@@ -802,7 +1066,7 @@ table."*
 One toolbar instead of three filter surfaces. Left to right: a search box (`/` focuses it),
 **quick tabs** for the one dimension everyone filters by (state, with counts), a **Filters**
 panel listing every filterable column — countries as a checklist with full names, states as
-any-of, health and 2FA as one-of — and chips for whatever is applied. On the right: the
+any-of, health as one-of — and chips for whatever is applied. On the right: the
 count, **View** (columns, compact rows, stripes, row numbers, all remembered per table).
 
 Headings are menus: sort ascending or descending, a filter for that column, hide. The sort

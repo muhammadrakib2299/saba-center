@@ -1,0 +1,55 @@
+/**
+ * Readiness in the operator's words — the one place `services/readiness.py`'s check keys are
+ * translated into English.
+ *
+ * There were two copies. The Imports report kept one in `features/imports/vocabulary.tsx`
+ * and Inventory kept another at the top of `InventoryPage.tsx`, and they had already drifted:
+ * §119 added `other_sessions` to the imports map after the Batch07 report read *"3
+ * other_sessions"* on the operator's screen, and nobody added it to Inventory — so the same
+ * account, blocked on the same check, read *"someone else is still signed in"* in one screen
+ * and the raw column name in the other. A vocabulary with two homes is a vocabulary that
+ * disagrees with itself; this is the home.
+ *
+ * Two lengths, because the two screens have different room and the same fact has to fit both.
+ * A **pill** in a 132px table column is `whitespace-nowrap` at 9.5px and takes about twenty
+ * characters; the report's blocker list is a full-width row at 11.5px and can take a
+ * sentence. Both are derived from one exhaustive record below, so a key can never have a
+ * short label and no long one.
+ *
+ * `BLOCKER` is typed `Record<BlockerKey, …>`, which is what makes it exhaustive *by
+ * construction* rather than by comment: add a check to `readiness.py`, add its key to
+ * `BlockerKey`, and the build fails until both words exist.
+ */
+
+/** Every key `services/readiness.py` can return as an account's first failed check. */
+export type BlockerKey =
+  | "credentials"
+  | "exit"
+  | "alive"
+  | "other_sessions"
+  | "twofa"
+  | "country"
+  | "buyer";
+
+const BLOCKER: Record<BlockerKey, { pill: string; sentence: string }> = {
+  credentials: { pill: "no API credentials", sentence: "no API credentials" },
+  exit: { pill: "exit not working", sentence: "exit not working" },
+  alive: { pill: "not verified yet", sentence: "not verified yet" },
+  other_sessions: { pill: "another session", sentence: "someone else is still signed in" },
+  // Not "2FA password missing", which Inventory used to say: what is missing is the *cloud
+  // password*, and calling it a 2FA password reads as though a six-digit code went astray.
+  twofa: { pill: "no cloud password", sentence: "cloud password we do not hold" },
+  country: { pill: "country unresolved", sentence: "country unresolved" },
+  buyer: { pill: "no buyer wants it", sentence: "no buyer wants it" },
+};
+
+/** The short form — for a pill in a table column. Indexable by any string; a key with no
+ *  translation is absent rather than wrong, so a caller can fall through to the raw one. */
+export const BLOCKER_LABEL: Record<string, string> = Object.fromEntries(
+  Object.entries(BLOCKER).map(([key, words]) => [key, words.pill]),
+);
+
+/** The long form — for a list with a line to itself. */
+export const BLOCKER_SENTENCE: Record<string, string> = Object.fromEntries(
+  Object.entries(BLOCKER).map(([key, words]) => [key, words.sentence]),
+);

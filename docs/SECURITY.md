@@ -117,6 +117,26 @@ audited, per-account bypass, and it says so below:
     which is the point of the window. The change is flagged `danger_off` and audited, so *who
     turned the guard off, and when* is answerable from the Activity log.
 
+    **And that audit trail is what found the next three problems** (2026-09-05, §151). It showed
+    the guard switched off and back on three times in two days, once for 31 minutes during which
+    five accounts were signed out with no guard on any of them. Nothing had refused a sale —
+    there is not one `telegram.safe_mode` error in this installation's history. The application
+    was *asking* for it: the Getting Started checklist marked its last step done only when safe
+    mode was **off**, in a step whose own description read *"Safe mode stays on"*. That condition
+    was a leftover from before **D48**, when the guard genuinely was a session-wide switch.
+
+    Two more, found in the same pass and fixed with it:
+
+    * The `log_out()` guard — item 10 above, the last lock on the one door that cannot be
+      reopened — **had no test**. `FakeGateway.log_out` signed out unconditionally, so the check
+      in `TelethonAccountSession` could have been deleted with a green suite. The fake now
+      enforces the guard exactly as the adapter does, and refusal is asserted directly.
+    * The defuse window was **90 seconds against a 300-second lease ceiling**. `settle_offer`
+      carries an `account_id`, and **B23** makes `claim_one` skip a task whose account is
+      already leased — so a sign-out queued while that number is being verified waits, and could
+      outlive its own window. It is 360 seconds now, and a test asserts it stays above
+      `worker.LEASE_SECONDS`.
+
 ## 6. Input and output handling
 
 - All input validated by Pydantic at the edge; no raw dict reaches a service.

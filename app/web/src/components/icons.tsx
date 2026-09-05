@@ -82,6 +82,7 @@ import {
   LogOut,
   Megaphone,
   MessageSquare,
+  Minus,
   Monitor,
   Moon,
   PanelLeftClose,
@@ -194,6 +195,9 @@ export const SellByHand = HandCoins;
 export const Otp = KeyRound;
 export const Verify = BadgeCheck;
 export const SortAsc = ArrowDownAZ;
+/** Put a dialog away without ending what it is watching. A single rule rather than an OS
+ *  window glyph: this is not a window, and drawing it like one promises a title bar. */
+export const Minimize = Minus;
 export const SortDesc = ArrowUpAZ;
 
 /* ------------------------------------------------------------------ meaning */

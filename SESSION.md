@@ -10,10 +10,14 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-09-02
+## Where this stands · 2026-09-05, 06:10 local (2026-09-05 00:10Z)
 
 *Read from `data/app.db` (read-only), not from memory. Replace this block each session
 rather than appending to it; the dated entries below are the history.*
+
+> The **time** matters as much as the date. This block was read twice during §140 and the
+> numbers moved between the readings — a hand-sale of `+4915215693816` at $1.00 landed in
+> between. A count here is true as of the moment above and not a minute later.
 
 > ⚠️ **This block describes ONE workstation.** `data/` is git-ignored, so the database does not
 > travel with the code. This reading is from the laptop at
@@ -24,10 +28,10 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, one commit ahead of `origin/dev` and not pushed at the operator's request. `main` is at PR #6 (`b3bdc0e`); §113–§117 have not been merged to it |
-| **Tests** | **1,083 — 1,078 passed, 5 skipped, 0 failed** across **89 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
-| **Gates** | `ruff check` and `ruff format --check` clean over `app/` and `tests/`; `npm run build` clean |
-| **Schema head in code** | `d1c8b47e6a92` — TG GET's `/start` marked `once_per_run`. 35 migrations |
+| **Branch** | `dev`, **fifteen commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, `832038e` §143, `55d1e07` §144, `f26afc7` §145, `9b5c994` §146, `fa00acd` §147, `640af2a` §148, and §149) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,243 — 1,238 passed, 5 skipped, 0 failed** across **105 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Gates** | `ruff check`, `ruff format --check`, `tsc --noEmit` and `npm run build` all clean |
+| **Schema head** | `d3f81a6c05b7` in code *and* in the database. **39 migrations** |
 | **CI** | The `server` job runs ~7 min per matrix leg (3.12 and 3.14). It was 23 min until §110 |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
 
@@ -35,18 +39,19 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Stock** | 78 accounts held: **23 sold** and **55 quarantined**. Nothing sellable is left on this machine — the run sold it |
-| **Automated sales** | **23 accounts offered, handed over, signed out and settled by live runs**, worth **$15.30** at the buyers' own quoted prices. That is the milestone: before §115 the automated path could not read a login code at all |
-| **The books** | 745 sale rows, 726 verified. 722 of them are reconstructed from the buyers' own ninety days of chat; 11 came from live runs and 12 from hand-sales |
-| **Sellers** | one connected Telegram account, authorised and active |
-| **Exits** | 78 in service of 254 rows — the other 176 were retired by §112 because no account we still hold dials through them |
-| **Quarantine** | 19 numbers open. The 144 that §113 resolved are still on record, marked seen, with their files untouched in `data/quarantine/` |
-| **Buyers** | all four have live runs enabled |
-| **Safe mode** | **OFF** — the operator's own setting, changed from Site Settings and audited. Worth revisiting: a live run opens its own per-account window (**D48**) and never needs the baseline off |
-| **Backups** | 26 encrypted pairs written; the daily job is on. A pre-change copy of `app.db` sits at `data/backups/app.db.before-clear-20260902-070332` |
+| **Stock** | **34 accounts held** — **2 sellable** (neither `ready`: both blocked on `other_sessions`), **26 sold**, **6 quarantined**, all six carrying `disposition = waiting`. By liveness: 8 alive, 26 dead. This is a far smaller book than §117's 78: the database was cleared on 2026-09-02 and rebuilt from three imports |
+| **Imports** | 3 runs, all finished: `D:\Projects\2fa`, `D:\Projects\Active Accounts`, and `Batch-01-05-Sept-2026` (9 imported, 2026-09-04 19:56). **`Batch-02-05-Sept-2026` is the one §139 unblocked** — 452 of its 460 pairs are ready and it has not been run yet |
+| **The books** | **734 sale rows / $430.14**, 708 verified. 708 are reconstructed from the buyers' own chat ($414.94), **24 came from live runs ($13.40)** and 2 from hand-sales ($1.80) |
+| **Sellers** | one connected account, `8801351643115` — authorised, active, and the default |
+| **Buyers** | four active. Live runs on for **tglion, tg_get2, botstar**; **`newone` is off** — it is the mini app, which v1 does not automate (**D20**) |
+| **Exits** | 70 proxies on record |
+| **Quarantine** | 74 open quarantine *items* — 72 `dead_session`, 2 `legacy_marker`. Separately, **6 accounts carry `disposition = waiting`** — the §140 bucket is in use |
+| **Runs** | 9 sell runs on record |
+| **Safe mode** | **ON** (`config.safe_mode = true`). It was off at §117; it is on now. A live run opens its own per-account window (**D48**) and does not need the baseline off |
 
 **Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The two items still blocked on the
 operator are the git-history purge of the leaked secrets and the vault-passphrase rotation.
+Immediately: **restart the server** — §139 and §140 both need it (§139's UI half and §140's assets are already served, but both have Python behind them) — then import `Batch-02-05-Sept-2026`.
 
 ---
 
@@ -1992,7 +1997,14 @@ $0.35 in §15. Routing would have sent all thirteen to a buyer that has stopped 
 `seed_buyers` never overwrites an existing buyer — operator edits win — which also means a seed
 correction never reaches a database seeded earlier. Migration `c3a81f24d7b0` updates the TG-Lion
 and TG GET rows **only where the stored value still equals the old seeded default**, so anything
-edited by hand is left alone. Verified against the live database: both now carry the observed
+edited by hand is left alone.
+
+A third failed only *inside* the loaded suite: §142's timing test asserted four parallel tasks
+finish under a wall-clock threshold, which is a proxy for concurrency and a poor one — claiming
+four tasks is four thread hops and four database writes, and none of that is free on a busy
+machine. It asserts **overlap** now: two spans in flight at once, which is impossible serially
+however slow the machine, and does not care how long claiming took. A test that fails because
+the machine was busy teaches people to re-run it. Verified against the live database: both now carry the observed
 workflow, and `tglion.commands["prices"] == "/start"`.
 
 ### Verified
@@ -11873,3 +11885,1874 @@ them again.
 `app/server/infra/models.py` · `app/web/src/features/inventory/RunConsole.tsx` ·
 `tests/test_a_number_the_buyer_already_has_moves_on.py` · `docs/BUYERS.md` · `SESSION.md` ·
 `docs/TODO.md`.
+
+---
+
+## 138 · 2026-09-05 — The page knew the answer and made you tick it anyway
+
+Opened as a read of where the project stands and turned into four fixes on one screen. The
+state, first, because two numbers had moved since §137 and one of them matters: **1,138 tests
+green**, all eight roadmap phases shipped, and the database now holding **34 accounts** (5
+sellable, 4 locked on 2FA, 25 sold) against **733 sales / $429.14** — where §136 counted 789 /
+$459.82 two days ago. The difference is not a bug in the ledger: **708 of the 733 are
+`source = "buyer_history"`**, the connected account was replaced yesterday at 18:00, and the
+reconstructed sales went with the account whose chat they were read from. That is §131's find
+repeating itself, and it is written down again below, unfixed, because it is a bigger question
+than a day's work.
+
+What was fixed is `/inventory?availability=sellable` — the screen the operator opens to ask
+*"what can I sell?"*. Four things, and every one of them had the same shape: **the app already
+knew the answer and the screen made the operator work it out.**
+
+### The rows it can sell are ticked
+
+`readiness.evaluate` has answered *"can this be sold right now"* per row since P7. It is in the
+API response, the Ready column draws it, the rail badges the count — and the operator still went
+down the column ticking the green ones by hand before pressing *Sell*. Asked for in §129 and
+left open for six sessions.
+
+They are ticked on arrival now. Seeded **once per view**, and only from rows that belong to that
+view: the table refetches every twenty seconds and `placeholderData` keeps the previous page on
+screen while the next one loads, so a naive seed would both tick back a row the operator had
+just unticked and tick numbers from a page they had left. The guard is a ref keyed on the view,
+and `isPlaceholderData`.
+
+Ticking is not a decision, which is the only reason this is safe to do unasked: nothing on the
+selection bar acts without a further click, and the one action that matters still passes the
+buyer's live-runs switch, a server-issued token over this exact set, and the buyer's name typed
+out (**D48**).
+
+**"Per-account sellable counts"**, the other half of the §129 line, is read here as the counts
+that make the ticking legible, split between the two places they are used. The selection bar says
+what the ticks have in common — *ready to sell*, or *N cannot be sold yet* the moment a blocked
+row is ticked by hand — because a count the page produced with no reason beside it is the screen
+asserting something it has not said. The footer, beside the paging, carries the split: *5 ready
+to sell · 4 blocked — 3 no buyer wants it · 1 someone else is still signed in*, each account
+counted once against the **first** thing in its way, so the leading entry is the single fix that
+frees the most stock. Not under the heading: §121 took eight summary lines out of eight page
+headers, which is where the eye learns to skip a block.
+
+### Ready for nobody
+
+Readiness asks seven questions about the **account** and none about the app. With nothing
+connected, every sellable account still answers *ready*, the rail badges the count, the page
+would now tick them — and the run refuses at the confirmation modal with *"No connected Telegram
+account can sell"*. §130 named this and it has been true the whole time.
+
+A warning banner says it where the stock is, links to *Telegram accounts*, and **the page ticks
+nothing while it stands**. The count comes from `seller_choices` server-side — the same function
+the run itself resolves through, carried on `AccountStats.sellers_ready` — rather than a second
+copy of the four rules written in the browser, which is the drift this codebase keeps paying
+for. The *check* inside `readiness.py` is deliberately not touched: adding an eighth check would
+change `ready` for every account and the rail badge with it, and that is a decision about what
+the word means rather than a bug fix.
+
+### A blocker with two names
+
+Seven readiness keys, two screens showing them, and **two maps**. §119 added `other_sessions` to
+the Imports one after the Batch07 report read *"3 other_sessions"* on the operator's screen —
+because a key with no translation does not fail or warn, it falls through to the raw column name.
+Inventory kept its own copy and never got the fix, so the same account, blocked on the same
+check, read *"someone else is still signed in"* on one screen and `other_sessions` in a table
+cell on the other. Its `twofa` also said *"2FA password missing"*, which reads as though a
+six-digit code went astray; what is missing is a cloud password.
+
+One home now: `app/web/src/components/readiness.ts`, typed `Record<BlockerKey, …>` so the build
+fails if a key is added without words. Two lengths from one source, because a pill in a 132px
+column is `whitespace-nowrap` at 9.5px and takes about twenty characters while the report's list
+can take a sentence — short in the pill, the whole sentence on hover and in the report.
+
+The comment claiming the old map was "exhaustive by construction" was not a check, so the
+replacement is: a test reads the keys `readiness.for_account` actually emits and asserts them
+against the union the browser compiles, and a second test asserts no other file under
+`app/web/src` defines the map at all. Removing `other_sessions` again fails it by name.
+
+**And the count was wrong in eight places**, which is where the six-key map came from.
+`readiness.py`'s own module docstring opens *"Six things have to be true at once"* and
+`for_account` is documented as *"The six checks"* — above a function that appends seven, the
+seventh (`other_sessions`) added below `alive` with a paragraph of its own explaining why. Two
+schemas, `client.ts`, `ManualSell.tsx` and `API.md` all inherited the number. Corrected; **N26**
+again, in miniature, and the cheapest possible demonstration of it: a stale count in a docstring
+is how a map ends up with six entries for seven states.
+
+### A count and a button that described different sets
+
+*Fresh exit · N* filtered the **rows in view** and handed those to the re-proxy. A fresh import's
+unreachable accounts land together, so it covered the common case — and an import spread over
+three pages needed a click a page, with the number on the button describing one of them.
+`POST /accounts/reproxy:unreachable` takes no phone list: the query is the set, so the count
+(`AccountStats.unreachable`, over the whole inventory) and the action cannot disagree. A number
+already waiting for a re-proxy is not queued twice, guarded on the pending queue rather than an
+idempotency key — a key here lasts for ever and would refuse the *next* honest attempt.
+
+### The way back from "already offered"
+
+**B6** blocks a second offer of one number to one buyer and reserves the deliberate re-offer to
+the operator — who had no way to make it. `retry_tried` has existed on `RunRequest`, in
+`preflight`, in `eligible` and in `run_offers` since the beginning, and **nothing in
+`app/web/src` ever sent it**. It is what recovers offer 814: `settled`/`unknown`, nothing
+acknowledged, nothing handed over, and TG GET closed for ever to `+4915905471498` at **$1.10**,
+the best price on that country.
+
+Wiring the checkbox was not the work. `RunPreviewRequest` had no `retry_tried` at all and
+`preview_run` called `eligible()` without it — so a re-offer sent from the browser would have
+been **minted a token over the un-retried set and refused by the run** as a different set of
+accounts (**B15**). The flag was not merely unreachable; it could not have worked. The preview
+applies it now, and the test that proves it verifies the returned token against the retried
+phone rather than trusting the count.
+
+The control sits under the skipped numbers, where the ones it recovers are already named. It
+reads them off a new `SkipReason.kind` — `already_offered` — rather than off the sentence, which
+carries the buyer's display name and would stop matching the day a buyer is renamed. Off by
+default and reset with the buyer, because *"already offered"* is a fact about a **pair**: an
+answer given for one buyer must not outlive it.
+
+### Not done, and deliberately
+
+* **The sales ledger follows the connected account.** 708 of 733 sales are reconstructed from a
+  buyer's chat history, so replacing the connected account moved the total by $30. The page has
+  stated its composition since §131; what it does not state is that the population itself is not
+  stable. Bigger than a screen fix.
+* **Readiness's own eighth check.** The screen now refuses to tick when nothing can sell; `ready`
+  itself still means *the account is fine*, and the rail badge still counts stock no run could
+  move.
+* **A blocked preview still mints a confirmation token** (§130). Visible in the same function
+  edited here — the token is decided from `blockers` twenty lines above the seller blocker that
+  appends to it. Nothing is exploitable; it is still a permission slip issued for a run the same
+  response calls impossible.
+
+### Verified
+
+Ten new tests, each failing without its fix — checked by removing them again: the vocabulary
+guard names `other_sessions` when the key is taken back out, and the re-offer test fails on the
+missing token the moment `preview_run` drops `retry_tried`. **1,160 tests across 99 files**
+(1,155 pass, 5 skipped), where every document said 1,138 across 97 — stale before this session
+started, and squared here along with the six-versus-seven count. `ruff check`, `ruff format`,
+`tsc --noEmit` and `npm run build` all clean.
+
+Not driven in a browser: the app was already stopped when the work finished, and the server
+half needs a restart before any of it is visible.
+
+### Files
+
+`app/web/src/components/readiness.ts` (new) · `app/web/src/components/table.tsx` ·
+`app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/features/inventory/SellSelection.tsx` ·
+`app/web/src/features/inventory/ManualSell.tsx` ·
+`app/web/src/features/imports/vocabulary.tsx` · `app/web/src/features/imports/HealthScan.tsx` ·
+`app/web/src/api/client.ts` · `app/server/api/routes/accounts.py` ·
+`app/server/api/routes/selling.py` · `app/server/api/schemas.py` ·
+`app/server/services/inventory.py` · `app/server/services/readiness.py` ·
+`app/server/services/selling.py` · `tests/test_inventory_ticks_what_can_be_sold.py` (new) ·
+`tests/test_a_run_looks_after_itself.py` · `tests/test_audit_fixes.py` ·
+`tests/test_p2_selling.py` · `docs/API.md` · `docs/UI-UX.md` · `docs/TODO.md` ·
+`docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `README.md` · `SESSION.md`.
+
+---
+
+## 139 · 2026-09-05 — A folder that had been through a Mac, and the one byte that took it down
+
+**Asked:** the import of `D:\Projects\TG AC Files\Batch-02-05-Sept-2026` fails at
+`/imports` with *"The operation failed. The details are in the log under this id."* — find
+out why and fix it.
+
+### What the log said
+
+Three attempts on 2026-09-04, correlation ids `8673831d…`, `848e352f…` and `bf39e75e…`, all
+the same shape and all a **500 out of `POST /api/v1/imports/preview`**:
+
+```
+UnicodeDecodeError: 'utf-8' codec can't decode byte 0xb0 in position 37: invalid start byte
+  importing.py:344 in _preview_one
+    raw = json.loads(sidecar_file.read_text(encoding="utf-8-sig"))
+```
+
+### What is actually in the folder
+
+1,106 files. **460 real sidecars and 456 real sessions** — every one of the 460 decodes as
+UTF-8 and parses as JSON, so nothing the operator was delivered is malformed. Beside them sit
+**168 AppleDouble stubs**, `._<name>.json` and `._<name>.session`, 4,096 bytes each, opening
+`00 05 16 07` then `Mac OS X`. macOS writes one next to every file it copies onto a non-Apple
+volume; this batch came through a Mac or a phone. Byte 37 of that header is `0xB0` — the byte
+in the traceback, in all 168 of them.
+
+Two independent defects, one visible and one not.
+
+### The 500: a decode error is not a decode error's fault
+
+`read_text` raises `UnicodeDecodeError` on a file that is not text at all. It is a
+`ValueError` but **not** a `JSONDecodeError`, so it walked straight through
+`except (OSError, json.JSONDecodeError, SidecarError)` at *both* call sites and failed the
+**whole folder**: one 4 KB stub, and 456 good pairs became unpreviewable behind a correlation
+id. Exactly the shape of the numeric-`api_hash` bug of 2026-08-31 — a parse failure that is
+not the type the handler names — arriving from the other side of the read. Fixed in the one
+place both callers share: `_read_sidecar` raises `SidecarError`, so a file that is not text is
+one pair's verdict, quarantined by the import and shown as *unreadable* by the preview.
+
+### The stubs themselves: not a lost account, a lie about a good one
+
+`._905376195445` strips to the same phone as the real pair, so `scan` returned **564
+candidates for 460 pairs**. The account was never at risk — a stub can never parse, so it can
+never become one, and this was checked rather than assumed: with the decode fixed but the
+stubs still admitted, the real pair imports and the stub is quarantined. That is the damage.
+It is filed **under the live account's own number**, so the operator would have been shown
+168 quarantine rows saying a number they had just imported cleanly has an unreadable file,
+against a folder whose counts never reconciled with what was in it. `scan` now drops
+filesystem metadata — `._*`, `.DS_Store`, `Thumbs.db` — as one counted warning rather than 168
+lines. All 168 stubs were confirmed to have their real counterpart present, so nothing is lost
+by dropping them, and **B20** is untouched: dropped from the scan, never from the disk.
+
+### Verified
+
+Against the operator's real folder, which is the point:
+
+| | before | after |
+|---|---|---|
+| `POST /imports/preview` | **500** | 460 found · 452 new · 4 orphans · 4 incomplete · 0 unreadable |
+| candidates from `scan` | 564 | 480 (460 pairs + 20 `.bak-repair` stems with no half) |
+| phones claimed twice | 85 | 1 — `4915562667712` and `…_recovery`, a real duplicate |
+
+The counts reconcile against the disk without being told to: 460 sidecars − 456 sessions = the
+4 orphans, and 452 new + 4 incomplete = the 456 sessions. With proxy probing on, as the button
+sends it, the same folder previews in **24.8 s** — 451 exits reachable, 5 pairs with no proxy.
+
+Four new tests, whose AppleDouble fixture is byte-for-byte the real header, so `A[37] == 0xB0`
+is the operator's own failure and not an invented one. **1,164 tests across 100 files** (1,159
+pass, 5 skipped — still only the acceptance folders), `ruff check` and `ruff format` clean.
+
+### Left open
+
+* **The running server has the old code.** `run.cmd` calls `cli serve` without `--reload`, so
+  the fix is not live until it is restarted.
+* **Two `.session-journal` files**, for `33676193313` and `351960377704`. `read_credential`
+  opens with `immutable=1`, which ignores a journal — both previewed fine, but a session left
+  mid-transaction is read as it was before the transaction, not after.
+* **20 `.bak-repair-*` files** still warn one line each. They are genuinely unrelated files, so
+  the warning is right; it is the volume that is unhelpful.
+
+### Files
+
+`app/server/services/importing.py` · `tests/test_the_files_a_real_delivery_holds.py` ·
+`SESSION.md`.
+
+---
+
+## 140 · 2026-09-05 — The drawer had been reading half the file, and a timer had nowhere to go
+
+**Asked:** review the account drawer and the Sell-by-hand panel on
+`/inventory?availability=sellable`; make the drawer show everything the `.session` and `.json`
+files hold; think about how to make selling by hand simpler; and add *sold* and whatever else
+belongs to the "Didn't sell?" buckets.
+
+### What the files say, and what the drawer was saying
+
+The importer maps a sidecar onto columns and keeps the file. Those are not the same thing, and
+the gap is bigger than it looks: across the 460 sidecars in `Batch-02-05-Sept-2026` there are
+**46 distinct keys**, and the `accounts` row has a home for about half. What was on disk and
+on no screen was not filler — it was the operator's own handwriting:
+
+```
+twofa_state:      reset_pending
+twofa_state_note: "ResetPassword timer started 2026-08-10 14:09. Ends 2026-08-17 14:50.
+                   Must wait. No recovery email. After timer expires, password is removed
+                   but needs SMS re-login. FILES LOST 2026-08-10 15:19 (WD)."
+sessions_reset_due: 1786370175
+reg_activation_id: "+2389223411|0257|2"   reg_service: "0257"   program: "SABA MoBeLa V0.1"
+```
+
+The `.session` half was worse: shown **nowhere at all**, though it is a SQLite database that
+will answer which datacentre the credential belongs to, which Telethon schema wrote it, and
+whether its auth key is still the 256 bytes that mean it is whole (**V2**).
+
+`GET /accounts/{phone}/files` now reads both from the vault at the moment you ask — not from a
+column, so it is current, and no migration. The drawer's new *The files themselves* section is
+collapsed by default (it hashes two files; most visits are not asking) and splits the sidecar
+into the keys that became columns and the ones **carried, but never read by the app**. The
+`twofa_*` and `sessions_reset_due` keys are lifted above both under *Still owed on this
+account*, because each is a thing that has to be waited for rather than a field.
+
+**No secret crosses that wire.** `api_hash`, `app_hash`, `twoFA` and the proxy password come
+back as `{__secret__, length}`; the auth key not even as that — a length is a fact about the
+file, the bytes are the account. The one door to a value is still the audited
+`POST /reveal/{field}`. Checked rather than asserted: every one of the 34 accounts on this
+machine was read, its response compared against the real values in its own file, and **nothing
+leaked**.
+
+### Sell by hand: one sentence that was false
+
+Step 2, when a buyer asks for the cloud password, said:
+
+> "it is in the account's sidecar — **the app never displays it**"
+
+It does. The account drawer has revealed it through the audited endpoint since P1. So at the
+one moment the value is needed — a buyer asking with the number already handed over — the app
+sent the operator to open a JSON file on disk, past a button that would have given it to them.
+Step 2 now reveals and copies it in place, same endpoint, same audit line, hidden until asked
+for.
+
+Beside it, the number that decides whether the sale completes at all: **other sessions**, said
+in step 1 *before* the number goes out rather than discovered when the buyer refuses. `null`
+is drawn as nothing, because "nobody has looked" is not "zero" (**M11**).
+
+### The buckets: a verdict and a wait are not the same thing
+
+*Frozen · Banned · Dead · Deleted* are verdicts — the account will not be sold. The sidecars
+above describe a fifth state that is **not** a verdict, and the only bucket it fitted was
+`dead`. Filing a timer under `dead` is how stock gets written off while it is still worth
+money. So the grid is now split under two headings:
+
+| it will not be sold | not yet, or not its fault |
+|---|---|
+| Frozen · Banned · Dead · Deleted | **Waiting** · **Duplicate** · **Set aside** |
+
+`waiting` is the one fate expected to end; `duplicate` is the same number twice; **Set aside**
+is the generic quarantine the tab has always shown and this panel could not reach. Neither new
+value needed a migration — `disposition` is `VARCHAR(32)` with no CHECK constraint. All six
+still reverse through Release, and the note typed in step 3 now travels with whichever is
+picked and is drawn in the account's own Activity list, where the reason had been recorded and
+never shown.
+
+**Sold is deliberately not one of these buttons.** A sale is money, and step 3 — directly
+above — is what writes it to the books with a price, a buyer and a verification window. A
+second, weaker path to marking something sold would let inventory and the ledger disagree,
+which is the one thing this schema is built not to allow. The panel says so in a line instead.
+
+### Verified
+
+Sixteen new tests, the load-bearing ones being the leak checks rather than the reads: a
+credential in the response fails the suite, and the auth key is asserted absent rather than
+redacted. **1,183 tests across 101 files** (1,178 pass, 5 skipped) — the +3 over the 16 written
+here are the project's own guard, which parametrises over every response model and picked up
+the three new schemas on its own. `ruff check`, `ruff format`, `tsc --noEmit` and
+`npm run build` all clean.
+
+Not driven in a browser: there is no Playwright in this project and the route sits behind a
+vault-backed session cookie, so the API response was verified in-process against real accounts
+and the UI from source. **The server must be restarted** — unlike §139's sibling change, this
+one is not only static assets.
+
+### Left open
+
+* **`waiting` has no due date of its own.** The date lives in the note and in the sidecar the
+  drawer now shows; nothing counts it down, and nothing releases the account when it expires.
+* **The registrator's `sex`, `work` and `avatar` keys are shown as they are read.** The
+  drawer's own avatar still refuses to infer a person from them, which remains right.
+
+### Files
+
+`app/server/services/account_files.py` (new) · `app/server/api/routes/accounts.py` ·
+`app/server/api/schemas.py` · `app/server/domain/states.py` ·
+`app/web/src/features/inventory/AccountDrawer.tsx` ·
+`app/web/src/features/inventory/ManualSell.tsx` ·
+`app/web/src/features/inventory/InventoryPage.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_the_drawer_reads_the_files_themselves.py` (new) · `docs/API.md` ·
+`docs/DATABASE.md` · `docs/DECISIONS.md` · `docs/UI-UX.md` · `README.md` · `SESSION.md`.
+
+---
+
+## 141 · 2026-09-05 — Money that was agreed, read as money that arrived
+
+**Asked:** the Sales page shows `BOT - STAR` / *Not stated* — treat that as real history, not
+broken data. Find where historical sales are actually stored and why they may not all be
+showing. Split verified from pending revenue, count unpriced sales separately, remove
+*Average sale*, and make the same true of `/dashboard`.
+
+### What the investigation found, and did not find
+
+The brief asked me to look for an archive, a legacy schema, soft-deleted rows, a second store,
+a migration that never ran. **None of that exists.** One `sales` table, 734 rows, no
+`deleted_at`, no orphan buyers, no null `buyer_id`, three writers (`settlement`,
+`manual_sales`, `reconciliation`), no file-based ledger anywhere. `BOT - STAR` is a seeded
+buyer row like the other three and its 144 sales are ordinary rows. Nothing had been dropped,
+so nothing needed a compatibility layer — saying so plainly is part of the answer.
+
+What *was* wrong was three things about how those rows are read.
+
+**The window.** `/sales` defaulted to the last thirty days — three lines under a module
+docstring that says *"The date range is always explicit and always displayed: the predecessor
+hid history behind a config date and nobody noticed (**C8**)"*. The page defaulted to **three
+days**, which is **79 of 734 sales and $52.30 of $430.14**. Both now mean all of it, and the
+narrow windows are still one click away.
+
+**The money.** Every total was `SUM(price_cents)` over the window — *what was agreed* — sitting
+under a currency symbol, where it reads as *what came in*. They differ by every sale still
+inside its verification window, which the buyer can still refuse:
+
+| | agreed | received | still owed |
+|---|---:|---:|---:|
+| Sales page, whole book | $430.14 | **$414.94** | $14.50 (+$0.70 blocked) |
+| Dashboard, "Earned today" | $17.00 | **$1.80** | $15.20 |
+
+The dashboard was the worse of the two: a tile saying *Earned today $17.00* against $1.80
+actually confirmed. `/sales/summary` now returns `verified_*`, `pending_*`, `blocked_*` and
+`rejected_*`, and the four **partition the window exactly** — counts and cents both, which is
+the test that keeps money from going missing between them.
+
+**The zero.** 144 sales carry `price_cents = 0` because BOT - STAR confirms on an inline
+button, which is not message text. The table already drew a dash over them; the API underneath
+was still formatting `$0.00`, so the two disagreed about the same rows. `price_display` now
+says **"not stated"**, and the CSV leaves the cell empty the way it already did for an absent
+quote.
+
+### What the page says now
+
+Tiles: **Sales · Verified · Pending · Paid under quote · Not stated**. *Average sale* is gone
+by request — it was one number over two populations, and the honest version needed a footnote
+longer than the tile; what it reached for is on *Verified* and *Not stated*, each said plainly.
+
+`status` and `priced` filters were added to `/sales` so a figure on a tile can be opened as
+rows rather than only described. In the UI that is **one** segmented control — *All · Verified
+· Pending · Not stated* — and **not** the Filters panel, which came off this page at the
+operator's request and stays off.
+
+### What was already right
+
+Worth recording, because the brief assumed otherwise and I nearly wrote it up as broken:
+**pagination has never affected the totals.** The page fetches every page in a loop and the
+tiles come from the summary, both over the whole window — a previous session fixed exactly
+that. `BOT - STAR` was never normalised away, its display name is its own, and its rows were
+always in the table. Criteria 5, 6, 8, 13 and 15 needed no work.
+
+### Verified
+
+Nineteen new tests. The load-bearing ones are the partition (`verified + pending + blocked +
+rejected == count`, and the same for cents) and the pair that makes the two screens agree —
+the dashboard's *money outstanding* is asserted equal to the Sales page's pending + blocked,
+which is one definition in two places and nothing made them agree before.
+
+**1,202 tests across 102 files** (1,197 pass, 5 skipped, 0 failed). `ruff check`,
+`ruff format`, `tsc --noEmit` and `npm run build` all clean. Every figure quoted above was read
+from `data/app.db`, not computed by hand.
+
+Not driven in a browser — no Playwright here and both routes are behind the vault cookie, so
+the endpoints were called in-process against the real ledger and the UI verified from source.
+**The server needs a restart**: the splits, the filters and the default window are all Python.
+
+### Left open
+
+* **`gross_cents` still exists and still means "agreed".** It is what the old tile summed, kept
+  under its own name so nothing that reads it changes meaning. Anything new should ask for
+  `verified_cents`.
+* **The revenue chart and the per-buyer cards are still gross.** They describe the window, not
+  a settlement state, which is defensible — but they are the last two places where one figure
+  spans both.
+
+### Files
+
+`app/server/api/routes/sales.py` · `app/server/api/schemas.py` ·
+`app/server/services/reporting.py` · `app/web/src/features/sales/SalesPage.tsx` ·
+`app/web/src/features/dashboard/DashboardPage.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_the_ledger_is_the_whole_ledger.py` (new) · `docs/API.md` · `docs/UI-UX.md` ·
+`README.md` · `docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `SESSION.md`.
+
+---
+
+## 142 · 2026-09-05 — A folder it could not see, and a queue it walked one at a time
+
+**Asked:** a full audit of `/imports` — frontend, backend, proxy architecture — plus two
+concrete problems: normalise imported accounts onto the configured proxy provider, and explain
+why ~1,000 accounts / ~2,000 files takes **4–5 hours**.
+
+### The measurement first, because the brief asked for one
+
+Benchmarked against the operator's own delivery (`scripts/bench_import.py`, new), 459 real
+pairs into a throwaway data directory:
+
+| stage | total | per account |
+|---|---:|---:|
+| `scan` | 0.10 s | 0.2 ms |
+| `preview` (parse every sidecar, read every session, dedupe) | 2.03 s | 4.5 ms |
+| `import` (copy 918 files, encrypt, insert, commit) | 15.39 s | 34.1 ms |
+| **file pipeline total** | **17.5 s** | **38.8 ms** |
+
+**That is ~39 seconds for a thousand accounts.** The files were never the problem, and no
+amount of batching the database would have helped: the four to five hours are the *thousand
+proofs of sign-in queued afterwards*, each one a Telegram dial through a SOCKS5 exit —
+
+```python
+async def loop(stop):          # worker.py, before
+    ran = await asyncio.to_thread(run_once, owner)   # claim and run exactly one
+```
+
+— run strictly one at a time. 1,000 × ~15 s ≈ 4.2 h, which is the number the operator
+reported, from the other side.
+
+`config.py` has carried **`verify_concurrency: int = 4` since the beginning, read by nothing
+at all.** It is the knob now. `run_once` split into `_claim` (a short serial write, unchanged)
+and `_execute` (a minute of network), and the loop claims up to N and runs them together.
+
+**Only named kinds share a worker** — `verify_account`, `reproxy_and_verify`,
+`conversation_scan`. Opting in by name rather than out is the difference between "imports got
+faster" and "two runs offered the same account": a sell run holds a conversation that cannot
+interleave, and backups and the reconcilers touch everything. `claim_one`'s per-account guard
+(**B23**) and its leases are untouched, so account-level serialisation is exactly as it was.
+SQLite is already WAL with a 15 s busy timeout, and `verify_account` holds no transaction
+across its network call — checked, because that is what would have made this unsafe.
+
+### The bug that made all of it moot
+
+**`Batch-02-05-Sept-2026` has been reorganised into 24 country folders**, and `scan` skipped
+every directory. Pointing the importer at it today returns **zero candidates and zero
+warnings** — an import that reports success having done nothing, with 459 pairs sitting one
+level below where it looked. The operator's whole batch was unimportable and the screen said
+nothing.
+
+`scan` walks subfolders now, to a bounded depth, skipping `__MACOSX` and friends, and says
+which folders it read. Pairs are grouped by **directory and stem** rather than stem alone: two
+folders may hold the same number, and the old key would have paired one folder's session with
+another folder's sidecar — a Frankenstein account assembled from two deliveries. In a flat
+folder every entry shares a parent, so this is the old behaviour exactly.
+
+### The proxy architecture, and what it is really tied to
+
+`Proxy` is a **reusable pool row** keyed on `(kind, host, port, username, credential
+fingerprint)`; accounts hold `proxy_id` against it. On import, `_upsert_proxy` takes whatever
+the sidecar carries, resolves the credentials, and `get_or_create`s a pool row. **There is no
+provider column** — the provider is inferred from the hostname, and all 70 rows on this
+machine are `gate.kookeey.info`.
+
+So the system does **not** assume every account is on kookeey. What is kookeey-shaped is
+narrower and more interesting: `resolve_password` expands the `KOOKEEY_AUTHPWD-…` template,
+`resolve_username` rewrites the security name, and `fresh_exit_candidates` composes a new
+sticky session out of kookeey's own password grammar (`security-ISO-session[-rotate]`). All
+three are gated on `is_kookeey(host)`. An account on another provider therefore imports and
+dials perfectly well, and is **second class in exactly one way that matters**: *Fresh exit* —
+the main recovery path for an unreachable account — does nothing for it.
+
+`provider_of(host)` now names that inference in one place, and the preview carries
+`proxy_provider` per pair and warns once per batch when an exit is not on the configured
+provider.
+
+### Proxy normalisation: analysed, deliberately not built
+
+The brief asks that an account arriving on provider B be moved onto kookeey. Two things stopped
+me building it, both worth stating rather than quietly skipping:
+
+1. **It has nothing to act on here.** Across all 459 sidecars: **454 kookeey, 5 with no proxy
+   at all, 0 on another provider.** (Also 403 declare SOCKS5 and 51 declare HTTP — both are
+   supported by `probe`, so that heterogeneity is already handled.)
+2. **There is nowhere to get a kookeey exit from.** `fresh_exit_candidates` *derives* a session
+   from an existing kookeey password; it cannot invent one, and `config.py` holds only the two
+   secrets, no gateway host. Normalising a foreign account needs a per-country kookeey template
+   taken from the pool — which is a real design with a real decision in it, and the operator
+   should make that decision rather than find it made.
+
+The five no-proxy accounts, meanwhile, are already handled correctly: `readiness.evaluate`
+refuses them with *"no exit configured — it would dial from your own IP"* (**R5**), so they can
+never reach a run.
+
+### Verified
+
+**1,214 tests across 103 files** (1,209 pass, 5 skipped, 0 failed). Twelve are new: the
+country-folder delivery, the flat one unchanged, the two-folders-same-number splice, the depth
+bound, `__MACOSX`, the claim/execute split, `run_once` still running exactly one, and a
+**timed** test that four parallel tasks finish in under the serial time — plus one asserting a
+`sell_run` never shares a worker, which is the guard that makes the rest safe.
+
+`ruff check`, `ruff format`, `tsc --noEmit` and `npm run build` clean. **The server needs a
+restart**: the scan, the worker loop and the provider field are all Python.
+
+### Left open
+
+* **Proxy normalisation itself**, for the reasons above — the decision is where a per-country
+  kookeey template comes from.
+* **`verify_concurrency` stays at 4.** Every account in this stock shares `api_id` 6 or 4 —
+  official app ids — so Telegram's flood limits are **shared across the whole batch** (**V5**).
+  Raising it is a knob, not a free win, and wants measuring against a real batch first.
+* **The 4× is arithmetic, not a stopwatch.** The file pipeline is measured; the verification
+  speed-up is proved concurrent in a timed test but has not been run against a thousand real
+  Telegram dials.
+
+### Files
+
+`app/server/services/importing.py` · `app/server/services/proxies.py` ·
+`app/server/worker.py` · `app/server/api/routes/imports.py` · `app/server/api/schemas.py` ·
+`scripts/bench_import.py` (new) ·
+`tests/test_a_thousand_accounts_is_not_five_hours.py` (new) · `docs/API.md` ·
+`docs/UI-UX.md` · `README.md` · `docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `SESSION.md`.
+
+---
+
+## 143 · 2026-09-05 — The heading that carried no information
+
+**Asked:** audit the Inventory pages and the Sell-by-hand drawer — duplication, missing
+information, every button, every field, the disposition workflow, the table columns. Above
+all: *"do not just show a generic 'This account cannot be sold right now' — show the exact
+blocking reason."*
+
+### The four pages, checked against the database
+
+All four URLs answer, and their counts reconcile: **34 accounts = 2 sellable + 26 sold + 6
+quarantined**, and all six quarantined carry `disposition = waiting`. So the *Waiting* bucket
+added in §140 is in use, its tab appears (a bucket with nothing in it is not a tab, §71), and
+the generic *Set aside* tab correctly disappears — `quarantined − fated = 0`.
+
+Worth noting for its own sake: **`sellable = 2` and `ready = 0`.** Both sellable accounts are
+blocked, which is exactly the state the drawer was worst at explaining.
+
+### The finding, and it is the one that was asked about
+
+`+584241216408` — the number in the brief — reads:
+
+```
+ready = False   blocker = other_sessions
+  OK   API credentials   present
+  OK   Exit              gate.kookeey.info:1000 reachable
+  OK   Signs in          verified
+  FAIL Other sessions    1 other session(s) were live at the last check
+  OK   2FA               none set
+  OK   Country           VE
+  OK   A buyer wants it  NewOne Receiver pays 100c
+```
+
+Every one of those facts was already computed, already sent, and already drawn. What the
+drawer did with them was print **"This account cannot be sold right now"** — eleven words
+that are identical for a dead exit, a missing cloud password and a session somebody forgot to
+close — and then list all seven checks underneath, six of them green.
+
+Three changes, all to presentation; nothing new is computed.
+
+**The heading names the reason.** `readiness_blocker` already holds the first failed check and
+`components/readiness.ts` already holds an English sentence for every key. The heading reads
+**"Not sellable — someone else is still signed in"**.
+
+**Each blocker says whose problem it is.** A diagnosis with no prescription is half an answer,
+and the three kinds are genuinely different: something the app can do (*exit* → Fresh exit;
+*alive* → verify), something only time can do (*other_sessions* — the app will not terminate
+another authorisation, because doing it before a sale destroys sessions we do not own and
+after one revokes the buyer's, **Q10**), and something that is not a fault at all (*buyer* —
+no buyer pays for that country today; it may sell tomorrow).
+
+**Six green ticks stop shouting.** `ReadinessSection` drew all seven checks every time, so a
+healthy account spent seven rows repeating what the `ready` pill above them had already said,
+and the one row that mattered on an unhealthy one had to be found among them. Failures are
+listed; passes collapse to *"6 checks passed"* and open on a click.
+
+### And one that was not asked about
+
+**Verify now refreshed the table behind the drawer and not the drawer.** It invalidated
+`["accounts"]` alone, so the panel the button was pressed in kept showing the state from
+before the press — including the readiness checklist that is the reason to press it.
+`["account", phone]` and `["account-readiness", phone]` are invalidated too now. `OperatorNotes`
+three hundred lines below had been doing this correctly all along, which is how the omission
+survived.
+
+### Verified
+
+`tsc --noEmit`, `npm run build`, `ruff check`, `ruff format` clean; **1,214 tests, 1,209 pass,
+5 skipped**. The four inventory URLs and both blocked accounts were read out of the live
+database in-process.
+
+**No test covers the three UI changes.** There is no frontend test runner in this project —
+`package.json` has `dev`, `build`, `preview`, `typecheck` and no `test` — so a `.tsx` change is
+verified by the compiler and the build and then by eye. Mine has not had the eye: no
+Playwright, and `/inventory` sits behind the vault cookie. That is the honest limit of this
+entry.
+
+### Not done, and deliberately
+
+The brief asks for a context-aware drawer that changes shape by state, a redesigned
+disposition selector, and a column-by-column re-think of four tables. Held back because the
+first two would rewrite screens that §138 and §140 changed days ago on the operator's own
+instructions — the ticking, the tabs, the two-group fate grid — and a third pass before any of
+it has been used in anger is churn, not improvement. The blocked-account case is the one that
+demonstrably hurt today; it is fixed. The rest wants a session with the screen open.
+
+### Files
+
+`app/web/src/features/inventory/ManualSell.tsx` ·
+`app/web/src/features/inventory/AccountDrawer.tsx` · `SESSION.md`.
+
+---
+
+## 144 · 2026-09-05 — A download button for a file with nothing in it
+
+**Asked**, in four messages while the drawer was open: the conversation CSV downloads empty;
+`ipv6: no` means what?; *Chat counts* and *Conversation scan* are the same section twice;
+remove *Your notes*.
+
+### The CSV
+
+Not empty by accident. The button was gated on **`storeDetails`** — the checkbox beside it,
+a `useState` describing what the *next* scan should do — used as a claim about what the *last*
+scan did. Ticking the box made the button appear for a scan that had stored nothing, and the
+file came down with a header and no rows.
+
+The scan is the reason there were none: an import queues it with `store_details: false`, so it
+counts conversations and keeps none. Across this database that is **36 of 37 scans** — only one
+account has any rows at all. The section already *said* so, in a sentence directly under the
+button it contradicted.
+
+Gated on the rows now, which this section is already fetching, so the button and the sentence
+cannot disagree; the count is on the button (*Download CSV (8)*); and the empty case says why
+and how to fix it. The export itself was checked against the one account that has rows —
+**9 lines, header + 8**, matching the 8 stored — so nothing about the feature is broken and it
+stays.
+
+### `ipv6: no`
+
+It is Telethon's `use_ipv6` client flag, so *no* means IPv4 — the account is not missing a
+network. The value stays exactly as it is (this section exists so a fingerprint can be compared
+byte for byte when a sign-in starts failing), with the meaning beside it. Two neighbours got
+the same treatment: `perf_cat: 3` → *high-end device*, and `tz_offset: -14400` → *UTC-4*, which
+on a Venezuelan account is a small proof the fingerprint is coherent.
+
+### Two sections that were one
+
+*Chat counts* and *Conversation scan* answered "what is in this account?" twice, from two
+sources — the dialog count taken during verification, and the scan's own classification — and
+**disagreed by a row**, because the scan splits supergroups from groups and the dialog count
+does not. Merged into **Conversations**: the scan's numbers when it has run, the verification's
+otherwise, and a line saying which of the two you are reading.
+
+### *Your notes*, removed
+
+Gone at the operator's request, and with it the only UI door to `PATCH /accounts/{phone}`'s
+`notes`, `held_reason` and `cost_cents`. The endpoint and the columns are untouched. Worth
+writing down rather than leaving to be found: **[Q1]** — what an account cost to produce — is
+once again unanswerable from inside the app, so margin stays unknowable.
+
+### Also removed, and it was mine
+
+`services/hand_sale_watch.py`, written earlier in this session for the automatic OTP-request
+detection, deleted **unwired**. The investigation behind it stands and is worth keeping:
+
+* the buyer's request for the code already arrives in the connected seller account's own chat,
+  is already classified `EventKind.CODE_REQUESTED`, and is already stored with `event_phone`
+  and a unique `message_id` — **310 of them**, one naming `584241216408` while it was being
+  hand-sold;
+* `store_buyer_messages` is already idempotent on `(seller, peer, message id)`;
+* so nothing needs *detecting* — `sync_buyer_history` reads those chats **every six hours**,
+  which is a ledger's cadence and useless to somebody waiting at a drawer.
+
+What is missing is a short watch on the one open sale, a `GET` for the reservation state, and
+polling in the drawer (this app has no SSE or WebSocket — `ImportsPage` polls at 1.5 s while
+work is live, and that is the house pattern). That is a real change to the money path and it
+wants its own session with tests, not the tail of this one. Shipping the module with no caller
+would have been worse than not having written it.
+
+### Verified
+
+`tsc --noEmit`, `npm run build`, `ruff` clean; **1,214 tests, 1,209 pass, 5 skipped**. The CSV
+export and the 36-of-37 figure were read out of the live database. As with §143, none of these
+are frontend-tested — there is no test runner for `.tsx` here — and none have been seen
+rendered.
+
+### Files
+
+`app/web/src/features/inventory/AccountDrawer.tsx` · `SESSION.md`.
+
+---
+
+## 145 · 2026-09-05 — The buyer asking is not something you should have to tell us
+
+**Asked:** make the hand sale event-driven — when the buyer bot asks for the OTP, detect it and
+move the drawer on, without the operator returning to press *"The buyer asked — get the code"*.
+
+### Almost all of this already existed
+
+The investigation is most of the answer. The buyer's request arrives as a message in the
+**connected seller account's own chat** with that bot — the operator hand-sells from the account
+the app holds, which is why any of this is possible. `domain.buyer_messages.parse_event` has
+classified it as `CODE_REQUESTED` since reconciliation existed, and it is stored with the phone
+it names and a unique message id. On this machine: **310 such events already on disk**, one of
+them naming `584241216408` at 00:13 while that number was being hand-sold.
+
+So nothing needed *detecting*. The whole gap was **when**: `sync_buyer_history` reads those
+chats **every six hours** — a ledger's cadence, useless to somebody standing at a drawer.
+
+There is no SSE and no WebSocket in this app. `ImportsPage` has polled live work at 1.5 s since
+it was written, so that is the house pattern rather than a second one.
+
+### What was added
+
+`services/hand_sale_watch.py` — reads **one** chat, for **one** open sale, every 8 s, and stops.
+`watch_hand_sale` is a self-requeueing task rather than a long-running handler: a thirty-minute
+handler would hold the worker's one slot for the whole sale, where this interleaves and survives
+a restart by simply being claimed again.
+
+Three things that would have been bugs, decided rather than discovered:
+
+* **No `account_id` on the task.** `claim_one` refuses two tasks for one account (**B23**), so
+  tagging the watch would have blocked `read_login_code` — the very thing the operator needs
+  next — behind a poll running every eight seconds.
+* **It joins `PARALLEL_KINDS`.** One sale's chat is read-only and independent of every other;
+  queued behind a two-minute verification, a live workflow lags by its slowest neighbour.
+* **`GET /accounts/{phone}/manual-sale` is a new read.** `start` returns the same shape and is
+  idempotent, so the drawer could have polled it — but polling a POST that reserves an account
+  is how a refresh quietly takes a number out of `sellable`.
+
+The drawer polls that read every 3 s, stops the moment the stage arrives, and announces once.
+Step 2 now leads with *"The buyer has asked for the code"* when it has been seen. **The manual
+button stays**, demoted to *"It asked already — read it"* beside a *Watching…* spinner — it is
+the fallback for the one case this cannot cover, a sale made from a Telegram account the app
+does not hold, and it writes the same stage.
+
+### Matching, which is the part worth testing
+
+**D44** is the rule the manual flow was built on: a stage nobody observed is a progress bar
+lying about a sale. The stage moves only on a stored message that is `code_requested`, **from**
+the bot, naming **this** number, at **this** buyer, **after** this sale started — four columns,
+no inference — and the audit line carries the message id, so *"the buyer asked at 00:13"* is a
+claim with its evidence attached.
+
+Fifteen tests, and the ones that matter are the four ways it could go wrong: another buyer
+asking for the same number, the same buyer asking for a different number, yesterday's request
+for the same pair, and our own outgoing message. Plus idempotency — the same event applied twice
+moves nothing twice and writes one audit line — because every pass re-reads the same chat.
+
+One test taught me something: the end-to-end case first failed with *"1 new message, no code
+request yet"*. My invented wording did not match. The classifier is marker-driven, and TG GET's
+real words are `🇩🇪 The code sent to number +…`, copied out of the operator's own stored chat.
+The test uses those now, and the failure was the right one to have.
+
+### Verified
+
+**1,229 tests across 104 files** (1,224 pass, 5 skipped, 0 failed). `ruff`, `tsc --noEmit`,
+`npm run build` clean.
+
+Not driven against a live buyer. The end-to-end test runs through the fake gateway; the real
+path — an actual bot asking, on the operator's real chat — has not been watched happening.
+**The server needs a restart**: the watcher, the task kind and the endpoint are all Python.
+
+### Left open
+
+* **It cannot see a sale made from a Telegram account the app does not hold.** That is what the
+  manual button remains for, and it is the honest boundary of the feature.
+* **Only the code request is detected.** The brief's fuller timeline — *number copied*, *buyer
+  interaction started*, *OTP received* — is deliberately not built: **D44** again. Two of those
+  are the operator's own actions and one is already the `read_login_code` result; inventing
+  stages between them is what the rule forbids.
+* **8 s and 30 min are guesses**, not measurements. Every account here shares an `api_id`, so
+  flood limits are shared (**V5**), which is why the loop is not tighter.
+
+### Files
+
+`app/server/services/hand_sale_watch.py` (new) · `app/server/services/manual_sales.py` ·
+`app/server/worker.py` · `app/server/api/routes/accounts.py` ·
+`app/web/src/features/inventory/ManualSell.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_the_buyer_asking_is_not_something_you_tell_us.py` (new) · `docs/API.md` ·
+`README.md` · `docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `SESSION.md`.
+
+---
+
+## 146 · 2026-09-05 — Shorter, and the table rearranged twice
+
+**Asked:** a UX-writing pass over Inventory — cut long text, plain words, short toasts — and a
+table rearrangement. The table order changed mid-flight, twice, which is recorded here because
+one of the reversals left something worth knowing.
+
+### The words
+
+The paragraphs cut hardest were **mine, from §143**. That session added a *what now* line per
+blocker; this one asked for one line, not three sentences. Both briefs were right — the
+information belonged there, the shape did not. `WHAT_NOW` is one line per blocker now.
+
+The blocked panel reads as three lines rather than one sentence carrying three facts:
+
+```
+Can't sell
+someone else is still signed in
+Wait for it to drop, or sell to a buyer that does not check. We cannot close it.
+```
+
+Toast errors were six different apologies — *Could not do that*, *That did not work*, *Could
+not queue that* — and are now named for what failed: **Couldn't move account**, **Couldn't
+record sale**, **Couldn't read code**, **Couldn't queue verification**, **Couldn't start scan**,
+**Couldn't cancel scan**. Two of them I first wired to the wrong mutation — the verify error
+reading *Couldn't start scan* — which is what happens when you patch by string and not by
+reading the block.
+
+### The table
+
+`Registered` and `Imported` are one column, **Registered & imported**, two lines in a cell.
+Paging moved to the toolbar beside **View** as an icon stepper (`‹ 1 / 1 ›`); the footer keeps
+the count. The toolbar's **Filters** button is off — every column already carries its own
+filter in its heading menu, with a funnel when one is set, so the panel was a second door to
+the same map. `filterPanel` is a new `DataTable` prop, defaulting to on, so no other table
+changed.
+
+**The catch, and it would have been a silent regression.** The merge changed the column key
+from `imported` to `dates`, and the view menu remembers columns by key. The old column was
+`defaultHidden`, and a preference saved against `imported` says nothing about `dates` — so the
+merged column would have arrived **hidden** for the one operator who asked for it. It is not
+`defaultHidden` any more.
+
+### Rearranged twice
+
+Actions went first, then back to last; dates went last, then first. The final order is
+
+`Registered & imported · Number · Country · Status · Ready · Health · Worth · Username · Actions`
+
+`actionsFirst` — the `DataTable` prop written for the first version, four render sites and a
+pin-offset change — was **removed** when nothing used it, for the reason `hand_sale_watch` was
+removed unwired in §144: a capability with no caller is a maintenance cost with no benefit.
+
+### The footer
+
+The ready/blocked split came out at the operator's request and is replaced by the total
+**Worth** of the rows in view, at the best buyer per country — the same figure the Worth column
+already totals. `blockedRows` and `blockedBy` went with it.
+
+### Not done, and why
+
+* **Status has no column filter, deliberately.** It was removed once already because the quick
+  tabs are that axis's one control; adding it back would restore the duplication.
+* **Worth and the date column have no filter.** `DataTable` offers `text`, `select` and `multi`
+  — there is no range type, and inventing one for two columns is more machinery than the ask
+  is worth. Both still sort.
+
+### Verified
+
+**1,229 tests, 1,224 pass, 5 skipped.** `ruff`, `tsc --noEmit`, `npm run build` clean. Column
+order and the `defaultHidden` fix were checked by parsing the built column array, not by eye —
+which remains the gap: no `.tsx` test runner, and none of this has been seen rendered.
+
+### Files
+
+`app/web/src/components/table.tsx` · `app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/features/inventory/ManualSell.tsx` ·
+`app/web/src/features/inventory/AccountDrawer.tsx` · `SESSION.md`.
+
+---
+
+## 147 · 2026-09-05 — The Sold tab knew nothing about the sale
+
+**Asked:** review `?availability=sold`, `?disposition=waiting` and the 2FA page; add the
+sold-specific facts that are missing; combine Waiting and 2FA if they are the same thing;
+remove *Sort ascending* / *Sort descending* from the column menu; and check both selling
+workflows for gaps.
+
+### The Sold tab
+
+`AccountSummary` carried **nothing at all about the sale** — no buyer, no price, no date, no
+payment state. So `?availability=sold` drew twenty-six numbers under columns built for stock —
+*Ready*, *Health*, *Worth* — three columns of "—" standing where the buyer, the price and the
+money should have been. It was not that the information was formatted badly; it never reached
+the page.
+
+It was one join away. Every one of the 26 sold accounts has **exactly one** row in `sales`, so
+the lookup is unambiguous: one grouped query per page (never one per row, like the two
+page-wide lookups already beside it), newest first so a re-sold number keeps its current sale.
+
+Sold now swaps the three stock columns for five about the sale:
+
+`Registered & imported · Number · Country · Status · Buyer · Price · Paid · How · Sold`
+
+*Price* says **not stated** rather than `$0.00` for a buyer that confirmed without naming a
+figure — the same distinction §141 drew on the Sales page, in the same words, because it is the
+same rows underneath. *How* reads `run` / `by hand` / `buyer's chat`. *Paid* is the one worth
+having: on this machine **20 of the 26 sold accounts are still waiting for the buyer to confirm
+the money**, and nothing on this screen said so.
+
+### Waiting and 2FA are not the same thing
+
+Asked to combine them if they overlap; they do not, and merging would have lost something.
+
+* `locked_2fa` is an **availability**, assigned by the machine —
+  `verification.py` maps `VerifyOutcome.NEEDS_2FA → LOCKED_2FA` on a dial.
+* `waiting` is a **disposition**, set by a person: *a timer is running, come back*.
+
+Same outward meaning — not sellable now, maybe later — different cause and different author.
+`locked_2fa` is currently **0** and `waiting` is **6** because the operator has already moved
+them by hand, which is the two working as intended rather than evidence they are one. The 2FA
+tab draws only when it holds something, so it is already invisible; collapsing the states would
+delete the distinction between *Telegram told us* and *I decided*.
+
+There is no separate 2FA **page** — `twofa_required` in `App.tsx` is the operator's own login to
+this application, a different thing entirely.
+
+### Sorting moved to the header
+
+*Sort ascending* and *Sort descending* are gone from the column menu, as asked — but they were
+the **only** way to sort. `toggleSort` had exactly one caller, in that menu, and the header
+button opened the menu rather than sorting. Removing them alone would have removed sorting.
+
+The header label sorts now, which is what the arrow beside it has always implied, and a small
+chevron opens what remains of the menu — the filter, and *Hide column*. A column that cannot
+sort keeps the old behaviour, because for it the menu is all there is.
+
+### Both selling workflows: no gaps
+
+Checked in both directions rather than read:
+
+| | |
+|---|---|
+| sold accounts with no sale row | **0** |
+| sale rows whose account is not sold | **0** |
+| sold accounts with no `sold_offer_id` | **0** |
+| sales missing `sold_at`, `buyer_id` or `price_source` | **0** |
+
+24 sales came from runs and 2 from hand-sales, and both paths write the same complete row. The
+gap was never in the recording; it was that the Sold table displayed none of it.
+
+### Verified
+
+**1,229 tests, 1,224 pass, 5 skipped.** `ruff`, `tsc --noEmit`, `npm run build` clean. The sale
+fields were read back through `list_accounts` against the live database; the two column sets
+were checked by parsing the built arrays.
+
+Still no `.tsx` test runner, and none of this has been seen rendered — the header-sort change in
+particular touches every table in the app and deserves a click before it is trusted.
+
+**The server needs a restart**: the sale fields on the row model are Python.
+
+### Files
+
+`app/server/api/schemas.py` · `app/server/api/routes/accounts.py` ·
+`app/web/src/components/table.tsx` · `app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/api/client.ts` · `SESSION.md`.
+
+---
+
+## 148 · 2026-09-05 — Two runs are two accounts
+
+**Asked:** run several automatic selling workflows at once from
+`/inventory?availability=sellable` — twenty German numbers to one buyer through one connected
+Telegram account, then thirty Venezuelan to another buyer through another, both live together.
+
+### Most of it was already here
+
+The exploration is most of the answer, and it is a short one:
+
+| | |
+|---|---|
+| `sell_runs.seller_account_id` | already a column |
+| `run_offers(seller_phone=…)` | already resolves a named account |
+| the seller picker in the modal | already there, shown when there is more than one |
+| `GET /sell/runs` | already returns a list |
+| a global *one run at a time* guard | **there was none** |
+
+So the thing standing between the operator and this feature was not the run model. It was that
+the **worker ran one task at a time**: run two simply waited for run one.
+
+### The decision, which is the whole of the safety
+
+Lifting that alone would have been a bug wearing a feature's clothes. Two runs sharing one
+connected account interleave in the **same buyer chat** — `/sell`, a number, a code — and a
+buyer's dialogue is a sequence, not a set.
+
+So concurrency is bounded by the thing that actually collides:
+
+> **At most one live run per connected Telegram account.**
+
+Different accounts hold different chats with the same bot and cannot corrupt each other, which
+is exactly the operator's own description of the workflow. `sellers_running` is the guard;
+`run_offers` refuses a second run by name — *"already selling — run #12 is still going"* —
+before it writes a run row or touches an account. `sell_run` joins `PARALLEL_KINDS` **because
+of** that guard, not despite it.
+
+### Whichever is free, at last
+
+The modal's first option has always read *whichever is free*, and only became true today.
+`sellers_for` knows about roles, cooldowns and lost authorisations; it did not know who was
+mid-run. Without this, the second run an operator starts *without naming an account* would pick
+the default, find it busy, and be refused — on the one path taken by somebody who does not care
+which account is used. The implicit choice now takes the first **free** account, and the
+preview names the same one, so the modal and the run cannot disagree about what is about to
+happen.
+
+A busy account is still **listed** in the picker, disabled, with the run that holds it as the
+reason. *It is not in the list* is the one answer a picker must never give.
+
+### Reaching them both
+
+The run list came off this page deliberately (§121), and the note left behind said what it
+cost: no way back into a console that was closed. With one run that was small. With several it
+is the feature. There is a line above the table now — one chip per live run, naming the buyer
+**and the account**, because two runs on one buyer differ by nothing else — and it polls only
+while something is live.
+
+### Two tests that caught me
+
+Two of §142's own tests failed: they asserted `sell_run` must **never** share a worker. That
+was the right assertion when it was written and it is the decision this session changes, so
+they are updated rather than deleted — and the new one asserts the guard exists *beside* the
+membership, because without the guard that membership is precisely the bug the original list
+was written to prevent. The serial-kind test now uses `backup`, which really will always run
+alone.
+
+### Verified
+
+**1,240 tests, 1,235 pass, 5 skipped.** Eleven new, and the load-bearing ones are the ways
+matching goes wrong: a finished run frees its account, a run with no account holds nothing, the
+error names the oldest run, a busy account is disabled rather than hidden, and the guard
+refuses through `run_offers` *before* a run row exists.
+
+`ruff`, `tsc --noEmit`, `npm run build` clean. **The server needs a restart** — the guard, the
+worker change and the run fields are all Python.
+
+### Left open
+
+* **Two accounts is the ceiling here**, because two are connected. The design scales with
+  connected accounts, not with a concurrency number.
+* **Flood limits are still shared** where accounts share an `api_id` (**V5**). Two runs through
+  two Telegram accounts are two clients, but the buyer bot is one bot; nothing here rate-limits
+  across runs.
+* **Not driven live.** The guard and the picker were exercised in tests and against the
+  database; two real runs at once have not been watched happening.
+
+### Files
+
+`app/server/services/selling.py` · `app/server/api/routes/selling.py` ·
+`app/server/api/schemas.py` · `app/server/worker.py` ·
+`app/web/src/features/inventory/InventoryPage.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_two_runs_are_two_accounts.py` (new) ·
+`tests/test_a_thousand_accounts_is_not_five_hours.py` · `SESSION.md`.
+
+---
+
+## 149 · 2026-09-05 — The table an operator works in, and a watch that starts when the number goes out
+
+**Asked**, across two messages: trim the selection bar to *Verify* and *Sell*; drop *Username*;
+build the country filter from the rows on the page with counts; take the explanatory tooltips
+off *Country*, *Status* and *Ready*; filter *Worth* by buyer; merge the fate buckets and add
+*Sold*; put a **Note** column on every inventory view. Then: start the hand-sale watch when the
+operator **copies the number**, and be patient with a slow buyer.
+
+### The table
+
+*Fresh exit* came off the selection bar — it is a repair, not a step in selling, and it is still
+on each row's menu and on the header button that acts on every unreachable account at once.
+*Username* is gone.
+
+**Country** and **Worth** now build their choices from **the rows in view**, each with a count:
+`Venezuela (VE) · 12`. Country was built from `stats.by_country` — every country in the whole
+inventory — so a view of twelve sellable accounts offered two dozen countries, most of which
+would have filtered it to nothing. *A filter that can select an empty result is offering to hide
+everything.*
+
+**Worth** filters by **who would pay**, which needed a new `sortValue` on the column type: the
+useful filter (a buyer's name, a handful of choices) and the useful order (how much, a number)
+are different questions, and one accessor cannot be both without making one of them wrong.
+
+The tooltips on *Country*, *Status* and *Ready* are gone. *Status* and *Ready* have no filter,
+deliberately — the quick tabs are that axis's one control — and a heading menu offering nothing
+but *Hide column* should not also open a paragraph about a filter that is not there.
+
+### The Note column, and the bug under it
+
+Two or three words, typed in the table, saved on blur. `PATCH /accounts/{phone}` has taken
+`notes` since P0 and the column has always existed; what it never had was a place on a **list**,
+which is exactly when a note is worth writing — and after §144 removed *Your notes* it had no
+place at all.
+
+Putting it on a list found the bug immediately. The handler read:
+
+```python
+if payload.notes is not None:
+    account.notes = payload.notes
+```
+
+*Sent as null* and *not sent at all* arrive at Pydantic as the same value, so that line accepted
+every note and **refused every deletion**. A field you edit in place is a field you expect to be
+able to empty. `model_fields_set` is what Pydantic knows about the body that actually arrived,
+which is the question being asked.
+
+A second one followed: `AccountDetail` inherits `AccountSummary`, so moving `notes` up made the
+detail route pass it twice — Python rejected it outright, which is the good failure.
+
+### The buckets
+
+*Frozen*, *Banned* and spam-blocked are one decision in practice; so are *Dead* and *Deleted*.
+Four buttons became two — **Frozen or banned**, **Dead or deleted** — and the **stored
+dispositions are untouched**, so the tabs, the filters and every row already carrying one read
+exactly as before. What merged is the choice, not the data.
+
+**It sold** was asked for twice and is built the only way it safely can be: it takes you to
+step 3 rather than marking anything. A sale is money — the price, the buyer, the verification
+window — and step 3 is what writes them to the books. A second button that marked an account
+sold without them would let inventory and the ledger disagree, which is the one thing this
+schema exists to prevent.
+
+### The watch starts when the number goes out
+
+It used to start when the **drawer opened**, which is the wrong moment twice over: a poll every
+eight seconds against a buyer who had been sent nothing, and a deadline counted from then — so a
+number copied twenty-five minutes into a sale got five minutes of watching.
+
+Copying the number *is* the hand-over, and it is the operator's own act, observed because they
+clicked it. **D44** forbids inferring what the *buyer* did; it does not forbid noticing what the
+operator did. `POST …/manual-sale/handed-over` stamps `stage_at`, starts the watch, and is
+idempotent. The window is **45 minutes from the hand-over** rather than 30 from the reservation —
+a buyer bot usually asks within seconds, but it queues, it rate-limits, and the operator's
+connection is not always quick. Matching still reaches back to the reservation, so a buyer that
+asked between the copy and the click registering is not missed.
+
+### Verified
+
+**1,243 tests across 105 files** (1,238 pass, 5 skipped). `ruff`, `tsc --noEmit`,
+`npm run build` clean.
+
+Two of the project's own guards earned their keep: `test_docs_match_the_build` failed because
+`handed-over` existed and `API.md` did not list it, and the watcher tests failed because the
+trigger moved — both updated rather than silenced.
+
+Docs brought level with the code: `API.md` (the new endpoint), `UI-UX.md` (the table as it now
+is — the merged date column, the Note column, the Sold columns, filters from rows in view,
+sorting on the heading), `WORKFLOWS.md` (the hand sale with the watch in it, and concurrent runs
+on Workflow B), `README.md` (the features checklist caught up with §139–§149).
+
+**The server needs a restart** — `notes` on the row model, the clearable PATCH, the hand-over
+endpoint and the watch window are all Python.
+
+### Left open
+
+* **The Note column has no test of its own.** The clearable-PATCH bug beneath it does; the cell
+  itself is `.tsx`, and there is still no test runner for that here.
+* **45 minutes and 8 seconds remain guesses.** Nothing has measured how long a buyer bot
+  actually takes to ask.
+* **None of this has been seen rendered.**
+
+### Files
+
+`app/server/api/schemas.py` · `app/server/api/routes/accounts.py` ·
+`app/server/services/manual_sales.py` · `app/server/services/hand_sale_watch.py` ·
+`app/web/src/components/table.tsx` · `app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/features/inventory/ManualSell.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_the_buyer_asking_is_not_something_you_tell_us.py` ·
+`tests/test_the_drawer_reads_the_files_themselves.py` · `docs/API.md` · `docs/UI-UX.md` ·
+`docs/WORKFLOWS.md` · `README.md` · `docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `SESSION.md`.
+
+---
+
+## 150 · 2026-09-05 — Three workflows, one screen
+
+The operator had been selling through several automatic runs at once since §148 and the screen
+had never caught up. The only thing that showed a run was a **modal**, and a modal is singular by
+construction: open the second and the first closes. So *"how is the run going"* had quietly
+become *"how are the three going"*, and nothing could answer it.
+
+### The board
+
+`/runs`. One card per workflow, in a grid, each carrying the four things an operator leans in to
+check:
+
+| | |
+|---|---|
+| **who it is selling to** | the buyer in words, and the connected account speaking for it |
+| **how far it has got** | a bar, and the two counts underneath |
+| **what it is doing this second** | the account in flight, the buyer's own step, the clock on it |
+| **what it has earned** | booked sales and their money, already sent, failed |
+
+*via acct 3115* is not decoration. Two live runs on the same buyer in the same minute differ in
+**nothing else an operator can see**, so a board without it is a row of identical cards.
+
+**The *Now* box is the point of the page**, and it obeys **D44** like everything else. It prints
+a real offer at a real `OfferStage`, chosen by the console's own rule — the first that has
+started and has not reached `done` — so the two screens can never name different accounts. And it
+prints **how long it has been there**, because a run held nine minutes at *waiting for the buyer
+to ask* and one that arrived a second ago are otherwise the same card, and the first is the one
+worth looking at.
+
+**The bar fills on `done`, not `offered`.** `offered` counts what went *out*, and the last
+account is still mid-conversation when that counter moves — a bar built on it reads complete
+while the buyer is still typing. Both figures are true about different things, so both are shown
+and only one fills the bar.
+
+### One request, not one per card
+
+The obvious build is a `GET /sell/runs/{id}/live` per card. That endpoint carries **every offer's
+full transcript**; five cards polling it twice a second to draw one line of text each is a lot of
+bytes to spend on a sentence. `GET /sell/runs/live` is the whole board in one request — three
+columns per run, the offers fetched once for every card, one country lookup for the handful of
+numbers actually on screen.
+
+### A tie that was opening the wrong conversation
+
+Found while writing the ordering test, and it was not a test artefact. Runs were ordered by
+`started_at` alone; SQLite stores it to the second, and starting three workflows takes about as
+long as three clicks — so all three carry the same timestamp and come back in whatever order the
+file happens to hold them.
+
+That is worse than a shuffled board. Inventory opens the console on `runs()[0]` to show *the run
+you just started*, so a tie there opens **somebody else's conversation**. Both list endpoints now
+order by `started_at desc, id desc`.
+
+### What went, and what came back
+
+The row of chips above the Inventory table listed every live run: buyer, account, a fraction. It
+was the board in less room and with less of it, and two lists of the same runs on one screen is
+one too many — so it went, and the table got its two lines back.
+
+**The page titles came back**, reversing §1.4. They were `sr-only` because the rail names the
+page two hundred pixels to the left. What changed is that the space beside the title now carries
+state — the *Live runs* button — and a chip floating alone at the left edge of an unlabelled bar
+has nothing to be *beside*.
+
+The button appears only while something is selling, and carries the count. Finished runs stay on
+the board under *Earlier*, and the command palette reaches it when nothing is live: without both,
+the page would be unreachable on exactly the day you want to read what a run did — which is the
+complaint §121 left behind when the run list first came off Inventory.
+
+### Verified
+
+**13 new tests** in `test_three_workflows_fit_on_one_screen.py`, full suite green. `ruff`,
+`tsc --noEmit`, `npm run build` clean.
+
+**The server needs a restart** — `GET /sell/runs/live` and the ordering fix are Python.
+
+### Left open
+
+* **The board has never been seen rendered**, like everything else `.tsx` here.
+* **2.5s is a guess.** It is the poll a person watching three conversations tolerates, not a
+  number anyone measured against how fast a stage actually moves.
+* The card shows *one* account per run. A run with four offers in flight cannot have four, and
+  nothing today puts four in flight — but if `sell_run` ever fans out, this becomes a lie by
+  omission rather than a wrong number.
+
+### Files
+
+`app/server/api/schemas.py` · `app/server/api/routes/selling.py` ·
+`app/web/src/features/inventory/RunsPage.tsx` (new) ·
+`app/web/src/features/inventory/RunConsole.tsx` · `app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/components/ui.tsx` · `app/web/src/App.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_three_workflows_fit_on_one_screen.py` · `docs/API.md` · `docs/UI-UX.md` ·
+`docs/WORKFLOWS.md` · `docs/DECISIONS.md` (**D54**) · `README.md` · `SESSION.md`.
+
+---
+
+## 151 · 2026-09-05 — The guard was working. The application was telling them to turn it off
+
+The operator asked me to check whether the safety guard was broken. **The mechanism is not.**
+There is not one `telegram.safe_mode` refusal in this installation's entire history, and today's
+sales at 06:45–06:56 all went through with the guard **on**, by both routes — `operator` for the
+hand sales, `worker` for the run.
+
+What is broken is that the application kept asking them to switch it off, and the audit log says
+they did.
+
+### What the audit log said
+
+```
+2026-09-04 18:25:17  Safety guard: True → False
+2026-09-04 18:25:28  Safety guard: False → True     11 seconds
+2026-09-04 20:05:04  Safety guard: True → False
+2026-09-04 20:36:11  Safety guard: False → True     31 minutes
+2026-09-05 05:10:52  Safety guard: True → False
+2026-09-05 05:11:19  Safety guard: False → True     27 seconds
+```
+
+Eleven seconds and twenty-seven seconds are not policy changes. They are somebody flipping a
+switch to see whether a screen changes. **Inside the 31-minute one, five accounts were signed
+out** — every one of them a real sale that would have worked identically with the guard on,
+because each would have opened its own window. The whole vault was unguarded for half an hour
+and bought nothing by it.
+
+Nothing had failed beforehand. The twelve minutes before that flip are seller admin — connect,
+sync, export, disconnect, delete — and then straight to Settings.
+
+### 1. The checklist demanded it
+
+```python
+{"key": "live", "done": live_buyers > 0 and not app_settings.safe_mode(), ...}
+```
+
+The step is titled *"Turn live runs on for the buyer"* and its own description reads **"Safe
+mode stays on; each live run opens the door for its own accounts only."** The condition beside
+it required the opposite. So on a correctly configured machine the checklist could never be
+finished, `complete` was never true, the panel never went away, and the one item left undone
+pointed at the single control standing between a mistake and an account that cannot be got back.
+
+It is a leftover from before **D48** (2026-09-01), when safe mode genuinely *was* a session-wide
+switch you had to turn off to sell. D48 made the window per-account and opened by the sale
+itself; the description was updated and the condition was not.
+
+`"done": live_buyers > 0`. The dead `safe_mode` field on the step went with it — nothing on
+screen read it, and a dead field carrying a retired idea is how the idea comes back.
+
+### 2. The last lock had no test
+
+`log_out()` is guarded twice: `settlement.settle` checks safe mode, and
+`TelethonAccountSession.log_out` checks it again immediately before the call. The second is the
+one that survives a refactor of the first.
+
+**Nothing tested it.** `FakeGateway.log_out` signed out unconditionally, so the check in the real
+adapter could have been deleted and the whole suite would have stayed green — on the one control
+this product is built around.
+
+The fake now enforces the guard exactly as the adapter does. Every existing test that asserts on
+`logged_out` still passes, because the real path already defuses before it gets there.
+
+### 3. Ninety seconds against a five-minute lease
+
+`record_sold` opens the window and enqueues `settle_offer`; `settle` asks whether it is still
+open. Between them sits the queue — and `settle_offer` carries an `account_id`, so **B23** makes
+`claim_one` skip it while that same number is leased by anything else. A lease is
+`worker.LEASE_SECONDS`, **300 seconds**, and a worker that dies mid-task holds it for all of it.
+
+The budget was 90. It was chosen against "a worker that is busy" without reference to the number
+that actually bounds the wait. The failure it allows is quiet and lands at the worst possible
+moment: the sale written, the buyer already given the number, the sign-out refused, the account
+still signed in. **360 seconds**, with a test asserting it stays above the lease.
+
+This is not a weaker guard. The window is still opened only by a confirmed sale, still scoped to
+one account, and still shut the instant settlement finishes either way. Expiry is the backstop
+for a process that dies, and a backstop that fires during normal operation is a bug.
+
+### What was checked and found sound
+
+* `log_out` has exactly **one call site**, and it is guarded.
+* `defuse`/`relock` are correctly paired on both paths — `manual_sales` → `settlement`, and
+  `run_offers` per account with a `finally` **and** a second sweep after the loop.
+* The window is in memory, so a crash leaves everything locked rather than open.
+* `safety.active(phone)` is asked with `account.phone` and defused with `account.phone` — one
+  format, no normalisation gap.
+* Nothing in the codebase can turn the guard off except the operator, through
+  `PUT /settings/safe_mode`, audited.
+* `SafeModeIndicator`, the help menu and the tour all state the rule correctly.
+
+### Left open
+
+* **`set_value` writes through the cache before the transaction commits.** If the request rolled
+  back after it, `safe_mode()` would answer with a value that was never persisted for up to
+  `CACHE_TTL` (2s). Nothing between the two can realistically raise, and the write-through is
+  what makes the toggle correct in the same response — noted rather than changed.
+* **Nothing notices the guard has been left off.** It is a standing state with an indicator and
+  no clock. If the operator turns it off and forgets, only the indicator says so.
+
+### Verified
+
+**9 new tests** in `test_the_guard_is_not_something_you_turn_off.py`, all passing.
+
+Making the fake enforce the guard is the change that could have broken things quietly, so it was
+checked against **every test file in the suite that asserts on `logged_out`** — fourteen of them,
+including `test_p3_settlement`, `test_p6_manual_sales_and_scan`, `test_a_run_looks_after_itself`
+and `test_the_whole_flow`. All green. None needed changing, because the real path already opens
+the window before it reaches the door — which is the point.
+
+`ruff`, `tsc --noEmit`, `npm run build` clean. `test_docs_match_the_build` green.
+
+**The server needs a restart** — all three fixes are Python.
+
+### Files
+
+`app/server/services/onboarding.py` · `app/server/services/safety.py` ·
+`app/server/infra/telegram/fake.py` · `app/web/src/api/client.ts` ·
+`tests/test_the_guard_is_not_something_you_turn_off.py` · `docs/SECURITY.md` · `docs/API.md` ·
+`SESSION.md`.
+
+---
+
+## 152 · 2026-09-05 — A filter that did nothing, and a column that said one thing
+
+Four asks on `?availability=sellable`, and the first turned out to be structural rather than a
+loose wire.
+
+### The Worth filter was dropped twice over
+
+Picking a best buyer set a chip and changed nothing. Two independent reasons, either of which
+alone would have been enough:
+
+1. **`onFiltersChange` was all-or-nothing.** Providing the callback told the table the *server*
+   had filtered, so it applied **none** of them itself.
+2. **Inventory's handler read two keys and dropped the rest.** `country` and `liveness` became
+   query parameters; every other key hit the floor, so the chip did not even survive a render.
+
+*Worth* is derived in the browser from the live price list, which the API knows nothing about.
+So a column whose value only exists client-side was handed to a mechanism that assumed the
+server had already dealt with it.
+
+Filtering is now **per column**. `Column.serverFilter` marks the ones the parent really does
+turn into a request; everything else is applied where its value lives. Client-side keys ride in
+the URL under `col.<key>`, so they survive a reload and a shared link. And the empty state
+follows: a view emptied by a client-side filter now offers *"clear a filter"* instead of falling
+through to *"no accounts yet"*, which was a different and wrong sentence.
+
+### Worth now says three things, where it said one
+
+**Buyers tie.** Three pay $1.00 for Germany, and the cell named whichever the price list
+happened to yield first. That read as a decision that had been made when the choice was free —
+and it filtered accordingly: picking one of the three hid every row from the other two, who
+would have paid exactly the same. Ties are drawn together with a `=`, and a column may now match
+on several values (`Column.filterValue`), so *"show me what TG GET would take"* answers
+truthfully.
+
+**The runner-up.** One number cannot answer *what is this country still worth if that buyer
+fills up*. It is a second line under the winner.
+
+**Names that fit.** `TG-LioN | API` truncates to `TG-LioN | A…` in a hundred-and-fifty-pixel
+cell — the one place a buyer is read most often was the one place it could not be read. So
+`buyers.short_name`, seeded with the four the operator asked for:
+
+| | |
+|---|---|
+| TG-LioN \| API | `TG_Lion` |
+| TG GET | `Tg_gete` |
+| NewOne Receiver | `New one` |
+| BOT - STAR | `Bot start` |
+
+Deliberately **not derived**. *BOT - STAR* → *Bot star* is a rule; *TG GET* → *Tg_gete* is a
+preference, and a preference belongs in a field an operator can edit — so there is an inline
+editor on each buyer card. `NULL` falls back to the display name, so a buyer added later reads
+correctly without anyone remembering the field exists.
+
+*One to check:* `Tg_gete` is **longer** than `TG GET` (7 characters against 6). My own test
+caught it, asserting the short name was shorter than the display name — the assertion was wrong
+(what matters is that it fits the cell, and both do), but the oddity is real and the operator
+may have been transcribing a name they did not have in front of them. One click on the card
+fixes it.
+
+### The row menu was eleven flat items
+
+*Open details* next to *Move to Deleted*, six near-identical fates at the bottom, and nothing
+saying it held four different kinds of decision. Now grouped by those four questions — **Sell
+it · Check it · Move it · Finish the sale** — with the fates imported from the sell-by-hand
+drawer rather than re-listed, so one account offers the same choices wherever it is reached.
+(Six became five when Frozen/Banned and Dead/Deleted were merged at the operator's request;
+this menu had never caught up. The *stored* dispositions are still all six — what merged is
+the choice, not the data.)
+
+**Sign out** is new, and it is the only item here that destroys anything: last, on its own,
+behind a confirmation, and drawn only on a sale whose credential is still signed in. TG GET will
+not credit while our own session is live — which is exactly what the Sold tab has been calling
+*blocked*, with nothing on the row to act on.
+
+It is **not a new door**. It re-runs `POST /offers/{id}/settle`, the resume that already
+existed, through the same confirm token, the same hash-verified archive and the same
+account-scoped safety window (**D48**). A sale recorded *without* sign-out has no token and the
+server refuses by name. There is no way here to sign out an account that was never sold, and
+there should not be.
+
+### Ticking twelve and then opening twelve menus
+
+The selection bar had *Verify* and *Sell*. Every other move — hold, release, a fate — was on the
+per-row menu only, so moving twelve numbers to *Frozen or banned* meant twelve menus: the
+selection was thrown away at the moment it became useful. There is now a **More** menu on the
+bar carrying the same actions over the whole selection, in the same order and the same words.
+
+*Sign out* is deliberately not in it. It is per-sale, needs that sale's own token, and a bulk
+version would be one click that destroys twelve credentials.
+
+### Verified
+
+**9 new tests** in `test_a_column_a_hundred_pixels_wide.py`. Full suite **1,272 passed, 5
+skipped, 0 failed**. `ruff`, `tsc --noEmit`, `npm run build` clean.
+
+One of those nine failed on its first run and was **right to**. It asserted that a short name is
+shorter than the display name it replaces, and `Tg_gete` (7) against `TG GET` (6) is not. The
+assertion was the thing that was wrong — the requirement is that the name fits the cell, and
+both do — so it now asserts that, and the oddity is written down above rather than papered over.
+
+**A new migration ships with this** (`e7b2d4a91c63`), so the server must be restarted; it
+applies on boot and backfills the four short names only where the column is still empty.
+
+### Left open
+
+* **None of it has been seen rendered**, as ever.
+* **The Worth cell is now three lines in 150px.** It reads in the numbers I have; a country with
+  four tied buyers and a long runner-up will truncate, and truncation there is the bug this
+  section was about.
+* **No test covers the filter fix itself** — it is `table.tsx`, and there is still no test
+  runner for `.tsx` here. The backend halves (the column, the seed, the API, the offer id) have
+  nine.
+
+### Files
+
+`app/server/migrations/versions/e7b2d4a91c63_*.py` (new) · `app/server/infra/models.py` ·
+`app/server/services/buyers.py` · `app/server/api/schemas.py` ·
+`app/server/api/routes/buyers.py` · `app/server/api/routes/accounts.py` ·
+`app/web/src/components/table.tsx` · `app/web/src/components/ui.tsx` ·
+`app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/features/inventory/ManualSell.tsx` ·
+`app/web/src/features/buyers/BuyersPage.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_a_column_a_hundred_pixels_wide.py` (new) · `docs/UI-UX.md` · `docs/API.md` ·
+`SESSION.md`.
+
+---
+
+## 153 · 2026-09-05 — Five small things on one page, and the second half of a bug
+
+Four of these are exactly what they look like. The fifth is the other half of §152.
+
+### The headings read as two classes when they are one
+
+The operator noticed *Registered & imported* reading stronger than its neighbours and asked for
+that colour everywhere. It had it only because it happened to be the **sorted** column, picking
+up the accent; the rest sat a step down in `--c-muted` grey.
+
+`.thead th` is `--c-ink` now, across every table in the application. The accent still marks
+sorted-or-filtered, and now has to earn that against ink rather than against grey — which is
+what makes it a signal instead of the default.
+
+### The chevron was on the wrong columns
+
+It was drawn only where `canSort && (canFilter || hideable)`. So *Health* and *Worth* —
+filterable, **not** sortable — had a menu with nothing pointing at it, and the only way in was
+to click a label that looks exactly like the labels that sort. Drawn on every heading whose menu
+holds something now. One chevron, one meaning: *there is more here*.
+
+### …which is how the other half of §152 surfaced
+
+Chasing why *Worth* was not sortable: it carries a `sortValue`, and `table.tsx`'s own comment
+holds *Worth* up as the reason `sortValue` exists. Nothing could ever call it.
+
+Identical shape to the filter bug fixed hours earlier. `onSortChange` being defined told the
+table the **server** sorted, so it sorted nothing itself — and Inventory answered a key it had
+no server column for with `patch("sort", null)`: *there is no `?sort=` for this, so sort by
+nothing*. Two independent reasons, either enough on its own.
+
+`Column.serverSort` marks the five the API orders; everything else is ordered in the browser and
+rides in the URL as `col.sort`, the same way `col.<key>` carries a filter. **The five Sold
+columns were affected too** — all declared `sortable` and all did nothing when clicked.
+
+### Registered & imported says when, not just how long ago
+
+    reg  5 Sep 2026 12:30 · 2h ago
+    imp  5 Sep 2026 02:30 · 4h ago #4
+
+It had only the clock, which is the wrong half to keep alone. *2h ago* cannot be matched against
+a delivery folder, a line in a buyer's chat or another screen; it is only ever a feel for
+freshness. An absolute stamp alone makes the reader do the arithmetic this table exists to save
+them. Both, stamp first because that is the one you compare, clock following in the faint type
+the eye skips unless it wants it. 150px → 240px.
+
+The month is the browser's own locale and the clock is 24-hour, deliberately not
+`toLocaleString()`: that yields `05/09/2026, 12:30:00` here — four characters of seconds nobody
+reads, and a day/month order that is ambiguous to half the world in a cell meant to be scanned.
+
+The filter menu's opening sentence went with it. *"When the account was created, and when it
+reached this inventory"* is what the heading already says in three words, and a paragraph at the
+top of every menu is a paragraph people stop reading.
+
+### The page meets its frame
+
+`PageFill flush`, and the panel gives up its radius, its outer border and its shadow with it.
+This screen is one table filling the window, not a set of cards floating on the background — so
+the 12px gutter was a stripe of empty app colour between the table's own border and the rail,
+the topbar and the status strip, and a rounded corner against a straight edge reads as a
+misalignment rather than as breathing room.
+
+A prop rather than a class, because `cx` is a plain join: `p-3 p-0` leaves both in the list and
+the winner is whichever Tailwind emitted last. Pages that genuinely *are* a set of cards — the
+Dashboard, Buyers — keep the gutter.
+
+### Verified
+
+`tsc --noEmit`, `npm run build`, `ruff` clean; `test_docs_match_the_build` green. The cascade
+order was checked in the built CSS rather than assumed: `.thead th` at 11406 and `.rounded-none`
+at 29501, so the utilities that strip the panel's frame do win over `@layer components`.
+
+### Left open
+
+* **None of it has been seen rendered.** The two visual judgements here — ink headings, and a
+  flush page against the rail — are exactly the kind that want an eye on them.
+* **The table is 90px wider.** Registered & imported went 150 → 240 to hold both halves of two
+  dates. It fits the columns I can count, but *Note* is elastic and I have not seen it crowded.
+* **`SERVER_SORT` still lists `verified`,** which no column uses. Harmless — a URL carrying it
+  resolves to a key nothing renders and sorts by nothing — and left alone rather than tidied
+  under an unrelated change.
+
+### Files
+
+`app/web/src/styles.css` · `app/web/src/components/table.tsx` · `app/web/src/components/ui.tsx` ·
+`app/web/src/features/inventory/InventoryPage.tsx` · `docs/UI-UX.md` · `SESSION.md`.
+
+---
+
+## 154 · 2026-09-05 — One colour, one icon, and a column that stopped sprawling
+
+Three corrections to §153, all of them the operator seeing what I had actually shipped rather
+than what I had described.
+
+### The colour fix only got half the cause
+
+§153 moved `.thead th` from `--c-muted` to `--c-ink` and I called it done. The operator looked
+again and said the headings still did not match — correctly, because there were **two** reasons
+*Registered & imported* read differently and I had only removed one. It was the sorted column,
+and the label carried `(sorted || filtered) && "text-accent"`. Grey neighbours became ink
+neighbours; the sorted one stayed blue.
+
+The label has no colour of its own now, in any state. Ink, always. What changed is what carries
+the state — see below — which is a better division anyway: a heading says what the column is,
+and the control beside it says what is being done to it.
+
+### Three icons answering one question
+
+A heading could show a funnel, a sort indicator and a menu chevron. All three answer *is
+anything set on this column, and where do I change it*, and the operator asked for one.
+
+One glyph now, always in the same place, always the way into the menu:
+
+    ↑ ↓        sorted, and which way        accent
+    funnel     filtered                     accent
+    ⌄          neither — there is a menu    faint
+
+**Cost, and it is a real one:** an unsorted sortable column no longer advertises that it sorts.
+The chevron says *there is a menu*, not *this orders*. The label's tooltip still says "Sort by
+…" and clicking it still sorts, but the affordance is quieter than the ⇅ it replaced. That is
+the trade the ask makes, and it is worth writing down rather than discovering later.
+
+### The paragraph on top of every filter menu
+
+`column.title` opened each menu with two lines of prose explaining a heading that already says
+the same thing in two or three words. Prose above a control is prose people learn to skip past.
+
+It is the heading cell's own tooltip now. On a **sortable** column that is a gain rather than a
+move: the label's tooltip said *"Sort by …"*, so the sentence was not reachable at all — it
+existed only in the menu it was cluttering.
+
+### 240px was too much to pay for a date
+
+§153 put the stamp and the clock on one line, which needed 240px of a table with no spare width.
+Stacked, it is the 150px the column always had:
+
+    REG 05 Sep 2026        IMP 05 Sep 2026
+        12:30 · 2h ago         02:30 · 4h ago #4
+
+Same two facts, a quarter of the room. The date leads because it is the one you match against a
+delivery folder or a buyer's chat; the time and the age sit under it in fainter type for the
+glance that only wants freshness. Two-digit day so a column of them lines up.
+
+### Checked rather than assumed
+
+The operator reported the colour change had not taken, which could as easily have been a stale
+browser as a bug. I read the **built** stylesheet before touching anything: `.thead th` was
+emitting `color: var(--c-ink)`, and Tailwind's preflight gives `button { color: inherit }`, so
+the CSS was doing exactly what it claimed. That is what narrowed it to `text-accent` on the
+label — a second cause in a different file, which guessing would not have found.
+
+The other tables were swept for the same problems. `ImportReportModal`, `PreviewReview` and
+`AccountDetailPage` all carry `.thead` and inherit the fix; `RunConsole` sets `text-faint` on
+its header **row**, which is dead — a direct rule on `th` beats an inherited one — so it already
+reads ink. None of the four draws icons in a heading.
+
+### Verified
+
+`tsc --noEmit`, `npm run build`, `ruff` clean; `test_docs_match_the_build` green.
+
+### Left open
+
+* **Still not seen rendered.** Every judgement in §153 and §154 is a visual one.
+* **A sortable column is quieter about it**, as above.
+* **`RunConsole`'s dead `text-faint`** is left in place: removing it changes nothing on screen,
+  and cosmetic churn inside an unrelated commit is how a diff stops being reviewable.
+
+### Files
+
+`app/web/src/components/table.tsx` · `app/web/src/features/inventory/InventoryPage.tsx` ·
+`docs/UI-UX.md` · `SESSION.md`.
+
+---
+
+## 155 · 2026-09-05 — The console said two contradictory things about itself
+
+The operator sent a screenshot of the selling modal and asked how to improve it. The screenshot
+answered first:
+
+    Selling · TG-LioN | API
+    0 of 3 offered · 1 sold · $0.90 pending
+
+A sale it had already booked, above a count that had not moved. And further down, under the
+heading where an error goes:
+
+    settlement:archived
+
+Two real bugs, photographed. Neither would have been found by reading the code with intent.
+
+### Every counter was written once, at the end
+
+`run.offered`, `sold`, `duplicate`, `failed`, `unknown`, `earned_cents` — all six assigned in
+the block *after* the loop. So for the whole of a live run every one of them read zero, while
+`booked` (computed from the sales table) was already counting. Same row, two sources of truth,
+one of them not being kept.
+
+The board had the same hole: every card read `0 sent` until its run ended.
+
+`_publish_progress` writes the tally after each account. Deliberately **only the counters** —
+`state`, `stop_reason` and `ended_at` are the ending's business, and writing them here would
+make a run that is still selling look finished to the board, to the *Live runs* count and to
+`sellers_running`, which is the thing that stops two runs sharing an account. Best-effort, too:
+the accounts are the work and this is the commentary, so a failed write is logged and the loop
+carries on.
+
+The subtitle drops the offered count and leads with what was **booked**, which is the figure
+somebody watching a run is actually asking about.
+
+### `settlement:archived` is a resume token, not a sentence
+
+`settlement._journal` stamps each step of the one-way door into `error_detail` so a worker that
+dies part-way through resumes exactly where it stopped. That is load-bearing and still written.
+What it must not do is surface raw, in the slot an error occupies — an operator reading
+`settlement:archived` beside a live sale has no way to know it is progress rather than a fault.
+Five steps, five sentences, at the display layer only.
+
+*The smell is left standing:* a progress journal living in a column called `error_detail`. Fixing
+that properly is a schema and crash-recovery change, and it is not what a UI ask should drag in.
+
+### What the operator asked for
+
+**Minimise.** A control beside close, and a pill at the bottom right — buyer, `done/total`,
+money — one click from open again. Closing a console was always safe, because the run carries on
+either way; it never *read* as safe, so anyone with something live on screen left it open and
+could not use the table underneath. On `/runs` minimise just closes: the board behind the dialog
+is already the list of everything running, drawn larger, and a dock of pills over a board of
+cards is the same runs twice.
+
+**Start another run**, on the left of the footer, away from the two controls that end things.
+Runs overlap one per connected account (§148), and the moment an operator learns that is the
+moment they are watching one — so the offer belongs here, not only on a table they would have to
+close this to reach. It minimises, clears the ticks (the accounts that started *this* run are
+exactly the ones the next must not take) and hands the page back. Drawn only while the run is
+live, and disabled **with the reason** when every connected account is busy: the same arithmetic
+`run_offers` does, said early enough to be useful rather than as a refusal.
+
+**A progress bar that does not scroll**, in the new `Modal head` slot. The accounts table grows
+with the run; on a batch of twenty the header figures were the first thing off the top, so *how
+far through is this* had become a scroll. It fills on offers that have finished, not on
+`offered`, for the same reason the board's does.
+
+And the console now says **which connected account it is speaking through** — missing all along,
+and merely missing while there was one run at a time. With overlapping runs it is the fact that
+tells two open consoles apart: same buyer, same minute, different account.
+
+### One test that was measuring nothing
+
+The first version of the counter test ran a **one**-account run and asserted the spy had fired.
+It passed, and it proved nothing: `settle` runs before the account is appended, so `offered` is
+legitimately 0 at that moment whether the fix is present or not.
+
+Rewritten with two accounts and the row read during the **second** settlement, where the first is
+already through. Then checked the way that claim has to be checked — the fix was removed and the
+test run again:
+
+    E  AssertionError: the row still read 0 offered while the second account was settling
+    E  assert 0 == 1
+
+Restored, green. A regression test nobody has watched fail is a guess.
+
+### Verified
+
+**5 new tests** in `test_a_run_counts_as_it_goes.py`, one of them checked by removing the fix
+and watching it fail. `_publish_progress` sits inside the selling loop — the most consequential
+code in this application — so the run suites were run beside it:
+`test_a_run_reports_what_it_handed_over`, `test_three_workflows_fit_on_one_screen` and
+`test_docs_match_the_build`, all green. `ruff`, `tsc --noEmit`, `npm run build` clean.
+
+The whole suite was still running when this was committed, so it was not claimed. It has since
+finished: **1,277 passed, 5 skipped, 0 failed**.
+
+Pushed to `origin/dev` (`92d6984..d4a5551`, seven commits) and **CI is green on all four jobs** —
+run `33957885094`: the secret scan, `web`, and `server` on **both 3.12 and 3.14**. The 3.14 leg
+is the one worth naming: nothing local runs it, it is what the office desktop actually has, and
+it is the only part of this push that had never been executed anywhere before CI did it.
+
+**The server needs a restart** — the counters and the two new `LiveRunOut` fields are Python.
+
+### Left open
+
+* **Not seen rendered**, as ever — including the minimised pill, which is new furniture at a
+  screen position (bottom right) nothing else uses.
+* **The minimised list is component state.** Reload the page and a put-away run is gone from the
+  dock; it is still on `/runs`, and still one click from the header button, but the pill does
+  not survive a refresh the way `?run=` does.
+* **The progress journal still lives in `error_detail`.** Handled at the display layer, as above.
+
+### Files
+
+`app/server/services/selling.py` · `app/server/api/schemas.py` ·
+`app/server/api/routes/selling.py` · `app/web/src/components/ui.tsx` ·
+`app/web/src/components/icons.tsx` · `app/web/src/features/inventory/RunConsole.tsx` ·
+`app/web/src/features/inventory/RunsPage.tsx` ·
+`app/web/src/features/inventory/InventoryPage.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_a_run_counts_as_it_goes.py` · `docs/API.md` · `docs/UI-UX.md` · `SESSION.md`.

@@ -548,7 +548,14 @@
      to a smaller size. */
   .thead th {
     background-color: var(--c-surface);
-    color: var(--c-muted);
+    /* `--c-ink`, not `--c-muted`.
+       Every heading now reads at the weight the operator noticed on *Registered & imported*
+       — which had it only because it happened to be the sorted column and was picking up the
+       accent. The rest sat a step down in grey, so the row read as two classes of heading
+       when they are all the same thing: the name of a column. The accent is still what marks
+       a column as sorted or filtered, and it now has to earn that against ink rather than
+       against grey, which is what makes it a signal instead of the default. */
+    color: var(--c-ink);
     font-size: 11.5px;
     font-weight: 600;
     font-stretch: 92%;

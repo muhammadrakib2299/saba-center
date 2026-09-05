@@ -70,6 +70,7 @@ export const HeaderToolsContext = createContext<HeaderTools>({});
 export function PageHeader({
   title,
   subtitle,
+  lead,
   actions,
   tools,
   tourId,
@@ -79,6 +80,12 @@ export function PageHeader({
    *  a place for a summary line: eight of those read as second titles and were removed on
    *  2026-09-02 (§1.4). */
   subtitle?: ReactNode;
+  /** The page's own left-hand content, beside its title.
+   *
+   *  Reserved for state you must be able to reach *from anywhere on the page* rather than an
+   *  action you perform on it — Inventory puts the live-runs button here. Actions belong in
+   *  `actions`, on the right, where every other page keeps them. */
+  lead?: ReactNode;
   actions?: ReactNode;
   tools?: ReactNode;
   tourId?: string;
@@ -88,19 +95,23 @@ export function PageHeader({
     <header className="shrink-0 border-b border-line bg-surface" data-tour={tourId}>
       <div className="flex h-[56px] items-center justify-between gap-4 px-4">
         <div className="flex min-w-0 items-center gap-3">
-          {/* The title is read, not drawn.
-              The rail already names the page and marks it selected, two hundred pixels to the
-              left, so the heading was the third thing on screen saying the same word — after
-              the icon, which went for the same reason. It stays in the document as the page's
-              accessible name, because a screen reader has no rail to look at and a page with
-              no `h1` has nothing to announce. */}
-          <h1 className="sr-only">{title}</h1>
+          {/* The title, drawn.
+              It was `sr-only` from 2026-09-02: the rail names the page two hundred pixels to
+              the left, so a heading repeating that word earned nothing. What changed is that
+              the space beside it now carries page state — the live-runs button — and a chip
+              floating alone at the left edge of an unlabelled bar has nothing to be *beside*.
+              The title is what makes the row read as this page's own, so it is back.
+              It stays the document's `h1` either way: a screen reader has no rail to look at. */}
+          <h1 className="shrink-0 text-[13.5px] font-semibold tracking-[-0.01em] text-ink">
+            {title}
+          </h1>
           {/* Only the connected-account page draws anything here now: a breadcrumb. */}
           {subtitle && (
             <div className="min-w-0">
               <p className="truncate text-[12.5px] leading-tight text-muted">{subtitle}</p>
             </div>
           )}
+          {lead}
           {global.lead}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -130,7 +141,23 @@ export function PageBody({ children, className }: { children: ReactNode; classNa
 }
 
 /** A region that fills the window exactly. Whatever is inside scrolls, not the page. */
-export function PageFill({ children, className }: { children: ReactNode; className?: string }) {
+export function PageFill({
+  children,
+  className,
+  flush,
+}: {
+  children: ReactNode;
+  className?: string;
+  /** Drop the gutter and let the content meet the frame.
+   *
+   *  For a page that is **one panel filling the window** — Inventory is the case. The 12px
+   *  gutter is right when a page is a set of cards floating on the background; on a single
+   *  full-height table it is a stripe of empty app colour between the table's own border and
+   *  the rail, the topbar and the status strip, which reads as a misalignment rather than as
+   *  breathing room. A class cannot do this: `cx` is a plain join, so `p-3 p-0` leaves both in
+   *  the list and the winner is whichever Tailwind emitted last. */
+  flush?: boolean;
+}) {
   // Vertical scroll is the default now, not opt-in. A page whose content grows past the
   // viewport — a tall preview, a long form on a short laptop screen — scrolls rather than
   // clipping silently, which is exactly the "content I cannot reach" the fixed `overflow-hidden`
@@ -138,7 +165,13 @@ export function PageFill({ children, className }: { children: ReactNode; classNa
   // matrix) carries its own `scroll-x`. Pages that fill and scroll internally still pass
   // `scroll-area` to keep their reserved gutter.
   return (
-    <div className={cx("min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-app p-3", className)}>
+    <div
+      className={cx(
+        "min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-app",
+        flush ? "p-0" : "p-3",
+        className,
+      )}
+    >
       {children}
     </div>
   );
@@ -928,7 +961,10 @@ export function PhoneCell({
           event.stopPropagation();
           setRevealed((value) => !value);
         }}
-        title={shown ? "Hide" : "Reveal for 10 seconds"}
+        /* Forced open, the toggle has nothing to toggle — so it does not offer to. It stays
+           a button rather than becoming a span because the click must still be swallowed:
+           a bare span here would open the row drawer under it. */
+        title={forceReveal ? undefined : revealed ? "Hide" : "Reveal for 10 seconds"}
         className="press font-mono text-[12px] tabular-nums text-ink hover:text-accent"
       >
         {shown ? `+${phone}` : masked}
@@ -965,6 +1001,7 @@ export function CountryCell({
   dial,
   source,
   compact,
+  copy = false,
 }: {
   iso: string | null;
   name?: string | null;
@@ -972,6 +1009,11 @@ export function CountryCell({
   source?: string;
   /** One line: flag + code. For matrices where the country is the row's title. */
   compact?: boolean;
+  /** Offer the country name to the clipboard, the way `PhoneCell` offers the number:
+   *  hidden until the cell is hovered, confirming itself, same control. Off by default —
+   *  a copy button in the price matrix, where the country *is* the row heading, would be
+   *  six hundred buttons for a string already in the URL. */
+  copy?: boolean;
 }) {
   if (!iso) {
     return (
@@ -999,7 +1041,7 @@ export function CountryCell({
   const code = isoLabel(iso);
   return (
     <span
-      className="inline-flex min-w-0 items-center gap-2"
+      className={cx("inline-flex min-w-0 items-center gap-2", copy && "group")}
       title={source === "sidecar" ? `${label} — from the sidecar, not the number` : undefined}
     >
       <Flag iso={iso} size={compact ? 16 : 20} />
@@ -1019,6 +1061,13 @@ export function CountryCell({
           </span>
         )}
       </span>
+      {/* The name, not the ISO code: it is what the cell leads with, what a buyer's chat
+          calls the country, and the one of the three that cannot be retyped from memory. */}
+      {copy && (
+        <span className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100">
+          <CopyButton value={label} label={`Copy ${label}`} />
+        </span>
+      )}
     </span>
   );
 }
@@ -1931,6 +1980,7 @@ export function MenuItem({
   disabled,
   right,
   active,
+  title,
 }: {
   icon?: ReactNode;
   children: ReactNode;
@@ -1939,12 +1989,17 @@ export function MenuItem({
   disabled?: boolean;
   right?: ReactNode;
   active?: boolean;
+  /** The sentence a two-word item cannot carry. *Frozen or banned* is the label; "Telegram or
+   *  the buyer shut it" is why you would pick it, and the drawer has room to say so where a
+   *  menu does not. */
+  title?: string;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      title={title}
       className={cx(
         "press flex w-full items-center gap-2.5 px-2.5 py-[7px] text-left text-[12.5px]",
         "disabled:cursor-not-allowed disabled:opacity-45",
@@ -1997,6 +2052,8 @@ export function Modal({
   title,
   subtitle,
   onClose,
+  onMinimize,
+  head,
   children,
   footer,
   width = "md",
@@ -2007,6 +2064,16 @@ export function Modal({
   title: string;
   subtitle?: ReactNode;
   onClose: () => void;
+  /** Put it away without ending it.
+   *
+   *  For a dialog that is **watching** rather than asking — the run console. Closing one of
+   *  those has always been safe (the run carries on either way), but it does not read as safe,
+   *  so an operator with something live on screen leaves it open and cannot use the page
+   *  underneath. Minimising says out loud what closing only implied. */
+  onMinimize?: () => void;
+  /** Drawn full width under the title, above the scrolling body. For the one line that has to
+   *  stay put while the body moves — a progress bar over a list that scrolls past it. */
+  head?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   width?: "sm" | "md" | "lg" | "xl";
@@ -2049,10 +2116,23 @@ export function Modal({
               )}
             </div>
           </div>
-          <IconButton label="Close" onClick={onClose} className="-mr-1 -mt-0.5">
-            <Icon.X size={14} {...ICON} />
-          </IconButton>
+          <span className="-mr-1 -mt-0.5 flex shrink-0 items-center gap-0.5">
+            {onMinimize && (
+              <IconButton
+                label="Minimize"
+                title="Put it away and keep it running — it waits at the bottom of the screen"
+                onClick={onMinimize}
+              >
+                <Icon.Minimize size={14} {...ICON} />
+              </IconButton>
+            )}
+            <IconButton label="Close" onClick={onClose}>
+              <Icon.X size={14} {...ICON} />
+            </IconButton>
+          </span>
         </div>
+
+        {head && <div className="shrink-0 border-b border-line px-4 py-2">{head}</div>}
 
         <div className={cx("scroll-area min-h-0 flex-1", bodyClassName ?? "px-4 py-3.5")}>
           {children}

@@ -89,9 +89,17 @@ export function DashboardPage() {
     queryKey: ["sales", "recent-14d"],
     queryFn: () => api.sales({ from_: since, page_size: 200 }),
   });
+  // The thirty days are asked for, not inherited.
+  //
+  // This passed no `from_` and leant on the endpoint's own default being 30 days, while the
+  // tile below it says "30-day net" out loud. The default is now the whole ledger (a window
+  // that silently truncates is the C8 bug the sales module was written to avoid), so the one
+  // caller that genuinely wants a month has to name it — otherwise the label would quietly
+  // start describing ten years.
+  const thirtyDays = useMemo(() => new Date(Date.now() - 30 * DAY_MS).toISOString(), []);
   const summary = useQuery({
     queryKey: ["sales-summary", "30d"],
-    queryFn: () => api.salesSummary({}),
+    queryFn: () => api.salesSummary({ from_: thirtyDays }),
   });
   const runs = useQuery({ queryKey: ["runs"], queryFn: api.runs, refetchInterval: 30_000 });
 
@@ -203,16 +211,35 @@ export function DashboardPage() {
                 loading={overview.isLoading}
                 onClick={() => navigate("/inventory")}
               />
+              {/* Received today, not agreed today.
+                  This showed every sale of the last 24 hours added together, which on a tile
+                  reading "Earned" is a claim about money in hand — and at this end of a day
+                  most of those sales are still inside a verification window the buyer can
+                  refuse. The headline is now the confirmed half; the rest is named as what
+                  it is, one line below, rather than folded in silently. */}
               <Stat
-                label="Earned today"
-                value={money(dashboard.data?.earned_today_cents)}
+                label="Received today"
+                value={money(dashboard.data?.verified_today_cents)}
+                tone="good"
                 icon={<Icon.Up size={13} {...ICON} />}
                 delta={weekDelta}
                 breakdown={[
                   { label: "Sold today", value: dashboard.data?.sold_today ?? 0 },
                   {
-                    label: "This week",
-                    value: `${dashboard.data?.sold_week ?? 0} · ${money(dashboard.data?.earned_week_cents)}`,
+                    label: "Awaiting confirmation",
+                    value: money(
+                      (dashboard.data?.earned_today_cents ?? 0) -
+                        (dashboard.data?.verified_today_cents ?? 0),
+                    ),
+                    tone:
+                      (dashboard.data?.earned_today_cents ?? 0) >
+                      (dashboard.data?.verified_today_cents ?? 0)
+                        ? "warn"
+                        : undefined,
+                  },
+                  {
+                    label: "This week, received",
+                    value: `${dashboard.data?.sold_week ?? 0} · ${money(dashboard.data?.verified_week_cents)}`,
                   },
                 ]}
                 chart={<Sparkline values={daily.points.map((point) => point.value)} height={22} />}
@@ -282,7 +309,18 @@ export function DashboardPage() {
               <Panel
                 title="Revenue, last 14 days"
                 icon={<Icon.Sales size={13} {...ICON} />}
-                hint={summary.data ? `30-day net ${summary.data.net_display}` : undefined}
+                // Received and owed, not one figure. `net_display` is every sale in the window
+                // added together, which includes money still inside a verification window and
+                // still refusable — on a dashboard hint that reads as cash in hand.
+                hint={
+                  summary.data
+                    ? `30 days · ${money(summary.data.verified_cents + summary.data.adjustments_cents)} received${
+                        summary.data.pending_cents
+                          ? ` · ${money(summary.data.pending_cents)} pending`
+                          : ""
+                      }`
+                    : undefined
+                }
                 rise={1}
                 loading={recentSales.isLoading}
                 busy={recentSales.isFetching}

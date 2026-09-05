@@ -29,15 +29,12 @@ import {
   CountryCell,
   Drawer,
   ErrorState,
-  Field,
   Pill,
   RelativeTime,
   SkeletonText,
   cx,
-  inputClass,
   money,
   problemOf,
-  textareaClass,
 } from "../../components/ui";
 
 export function AccountDrawer({
@@ -57,10 +54,18 @@ export function AccountDrawer({
   const verify = useMutation({
     mutationFn: () => api.verifyAccount(phone),
     onSuccess: () => {
+      // The drawer's own two queries as well as the table's.
+      //
+      // This invalidated `["accounts"]` alone, so the row behind the drawer refreshed and the
+      // drawer standing in front of it did not — the panel you pressed the button in kept
+      // showing the state from before you pressed it, including the readiness checklist that
+      // is the whole reason to press it.
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
-      toast.success("Verification queued", "The worker will dial it in a moment.");
+      queryClient.invalidateQueries({ queryKey: ["account", phone] });
+      queryClient.invalidateQueries({ queryKey: ["account-readiness", phone] });
+      toast.success("Verification queued");
     },
-    onError: (error) => toast.error("Could not queue that", problemOf(error)?.detail),
+    onError: (error) => toast.error("Couldn't queue verification", problemOf(error)?.detail),
   });
 
   const sellable = data && !["sold", "quarantined"].includes(data.availability);
@@ -163,11 +168,20 @@ export function AccountDrawer({
             <Row label="Cost">{data.cost_cents !== null ? money(data.cost_cents) : "unknown"}</Row>
           </Section>
 
-          <OperatorNotes account={data} />
+          {/* One section, not three.
+              *Your notes* is gone at the operator's request — with it goes the only UI door
+              to `PATCH /accounts/{phone}`'s `notes`, `held_reason` and `cost_cents`. The
+              endpoint and the columns are untouched on the server; **[Q1]** (cost to produce)
+              is once again unanswerable from the app, which is worth writing down rather than
+              leaving to be rediscovered.
 
-          <ConversationsSection account={data} />
-
-          <ConversationScanSection phone={phone} />
+              *Chat counts* and *Conversation scan* were the same six numbers twice — one
+              counted during verification (`account.dialogs`), one classified by the scan — and
+              they disagreed by a row, because the scan splits groups from supergroups and the
+              dialog count does not. Two panels answering "what is in this account?" with
+              different arithmetic is worse than either. Merged, with the scan's own
+              classification preferred when it has run. */}
+          <ConversationScanSection phone={phone} account={data} />
 
           <Section title="Device" icon={<Icon.Fingerprint size={13} {...ICON} />}>
             <Row label="api_id">{data.api_id ?? "—"}</Row>
@@ -188,13 +202,27 @@ export function AccountDrawer({
               ...Object.keys(data.device_fingerprint).filter((key) => !FINGERPRINT_ORDER.includes(key)),
             ].map((key) => (
               <Row key={key} label={key}>
-                <span className="font-mono text-[11.5px]">{formatFingerprint(data.device_fingerprint[key])}</span>
+                <span className="font-mono text-[11.5px]">
+                  {formatFingerprint(data.device_fingerprint[key])}
+                </span>
+                {/* The raw value stays — this whole section exists so a fingerprint can be
+                    compared byte for byte when a sign-in starts failing — but a bare "no"
+                    against a key called `ipv6` is a riddle. It is the Telethon client flag for
+                    which IP stack to connect over, so `no` means IPv4, and the account is not
+                    lacking a network. Said beside the value, never instead of it. */}
+                {FINGERPRINT_GLOSS[key]?.(data.device_fingerprint[key]) && (
+                  <span className="ml-2 text-[11px] text-faint">
+                    {FINGERPRINT_GLOSS[key]?.(data.device_fingerprint[key])}
+                  </span>
+                )}
               </Row>
             ))}
             {Object.keys(data.device_fingerprint).length === 0 && (
               <p className="py-2 text-[12.5px] text-faint">No fingerprint was recorded with this account.</p>
             )}
           </Section>
+
+          <FilesSection phone={phone} />
 
           <Section title="Activity" icon={<Icon.Clock size={13} {...ICON} />}>
             {data.events.length === 0 ? (
@@ -210,9 +238,15 @@ export function AccountDrawer({
                       <RelativeTime value={event.at} />
                     </span>
                     <span className="font-medium text-ink">{event.kind.replace(/_/g, " ")}</span>
+                    {/* The reason has always been recorded here and never drawn, so a
+                        fate set from the sell drawer read as a bare `quarantined` with the
+                        sentence explaining it one table away. */}
                     <span className="min-w-0 truncate text-muted">
                       {event.from_state ? `${event.from_state} → ` : ""}
                       {event.to_state ?? ""}
+                      {typeof event.detail?.reason === "string" && (
+                        <span className="ml-1.5 text-faint">— {event.detail.reason}</span>
+                      )}
                     </span>
                     <span className="ml-auto shrink-0 text-[11px] text-faint">{event.actor}</span>
                   </li>
@@ -221,7 +255,6 @@ export function AccountDrawer({
             )}
           </Section>
 
-          <p className="break-all font-mono text-[11px] text-faint">{data.vault_path}</p>
         </div>
       )}
     </Drawer>
@@ -240,6 +273,21 @@ const FINGERPRINT_ORDER = [
   "perf_cat",
   "ipv6",
 ];
+
+/** Plain English for the fingerprint keys that do not read as themselves.
+ *
+ *  Deliberately tiny. Most of these keys *are* their own explanation — `device` is a phone,
+ *  `lang_code` is a language — and glossing them all would bury the two that are not. */
+const FINGERPRINT_GLOSS: Record<string, (value: unknown) => string | null> = {
+  // Telethon's `use_ipv6` client flag. False is not an absence; it is IPv4.
+  ipv6: (value) => (typeof value === "boolean" ? (value ? "connects over IPv6" : "connects over IPv4") : null),
+  // Telegram's own performance class for the "device", 1–3. Nothing is wrong with a 3.
+  perf_cat: (value) =>
+    typeof value === "number" ? ["", "low-end device", "mid-range device", "high-end device"][value] ?? null : null,
+  // Seconds, and a negative one is a real timezone rather than a bug.
+  tz_offset: (value) =>
+    typeof value === "number" ? `UTC${value >= 0 ? "+" : "-"}${Math.abs(value) / 3600}` : null,
+};
 
 function formatFingerprint(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
@@ -317,60 +365,6 @@ function IdentityCard({ account, phone }: { account: AccountDetail; phone: strin
 }
 
 /**
- * How lived-in the account is.
- *
- * A blank number and one with a year of chats behind it are worth different money and carry
- * different risk, and the count is nearly free while verification already has the client
- * open. No timestamp means nobody has looked, which is why it says so rather than drawing a
- * row of zeroes that would read as "this account is empty".
- */
-function ConversationsSection({ account }: { account: AccountDetail }) {
-  const counts = account.dialogs ?? {};
-  const kinds: { label: string; value: number | undefined; icon: ReactNode }[] = [
-    { label: "Private", value: counts.private, icon: <Icon.Users size={12} {...ICON} /> },
-    { label: "Bots", value: counts.bots, icon: <Icon.Buyers size={12} {...ICON} /> },
-    { label: "Groups", value: counts.groups, icon: <Icon.MessageSquare size={12} {...ICON} /> },
-    { label: "Channels", value: counts.channels, icon: <Icon.Megaphone size={12} {...ICON} /> },
-  ];
-
-  return (
-    <Section title="Chat counts" icon={<Icon.MessageSquare size={13} {...ICON} />}>
-      {!account.dialogs_at ? (
-        <p className="py-2 text-[12.5px] text-faint">
-          Not counted yet. Verifying the account looks inside and counts what is there.
-        </p>
-      ) : (
-        <>
-          <div className="grid grid-cols-4 gap-2 py-1.5">
-            {kinds.map((kind) => (
-              <div key={kind.label} className="rounded-md border border-line px-2 py-1.5">
-                <p className="flex items-center gap-1 text-[10.5px] uppercase tracking-[0.04em] text-faint">
-                  {kind.icon}
-                  {kind.label}
-                </p>
-                <p className="font-mono text-[16px] font-medium tabular-nums text-ink">{kind.value ?? 0}</p>
-              </div>
-            ))}
-          </div>
-          <Row label="Total chats">
-            <span className="font-mono tabular-nums">{counts.total ?? 0}</span>
-            {(counts.unread ?? 0) > 0 && (
-              <span className="ml-2 text-warn">{counts.unread} unread</span>
-            )}
-            {(counts.archived ?? 0) > 0 && (
-              <span className="ml-2 text-faint">{counts.archived} archived</span>
-            )}
-          </Row>
-          <Row label="Counted">
-            <RelativeTime value={account.dialogs_at} />
-          </Row>
-        </>
-      )}
-    </Section>
-  );
-}
-
-/**
  * The classification scan — what an account's conversations are made of.
  *
  * This is a separate, deliberate workflow: it opens the account read-only through the
@@ -378,7 +372,13 @@ function ConversationsSection({ account }: { account: AccountDetail }) {
  * stores counts (and optionally one metadata row per conversation). No message content is
  * ever collected or shown.
  */
-function ConversationScanSection({ phone }: { phone: string }) {
+function ConversationScanSection({
+  phone,
+  account,
+}: {
+  phone: string;
+  account: AccountDetail;
+}) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [storeDetails, setStoreDetails] = useState(true);
@@ -414,19 +414,19 @@ function ConversationScanSection({ phone }: { phone: string }) {
         ? api.rescanConversations(phone, storeDetails)
         : api.startConversationScan(phone, storeDetails),
     onSuccess: () => {
-      toast.success("Scan queued", "The worker will classify the account's conversations.");
+      toast.success("Scan queued");
       queryClient.invalidateQueries({ queryKey: ["conversation-scan", phone] });
     },
-    onError: (error) => toast.error("Could not queue that", problemOf(error)?.detail),
+    onError: (error) => toast.error("Couldn't start scan", problemOf(error)?.detail),
   });
 
   const cancel = useMutation({
     mutationFn: () => api.cancelConversationScan(phone),
-    onSuccess: (result) => {
-      toast.success("Scan cancelled", `Scan ${result.scan_id} was closed before it ran.`);
+    onSuccess: () => {
+      toast.success("Scan cancelled");
       queryClient.invalidateQueries({ queryKey: ["conversation-scan", phone] });
     },
-    onError: (error) => toast.error("Could not cancel that scan", problemOf(error)?.detail),
+    onError: (error) => toast.error("Couldn't cancel scan", problemOf(error)?.detail),
   });
 
   // A just-finished scan changes the conversations list and the account's dialogs counts.
@@ -438,17 +438,64 @@ function ConversationScanSection({ phone }: { phone: string }) {
 
   const running = scan.data?.status === "pending" || scan.data?.status === "running";
   const finished = scan.data?.status === "completed";
-  const counts: { key: keyof ConversationScan; label: string; icon: ReactNode }[] = [
-    { key: "total_conversations", label: "Total", icon: <Icon.MessageSquare size={12} {...ICON} /> },
-    { key: "person_count", label: "People", icon: <Icon.Users size={12} {...ICON} /> },
-    { key: "bot_count", label: "Bots", icon: <Icon.Buyers size={12} {...ICON} /> },
-    { key: "group_count", label: "Groups", icon: <Icon.Users size={12} {...ICON} /> },
-    { key: "supergroup_count", label: "Supergroups", icon: <Icon.MessageSquare size={12} {...ICON} /> },
-    { key: "channel_count", label: "Channels", icon: <Icon.Megaphone size={12} {...ICON} /> },
-  ];
+  //: How many per-conversation rows this scan actually kept. A scan can complete, report 65
+  //  conversations, and store none of them — the counts and the rows are written by the same
+  //  pass but only the counts are unconditional.
+  const rows = conversations.data?.length ?? 0;
+  // The scan's classification when it has run, the verification's dialog count otherwise.
+  // Both are real; the scan is the finer of the two (it separates supergroups from groups),
+  // so when both exist the coarser one would only ever contradict it.
+  const dialogs = account.dialogs ?? {};
+  const scanned = finished && scan.data;
+  const tiles = scanned
+    ? [
+        { label: "People", value: scan.data?.person_count },
+        { label: "Bots", value: scan.data?.bot_count },
+        { label: "Groups", value: (scan.data?.group_count ?? 0) + (scan.data?.supergroup_count ?? 0) },
+        { label: "Channels", value: scan.data?.channel_count },
+      ]
+    : [
+        { label: "People", value: dialogs.private },
+        { label: "Bots", value: dialogs.bots },
+        { label: "Groups", value: dialogs.groups },
+        { label: "Channels", value: dialogs.channels },
+      ];
+  const total = scanned ? scan.data?.total_conversations : dialogs.total;
+  const countedAt = scanned ? scan.data?.finished_at : account.dialogs_at;
 
   return (
-    <Section title="Conversation scan" icon={<Icon.Megaphone size={13} {...ICON} />}>
+    <Section title="Conversations" icon={<Icon.MessageSquare size={13} {...ICON} />}>
+      {countedAt ? (
+        <>
+          <div className="grid grid-cols-4 gap-2 py-1.5">
+            {tiles.map((tile) => (
+              <div key={tile.label} className="rounded-md border border-line px-2 py-1.5">
+                <p className="text-[10.5px] uppercase tracking-[0.04em] text-faint">{tile.label}</p>
+                <p className="font-mono text-[16px] font-medium tabular-nums text-ink">
+                  {tile.value ?? 0}
+                </p>
+              </div>
+            ))}
+          </div>
+          <Row label="Total">
+            <span className="font-mono tabular-nums">{total ?? 0}</span>
+            {(dialogs.unread ?? 0) > 0 && (
+              <span className="ml-2 text-warn">{dialogs.unread} unread</span>
+            )}
+            {(dialogs.archived ?? 0) > 0 && (
+              <span className="ml-2 text-faint">{dialogs.archived} archived</span>
+            )}
+            <span className="ml-2 text-[11px] text-faint">
+              {scanned ? "classified by the scan" : "counted while verifying"} ·{" "}
+              <RelativeTime value={countedAt} />
+            </span>
+          </Row>
+        </>
+      ) : (
+        <p className="py-2 text-[12.5px] text-faint">
+          Not counted yet. Verifying the account looks inside and counts what is there.
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2 py-1">
         <Button
           size="sm"
@@ -465,7 +512,15 @@ function ConversationScanSection({ phone }: { phone: string }) {
             Cancel scan
           </Button>
         )}
-        {finished && storeDetails && (
+        {/* Offered only when there is something to download.
+            This was gated on `storeDetails` — the checkbox beside it, which is a `useState`
+            describing what the *next* scan should do. Using it as a claim about what the
+            *last* scan did meant ticking the box made the button appear for a scan that had
+            stored nothing, and the file came down empty. On this machine that is not an edge
+            case: 36 of 37 scans stored no rows, because the scan an import queues after a
+            verification passes `store_details: false`. `rows` is the list this section is
+            already drawing, so the button and the sentence below it can no longer disagree. */}
+        {finished && rows > 0 && (
           <Button
             size="sm"
             variant="ghost"
@@ -474,7 +529,7 @@ function ConversationScanSection({ phone }: { phone: string }) {
             }
           >
             <Icon.Export size={12} {...ICON} />
-            Download CSV
+            Download CSV ({rows})
           </Button>
         )}
         <label className="flex items-center gap-1.5 text-[12px] text-muted">
@@ -518,21 +573,10 @@ function ConversationScanSection({ phone }: { phone: string }) {
 
           {scan.data.error && <Callout tone="bad" compact>{scan.data.error}</Callout>}
 
-          {finished && (
-            <div className="grid grid-cols-3 gap-2 py-1.5">
-              {counts.map((item) => (
-                <div key={item.key} className="rounded-md border border-line px-2 py-1.5">
-                  <p className="flex items-center gap-1 text-[10.5px] uppercase tracking-[0.04em] text-faint">
-                    {item.icon}
-                    {item.label}
-                  </p>
-                  <p className="font-mono text-[16px] font-medium tabular-nums text-ink">
-                    {scan.data?.[item.key] ?? 0}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
+          {/* The six-tile breakdown stood here and is the other half of the duplication:
+              the four tiles at the top of this section are already drawn from these same
+              numbers when a scan has run. `Supergroups` is folded into `Groups` there, which
+              is the one distinction lost — and the one nobody sells on. */}
 
           {scan.data.unknown_count > 0 && (
             <Row label="Unclassified">
@@ -568,7 +612,14 @@ function ConversationRows({
   if (loading) return <SkeletonText lines={4} />;
   if (error) return <ErrorState error={error} onRetry={onRetry} />;
   if (conversations.length === 0) {
-    return <p className="py-1 text-[12.5px] text-faint">This scan stored no per-conversation rows.</p>;
+    return (
+      <p className="py-1 text-[12.5px] text-faint">
+        This scan counted the conversations but kept none of them — it ran without{" "}
+        <span className="text-muted">store one row per conversation</span>, which is how a scan
+        queued automatically after an import always runs. Tick it above and rescan to get rows
+        worth exporting.
+      </p>
+    );
   }
   return (
     <div className="py-1">
@@ -628,7 +679,7 @@ function SecretRow({
   const reveal = useMutation({
     mutationFn: () => api.revealSecret(phone, field),
     onSuccess: (result) => setValue(result.value),
-    onError: (error) => toast.error("Could not read that", problemOf(error)?.detail),
+    onError: (error) => toast.error("Couldn't read secret", problemOf(error)?.detail),
   });
 
   if (!present) {
@@ -720,99 +771,299 @@ function ReadinessSection({ phone }: { phone: string }) {
           </span>
         )}
       </div>
-      {data.checks.map((check) => (
-        <div key={check.key} className="flex items-baseline gap-2 py-[3px] text-[12px]">
-          <span className={cx("shrink-0 font-semibold", check.ok ? "text-good" : "text-bad")}>
-            {check.ok ? "✓" : "✗"}
-          </span>
-          <span className="w-[104px] shrink-0 text-muted">{check.label}</span>
-          <span className={cx("min-w-0 flex-1", check.ok ? "text-faint" : "text-ink")}>
-            {check.detail}
-          </span>
-          {/* The first failure is the one to act on — the rest are often downstream of it. */}
-          {check.key === data.blocker && (
-            <span className="shrink-0 text-[11px] font-semibold text-warn">fix this first</span>
-          )}
-        </div>
-      ))}
+      <ReadinessChecks checks={data.checks} blocker={data.blocker} />
     </Section>
   );
 }
 
-
 /**
- * The three fields the operator owns about an account.
+ * The seven checks, with the passing ones out of the way.
  *
- * `PATCH /accounts/{phone}` has taken `notes`, `held_reason` and `cost_cents` since P0 and
- * no screen ever called it — so none of them could be entered, and `notes` was not even
- * displayed anywhere. `cost_cents` is **[Q1]**: the column exists precisely so the answer
- * has somewhere to go the day it is known, and without a way to type it, it never could be.
+ * Every one was drawn, every time. On a healthy account that is seven rows of green ticks
+ * saying what the `ready` pill directly above them already said, and the one row that
+ * matters on an unhealthy one has to be found among them. Failures are listed; passes
+ * collapse to a line that can be opened, because the answer to "why is this fine?" is worth
+ * having and is not worth seven rows by default.
  */
-function OperatorNotes({ account }: { account: AccountDetail }) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const [notes, setNotes] = useState(account.notes ?? "");
-  const [cost, setCost] = useState(
-    account.cost_cents !== null && account.cost_cents !== undefined
-      ? (account.cost_cents / 100).toFixed(2)
-      : "",
+function ReadinessChecks({
+  checks,
+  blocker,
+}: {
+  checks: { key: string; label: string; ok: boolean; detail: string }[];
+  blocker: string | null;
+}) {
+  const [showPassed, setShowPassed] = useState(false);
+  const failed = checks.filter((check) => !check.ok);
+  const passed = checks.filter((check) => check.ok);
+  const row = (check: { key: string; label: string; ok: boolean; detail: string }) => (
+    <div key={check.key} className="flex items-baseline gap-2 py-[3px] text-[12px]">
+      <span className={cx("shrink-0 font-semibold", check.ok ? "text-good" : "text-bad")}>
+        {check.ok ? "✓" : "✗"}
+      </span>
+      <span className="w-[104px] shrink-0 text-muted">{check.label}</span>
+      <span className={cx("min-w-0 flex-1", check.ok ? "text-faint" : "text-ink")}>
+        {check.detail}
+      </span>
+      {/* The first failure is the one to act on — the rest are often downstream of it. */}
+      {check.key === blocker && (
+        <span className="shrink-0 text-[11px] font-semibold text-warn">fix this first</span>
+      )}
+    </div>
   );
 
-  const dirty =
-    notes !== (account.notes ?? "") ||
-    cost !==
-      (account.cost_cents !== null && account.cost_cents !== undefined
-        ? (account.cost_cents / 100).toFixed(2)
-        : "");
+  return (
+    <>
+      {failed.map(row)}
+      {passed.length > 0 && (
+        <>
+          <button
+            type="button"
+            onClick={() => setShowPassed((value) => !value)}
+            className="mt-0.5 flex w-full items-baseline gap-2 py-[3px] text-left text-[11.5px] text-faint hover:text-ink"
+          >
+            <span className="shrink-0 font-semibold text-good">✓</span>
+            <span>
+              {passed.length} check{passed.length === 1 ? "" : "s"} passed
+              {failed.length === 0 ? " — nothing is in the way" : ""}
+            </span>
+            <Icon.ChevronDown
+              size={11}
+              {...ICON}
+              className={cx("ml-auto shrink-0 transition-transform", showPassed && "rotate-180")}
+            />
+          </button>
+          {showPassed && passed.map(row)}
+        </>
+      )}
+    </>
+  );
+}
 
-  const save = useMutation({
-    mutationFn: () =>
-      api.patchAccount(account.phone, {
-        notes,
-        ...(cost.trim() ? { cost_cents: Math.round(parseFloat(cost) * 100) } : {}),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["account", account.phone] });
-      queryClient.invalidateQueries({ queryKey: ["accounts"] });
-      toast.success("Saved", "Your note is on the account.");
-    },
-    onError: (error) => toast.error("Could not save that", problemOf(error)?.detail),
+
+/* ==================================================================== the files */
+
+/** Unix seconds, or a string that is already a date, or neither. Sidecars carry all three:
+ *  `register_time` is an int, `filed_at` is `"2026-08-12 13:57:58"`, `time` is
+ *  `"13:38:59(12.08.26)"`. Only the first is safely convertible, so only it is converted. */
+function asMoment(value: unknown): string | null {
+  if (typeof value !== "number" || value <= 0) return null;
+  // Seconds, not milliseconds: every timestamp in this stock is ten digits.
+  const date = new Date(value * 1000);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleString("en-GB");
+}
+
+function fileValue(value: unknown): ReactNode {
+  if (value === null || value === undefined || value === "")
+    return <span className="text-faint">—</span>;
+  if (typeof value === "object" && value !== null && "__secret__" in value) {
+    const length = (value as { length?: number }).length ?? 0;
+    return (
+      <span className="text-muted">
+        stored · {length} characters
+        <span className="ml-1.5 text-[10.5px] text-faint">reveal it under Device</span>
+      </span>
+    );
+  }
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  if (Array.isArray(value) || typeof value === "object") {
+    return <span className="break-all font-mono text-[11px]">{JSON.stringify(value)}</span>;
+  }
+  const moment = asMoment(value);
+  return (
+    <span className="break-all font-mono text-[11.5px]">
+      {String(value)}
+      {moment && <span className="ml-2 font-sans text-[11px] text-faint">{moment}</span>}
+    </span>
+  );
+}
+
+function bytes(size: number | null): string {
+  if (size === null) return "—";
+  return size < 1024 ? `${size} B` : `${(size / 1024).toFixed(1)} KB`;
+}
+
+/**
+ * What the two files say, as opposed to what the import kept.
+ *
+ * The importer maps a sidecar onto columns and keeps the file; those are not the same thing.
+ * A sidecar in this stock carries 37–46 keys and the row has a home for about half, so the
+ * registrator's activation id, the SMS service that produced the number, and the note
+ * someone typed saying *"ResetPassword timer ends 2026-08-17 14:50. Must wait."* have been
+ * sitting on disk unread since the import. The session half answers what no column records
+ * at all: which datacentre this credential belongs to, and whether its key is still whole.
+ *
+ * Fetched when the section is opened rather than on drawer open — it reads two files and
+ * hashes them, and most visits to this drawer are not asking this question.
+ */
+function FilesSection({ phone }: { phone: string }) {
+  const [open, setOpen] = useState(false);
+  const files = useQuery({
+    queryKey: ["account-files", phone],
+    queryFn: () => api.accountFiles(phone),
+    enabled: open,
   });
+  const data = files.data;
 
   return (
-    <Section title="Your notes" icon={<Icon.Guide size={13} {...ICON} />}>
-      <div className="space-y-2 px-0.5 py-1">
-        <textarea
-          className={cx(textareaClass, "min-h-[52px]")}
-          value={notes}
-          placeholder="Anything worth remembering about this account."
-          onChange={(event) => setNotes(event.target.value)}
+    <section>
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="mb-1.5 flex w-full items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-faint hover:text-ink"
+      >
+        <Icon.File size={13} {...ICON} />
+        The files themselves
+        <Icon.ChevronDown
+          size={12}
+          {...ICON}
+          className={cx("ml-auto transition-transform", open && "rotate-180")}
         />
-        <div className="flex items-end gap-2">
-          <Field
-            label="Cost to produce (USD)"
-            hint="Q1 — nothing has ever recorded this, so margin is unknowable."
-          >
-            <input
-              type="number"
-              step="0.01"
-              min={0}
-              className={cx(inputClass, "font-mono")}
-              value={cost}
-              placeholder="—"
-              onChange={(event) => setCost(event.target.value)}
-            />
-          </Field>
-          <Button
-            size="sm"
-            disabled={!dirty}
-            loading={save.isPending}
-            onClick={() => save.mutate()}
-          >
-            Save
-          </Button>
+      </button>
+      {!open && (
+        <p className="pb-1 text-[12px] text-faint">
+          Every key in the sidecar, and what the session database holds — read from the vault.
+        </p>
+      )}
+
+      {open && files.isLoading && <SkeletonText lines={6} />}
+      {open && files.isError && <ErrorState error={files.error} onRetry={() => files.refetch()} />}
+
+      {open && data && (
+        <div className="space-y-4">
+          {/* Unfinished business first. These keys were written by hand to say what is still
+              owed on the account — a reset timer, an SMS recovery, a sessions reset — and
+              they are the reason this section is worth opening at all. */}
+          {Object.keys(data.sidecar.pending).length > 0 && (
+            <Callout tone="warn" compact>
+              <span className="font-medium">Still owed on this account</span>
+              <dl className="mt-1">
+                {Object.entries(data.sidecar.pending).map(([key, value]) => (
+                  <Row key={key} label={key}>
+                    {fileValue(value)}
+                  </Row>
+                ))}
+              </dl>
+            </Callout>
+          )}
+
+          <Section title={`Sidecar · ${data.sidecar.keys} keys`}>
+            {!data.sidecar.present ? (
+              <p className="py-2 text-[12.5px] text-faint">
+                No sidecar in the vault for this account.
+              </p>
+            ) : data.sidecar.error ? (
+              <p className="py-2 text-[12.5px] text-bad">{data.sidecar.error}</p>
+            ) : (
+              <>
+                {Object.entries(data.sidecar.mapped).map(([key, value]) => (
+                  <Row key={key} label={key}>
+                    {fileValue(value)}
+                  </Row>
+                ))}
+                {Object.keys(data.sidecar.extra).length > 0 && (
+                  <>
+                    {/* Named for what it is: the rows above became columns, these never did.
+                        Shown because the operator's own notes live down here — not because
+                        the app intends to start reading them. */}
+                    <p className="mt-2.5 border-t border-line pt-2 text-[11px] uppercase tracking-[0.05em] text-faint">
+                      carried, but never read by the app
+                    </p>
+                    {Object.entries(data.sidecar.extra).map(([key, value]) => (
+                      <Row key={key} label={key}>
+                        {fileValue(value)}
+                      </Row>
+                    ))}
+                  </>
+                )}
+              </>
+            )}
+          </Section>
+
+          <Section title="Session database">
+            {!data.session.present ? (
+              <p className="py-2 text-[12.5px] text-faint">
+                No session file in the vault. A sold account's session is archived beside it at
+                settlement, so this is expected once it has been handed over.
+              </p>
+            ) : data.session.error ? (
+              <p className="py-2 text-[12.5px] text-bad">{data.session.error}</p>
+            ) : (
+              <>
+                <Row label="Datacentre">
+                  {data.session.dc_id ?? "—"}
+                  {data.session.server_address && (
+                    <span className="ml-2 font-mono text-[11.5px] text-muted">
+                      {data.session.server_address}:{data.session.port}
+                    </span>
+                  )}
+                </Row>
+                <Row label="Auth key">
+                  {data.session.auth_key_bytes === null ? (
+                    "—"
+                  ) : (
+                    <span
+                      className={data.session.auth_key_bytes === 256 ? "text-good" : "text-bad"}
+                    >
+                      {data.session.auth_key_bytes} bytes
+                      <span className="ml-1.5 text-[11px] text-faint">
+                        {data.session.auth_key_bytes === 256 ? "whole" : "expected 256"}
+                      </span>
+                    </span>
+                  )}
+                </Row>
+                <Row label="Telethon schema">{data.session.schema_version ?? "—"}</Row>
+                <Row label="Remembers">
+                  {/* `entities` is how many peers this session has already met. A session that
+                      has spoken to nobody reads differently from a lived-in one. */}
+                  {data.session.tables.entities ?? 0} peers
+                  <span className="ml-2 text-[11px] text-faint">
+                    {Object.entries(data.session.tables)
+                      .filter(([name]) => name !== "entities")
+                      .map(([name, count]) => `${name} ${count}`)
+                      .join(" · ")}
+                  </span>
+                </Row>
+              </>
+            )}
+          </Section>
+
+          <Section title="On disk">
+            <Row label="Folder">
+              <span className="break-all font-mono text-[11px]">{data.directory}</span>
+            </Row>
+            <Row label="sidecar.json">
+              {data.sidecar.present ? (
+                <>
+                  {bytes(data.sidecar.size)}
+                  <span className="ml-2 font-mono text-[11px] text-faint">
+                    {(data.sidecar.sha256 ?? "").slice(0, 12)}
+                  </span>
+                  <span className="ml-2 text-[11px] text-faint">
+                    <RelativeTime value={data.sidecar.modified_at} />
+                  </span>
+                </>
+              ) : (
+                <span className="text-faint">missing</span>
+              )}
+            </Row>
+            <Row label="account.session">
+              {data.session.present ? (
+                <>
+                  {bytes(data.session.size)}
+                  <span className="ml-2 font-mono text-[11px] text-faint">
+                    {(data.session.sha256 ?? "").slice(0, 12)}
+                  </span>
+                  <span className="ml-2 text-[11px] text-faint">
+                    <RelativeTime value={data.session.modified_at} />
+                  </span>
+                </>
+              ) : (
+                <span className="text-faint">missing</span>
+              )}
+            </Row>
+          </Section>
         </div>
-      </div>
-    </Section>
+      )}
+    </section>
   );
 }

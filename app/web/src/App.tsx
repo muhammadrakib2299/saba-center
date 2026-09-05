@@ -44,6 +44,7 @@ import { BuyersPage } from "./features/buyers/BuyersPage";
 import { DashboardPage } from "./features/dashboard/DashboardPage";
 import { ImportsPage } from "./features/imports/ImportsPage";
 import { InventoryPage } from "./features/inventory/InventoryPage";
+import { RunsPage } from "./features/inventory/RunsPage";
 import { HelpMenu, Shortcuts, WelcomeDialog } from "./features/onboarding/HelpMenu";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
 import { PricesPage } from "./features/prices/PricesPage";
@@ -268,6 +269,17 @@ function Shell() {
         })),
       ),
       {
+        // The button on Inventory only appears while something is running. This is how you
+        // reach the board the rest of the time — to read what a run did after it finished,
+        // which is exactly what §121 took away when the run list came off Inventory.
+        id: "runs",
+        label: "Live runs",
+        icon: <Icon.Sell size={14} {...ICON} />,
+        group: "Go to",
+        keywords: "selling workflows monitor console board live",
+        run: () => navigate("/runs"),
+      },
+      {
         id: "tour",
         label: "Take the tour",
         icon: <Icon.Tour size={14} {...ICON} />,
@@ -371,6 +383,10 @@ function Shell() {
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/inventory" element={<InventoryPage />} />
+              {/* The board behind Inventory's *Live runs* button. Not in the rail: it is empty
+                  most of the time, and an eleventh permanent item costs every other page a
+                  little. Reachable from the button, from the palette, and by URL. */}
+              <Route path="/runs" element={<RunsPage />} />
               <Route path="/sell" element={<Navigate to="/inventory" replace />} />
               <Route path="/prices" element={<PricesPage />} />
               <Route path="/sales" element={<SalesPage />} />

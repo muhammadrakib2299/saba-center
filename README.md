@@ -17,7 +17,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > and each buyer's own books are read live — **near-real-time from buyer channels (every
 > minute), hourly from the bots** — and **ninety days of every buyer's bot conversation and
 > channel posts are kept per connected account**, topped up every six hours. The engine is
-> exercised by **1,138 tests (1,133 pass, 5 skipped)** across 97 files against an in-memory
+> exercised by **1,243 tests (1,238 pass, 5 skipped)** across 105 files against an in-memory
 > Telegram.
 >
 > **What made the automated path work** (§115–§117). The run was reading the login code with a
@@ -85,13 +85,35 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] Forced full pipeline — every imported account is dialled to prove it still signs in, and its proxy exit is checked
 - [x] Verify bounded by a timeout, so one hung exit/proxy can't stall the whole import
 - [x] **The import finishes the job** — an account left *unreachable* had its **exit** fail, not its session, so the import gives it a new IP in its **own** country and dials it again, automatically and exactly once (**D43**). Whatever Telegram answers that time becomes its status: alive → sellable, dead → refused, still unreachable → an unresolved *network* case, never a dead account. Also one click from Inventory (*Fresh exit*) for anything left over
+- [x] **Subfolders are read** — a delivery sorted into country folders used to return *nothing*: zero candidates, zero warnings, and an import that reported success having done nothing while 459 pairs sat one level down. Pairs group by directory *and* stem, so two folders holding the same number cannot be spliced into one account
+- [x] **The stubs a Mac leaves behind are not accounts** — `._<name>.json` strips to the same phone as the real pair and holds 4 KB of binary. One of them used to return a 500 from the preview and take 456 good pairs with it; they are dropped from the scan (never from the disk) and counted in one line
+- [x] **Verification runs `verify_concurrency` at a time** (default 4) — measured, not guessed: 459 pairs copied, encrypted and inserted in **17.5 s**, so the four-to-five hours a thousand accounts took were never the files but the thousand proofs of sign-in queued afterwards, run one at a time. `scripts/bench_import.py` is the benchmark
 
 **Inventory**
 - [x] Working table: country (flag · name · dial code), state, health, worth at today's best price, pinned actions
-- [x] Tabs: All · Ready · Sellable · Sold, plus **Unverified · 2FA · Held · Offered · Banned · Frozen · Dead · Deleted · Set aside** shown only when non-empty — the one control for the state axis (the Status column no longer duplicates it)
+- [x] Tabs: All · Ready · Sellable · Sold, plus **Unverified · 2FA · Held · Offered · Banned · Frozen · Dead · Deleted · Waiting · Duplicate · Set aside** shown only when non-empty — the one control for the state axis (the Status column no longer duplicates it)
+- [x] **It opens on the answer** — the rows the server calls *ready* are already ticked when the
+      page loads, the footer states the split (*5 ready to sell · 4 blocked — 3 no buyer wants
+      it · 1 someone else is still signed in*, each account against its **first** blocker), and
+      when no Telegram account is connected it ticks nothing and says why. Every blocker has one
+      set of words for the whole app, and a test fails if a check loses them
+- [x] **Fresh exit acts on every unreachable account**, not the page in view — the count on the
+      button and the accounts it re-proxies are the same query
 - [x] Sell one account by hand from a row (copy number → get login code → record sale)
-- [x] Record a **fate** for a number that did not sell — *Frozen · Banned · Dead · Deleted* (a buyer's "frozen by the company", a dead session) — reversibly, from the drawer or a row action, with a tab per fate
+- [x] Record a **fate** for a number that did not sell — *Frozen or banned · Dead or deleted* (a verdict), and *Waiting · Duplicate · Set aside* (not yet, or not its fault) — reversibly, from the drawer or a row action, with a tab per fate. **Waiting** is the one that is expected to end: a 2FA timer or an SMS recovery still running, which used to have nowhere to go but *dead*
+- [x] **A blocked account says what is in the way and whose problem it is** — *Can't sell → someone else is still signed in → wait for it to drop, or sell to a buyer that does not check*, instead of eleven words that were identical for every blocker
+- [x] **The files themselves** — every key in the account's sidecar (37–46 of them; the app reads about half) and what the `.session` database holds: datacentre, Telethon schema, whether the auth key is still 256 bytes. Read from the vault on demand, and **no secret crosses the wire**
+- [x] **A note per row** — two or three words, typed in the table where the account is, saved on blur. On every inventory view
+- [x] **The Sold tab is about the sale** — buyer, price, *paid*, how (run / by hand / buyer's chat) and when, instead of three columns of "—" where *Ready*, *Health* and *Worth* said nothing about a number that has already gone
+- [x] **The buyer asking is not something you tell us** — copying the number starts a watch on that buyer's own chat, and the drawer moves to *the buyer asked for the code* by itself. Matched on buyer **and** number **and** a moment after the number went out, so one operator selling three numbers advances the right one; the manual button stays as the fallback for a sale made from an account the app does not hold
+- [x] **Several runs at once, one per connected account** — twenty German numbers through one Telegram account while thirty Venezuelan go through another. Bounded by the thing that actually collides: two runs sharing an account would interleave in the same buyer chat, so a second run on a busy account is refused by name, and the picker says which account is taken
+- [x] **Watch every run at once** — *Live runs* in the Inventory header, with the count, opens a board of one card per workflow: the buyer, the connected account speaking for it (the only thing telling two same-buyer runs apart), a bar that fills on what has **come back** rather than what was sent, and a *Now* line naming the account in flight, the buyer's own step and **how long it has been there** — a run held nine minutes at *waiting for the buyer to ask* is the one worth looking at. One request draws the whole board; finished runs stay on it, so you can still read what a run did after it ended
 - [x] **Watch a run happen** — starting one opens the console: each account's live stage in the buyer's *own* order (sending number → **the buyer asks for the code** → code sent → account received → buyer processing), the account it is on with its four separate states and elapsed time, the timeline from the transcript, and *Stop after this account*. The login code never appears (**D44**)
+
+**Sales & money**
+- [x] **Received and owed are two figures** — a single *Net* answered *what was agreed* and was read as *what came in*; they differ by every sale still inside its verification window. $430.14 agreed against **$414.94 received** on the operator's own books, and *Earned today* $17.00 against **$1.80**
+- [x] **"Not stated" is a state, not a zero** — a buyer that confirms on an inline button names no price, and 144 real sales here carry none. They count as sales and move no money total
+- [x] **The whole ledger by default** — the page opened on three days (79 of 734 sales) and the API on thirty; both mean all of it now, with the narrow windows one click away
 
 **Prices & routing**
 - [x] Best-price routing per country, in integer cents
@@ -122,6 +144,10 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] Passphrase-sealed **TOTP two-factor**
 - [x] `safe_mode` stays on: no code path can sign an account out except a sale the operator confirmed — a hand-sale, or a live run whose buyer name was typed — and only for those accounts, one at a time, while each sells (**D48**). Nothing to switch, no `.env` edit, no restart
 - [x] **A run looks after itself** — one account's failure is recorded on that account and the next is offered; a failure after the number went over parks the account *held* with the reason; a full country is skipped, not fatal; the run row is always finished, and the worker never retries a run. The console re-opens from the URL (`/inventory?run=<id>` survives a reload) and from the Dashboard's *last run* line; *Mark as read* clears a reply nobody had looked at
+- [x] **A number can be offered twice, on purpose** — **B6** gives each number one offer per
+      buyer and reserves the re-offer to the operator, who now has the control: a checkbox under
+      the numbers the dialog is skipping, shown when any of them was *already offered*. It is
+      what recovers a number whose one offer achieved nothing
 - [x] **Starting a run is one dialog** — the buyer, what is going, what will be skipped and why, the consequence in one sentence, and the buyer's own name typed in a panel above the button it arms. No stacked second confirmation, and no rehearsal step: what gates a live run is the buyer's live-runs switch, the server-issued token over the exact set, and that typed name
 - [x] **The login code is read where it actually is** — the account's own Telegram service chat first, then a live listener, then the chat again after every miss. A push that lands while the exit is resetting is never delivered, and a run that only listened reported *"no login code arrived"* about a code sitting in the chat. A genuine miss now says which of three things happened: a code too old to use, traffic but no codes (what SMS delivery looks like from in here), or an empty chat
 - [x] **One reset per conversation** — a buyer's opening command can be marked `once_per_run`, so TG GET's `/start` puts the bot back at the top of its flow for the first number and is not repeated for the rest. TG-Lion's `/sell` starts one sale and still runs for every number: it is the buyer's own dialogue that decides (**D17**)
@@ -150,7 +176,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
 | Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 1,138 (1,133 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 1,243 (1,238 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
@@ -331,7 +357,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 1,138 tests
+.venv/Scripts/python.exe -m pytest                    # 1,243 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 
@@ -349,7 +375,7 @@ file would publish a live account.
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 1,138 tests, incl. acceptance against the real folders
+├── tests/                    # 1,243 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

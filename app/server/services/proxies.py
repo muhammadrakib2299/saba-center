@@ -523,6 +523,27 @@ def is_kookeey(host: str | None) -> bool:
     return _KOOKEEY_HOST_MARKER in (host or "").lower()
 
 
+#: What the app calls an exit it does not recognise. Not an error — an account on another
+#: provider dials perfectly well — but it is second class, and the reason is worth naming:
+#: the credential templating (`resolve_password`, `resolve_username`) and the whole
+#: *fresh exit* recovery path (`fresh_exit_candidates`, `reproxy_and_verify`) are composed
+#: from kookeey's own password grammar and do nothing for anything else.
+OTHER_PROVIDER = "other"
+NO_PROVIDER = "none"
+
+
+def provider_of(host: str | None) -> str:
+    """Which provider an exit belongs to, by hostname.
+
+    Inferred, not stored: there is no `provider` column, and every one of the 70 pool rows on
+    this machine is kookeey. Stated as a function so the inference lives in one place and a
+    second provider is a change here rather than a hunt for `is_kookeey` call sites.
+    """
+    if not host:
+        return NO_PROVIDER
+    return "kookeey" if is_kookeey(host) else OTHER_PROVIDER
+
+
 def resolve_username(raw: str | None, *, host: str | None = None) -> str | None:
     """Put the account's *current* security name into a kookeey gateway username.
 

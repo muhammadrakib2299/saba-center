@@ -135,7 +135,9 @@ async def test_a_full_country_is_skipped_not_fatal(selling_world, tmp_path) -> N
         run = session.scalar(select(SellRun))
         assert run.state is RunState.COMPLETED
         assert run.candidate_count == 1
-        assert run.params["skipped"] == [{"phone": PHONE, "reason": "TG-LioN | API is full for ES"}]
+        assert run.params["skipped"] == [
+            {"phone": PHONE, "reason": "TG-LioN | API is full for ES", "kind": "country_full"}
+        ]
 
 
 @pytest.mark.asyncio
@@ -316,7 +318,9 @@ def test_a_selection_with_a_held_account_still_starts(client, selling_world, tmp
     ).json()
     assert preview["blockers"] == [], preview["blockers"]
     assert preview["count"] == 1
-    assert preview["skipped"] == [{"phone_masked": mask(OTHER), "reason": "is held"}]
+    assert preview["skipped"] == [
+        {"phone_masked": mask(OTHER), "reason": "is held", "kind": "not_sellable"}
+    ]
     assert preview["confirm_token"]
 
     started = client.post(
@@ -339,7 +343,9 @@ def test_a_selection_with_a_held_account_still_starts(client, selling_world, tmp
     live = client.get(f"/api/v1/sell/runs/{run['id']}/live").json()
     assert live["state"] in ("completed", "stopped"), live
     assert [o["phone_masked"] for o in live["offers"]] == [mask(PHONE)]
-    assert live["skipped"] == [{"phone_masked": mask(OTHER), "reason": "is held"}]
+    assert live["skipped"] == [
+        {"phone_masked": mask(OTHER), "reason": "is held", "kind": "not_sellable"}
+    ]
     with session_scope() as session:
         assert inventory.get_account(session, OTHER).availability is Availability.HELD
 

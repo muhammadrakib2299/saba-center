@@ -19,6 +19,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type AccountFate, type AccountSummary, type ManualSalePreview, type ReadinessCheck } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
+import { BLOCKER_SENTENCE } from "../../components/readiness";
 import { useToast } from "../../components/toast";
 import {
   Age,
@@ -30,6 +31,7 @@ import {
   Drawer,
   Field,
   Pill,
+  RelativeTime,
   cx,
   humanWindow,
   inputClass,
@@ -104,6 +106,49 @@ export function ManualSellDrawer({
   // account already signed out elsewhere — even though the API takes `sign_out: false` and
   // the preview returns `requires_sign_out` per buyer. Now the buyer's policy sets the
   // default and the operator can override it.
+  /* ---- the sale watches itself ----------------------------------------
+   *
+   * `watch_hand_sale` reads this buyer's own chat every few seconds while the reservation is
+   * open and advances the offer to `otp_requested` the moment the bot asks for the code. This
+   * is the drawer noticing. It polls a plain GET rather than holding a socket — the app has
+   * no SSE or WebSocket, and `ImportsPage` has polled live work at 1.5s since it was written,
+   * so this is the house pattern rather than a second one.
+   *
+   * Polling stops as soon as the stage arrives: there is nothing after it that this query
+   * answers, and a drawer left open on a finished sale should not talk to the server for ever.
+   *
+   * The state is on the offer row, so this also answers after a refresh, after the drawer was
+   * closed and reopened, and after a backend restart. Nothing about it lives in this component. */
+  const watched = useQuery({
+    queryKey: ["manual-sale-state", account.phone],
+    queryFn: () => api.manualSaleState(account.phone),
+    refetchInterval: (query) =>
+      query.state.data?.stage === "otp_requested" ? false : 3000,
+  });
+  const otpRequested = watched.data?.stage === "otp_requested";
+
+  // Noticed once, not on every poll. The toast is the whole notification: the operator is
+  // usually in their Telegram when this fires, and a drawer that has already moved on is the
+  // thing they come back to.
+  /* Copying the number *is* the hand-over. It is the operator's own act, observed because
+   * they clicked it — recording it breaks no rule (**D44** forbids inferring what the buyer
+   * did, not noticing what the operator did) — and it is the moment the sale actually starts.
+   *
+   * Fire-and-forget: the copy must never wait on a request, and a failed call costs the
+   * automatic detection, not the sale. The manual button below is still there. */
+  const handedOver = useMutation({
+    mutationFn: () => api.handedOverManualSale(account.phone),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["manual-sale-state", account.phone] }),
+  });
+  const sentAt = watched.data?.stage === "submitting_number" ? watched.data.stage_at : null;
+
+  const announced = useRef(false);
+  useEffect(() => {
+    if (!otpRequested || announced.current) return;
+    announced.current = true;
+    toast.success("Buyer asked for the code", `+${account.phone}`);
+  }, [otpRequested, account.phone, toast]);
+
   const [signOut, setSignOut] = useState<boolean | null>(null);
   // `sign_out: false`, and that is the point: asking for the sign-out flavour of the preview
   // *mints a confirmation token*, and this query runs on mount, on every buyer change and on
@@ -267,7 +312,7 @@ export function ManualSellDrawer({
       );
       onClose();
     },
-    onError: (error) => toast.error("Could not record that", problemOf(error)?.detail),
+    onError: (error) => toast.error("Couldn't record sale", problemOf(error)?.detail),
   });
 
   // A confirmation, because this drawer had none: the sign-out fired straight from an
@@ -373,13 +418,36 @@ export function ManualSellDrawer({
         >
           <div className="flex items-center justify-between gap-3 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
             <span className="font-mono text-[18px] font-semibold tracking-wide text-ink">+{account.phone}</span>
-            <CopyButton value={`+${account.phone}`}>Copy number</CopyButton>
+            <span onClickCapture={() => handedOver.mutate()}>
+              <CopyButton value={`+${account.phone}`}>Copy number</CopyButton>
+            </span>
           </div>
+          {sentAt && (
+            <p className="mt-2 flex items-center gap-1.5 text-[12px] text-muted">
+              <Icon.Spinner size={12} {...ICON} className="animate-spin text-accent" />
+              Sent <RelativeTime value={sentAt} /> — watching{" "}
+              {shown?.display_name ?? "the buyer"} for the code request.
+            </p>
+          )}
           {shown && (
             <p className="mt-2 flex items-start gap-2 text-[12px] leading-relaxed text-muted">
               <Icon.Info size={13} {...ICON} className="mt-0.5 shrink-0 text-faint" />
               <span>{shown.entry_hint}</span>
             </p>
+          )}
+          {/* The number that decides whether the sale completes, said before the number is
+              handed over rather than after. TG GET's *"you have an active session you haven't
+              logged out from"* is about these, not ours — settlement revokes ours seconds
+              after the sale. `null` is "nobody has looked", which is not `0` and must not be
+              drawn as reassurance. */}
+          {account.other_sessions !== null && account.other_sessions > 0 && (
+            <Callout tone="warn" compact className="mt-2">
+              {account.other_sessions === 1
+                ? "One other session is still signed in to this account"
+                : `${account.other_sessions} other sessions are still signed in to this account`}
+              . A buyer that checks will refuse it, and no sign-out here removes them — they
+              are not ours.
+            </Callout>
           )}
         </StepCard>
 
@@ -391,7 +459,26 @@ export function ManualSellDrawer({
           active={phase !== "idle" && phase !== "found"}
         >
           <div>
-            {phase === "idle" ? (
+            {phase === "idle" && otpRequested ? (
+              /* Detected, not asserted. The button below still exists for the case this
+                 cannot see — a sale made from a Telegram account the app does not hold — but
+                 it is no longer the way the workflow moves, and it no longer claims to be the
+                 thing that *makes* the code readable. */
+              <div className="space-y-2">
+                <Callout tone="good" compact>
+                  <span className="font-medium">Buyer asked for the code.</span> Seen in{" "}
+                  {shown?.display_name ?? "the buyer"}&apos;s chat.
+                </Callout>
+                <Button
+                  variant="primary"
+                  onClick={() => fetchCode.mutate()}
+                  loading={fetchCode.isPending}
+                >
+                  <Icon.Otp size={12} {...ICON} />
+                  Read the code now
+                </Button>
+              </div>
+            ) : phase === "idle" ? (
               /* The buyer's turn comes first, and the button used to pretend otherwise.
                  "Get the login code" invites a click the moment the drawer opens — but
                  Telegram only sends a code once the *buyer* starts the sign-in, so a click
@@ -403,17 +490,22 @@ export function ManualSellDrawer({
                  it — because the earlier lesson here is that friction without matching risk
                  buys nothing (the typed-phrase gate, §4.2). */
               <div className="space-y-2">
-                <p className="flex items-start gap-2 text-[12px] leading-relaxed text-muted">
-                  <Icon.Info size={13} {...ICON} className="mt-0.5 shrink-0 text-faint" />
-                  <span>
-                    Telegram sends the code only once the buyer starts the sign-in. Wait for it to
-                    ask — reading early finds nothing and spends an attempt.
-                  </span>
+                <p className="text-[12px] text-muted">
+                  Telegram sends the code once the buyer starts login. Reading early finds
+                  nothing.
                 </p>
-                <Button variant="primary" onClick={() => fetchCode.mutate()} loading={fetchCode.isPending}>
-                  <Icon.Otp size={12} {...ICON} />
-                  The buyer asked — get the code
-                </Button>
+                {/* Secondary now. The primary path is the watcher above; this is the fallback
+                    for a sale the app cannot see, and it writes the same stage. */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[12px] text-muted">
+                    <Icon.Spinner size={12} {...ICON} className="animate-spin text-accent" />
+                    Watching {shown?.display_name ?? "the buyer"}&apos;s chat…
+                  </span>
+                  <Button size="sm" onClick={() => fetchCode.mutate()} loading={fetchCode.isPending}>
+                    <Icon.Otp size={12} {...ICON} />
+                    It asked already — read it
+                  </Button>
+                </div>
               </div>
             ) : phase === "none" || phase === "failed" ? (
               /* A miss gets a paragraph, not a caption. It used to read "Nothing arrived in
@@ -487,16 +579,17 @@ export function ManualSellDrawer({
           </div>
 
           {shown?.twofa_present && (
-            <Callout tone={shown.twofa_password_stored ? "info" : "warn"} compact className="mt-2.5">
-              {shown.twofa_password_stored
-                ? "This account has a cloud password stored. If the buyer asks for it, it is in the account's sidecar — the app never displays it."
-                : "Two-step verification is set and no password is stored. If the buyer asks for it, this sale will stall."}
-            </Callout>
+            <CloudPassword phone={account.phone} stored={shown.twofa_password_stored} />
           )}
         </StepCard>
 
         {/* --------------------------------------------------------- step 3 */}
-        <StepCard number={3} title="Record what the buyer said" active={phase === "found"}>
+        <StepCard
+          number={3}
+          title="Record what the buyer said"
+          active={phase === "found"}
+          id="hand-sale-record"
+        >
           <div className="grid grid-cols-2 gap-2.5">
             <Field
               label="Price paid (USD)"
@@ -567,7 +660,15 @@ export function ManualSellDrawer({
         {/* Didn't sell? Record the fate. The buyer that refused +5356672616 with "frozen by
             the company" is exactly this path — not a sale, and no longer sellable, but frozen.
             A reversible re-label: it makes no Telegram call and Release puts it back. */}
-        <FateSection account={account} suggested={fateFromNote(note)} onDone={close} />
+        <FateSection
+          account={account}
+          note={note}
+          suggested={fateFromNote(note)}
+          onDone={close}
+          onRecordSale={() =>
+            document.getElementById("hand-sale-record")?.scrollIntoView({ behavior: "smooth", block: "center" })
+          }
+        />
       </div>
 
       {confirming && (
@@ -603,27 +704,52 @@ export function ManualSellDrawer({
 
 /** What stands between this account and a sale, before the number is handed to anyone.
  *
- *  The same six checks, in the same words, as the readiness panel in the account drawer and
+ *  The same seven checks, in the same words, as the readiness panel in the account drawer and
  *  the blocker rows in the import report — one vocabulary for one question, so an operator
  *  who has read "exit not working" once does not have to learn it again here.
  *
  *  Failures first: the list exists to be acted on, and the first failure is the one worth
  *  fixing (later ones are often consequences of it). */
+/** One short line per blocker: whose problem it is, and whether waiting fixes it.
+ *
+ *  These were paragraphs. The information was right and the shape was wrong — a person who
+ *  cannot sell an account wants to know *what now*, not to read three sentences to find it.
+ *  One line each, because the difference between "wait" and "press Fresh exit" is the whole
+ *  of what this has to say (**Q10** for why we never close another session ourselves). */
+const WHAT_NOW: Record<string, string> = {
+  other_sessions: "Wait for it to drop, or sell to a buyer that does not check. We cannot close it.",
+  exit: "Try Fresh exit from the row menu.",
+  alive: "Verify it — that alone makes it sellable.",
+  credentials: "The pair arrived incomplete. Nothing here can fix it.",
+  twofa: "Check the sidecar under Files for the password.",
+  country: "The number does not resolve to a country, so no price applies.",
+  buyer: "No buyer pays for this country today. It may sell tomorrow.",
+};
+
+const FALLBACK_WHAT_NOW = "You can still record a sale agreed another way.";
+
 function NotReady({ checks, blocker }: { checks: ReadinessCheck[]; blocker: string | null }) {
   const failed = checks.filter((check) => !check.ok);
   const passed = checks.filter((check) => check.ok);
-  const exitIsDown = blocker === "exit";
   return (
     <section className="rounded-[9px] border border-line bg-warn-soft p-3.5">
+      {/* The reason, in the heading.
+          This said "This account cannot be sold right now" and put the *why* in a list below
+          it. The heading is the part that gets read, and it was the one part carrying no
+          information: every blocked account said the same eleven words whether it was waiting
+          on a dead exit or on a session somebody forgot to close. The first failed check is
+          already computed — `readiness_blocker` — and already has an English sentence in the
+          shared vocabulary. It belongs here. */}
+      {/* Heading, reason, what to do — three lines the eye takes in at once, rather than one
+          sentence carrying all three. */}
       <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
         <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
-        This account cannot be sold right now
+        Can&apos;t sell
       </h3>
-      <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
-        {exitIsDown
-          ? "Step 2 reads the login code by connecting as this account, and its exit is not answering — that step will fail. Recording a sale still works if you agreed one another way."
-          : "You can still record a sale you agreed another way; recording never connects to Telegram."}
+      <p className="mt-1 text-[12.5px] font-medium text-warn">
+        {(blocker && (BLOCKER_SENTENCE[blocker] ?? blocker)) ?? "a check has not passed"}
       </p>
+      <p className="mt-0.5 text-[12px] text-muted">{WHAT_NOW[blocker ?? ""] ?? FALLBACK_WHAT_NOW}</p>
       <ul className="mt-2.5 space-y-1.5">
         {failed.map((check) => (
           <li key={check.key} className="flex items-baseline gap-2 text-[12px]">
@@ -652,15 +778,20 @@ function StepCard({
   done,
   active,
   children,
+  id,
 }: {
   number: number;
   title: string;
   done?: boolean;
   active?: boolean;
   children: React.ReactNode;
+  id?: string;
 }) {
   return (
-    <section className={cx("rounded-[9px] border p-3.5", active ? "border-accent-line bg-surface" : "border-line bg-surface")}>
+    <section
+      id={id}
+      className={cx("rounded-[9px] border p-3.5", active ? "border-accent-line bg-surface" : "border-line bg-surface")}
+    >
       <h3 className="mb-2.5 flex items-center gap-2.5 text-[13px] font-semibold text-ink">
         <span
           className={cx(
@@ -677,14 +808,50 @@ function StepCard({
   );
 }
 
-/** The fates a hand-sale that did not sell can record. Reversible: each moves the account out
- *  of Sellable into a set-aside bucket with a disposition, makes no Telegram call, and is undone
- *  by Release from the row menu. */
-const FATE_OPTIONS: { key: AccountFate; label: string; blurb: string }[] = [
-  { key: "frozen", label: "Frozen", blurb: "Buyer/Telegram froze it (❄️)" },
-  { key: "banned", label: "Banned", blurb: "The account is banned" },
-  { key: "dead", label: "Dead", blurb: "Session dead or revoked" },
-  { key: "deleted", label: "Deleted", blurb: "The account was deleted" },
+/** Where an account can go when this sale does not end in a sale. Reversible to the last one:
+ *  each moves it out of Sellable into a set-aside bucket with a disposition, makes no Telegram
+ *  call, and is undone by Release from the row menu.
+ *
+ *  `gone` separates the two questions the grid used to blur. *Frozen · Banned · Dead · Deleted*
+ *  are verdicts — the account will not be sold. *Waiting · Duplicate · Set aside* are not:
+ *  waiting is a date that has not arrived yet, duplicate is a bookkeeping fact, and set aside
+ *  is the honest "not now, no reason recorded" that the tab has always shown and this panel
+ *  never offered. Filing a 2FA timer under `dead` because there was nowhere else to put it is
+ *  how stock gets written off while it is still worth money. */
+export const FATE_OPTIONS: {
+  key: FateChoice;
+  label: string;
+  blurb: string;
+  gone: boolean;
+}[] = [
+  /* Four buttons became two, at the operator's request.
+   *
+   * *Frozen*, *Banned* and spam-blocked are one decision in practice — Telegram or the buyer
+   * has shut the account, and none of the three changes what happens next. Same for *Dead* and
+   * *Deleted*: the session is gone either way. The stored dispositions are untouched, so the
+   * tabs, the filters and every row already carrying one still read exactly as before; what
+   * merged is the choice, not the data. The value each button writes is named below so a
+   * future reader can see which of the pair it lands on. */
+  {
+    key: "frozen",
+    label: "Frozen or banned",
+    blurb: "Telegram or the buyer shut it (❄️, banned, spam-blocked)",
+    gone: true,
+  },
+  { key: "dead", label: "Dead or deleted", blurb: "Session revoked, or the account is gone", gone: true },
+  {
+    key: "waiting",
+    label: "Waiting",
+    blurb: "A 2FA timer or SMS recovery that has not finished",
+    gone: false,
+  },
+  { key: "duplicate", label: "Duplicate", blurb: "Same account twice, or wrong number", gone: false },
+  {
+    key: "quarantine",
+    label: "Set aside",
+    blurb: "Out of Sellable, no reason recorded yet",
+    gone: false,
+  },
 ];
 
 /** A gentle guess from what the operator pasted, so the buyer's own words pre-highlight the
@@ -692,39 +859,53 @@ const FATE_OPTIONS: { key: AccountFate; label: string; blurb: string }[] = [
 function fateFromNote(note: string): AccountFate | null {
   const text = note.toLowerCase();
   if (!text.trim()) return null;
-  if (/frozen|freeze|❄/.test(text)) return "frozen";
-  if (/\bbanned?\b/.test(text)) return "banned";
-  if (/deleted|deactivat/.test(text)) return "deleted";
-  if (/\bdead\b|revoked|no authoriz|not registered/.test(text)) return "dead";
+  // Aimed at the buttons that exist: `banned` and `deleted` are still valid dispositions and
+  // still set from the row menu, but this grid now offers the pair they belong to.
+  if (/frozen|freeze|❄|\bbanned?\b|spam/.test(text)) return "frozen";
+  if (/\bdead\b|revoked|no authoriz|not registered|deleted|deactivat/.test(text)) return "dead";
+  if (/\bwait|timer|recovery|reset_pending|flood/.test(text)) return "waiting";
+  if (/duplicate|already have|same account/.test(text)) return "duplicate";
   return null;
 }
+
+/** Where this account goes when the sale does not happen. `quarantine` sits alongside the
+ *  fates because it is the same move with no verdict attached — the generic *Set aside* the
+ *  tab has always had and this panel could not reach. */
+export type FateChoice = AccountFate | "quarantine";
 
 /** "Didn't sell? Set its fate." The alternative outcome to recording a sale: the buyer
  *  refused it (the ❄️ frozen reply that motivated this), or the account is otherwise gone. */
 function FateSection({
   account,
+  note,
   suggested,
   onDone,
+  onRecordSale,
 }: {
+  onRecordSale: () => void;
   account: AccountSummary;
+  /** Whatever the operator typed in step 3. It travels with the fate as its reason — for
+   *  `waiting` especially, where *"timer ends 17 Aug 14:50"* is the whole point of the
+   *  bucket and a date nobody wrote down is a bucket nobody can empty. */
+  note: string;
   suggested: AccountFate | null;
   onDone: () => void;
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const setFate = useMutation({
-    mutationFn: (fate: AccountFate) => api.bulk(fate, [account.phone]),
+    mutationFn: (fate: FateChoice) => api.bulk(fate, [account.phone], note.trim() || undefined),
     onSuccess: (_result, fate) => {
       ["accounts", "account-stats", "readiness-summary", "dashboard", "onboarding"].forEach((key) =>
         queryClient.invalidateQueries({ queryKey: [key] }),
       );
       toast.success(
-        `Moved to ${fate}`,
-        `+${account.phone} is out of Sellable. Release it from the row menu to put it back.`,
+        fate === "quarantine" ? "Set aside" : `Moved to ${fate}`,
+        "Release from the row menu to undo.",
       );
       onDone();
     },
-    onError: (error) => toast.error("Could not do that", problemOf(error)?.detail),
+    onError: (error) => toast.error("Couldn't move account", problemOf(error)?.detail),
   });
 
   return (
@@ -733,12 +914,67 @@ function FateSection({
         <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
         Didn&apos;t sell? Set what happened to it
       </h3>
-      <p className="mt-1 text-[12px] leading-relaxed text-muted">
-        If the buyer refused it or the account is gone, move it out of Sellable into the right
-        bucket. Nothing is dialled and no sign-out happens — you can put it back any time.
+      <p className="mt-1 text-[12px] text-muted">
+        Moves it out of Sellable. Nothing is dialled, and you can put it back.{" "}
+        <span className="text-faint">If it sold, record it in step 3 instead.</span>
       </p>
-      <div className="mt-2.5 grid grid-cols-2 gap-2">
-        {FATE_OPTIONS.map((opt) => (
+      {note.trim() && (
+        <p className="mt-2 text-[11.5px] text-muted">
+          Your note in step 3 is kept with whichever you pick.
+        </p>
+      )}
+      {/* Sold, asked for twice and built the only way it can safely be built.
+          A sale is money: the price, the buyer and the verification window all belong on it,
+          and step 3 above is what writes them to the books. A second button that marked an
+          account sold without them would let inventory and the ledger disagree, which is the
+          one thing this schema exists to prevent. So it takes you there rather than doing it
+          here — one click, same place, nothing lost. */}
+      <button
+        type="button"
+        onClick={onRecordSale}
+        className="press mt-2.5 flex w-full items-center gap-2 rounded-[7px] border border-good-line bg-good-soft px-3 py-2 text-left hover:border-good"
+      >
+        <Icon.Money size={14} {...ICON} className="shrink-0 text-good" />
+        <span>
+          <span className="block text-[12.5px] font-medium text-ink">It sold</span>
+          <span className="block text-[11px] text-muted">
+            Record the price in step 3 — that is what books it
+          </span>
+        </span>
+      </button>
+
+      <p className="mt-3 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint">
+        it will not be sold
+      </p>
+      <div className="mt-1.5 grid grid-cols-2 gap-2">
+        {FATE_OPTIONS.filter((opt) => opt.gone).map((opt) => (
+          <button
+            key={opt.key}
+            type="button"
+            disabled={setFate.isPending}
+            onClick={() => setFate.mutate(opt.key)}
+            className={cx(
+              "flex flex-col items-start gap-0.5 rounded-[7px] border px-3 py-2 text-left transition disabled:opacity-60",
+              suggested === opt.key
+                ? "border-line-strong bg-warn-soft"
+                : "border-line bg-sunken hover:border-line-strong hover:bg-surface",
+            )}
+          >
+            <span className="text-[12.5px] font-medium text-ink">
+              {opt.label}
+              {suggested === opt.key && (
+                <span className="ml-1.5 text-[10px] font-semibold text-warn">suggested</span>
+              )}
+            </span>
+            <span className="text-[11px] text-muted">{opt.blurb}</span>
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-faint">
+        not yet, or not its fault
+      </p>
+      <div className="mt-1.5 grid grid-cols-2 gap-2">
+        {FATE_OPTIONS.filter((opt) => !opt.gone).map((opt) => (
           <button
             key={opt.key}
             type="button"
@@ -762,6 +998,62 @@ function FateSection({
         ))}
       </div>
     </section>
+  );
+}
+
+/**
+ * The cloud password, mid-sale.
+ *
+ * This panel used to say *"it is in the account's sidecar — the app never displays it"*, which
+ * was simply untrue: the account drawer has revealed it through the audited
+ * `POST /accounts/{phone}/reveal/twofa_password` since P1. So at the one moment the operator
+ * actually needs the value — a buyer asking for it with the number already handed over — the
+ * app sent them to open a JSON file on disk, past a button that would have given it to them.
+ *
+ * Same endpoint, same audit line, same deliberate click as the drawer. Hidden until asked for:
+ * a password that is never requested is never sent, never logged in between, and never sitting
+ * in a response the browser cached.
+ */
+function CloudPassword({ phone, stored }: { phone: string; stored: boolean }) {
+  const [value, setValue] = useState<string | null>(null);
+  const toast = useToast();
+  const reveal = useMutation({
+    mutationFn: () => api.revealSecret(phone, "twofa_password"),
+    onSuccess: (result) => setValue(result.value),
+    onError: (error) => toast.error("Couldn't read code", problemOf(error)?.detail),
+  });
+
+  if (!stored) {
+    return (
+      <Callout tone="warn" compact className="mt-2.5">
+        Two-step verification is set and no password is stored. If the buyer asks for it, this
+        sale will stall — there is nothing to send them.
+      </Callout>
+    );
+  }
+
+  return (
+    <div className="mt-2.5 rounded-[7px] border border-line bg-sunken px-3 py-2.5">
+      <p className="text-[12px] font-medium text-ink">This account has a cloud password</p>
+      {value === null ? (
+        <div className="mt-1.5 flex items-center gap-2">
+          <Button size="sm" onClick={() => reveal.mutate()} loading={reveal.isPending}>
+            <Icon.Eye size={12} {...ICON} />
+            Show it
+          </Button>
+          <span className="text-[11px] text-faint">
+            asked for by name, and written to the activity log
+          </span>
+        </div>
+      ) : (
+        <div className="mt-1.5 flex items-center justify-between gap-3">
+          <span className="break-all font-mono text-[15px] font-semibold tracking-wide text-ink">
+            {value}
+          </span>
+          <CopyButton value={value}>Copy password</CopyButton>
+        </div>
+      )}
+    </div>
   );
 }
 

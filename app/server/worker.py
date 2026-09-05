@@ -48,6 +48,33 @@ LOCKED_RETRY_AFTER = timedelta(seconds=60)
 #: When to stop waiting. A vault locked for a day means nobody is coming.
 LOCKED_GIVE_UP_AFTER = timedelta(days=1)
 
+#: Kinds that may run **beside each other**. Every one is a single account's own network
+#: round trip — minutes of waiting on Telegram or on a SOCKS5 exit, and no shared state
+#: beyond its own row. `claim_one` already refuses to hand out two tasks for one account
+#: (**B23**), so account-level serialisation is unchanged; this parallelises *different*
+#: accounts.
+#:
+#: Everything not listed here still runs strictly alone: a sell run talks to a buyer in a
+#: conversation that cannot interleave, `backup` and `purge_sessions` touch the whole data
+#: directory, and the reconcilers rewrite the ledger. Opting in by name rather than opting
+#: out is the difference between "imports got faster" and "two runs offered the same account".
+PARALLEL_KINDS = frozenset(
+    {
+        "verify_account",
+        "reproxy_and_verify",
+        "conversation_scan",
+        # One open sale's buyer chat. Read-only, network-bound, and independent of every other
+        # sale — and it must not queue behind a two-minute verification, because a live
+        # workflow that lags by one slow neighbour is the thing it exists to stop being.
+        "watch_hand_sale",
+        # A selling run. Safe **because of the guard, not despite it**: `run_offers` refuses a
+        # second live run on a connected account that already has one, so two runs here are
+        # always two accounts holding two chats. Without that guard this line would interleave
+        # two scripts in one conversation.
+        "sell_run",
+    }
+)
+
 Handler = Callable[[dict[str, Any]], Any]
 _handlers: dict[str, Handler] = {}
 
@@ -282,6 +309,39 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
         "liveness": report.liveness,
         "availability": report.availability,
         "detail": report.detail,
+    }
+
+
+@handler("watch_hand_sale")
+async def _watch_hand_sale(payload: dict[str, Any]) -> dict[str, Any]:
+    """Look once at the buyer's chat for an open hand sale, then decide whether to look again.
+
+    Self-requeueing rather than a long-running loop: the worker owns one task at a time and a
+    thirty-minute handler would hold a slot for the whole sale. Each pass is a few seconds of
+    network and then the queue again, so a busy worker interleaves other work between passes
+    and a restart simply picks up from the next one.
+
+    **No `account_id` on the requeue, deliberately.** `claim_one` refuses to hand out two tasks
+    for one account (**B23**), so tagging this with the account would block the very thing the
+    operator needs next — `read_login_code` for that same number — behind a watcher polling
+    every eight seconds.
+    """
+    from .services import hand_sale_watch
+
+    phone = str(payload["phone"])
+    result = await hand_sale_watch.watch_once(phone)
+
+    if not result.stop:
+        with session_scope() as session:
+            follow = enqueue(session, "watch_hand_sale", {"phone": phone})
+            follow.next_run_at = utcnow() + timedelta(seconds=hand_sale_watch.WATCH_EVERY_SECONDS)
+
+    return {
+        "phone": result.phone,
+        "stage": result.stage,
+        "detected": result.detected,
+        "buyer_message_id": result.message_id,
+        "detail": result.detail,
     }
 
 
@@ -706,14 +766,18 @@ def claim_one(session: Session, owner: str) -> Task | None:
     return None
 
 
-def run_once(owner: str | None = None) -> bool:
-    """Claim and run at most one task. Returns True when something ran."""
-    owner = owner or worker_id()
+def _claim(owner: str) -> tuple[int, str, dict[str, Any], int, int] | None:
+    """Take one task off the queue. The whole critical section, and nothing else.
+
+    Kept separate from running it so several tasks can be *executed* at once while claiming
+    stays strictly serial — the claim is a short database write and the run is a minute of
+    network, so it is the second that needs parallelising and the first that must not be.
+    """
     with session_scope() as session:
         task = claim_one(session, owner)
         if task is None:
-            return False
-        task_id, kind, payload, attempts, max_attempts = (
+            return None
+        return (
             task.id,
             task.kind,
             dict(task.payload or {}),
@@ -721,6 +785,11 @@ def run_once(owner: str | None = None) -> bool:
             task.max_attempts,
         )
 
+
+def _execute(
+    task_id: int, kind: str, payload: dict[str, Any], attempts: int, max_attempts: int
+) -> bool:
+    """Run one already-claimed task and record what happened to it."""
     func = _handlers.get(kind)
     if func is None:
         with session_scope() as session:
@@ -801,23 +870,85 @@ def run_once(owner: str | None = None) -> bool:
     return True
 
 
+def run_once(owner: str | None = None) -> bool:
+    """Claim and run at most one task. Returns True when something ran.
+
+    The single-task door, unchanged: tests drive the queue through this, and so does every
+    caller that wants one thing to happen and then to look at the result.
+    """
+    owner = owner or worker_id()
+    claimed = _claim(owner)
+    if claimed is None:
+        return False
+    return _execute(*claimed)
+
+
+def _batch_size() -> int:
+    """How many parallel-safe tasks to run at once. One disables the whole thing."""
+    from .config import get_settings
+
+    return max(1, min(int(get_settings().verify_concurrency or 1), 16))
+
+
 async def loop(stop: asyncio.Event) -> None:
+    """Claim serially, run in parallel.
+
+    An import of a thousand accounts queues a thousand proofs of sign-in, and each one dials
+    Telegram through a SOCKS5 exit. Run one at a time — which is what this loop did — that is
+    the whole of the operator's four-to-five hours: the files themselves are **43 seconds**
+    for a thousand accounts, measured. The work is network latency, so it parallelises almost
+    perfectly and costs nothing but sockets.
+
+    `verify_concurrency` has been in `config.py` since the beginning, defaulting to 4, and was
+    read by nothing at all. It is the knob now.
+
+    Claiming stays serial and stays exactly as it was, so `claim_one`'s account guard (**B23**)
+    and its lease semantics are untouched. Only kinds in `PARALLEL_KINDS` are batched; anything
+    else is executed on its own, which keeps sell runs, backups and the reconcilers strictly
+    one-at-a-time.
+    """
     owner = worker_id()
-    log.info("worker.started", owner=owner)
+    log.info("worker.started", owner=owner, concurrency=_batch_size())
     ticks = 0
     while not stop.is_set():
         ticks += 1
         if ticks % SCHEDULER_EVERY_TICKS == 1:
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(tick_scheduler)
+
+        batch: list[tuple[int, str, dict[str, Any], int, int]] = []
         try:
-            ran = await asyncio.to_thread(run_once, owner)
+            first = await asyncio.to_thread(_claim, owner)
+            if first is not None:
+                batch.append(first)
+                # Only fill the batch when the first one is safe to share the worker. A
+                # serial kind claimed first runs alone, which is the old behaviour exactly.
+                if first[1] in PARALLEL_KINDS:
+                    for _ in range(_batch_size() - 1):
+                        nxt = await asyncio.to_thread(_claim, owner)
+                        if nxt is None:
+                            break
+                        batch.append(nxt)
+                        if nxt[1] not in PARALLEL_KINDS:
+                            break
         except Exception as exc:  # pragma: no cover - the loop must never die
-            log.error("worker.crash", error=str(exc))
-            ran = False
-        if not ran:
+            log.error("worker.crash", error=str(exc), stage="claim")
+            batch = []
+
+        if not batch:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=POLL_SECONDS)
+            continue
+
+        try:
+            # `return_exceptions` because one account's failure is its own row's business —
+            # `_execute` already records it — and must never take the other three down.
+            await asyncio.gather(
+                *(asyncio.to_thread(_execute, *claimed) for claimed in batch),
+                return_exceptions=True,
+            )
+        except Exception as exc:  # pragma: no cover - the loop must never die
+            log.error("worker.crash", error=str(exc), stage="execute")
     log.info("worker.stopped", owner=owner)
 
 

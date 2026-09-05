@@ -193,6 +193,7 @@ def _to_out(session: Session, buyer) -> BuyerOut:
     return BuyerOut(
         key=buyer.key,
         display_name=buyer.display_name,
+        short_name=buyer.short_name,
         bot_handle=buyer.bot_handle,
         peer_id=buyer.peer_id,
         peer_pinned_at=buyer.peer_pinned_at,
@@ -270,6 +271,10 @@ def patch_buyer(
         buyer.active = payload.active
     if payload.requires_sign_out is not None:
         buyer.requires_sign_out = payload.requires_sign_out
+    if payload.short_name is not None:
+        # Blank clears it, and a cleared short name falls back to the display name rather than
+        # leaving the Inventory cell empty — so this can be emptied without breaking a column.
+        buyer.short_name = payload.short_name.strip() or None
     if payload.notes is not None:
         buyer.notes = payload.notes
     if payload.live_runs_enabled is not None:

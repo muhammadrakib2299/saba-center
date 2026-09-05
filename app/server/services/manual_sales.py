@@ -196,6 +196,74 @@ def start(session: Session, phone: str, buyer_key: str, *, actor: str = "operato
         entity_id=offer.id,
         after={"phone": account.phone, "buyer": buyer.key, "from": previous.value},
     )
+
+    return _reservation_state(session, account, offer)
+
+
+def note_handed_over(session: Session, phone: str, *, actor: str = "operator") -> dict:
+    """The number has gone to the buyer — start watching that chat for the code request.
+
+    The watch used to begin when the *drawer opened*, which is the wrong moment twice over. An
+    operator can open a sale, read the checks and leave it sitting; meanwhile a poll runs every
+    eight seconds against a buyer who has been sent nothing, spending flood-limit budget on a
+    conversation that has not started. And the half-hour it watches for is counted from then,
+    so a number copied twenty-five minutes later gets five minutes of watching.
+
+    Copying the number is the operator's own act, observed by the app because they clicked the
+    button — so recording it breaks no rule (**D44** forbids inferring what the *buyer* did, not
+    noticing what the operator did). `stage_at` carries the moment; the stage itself stays
+    `submitting_number`, which is exactly where the sale is.
+
+    Idempotent: a second click, a reload, two tabs — all join the one watch.
+    """
+    account = inventory.get_account(session, phone)
+    offer = open_reservation(session, account)
+    if offer is None:
+        raise ConflictError("There is no open hand-sale for that account.")
+    if offer.stage is not OfferStage.SUBMITTING_NUMBER:
+        # Already further along — the buyer has asked, or the code has been read. Nothing to
+        # start, and nothing to reset.
+        return _reservation_state(session, account, offer)
+
+    already = session.scalar(
+        select(Task).where(
+            Task.kind == "watch_hand_sale",
+            Task.idempotency_key == f"watch:{offer.id}",
+        )
+    )
+    offer.stage_at = utcnow()
+    audit.record(
+        session,
+        action="manual_sale.number_handed_over",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        after={"offer_id": offer.id},
+    )
+    if already is None:
+        # No `account_id`: see the handler for why that would block the login-code read.
+        from ..worker import enqueue
+
+        enqueue(
+            session,
+            "watch_hand_sale",
+            {"phone": account.phone},
+            idempotency_key=f"watch:{offer.id}",
+        )
+    return _reservation_state(session, account, offer)
+
+
+def state(session: Session, phone: str) -> dict | None:
+    """Where this account's open hand sale has got to, or ``None`` when there is not one.
+
+    A **read**. `start` returns the same shape and is idempotent, so the drawer could have
+    polled that instead — but polling a POST that reserves an account is how a page refresh
+    quietly takes a number out of `sellable`. This is the door for watching.
+    """
+    account = inventory.get_account(session, phone)
+    offer = open_reservation(session, account)
+    if offer is None:
+        return None
     return _reservation_state(session, account, offer)
 
 
@@ -348,6 +416,9 @@ def _reservation_state(session: Session, account, offer: Offer) -> dict:
         "phone": account.phone,
         "buyer": buyer_key,
         "stage": str(offer.stage) if offer.stage else None,
+        # When the sale reached that stage. For `submitting_number` this is the hand-over —
+        # the moment the operator copied the number — which is what the drawer counts from.
+        "stage_at": offer.stage_at,
         "started_at": offer.queued_at,
         "availability": account.availability.value,
     }

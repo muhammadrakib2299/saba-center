@@ -73,11 +73,44 @@ export type Column<T> = {
   align?: Align;
   /** The comparable, filterable, searchable value. Without it a column cannot sort or filter. */
   value?: (row: T) => string | number | null | undefined;
+  /** Sort on something other than `value`, when the useful filter and the useful order are
+   *  different questions.
+   *
+   *  Inventory's *Worth* is the case: the filter worth having is *which buyer would pay*
+   *  (a name, a handful of choices), and the order worth having is *how much* (a number).
+   *  One accessor cannot be both without making one of them wrong. */
+  sortValue?: (row: T) => string | number | null | undefined;
+  /** The values this row should match on, when a row legitimately has more than one.
+   *
+   *  `value` is one string, which is right for one country or one status. Inventory's *Worth*
+   *  is not: when three buyers pay the same for Germany, all three are the best buyer, and a
+   *  filter built on the winner alone hides a row from two buyers who would take it. Returning
+   *  every one of them makes "show me what TG GET would take" answer truthfully. Falls back to
+   *  `value` when absent. */
+  filterValue?: (row: T) => string[];
   /** What is drawn. Defaults to `value`. */
   render?: (row: T, index: number) => ReactNode;
   sortable?: boolean;
   /** `text` — a box · `select` — one of · `multi` — any of (comma-joined in the filter map). */
   filter?: "text" | "select" | "multi";
+  /** This column's filter is turned into a **request** by the parent; do not also apply it here.
+   *
+   *  Without it, `onFiltersChange` was all-or-nothing: providing the callback told the table
+   *  the *server* filtered, so it applied none of them itself. On Inventory that silently threw
+   *  away every filter the server does not know about — *Worth* is derived in the browser from
+   *  the live price list, so picking a best buyer set a chip, changed nothing, and looked
+   *  broken. Mark the columns the parent really does send (country, health); everything else
+   *  filters here, where its value actually lives. */
+  serverFilter?: boolean;
+  /** This column's **sort** is turned into a request by the parent; do not also sort here.
+   *
+   *  The same shape as `serverFilter`, and it was the same bug in the other half: providing
+   *  `onSortChange` told the table the server sorted, so it sorted nothing itself — and
+   *  Inventory's handler discarded any key it had no server column for. *Worth* is the case
+   *  again: it carried a `sortValue` that this file's own comment holds up as the reason
+   *  `sortValue` exists, and nothing could ever call it, because the price is derived in the
+   *  browser and `?sort=worth` means nothing to the API. */
+  serverSort?: boolean;
   /** Fixed choices for a select filter; otherwise built from the rows present. */
   options?: Option[];
   /** Label in the Filters panel and on chips, when the header is too terse. */
@@ -204,6 +237,7 @@ export function DataTable<T>({
   selected,
   onSelectedChange,
   selectionActions,
+  selectionNote,
   sort: controlledSort,
   onSortChange,
   filters: controlledFilters,
@@ -217,6 +251,7 @@ export function DataTable<T>({
   onClearAll,
   actions,
   actionsWidth = "112px",
+  filterPanel = true,
   toolbar,
   toolbarLeft,
   dense: denseDefault = false,
@@ -251,6 +286,10 @@ export function DataTable<T>({
   onSelectedChange?: (next: Set<string>) => void;
   /** Buttons for the bar that floats over the table while rows are selected. */
   selectionActions?: (selected: Set<string>) => ReactNode;
+  /** One short phrase about *this* selection, drawn beside the count in the same bar.
+   *  For the case where the page did the ticking rather than the operator: the bar says how
+   *  many are selected, and this says what they have in common. */
+  selectionNote?: (selected: Set<string>) => ReactNode;
   sort?: SortState;
   onSortChange?: (next: SortState) => void;
   filters?: Record<string, string>;
@@ -270,6 +309,12 @@ export function DataTable<T>({
   /** The pinned actions column. Return the buttons for one row. */
   actions?: (row: T) => ReactNode;
   actionsWidth?: string;
+  /** Draw the toolbar's **Filters** button. Columns keep their own header filters either way.
+   *
+   *  The panel and the header menus are two doors to the same `filters` map, and a table whose
+   *  columns are each one click from their own filter does not need a second surface listing
+   *  them all. Left on by default so no other table changes. */
+  filterPanel?: boolean;
   /** Extra controls at the right-hand end of the toolbar. */
   toolbar?: ReactNode;
   /** Extra controls after the search box. */
@@ -360,8 +405,12 @@ export function DataTable<T>({
       }
       const seen = new Set<string>();
       for (const row of rows) {
-        const value = column.value!(row);
-        if (value !== null && value !== undefined && value !== "") seen.add(String(value));
+        const values = column.filterValue
+          ? column.filterValue(row)
+          : [column.value!(row)];
+        for (const value of values) {
+          if (value !== null && value !== undefined && value !== "") seen.add(String(value));
+        }
       }
       map.set(column.key, [...seen].sort());
     }
@@ -382,11 +431,22 @@ export function DataTable<T>({
       );
     }
 
-    if (!serverFiltered && activeFilterKeys.length) {
+    /* Per column, not per table. A column the parent turns into a request is already applied
+       by the time these rows arrive; every other one is applied right here. */
+    if (activeFilterKeys.length) {
       out = out.filter((row) =>
         columns.every((column) => {
+          if (serverFiltered && column.serverFilter) return true;
           const term = filters[column.key];
           if (!term || !column.value) return true;
+          if (column.filterValue) {
+            const values = column.filterValue(row);
+            if (column.filter === "multi") {
+              const wanted = new Set(term.split(","));
+              return values.some((entry) => wanted.has(entry));
+            }
+            return values.includes(term);
+          }
           const value = column.value(row);
           const text = value === null || value === undefined ? "" : String(value);
           if (column.filter === "select") return text === term;
@@ -396,13 +456,17 @@ export function DataTable<T>({
       );
     }
 
-    if (!serverSorted && sort) {
-      const column = columns.find((entry) => entry.key === sort.key);
-      if (column?.value) {
+    /* Per column, like the filters above: a column the parent orders server-side arrives
+       already ordered; every other one is ordered here, where its value lives. */
+    const sortColumn = sort ? columns.find((entry) => entry.key === sort.key) : undefined;
+    if (sort && !(serverSorted && sortColumn?.serverSort)) {
+      const column = sortColumn;
+      const order = column?.sortValue ?? column?.value;
+      if (order) {
         const direction = sort.dir === "asc" ? 1 : -1;
         out = [...out].sort((a, b) => {
-          const left = column.value!(a);
-          const right = column.value!(b);
+          const left = order(a);
+          const right = order(b);
           // Missing values sort last in both directions — an empty cell is not "smallest".
           if (left === null || left === undefined || left === "") return 1;
           if (right === null || right === undefined || right === "") return -1;
@@ -440,13 +504,14 @@ export function DataTable<T>({
   /* ---- pinned offsets ------------------------------------------------- */
   const leftPinned = visibleColumns.filter((column) => column.pin === true || column.pin === "left");
   const leftOffsets = new Map<string, number>();
+  const hasActions = !!actions;
   let offset = (selectable ? CHECK_W : 0) + (numbers ? NUMBER_W : 0);
   for (const column of leftPinned) {
     leftOffsets.set(column.key, offset);
     offset += px(column.width, 140);
   }
   const lastLeftPinned = leftPinned[leftPinned.length - 1]?.key;
-  const hasRight = !!actions;
+  const hasRight = hasActions;
   const shownTiers = useShownTiers();
   /** When a column takes the slack, the spacer must give it up rather than compete. */
   const hasGrow = visibleColumns.some((column) => column.grow);
@@ -462,7 +527,7 @@ export function DataTable<T>({
   const columnsNeed =
     (selectable ? CHECK_W : 0) +
     (numbers ? NUMBER_W : 0) +
-    (hasRight ? px(actionsWidth, 112) : 0) +
+    (hasActions ? px(actionsWidth, 112) : 0) +
     visibleColumns
       .filter((column) => !column.hideBelow || shownTiers.has(column.hideBelow))
       .reduce((total, column) => total + px(column.width, 140), 0);
@@ -554,8 +619,18 @@ export function DataTable<T>({
     <ViewMenu columns={columns} prefs={prefs} isHidden={isHidden} onPrefs={setPrefs} numbersAvailable />
   ) : null;
   const hasToolbar =
-    searchable || controlsInline || !!title || !!quick || filterable.length > 0 || !!toolbar;
+    searchable ||
+    controlsInline ||
+    !!title ||
+    !!quick ||
+    (filterPanel && filterable.length > 0) ||
+    !!toolbar;
   const filtersActive = activeFilterKeys.length;
+  /** Filters **this table** applied, as opposed to ones the parent turned into a request.
+   *  Only these can be undone by clearing them here, which is what the empty state offers. */
+  const clientFiltersActive = activeFilterKeys.filter(
+    (key) => !serverFiltered || !columns.find((column) => column.key === key)?.serverFilter,
+  ).length;
 
   return (
     <div className="relative flex h-full min-h-0 flex-col" data-tour={tourId}>
@@ -576,7 +651,7 @@ export function DataTable<T>({
           )}
           {toolbarLeft}
 
-          {filterable.length > 0 && (
+          {filterPanel && filterable.length > 0 && (
             <Popover
               open={filtersOpen}
               onClose={() => setFiltersOpen(false)}
@@ -680,7 +755,7 @@ export function DataTable<T>({
 
                 {visibleColumns.map((column) => {
                   const sorted = sort?.key === column.key;
-                  const canSort = !!(column.sortable && column.value);
+                  const canSort = !!(column.sortable && (column.value || column.sortValue));
                   const canFilter = !!(column.filter && column.value);
                   const hasMenu = canSort || canFilter || !column.required;
                   const filtered = !!filters[column.key];
@@ -692,6 +767,11 @@ export function DataTable<T>({
                         minWidth: column.width,
                         left: leftOffsets.get(column.key),
                       }}
+                      // The sentence `column.title` carries lives here now, as the cell's own
+                      // tooltip. It used to open every filter menu as a paragraph, which is a
+                      // paragraph people stop reading — and on a sortable column it was lost
+                      // entirely, because the label's tooltip said "Sort by …" instead.
+                      title={column.title}
                       className={cx(
                         "h-[38px] border-b border-line bg-surface px-3 py-0 font-semibold",
                         ALIGN[column.align ?? "left"],
@@ -707,52 +787,89 @@ export function DataTable<T>({
                         width={240}
                         className="inline-block"
                         anchor={
+                          <span className="inline-flex items-center">
                           <button
                             type="button"
-                            title={column.title}
+                            title={
+                              canSort
+                                ? `Sort by ${typeof column.header === "string" ? column.header : "this column"}`
+                                : column.title
+                            }
                             disabled={!hasMenu}
-                            onClick={() => setMenuKey(menuKey === column.key ? null : column.key)}
+                            /* Sorting is a click on the header, which is what the arrow beside
+                               it has always implied. It used to live only in the heading menu,
+                               two clicks deep, under *Sort ascending* / *Sort descending* —
+                               removed at the operator's request, and removing them without
+                               this would have left no way to sort at all.
+
+                               A column that cannot sort keeps the old behaviour: the label
+                               opens the menu, because for it the menu is the only thing there
+                               is. */
+                            onClick={() =>
+                              canSort
+                                ? toggleSort(column)
+                                : setMenuKey(menuKey === column.key ? null : column.key)
+                            }
+                            /* No colour of its own, in any state.
+                               The label used to turn accent when the column was sorted or
+                               filtered, so the sorted heading read a different colour from its
+                               neighbours — which is what the operator was looking at when they
+                               asked for one colour across the row. Every heading is `--c-ink`
+                               now and stays there; the state is the icon's job. */
                             className={cx(
                               "press inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 -mx-1",
-                              hasMenu && "hover:bg-sunken hover:text-ink",
+                              hasMenu && "hover:bg-sunken",
                               column.align === "right" && "flex-row-reverse",
-                              (sorted || filtered) && "text-accent",
                             )}
                           >
                             <span>{column.header}</span>
-                            {filtered && <Icon.Funnel size={10} {...ICON} className="shrink-0" />}
-                            {canSort && (
-                              // Always drawn, faintly. A control that appears only on hover is a
-                              // control most people never find.
-                              <span
-                                className={cx(
-                                  "shrink-0",
-                                  sorted ? "text-accent" : "text-faint opacity-60",
-                                )}
-                              >
-                                {sorted ? (
-                                  sort!.dir === "asc" ? (
-                                    <Icon.ArrowUp size={11} {...ICON} />
-                                  ) : (
-                                    <Icon.ArrowDown size={11} {...ICON} />
-                                  )
-                                ) : (
-                                  <Icon.ArrowUpDown size={11} {...ICON} />
-                                )}
-                              </span>
-                            )}
                           </button>
+                          {/* **One** icon, whatever the column is doing.
+                              There were up to three — a funnel, a sort indicator and a menu
+                              chevron — and they answer the same question: *is anything set on
+                              this column, and where do I change it*. So one glyph, and it is
+                              the state: the direction when sorted, a funnel when filtered, and
+                              otherwise the chevron that says there is a menu. It is always the
+                              way in, so its meaning never changes even as its shape does. */}
+                          {hasMenu && (canFilter || !column.required) && (
+                            <button
+                              type="button"
+                              aria-label={`${typeof column.header === "string" ? column.header : "Column"} menu`}
+                              title={
+                                sorted
+                                  ? `Sorted ${sort!.dir === "asc" ? "ascending" : "descending"} — open the menu`
+                                  : filtered
+                                    ? "Filtered — open the menu"
+                                    : "Filter, or hide this column"
+                              }
+                              onClick={() => setMenuKey(menuKey === column.key ? null : column.key)}
+                              className={cx(
+                                "press ml-0.5 shrink-0 rounded px-0.5 hover:bg-sunken",
+                                sorted || filtered
+                                  ? "text-accent"
+                                  : "text-faint opacity-70 hover:text-ink hover:opacity-100",
+                              )}
+                            >
+                              {sorted ? (
+                                sort!.dir === "asc" ? (
+                                  <Icon.ArrowUp size={11} {...ICON} />
+                                ) : (
+                                  <Icon.ArrowDown size={11} {...ICON} />
+                                )
+                              ) : filtered ? (
+                                <Icon.Funnel size={11} {...ICON} />
+                              ) : (
+                                <Icon.ChevronDown size={11} {...ICON} />
+                              )}
+                            </button>
+                          )}
+                          </span>
                         }
                       >
                         <HeaderMenu
                           column={column}
-                          sort={sort}
                           filterValue={filters[column.key] ?? ""}
                           options={optionsFor.get(column.key) ?? []}
-                          onSort={(dir) => {
-                            toggleSort(column, dir);
-                            setMenuKey(null);
-                          }}
                           onFilter={(value) => setFilters({ ...filters, [column.key]: value })}
                           onHide={() => {
                             setPrefs({ ...prefs, hidden: [...prefs.hidden, column.key] });
@@ -933,7 +1050,10 @@ export function DataTable<T>({
         )}
 
         {!loading && !error && visible.length === 0 &&
-          ((filtersActive > 0 || search) && !serverFiltered && !serverSearched ? (
+          /* "Clear a filter" is only honest about filters this table can clear. A view emptied
+             by a client-side one now gets that offer too — it used to fall through to the
+             parent's "no accounts yet", which is a different and wrong sentence. */
+          ((clientFiltersActive > 0 || (search && !serverSearched)) ? (
             <EmptyState
               title="No row matches"
               hint="Clear a filter or the search to widen the view."
@@ -966,6 +1086,7 @@ export function DataTable<T>({
             </span>
             selected
           </span>
+          {selectionNote?.(selected!)}
           <span className="h-5 w-px bg-line" />
           {selectionActions?.(selected!)}
           <IconButton size="sm" label="Clear the selection" onClick={() => onSelectedChange!(new Set())}>
@@ -996,51 +1117,27 @@ function groupSpans<T>(columns: Column<T>[]): { label?: string; count: number }[
 
 function HeaderMenu<T>({
   column,
-  sort,
   filterValue,
   options,
-  onSort,
   onFilter,
   onHide,
 }: {
   column: Column<T>;
-  sort: SortState;
   filterValue: string;
   options: Option[];
-  onSort: (dir: "asc" | "desc") => void;
   onFilter: (value: string) => void;
   onHide: () => void;
 }) {
-  const canSort = !!(column.sortable && column.value);
   const canFilter = !!(column.filter && column.value);
   return (
     <div className="py-1">
-      {column.title && (
-        <p className="border-b border-line px-2.5 pb-2 pt-1 text-[11px] leading-snug text-muted">
-          {column.title}
-        </p>
-      )}
-      {canSort && (
-        <>
-          <MenuItem
-            icon={<Icon.SortAsc size={13} {...ICON} />}
-            active={sort?.key === column.key && sort.dir === "asc"}
-            onClick={() => onSort("asc")}
-          >
-            Sort ascending
-          </MenuItem>
-          <MenuItem
-            icon={<Icon.SortDesc size={13} {...ICON} />}
-            active={sort?.key === column.key && sort.dir === "desc"}
-            onClick={() => onSort("desc")}
-          >
-            Sort descending
-          </MenuItem>
-        </>
-      )}
+      {/* `column.title` used to open this menu as a paragraph. Every menu began with two lines
+          of prose explaining a heading that already says the same thing in two or three words,
+          and prose at the top of a control is prose people learn to skip past. The sentence is
+          not lost — it is the heading cell's own tooltip now, which is where you go looking
+          when a column name is not enough. */}
       {canFilter && (
         <>
-          {canSort && <MenuDivider />}
           <MenuLabel>Filter</MenuLabel>
           <div className="px-2.5 pb-1.5">
             <FilterControl column={column} value={filterValue} options={options} onChange={onFilter} />
@@ -1049,7 +1146,7 @@ function HeaderMenu<T>({
       )}
       {!column.required && (
         <>
-          {(canSort || canFilter) && <MenuDivider />}
+          {canFilter && <MenuDivider />}
           <MenuItem icon={<Icon.EyeOff size={13} {...ICON} />} onClick={onHide}>
             Hide column
           </MenuItem>
@@ -1306,6 +1403,60 @@ function ViewMenu<T>({
 /* ================================================================= pagination */
 
 const PAGE_SIZES = [25, 50, 100, 200];
+
+/** The page stepper alone — icons, and the page it is on. For a toolbar, beside **View**.
+ *
+ *  `Pagination` puts the range, the rows-per-page select and the stepper in one strip, which
+ *  is right at the foot of a table and too much for its top corner. This is the half an
+ *  operator reaches for while working down a list; :func:`PageRange` is the half that answers
+ *  "how much is there", and belongs in the footer where it already was. */
+export function PageStepper({
+  page,
+  pages,
+  onPage,
+}: {
+  page: number;
+  pages: number;
+  onPage: (next: number) => void;
+}) {
+  if (pages <= 1) return null;
+  return (
+    <span className="flex items-center gap-0.5">
+      <IconButton size="sm" label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+        <Icon.ChevronLeft size={13} {...ICON} />
+      </IconButton>
+      <span className="px-1 text-[11px] tabular-nums text-faint">
+        {page} / {pages}
+      </span>
+      <IconButton size="sm" label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+        <Icon.ChevronRight size={13} {...ICON} />
+      </IconButton>
+    </span>
+  );
+}
+
+/** `1–2 of 2 accounts` — where you are and how much is left, without the controls. */
+export function PageRange({
+  page,
+  total,
+  pageSize,
+  unit = "row",
+}: {
+  page: number;
+  total: number;
+  pageSize?: number;
+  unit?: string;
+}) {
+  const first = total === 0 ? 0 : (page - 1) * (pageSize ?? 0) + 1;
+  const last = pageSize ? Math.min(page * pageSize, total) : total;
+  return (
+    <span className="tabular-nums">
+      {pageSize && total > (pageSize ?? 0) ? `${first.toLocaleString()}–${last.toLocaleString()} of ` : ""}
+      {total.toLocaleString()} {unit}
+      {total === 1 ? "" : "s"}
+    </span>
+  );
+}
 
 export function Pagination({
   page,

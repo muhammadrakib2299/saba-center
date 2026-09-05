@@ -102,6 +102,10 @@ export const api = {
   /** A URL, because the browser fetches the image itself. 404 when there is none. */
   accountPhotoUrl: (phone: string, at: string | null) =>
     `${BASE}/accounts/${phone}/photo${at ? `?v=${encodeURIComponent(at)}` : ""}`,
+  /** Both files as the vault holds them, read at the moment you ask. Carries no secret:
+   *  `api_hash`, `twoFA` and the proxy password arrive as `{ __secret__, length }`, and the
+   *  auth key only as a byte count. Values still come from `revealSecret`, which is audited. */
+  accountFiles: (phone: string) => request<AccountFiles>(`/accounts/${phone}/files`),
   /** Asked for by name, one at a time, and audited server-side. Never part of the detail. */
   revealSecret: (phone: string, field: "api_hash" | "twofa_password") =>
     request<{ phone: string; field: string; value: string }>(
@@ -109,6 +113,13 @@ export const api = {
       { method: "POST" },
     ),
   accountStats: () => request<AccountStats>("/accounts/stats"),
+  /** Give every unreachable account a fresh exit, whatever page it is on. No phone list:
+   *  the query is the set, so the button and the action cannot describe different accounts. */
+  reproxyUnreachable: () =>
+    request<{ action: string; unreachable: number; queued: number }>(
+      "/accounts/reproxy:unreachable",
+      { method: "POST" },
+    ),
   /** The current filter as a spreadsheet. A URL, because the browser downloads it. */
   accountsExportUrl: (params: AccountQuery & { reveal?: boolean }) =>
     `${BASE}/accounts/export.csv${qs(params)}`,
@@ -157,10 +168,21 @@ export const api = {
       `/accounts/${phone}/login-code/reveal`,
       { method: "POST" },
     ),
+  /** Where an open hand sale has got to — `null` when there is not one. A **read**, so it is
+   *  safe to poll: `startManualSale` returns the same shape and is idempotent, but polling a
+   *  POST that reserves an account is how a refresh quietly takes a number out of `sellable`. */
+  manualSaleState: (phone: string) =>
+    request<ManualSaleReservation | null>(`/accounts/${phone}/manual-sale`),
   startManualSale: (phone: string, buyer: string) =>
     request<ManualSaleReservation>(`/accounts/${phone}/manual-sale/start`, {
       method: "POST",
       body: JSON.stringify({ buyer, sign_out: false }),
+    }),
+  /** The number has gone to the buyer. Starts the watch on that buyer's chat, and starts the
+   *  clock — both used to begin when the drawer opened, which is before anything was sent. */
+  handedOverManualSale: (phone: string) =>
+    request<ManualSaleReservation>(`/accounts/${phone}/manual-sale/handed-over`, {
+      method: "POST",
     }),
   cancelManualSale: (phone: string) =>
     request<{ cancelled: boolean; availability: string }>(
@@ -411,6 +433,10 @@ export const api = {
     limit?: number;
     /** Which connected account does the talking. Omitted means the first able one. */
     seller_phone?: string;
+    /** Offer numbers this buyer has already seen (B6's deliberate re-offer). It belongs on
+     *  the preview as well as the start: the confirm token is minted over the accounts the
+     *  preview names, and a token for the un-retried set refuses the retried run. */
+    retry_tried?: boolean;
   }) => request<RunPreview>("/sell/runs/preview", { method: "POST", body: JSON.stringify(body) }),
   startRun: (body: {
     buyer: string;
@@ -420,8 +446,14 @@ export const api = {
     confirm_token?: string;
     /** Which connected account does the talking. Omitted means the first able one. */
     seller_phone?: string;
+    /** Offer numbers this buyer has already seen (B6). Must match the preview that issued
+     *  `confirm_token`, or the run is refused as a different set. */
+    retry_tried?: boolean;
   }) => request<Task>("/sell/runs", { method: "POST", body: JSON.stringify(body) }),
   runs: () => request<RunRow[]>("/sell/runs"),
+  /** Every selling workflow as a card: where each one is, and what it is doing this second.
+   *  One request for the whole board — `liveRun` per card would re-send every transcript. */
+  runsBoard: (limit = 12) => request<RunCard[]>(`/sell/runs/live${qs({ limit })}`),
   /** A run as it happens: each offer's live stage, its separate states and its timeline. */
   liveRun: (id: number) => request<LiveRun>(`/sell/runs/${id}/live`),
   offers: (params: { run?: number; verdict?: string; unreviewed?: boolean } = {}) =>
@@ -442,7 +474,7 @@ export const api = {
    *  the three could be entered and `notes` was not even displayed. */
   patchAccount: (
     phone: string,
-    body: Partial<{ notes: string; held_reason: string; cost_cents: number }>,
+    body: Partial<{ notes: string | null; held_reason: string | null; cost_cents: number | null }>,
   ) => request<AccountDetail>(`/accounts/${phone}`, { method: "PATCH", body: JSON.stringify(body) }),
 
   /** Retire a marker. Never deleted — `rules_version` has to stay traceable (**N4**). */
@@ -456,6 +488,8 @@ export const api = {
     body: Partial<{
       active: boolean;
       live_runs_enabled: boolean;
+      /** Blank clears it, and a cleared short name falls back to the display name. */
+      short_name: string;
       requires_sign_out: boolean;
       notes: string;
     }>,
@@ -640,7 +674,6 @@ export type OnboardingStep = {
   pending?: number;
   age_seconds?: number | null;
   live_buyers?: number;
-  safe_mode?: boolean;
   to: string;
 };
 
@@ -650,7 +683,58 @@ export type Page<T> = { items: T[]; page: number; page_size: number; total: numb
 
 /** The four fates set an account aside with a recorded disposition; the standing three move
  *  availability; `release` reverses either. Named so the drawer and the row menu agree. */
-export type AccountFate = "frozen" | "banned" | "dead" | "deleted";
+/** A sidecar value that is a credential: present, this long, never itself. */
+export type RedactedSecret = { __secret__: true; length: number };
+
+export type SidecarFile = {
+  present: boolean;
+  path: string | null;
+  size: number | null;
+  sha256: string | null;
+  modified_at: string | null;
+  error: string | null;
+  keys: number;
+  /** Keys the importer read into a column. */
+  mapped: Record<string, unknown>;
+  /** Keys the file carries that the app has never looked at. */
+  extra: Record<string, unknown>;
+  /** The subset of `extra` describing unfinished business — a 2FA timer, an SMS recovery. */
+  pending: Record<string, unknown>;
+};
+
+export type SessionFile = {
+  present: boolean;
+  path: string | null;
+  size: number | null;
+  sha256: string | null;
+  modified_at: string | null;
+  error: string | null;
+  dc_id: number | null;
+  server_address: string | null;
+  port: number | null;
+  /** 256 means the credential is whole (**V2**). The bytes themselves never leave the server. */
+  auth_key_bytes: number | null;
+  schema_version: number | null;
+  tables: Record<string, number>;
+};
+
+export type AccountFiles = {
+  phone: string;
+  directory: string;
+  sidecar: SidecarFile;
+  session: SessionFile;
+};
+
+export type AccountFate =
+  | "frozen"
+  | "banned"
+  | "dead"
+  | "deleted"
+  /** Not gone, not yet: a 2FA reset timer or an SMS recovery still running. The one fate
+   *  that is expected to end — the reason carries the date and Release puts it back. */
+  | "waiting"
+  /** The same account twice, or a number imported by mistake. */
+  | "duplicate";
 /** `refresh_exit`: give an unreachable account a fresh kookeey exit (a new IP in its own
  *  country) and re-verify it — a proved sign-in promotes it to sellable on its own. */
 export type BulkActionKind = "hold" | "release" | "quarantine" | "verify" | "refresh_exit" | AccountFate;
@@ -701,7 +785,7 @@ export type AccountSummary = {
    *  null. Only ever set while `availability` is `quarantined`. */
   disposition: string | null;
   is_stale: boolean;
-  /** Server-derived: the six readiness checks. sellable = in the pool; ready = sellable now. */
+  /** Server-derived: the seven readiness checks. sellable = in the pool; ready = sellable now. */
   ready: boolean;
   blocker: string | null;
   /** Authorizations besides ours at the last verification — what a buyer refuses to pay for.
@@ -711,6 +795,32 @@ export type AccountSummary = {
    *  mid-conversation; this distinguishes a sale the operator started and has not finished, so
    *  the row can offer the way back into it. */
   hand_sale_offer_id: number | null;
+  /** The operator's own short note. Editable straight from the table. */
+  notes: string | null;
+
+  /* The sale that ended this account, when there is one. Absent on everything not sold.
+     The row carried nothing about it, so `?availability=sold` showed twenty-six numbers under
+     columns built for stock and not one fact about who bought them. */
+  sold_at: string | null;
+  /** The buyer's key. */
+  sold_to: string | null;
+  sold_price_cents: number | null;
+  /** The buyer confirmed without naming a figure. A zero that means *unknown*, not *nothing*. */
+  sold_unpriced: boolean;
+  /** `app` (a run), `manual` (by hand), `buyer_history` (read back from the buyer's chat). */
+  sold_source: string | null;
+  sold_verified_at: string | null;
+  sold_rejected_at: string | null;
+  /** The buyer will not verify while our session is live — TG GET's "wait 24 hours". */
+  sold_blocked_at: string | null;
+  /** The offer behind the sale, so a row can act on it. `null` on a sale reconstructed from
+   *  the buyer's own chat, which has no offer of ours. */
+  sold_offer_id: number | null;
+  /** Has the credential actually gone? A sold account still signed in is unfinished business:
+   *  TG GET will not confirm the money while our session is live, which is what the Sold tab
+   *  calls *blocked*. Defaults true, so a row with no offer never invites an action it cannot
+   *  take. */
+  sold_signed_out: boolean;
 };
 
 export type AccountEvent = {
@@ -767,6 +877,12 @@ export type AccountStats = {
   twofa_gap: number;
   stale: number;
   country_ambiguous: number;
+  /** Accounts whose last dial never reached Telegram, across the whole inventory — not the
+   *  page in view. The header's *Fresh exit* acts on all of them. */
+  unreachable: number;
+  /** Connected Telegram accounts that could carry an offer right now. Zero means every
+   *  `ready` account above is ready for nobody. */
+  sellers_ready: number;
   open_quarantine: number;
   imports: number;
 };
@@ -811,6 +927,9 @@ export type ManualSaleReservation = {
   phone: string;
   buyer: string | null;
   stage: string | null;
+  /** When the sale reached that stage. For `submitting_number` this is the hand-over — the
+   *  moment the number was copied — which is what the watch's clock runs from. */
+  stage_at: string | null;
   started_at: string | null;
   availability: string;
 };
@@ -1137,6 +1256,10 @@ export type QuarantineItem = {
 export type BuyerSummary = {
   key: string;
   display_name: string;
+  /** The buyer where there is no room for `display_name` — Inventory's *Best buyer* cell sits
+   *  under a price in a hundred-pixel column. `null` means there is no short form; draw the
+   *  display name. */
+  short_name: string | null;
   bot_handle: string;
   peer_id: number | null;
   peer_pinned_at: string | null;
@@ -1506,7 +1629,14 @@ export type RunPreview = {
   confirmation_phrase: string | null;
 };
 
-export type SkippedAccount = { phone_masked: string; reason: string };
+export type SkippedAccount = {
+  phone_masked: string;
+  reason: string;
+  /** The same reason as a stable word, for a screen that has to branch on it:
+   *  `unknown_phone` · `not_sellable` · `already_offered` · `country_full` · `dead_exit`.
+   *  A `retry_tried` recovers exactly the `already_offered` ones. */
+  kind: string;
+};
 
 export type TimelineEntry = { direction: string; text: string; at: string };
 
@@ -1569,6 +1699,10 @@ export type LiveRun = {
   skipped: SkippedAccount[];
   /** Why a `failed` run failed, in one line. */
   error: string | null;
+  /** Which connected account this run speaks through — the fact that tells two open
+   *  consoles apart now that runs overlap one per account. */
+  seller_phone: string | null;
+  seller_label: string | null;
 };
 
 export type RunRow = {
@@ -1594,6 +1728,35 @@ export type RunRow = {
   stop_reason: string | null;
   started_at: string;
   ended_at: string | null;
+  /** Which connected account this run speaks through. Two live runs may differ in nothing else
+   *  an operator can see — same buyer, same minute — so a list without this cannot tell them
+   *  apart. */
+  seller_phone: string | null;
+  seller_label: string | null;
+};
+
+/** The one account a run is talking about right now — the same offer the console highlights. */
+export type RunCurrent = {
+  offer_id: number;
+  phone_masked: string;
+  country_iso: string | null;
+  country_name: string | null;
+  /** An `OfferStage` value. The card prints the buyer's own step, never a stand-in (D44). */
+  stage: string | null;
+  /** When it reached that stage. A run stuck nine minutes at "waiting for the buyer to ask"
+   *  and one that arrived a second ago are the same card without this. */
+  stage_at: string | null;
+};
+
+/** One selling workflow on the board: `RunRow`, plus where it has got to and what it is on. */
+export type RunCard = RunRow & {
+  /** The buyer in the operator's words. `buyer` is the key, and a card headed by a key makes
+   *  the reader translate. */
+  display_name: string | null;
+  /** Offers that have finished. `offered` counts what was *sent*, which on a live run runs
+   *  ahead of what has come back. */
+  done: number;
+  current: RunCurrent | null;
 };
 
 export type OfferRow = {
@@ -1693,6 +1856,24 @@ export type SalesSummary = {
   /** Sales in the window whose buyer never stated an amount. A zero total is only
    *  meaningful next to this. */
   unpriced_count: number;
+  /** …of which the buyer has confirmed. An unpriced sale still settles, so "verified" and
+   *  "carries money" are two different questions. */
+  unpriced_verified_count: number;
+
+  /* Money by what has actually happened to it. `gross_cents` is all of it added together,
+     which answers *what was agreed* and reads as *what came in*; these do not. */
+  /** Confirmed by the buyer — the money that is actually received. */
+  verified_cents: number;
+  verified_count: number;
+  /** Agreed, still inside its verification window, and still refusable. */
+  pending_cents: number;
+  pending_count: number;
+  /** On sales a run could not finish — a frozen account, a refused hand-over. */
+  blocked_cents: number;
+  blocked_count: number;
+  /** On sales the buyer refused outright. */
+  rejected_cents: number;
+  rejected_count: number;
   /** Sales in the window not traceable to an account this app still holds. */
   elsewhere_count: number;
   /**
@@ -1733,7 +1914,11 @@ export type JobRow = {
 
 export type DashboardOut = {
   sold_today: number;
+  /** Everything sold in the last 24h, whatever has happened to it since — *what was
+   *  agreed*. Beside it, the half the buyer has actually confirmed. */
   earned_today_cents: number;
+  verified_today_cents: number;
+  verified_week_cents: number;
   sold_week: number;
   earned_week_cents: number;
   unreviewed_unknowns: number;

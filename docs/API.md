@@ -70,7 +70,7 @@ asserts that no response schema contains a field named in the secret list (**I7*
 GET    /accounts                 ?availability=&liveness=&disposition=&undispositioned=
                                  &country=&q=&stale=&has_2fa=&buyer_offerable=<key>
                                  &import_id=&ready=&sort=&page=
-                                 `disposition=frozen|banned|dead|deleted` filters the fate a
+                                 `disposition=frozen|banned|dead|deleted|waiting|duplicate` filters the fate a
                                  set-aside account carries (**D42**); `undispositioned=true`
                                  narrows `availability=quarantined` to the generic *Set aside*
                                  (no fate), so the two never double-count.
@@ -86,25 +86,42 @@ POST   /accounts/{phone}/verify  → 202 task; also fetches the profile photo an
                                  counts the account's chats while it is connected
 GET    /accounts/{phone}/photo   the stored profile photo as image/jpeg, no-store.
                                  404 is a real answer and the drawer draws it
+GET    /accounts/{phone}/files   both of the account's own files, read from the vault at
+                                 the moment you ask. The sidecar's every key, split into
+                                 the ones the import became columns and the ones nothing
+                                 has ever read (a registrator's activation id, the SMS
+                                 service, the hand-written note saying what is still owed);
+                                 and what the .session database *is* — datacentre, Telethon
+                                 schema, whether the auth key is still 256 bytes. Carries
+                                 no secret: `api_hash`, `twoFA` and the proxy password come
+                                 back as {__secret__, length}, the auth key not even as that
 POST   /accounts/{phone}/reveal/{field}  one stored secret, by name — `api_hash` or
                                  `twofa_password`. A POST because it is a
                                  deliberate act, and it writes an audit line.
                                  Never a field on the account detail: a secret
                                  nobody asked for never crosses the wire
 POST   /accounts/bulk            {action, phones[], reason?}. action ∈ verify · refresh_exit ·
-                                 hold · release · quarantine · frozen · banned · dead · deleted.
+                                 hold · release · quarantine · frozen · banned · dead ·
+                                 deleted · waiting · duplicate.
                                  `refresh_exit` gives an unreachable account a fresh kookeey exit
                                  (a new IP in its own country) and re-verifies it — a proved
-                                 sign-in turns it sellable on its own. The four fates set an
+                                 sign-in turns it sellable on its own. The six fates set an
                                  account aside with a `disposition` (**D42**); `release` clears it
+POST   /accounts/reproxy:unreachable   the same fresh exit for **every** unreachable account,
+                                 whatever page it is on — no phone list, because the query is
+                                 the set, so the header button's count and its action cannot
+                                 describe different accounts. Answers {unreachable, queued};
+                                 a number already waiting for one is not queued twice
 GET    /accounts/stats           {total, by_availability, by_liveness, by_disposition, ready,
-                                 by_country, twofa_gap, stale, country_ambiguous,
-                                 open_quarantine, imports}. `by_liveness` is the second axis —
-                                 `banned` and `dead` live there and can never appear in
-                                 `by_availability`; `by_disposition` breaks `quarantined` into
-                                 its fates (`frozen`/`banned`/`dead`/`deleted`), the *Set aside*
+                                 by_country, twofa_gap, stale, country_ambiguous, unreachable,
+                                 sellers_ready, open_quarantine, imports}. `by_liveness` is the
+                                 second axis — `banned` and `dead` live there and can never appear
+                                 in `by_availability`; `by_disposition` breaks `quarantined` into
+                                 its fates (`frozen`/`banned`/`dead`/`deleted`/`waiting`/`duplicate`), the *Set aside*
                                  count being the remainder; `ready` is the count behind the
-                                 Ready tab
+                                 Ready tab; `unreachable` is what *Fresh exit · N* acts on; and
+                                 `sellers_ready` is how many connected accounts could carry an
+                                 offer — zero means every `ready` account is ready for nobody
 PATCH  /accounts/{phone}         {notes, held_reason, cost_cents, twofa_password}
 GET    /accounts/export.csv      the current filter as CSV; phones masked unless ?reveal=true
 
@@ -127,6 +144,22 @@ POST   /accounts/{phone}/login-code/reveal   takes the held code — **once** �
                                              it aged out, or it has already been shown. Same
                                              shape as /reveal/{field}: a deliberate POST, never
                                              a field on a GET
+GET    /accounts/{phone}/manual-sale       where an open hand sale has got to, or `null`.
+                                             `{offer_id, phone, buyer, stage, started_at,
+                                             availability}`. **The drawer's poll**, and the
+                                             reason it no longer needs to be told things: while
+                                             a sale is open, `watch_hand_sale` reads that
+                                             buyer's own chat every few seconds and moves
+                                             `stage` to `otp_requested` the moment the bot asks
+                                             for the code — matched on buyer **and** number
+                                             **and** a time after the sale started, so one
+                                             operator selling three numbers advances the right
+                                             one. A read, so it survives a refresh, a closed
+                                             drawer and a backend restart; the state is on the
+                                             offer row, never in the page. `start` returns the
+                                             same shape and is idempotent, but polling a POST
+                                             that reserves an account is how a refresh quietly
+                                             takes a number out of `sellable`
 POST   /accounts/{phone}/manual-sale/start   {buyer} → reserves the account for a hand-sale:
                                              it becomes `offered` — which is what `offered`
                                              means — so no run's pre-flight and no second tab
@@ -135,6 +168,15 @@ POST   /accounts/{phone}/manual-sale/start   {buyer} → reserves the account fo
                                              so a reload resumes the sale instead of opening
                                              another. → {offer_id, phone, buyer, stage,
                                              started_at, availability}
+POST   /accounts/{phone}/manual-sale/handed-over  the number has gone to the buyer — sent
+                                             when the operator copies it. Starts the watch on
+                                             that buyer's chat and starts the clock; both used
+                                             to begin when the drawer *opened*, which polled a
+                                             chat the buyer had been sent nothing in and counted
+                                             the deadline from the wrong end. Stamps
+                                             `stage_at`; the stage stays `submitting_number`.
+                                             Idempotent — a second click, a reload and a second
+                                             tab all join the one watch
 POST   /accounts/{phone}/manual-sale/cancel  gives a reserved account back, unsold, restoring
                                              the availability it had before. → {cancelled,
                                              availability}. `cancelled:false` when there was
@@ -146,7 +188,7 @@ POST   /accounts/{phone}/manual-sale/cancel  gives a reserved account back, unso
                                              tab reserves an account by accident
 POST   /accounts/{phone}/manual-sale/preview
                                  also returns {ready, readiness_blocker, readiness_checks[]}
-                                 — the same six checks as /accounts/{phone}/readiness. The
+                                 — the same seven checks as /accounts/{phone}/readiness. The
                                  panel leads with them because its first step hands the
                                  number to a buyer and only its third touches Telegram; they
                                  are a warning, never a blocker, since recording never dials {buyer, sign_out} → entry hint, listed price,
@@ -166,10 +208,13 @@ POST   /accounts/{phone}/manual-sale         {buyer, price_cents, quoted_price_c
                                              the drawer still works
 
 GET    /accounts/{phone}/readiness    could this account be sold right now, and if not,
-                                      what is the FIRST thing to fix? The six checks in
-                                      dependency order: credentials → exit → alive → 2FA
-                                      → country → buyer. `sellable` says "in the pool";
-                                      this says "can actually be offered"
+                                      what is the FIRST thing to fix? The seven checks in
+                                      dependency order: credentials → exit → alive →
+                                      other_sessions → 2FA → country → buyer. `sellable`
+                                      says "in the pool"; this says "can actually be
+                                      offered". Every key here has its words in
+                                      `app/web/src/components/readiness.ts`, and a test
+                                      fails if the two lists differ
 GET    /accounts/readiness:summary    the whole inventory in one line — {ready, blockers{}},
                                       each account counted against its first blocker only
 ```
@@ -219,13 +264,29 @@ POST   /imports/preview          {source_path, check_proxies=true, scan_conversa
                                  {found, new, duplicates, resolves_orphans, orphans,
                                   unreadable, legacy, by_country, items[{status, detail…}]}
                                  `check_proxies=false` skips the synchronous exit probe —
-                                 the probe is the slow part of a preview
+                                 the probe is the slow part of a preview.
+                                 **Subfolders are read** (2026-09-05, §142). A delivery sorted
+                                 into country folders used to return zero candidates and zero
+                                 warnings — a clean, successful import of nothing, with 459
+                                 pairs one level down. Bounded depth; `__MACOSX` and tool
+                                 folders skipped; pairs grouped by directory *and* stem so two
+                                 folders holding the same number cannot be spliced into one
+                                 account. Each item carries `proxy_provider`
+                                 (`kookeey`/`other`/`none`), inferred from the hostname
 POST   /imports                  {source_path, note?(≤500)}
                                  → 202 task. Every import runs the full pipeline: the
                                  request still ACCEPTS verify_after / check_proxies /
                                  scan_conversations for compatibility and IGNORES them, so
                                  a half-checked import cannot be asked for. When the copy
-                                 finishes, one verify_account task is queued per new account
+                                 finishes, one verify_account task is queued per new account.
+                                 **Those run `verify_concurrency` at a time** (default 4, in
+                                 `config.py` since the beginning and read by nothing until
+                                 §142). The files are fast — 459 pairs copied, encrypted and
+                                 inserted in **17.5 s**, measured — and the hours were always
+                                 the proofs of sign-in, one Telegram dial each, run one at a
+                                 time. Only `verify_account`, `reproxy_and_verify` and
+                                 `conversation_scan` share a worker; sell runs, backups and the
+                                 reconcilers stay strictly serial
                                  and one check_proxies naming exactly the exits this import's
                                  accounts use — not every exit in the database.
                                  A second POST for a folder already in flight returns the
@@ -273,7 +334,9 @@ POST   /quarantine/resolve       {ids | reason} -> mark open items as seen. NOTH
                                  sessions Telegram refused (D41), counted for ever. Asking for
                                  neither ids nor a reason is a 400: there is no "empty it"
 GET    /onboarding               the five steps from an empty app to a live sale, each read
-                                 from the tables: seller · import · verify · prices · dry_run · live
+                                 from the tables: seller · import · verify · prices · live.
+                                 No step asks for the safety guard to be off — `live` means the
+                                 buyer's `live_runs_enabled` switch and nothing else (§151)
 ```
 
 **Long-running work can be stopped and restarted.** Both endpoints accept only `import_path`
@@ -307,7 +370,11 @@ GET    /buyers                       + offerable counts, price freshness, live_r
                                        peer status, transport, each buyer's own books per
                                        connected account
 GET    /buyers/{key}                 one buyer, same shape as a row of the list
-PATCH  /buyers/{key}                 {active, live_runs_enabled, requires_sign_out, notes}
+PATCH  /buyers/{key}                 {active, live_runs_enabled, requires_sign_out,
+                                     short_name, notes}. `short_name` is the buyer where
+                                     there is no room for `display_name` — Inventory's
+                                     *Worth* cell. Blank clears it, and cleared means
+                                     *use the display name* rather than *show nothing*
 POST   /buyers/{key}/pin-peer        resolves the handle once and pins the id       (B13)
 POST   /buyers/seed                  insert the four observed buyers; never overwrites
 GET    /buyers/{key}/markers         ?include_retired=
@@ -362,6 +429,16 @@ POST   /sell/runs/preview        {buyer, phones[], limit, dry_run}
 POST   /sell/runs                {buyer, seller_account_id, account_ids, limit, dry_run,
                                   retry_tried, confirm_token}          → 202 run
 GET    /sell/runs                ?state=&buyer=&page=
+GET    /sell/runs/live           ?limit= — every workflow as a card, newest first: `RunOut`
+                                 plus `display_name` (the buyer in words), `done` (offers that
+                                 have *come back*, which trails `offered` on a live run) and
+                                 `current` — the one account the run is talking about this
+                                 second: `{offer_id, phone_masked, country_iso, country_name,
+                                 stage, stage_at}`, `null` once the run is over. Deliberately
+                                 one request for the whole board: a `/live` call per card
+                                 re-sends every transcript twice a second to draw one line.
+                                 Finished runs stay in the list — a board that empties when
+                                 the last run ends is a board you cannot check afterwards
 GET    /sell/runs/{id}/live      the run as it happens — what the console watches. Per offer:
                                  `stage` (the live position in the buyer's own sequence:
                                  submitting_number → awaiting_otp_request → otp_requested →
@@ -371,8 +448,11 @@ GET    /sell/runs/{id}/live      the run as it happens — what the console watc
                                  (deadline, verified, blocked) and the `timeline` — the
                                  transcript written as it goes. Five dimensions, kept apart on
                                  purpose; the login code is never in any of them. Per run:
-                                 `skipped[]` (ticked, never taken, with reasons) and `error`
-                                 (why a `failed` run failed, one line)
+                                 `skipped[]` (ticked, never taken, with reasons), `error`
+                                 (why a `failed` run failed, one line) and `seller_phone` /
+                                 `seller_label` — which connected account it speaks through,
+                                 the fact that tells two open consoles apart now that runs
+                                 overlap one per account
 POST   /sell/runs/{id}/stop      halts after the account it is on — never mid-settlement
 GET    /sell/recovery            what the last restart found; nothing is ever re-sent
 GET    /offers                   ?verdict=&run=&unreviewed=&limit=
@@ -388,21 +468,41 @@ one-way door.
 ### Sales and money
 
 ```
-GET    /sales                    ?from=&to=&buyer=&country=&verified=&seller=&page=
+GET    /sales                    ?from=&to=&buyer=&country=&seller=&status=&priced=&page=
                                  each row carries `verification_deadline_at`, `verified_at`
                                  and `blocked_at` — the last set when the buyer will not verify
                                  while our session is live (TG GET's active-session "wait 24
                                  hours"), so the Window reads "blocked — sign out". CSV too.
                                  `seller=here` narrows to the accounts this app still holds; a
                                  deleted account's sales stay on the books by design, and
-                                 without this they read as the current account's trading
+                                 without this they read as the current account's trading.
+                                 `status` ∈ verified · pending · blocked · rejected, and
+                                 `priced` ∈ priced · unstated — the same definitions the
+                                 summary counts with, so a figure on a tile opens as rows.
+                                 An unrecognised value selects everything: a typo in a URL
+                                 must not read as "there are no sales".
+                                 **`price_display` is `"not stated"`, never `"$0.00"`,** for a
+                                 sale whose buyer named no amount
+                                 **Omitting `from` means all of it.** It used to mean the last
+                                 30 days — the **C8** bug this module's own docstring says it
+                                 exists to avoid — so the total silently shrank each day as
+                                 the window slid forward over real history
 GET    /sales/summary            ?from=&to=&seller=  → {count, gross_cents, net_cents,
-                                 quoted_*, adjustments_cents, unpriced_count, elsewhere_count,
-                                 per_buyer[], per_country[]}. Takes the same `seller` filter as
-                                 the list, or the tiles describe a different population from
-                                 the table under them. `elsewhere_count` is what was earned
-                                 through accounts no longer held; `unpriced_count` is the
-                                 sales whose buyer never named an amount (BOT - STAR)
+                                 verified_*, pending_*, blocked_*, rejected_*, quoted_*,
+                                 adjustments_cents, unpriced_count, unpriced_verified_count,
+                                 elsewhere_count, per_buyer[], per_country[]}. Takes the same
+                                 `seller` filter as the list, or the tiles describe a different
+                                 population from the table under them.
+                                 **Money is split by what has happened to it.** `gross_cents`
+                                 is every sale added together — *what was agreed* — and reads
+                                 as *what came in*; the two differ by every sale still inside
+                                 its verification window, which a buyer can still refuse.
+                                 `verified_*` is received, `pending_*` is owed, and the four
+                                 states partition the window exactly (counts and cents both).
+                                 `elsewhere_count` is what was earned through accounts no
+                                 longer held; `unpriced_count` is the sales whose buyer never
+                                 named an amount (BOT - STAR: 144 of them here, all confirmed,
+                                 contributing to no money total at all)
 GET    /sales/{id}/receipt       the raw buyer confirmation, verbatim
                                  Built, and no caller in app/web/src/ — §130
 POST   /sales/{id}/verify        marks the buyer's credit as observed               (B18)
@@ -417,7 +517,11 @@ POST   /sales/{id}/adjust        {delta_cents, reason} — a signed row, never a
                                  verify/unverify only, by request
 GET    /sales/export.csv         ?from=&to=   (no secrets; phones masked by default)
 GET    /reports/reconciliation   sales without a sign-out, sign-outs without a sale
-GET    /reports/dashboard        the tiles: sold today/week, unreviewed, money outstanding
+GET    /reports/dashboard        the tiles: sold today/week, unreviewed, money outstanding.
+                                 `earned_*_cents` is what was **agreed** in the window;
+                                 `verified_*_cents` is what the buyer has **confirmed**. The
+                                 tile leads with the second — on the operator's own database
+                                 the first read $17.00 where $1.80 had been received
 GET    /reports/decay            dead-rate over time, per country                   (M9)
                                  Built, and no caller in app/web/src/ — §130
 GET    /reports/otp              login-code success per country                     (R3)

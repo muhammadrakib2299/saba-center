@@ -9,7 +9,14 @@ from sqlalchemy.orm import Session
 from ...domain.classifier import Marker, danger_report, rules_version
 from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import country_name, mask
-from ...domain.states import Availability, OfferState, TaskState, Verdict
+from ...domain.states import (
+    TERMINAL_OFFER_STATES,
+    Availability,
+    OfferState,
+    RunState,
+    TaskState,
+    Verdict,
+)
 from ...infra.db import utcnow
 from ...infra.models import (
     Account,
@@ -18,6 +25,7 @@ from ...infra.models import (
     Offer,
     PriceAlert,
     Sale,
+    SellerAccount,
     SellRun,
     Task,
     Transcript,
@@ -40,6 +48,8 @@ from ..schemas import (
     ReconcileInternalOut,
     RecoveryOut,
     ReviewRequest,
+    RunCardOut,
+    RunCurrentOut,
     RunOut,
     RunPreviewOut,
     RunPreviewRequest,
@@ -201,7 +211,12 @@ def preview_run(
     # against. The two used to be different filters: the token was minted over the sellable
     # subset and the run checked it against every phone ticked, so a selection with one held
     # or already-offered account in it could never start live.
-    accounts, skipped = selling.eligible(session, buyer, phones)
+    # `retry_tried` is **B6**'s deliberate re-offer, and the preview has to apply it or it
+    # describes a different set than the run: the token is minted over the accounts named
+    # here and `run_offers` verifies it against the accounts *it* takes. Retrying with a
+    # token issued for the un-retried set is the "accounts changed since you confirmed"
+    # refusal — which is why the flag was reachable from nothing in the browser.
+    accounts, skipped = selling.eligible(session, buyer, phones, retry_tried=payload.retry_tried)
     per_country: dict[str, int] = {}
     for account in accounts:
         iso = account.country_iso or "??"
@@ -219,7 +234,7 @@ def preview_run(
     blockers: list[str] = []
     by_reason: dict[str, int] = {}
     for _phone, reason in skipped:
-        by_reason[reason] = by_reason.get(reason, 0) + 1
+        by_reason[reason.text] = by_reason.get(reason.text, 0) + 1
     for reason, count in by_reason.items():
         warnings.append(f"{count} skipped — {reason}")
     unpriced = [iso for iso in per_country if iso not in prices]
@@ -288,10 +303,14 @@ def preview_run(
     from ...services.price_sync import seller_choices
 
     choices = seller_choices(session, SellerRole.OFFERS)
+    busy_sellers = selling.sellers_running(session)
+    # The same rule the run uses, so the modal names the account the run would actually take.
+    # A preview that says "Default — 8801…115" and a run that then picks the other account is
+    # the screen and the thing disagreeing about what is about to happen.
     chosen = next(
         (row for row, ok, _ in choices if ok and row.phone == payload.seller_phone),
         None,
-    ) or next((row for row, ok, _ in choices if ok), None)
+    ) or next((row for row, ok, _ in choices if ok and row.id not in busy_sellers), None)
     if payload.seller_phone and chosen is not None and chosen.phone != payload.seller_phone:
         # Asked for one that cannot sell: say so here rather than let the run pick another.
         chosen = None
@@ -306,14 +325,21 @@ def preview_run(
         dry_run=payload.dry_run,
         seller_phone=chosen.phone if chosen else None,
         seller_label=(chosen.label or chosen.username or None) if chosen else None,
+        # An account already mid-run is not eligible for a second, and the picker has to say so
+        # *before* it is picked. `eligible`/`reason` is the shape that already exists for a
+        # cooldown or a lost authorisation, so being busy uses it too.
         sellers=[
             SellerChoiceOut(
                 phone=row.phone,
                 phone_masked=mask(row.phone),
                 label=row.label,
                 username=row.username,
-                eligible=ok,
-                reason=reason,
+                eligible=ok and row.id not in busy_sellers,
+                reason=(
+                    f"already selling — run #{busy_sellers[row.id]}"
+                    if row.id in busy_sellers
+                    else reason
+                ),
                 is_default=bool(row.is_default),
             )
             for row, ok, reason in choices
@@ -326,7 +352,10 @@ def preview_run(
         warnings=warnings,
         blockers=blockers,
         live_blockers=live_blockers if not payload.dry_run else [],
-        skipped=[SkippedOut(phone_masked=mask(phone), reason=reason) for phone, reason in skipped],
+        skipped=[
+            SkippedOut(phone_masked=mask(phone), reason=reason.text, kind=reason.kind)
+            for phone, reason in skipped
+        ],
         confirm_token=token,
         confirm_expires_at=expires,
         confirmation_phrase=phrase,
@@ -461,7 +490,37 @@ def booked_by_run(session: Session, run_ids: list[int]) -> dict[int, tuple[int, 
     return {int(run_id): (int(count), int(cents)) for run_id, count, cents in rows}
 
 
-def _run_out(run: SellRun, keys: dict[int, str], booked: dict[int, tuple[int, int]]) -> RunOut:
+def _newest_first():
+    """Runs, most recent first — with the id as the tiebreaker.
+
+    ``started_at`` alone is not an order. Starting three workflows takes about as long as three
+    clicks, and SQLite stores the timestamp to the second, so all three carry the same one and
+    come back in whatever order the file happens to hold them. That is not merely a shuffled
+    board: Inventory opens the console on ``runs()[0]`` to show *the run you just started*, and
+    a tie there opens somebody else's conversation.
+    """
+    return select(SellRun).order_by(SellRun.started_at.desc(), SellRun.id.desc())
+
+
+#: Run states where "what is it doing now" is still a live question. A completed run's last
+#: account is history; printing it as *current* is the board claiming work that finished.
+_LIVE_RUN_STATES = {RunState.QUEUED, RunState.RUNNING, RunState.PAUSED, RunState.STOPPING}
+
+
+def _sellers_map(session: Session) -> dict[int, tuple[str, str | None]]:
+    """`{id: (phone, label)}` for every connected account — one query, like `keys` above."""
+    return {
+        row.id: (row.phone, row.label or row.username or None)
+        for row in session.scalars(select(SellerAccount))
+    }
+
+
+def _run_out(
+    run: SellRun,
+    keys: dict[int, str],
+    booked: dict[int, tuple[int, int]],
+    sellers: dict[int, tuple[str, str | None]] | None = None,
+) -> RunOut:
     count, cents = booked.get(run.id, (0, 0))
     return RunOut(
         id=run.id,
@@ -480,6 +539,8 @@ def _run_out(run: SellRun, keys: dict[int, str], booked: dict[int, tuple[int, in
         stop_reason=run.stop_reason,
         started_at=run.started_at,
         ended_at=run.ended_at,
+        seller_phone=(sellers or {}).get(run.seller_account_id or -1, (None, None))[0],
+        seller_label=(sellers or {}).get(run.seller_account_id or -1, (None, None))[1],
     )
 
 
@@ -490,11 +551,111 @@ def list_runs(
     _: str = Depends(require_operator),
 ) -> list[RunOut]:
     keys = {b.id: b.key for b in buyers_service.list_buyers(session)}
-    runs = list(
-        session.scalars(select(SellRun).order_by(SellRun.started_at.desc()).limit(min(limit, 200)))
-    )
+    runs = list(session.scalars(_newest_first().limit(min(limit, 200))))
     booked = booked_by_run(session, [run.id for run in runs])
-    return [_run_out(run, keys, booked) for run in runs]
+    return [_run_out(run, keys, booked, _sellers_map(session)) for run in runs]
+
+
+@router.get("/sell/runs/live", response_model=list[RunCardOut])
+def runs_board(
+    limit: int = 12,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> list[RunCardOut]:
+    """Every selling workflow at once — the board behind the *Live runs* button.
+
+    Runs overlap now (§148: one per connected account), so *"how is the selling going"* stopped
+    being a question about one run. Twenty German numbers through one Telegram account and
+    thirty Venezuelan through another are two conversations with two bots, and the only screen
+    that could show either of them was a modal you had to open one at a time.
+
+    This is the list that page reads, and it is deliberately **one request for all of them**.
+    The obvious build — a `/live` call per card — re-sends every offer's whole transcript for
+    every run, several times a second, to draw a line of text. Here each run costs three
+    columns and the offers are fetched once for the whole board.
+
+    Finished runs come back too, most recent first. A board that empties the moment the last
+    run ends is a page you cannot check afterwards, which is the complaint §121 left behind
+    when the run list came off Inventory.
+    """
+    keys = {b.id: b for b in buyers_service.list_buyers(session)}
+    runs = list(session.scalars(_newest_first().limit(min(limit, 50))))
+    if not runs:
+        return []
+
+    run_ids = [run.id for run in runs]
+    booked = booked_by_run(session, run_ids)
+    sellers = _sellers_map(session)
+
+    # Every offer for every run on the board, in one pass. Only the columns the card needs —
+    # an offer row carries a transcript-shaped amount of detail this page never shows.
+    rows = session.execute(
+        select(
+            Offer.run_id, Offer.id, Offer.account_phone, Offer.stage, Offer.stage_at, Offer.state
+        )
+        .where(Offer.run_id.in_(run_ids))
+        .order_by(Offer.run_id, Offer.id)
+    ).all()
+
+    done: dict[int, int] = {}
+    current: dict[int, tuple[int, str, str | None, object]] = {}
+    last: dict[int, tuple[int, str, str | None, object]] = {}
+    for run_id, offer_id, phone, stage, stage_at, state in rows:
+        rid = int(run_id)
+        stage_name = str(stage) if stage else None
+        entry = (int(offer_id), str(phone), stage_name, stage_at)
+        last[rid] = entry
+        if state in TERMINAL_OFFER_STATES:
+            done[rid] = done.get(rid, 0) + 1
+        # The console's own rule, so the two screens never name different accounts: the first
+        # offer that has started and has not reached `done`.
+        if rid not in current and stage_name is not None and stage_name != "done":
+            current[rid] = entry
+
+    # One country lookup for the handful of numbers that could reach the screen — which is
+    # both maps, not just `current`: a run between its last offer finishing and the run row
+    # being closed falls back to `last`, and a phone missing from here draws a blank flag.
+    live_phones = [entry[1] for entry in (*current.values(), *last.values())] or [""]
+    countries = {
+        a.phone: a.country_iso
+        for a in session.scalars(select(Account).where(Account.phone.in_(live_phones)))
+    }
+
+    cards: list[RunCardOut] = []
+    for run in runs:
+        buyer = keys.get(run.buyer_id)
+        base = _run_out(run, {bid: b.key for bid, b in keys.items()}, booked, sellers)
+        # A finished run has no current account — the last one it touched is history, not news.
+        entry = None
+        if run.state in _LIVE_RUN_STATES:
+            # The account in flight; failing that the last one it reached, for the seconds
+            # between the final offer finishing and the run recording that it is over. An
+            # offer with no stage at all has not started, and standing in for one would put a
+            # number on screen under a dash.
+            entry = current.get(run.id) or last.get(run.id)
+            if entry is not None and entry[2] is None:
+                entry = None
+        iso = countries.get(entry[1]) if entry else None
+        cards.append(
+            RunCardOut(
+                **base.model_dump(),
+                display_name=buyer.display_name if buyer else None,
+                done=done.get(run.id, 0),
+                current=(
+                    RunCurrentOut(
+                        offer_id=entry[0],
+                        phone_masked=mask(entry[1]),
+                        country_iso=iso,
+                        country_name=country_name(iso),
+                        stage=entry[2],
+                        stage_at=entry[3],
+                    )
+                    if entry
+                    else None
+                ),
+            )
+        )
+    return cards
 
 
 @router.get("/sell/runs/{run_id}/live", response_model=LiveRunOut)
@@ -598,12 +759,18 @@ def live_run(
         offers=items,
         skipped=[
             SkippedOut(
-                phone_masked=mask(str(entry.get("phone", ""))), reason=str(entry.get("reason", ""))
+                phone_masked=mask(str(entry.get("phone", ""))),
+                reason=str(entry.get("reason", "")),
+                # Empty for a run recorded before the kind existed — the sentence beside it
+                # was always the thing on screen, and it is still there.
+                kind=str(entry.get("kind", "")),
             )
             for entry in (params.get("skipped") or [])
             if isinstance(entry, dict)
         ],
         error=params.get("error") or None,
+        seller_phone=(_sellers_map(session)).get(run.seller_account_id or -1, (None, None))[0],
+        seller_label=(_sellers_map(session)).get(run.seller_account_id or -1, (None, None))[1],
     )
 
 
@@ -622,7 +789,7 @@ def stop_run(
     run = selling.request_stop(session, run_id)
     session.flush()
     keys = {b.id: b.key for b in buyers_service.list_buyers(session)}
-    return _run_out(run, keys, booked_by_run(session, [run.id]))
+    return _run_out(run, keys, booked_by_run(session, [run.id]), _sellers_map(session))
 
 
 @router.post("/offers/{offer_id}/review", response_model=dict)

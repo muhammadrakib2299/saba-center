@@ -9,6 +9,13 @@ touching a live account.
 A test that asserts "this must not sign out" is therefore a real assertion, not a mock's
 opinion.
 
+**It also enforces the safety guard**, exactly as :class:`TelethonAccountSession` does, and
+that is not decoration. The guard is the last thing standing between a mistake and an account
+that cannot be got back, and it lives in the adapter — the layer the suite replaces. Until
+2026-09-05 this fake signed out unconditionally, so the check in the real gateway could have
+been deleted and the whole suite would have stayed green. A port that models everything about
+sign-out except the one rule that can refuse it is not a port, it is a hole.
+
 The operator's own accounts are scripted the same way (:class:`FakeSeller`): who they are,
 whether they still sign in, what they can reach, and how a sign-in should go. The seller
 path used to be the one place the suite had to monkeypatch Telethon itself.
@@ -20,6 +27,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from ...services import safety
 from .gateway import (
     AccountCredential,
     AccountSnapshot,
@@ -30,6 +38,7 @@ from .gateway import (
     LoginStep,
     Message,
     PinnedPeer,
+    SafeModeError,
     ServiceChatState,
     VerifyOutcome,
     VerifyResult,
@@ -201,6 +210,16 @@ class FakeAccountSession:
         return list(self._state.other_authorizations)
 
     async def log_out(self) -> None:
+        # The same guard, asked the same question with the same phone, as the real adapter.
+        # Settlement checks safe mode too, well before here; this is the second lock on the
+        # one door in this system that cannot be reopened, and it is the one a refactor of
+        # settlement could silently walk past.
+        if safety.active(self._credential.phone):
+            raise SafeModeError(
+                "Safe mode is on: refusing to sign an account out. A manual sign-out "
+                "opens a short release window around the operation; none is open for "
+                "this account right now."
+            )
         self._gateway.logged_out.append(self._credential.phone)
         self._state.outcome = VerifyOutcome.DEAD
         self._state.detail = "signed out"

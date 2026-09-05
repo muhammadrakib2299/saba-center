@@ -8,7 +8,7 @@ deleted by a request.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import FileResponse
@@ -18,9 +18,10 @@ from sqlalchemy.orm import Session
 from ...domain.errors import NotFoundError
 from ...domain.phones import country_name, mask
 from ...domain.states import Availability
-from ...infra.models import ConversationScan, Proxy
+from ...infra.models import Account, Buyer, ConversationScan, Offer, Proxy, Sale
 from ...infra.secrets import secret_box
 from ...infra.vault import Vault
+from ...services import account_files as account_file_reader
 from ...services import audit, conversations, inventory, login_codes, manual_sales, readiness
 from ...services.inventory import AccountFilter
 from ...worker import enqueue
@@ -30,6 +31,7 @@ from ..schemas import (
     AccountConversationOut,
     AccountDetail,
     AccountEventOut,
+    AccountFilesOut,
     AccountPatch,
     AccountStats,
     AccountSummary,
@@ -54,6 +56,37 @@ from ..schemas import (
 )
 
 router = APIRouter(prefix="/accounts", tags=["inventory"])
+
+
+def _sales_for(session: Session, accounts: list) -> dict[str, Any]:
+    """The most recent sale for each of these accounts, keyed by phone.
+
+    Only the accounts on this page, and only one query for all of them. An account that was
+    never sold is simply absent, which is what the row model reads as "no sale".
+    """
+    phones = [a.phone for a in accounts if str(a.availability) == "sold"]
+    if not phones:
+        return {}
+    # `Offer.signed_out` rides along because a sale whose credential is still live is the one
+    # an operator has to come back to — TG GET will not credit while our session is up, and the
+    # Sold tab said "blocked — sign the account out" with nothing on the row that could.
+    # An outer join: a reconstructed sale (`buyer_history`) has no offer, and must still appear.
+    rows = session.execute(
+        select(Sale, Buyer.key, Offer.signed_out)
+        .join(Buyer, Buyer.id == Sale.buyer_id)
+        .outerjoin(Offer, Offer.id == Sale.offer_id)
+        .where(Sale.account_phone.in_(phones))
+        .order_by(Sale.sold_at.desc())
+    ).all()
+    found: dict[str, Any] = {}
+    for sale, buyer_key, signed_out in rows:
+        # First wins: the query is newest-first, so a re-sold number keeps its latest sale.
+        if sale.account_phone not in found:
+            sale.buyer_key = buyer_key
+            # No offer means nothing to sign out from here, so it must not read as unfinished.
+            sale.signed_out = True if signed_out is None else bool(signed_out)
+            found[sale.account_phone] = sale
+    return found
 
 
 def _proxy_health(session: Session) -> dict[int, str]:
@@ -130,6 +163,10 @@ def list_accounts(
     # Which of these an operator is already selling by hand — one query for the page, so the row
     # can tell "a run is offering this" from "you left this sale open".
     reserved = manual_sales.open_reservations_for(session, rows)
+    # What each sold account sold for. One grouped query for the page, like the two above —
+    # never one per row. Newest first so an account sold twice (a re-sale after a return)
+    # shows the sale that is current rather than whichever the database happened to return.
+    sales_by_phone = _sales_for(session, rows)
     return Page[AccountSummary](
         items=[
             AccountSummary.from_account(
@@ -139,6 +176,7 @@ def list_accounts(
                 ready=ready_map[a.id][0],
                 blocker=ready_map[a.id][1],
                 hand_sale_offer_id=reserved.get(a.phone),
+                sale=sales_by_phone.get(a.phone),
             )
             for a in rows
         ],
@@ -279,6 +317,59 @@ def readiness_summary(
     )
 
 
+@router.post("/reproxy:unreachable", response_model=dict)
+def reproxy_unreachable(
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> dict:
+    """Give every unreachable account a fresh exit — whatever page it is on.
+
+    The header's *Fresh exit* used to hand the re-proxy the **rows in view**. A delivery whose
+    unreachable accounts land together is the common case and that covered it, but an import
+    spread over three pages needed a click per page, and the count on the button described one
+    of them. This takes no phone list: the query *is* the set, so the button and the action
+    cannot describe different accounts.
+
+    A number already waiting for this is not queued twice — `enqueue` de-duplicates only on an
+    idempotency key, and a key that lasts for ever would refuse the *next* honest attempt, so
+    the guard is the pending queue rather than a key.
+    """
+    from ...domain.states import TaskState
+    from ...infra.models import Task
+    from ...infra.telegram import VerifyOutcome
+
+    waiting = {
+        str((task.payload or {}).get("phone") or "")
+        for task in session.scalars(
+            select(Task).where(
+                Task.kind == "reproxy_and_verify",
+                Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+            )
+        )
+    }
+    rows = list(
+        session.scalars(
+            select(Account).where(
+                Account.deleted_at.is_(None),
+                Account.verify_result == VerifyOutcome.UNREACHABLE.value,
+            )
+        )
+    )
+    queued = 0
+    for account in rows:
+        if account.phone in waiting:
+            continue
+        enqueue(session, "reproxy_and_verify", {"phone": account.phone}, account_id=account.id)
+        queued += 1
+    audit.record(
+        session,
+        action="accounts.reproxy_unreachable",
+        entity_type="account",
+        after={"unreachable": len(rows), "queued": queued},
+    )
+    return {"action": "refresh_exit", "unreachable": len(rows), "queued": queued}
+
+
 @router.get("/{phone}", response_model=AccountDetail)
 def get_account(
     phone: str,
@@ -322,7 +413,9 @@ def get_account(
         reg_provider=account.reg_provider,
         sidecar_country=account.sidecar_country,
         cost_cents=account.cost_cents,
-        notes=account.notes,
+        # `notes` arrives in `**base.model_dump()` now that the row model carries it for the
+        # table's Note column. Passing it again here is the same value twice, which Python
+        # rejects outright — the good failure, caught the moment the field moved up.
         vault_path=account.vault_path,
         proxy=proxy,
         events=[AccountEventOut.model_validate(e) for e in account.events[:20]],
@@ -346,6 +439,29 @@ def account_photo(
     if not account.has_photo or not path.is_file():
         raise NotFoundError(f"{mask(phone)} has no stored profile photo.")
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/{phone}/files", response_model=AccountFilesOut)
+def account_files(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> AccountFilesOut:
+    """Everything the account's two files say, read from the vault at the moment you ask.
+
+    The importer keeps the pair and maps part of it onto columns; this is the rest. A real
+    sidecar here carries 37–46 keys and the row has a home for about half — the registrator's
+    activation id, the SMS service, and the hand-written note explaining what is still owed
+    on the account survive only in the file. The session half answers what no column records:
+    which datacentre this credential belongs to, and whether its auth key is still whole.
+
+    Read, never written, and no secret in the response (**I7**): `api_hash`, `twoFA` and the
+    proxy password come back as a length, and the auth key not even as that. The one door to
+    a value is ``POST /{phone}/reveal/{field}``, which writes an audit line.
+    """
+    account = inventory.get_account(session, phone)
+    files = account_file_reader.read_files(account.phone)
+    return AccountFilesOut.model_validate(files, from_attributes=True)
 
 
 @router.post("/{phone}/reveal/{field}", response_model=SecretOut)
@@ -391,11 +507,16 @@ def patch_account(
     _: str = Depends(require_operator),
 ) -> AccountDetail:
     account = inventory.get_account(session, phone)
-    if payload.notes is not None:
+    # *Sent as null* and *not sent at all* are different requests, and treating them the same
+    # made a field un-clearable: `if payload.notes is not None` accepted every note and refused
+    # every deletion, so an operator could write a note and never take it back. `model_fields_set`
+    # is what Pydantic knows about the body that arrived, which is the question being asked.
+    sent = payload.model_fields_set
+    if "notes" in sent:
         account.notes = payload.notes
-    if payload.held_reason is not None:
+    if "held_reason" in sent:
         account.held_reason = payload.held_reason
-    if payload.cost_cents is not None:
+    if "cost_cents" in sent:
         account.cost_cents = payload.cost_cents
     session.flush()
     return get_account(phone, session=session, _="operator")
@@ -478,6 +599,24 @@ def login_code(
     return TaskOut.model_validate(task)
 
 
+@router.get("/{phone}/manual-sale", response_model=ManualSaleReservationOut | None)
+def manual_sale_state(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ManualSaleReservationOut | None:
+    """Where this account's open hand sale has got to — the drawer's poll.
+
+    `stage` is what moves without anybody clicking: `watch_hand_sale` reads the buyer's own
+    chat every few seconds while a sale is open and advances it to `otp_requested` the moment
+    the bot asks. Being a plain read, it also answers after a refresh, after the drawer was
+    closed and reopened, and after a backend restart — the state is on the offer row, not in
+    the page.
+    """
+    found = manual_sales.state(session, phone)
+    return ManualSaleReservationOut(**found) if found else None
+
+
 @router.post("/{phone}/manual-sale/start", response_model=ManualSaleReservationOut)
 def start_manual_sale(
     phone: str,
@@ -495,6 +634,22 @@ def start_manual_sale(
     return ManualSaleReservationOut(
         **manual_sales.start(session, phone, payload.buyer, actor=actor)
     )
+
+
+@router.post("/{phone}/manual-sale/handed-over", response_model=ManualSaleReservationOut)
+def manual_sale_handed_over(
+    phone: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> ManualSaleReservationOut:
+    """The number has gone to the buyer — start watching that chat for the code request.
+
+    Sent when the operator copies the number, which is the moment the sale actually begins.
+    Watching used to start when the *drawer opened*: a poll every eight seconds against a buyer
+    who had been sent nothing, and a half-hour deadline counted from the wrong end. Idempotent —
+    a second click, a reload and a second tab all join the one watch.
+    """
+    return ManualSaleReservationOut(**manual_sales.note_handed_over(session, phone, actor=actor))
 
 
 @router.post("/{phone}/manual-sale/cancel", response_model=ManualSaleCancelOut)
@@ -748,14 +903,16 @@ def bulk(
 
     from ...domain.states import AccountDisposition
 
-    # The four fates set an account aside with a recorded disposition; the standing three
+    # The six fates set an account aside with a recorded disposition; the standing three
     # move availability with no fate. `release` clears both, which is what makes a fate
-    # reversible.
+    # reversible — including `waiting`, which is the one that is *expected* to be released.
     fate = {
         "frozen": AccountDisposition.FROZEN,
         "banned": AccountDisposition.BANNED,
         "dead": AccountDisposition.DEAD,
         "deleted": AccountDisposition.DELETED,
+        "waiting": AccountDisposition.WAITING,
+        "duplicate": AccountDisposition.DUPLICATE,
     }.get(payload.action)
     if fate is not None:
         target = Availability.QUARANTINED

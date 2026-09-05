@@ -6,7 +6,7 @@ the reason, what it costs, what would overturn it.
 All **Accepted**. P0–P7 are shipped and the automated path has sold: **17 accounts** offered,
 handed over, signed out and settled by live runs against real buyers on 2026-09-01–02, worth
 **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not).
-1,138 tests, 39 migrations, schema head `d3f81a6c05b7`.
+1,243 tests, 39 migrations, schema head `d3f81a6c05b7`.
 
 ---
 
@@ -562,12 +562,22 @@ record a sale or sign the account out, and nothing else, so a refused number sta
 for ever, priced into revenue it could never earn and offered again on the next run.
 
 **The fix is a disposition, not a new availability.** An account set aside by hand now carries
-*why* — `frozen` · `banned` · `dead` · `deleted` — in a nullable `accounts.disposition` column,
+*why* — `frozen` · `banned` · `dead` · `deleted` · `waiting` · `duplicate` — in a nullable `accounts.disposition` column,
 while its `availability` stays `quarantined`. Keeping the two axes apart is deliberate: `banned`
 and `dead` are already :class:`Liveness` values set by *verification*, and folding the operator's
 manual verdict into `availability` (or `liveness`) would have made one word mean two things — the
 exact `Free`-inside-`2fa` confusion **D41** and the two-axis model exist to prevent. A fate is a
 *reason for quarantine*, so it lives beside quarantine.
+
+**`waiting` and `duplicate` joined them on 2026-09-05 (§140).** The first four are all
+verdicts: the account will not be sold. The sidecars in this stock carry a fifth state that is
+not a verdict at all — `twofa_state: reset_pending` with *"Ends 2026-08-17 14:50. Must wait."*
+in its note, or a `sessions_reset_due` still counting down — and the only bucket available for
+it was `dead`. Filing a timer under `dead` is how stock gets written off while it is still
+worth money, so `waiting` exists to hold it and is the one fate that is *expected* to be
+released. `duplicate` is the other non-verdict: the same number reached inventory twice, which
+is a bookkeeping fact and not a fault of the account. Neither needed a migration — the column
+is `VARCHAR(32)` with no CHECK constraint.
 
 **Four properties, each chosen deliberately:**
 
@@ -1022,3 +1032,48 @@ stop-during-the-hold window (**D44**, **D51**) are what make that acceptable.
 than a rehearsal would, in which case the button comes back — but on the Buyers page, beside
 the switch it would actually be informing, not on the dialog that sells.
 
+
+---
+
+### D54 — The board is one request, and it never shows a stage nobody reached
+
+*2026-09-05, watching several selling workflows at once (SESSION §150).*
+
+**The problem it replaces.** Runs overlap since §148 — one per connected Telegram account — and
+the only screen that showed one was a modal opened from a row. A modal is singular by
+construction: open the second and the first closes. So the question the operator actually had,
+*"how are the three going"*, had no answer anywhere in the application.
+
+**The choice.** A board at `/runs`, one card per workflow, fed by a single endpoint
+(`GET /sell/runs/live`) rather than one `GET /sell/runs/{id}/live` per card.
+
+That is the part worth writing down. The per-card build is the obvious one and it is wrong for a
+reason that is easy to miss: `/live` carries **every offer's full transcript**, because that is
+what a console needs. Five cards polling it every two and a half seconds to draw one line of
+text each moves a few hundred kilobytes a second to render a sentence. The board's endpoint
+selects six columns per offer, groups them once for every run on screen, and does one country
+lookup for the handful of numbers that can actually appear.
+
+**What the card may say.** The *Now* line is bound by **D44** exactly as the console is: it names
+a real `Offer` at a real `OfferStage`, picked by the console's own rule — the first that has
+started and has not reached `done` — so the two screens can never disagree about which account a
+run is on. It is `None` for a finished run, because the last account a completed run touched is
+history, and printing it as *current* is the board claiming work that ended.
+
+The progress bar fills on **terminal offers, not `offered`**. `offered` counts what went out, and
+the last account is mid-conversation when that counter moves; a bar built on it reads complete
+while the buyer is still typing. Both figures are shown, because both are true about different
+things.
+
+**A tie that was opening the wrong conversation.** Found while pinning the board's order. Runs
+were sorted by `started_at` alone, stored to the second — and starting three workflows takes
+about as long as three clicks. Inventory opens the console on `runs()[0]` to show *the run you
+just started*, so a tie there opened somebody else's conversation. Both list endpoints now order
+by `started_at desc, id desc`.
+
+**Cost:** two endpoints now answer "what is this run doing", and they must keep agreeing about
+which offer is *current*. The rule is stated once in each and asserted in
+`test_three_workflows_fit_on_one_screen.py`; a third screen asking the same question should read
+the board's, not invent a third.
+**Reconsider if:** a run ever puts more than one account in flight. The card shows exactly one,
+which is true today and would become a lie by omission the moment `sell_run` fans out.

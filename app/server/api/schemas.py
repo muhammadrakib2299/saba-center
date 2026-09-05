@@ -101,7 +101,7 @@ class AccountSummary(BaseModel):
     ``deleted`` — or null. Only ever set while ``availability`` is ``quarantined``."""
     is_stale: bool
     ready: bool = False
-    """Derived server-side from the six readiness checks. ``sellable`` says the account is
+    """Derived server-side from the seven readiness checks. ``sellable`` says the account is
     in the pool; ``ready`` says it can actually be sold right now. They are different
     facts and the UI must never present one as the other."""
     blocker: str | None = None
@@ -110,6 +110,46 @@ class AccountSummary(BaseModel):
     """Authorizations besides ours at the last verification — what a buyer refuses to pay for
     (**B7b**). ``None`` is "nobody has looked", which is not the same as ``0``."""
     hand_sale_offer_id: int | None = None
+    notes: str | None = None
+    """The operator's own words about this account.
+
+    `PATCH /accounts/{phone}` has taken this since P0 and the column has always existed; what
+    it never had was a place on a *list*. A note is worth writing down precisely when you are
+    looking at forty rows and one of them needs remembering, and until now that meant opening
+    a drawer per account."""
+
+    # --- the sale, for a row that has one ---------------------------------------------
+    #
+    # An account row carried nothing at all about the sale that ended it, so `?availability=sold`
+    # showed twenty-six numbers under columns built for stock — *Ready*, *Health*, *Worth* — and
+    # not one fact about who bought them, for how much, or whether the money arrived. The sale
+    # is a separate table joined on the phone; every sold account here has exactly one row in it.
+    sold_at: Utc | None = None
+    sold_to: str | None = None
+    """The buyer's key. `null` on an account that has not been sold."""
+    sold_price_cents: int | None = None
+    """What the buyer paid. `0` with `sold_unpriced` is a buyer that named no figure."""
+    sold_unpriced: bool = False
+    """The buyer confirmed without stating an amount — `price_source = "unstated"`. A zero
+    that means *unknown*, not *nothing*, and the two must never be drawn the same."""
+    sold_source: str | None = None
+    """How it got onto the books: `app` (a run), `manual` (by hand), `buyer_history`
+    (reconstructed from the buyer's own chat)."""
+    sold_verified_at: Utc | None = None
+    """When the buyer confirmed the money. `null` while it is still owed."""
+    sold_rejected_at: Utc | None = None
+    sold_blocked_at: Utc | None = None
+    """Set when the buyer will not verify while our session is live (TG GET's *wait 24 hours*)."""
+    sold_offer_id: int | None = None
+    """The offer behind the sale, so a row can act on it.
+
+    `blocked` is the case this exists for: TG GET will not credit while our own session is
+    live, and the fix is to finish the sign-out that did not happen. The Sold tab has been
+    saying *blocked — sign the account out* with nothing on the row to do it with."""
+    sold_signed_out: bool = True
+    """Whether the credential has actually gone. A sale whose offer is still signed in is the
+    one an operator has to come back to; defaults True so a row with no offer never invites an
+    action it cannot take."""
     """The hand-sale holding this account, if one is open.
 
     An `offered` account is normally a run mid-conversation, and the row refuses *Sell by hand*
@@ -126,8 +166,20 @@ class AccountSummary(BaseModel):
         ready: bool = False,
         blocker: str | None = None,
         hand_sale_offer_id: int | None = None,
+        sale: Any = None,
     ) -> AccountSummary:
         return cls(
+            notes=account.notes,
+            sold_at=getattr(sale, "sold_at", None),
+            sold_to=getattr(sale, "buyer_key", None),
+            sold_price_cents=getattr(sale, "price_cents", None),
+            sold_unpriced=getattr(sale, "price_source", None) == "unstated",
+            sold_source=getattr(sale, "source", None),
+            sold_verified_at=getattr(sale, "verified_at", None),
+            sold_rejected_at=getattr(sale, "rejected_at", None),
+            sold_blocked_at=getattr(sale, "blocked_at", None),
+            sold_offer_id=getattr(sale, "offer_id", None),
+            sold_signed_out=bool(getattr(sale, "signed_out", True)),
             phone=account.phone,
             phone_masked=mask(account.phone),
             username=account.username or "",
@@ -197,10 +249,52 @@ class AccountDetail(AccountSummary):
     reg_provider: str | None = None
     sidecar_country: str | None = None
     cost_cents: int | None = None
-    notes: str | None = None
+    # `notes` is inherited from `AccountSummary`, which carries it for the table's Note column.
     vault_path: str
     proxy: ProxyOut | None = None
     events: list[AccountEventOut] = Field(default_factory=list)
+
+
+class SidecarFileOut(BaseModel):
+    """The `<phone>.json` as the vault holds it, split into what the app used and what it
+    did not. Secrets arrive as `{"__secret__": true, "length": n}` — never as a value."""
+
+    present: bool = False
+    path: str | None = None
+    size: int | None = None
+    sha256: str | None = None
+    modified_at: Utc | None = None
+    error: str | None = None
+    keys: int = 0
+    mapped: dict = Field(default_factory=dict)
+    extra: dict = Field(default_factory=dict)
+    pending: dict = Field(default_factory=dict)
+    """Unfinished business — a 2FA reset timer, an SMS recovery, a sessions reset due."""
+
+
+class SessionFileOut(BaseModel):
+    """What the `.session` database *is*. The auth key is reported as a length and never
+    as bytes: 256 is the number that means the credential is whole (**V2**)."""
+
+    present: bool = False
+    path: str | None = None
+    size: int | None = None
+    sha256: str | None = None
+    modified_at: Utc | None = None
+    error: str | None = None
+    dc_id: int | None = None
+    server_address: str | None = None
+    port: int | None = None
+    auth_key_bytes: int | None = None
+    schema_version: int | None = None
+    tables: dict[str, int] = Field(default_factory=dict)
+
+
+class AccountFilesOut(BaseModel):
+    phone: str
+    directory: str
+    sidecar: SidecarFileOut
+    session: SessionFileOut
 
 
 class SecretOut(BaseModel):
@@ -233,6 +327,13 @@ class AccountStats(BaseModel):
     twofa_gap: int
     stale: int
     country_ambiguous: int
+    unreachable: int = 0
+    """Accounts whose last dial never reached Telegram, over the whole inventory. The header's
+    *Fresh exit* acts on all of them, so it may not count only the page in view."""
+    sellers_ready: int = 0
+    """Connected Telegram accounts that could carry an offer right now — `seller_choices` for
+    the `offers` role. Zero means every `ready` account below is ready for nobody: readiness
+    asks seven questions about the account and none about whether the app can speak."""
     open_quarantine: int
     imports: int
 
@@ -245,12 +346,14 @@ class AccountPatch(BaseModel):
 
 class BulkAction(BaseModel):
     action: str = Field(
-        pattern="^(hold|release|quarantine|verify|refresh_exit|frozen|banned|dead|deleted)$"
+        pattern="^(hold|release|quarantine|verify|refresh_exit"
+        "|frozen|banned|dead|deleted|waiting|duplicate)$"
     )
     """``hold`` · ``release`` · ``quarantine`` · ``verify`` are the standing actions;
     ``refresh_exit`` gives an unreachable account a fresh kookeey exit (a new IP in its own
-    country) and re-verifies it; the four fates — ``frozen`` · ``banned`` · ``dead`` ·
-    ``deleted`` — set an account aside with a recorded disposition, reversed by ``release``."""
+    country) and re-verifies it; the six fates — ``frozen`` · ``banned`` · ``dead`` ·
+    ``deleted`` · ``waiting`` · ``duplicate`` — set an account aside with a recorded
+    disposition, and every one of them is reversed by ``release``."""
     phones: list[str] = Field(min_length=1, max_length=500)
     reason: str | None = None
 
@@ -298,6 +401,8 @@ class ImportPreviewItemOut(BaseModel):
     proxy_code: str | None = None
     """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported"""
     proxy_detail: str | None = None
+    proxy_provider: str | None = None
+    """`kookeey` · `other` · `none` — inferred from the hostname, never stored."""
 
 
 class ImportPreviewOut(BaseModel):
@@ -677,6 +782,7 @@ class ManualSaleReservationOut(BaseModel):
     phone: str
     buyer: str | None = None
     stage: str | None = None
+    stage_at: Utc | None = None
     started_at: Utc | None = None
     availability: str
 
@@ -819,6 +925,9 @@ class BuyerChannelOut(BaseModel):
 class BuyerOut(BaseModel):
     key: str
     display_name: str
+    short_name: str | None = None
+    """The buyer where there is no room for `display_name` — Inventory's *Best buyer* cell.
+    ``None`` means there is no short form and the display name is what to draw."""
     bot_handle: str
     peer_id: int | None
     peer_pinned_at: Utc | None
@@ -1045,6 +1154,13 @@ class LiveRunOut(BaseModel):
     for five ticked numbers can say where the other two went."""
     error: str | None = None
     """Why a `failed` run failed, in one line."""
+    seller_phone: str | None = None
+    """Which connected account this run speaks through.
+
+    The console never said. With one run at a time that was merely missing; now that runs
+    overlap one-per-connected-account (§148) it is the fact that tells two open consoles
+    apart — same buyer, same minute, different account."""
+    seller_label: str | None = None
 
 
 class SalesSummaryOut(BaseModel):
@@ -1069,6 +1185,30 @@ class SalesSummaryOut(BaseModel):
 
     Without it every total on this page is ambiguous: a zero could mean the buyer paid
     nothing or that it said nothing, and only one of those is a fact about money."""
+    unpriced_verified_count: int = 0
+    """…of which have cleared their verification window. An unpriced sale still *settles* —
+    BOT - STAR confirms without naming a figure — so "verified" and "carries money" are two
+    different questions and the page must not answer one with the other."""
+
+    # --- money by what has actually happened to it ------------------------------------
+    #
+    # `gross_cents` is every sale in the window added up, which was the only figure this
+    # endpoint offered. It answers "what did we agree" and gets read as "what did we get".
+    # Those differ by every sale still inside its verification window — money that is not
+    # ours yet and that a buyer can still refuse. Split at the source, so the page cannot
+    # add them back together by accident.
+    verified_cents: int = 0
+    """Money on sales the buyer has confirmed. This is the figure that is *received*."""
+    verified_count: int = 0
+    pending_cents: int = 0
+    """Money on sales still inside their verification window — agreed, not yet ours."""
+    pending_count: int = 0
+    blocked_cents: int = 0
+    """Money on sales the run could not finish (a frozen account, a refused hand-over)."""
+    blocked_count: int = 0
+    rejected_cents: int = 0
+    """Money on sales the buyer refused outright."""
+    rejected_count: int = 0
     by_source: dict[str, int] = Field(default_factory=dict)
     """How each sale in the window came to be on the books: ``app`` (a run made it),
     ``manual`` (the operator recorded it) or ``buyer_history`` (reconciliation reconstructed
@@ -1203,6 +1343,9 @@ class BuyerPatch(BaseModel):
     """Earned by a reviewed dry run (**C1**). There was no way to set it at all, so the
     whole automated path was gated behind a switch with no handle."""
     requires_sign_out: bool | None = None
+    short_name: str | None = Field(default=None, max_length=40)
+    """The name for a column too narrow for `display_name`. Empty clears it, and a cleared
+    short name means *use the display name* rather than *show nothing*."""
     notes: str | None = Field(default=None, max_length=8000)
 
 
@@ -1236,6 +1379,54 @@ class RunOut(BaseModel):
     stop_reason: str | None
     started_at: Utc
     ended_at: Utc | None
+    seller_phone: str | None = None
+    """Which connected account this run speaks through. Now that runs can overlap, two may
+    differ in nothing else an operator can see — same buyer, same minute — so a list that omits
+    this cannot tell them apart."""
+    seller_label: str | None = None
+
+
+class RunCurrentOut(BaseModel):
+    """The one account a run is talking about **right now**.
+
+    A card the size of a postcard cannot list thirty offers, and the operator watching three
+    workflows at once is not asking for thirty — they are asking *what is each one doing this
+    second*. That is one offer per run: the first that has started and not finished, which is
+    the same offer :class:`RunConsole` highlights, chosen here so the board and the console
+    can never disagree about which account a run is on.
+    """
+
+    offer_id: int
+    phone_masked: str
+    country_iso: str | None = None
+    country_name: str | None = None
+    stage: str | None = None
+    """A :class:`~...domain.states.OfferStage` value. The board prints the buyer's own step —
+    *waiting for the buyer to ask*, *code sent* — never a spinner standing in for one (**D44**)."""
+    stage_at: Utc | None = None
+    """When it reached that stage, so the card can show how long it has been there. A run
+    stuck for nine minutes at `awaiting_otp_request` and one that arrived there a second ago
+    look identical without it."""
+
+
+class RunCardOut(RunOut):
+    """One selling workflow, as a card on the board.
+
+    Everything :class:`RunOut` already carried, plus the three things a list of runs could not
+    answer: which buyer this is in words, where the run has got to, and what it is doing now.
+    It exists as its own shape so the board is **one poll for every card** — the alternative,
+    a `/live` call per card, re-sends every offer's full transcript several times a second.
+    """
+
+    display_name: str | None = None
+    """The buyer's name as the operator knows it. `buyer` is the key (`tglion`); a card headed
+    by a key makes the reader translate."""
+    done: int = 0
+    """Offers that have finished, settled or aborted alike. `offered` counts what was *sent*,
+    which on a live run is ahead of what has come back — a progress bar built on it reads
+    complete while the last account is still mid-conversation."""
+    current: RunCurrentOut | None = None
+    """`None` before the run reaches its first account, and after the last one finishes."""
 
 
 class MarkerRequest(BaseModel):
@@ -1274,6 +1465,10 @@ class RunPreviewRequest(BaseModel):
     limit: int | None = Field(default=None, ge=1, le=1000)
     seller_phone: str | None = None
     """Which connected account would do the talking; omitted means the first able one."""
+    retry_tried: bool = False
+    """Offer numbers this buyer has already seen (**B6**). It must be here as well as on
+    `RunRequest`: the preview mints the confirm token over the accounts it names, and a token
+    for the un-retried set refuses the retried run."""
 
 
 class SkippedOut(BaseModel):
@@ -1281,6 +1476,9 @@ class SkippedOut(BaseModel):
 
     phone_masked: str
     reason: str
+    kind: str = ""
+    """The same reason as a stable word, for a screen that has to branch on it: the re-offer
+    control has to know which of these an ``already_offered`` is. See `selling.SkipReason`."""
 
 
 class SellerChoiceOut(BaseModel):

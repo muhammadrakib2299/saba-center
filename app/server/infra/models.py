@@ -439,6 +439,12 @@ class Buyer(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     key: Mapped[str] = mapped_column(String(40), unique=True)
     display_name: Mapped[str] = mapped_column(String(120))
+    short_name: Mapped[str | None] = mapped_column(String(40))
+    """The buyer's name where there is no room for `display_name`.
+
+    Inventory's *Best buyer* sits under a price in a hundred-pixel column, on every row, and
+    `TG-LioN | API` truncates there. ``NULL`` means *use the display name*, so a buyer added
+    later reads correctly without anyone remembering this exists."""
     bot_handle: Mapped[str] = mapped_column(String(80))
     peer_id: Mapped[int | None] = mapped_column(BigInteger)
     """The pinned identity. A handle is not one (**B13**, **N1**)."""

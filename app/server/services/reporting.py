@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from ..domain.states import AccountEventKind, Availability, Liveness, OfferState, Verdict
@@ -113,18 +113,35 @@ def dashboard(session: Session) -> dict:
     day_ago = utcnow() - timedelta(days=1)
     week_ago = utcnow() - timedelta(days=7)
 
-    sold_today, earned_today = session.execute(
-        select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
-            Sale.sold_at >= day_ago
-        )
+    # Sold, and of that what the buyer has actually confirmed.
+    #
+    # `earned_*` sums every sale in the window whatever has happened to it since, which is
+    # *what was agreed*. On a tile called "Earned today" that reads as money in hand, and the
+    # difference is every sale still inside its verification window — refusable, and at this
+    # end of the day usually most of them. Both figures are returned: the old one keeps its
+    # meaning and its name, and the honest one sits beside it.
+    sold_today, earned_today, verified_today = session.execute(
+        select(
+            func.count(Sale.id),
+            func.coalesce(func.sum(Sale.price_cents), 0),
+            func.coalesce(
+                func.sum(case((Sale.verified_at.is_not(None), Sale.price_cents), else_=0)), 0
+            ),
+        ).where(Sale.sold_at >= day_ago)
     ).one()
     earned_today = int(earned_today or 0) + _adjustments_since(session, day_ago)
-    sold_week, earned_week = session.execute(
-        select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
-            Sale.sold_at >= week_ago
-        )
+    verified_today = int(verified_today or 0) + _adjustments_since(session, day_ago)
+    sold_week, earned_week, verified_week = session.execute(
+        select(
+            func.count(Sale.id),
+            func.coalesce(func.sum(Sale.price_cents), 0),
+            func.coalesce(
+                func.sum(case((Sale.verified_at.is_not(None), Sale.price_cents), else_=0)), 0
+            ),
+        ).where(Sale.sold_at >= week_ago)
     ).one()
     earned_week = int(earned_week or 0) + _adjustments_since(session, week_ago)
+    verified_week = int(verified_week or 0) + _adjustments_since(session, week_ago)
 
     unreviewed = (
         session.scalar(
@@ -163,8 +180,10 @@ def dashboard(session: Session) -> dict:
     return {
         "sold_today": int(sold_today or 0),
         "earned_today_cents": int(earned_today or 0),
+        "verified_today_cents": int(verified_today or 0),
         "sold_week": int(sold_week or 0),
         "earned_week_cents": int(earned_week or 0),
+        "verified_week_cents": int(verified_week or 0),
         "unreviewed_unknowns": unreviewed,
         "needs_attention": needs_attention,
         "unverified_money_cents": int(outstanding),

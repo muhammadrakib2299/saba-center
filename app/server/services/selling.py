@@ -317,8 +317,25 @@ def preflight(
     return PreflightResult(True)
 
 
-#: Why an account the operator ticked will not be offered, in the words the preview shows.
-SkipReason = str
+@dataclass(frozen=True, slots=True)
+class SkipReason:
+    """Why an account the operator ticked will not be offered.
+
+    Two halves, because two readers need different things. ``text`` is the sentence the
+    preview shows, which names the buyer and the country and is therefore no good to a
+    machine; ``kind`` is the stable word a screen can *branch* on. The re-offer control is
+    what made the second half necessary: the modal has always listed the numbers it would
+    skip, and could not tell which of them a `retry_tried` would recover, because the only
+    thing it knew about each was a sentence with the buyer's display name inside it.
+    """
+
+    kind: str
+    """``unknown_phone`` · ``not_sellable`` · ``already_offered`` · ``country_full`` ·
+    ``dead_exit``. **B6**'s deliberate re-offer covers exactly ``already_offered``."""
+    text: str
+
+    def __str__(self) -> str:  # so an f-string or a log line still reads as before
+        return self.text
 
 
 def eligible(
@@ -370,17 +387,28 @@ def eligible(
     for phone in dict.fromkeys(phones):  # the operator's order, once each
         account = known.get(phone)
         if account is None:
-            skipped.append((phone, "not in inventory"))
+            skipped.append((phone, SkipReason("unknown_phone", "not in inventory")))
         elif account.availability not in (Availability.SELLABLE, Availability.UNVERIFIED):
-            skipped.append((phone, f"is {account.availability.value}"))
+            skipped.append((phone, SkipReason("not_sellable", f"is {account.availability.value}")))
         elif phone in already_offered:
-            skipped.append((phone, f"already offered to {buyer.display_name}"))
+            skipped.append(
+                (
+                    phone,
+                    SkipReason("already_offered", f"already offered to {buyer.display_name}"),
+                )
+            )
         elif account.country_iso and account.country_iso in full:
             skipped.append(
-                (phone, f"{buyer.display_name} is full for {account.country_iso.upper()}")
+                (
+                    phone,
+                    SkipReason(
+                        "country_full",
+                        f"{buyer.display_name} is full for {account.country_iso.upper()}",
+                    ),
+                )
             )
         elif account.proxy_id is not None and account.proxy_id in dead_exits:
-            skipped.append((phone, "exit not working"))
+            skipped.append((phone, SkipReason("dead_exit", "exit not working")))
         else:
             taken.append(account)
     return taken, skipped
@@ -942,6 +970,29 @@ class DialogueInterpreter:
 # ------------------------------------------------------------------- the run
 
 
+def sellers_running(session: Session) -> dict[int, int]:
+    """Which connected accounts are mid-run, and which run holds each.
+
+    The one thing that makes concurrent selling safe. Two runs sharing a connected account
+    would interleave in the **same buyer chat** — `/sell`, a number, a code, all of it — and a
+    buyer's dialogue is a sequence, not a set. Different accounts hold different chats with
+    the same bot and cannot collide; the same account twice is the only shape that can, and it
+    is the one refused.
+
+    Returns ``{seller_account_id: run_id}``, so a caller can name the run rather than saying
+    "busy".
+    """
+    rows = session.execute(
+        select(SellRun.seller_account_id, SellRun.id)
+        .where(SellRun.state == RunState.RUNNING, SellRun.seller_account_id.is_not(None))
+        .order_by(SellRun.id)
+    ).all()
+    held: dict[int, int] = {}
+    for seller_id, run_id in rows:
+        held.setdefault(int(seller_id), int(run_id))
+    return held
+
+
 async def run_offers(
     *,
     buyer_key: str,
@@ -1030,10 +1081,17 @@ async def run_offers(
         from .price_sync import sellers_for
 
         candidates = sellers_for(session, SellerRole.OFFERS)
+        busy = sellers_running(session)
         if seller_phone:
             seller = next((s for s in candidates if s.phone == seller_phone), None)
         else:
-            seller = candidates[0] if candidates else None
+            # *Whichever is free* — which the modal has always called this option, and which
+            # only became true when runs could overlap. `sellers_for` knows about roles,
+            # cooldowns and lost authorisations; it does not know who is mid-run. Without this,
+            # starting a second run without naming an account would pick the default, find it
+            # busy, and refuse — the one path an operator takes when they do not care which
+            # account is used.
+            seller = next((s for s in candidates if s.id not in busy), None)
         if seller is None:
             raise ConflictError(
                 "No connected Telegram account to sell through. Connect one in Profile first."
@@ -1042,6 +1100,17 @@ async def run_offers(
                 code="run.no_seller",
             )
         seller_phone = seller.phone
+
+        # One live run per connected account (see `sellers_running`). Concurrency across
+        # *different* accounts is the point — twenty German numbers through one and thirty
+        # Venezuelan through another is two conversations in two chats — but the same account
+        # twice is one chat with two scripts talking over each other.
+        if seller.id in busy:
+            raise ConflictError(
+                f"{seller.label or seller.phone} is already selling — run #{busy[seller.id]} is "
+                "still going. Pick another connected account, or wait for it to finish.",
+                code="run.seller_busy",
+            )
 
         markers = live_markers(session, buyer)
         version = rules_version(markers, buyer.dialogue)
@@ -1053,7 +1122,10 @@ async def run_offers(
             confirm_token_hash=token_hash,
             params={
                 "phones": eligible_phones,
-                "skipped": [{"phone": phone, "reason": reason} for phone, reason in skipped],
+                "skipped": [
+                    {"phone": phone, "reason": reason.text, "kind": reason.kind}
+                    for phone, reason in skipped
+                ],
                 "limit": limit,
                 "retry_tried": retry_tried,
             },
@@ -1161,6 +1233,18 @@ async def run_offers(
                     safety.relock(phone)
 
             outcome.offers.append(result)
+            # Publish the tally now, not at the end.
+            #
+            # Every counter on the run row — `offered`, `sold`, `duplicate`, `failed`,
+            # `unknown`, `earned_cents` — used to be written once, after the loop. So while a
+            # run was actually happening they all read **zero**, and the console's own header
+            # said "0 of 3 offered · 1 sold · $0.90 pending": a sale it had already booked,
+            # over a count that had not moved. Both numbers came from the same run row and
+            # one of them was simply not being kept.
+            #
+            # It costs one short write per account, on a loop whose other steps are a
+            # conversation with a bot.
+            _publish_progress(run_id, outcome)
             errors_in_a_row = errors_in_a_row + 1 if result.error else 0
             if errors_in_a_row >= 2:
                 # One account's exit can be down; two in a row is the seller's connection or
@@ -1285,6 +1369,32 @@ def request_stop(session: Session, run_id: int, *, actor: str = "operator") -> S
         after={"state": RunState.STOPPING.value},
     )
     return run
+
+
+def _publish_progress(run_id: int, outcome) -> None:
+    """Write what the run has done **so far** onto its own row.
+
+    Called after every account, so a screen watching a live run sees it move. Deliberately
+    only the counters: `state`, `stop_reason` and `ended_at` are the ending's business and
+    writing them here would make a run that is still going look finished.
+
+    Best-effort. A run must never fail because a progress write did — the accounts are the
+    work, this is the commentary — so a failure is logged and the loop carries on.
+    """
+    try:
+        counts = outcome.counts()
+        with session_scope() as session:
+            run = session.get(SellRun, run_id)
+            if run is None:  # pragma: no cover - defensive
+                return
+            run.offered = len(outcome.offers)
+            run.sold = counts.get("sold", 0)
+            run.duplicate = counts.get("duplicate", 0)
+            run.failed = counts.get("failed", 0) + counts.get("rejected", 0)
+            run.unknown = counts.get("unknown", 0)
+            run.earned_cents = outcome.earned_cents
+    except Exception as exc:  # pragma: no cover - commentary must not stop the work
+        log.info("run.progress_write_failed", run_id=run_id, error=str(exc))
 
 
 def _stop_requested(run_id: int) -> bool:

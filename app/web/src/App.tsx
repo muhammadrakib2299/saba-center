@@ -728,30 +728,35 @@ function Sidebar({
         ))}
       </div>
 
-      <UserChip user={user} collapsed={collapsed} onSignOut={onSignOut} signingOut={signingOut} />
       <RailFoot
         collapsed={collapsed}
         onToggle={canToggle ? onToggle : undefined}
         onLock={onLock}
         canLock={canLock}
+        user={user}
+        onSignOut={onSignOut}
+        signingOut={signingOut}
       />
     </nav>
   );
 }
 
 /**
- * Who is signed in, at the foot of the rail, with the two things they can do about it: open
- * their account, or sign out. A passphrase-only session shows the anonymous operator and a
- * reminder that it has no account yet.
+ * Who is signed in, as one control among the rail foot's icons.
+ *
+ * It was a two-line chip above the foot — name and role — and the operator asked for the
+ * name to go: the rail is for navigating, and a strip that names you on every screen is a
+ * label nobody reads twice. The picture (or initials) in a button the size of the lock, the
+ * theme and the collapse beside it says who as well, and opens the same three things: the
+ * account page, the login activity, and sign out. The name and role live in the tooltip and
+ * at the head of the menu.
  */
-function UserChip({
+function UserButton({
   user,
-  collapsed,
   onSignOut,
   signingOut,
 }: {
   user: User | null;
-  collapsed: boolean;
   onSignOut: () => void;
   signingOut: boolean;
 }) {
@@ -759,77 +764,63 @@ function UserChip({
   const name = user ? user.full_name || user.username : "Operator";
   const role = user ? ROLE_LABEL[user.role] : "passphrase session";
   return (
-    <div className={cx("shrink-0 border-t border-rail-line py-2", collapsed ? "px-2" : "px-2.5")}>
-      <Dropdown
-        align="left"
-        side="top"
-        width={220}
-        trigger={({ toggle, open }) => (
-          <button
-            type="button"
-            onClick={toggle}
-            title={collapsed ? `${name} · ${role}` : undefined}
-            aria-label={`Signed in as ${name}`}
-            data-tour="user-chip"
-            className={cx(
-              "press flex w-full items-center gap-2.5 rounded-[6px] text-left hover:bg-rail-raised",
-              collapsed ? "justify-center px-0 py-1" : "px-2 py-1.5",
-              open && "bg-rail-raised",
-            )}
+    <Dropdown
+      align="left"
+      side="top"
+      width={220}
+      trigger={({ toggle, open }) => (
+        <IconButton
+          label={`${name} · ${role} — account, login activity, sign out`}
+          active={open}
+          onClick={toggle}
+          data-tour="user-chip"
+        >
+          {user ? (
+            <Avatar user={user} src={api.userAvatarUrl(user.id, user.avatar_at)} size={18} className="ring-rail-line" />
+          ) : (
+            <Icon.Account size={15} {...ICON} />
+          )}
+        </IconButton>
+      )}
+    >
+      {(close) => (
+        <>
+          <MenuLabel>
+            {name}
+            <span className="ml-1.5 normal-case tracking-normal text-faint">· {role}</span>
+          </MenuLabel>
+          <MenuItem
+            icon={<Icon.Account size={14} {...ICON} />}
+            onClick={() => {
+              close();
+              navigate("/account");
+            }}
           >
-            {user ? (
-              <Avatar user={user} src={api.userAvatarUrl(user.id, user.avatar_at)} size={26} className="ring-rail-line" />
-            ) : (
-              <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-rail-raised text-rail-muted ring-1 ring-rail-line">
-                <Icon.Account size={14} {...ICON} />
-              </span>
-            )}
-            {!collapsed && (
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[12px] font-medium leading-tight text-rail-ink">{name}</span>
-                <span className="block truncate text-[10.5px] leading-tight text-rail-muted">{role}</span>
-              </span>
-            )}
-            {!collapsed && <Icon.ChevronUp size={13} {...ICON} className="shrink-0 text-rail-muted" />}
-          </button>
-        )}
-      >
-        {(close) => (
-          <>
-            <MenuLabel>{user ? `@${user.username}` : "No account yet"}</MenuLabel>
-            <MenuItem
-              icon={<Icon.Account size={14} {...ICON} />}
-              onClick={() => {
-                close();
-                navigate("/account");
-              }}
-            >
-              My account
-            </MenuItem>
-            <MenuItem
-              icon={<Icon.SignIn size={14} {...ICON} />}
-              onClick={() => {
-                close();
-                navigate("/account?tab=activity");
-              }}
-            >
-              Login activity
-            </MenuItem>
-            <MenuDivider />
-            <MenuItem
-              icon={<Icon.LogOut size={14} {...ICON} />}
-              disabled={signingOut}
-              onClick={() => {
-                close();
-                onSignOut();
-              }}
-            >
-              {user ? "Sign out" : "End this session"}
-            </MenuItem>
-          </>
-        )}
-      </Dropdown>
-    </div>
+            My account
+          </MenuItem>
+          <MenuItem
+            icon={<Icon.SignIn size={14} {...ICON} />}
+            onClick={() => {
+              close();
+              navigate("/account?tab=activity");
+            }}
+          >
+            Login activity
+          </MenuItem>
+          <MenuDivider />
+          <MenuItem
+            icon={<Icon.LogOut size={14} {...ICON} />}
+            disabled={signingOut}
+            onClick={() => {
+              close();
+              onSignOut();
+            }}
+          >
+            {user ? "Sign out" : "End this session"}
+          </MenuItem>
+        </>
+      )}
+    </Dropdown>
   );
 }
 
@@ -930,7 +921,8 @@ function NavRow({
 }
 
 /**
- * The foot of the rail: lock, theme, collapse. Three controls, nothing to read.
+ * The foot of the rail: you, lock, theme, collapse. Four controls, nothing to read.
+ * (The person joined on 2026-09-05, §157, replacing a name-and-role chip above the foot.)
  *
  * It used to print worker · vault · safe mode · account count · version — five lines of
  * telemetry in the one place a person looks to *navigate*. None of it was actionable there:
@@ -947,12 +939,18 @@ function RailFoot({
   onToggle,
   onLock,
   canLock,
+  user,
+  onSignOut,
+  signingOut,
 }: {
   collapsed: boolean;
   /** Absent while the window is too narrow to expand into: no control rather than a dead one. */
   onToggle?: () => void;
   onLock: () => void;
   canLock: boolean;
+  user: User | null;
+  onSignOut: () => void;
+  signingOut: boolean;
 }) {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
   const unlocked = health.data?.vault_unlocked ?? false;
@@ -991,6 +989,7 @@ function RailFoot({
         collapsed ? "flex-col px-2" : "justify-center px-2.5",
       )}
     >
+      <UserButton user={user} onSignOut={onSignOut} signingOut={signingOut} />
       {lockButton}
       <ThemeButton />
       {collapseButton}

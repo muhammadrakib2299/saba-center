@@ -80,16 +80,17 @@ Fixed left sidebar, grouped by what you are *doing*.
 │  ▸ Settings        │                                                     │
 │  ▸ Activity log    │                                                     │
 │ ──────────────     │                                                     │
-│  ◉ rakib · Owner   │   ← who is signed in: account · sign out            │
-│  🔓  ☾  ⇤          │   ← lock · theme · collapse                         │
+│  ◉  🔓  ☾  ⇤       │   ← you · lock · theme · collapse                   │
 └────────────────────┴────────────────────────────────────────────────────┘
 ```
 
 **People is drawn only for a person who may read it.** The group holds Users and Teams and
 appears for owners and admins (`users.read`); a member's rail simply has no such group,
-rather than a page that refuses. The chip above the rail foot names the signed-in person and
-opens their account or signs them out; the lock button beside it drops the key for
-*everyone* and is live only for owners and admins (`vault.lock`).
+rather than a page that refuses. The first icon in the rail foot is the signed-in person —
+their picture or initials, name and role in its tooltip — and opens their account, their
+login activity, or signs them out; it replaced a two-line name-and-role chip the operator
+asked to have removed. The lock button beside it drops the key for *everyone* and is live
+only for owners and admins (`vault.lock`).
 
 **There is no Sell item.** Selling a selection starts from Inventory (tick rows → *Sell
 selected*), and a single manual sale from an account's own drawer — one door, not two. The

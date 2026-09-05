@@ -14001,6 +14001,11 @@ a show/hide control — one shared `SecretInput` in `components/ui.tsx`, used on
 first-run and unlock screens, the owner form, the password change, and the add-person dialog,
 where it starts revealed because that password is typed to be handed over.
 
+**Asked for, and removed: the name in the rail.** The chip above the foot — *Adip Mahmud ·
+Owner* on every screen — went; the person is the fourth icon in the foot now, beside lock,
+theme and collapse: their picture or initials in the same 30px button, name and role in the
+tooltip and at the head of the menu, the same three things to do.
+
 **The whole suite is running as this is committed** — the last complete run (§156: 1,353
 passed, 5 skipped) predates the daily series, a one-function backend change with its own test.
 Its result is recorded in the entry that follows, not claimed here.

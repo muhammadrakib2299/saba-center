@@ -19,7 +19,7 @@ from ...domain.phones import country_name, dial_code_for, mask
 from ...infra.db import utcnow
 from ...infra.models import Buyer, Offer, Sale, SaleAdjustment, Transcript
 from ...services import audit, reconciliation
-from ..deps import db_session, require_operator
+from ..deps import db_session, require_operator, require_permission
 from ..downloads import attachment
 from ..schemas import Page, SaleAdjustRequest, SaleOut, SalesSummaryOut
 
@@ -454,7 +454,11 @@ def export_csv(
     )
 
 
-@router.post("/sales/{sale_id}/adjust", response_model=dict)
+@router.post(
+    "/sales/{sale_id}/adjust",
+    response_model=dict,
+    dependencies=[Depends(require_permission("sales.manage"))],
+)
 def adjust_sale(
     sale_id: int,
     payload: SaleAdjustRequest,
@@ -494,7 +498,11 @@ def adjust_sale(
     }
 
 
-@router.post("/sales/{sale_id}/verify", response_model=dict)
+@router.post(
+    "/sales/{sale_id}/verify",
+    response_model=dict,
+    dependencies=[Depends(require_permission("sales.manage"))],
+)
 def verify_sale(
     sale_id: int,
     session: Session = Depends(db_session),
@@ -520,7 +528,11 @@ def verify_sale(
     return {"sale_id": sale_id, "verified_at": sale.verified_at}
 
 
-@router.post("/sales/{sale_id}/unverify", response_model=dict)
+@router.post(
+    "/sales/{sale_id}/unverify",
+    response_model=dict,
+    dependencies=[Depends(require_permission("sales.manage"))],
+)
 def unverify_sale(
     sale_id: int,
     session: Session = Depends(db_session),

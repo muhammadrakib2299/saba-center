@@ -679,6 +679,41 @@ server, streamed with `no-store`, stored nowhere.
 
 ---
 
+## 10b. Workflow F2 — sign in as a person, and manage the people
+
+*2026-09-05, **D55**. The passphrase keeps its one job — unwrapping the data key — and a
+person signs in as themselves. An installation nobody has claimed still opens with the
+passphrase alone.*
+
+```
+First run          POST /auth/setup {passphrase, username, email, phone, password}
+                     → the vault is created, unlocked, and the owner created and signed in
+Unclaimed vault    POST /auth/unlock {passphrase}  → a *legacy* session that may do everything
+                     the shell shows a banner → POST /auth/claim {username, email, phone, password}
+                     → owner created · any installation-wide 2FA moved onto them · every legacy
+                       session ended · the owner signed in
+Every sign-in      POST /auth/login {identifier, password[, passphrase]}
+                     lockout check (name, address, the person's own locked_until)  → 429 `locked` row
+                     argon2id verify (an unknown name costs the same)              → 401 `failed` row
+                     active?                                                        → 401 `failed` row
+                     vault shut? passphrase opens it, or 401 auth.vault_locked
+                     twofa_enc?  → twofa_pending_id (+ cookie) → POST /auth/2fa/verify {code}
+                     → `success` row · counters on the person · auth.login audit · cookie
+Every request      ActorContext middleware names the person from the cookie (audit actor)
+                     require_operator → the session, checked against the user row every time
+                     require_permission(key) → 403 auth.forbidden without it
+Sign out           POST /auth/logout → logout_at stamped on the row; the vault locks with the
+                     last session, as it always has
+People             Users page → POST /users (temporary password, handed over) · PATCH role /
+                     grants / standing · POST reset-password · DELETE (soft)
+                     every one an audit row under the signed-in name
+```
+
+There is no email transport: an invitation is a person created with a temporary password and
+told so by the owner; a forgotten owner password is recovered from the machine
+(`tgsell users reset-password`). See [`API.md §2`](API.md#2-authentication) and
+[`SECURITY.md §4`](SECURITY.md#4-access-control).
+
 ## 11. Workflow G — verification sweep
 
 ```

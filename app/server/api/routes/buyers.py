@@ -21,7 +21,7 @@ from ...infra.models import (
 from ...services import buyers as buyers_service
 from ...services import reconciliation
 from ...worker import enqueue
-from ..deps import db_session, require_operator
+from ..deps import db_session, require_operator, require_permission
 from ..schemas import (
     BuyerBookOut,
     BuyerChannelOut,
@@ -249,7 +249,9 @@ def get_buyer(
     return _to_out(session, buyers_service.get_buyer(session, key))
 
 
-@router.patch("/{key}", response_model=BuyerOut)
+@router.patch(
+    "/{key}", response_model=BuyerOut, dependencies=[Depends(require_permission("buyers.manage"))]
+)
 def patch_buyer(
     key: str,
     payload: BuyerPatch,
@@ -283,7 +285,11 @@ def patch_buyer(
     return _to_out(session, buyer)
 
 
-@router.post("/{key}/pin-peer", response_model=BuyerOut)
+@router.post(
+    "/{key}/pin-peer",
+    response_model=BuyerOut,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
 def pin_peer(
     key: str,
     payload: PinPeerRequest,
@@ -296,7 +302,12 @@ def pin_peer(
     return _to_out(session, buyer)
 
 
-@router.post("/{key}/reconcile", response_model=TaskOut, status_code=202)
+@router.post(
+    "/{key}/reconcile",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
 def reconcile(
     key: str,
     payload: ReconcileRequest,
@@ -316,7 +327,11 @@ def reconcile(
     return TaskOut.model_validate(task)
 
 
-@router.post("/{key}/reconcile:preview", response_model=ReconcileResultOut)
+@router.post(
+    "/{key}/reconcile:preview",
+    response_model=ReconcileResultOut,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
 def reconcile_preview(
     key: str,
     payload: ReconcileRequest,
@@ -349,7 +364,11 @@ def reconcile_preview(
     return result
 
 
-@router.post("/seed", response_model=list[BuyerOut])
+@router.post(
+    "/seed",
+    response_model=list[BuyerOut],
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
 def seed(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),

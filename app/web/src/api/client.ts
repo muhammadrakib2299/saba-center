@@ -64,6 +64,37 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** A file upload. `request` sets a JSON content type whenever there is a body; a multipart
+ *  body must let the browser set its own boundary, so this is the one call that bypasses it. */
+async function upload<T>(path: string, method: "PUT" | "POST", file: File): Promise<T> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const response = await fetch(`${BASE}${path}`, {
+    method,
+    credentials: "same-origin",
+    headers: { "X-Requested-With": "tg-sell" },
+    body: form,
+  });
+  if (!response.ok) {
+    let problem: Problem;
+    try {
+      problem = (await response.json()) as Problem;
+    } catch {
+      problem = {
+        type: "about:blank",
+        title: "Network error",
+        status: response.status,
+        code: "network.error",
+        detail: `The server answered ${response.status}.`,
+        errors: [],
+        correlation_id: "",
+      };
+    }
+    throw new ApiError(problem);
+  }
+  return (await response.json()) as T;
+}
+
 export const qs = (params: Record<string, unknown>) => {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -77,9 +108,13 @@ export const qs = (params: Record<string, unknown>) => {
 
 export const api = {
   session: () => request<Session>("/auth/session"),
-  /** The code step after a passphrase unlock, when 2FA is enrolled. */
-  verify2fa: (code: string) =>
-    request<Session>("/auth/2fa/verify", { method: "POST", body: JSON.stringify({ code }) }),
+  /** The code step: after a person's password (`pending_id`), or after a passphrase unlock
+   *  on an installation nobody has claimed yet. */
+  verify2fa: (code: string, pending_id?: string | null) =>
+    request<Session>("/auth/2fa/verify", {
+      method: "POST",
+      body: JSON.stringify({ code, pending_id: pending_id ?? undefined }),
+    }),
   twofaStatus: () => request<TwoFactorStatus>("/auth/2fa"),
   twofaSetup: () => request<TwoFactorSetup>("/auth/2fa/setup", { method: "POST" }),
   twofaConfirm: (pending_id: string, code: string) =>
@@ -90,9 +125,78 @@ export const api = {
   twofaDisable: () => request<TwoFactorStatus>("/auth/2fa/disable", { method: "POST" }),
   unlock: (passphrase: string) =>
     request<Session>("/auth/unlock", { method: "POST", body: JSON.stringify({ passphrase }) }),
-  setup: (passphrase: string) =>
-    request<Session>("/auth/setup", { method: "POST", body: JSON.stringify({ passphrase }) }),
+  /** First run: the passphrase that protects the vault, and the owner who holds it. */
+  setup: (passphrase: string, owner?: OwnerPayload) =>
+    request<Session>("/auth/setup", {
+      method: "POST",
+      body: JSON.stringify({ passphrase, ...(owner ?? {}) }),
+    }),
   lock: () => request<Session>("/auth/lock", { method: "POST" }),
+
+  // --- people: sign in as yourself, claim the installation, your own sessions ---------
+  /** Username or email, the password, and the passphrase while the vault is shut. */
+  login: (identifier: string, password: string, passphrase?: string) =>
+    request<Session>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ identifier, password, passphrase: passphrase || undefined }),
+    }),
+  logout: () => request<Session>("/auth/logout", { method: "POST" }),
+  /** Become the owner of an installation that has a vault and nobody yet. Once. */
+  claim: (owner: OwnerPayload) =>
+    request<Session>("/auth/claim", { method: "POST", body: JSON.stringify(owner) }),
+  mySessions: () => request<SessionInfo[]>("/auth/sessions"),
+  revokeOtherSessions: () =>
+    request<{ revoked: number }>("/auth/sessions/revoke-others", { method: "POST" }),
+
+  // --- my account -------------------------------------------------------------------
+  me: () => request<User>("/me"),
+  updateMe: (patch: ProfilePatch) =>
+    request<User>("/me", { method: "PATCH", body: JSON.stringify(patch) }),
+  changePassword: (current_password: string, new_password: string) =>
+    request<User>("/me/password", {
+      method: "POST",
+      body: JSON.stringify({ current_password, new_password }),
+    }),
+  /** A URL, because the browser fetches the image itself. 404 means initials. */
+  myAvatarUrl: (at: string | null) => `${BASE}/me/avatar${at ? `?v=${encodeURIComponent(at)}` : ""}`,
+  /** Multipart, so not through `request`: a PNG or JPEG under 1 MB, checked by its bytes. */
+  uploadAvatar: (file: File) => upload<User>("/me/avatar", "PUT", file),
+  removeAvatar: () => request<User>("/me/avatar", { method: "DELETE" }),
+  myLoginActivity: () => request<LoginActivity>("/me/login-activity"),
+
+  // --- users and teams (owners and admins) --------------------------------------------
+  permissions: () => request<PermissionInfo[]>("/permissions"),
+  users: (params: UserQuery) => request<Page<User>>(`/users${qs(params)}`),
+  user: (id: number) => request<User>(`/users/${id}`),
+  createUser: (payload: UserCreate) =>
+    request<User>("/users", { method: "POST", body: JSON.stringify(payload) }),
+  updateUser: (id: number, patch: UserPatch) =>
+    request<User>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  activateUser: (id: number) => request<User>(`/users/${id}/activate`, { method: "POST" }),
+  deactivateUser: (id: number) => request<User>(`/users/${id}/deactivate`, { method: "POST" }),
+  deleteUser: (id: number) => request<User>(`/users/${id}`, { method: "DELETE" }),
+  /** A temporary password, shown once. Audited without the value. */
+  resetUserPassword: (id: number) =>
+    request<TemporaryPassword>(`/users/${id}/reset-password`, { method: "POST" }),
+  userAvatarUrl: (id: number, at: string | null) =>
+    `${BASE}/users/${id}/avatar${at ? `?v=${encodeURIComponent(at)}` : ""}`,
+  userLoginHistory: (id: number, params: { status?: string; page?: number; page_size?: number }) =>
+    request<Page<LoginEvent>>(`/users/${id}/login-history${qs(params)}`),
+  userLoginStats: (id: number) => request<LoginStats>(`/users/${id}/login-stats`),
+  loginHistory: (params: LoginHistoryQuery) =>
+    request<Page<LoginEvent>>(`/login-history${qs(params)}`),
+  loginOverview: () => request<LoginOverview>("/login-history/stats"),
+  teams: () => request<Team[]>("/teams"),
+  team: (id: number) => request<Team>(`/teams/${id}`),
+  createTeam: (payload: { name: string; description?: string }) =>
+    request<Team>("/teams", { method: "POST", body: JSON.stringify(payload) }),
+  updateTeam: (id: number, patch: { name?: string; description?: string }) =>
+    request<Team>(`/teams/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteTeam: (id: number) => request<Team>(`/teams/${id}`, { method: "DELETE" }),
+  addTeamMember: (teamId: number, user_id: number) =>
+    request<Team>(`/teams/${teamId}/members`, { method: "POST", body: JSON.stringify({ user_id }) }),
+  removeTeamMember: (teamId: number, userId: number) =>
+    request<Team>(`/teams/${teamId}/members/${userId}`, { method: "DELETE" }),
 
   health: () => request<Health>("/health"),
   onboarding: () => request<Onboarding>("/onboarding"),
@@ -609,10 +713,216 @@ export type Session = {
   twofa_enrolled: boolean;
   /** the vault is open but this browser has not passed the code step yet */
   twofa_required: boolean;
+  /** the sign-in waiting for its code, sent back with the code */
+  twofa_pending_id: string | null;
+  /** somebody has claimed this installation; until then the passphrase alone signs in */
+  users_exist: boolean;
+  /** people exist and this browser holds no session: the sign-in form, not the passphrase */
+  login_required: boolean;
+  /** no people yet: the passphrase session is invited to become the owner */
+  claim_required: boolean;
+  /** who this session belongs to; null for a passphrase-only session */
+  user: User | null;
   /** real facts about this connection — "Local" for loopback, never invented geo */
   client_ip: string;
   client_label: string;
   device: string;
+};
+
+// --- people ---------------------------------------------------------------------------
+
+export type UserRole = "owner" | "admin" | "member";
+
+export type TeamRef = { id: number; name: string };
+
+/** One person, as every response carries them. No secret of any kind. */
+export type User = {
+  id: number;
+  username: string;
+  email: string;
+  phone: string;
+  full_name: string;
+  role: UserRole;
+  /** the resolved set — role plus grants. What the browser draws from; never what decides */
+  permissions: string[];
+  extra_permissions: string[];
+  active: boolean;
+  must_change_password: boolean;
+  twofa_enrolled: boolean;
+  avatar_at: string | null;
+  login_count: number;
+  failed_login_count: number;
+  first_login_at: string | null;
+  last_login_at: string | null;
+  last_login_ip: string | null;
+  last_failed_at: string | null;
+  locked_until: string | null;
+  password_changed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  teams: TeamRef[];
+};
+
+export type OwnerPayload = {
+  username: string;
+  email: string;
+  phone: string;
+  password: string;
+  full_name?: string;
+};
+
+export type ProfilePatch = {
+  username?: string;
+  email?: string;
+  phone?: string;
+  full_name?: string;
+};
+
+export type UserCreate = {
+  username: string;
+  email: string;
+  password: string;
+  phone?: string;
+  full_name?: string;
+  role?: UserRole;
+  extra_permissions?: string[];
+  must_change_password?: boolean;
+};
+
+export type UserPatch = ProfilePatch & {
+  role?: UserRole;
+  extra_permissions?: string[];
+  active?: boolean;
+};
+
+export type UserQuery = {
+  q?: string;
+  role?: string;
+  status?: string;
+  team_id?: number;
+  page?: number;
+  page_size?: number;
+};
+
+export type TemporaryPassword = { user_id: number; username: string; temporary_password: string };
+
+export type PermissionInfo = {
+  key: string;
+  label: string;
+  description: string;
+  owner_only: boolean;
+  roles: string[];
+};
+
+export type SessionInfo = {
+  session_id: string;
+  created_at: string;
+  expires_at: string;
+  ip: string;
+  device: string;
+  current: boolean;
+};
+
+export type LoginStatus = "success" | "failed" | "locked";
+
+export type LoginEvent = {
+  id: number;
+  user_id: number | null;
+  identifier: string;
+  username: string;
+  email: string;
+  at: string;
+  status: LoginStatus;
+  reason: string | null;
+  ip: string;
+  user_agent: string;
+  browser: string;
+  os: string;
+  device: string;
+  session_id: string | null;
+  logout_at: string | null;
+  logout_reason: string | null;
+};
+
+export type RecentDevice = {
+  browser: string;
+  os: string;
+  device: string;
+  ip: string;
+  first_seen: string;
+  last_seen: string;
+  count: number;
+};
+
+/** One calendar day (UTC) of a person's attempts. Every day in the window is present. */
+export type DailyLogin = { day: string; success: number; failed: number; locked: number };
+
+export type LoginStats = {
+  user_id: number;
+  username: string;
+  total_success: number;
+  total_failed: number;
+  total_locked: number;
+  failed_last_24h: number;
+  success_last_7d: number;
+  last_success_at: string | null;
+  last_success_ip: string | null;
+  last_success_device: string;
+  last_failed_at: string | null;
+  last_failed_reason: string | null;
+  first_login_at: string | null;
+  account_created_at: string;
+  locked_until: string | null;
+  recent_devices: RecentDevice[];
+  /** the last thirty days, oldest first, zero days included */
+  daily: DailyLogin[];
+};
+
+export type LoginActivity = { stats: LoginStats; recent: LoginEvent[]; sessions: SessionInfo[] };
+
+export type LoginHistoryQuery = {
+  user_id?: number;
+  status?: string;
+  q?: string;
+  from_?: string;
+  to?: string;
+  page?: number;
+  page_size?: number;
+};
+
+export type LoginOverview = {
+  success_24h: number;
+  failed_24h: number;
+  locked_24h: number;
+  success_7d: number;
+  failed_7d: number;
+  locked_7d: number;
+  success_total: number;
+  failed_total: number;
+  locked_total: number;
+  people_signed_in_7d: number;
+  unknown_names_7d: number;
+};
+
+export type TeamMember = {
+  id: number;
+  username: string;
+  full_name: string;
+  role: UserRole;
+  active: boolean;
+  avatar_at: string | null;
+};
+
+export type Team = {
+  id: number;
+  name: string;
+  description: string;
+  created_by: number | null;
+  created_at: string;
+  updated_at: string;
+  member_count: number;
+  members: TeamMember[];
 };
 
 export type TwoFactorSetup = {

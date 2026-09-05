@@ -24,37 +24,85 @@ were remote, so exposing it later is a deployment change rather than a rewrite.
 
 ## 2. Authentication
 
-A passphrase set on first run, exchanged for an `HttpOnly`, `SameSite=Strict` session cookie.
-Mutating requests also require `X-Requested-With: tg-sell` and a localhost `Host` — together
-these defeat classic CSRF and DNS rebinding, the realistic browser-borne attacks on a
-localhost service. The server binds to `127.0.0.1` only.
+Two credentials, two jobs. The **vault passphrase** unwraps the data key for the process —
+it is the access key to the machine's secrets and it stays exactly that
+([`SECURITY.md`](SECURITY.md#3-secrets-at-rest)). A **person** signs in with their username
+or email and their own password, and that is what a session names. A session is still an
+`HttpOnly`, `SameSite=Strict` cookie held in memory; mutating requests also require
+`X-Requested-With: tg-sell` and a localhost `Host` — together these defeat classic CSRF and
+DNS rebinding, the realistic browser-borne attacks on a localhost service. The server binds to
+`127.0.0.1` only.
+
+**An installation nobody has claimed yet** — a vault and no `users` row — signs in with the
+passphrase alone, exactly as it did before people existed (**D55**). `/auth/claim` is how the
+first person becomes its owner; from then on `/auth/unlock` opens the vault for the process and
+issues no session, and `/auth/login` is the way in.
 
 ```
-POST /auth/setup   {passphrase}   → first run only: choose the passphrase that protects
-                                    the vault, then unlock in the same call
-POST /auth/unlock  {passphrase}   → cookie; unlocks the vault key for the process
-POST /auth/lock                    → clears the cookie; drops the key from memory
-POST /auth/2fa/verify              {code} → the second step after an unlock when 2FA is
-                                   enrolled. A TOTP code or a one-time recovery code. Issues
-                                   the session on success; five wrong codes re-lock the vault
-GET  /auth/2fa                     → {enrolled, recovery_codes_left} — the Settings panel state
-POST /auth/2fa/setup               → {pending_id, secret, uri, qr_svg, recovery_codes} — begins
-                                   enrolment; nothing is sealed until /confirm. Recovery codes
-                                   are shown once, here
-POST /auth/2fa/confirm             {pending_id, code} → seals the secret once the authenticator
-                                   is proven. The TOTP secret and recovery-code hashes are sealed
-                                   with the passphrase-derived key — never stored in the clear
-POST /auth/2fa/disable             → removes the second factor; unlock returns to passphrase-only
 GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,
-                                   client_ip, client_label, device} — the last three are
-                                   real facts about this connection for the footer:
+                                   twofa_enrolled, twofa_required, twofa_pending_id,
+                                   users_exist, login_required, claim_required, user,
+                                   client_ip, client_label, device} — `user` is the person
+                                   behind the session (null for a passphrase-only one);
                                    `client_label` is "Local" for a loopback/private address
-                                   (never an invented city), `device` is a coarse
-                                   "Chrome on Windows" from the User-Agent
+                                   (never an invented city), `device` a coarse "Chrome on
+                                   Windows" from the User-Agent
+POST /auth/setup   {passphrase, username?, email?, phone?, password?, full_name?}
+                                   → first run only: the passphrase that protects the vault
+                                   and, given the owner fields, the owner in the same call.
+                                   The older passphrase-only shape still works; the screen
+                                   then invites a claim
+POST /auth/unlock  {passphrase}   → opens the vault for the process. With no people yet this
+                                   is the whole sign-in and a session comes back; with people
+                                   it issues nothing and the response says `login_required`
+POST /auth/login   {identifier, password, passphrase?}
+                                   → cookie. `identifier` is a username or an email, either
+                                   case; `passphrase` is needed only while the vault is
+                                   locked (401 `auth.vault_locked` says so). A wrong pair is
+                                   401 `auth.invalid_credentials` and says nothing more; too
+                                   many of them are 429 `auth.rate_limited` for the lockout
+                                   window. Every attempt is written to `login_events`. A
+                                   person with a second factor gets `twofa_required` and a
+                                   `twofa_pending_id` back and finishes at /2fa/verify
+POST /auth/claim   {username, email, phone, password, full_name?}
+                                   → the first person becomes the owner of an installation
+                                   that has a vault and nobody. Once: 409 afterwards. Every
+                                   passphrase-only session ends; the owner's own begins. An
+                                   installation-wide second factor moves onto the owner
+POST /auth/logout                  → ends this browser's session and stamps `logout_at` on
+                                   its `login_events` row. The vault locks with the last
+                                   session, as it always has
+POST /auth/lock                    → drops the key from memory and ends **every** session.
+                                   Needs `vault.lock` (owners and admins); audited
+POST /auth/2fa/verify              {code, pending_id?} → the second step. With `pending_id`
+                                   (or the pending cookie) it finishes a person's sign-in
+                                   against *their* sealed factor — a TOTP code or one of
+                                   their recovery codes; five wrong codes discard the
+                                   sign-in. Without one it is the unclaimed installation's
+                                   factor, unchanged: five wrong codes re-lock the vault
+GET  /auth/2fa                     → {enrolled, recovery_codes_left} — the signed-in person's
+                                   own factor
+POST /auth/2fa/setup               → {pending_id, secret, uri, qr_svg, recovery_codes} — begins
+                                   enrolment for the signed-in person; nothing is sealed
+                                   until /confirm. Recovery codes are shown once, here
+POST /auth/2fa/confirm             {pending_id, code} → seals the secret on the person's row
+                                   (`users.twofa_enc`, AAD `users:twofa:<id>`) once the
+                                   authenticator is proven. Never stored in the clear
+POST /auth/2fa/disable             → removes the signed-in person's second factor
+GET  /auth/sessions                → every live session of the person asking — device,
+                                   address, since, expiry — with this one marked `current`.
+                                   Facts from memory, never invented
+POST /auth/sessions/revoke-others  → {revoked} — sign out everywhere else; this browser
+                                   keeps its session
 ```
 
-The passphrase also unlocks the secret key ([`SECURITY.md`](SECURITY.md#3-secrets-at-rest)),
-so a locked app cannot be made to sell anything.
+**Roles and permissions.** Every route that changes something consequential carries a
+`require_permission(...)` dependency and answers 403 `auth.forbidden` without the key. The
+keys, what each role carries and how a grant adds to a role are in
+`services/permissions.py` and are served by `GET /permissions`; the browser reads them only to
+decide what to draw. A passphrase-only session holds every key. A person signed in with a
+temporary password can reach nothing but `/auth/*` and `/me*` until they change it (403
+`auth.password_change_required`).
 
 ## 3. Redaction is a layer, not a habit
 
@@ -675,6 +723,69 @@ GET    /audit/actions            the action names actually present, for the filt
 POST   /backup                   → 202 task: an **encrypted** database + vault snapshot
 ```
 
+### People
+
+Who can sign in, what they may do, how they are grouped, and every time anyone tried. Every
+guard is in `services/users.py`, on the server: nobody edits their own standing, an admin is
+managed only by an owner, an owner only by an owner, and the last active owner cannot be
+deactivated, demoted or removed. The password never appears in any response — the one
+exception, the *temporary* password a reset mints, is shown once and audited without it.
+
+```
+GET    /permissions              every permission key with its label, description, whether it
+                                 is owner-only, and the roles that carry it
+GET    /users                    ?q=&role=&status=&team_id=&page=&page_size= — needs
+                                 `users.read`. `q` matches username, email, name and phone
+POST   /users                    {username, email, password, phone?, full_name?, role?,
+                                 extra_permissions?, must_change_password?} → 201. Needs
+                                 `users.manage`; `admin` needs `users.manage_admins`, `owner`
+                                 an owner, grants `permissions.manage`. The password is
+                                 temporary by default — they choose their own at first sign-in
+GET    /users/{id}               one person, with resolved `permissions`, counters and teams
+PATCH  /users/{id}               {username?, email?, phone?, full_name?, role?,
+                                 extra_permissions?, active?} — each guarded on its own
+POST   /users/{id}/activate
+POST   /users/{id}/deactivate    their sessions end now, not at their next sign-in
+DELETE /users/{id}               soft: the row stays (history names it), the name and the
+                                 address are freed. Sessions end
+POST   /users/{id}/reset-password
+                                 → {user_id, username, temporary_password} shown once; their
+                                 sessions end and they must change it. There is no email
+                                 transport on a loopback desktop tool — the owner hands it over
+GET    /users/{id}/avatar        the picture, or 404 meaning initials
+GET    /users/{id}/login-history ?status=&page=&page_size= — needs `audit.read`
+GET    /users/{id}/login-stats   totals, firsts, lasts, lockout, devices seen, and `daily` — the
+                                 last thirty days, every day present — needs `audit.read`
+GET    /login-history            ?user_id=&status=&q=&from_=&to=&page=&page_size= — everyone's
+                                 attempts, newest first. Needs `audit.read`
+GET    /login-history/stats      installation-wide figures: signed in / failed / locked out
+                                 over 24h, 7d and all time; people signed in this week;
+                                 names that matched nobody this week
+
+GET    /teams                    every team with its members
+POST   /teams                    {name, description?} → 201. Needs `users.manage`
+GET    /teams/{id}
+PATCH  /teams/{id}               {name?, description?}
+DELETE /teams/{id}               soft; the people keep their accounts and permissions
+POST   /teams/{id}/members       {user_id}
+DELETE /teams/{id}/members/{user_id}
+
+GET    /me                       the signed-in person. 409 for a passphrase-only session
+PATCH  /me                       {username?, email?, phone?, full_name?} — never role or
+                                 standing; a `role` in the body is ignored
+POST   /me/password              {current_password, new_password} → the old one proves it is
+                                 you; every *other* session of yours ends
+GET    /me/avatar                PUT /me/avatar (multipart `file`, PNG or JPEG under 1 MB,
+                                 checked by its bytes) · DELETE /me/avatar
+PUT    /me/avatar
+DELETE /me/avatar
+GET    /me/login-activity        {stats, recent, sessions} — your figures (with the thirty-day
+                                 `daily` series the activity tab draws), your last twenty
+                                 attempts, every session you hold right now
+```
+
+A team is grouping and nothing more: a permission belongs to a person, never to a team.
+
 ### Site settings
 
 The values an operator may change without editing `.env`. The list is an **allow-list**, held
@@ -690,9 +801,12 @@ GET    /settings                 every changeable setting: its value now, the `.
                                  accepts, and the name — never the value — of its variable
 PUT    /settings/{key}           {value} → the setting. Validated against the definition's
                                  own type and bounds (422 with the reason, and no row
-                                 written); audited in the same transaction as the change.
-                                 Takes effect immediately — `safe_mode` moves the guard in
-                                 `services/safety.active()`, not just the display
+                                 written); audited in the same transaction as the change,
+                                 under the signed-in person's name. Takes effect immediately
+                                 — `safe_mode` moves the guard in `services/safety.active()`,
+                                 not just the display. Needs `settings.manage`; turning a
+                                 `danger_off` setting **off** additionally needs the owner-only
+                                 `safety.override`
 DELETE /settings/{key}           drop the override, so `.env` decides again
 ```
 

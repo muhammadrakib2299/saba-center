@@ -15,6 +15,24 @@
 import {
   Activity,
   ArrowDown,
+  AtSign,
+  Ban,
+  Camera,
+  IdCard,
+  Laptop,
+  LockKeyhole,
+  LogIn,
+  Mail,
+  MonitorSmartphone,
+  ShieldOff,
+  ShieldUser,
+  Smartphone,
+  Tablet,
+  UserCheck,
+  UserCog,
+  UserPlus,
+  UserX,
+  UsersRound,
   ArrowDownAZ,
   ArrowRight,
   ArrowUp,
@@ -134,6 +152,31 @@ import {
 /* --------------------------------------------------------------- navigation */
 
 export const Dashboard = LayoutDashboard;
+/* ------------------------------------------------------------------- people */
+/** The signed-in person: the account page, the rail chip. */
+export const Account = CircleUserRound;
+/** People who can sign in — the Users page. `Users` (two heads) is already a buyer glyph
+ *  elsewhere, so the rounded pair says "people" without borrowing it. */
+export const People = UsersRound;
+export const Team = UsersRound;
+export const AddPerson = UserPlus;
+export const EditPerson = UserCog;
+export const RemovePerson = UserX;
+export const ActivatePerson = UserCheck;
+export const Role = ShieldUser;
+export const SignIn = LogIn;
+export const Password = LockKeyhole;
+export const Email = Mail;
+export const Handle = AtSign;
+export const Picture = Camera;
+export const Trash = Trash2;
+export const Blocked = Ban;
+export const Unprotected = ShieldOff;
+export const Badge = IdCard;
+export const Desktop = Laptop;
+export const Mobile = Smartphone;
+export const TabletDevice = Tablet;
+export const Devices = MonitorSmartphone;
 export const Inventory = Boxes;
 export const Sell = Send;
 export const Prices = Tags;

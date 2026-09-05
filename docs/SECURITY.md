@@ -37,6 +37,8 @@ generic checklist.
 | Mini-app credentials (NewOne) | Memory, or `buyers.mini_app_secret_enc` if one must persist | Encrypted; sent only to that buyer's own origin over TLS; never in a log, an error, or a stored URL (**T10**) |
 | Mini-app `initData` | Memory only | Short-lived, never persisted, never logged |
 | Seller sessions | Outside the account vault | A separate path, so no inventory-wide operation can touch them |
+| Sign-in passwords | `users.password_hash` | **argon2id**, per-hash salt, re-hashed on verify when the parameters move. Never in a response, a log or an audit payload; the policy refuses short ones and ones containing the person's own name or address |
+| A person's TOTP secret and recovery hashes | `users.twofa_enc` | Sealed with the vault key under AAD `users:twofa:<id>`, so it is readable only while the vault is open. The installation-wide `settings.twofa` row of an unclaimed installation moves here at claim |
 | Login codes (seller and account OTPs) | Memory only (`services/login_codes`, 5 min) | Never persisted, redacted in transcripts. **True of the automated path since §83 and false of the manual one until 2026-09-01** (§86): a worker handler's return value *becomes* `tasks.result`, a JSON column on disk served by `GET /tasks/{id}` and purged by nothing, and `_read_login_code` returned the digits — so every code ever read for a hand-sale was recoverable from `app.db` for ever. Now the result says `code_available` and nothing more, `POST …/login-code/reveal` takes it **once** and audits the digit *count*, and migration `c7d1e93a5b28` scrubbed the history. Another **N24**: a stated control this file asserted and the code did not implement |
 | The vault **pepper** | OS keyring (DPAPI on Windows), created on first use | Machine-bound, so a copied `app.db` is useless on another machine. Falls back to a constant where no keyring exists (headless CI) |
 | The vault **key** (DEK) | `settings.vault.key`, **wrapped** — in the database | Unwrapped at unlock with passphrase + pepper; process memory only, dropped on lock. **It is in `app.db`, not the keyring** — this row said "OS keyring" until 2026-09-01, which is precisely the belief that makes the database look disposable. Delete `app.db` and every `credential.enc` and encrypted backup becomes permanently undecryptable ([`DATABASE.md §3.20`](DATABASE.md), [`OPERATIONS.md §5`](OPERATIONS.md)) |
@@ -73,13 +75,25 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
 - Auto-lock after **60 minutes idle by default**, settable 5–1440 from Site Settings
   (`session_ttl_minutes`) and read live at every cookie mint and renewal. An unattended
   unlocked app is an unattended vault.
-- **Site Settings is an allow-list, and that is an access-control decision.** Seven keys have
+- **Site Settings is an allow-list, and that is an access-control decision.** Ten keys have
   a definition and therefore a route: `safe_mode`, `otp_submit_delay_seconds`,
-  `verification_stale_days`, `session_ttl_minutes`, `backup_daily_enabled`, `backup_keep`,
+  `verification_stale_days`, `session_ttl_minutes`, `login_max_failures`,
+  `login_lockout_minutes`, `login_history_days`, `backup_daily_enabled`, `backup_keep`,
   `retention_days`. A key with no definition — the kookeey master password, the passphrase —
   is a **404, not a redaction**: there is nothing to address. Every change is audited in the
   same transaction as the write.
-- A `require_role` seam exists from day one with a single role.
+- **A session names a person** (2026-09-05, **D55**). The passphrase keeps one job — unwrapping
+  the data key — and a person signs in with their username or email and their own password.
+  Three roles (`owner · admin · member`) and named grants on top, resolved from
+  `services/permissions.py`; every consequential route carries `require_permission(...)` and
+  refuses with a 403 whatever the browser drew. Owner-only keys — granting permissions,
+  managing admins, turning a protection off — cannot be given to anyone. Nobody edits their
+  own standing; the last active owner cannot be removed; a deactivation ends the person's
+  sessions on their very next request, because the session is checked against the row every
+  time. An installation nobody has claimed still opens with the passphrase alone, as a
+  *legacy* session that may do everything — the migration is a banner, not a script.
+- A person signed in with a temporary password (a reset, or a password somebody else typed)
+  can reach nothing but their own account page until they choose their own.
 - Vault ACL: the operator user only, inheritance disabled, checked by `cli doctor`.
 - **A stored secret is revealed on request, one at a time, and the request is written down.**
   `POST /accounts/{phone}/reveal/{api_hash|twofa_password}` returns exactly one value and
@@ -168,6 +182,11 @@ Limits exist to protect *us*:
   event-driven, refreshed only when a run or scan already has them open (**D34**).
 - Channel reads are incremental (only posts newer than the last one parsed), so a per-minute
   cadence is one small request, not a full-history replay each time (**D33**).
+- **Sign-in lockout.** `login_max_failures` wrong passwords (default 5) for one name, or from
+  one address, inside `login_lockout_minutes` (default 15) refuse further attempts for that
+  window without checking the password — written down as their own kind of row (`locked`),
+  so a brute force reads as one. The person's own lockout is stored on their row and survives
+  a restart. An unknown name costs the same argon2 verify as a known one with a wrong password.
 - `/auth/unlock` limited to **5 attempts, then a hard stop until the process is restarted** —
   not a backoff. Stronger than a delay against a local process that cannot restart the app,
   and worth stating precisely because the difference matters to anyone reasoning about one
@@ -189,6 +208,16 @@ reason and how many distinct numbers, never a filename) and `task.dismissed` (th
 accepts that a dead task will not succeed). Both suppress a notification without changing
 anything the notification was about, which is exactly the category this log exists to explain
 later. `settings.update` covers the seventh: who moved the safety guard, and when.
+
+**Every sign-in attempt is its own table** — `login_events` (**§3.29**), with the address,
+the device and the reason — and the actions around people are audit rows too: `auth.login`,
+`auth.login_failed`, `auth.login_locked`, `auth.logout`, `auth.password_changed`,
+`auth.password_reset` (never the value), `auth.twofa_enrolled` / `_disabled`,
+`user.created` / `updated` / `role_changed` / `permissions_changed` / `activated` /
+`deactivated` / `deleted`, `team.*`, `installation.claimed`, `vault.locked`. And every row
+written since 2026-09-05 carries the **name of the person** who was signed in: the literal
+`operator` the services still pass means *whoever holds the session*, resolved once in
+`services/audit.py` from a context set by the request middleware.
 
 **A retired exit still holds a secret.** `proxies.retired_at` takes a row out of service — it
 is not swept, not counted and not listed — but the row stays, because it holds a sealed
@@ -235,7 +264,8 @@ to include rows that no screen shows any more.
 | Sentry or any hosted error tracking | Traces here contain phone numbers, paths and buyer replies (**T4**) |
 | Cloud sync / remote backup by default | Same reason; an operator who wants off-site gets an encrypted archive and moves it themselves |
 | App-level full-disk encryption | The OS does it better; the app encrypts the secrets it can, and says so |
-| SSO | One local operator; passphrase + DPAPI binding is proportionate. **TOTP two-factor is built** — RFC 6238 on the standard library, checked against the RFC's own vectors, with the secret and the recovery-code hashes sealed under the `twofa` settings key |
-| A permission matrix | One role. The seam exists; the complexity does not |
+| SSO | A local tool; passphrase + DPAPI binding for the vault, and a person's own password for the session, is proportionate. **TOTP two-factor is built and per person** — RFC 6238 on the standard library, checked against the RFC's own vectors, with the secret and the recovery-code hashes sealed on the person's row |
+| An email transport (invitations, password-reset links) | Nothing here sends mail, and a loopback desktop tool should not start. An owner creates the person with a temporary password and hands it over; a reset mints another. The lockout path from the machine itself is `tgsell users reset-password` |
+| A generic CRUD permission grid | Fifteen keys named after this application's own verbs — sell, import, reveal, turn the guard off — three roles that bundle them, and grants on top. A matrix of nouns × verbs would protect nothing this one does not |
 | Headless-browser automation of the mini app | More attack surface and more fragility than `requestWebView` + `httpx` (**D20**) |
 | Anti-detection or fingerprint work | Out of scope by design — this app starts at a finished account |

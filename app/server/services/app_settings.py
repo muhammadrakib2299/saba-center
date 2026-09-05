@@ -149,6 +149,49 @@ DEFINITIONS: tuple[Definition, ...] = (
         maximum=1440,
         unit="minutes",
     ),
+    Definition(
+        key="login_max_failures",
+        kind="int",
+        section="security",
+        label="Lock a sign-in after",
+        description=(
+            "Wrong passwords tolerated for one name, or from one address, before sign-in is "
+            "refused for the lockout period below. Refused attempts are written down as "
+            "locked, without the password being checked."
+        ),
+        env_var="TGSELL_LOGIN_MAX_FAILURES",
+        minimum=3,
+        maximum=20,
+        unit="attempts",
+    ),
+    Definition(
+        key="login_lockout_minutes",
+        kind="int",
+        section="security",
+        label="Keep it locked for",
+        description=(
+            "How long a locked name or address stays refused, and how far back the failures "
+            "are counted. A person's own lockout survives a restart."
+        ),
+        env_var="TGSELL_LOGIN_LOCKOUT_MINUTES",
+        minimum=1,
+        maximum=1440,
+        unit="minutes",
+    ),
+    Definition(
+        key="login_history_days",
+        kind="int",
+        section="security",
+        label="Keep sign-in history for",
+        description=(
+            "How long each sign-in attempt stays on record. The totals on a person's account "
+            "are kept for ever; this only prunes the per-attempt rows."
+        ),
+        env_var="TGSELL_LOGIN_HISTORY_DAYS",
+        minimum=30,
+        maximum=3650,
+        unit="days",
+    ),
     # ---------------------------------------------------------------- backup
     Definition(
         key="backup_daily_enabled",
@@ -334,6 +377,7 @@ def set_value(session: Session, key: str, raw: Any, *, actor: str = "operator") 
 
     new = _coerce(definition, raw)
     before = value(key)
+    actor = audit.resolve_actor(actor)
 
     row = session.get(SettingRow, PREFIX + key)
     if row is None:
@@ -371,6 +415,7 @@ def clear(session: Session, key: str, *, actor: str = "operator") -> dict:
     if definition is None:
         raise NotFoundError(f"{key} is not a setting this application can change.")
 
+    actor = audit.resolve_actor(actor)
     row = session.get(SettingRow, PREFIX + key)
     if row is not None:
         before = value(key)

@@ -2028,6 +2028,12 @@ export function MenuDivider() {
 
 /* ===================================================================== dialogs */
 
+// Both overlays are portalled to <body>, for the reason `Dropdown` already is: rendered in
+// place, a `position: fixed` scrim is positioned and clipped by whatever ancestor happens to
+// carry a transform, a filter or `overflow: hidden` — and every panel on these pages animates
+// in with a transform (`.rise`). Found on 2026-09-05 when the account page's claim dialog
+// opened inside its own card and was never seen.
+
 function useDismiss(onClose: () => void) {
   useEffect(() => {
     const layer = () => onClose();
@@ -2084,7 +2090,7 @@ export function Modal({
   useDismiss(onClose);
   const max = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl" }[width];
 
-  return (
+  return createPortal(
     <div
       className="scrim-in fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ background: "var(--scrim)" }}
@@ -2144,7 +2150,8 @@ export function Modal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -2175,7 +2182,7 @@ export function Drawer({
   bodyClassName?: string;
 }) {
   useDismiss(onClose);
-  return (
+  return createPortal(
     <div
       className="scrim-in fixed inset-0 z-40 flex justify-end"
       style={{ background: "var(--scrim)" }}
@@ -2216,7 +2223,8 @@ export function Drawer({
           </div>
         )}
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

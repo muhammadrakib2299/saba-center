@@ -726,6 +726,16 @@ class SessionOut(BaseModel):
     """A second factor is set up; a fresh unlock will require a code."""
     twofa_required: bool = False
     """The vault is open but this browser has not passed the code step yet."""
+    twofa_pending_id: str | None = None
+    """The sign-in waiting for its code, when there is one. Sent back with the code."""
+    users_exist: bool = False
+    """Somebody has claimed this installation. Until then the passphrase alone signs in."""
+    login_required: bool = False
+    """People exist and this browser holds no session: the sign-in form, not the passphrase."""
+    claim_required: bool = False
+    """No people yet. The holder of the passphrase session is invited to become the owner."""
+    user: UserOut | None = None
+    """Who this session belongs to. ``None`` for a passphrase-only session."""
     # Real facts about *this* connection, shown in the footer. For the loopback build they
     # say "you are connected locally"; deployed behind a proxy some day, the same fields
     # carry the real client. Never geo-invented — a loopback address has no city, and the
@@ -1915,3 +1925,280 @@ class NoticeOut(BaseModel):
     """The screen that can act on it."""
     at: Utc | None = None
     count: int = 0
+
+
+# --------------------------------------------------------------------------
+# People: who is signed in, what they may do, and every time they tried.
+#
+# Nothing here carries a password, a hash, a sealed factor or a token. `UserOut` is what
+# every screen gets; the request models take a password in and never hand one back — the
+# one exception, a *temporary* password issued by a reset, is shown once and audited.
+# --------------------------------------------------------------------------
+
+
+class TeamRef(BaseModel):
+    id: int
+    name: str
+
+
+class UserOut(BaseModel):
+    """One person, as every response carries them. No secret of any kind."""
+
+    id: int
+    username: str
+    email: str
+    phone: str = ""
+    full_name: str = ""
+    role: str
+    permissions: list[str]
+    """The resolved set — role plus grants. What the browser draws from; never what decides."""
+    extra_permissions: list[str] = []
+    active: bool
+    must_change_password: bool = False
+    twofa_enrolled: bool = False
+    avatar_at: Utc | None = None
+    login_count: int = 0
+    failed_login_count: int = 0
+    first_login_at: Utc | None = None
+    last_login_at: Utc | None = None
+    last_login_ip: str | None = None
+    last_failed_at: Utc | None = None
+    locked_until: Utc | None = None
+    password_changed_at: Utc | None = None
+    created_at: Utc
+    updated_at: Utc
+    deleted_at: Utc | None = None
+    teams: list[TeamRef] = []
+
+
+class UserCreateRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=32)
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+    phone: str | None = Field(default=None, max_length=32)
+    full_name: str | None = Field(default=None, max_length=120)
+    role: str = "member"
+    extra_permissions: list[str] = []
+    must_change_password: bool = True
+    """On by default: a password somebody else chose is a temporary one."""
+
+
+class UserPatchRequest(BaseModel):
+    username: str | None = Field(default=None, min_length=3, max_length=32)
+    email: str | None = Field(default=None, min_length=3, max_length=254)
+    phone: str | None = Field(default=None, max_length=32)
+    full_name: str | None = Field(default=None, max_length=120)
+    role: str | None = None
+    extra_permissions: list[str] | None = None
+    active: bool | None = None
+
+
+class ProfilePatchRequest(BaseModel):
+    username: str | None = Field(default=None, min_length=3, max_length=32)
+    email: str | None = Field(default=None, min_length=3, max_length=254)
+    phone: str | None = Field(default=None, max_length=32)
+    full_name: str | None = Field(default=None, max_length=120)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
+
+
+class TemporaryPasswordOut(BaseModel):
+    """Shown once, to the person who asked for the reset. Audited without the value."""
+
+    user_id: int
+    username: str
+    temporary_password: str
+
+
+class LoginRequest(BaseModel):
+    identifier: str = Field(min_length=1, max_length=254)
+    """A username or an email address; either is accepted, case-insensitively."""
+    password: str = Field(min_length=1, max_length=256)
+    passphrase: str | None = Field(default=None, max_length=256)
+    """The vault passphrase, needed only while the vault is locked."""
+
+    @field_validator("identifier", "passphrase", mode="before")
+    @classmethod
+    def _trim(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class ClaimRequest(BaseModel):
+    """Become the owner of an installation that has a vault and nobody yet."""
+
+    username: str = Field(min_length=3, max_length=32)
+    email: str = Field(min_length=3, max_length=254)
+    phone: str = Field(min_length=3, max_length=32)
+    password: str = Field(min_length=1, max_length=256)
+    full_name: str | None = Field(default=None, max_length=120)
+
+
+class SetupRequest(BaseModel):
+    """First run: the passphrase that protects the vault, and the owner who holds it.
+
+    The owner fields are optional so the older shape — a passphrase alone — still works;
+    without them the vault is created and the screen invites a claim next.
+    """
+
+    passphrase: str = Field(min_length=8, max_length=256)
+    username: str | None = Field(default=None, min_length=3, max_length=32)
+    email: str | None = Field(default=None, min_length=3, max_length=254)
+    phone: str | None = Field(default=None, max_length=32)
+    password: str | None = Field(default=None, max_length=256)
+    full_name: str | None = Field(default=None, max_length=120)
+
+    @field_validator("passphrase", mode="before")
+    @classmethod
+    def _trim(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class TwoFactorVerifyRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+    pending_id: str | None = None
+    """The sign-in this code completes. Absent for an unclaimed installation's own factor."""
+
+
+class PermissionOut(BaseModel):
+    key: str
+    label: str
+    description: str
+    owner_only: bool
+    roles: list[str]
+
+
+class SessionInfoOut(BaseModel):
+    session_id: str
+    created_at: Utc
+    expires_at: Utc
+    ip: str
+    device: str
+    current: bool
+
+
+class RevokedOut(BaseModel):
+    revoked: int
+
+
+class LoginEventOut(BaseModel):
+    id: int
+    user_id: int | None
+    identifier: str
+    username: str
+    email: str
+    at: Utc
+    status: str
+    reason: str | None
+    ip: str
+    user_agent: str
+    browser: str
+    os: str
+    device: str
+    session_id: str | None
+    logout_at: Utc | None
+    logout_reason: str | None
+
+
+class RecentDeviceOut(BaseModel):
+    browser: str
+    os: str
+    device: str
+    ip: str
+    first_seen: Utc
+    last_seen: Utc
+    count: int
+
+
+class DailyLoginOut(BaseModel):
+    """One calendar day (UTC) of one person's attempts. Every day in the window is present."""
+
+    day: str
+    success: int
+    failed: int
+    locked: int
+
+
+class LoginStatsOut(BaseModel):
+    """One person's sign-in figures. Their own, or an owner's view of theirs."""
+
+    user_id: int
+    username: str
+    total_success: int
+    total_failed: int
+    total_locked: int
+    failed_last_24h: int
+    success_last_7d: int
+    last_success_at: Utc | None
+    last_success_ip: str | None
+    last_success_device: str
+    last_failed_at: Utc | None
+    last_failed_reason: str | None
+    first_login_at: Utc | None
+    account_created_at: Utc
+    locked_until: Utc | None
+    recent_devices: list[RecentDeviceOut]
+    daily: list[DailyLoginOut] = []
+    """The last thirty days, oldest first, zero days included — what the activity tab draws."""
+
+
+class LoginActivityOut(BaseModel):
+    """The account page's Login activity tab in one call: figures, recent rows, live sessions."""
+
+    stats: LoginStatsOut
+    recent: list[LoginEventOut]
+    sessions: list[SessionInfoOut]
+
+
+class LoginOverviewOut(BaseModel):
+    success_24h: int
+    failed_24h: int
+    locked_24h: int
+    success_7d: int
+    failed_7d: int
+    locked_7d: int
+    success_total: int
+    failed_total: int
+    locked_total: int
+    people_signed_in_7d: int
+    unknown_names_7d: int
+
+
+class TeamMemberOut(BaseModel):
+    id: int
+    username: str
+    full_name: str = ""
+    role: str
+    active: bool
+    avatar_at: Utc | None = None
+
+
+class TeamOut(BaseModel):
+    id: int
+    name: str
+    description: str = ""
+    created_by: int | None = None
+    created_at: Utc
+    updated_at: Utc
+    member_count: int
+    members: list[TeamMemberOut] = []
+
+
+class TeamCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    description: str = Field(default="", max_length=500)
+
+
+class TeamPatchRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class TeamMemberRequest(BaseModel):
+    user_id: int
+
+
+# `SessionOut` names `UserOut`, which is declared below it. Resolve the reference now.
+SessionOut.model_rebuild()

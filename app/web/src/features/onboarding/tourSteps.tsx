@@ -31,14 +31,15 @@ export const MAIN_TOUR: TourStep[] = [
   {
     target: "nav",
     placement: "right",
-    title: "Three groups, in the order you use them",
+    title: "Four groups, in the order you use them",
     body: (
       <>
         <p>
           <strong className="text-ink">Trade</strong> is the day's work — stock, selling,
           prices. <strong className="text-ink">Money</strong> is what came in and from whom.{" "}
-          <strong className="text-ink">System</strong> is the machinery: imports, the audit
-          log, your own Telegram accounts, and settings.
+          <strong className="text-ink">People</strong> is who can sign in — owners see it,
+          members do not. <strong className="text-ink">System</strong> is the machinery:
+          imports, your own Telegram accounts, your account, settings, and the audit log.
         </p>
         <p className="mt-2">
           The badges are live: things waiting for you on Sell, files in quarantine on

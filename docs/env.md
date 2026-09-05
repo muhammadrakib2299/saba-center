@@ -133,6 +133,9 @@ Defaults are the code's own. Blank means unset, and unset is meaningful for the 
 | Variable | Default | What it is |
 |---|---|---|
 | `TGSELL_PASSPHRASE` | *(unset)* | **Development convenience only.** Unlocks the vault at startup without a prompt — which means the passphrase sits in plaintext beside the data it protects. Leave unset: a locked app can read no secret. |
+| `TGSELL_LOGIN_MAX_FAILURES` | `5` | Wrong passwords tolerated for one name, or from one address, inside the lockout window before sign-in is refused without the password being checked. **Changeable from Site Settings**; this is the starting value. |
+| `TGSELL_LOGIN_LOCKOUT_MINUTES` | `15` | How long that refusal lasts, and how far back the failures are counted. A person's own lockout survives a restart. Changeable from Site Settings. |
+| `TGSELL_LOGIN_HISTORY_DAYS` | `365` | How long each sign-in attempt stays in `login_events` before the daily prune. The totals on the person's row are kept for ever. Changeable from Site Settings. |
 | `TGSELL_LOG_LEVEL` | `INFO` | |
 | `TGSELL_LOG_JSON` | `true` | |
 

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ...infra.models import AuditEvent
 from ...services import notifications, onboarding, proxies, reporting
 from ...worker import enqueue
-from ..deps import db_session, require_operator
+from ..deps import db_session, require_operator, require_permission
 from ..schemas import AuditOut, NoticeOut, OnboardingOut, Page, ProxyHealthOut, TaskOut
 
 router = APIRouter(tags=["ops"])
@@ -37,7 +37,11 @@ def list_proxies(
     return [ProxyHealthOut(**row) for row in proxies.summary(session)]
 
 
-@router.post("/proxies/check", response_model=list[ProxyHealthOut])
+@router.post(
+    "/proxies/check",
+    response_model=list[ProxyHealthOut],
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
 def check_proxies(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
 ) -> list[ProxyHealthOut]:
@@ -66,7 +70,11 @@ def otp(session: Session = Depends(db_session), _: str = Depends(require_operato
     return reporting.otp_success(session)
 
 
-@router.get("/audit", response_model=Page[AuditOut])
+@router.get(
+    "/audit",
+    response_model=Page[AuditOut],
+    dependencies=[Depends(require_permission("audit.read"))],
+)
 def audit_log(
     entity: str | None = None,
     action: str | None = None,
@@ -139,7 +147,11 @@ def audit_log(
     )
 
 
-@router.get("/audit/actions", response_model=list[str])
+@router.get(
+    "/audit/actions",
+    response_model=list[str],
+    dependencies=[Depends(require_permission("audit.read"))],
+)
 def audit_actions(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
 ) -> list[str]:
@@ -155,7 +167,12 @@ def list_notifications(
     return [NoticeOut(**row) for row in notifications.collect(session)]
 
 
-@router.post("/backup", response_model=TaskOut, status_code=202)
+@router.post(
+    "/backup",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
 def run_backup(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
 ) -> TaskOut:

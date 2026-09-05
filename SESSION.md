@@ -13756,3 +13756,252 @@ it is the only part of this push that had never been executed anywhere before CI
 `app/web/src/features/inventory/RunsPage.tsx` ·
 `app/web/src/features/inventory/InventoryPage.tsx` · `app/web/src/api/client.ts` ·
 `tests/test_a_run_counts_as_it_goes.py` · `docs/API.md` · `docs/UI-UX.md` · `SESSION.md`.
+
+## 156 · 2026-09-05 — A person signs in, not a passphrase
+
+The brief arrived as a specification for a *User/Team Management & Profile System*, twenty
+sections long, and it spoke a language this project does not: **Board**, **Tenant**, **Access
+Key**, **Portal**, and a thing called **TUFER** that was to be found, understood and moved under
+the profile page. The first instruction in it was the right one — *do not start by blindly
+writing new code* — so the first hour was reading.
+
+### What was actually here
+
+Authentication was one secret and one word. The vault passphrase (`services/auth.py`) unwrapped
+the data key through Argon2id and, in the same call, issued the browser an in-memory session
+token; every audit row said `operator`. An optional TOTP factor was sealed under the
+installation-wide `settings.twofa` row. `api/deps.py` carried a `require_role` seam that nothing
+called, and PRODUCT.md §4 said, in as many words, *build the seam and ship one role*. Ninety-one
+mutating routes took `_: str = Depends(require_operator)` and a dozen of them read the returned
+string as `actor: str` and passed it into a service.
+
+**TUFER does not exist.** Not in the code, not in the fifteen documents, not in the audit
+folder, not in the 13,700 lines of this log. A case-insensitive search of the repository finds
+nothing. It is reported here as a fact rather than guessed at; nothing was invented to stand in
+for it, and the "move it under the profile" requirement is closed as *not applicable*.
+
+**Board and Tenant are the installation.** One database, one vault, one machine. There is no
+entity to isolate from another, so *tenant isolation* is a property this architecture has by
+construction rather than a `WHERE tenant_id = ?` that could be forgotten. The **Access Key is
+the passphrase**, and the decision the brief asked for — replace it, keep it for setup, keep it
+for joining, or keep it as an additional mechanism — answers itself once its job is understood:
+it *derives the encryption key*. Nothing else can. It cannot be replaced by a password without
+rewriting the vault, and it should not be: it stays the machine's key, and a **person** becomes
+what a session names (**D55**).
+
+### What was built
+
+**Four tables**, additive (`f2a9c4d7e1b3`): `users` (username and email with lower-cased unique
+keys, E.164 phone, an argon2id hash on the library the vault already uses, a role, named grants,
+a sealed per-person TOTP factor, the counters a sign-in screen wants, a lockout that survives a
+restart, soft deletion), `teams`, `team_members`, and `login_events` — one row per attempt
+whatever came of it, with the address, the browser and OS read off the User-Agent by a new pure
+module (`domain/user_agents.py`), the reason when it failed, and the sign-out stamped back onto
+the row that opened the session. Six indexes on the last, as asked.
+
+**The two facts stayed two, and a third joined them.** `unlocked` is still whether the process
+holds the key; `authenticated` is still whether this browser may act; `user` is now *who*.
+`auth.status()` reports all three plus `users_exist`, `login_required` and `claim_required`, and
+the gate in `App.tsx` has four faces: first run (passphrase and owner in one form), the
+passphrase alone for an installation nobody has claimed, the sign-in form (with the passphrase
+field appearing only while the vault is shut), and the code step.
+
+**The old path is untouched.** A vault with no `users` row unlocks with the passphrase exactly
+as it did this morning and gets a *legacy* session that may do everything. A banner across the
+shell offers to create the owner account; `POST /auth/claim` creates it, moves any
+installation-wide second factor onto it (only the owner could have enrolled it), ends every
+passphrase-only session, and signs the owner in. From then on the passphrase opens the vault for
+the process and issues no session. Every existing test that unlocks with the passphrase still
+passes without a line changed — 31 in `test_api.py` and `test_twofa_flow.py` alone.
+
+**Fifteen permissions, three roles, grants on top** (`services/permissions.py`). The keys are
+this application's own verbs — `sell.run`, `imports.run`, `inventory.write`, `vault.reveal`,
+`settings.manage`, `users.manage` — rather than a nouns × verbs grid. An owner holds all
+fifteen; an admin all but the three owner-only keys (grant a permission, manage admins, turn a
+protection off); a member starts with nothing beyond the screens and earns keys by grant. Every
+consequential route now carries `dependencies=[Depends(require_permission("…"))]` — fifty-nine
+decorators, patched by exact string so none was missed — and answers 403 without the key. The
+guards on people themselves live in `services/users.py`: nobody edits their own standing, an
+admin is managed only by an owner, an owner only by an owner, the last active owner cannot be
+deactivated, demoted or removed, and a deactivation ends the person's sessions on their very
+next request because the session is checked against the row every time.
+
+**Who did it, on every audit row, without touching the rows' writers.** Ninety-odd call sites
+pass `actor="operator"`. Rather than edit each, `services/audit.record` now resolves that
+literal — and `None` — from a context variable that a pure ASGI middleware (`main.ActorContext`)
+sets from the session cookie before anything else runs. It has to be a middleware: FastAPI runs
+sync dependencies and sync handlers in worker threads with a *copy* of the request context, so a
+value set in a dependency never reaches the handler. Verified by test: a member granted
+`settings.manage` changes `backup_keep`, and the audit row and the settings row both say `sam`.
+
+**A failed sign-in commits before it refuses.** The first run of the new tests found every
+failure row missing: the request raised, `db_session` rolled back, and the record of the
+brute force went with it. `_record_failure` and `_refuse_locked` now `session.commit()` before
+raising — the record *is* the outcome of that request — and the lockout test that clears the
+in-memory counters to simulate a restart passes because `users.locked_until` is on disk.
+
+**A second connection cannot see an uncommitted insert.** The second bug of the day: `claim`
+created the owner and then `status()` looked the new session up through `session_scope()` — a
+different connection — found no such user, revoked the token it had just issued, and, that
+being the last token, **locked the vault**. `principal_for` takes the request's own session now
+wherever the row may have been written in the same transaction.
+
+**The screens.** *My account* (`features/account/`): profile with a picture (PNG/JPEG under a
+megabyte, checked by its bytes, initials otherwise), the standing card, password change (the
+old one proves it is you; every other session of yours ends), the two-factor card moved here
+from Site Settings, *where you are signed in* with *sign out everywhere else*, and a login
+activity tab — four tiles, the last twenty attempts, the devices seen in thirty days. *Users*
+(`features/people/`): the table, the drawer with details, role, the grants checklist, the
+sign-in counters, deactivate / reset (a temporary password shown once, in a dialog, with a copy
+control) / remove (type the username), and *Add person*; a *Sign-in log* tab for everyone's
+attempts with the failed ones one click away. *Teams*: a card grid that opens with the one
+sentence the word needs — a team carries no permission. The rail grew a **People** group,
+drawn only for `users.read`, a **My account** item, and a chip at the foot naming the
+signed-in person; the lock button drops the key for *everyone* and is live only for owners and
+admins. Site Settings gained the three lockout settings and lost the 2FA card, with a pointer.
+
+**No email transport**, so no invitation email and no reset link: an owner creates a person
+with a temporary password and hands it over; the person is made to choose their own before any
+other page opens (`auth.password_change_required`). A forgotten *owner* password is recovered
+from the machine — `tgsell users reset-password`, `disable-2fa`, `create-owner`, `list`,
+`activate`, `deactivate`, `make-owner` — none of which needs the vault open.
+
+### Verified
+
+**49 new tests in five files**, every one of them red before it was green and three of them
+finding real bugs (above): `test_a_person_signs_in_not_a_passphrase` (the old path, claiming,
+first run, sign-in by either name in either case, wrong password and unknown name reading the
+same, logout, expiry written down, deactivation, the lockout and its survival of a restart, the
+locked vault, locking it for everyone, a person's second factor and the recovery code that
+works once, the installation-wide factor moving onto the owner, no password or hash anywhere in
+a response); `test_roles_are_enforced_on_the_server` (a member reads and changes nothing
+consequential, cannot see or touch anyone, cannot promote themselves through `/me`; a grant
+takes effect on the next request; an admin manages members and settings but not admins, grants
+or the guard; the last owner stays; deactivation ends a live session at once; a role change
+takes effect at once); `test_users_and_teams`; `test_every_login_is_written_down` (address,
+browser, OS and device on the row; reason and never the password; the sign-out stamp; the
+person's own activity; everyone's history and the totals; a lockout as its own row; the daily
+prune keeping the counters; the three site settings); `test_the_profile_is_the_persons_own`
+(including the actor on the audit row). The redaction sweep, the fixed-width timestamp sweep,
+the client-path contract and the docs-vs-build contract all pass against the new surface:
+33 endpoints and four tables documented in `API.md` and `DATABASE.md`. `ruff`, the secret scan
+over every changed file, `tsc --noEmit` and `npm run build` are clean. The migration was
+exercised against a **copy of the real `data/app.db`** first: `e7b2d4a91c63 → f2a9c4d7e1b3`,
+four tables, six indexes on `login_events`, nothing else touched.
+
+**The whole suite, afterwards: 1,353 passed, 5 skipped, 0 failed** (1,348 in the background
+run with the five docs-contract tests deselected, plus those five green on their own), in
+62 minutes on this machine.
+
+**The server needs a restart** — every part of this is Python. The UI is built and is already
+what the running process serves; against the old backend it degrades to the passphrase screen
+and behaves as before, and after the restart the banner appears.
+
+### Left open
+
+* **Not seen rendered.** Fourteen new or rewritten screens and dialogs, none of them looked at
+  in a browser: the running instance is the old process and restarting it was not mine to do
+  mid-day. The first thing to do after `run.cmd` is claim the installation and read every tab.
+* **The vault still locks with the last session**, and that now has a consequence stated in
+  D55: a sign-out that ends the last session means the next sign-in asks for the passphrase as
+  well, and a member who does not hold it needs an owner to open the vault first.
+* **Remote / TLS** would want `secure` on the cookie and a rethink of who opens the vault.
+* **TUFER** is closed as not found. If it exists somewhere outside this repository, that is
+  where it lives.
+
+### Files
+
+`app/server/domain/states.py` · `app/server/domain/user_agents.py` · `app/server/infra/models.py` ·
+`app/server/migrations/versions/f2a9c4d7e1b3_a_person_signs_in_not_a_passphrase.py` ·
+`app/server/config.py` · `app/server/services/app_settings.py` · `app/server/services/audit.py` ·
+`app/server/services/auth.py` · `app/server/services/users.py` ·
+`app/server/services/permissions.py` · `app/server/services/passwords.py` ·
+`app/server/services/login_history.py` · `app/server/api/deps.py` · `app/server/api/schemas.py` ·
+`app/server/api/routes/auth.py` · `app/server/api/routes/users.py` ·
+`app/server/api/routes/teams.py` · `app/server/api/routes/me.py` ·
+`app/server/api/routes/site_settings.py` · seven gated route modules · `app/server/main.py` ·
+`app/server/jobs.py` · `app/server/worker.py` · `app/server/cli.py` · `app/web/src/App.tsx` ·
+`app/web/src/api/client.ts` · `app/web/src/components/icons.tsx` ·
+`app/web/src/features/account/*` · `app/web/src/features/people/*` ·
+`app/web/src/features/settings/SiteSettings.tsx` · `app/web/src/features/onboarding/*` ·
+five test files · `docs/API.md` · `docs/DATABASE.md` · `docs/SECURITY.md` · `docs/PRODUCT.md` ·
+`docs/UI-UX.md` · `docs/ARCHITECTURE.md` · `docs/ROADMAP.md` · `docs/DECISIONS.md` ·
+`docs/TODO.md` · `docs/env.md` · `docs/OPERATIONS.md` · `docs/TECHNOLOGY.md` ·
+`docs/WORKFLOWS.md` · `.env.example` · `README.md` · `SESSION.md`.
+
+## 157 · 2026-09-05 — The account page, looked at
+
+The operator opened `/account` and `/account?tab=activity` on the restarted server and sent
+one line: *"looking so basic and poor, UI must be neat"*. They were right twice over.
+
+**What they actually saw** was worse than what §156 described. This installation has a vault
+and nobody has claimed it yet, so the session is passphrase-only — and the page's answer to
+that was a grey `EmptyState` in an otherwise empty panel: one sentence, no tabs, nothing to do.
+The `?tab=activity` link showed the identical box. The first impression of the whole feature
+was its emptiest state, drawn as an apology.
+
+**And the claimed version was generic.** Two cards, a form, a list of rows: the default account
+page any console draws, with none of this app's own vocabulary on it — no mark, no mono
+identifiers, no stamps beyond the role, tiles with a number and nothing under it, and a
+"Login activity" tab that was a table and four tiles with no rhythm to read.
+
+### What changed
+
+**One card, the way a ledger keeps an account.** The heading is the person: picture or initials
+at 76px, the name, the role and standing stamped beside it, and underneath, in the mono, the
+row number with the app's own mark — `№ 1` — and the handle they sign in with. The mark is
+not decoration: a person here is a numbered row in the same book as everything else, and the
+handle is an identifier, so it is set like one. The tabs are cut into the same card and the
+body sits on the page's paper inside it, so Profile, Security and Login activity read as pages
+of one account.
+
+**The empty seat.** A passphrase-only session now gets the same card with a dashed ring where
+the picture goes, *Nobody yet* stamped *passphrase session*, three sentences on what claiming
+changes and what it does not, and the one button that fills the seat. `ClaimDialog` and the
+owner fields moved out of `App.tsx` into `features/account/Claim.tsx` so the banner, the
+first-run screen and this page share one definition of what an owner is made of.
+
+**Profile** gained *What you can do*: permissions as stamps in words rather than keys (from
+`GET /permissions`), split into what the role carries and what was granted on top; an owner
+gets the one sentence instead of fifteen stamps that all mean "everything". *Standing* became a
+proper ledger of rows with stamps where the value is a state.
+
+**Security**: the password form carries a checklist that ticks itself as the person types —
+the four rules of `services/passwords.check_policy`, read off the screen rather than off an
+error. Sessions got device glyphs, the address in the mono, and a footer that says what a
+session is.
+
+**Login activity leads with the rhythm.** A new `daily` series on `LoginStatsOut` — thirty
+days, oldest first, every day present with its successes, failures and lockouts — drawn with the
+app's own `Bars`: one series in the accent ink, hover naming the date and both counts, a tick
+and no bar for a day with nothing. One series, so no legend; the failures live in the tile
+beside it, where a status colour is allowed to mean what it says. The four tiles carry
+breakdowns now (last week and first time; last day and last reason; the device; *this machine*
+for a loopback address), which is what a headline number needs to be worth a tile.
+
+**The dialog that never appeared.** The operator pressed *Create the owner account* and
+nothing happened. The dialog was rendering — inside the card, and the card animates in with a
+transform (`.rise`); a `position: fixed` scrim inside a transformed, `overflow-hidden` box is
+positioned by the box and clipped by it. `Dropdown` had met the same wall on 2026-09-03 and
+solved it by portalling to `<body>`; `Modal` and `Drawer` now do the same, which also covers
+every confirm dialog drawn inside a panel and the people drawer drawn inside a filled one. The
+account page's dialog is additionally rendered beside its card rather than in it.
+
+### Verified
+
+`tsc --noEmit` and `npm run build` clean; the client-path and docs-vs-build contracts pass;
+the daily series is asserted in `test_every_login_is_written_down` (thirty entries, ordered,
+today carrying the one success and the one failure, every other day zero). **Still not seen
+rendered** — the operator's screen is the only one this has been looked at on, and the next
+look is theirs.
+
+**The whole suite is running as this is committed** — the last complete run (§156: 1,353
+passed, 5 skipped) predates the daily series, a one-function backend change with its own test.
+Its result is recorded in the entry that follows, not claimed here.
+
+### Files
+
+`app/server/services/login_history.py` · `app/server/api/schemas.py` ·
+`app/web/src/api/client.ts` · `app/web/src/features/account/AccountPage.tsx` ·
+`app/web/src/features/account/Claim.tsx` · `app/web/src/App.tsx` ·
+`tests/test_every_login_is_written_down.py` · `docs/UI-UX.md` · `SESSION.md`.

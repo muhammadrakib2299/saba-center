@@ -21,23 +21,27 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, worker
 from .api import errors
+from .api.deps import SESSION_COOKIE
 from .api.routes import (
     accounts,
     buyers,
     health,
     imports,
+    me,
     ops,
     sales,
     sellers,
     selling,
     site_settings,
+    teams,
+    users,
 )
 from .api.routes import auth as auth_routes
 from .config import get_settings
 from .infra.db import iso_millis, session_scope
 from .infra.logging import configure_logging, get_logger
 from .schema import ensure_schema
-from .services import app_settings, settlement
+from .services import app_settings, audit, settlement
 from .services import auth as auth_service
 from .services.buyers import seed_buyers
 
@@ -77,6 +81,40 @@ class FixedWidthJSONResponse(JSONResponse):
 
 _worker_task: asyncio.Task | None = None
 _stop_event: asyncio.Event | None = None
+
+
+class ActorContext:
+    """Names the person behind every request, before anything else runs.
+
+    ``audit.record`` fills in ``actor`` from a context variable. It cannot be set inside a
+    dependency: FastAPI runs sync dependencies and sync route handlers in worker threads,
+    each with a *copy* of the request's context, so a value set in one never reaches the
+    next. A pure ASGI middleware runs in the request's own context, and every copy taken
+    afterwards inherits what it set. One in-memory lookup per request, no database.
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        cookie_header = next(
+            (value for key, value in scope.get("headers", ()) if key == b"cookie"), b""
+        ).decode("latin-1")
+        token = None
+        for part in cookie_header.split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == SESSION_COOKIE:
+                token = value
+                break
+        reset = audit.current_actor.set(auth_service.actor_for_token(token))
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            audit.current_actor.reset(reset)
+
 
 WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 
@@ -163,6 +201,7 @@ def create_app() -> FastAPI:
     )
 
     errors.install(app)
+    app.add_middleware(ActorContext)
 
     api_prefix = "/api/v1"
     app.include_router(health.router, prefix=api_prefix)
@@ -175,6 +214,9 @@ def create_app() -> FastAPI:
     app.include_router(ops.router, prefix=api_prefix)
     app.include_router(sellers.router, prefix=api_prefix)
     app.include_router(site_settings.router, prefix=api_prefix)
+    app.include_router(users.router, prefix=api_prefix)
+    app.include_router(teams.router, prefix=api_prefix)
+    app.include_router(me.router, prefix=api_prefix)
 
     if WEB_DIST.is_dir():
         # Mounted only when it is really there. `StaticFiles` raises at *construction* if the

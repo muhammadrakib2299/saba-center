@@ -70,15 +70,26 @@ Fixed left sidebar, grouped by what you are *doing*.
 │ MONEY              │                                                     │
 │  ▸ Sales           │                                                     │
 │  ▸ Buyers          │                                                     │
+│ PEOPLE             │   ← owners and admins only                          │
+│  ▸ Users           │                                                     │
+│  ▸ Teams           │                                                     │
 │ SYSTEM             │                                                     │
 │  ▸ Imports         │                                                     │
 │  ▸ Telegram accts  │   ← the accounts you sell *from*                    │
+│  ▸ My account      │   ← the person who is signed in                     │
 │  ▸ Settings        │                                                     │
 │  ▸ Activity log    │                                                     │
 │ ──────────────     │                                                     │
+│  ◉ rakib · Owner   │   ← who is signed in: account · sign out            │
 │  🔓  ☾  ⇤          │   ← lock · theme · collapse                         │
 └────────────────────┴────────────────────────────────────────────────────┘
 ```
+
+**People is drawn only for a person who may read it.** The group holds Users and Teams and
+appears for owners and admins (`users.read`); a member's rail simply has no such group,
+rather than a page that refuses. The chip above the rail foot names the signed-in person and
+opens their account or signs them out; the lock button beside it drops the key for
+*everyone* and is live only for owners and admins (`vault.lock`).
 
 **There is no Sell item.** Selling a selection starts from Inventory (tick rows → *Sell
 selected*), and a single manual sale from an account's own drawer — one door, not two. The
@@ -112,6 +123,7 @@ and scroll position survive.
 | `EmptyState` / `ErrorState` | One sentence, one action; the error variant carries the `code` and "copy diagnostics". |
 | `ConfirmDestructive` | Red header, plain-language consequence, the count, a scrollable list of exactly what is affected, type-to-confirm above the threshold. |
 | `StaleBadge` | Verification older than N days (**B5**). |
+| `Modal` / `Drawer` / `Dropdown` | **Portalled to the body** (2026-09-05, §157). Rendered in place, a `position: fixed` overlay is positioned and clipped by whatever ancestor carries a transform or `overflow: hidden` — and every panel animates in with one. The account page's claim dialog opened inside its own card and was never seen. |
 
 ## 4. Screens
 
@@ -996,9 +1008,12 @@ rows and no new colour.
 and `?tab=backup` all redirect to the first, because those are now *sections* of one page
 rather than tabs of their own.
 
-**Site Settings** is where seven values live that used to need a file edit and a restart: safe
-mode, the login-code hold, the staleness window, the session timeout, the retention window,
-and both backup settings. Each is written through `PUT /settings/{key}` into the `settings`
+**Site Settings** is where ten values live that used to need a file edit and a restart: safe
+mode, the login-code hold, the staleness window, the session timeout, the sign-in lockout
+(attempts and minutes), the sign-in history retention, the session-retention window, and both
+backup settings. Two-factor authentication **left this page** on 2026-09-05: it is per person
+now, on My account → Security. Turning a `danger_off` switch off is refused for anyone but an
+owner, and the page says so. Each is written through `PUT /settings/{key}` into the `settings`
 table, and the resolution order is **database override → `.env` → code default** — clearing
 one hands it back to the file. Saving is optimistic with a real rollback and a Saving→Saved
 flash; anything flagged `danger_off` confirms before it goes off.
@@ -1010,6 +1025,77 @@ redaction.
 **Exits** lists the exits **in service** — a row no held account dials through is retired and
 kept, not shown. **Scheduled work** shows each job, its age and whether it is due; the daily
 backup is the only one an operator can switch off.
+
+### 4.10 My account
+
+*Reshaped 2026-09-05 (§157) after the operator's review of the first cut: "looking so basic
+and poor".*
+
+**One card, the way a ledger keeps an account** (`features/account/AccountPage.tsx`). The
+heading of the card is the person: the picture or initials at 76px with *Change picture* under
+it, the name at 18px, the role and standing stamped beside it, and underneath — in the mono,
+because it is an identifier and not a name — the row number with the app's own mark (`№ 1`) and
+the handle they sign in with (`@rakib`). A third line carries the email and the phone with
+their glyphs; a fourth, in faint ink, says since when, when they last signed in and from what,
+and how many times. The tabs are cut into the same card, and the tab body sits on the page's
+paper inside it, so the three views read as pages of one account rather than three screens.
+
+**Profile.** *Details* — full name, username, email, phone in a two-column form with one
+*Save details* that stays disabled until something changed. Beside it *Standing*, a ledger of
+rows the person cannot edit (role, status, two-factor, teams, member since, last sign-in,
+password changed), and *What you can do*: the permissions they hold as stamps, in words rather
+than keys, split into what the role carries and what was granted on top — or, for an owner,
+the one sentence that says everything, including the three keys nobody else can be given.
+
+**Security.** The password form carries a checklist that ticks itself as the person types —
+ten characters, a letter and a digit, not their own name or address, typed the same twice — so
+the policy is read off the screen instead of off an error. The two-factor card that used to sit
+on Site Settings. *Where you are signed in*: every live session with a device glyph, the
+address in the mono, when it began and when it expires, this browser marked, and *Sign out
+everywhere else*.
+
+**Login activity** leads with the rhythm: *Sign-ins, last 30 days* as one bar per day in the
+accent ink (the app's own `Bars`, hover names the date and both counts; a day with a tick and no
+bar is a day with nothing), beside four tiles whose breakdowns say what the headline is made of
+— signed in (last week, first time), failed attempts (last day, last reason), last sign-in (the
+device), from (the address, *this machine* for loopback, or the lockout if there is one). Under
+them the last twenty attempts in the shared `LoginEventsTable` and the devices seen in thirty
+days with a copyable address. All of it the person's own, by construction.
+
+**A passphrase-only session gets the same card with an empty seat**: a dashed ring where the
+picture goes, *Nobody yet* stamped *passphrase session*, three sentences on what claiming
+changes and what it does not, and the one button that fills the seat. This is the page a person
+goes to when they wonder who the app thinks they are; the answer belongs here with its remedy,
+not in a grey box.
+
+A person signed in with a temporary password is sent here on arrival and can reach nothing
+else until the password is theirs; both Profile and Security say so in amber.
+
+### 4.11 Users and Teams
+
+Owners and admins only (`users.read` to look, `users.manage` to touch). **Users**
+(`features/people/UsersPage.tsx`) is a table — person with picture, email, role stamp, status
+stamp (active · deactivated · locked out · temporary password), two-factor, last sign-in,
+sign-ins with failures beside them, teams — filtered by a search box, a role segment and a
+status segment. A row opens the person in a drawer: details form, role select and the grants
+checklist (keys the role already carries are shown ticked and greyed; only an owner may tick
+more), a *Sign-ins* card with the counters and an expandable list of their recent attempts,
+and a *Standing* card — deactivate or reactivate, reset the password (a temporary one is shown
+once in a dialog with a copy control, never again), remove (type the username). What the
+person asking may not do is not drawn: an admin looking at an owner reads a note instead of
+buttons. *Add person* is a dialog — username, name, email, phone, role, a password to hand over,
+and a checkbox (on by default) making them choose their own at first sign-in. There is no
+invitation email, and the dialog says so.
+
+The **Sign-in log** tab (`audit.read`) is everyone's attempts: four tiles — signed in, failed and
+locked out over 24 hours with the week beside each, and *unknown names* this week, the figure
+that reads as someone guessing — over the same table with the person column added, a search
+across name, email, address and browser, and a result segment with *Failed* one click away.
+
+**Teams** (`features/people/TeamsPage.tsx`) is a card grid: name, what it is for, the faces in
+it with their role stamps, *Manage members* (a drawer with a picker of people not yet in it),
+edit and remove. The page opens with the one sentence the word needs: a team carries no
+permission of its own.
 
 ## 5. Forms
 

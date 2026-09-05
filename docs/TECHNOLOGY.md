@@ -10,7 +10,7 @@ Every choice justified against this project's constraints, not against a generic
    minutes per offer, and it must survive a crash.
 3. **Prices must be near-real-time**, because routing to the best buyer is where the money is.
 4. **Three transports**: chat bot, Telegram mini app, HTTP API — plus channel feeds.
-5. **One operator, one Windows machine, `127.0.0.1`.**
+5. **One Windows machine, `127.0.0.1`** — one operator until 2026-09-05, a few people signing in as themselves since, all on that machine (**D55**).
 6. **The stock is cheap and perishable** (~$67 live). Infrastructure that costs more to run
    than it protects is a bug.
 7. **One step is irreversible.** Correctness and auditability outrank throughput.
@@ -77,7 +77,7 @@ the `/start <payload>` message the client would have sent, and logs
 | Price parsing | **Hand-written pure functions + fixtures** | Three known formats, each a few lines, each with real sample lines as tests. A mis-parsed price mis-routes every account (**B29**). | A generic "smart" parser: unauditable, and wrong silently. |
 | Logging | **structlog → JSON lines + rotation** | Greppable per run and per offer; one scrubber processor enforces **I7**. | — |
 | Secrets | **`cryptography` (AES-GCM) + Windows DPAPI via `keyring`** | Encrypts 2FA passwords, `api_hash` and proxy credentials so a copied vault is not an instant dump (**R6**). | OS disk encryption alone is weaker: any local process can read the files. |
-| Testing | **pytest + pytest-asyncio** | 1,243 tests across 105 files against an in-memory Telegram. The classifier, parsers and routing are pure with a real corpus of captured replies, which is where the value is. | **Hypothesis is named here and not installed** — the property that would earn it ("no reply is `sold` unless a `sold` marker matched") is currently an example-based test. |
+| Testing | **pytest + pytest-asyncio** | 1,358 tests across 113 files against an in-memory Telegram. The classifier, parsers and routing are pure with a real corpus of captured replies, which is where the value is. | **Hypothesis is named here and not installed** — the property that would earn it ("no reply is `sold` unless a `sold` marker matched") is currently an example-based test. |
 | Quality | **Ruff** (lint + format), both gated in CI | Every module is annotated and `from __future__ import annotations` is universal, but **mypy is named here and not installed**, so nothing checks the annotations. Turning it on for `domain/` and `services/` — where the money and the destruction live — is the version of this row that would be true. | — |
 | Packaging | **pip + `requirements.txt`, pinned by version** | Every dependency is pinned to an exact version, which is most of what reproducibility needs on one machine. **There is no lockfile and no hashes**, so **T7**'s stated control is weaker than SECURITY.md claimed: a version pin trusts PyPI to keep serving the same artefact. | uv or Poetry with a hash-pinned lock, which is the fix if this ever matters. |
 
@@ -149,7 +149,7 @@ static files served by FastAPI — one process, one port, one log.
 | Scale | Changes | Unchanged |
 |-------|---------|-----------|
 | Today (100s of accounts, 3 buyers, 1 operator) | Nothing | — |
-| 1,000s of accounts, more buyers, 2–3 people | Roles and login; worker and listener as separate entrypoints; possibly Postgres | `domain/`, the ports, the vault layout, the API shape |
+| 1,000s of accounts, more buyers, 2–3 people | Worker and listener as separate entrypoints; possibly Postgres. (Roles and login shipped on 2026-09-05 — argon2id passwords on the same library the vault uses, no new dependency) | `domain/`, the ports, the vault layout, the API shape |
 | Multi-machine / unattended | Postgres + Redis queue; vault on network storage; Prometheus; TLS | Same |
 
 Every row is an adapter swap, and none of them touches `domain/`.

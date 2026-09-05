@@ -116,6 +116,13 @@ JOBS: tuple[Job, ...] = (
         needs_vault=True,
         description="Encrypted database and vault snapshot.",
     ),
+    Job(
+        kind="prune_login_history",
+        every=timedelta(days=1),
+        payload={},
+        description="Drop sign-in attempts older than the retention window. The totals on "
+        "each person's account are kept; only the per-attempt rows go.",
+    ),
 )
 
 

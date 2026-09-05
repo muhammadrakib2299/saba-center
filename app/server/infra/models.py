@@ -37,6 +37,7 @@ from ..domain.states import (
     CountrySource,
     ImportItemOutcome,
     Liveness,
+    LoginStatus,
     OfferStage,
     OfferState,
     QuarantineReason,
@@ -45,6 +46,7 @@ from ..domain.states import (
     SyncRunStatus,
     TaskState,
     Transport,
+    UserRole,
     Verdict,
 )
 from .db import UtcDateTime, utcnow
@@ -1125,3 +1127,147 @@ class SyncRun(Base):
     task_id: Mapped[int | None] = mapped_column(Integer)
 
     __table_args__ = (Index("ix_sync_runs_target", "target_type", "target_id", "started_at"),)
+
+
+# --------------------------------------------------------------------------
+# People: who is signed in, what they may do, and every time they tried.
+#
+# The vault passphrase was the whole of authentication until 2026-09-05 — one secret, one
+# anonymous "operator". These four tables put a *person* behind the session. The passphrase
+# keeps its one real job, unwrapping the data key, and stops being an identity (**D55**).
+# --------------------------------------------------------------------------
+
+
+class User(Base):
+    """One person with a sign-in. Never a Telegram account — those are `seller_accounts`."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(32))
+    username_key: Mapped[str] = mapped_column(String(48), unique=True)
+    """``username`` lower-cased — the column the UNIQUE constraint and every lookup use, so
+    ``Rakib`` and ``rakib`` are one person. A soft-deleted row's key is suffixed with its id
+    (``rakib#3``) to free the name; ``username`` itself is left as it was written."""
+    email: Mapped[str] = mapped_column(String(254))
+    email_key: Mapped[str] = mapped_column(String(270), unique=True)
+    phone: Mapped[str] = mapped_column(String(20), default="")
+    """E.164 with the ``+`` — a person's contact number, not stock. Never masked: it is
+    theirs, shown to them and to whoever manages them."""
+    full_name: Mapped[str] = mapped_column(String(120), default="")
+    password_hash: Mapped[str] = mapped_column(String(255))
+    """argon2id, via ``services/passwords``. Never plaintext, and no response model carries
+    it — ``TestRedaction`` walks the real OpenAPI document."""
+    role: Mapped[UserRole] = mapped_column(
+        _enum(UserRole, "user_role"), default=UserRole.MEMBER, index=True
+    )
+    extra_permissions: Mapped[list] = mapped_column(JSON, default=list)
+    """Named grants beyond the role — ``["sell.run"]`` lets a member start runs. An allow-list
+    of keys from ``services/permissions.PERMISSIONS``; unknown keys are refused at the edge."""
+    active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    """Set by a reset or a first sign-in with a temporary password. Until it is cleared the
+    person can reach nothing but their own account page."""
+    twofa_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """This person's sealed TOTP secret and recovery-code hashes, or NULL. Sealed with the
+    vault key under AAD ``users:twofa:<id>`` — the installation-wide ``settings.twofa`` row it
+    replaces moves here when the first owner claims the installation."""
+    avatar_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When a picture was last uploaded. The file lives in ``data/avatars/<id>``; NULL means
+    initials are drawn instead."""
+    login_count: Mapped[int] = mapped_column(Integer, default=0)
+    failed_login_count: Mapped[int] = mapped_column(Integer, default=0)
+    first_login_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    last_login_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    last_login_ip: Mapped[str | None] = mapped_column(String(64))
+    last_failed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    locked_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """A brute-force lockout that survives a restart. Attempts inside the window are refused
+    without the password being checked and are written down as ``locked``."""
+    password_changed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    """The user who created this one; NULL for the owner who claimed the installation."""
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+    """Soft deletion. The row stays because audit rows and login history name it."""
+
+    memberships: Mapped[list[TeamMember]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+
+class Team(Base):
+    """A named group of people. Grouping only: permissions belong to the person."""
+
+    __tablename__ = "teams"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    name_key: Mapped[str] = mapped_column(String(80), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+
+    members: Mapped[list[TeamMember]] = relationship(
+        back_populates="team", cascade="all, delete-orphan"
+    )
+
+
+class TeamMember(Base):
+    __tablename__ = "team_members"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    added_by: Mapped[int | None] = mapped_column(Integer)
+    added_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+    team: Mapped[Team] = relationship(back_populates="members")
+    user: Mapped[User] = relationship(back_populates="memberships")
+
+    __table_args__ = (UniqueConstraint("team_id", "user_id", name="uq_team_members_team_user"),)
+
+
+class LoginEvent(Base):
+    """One sign-in attempt, whatever came of it. Append-only, like `audit_events`.
+
+    A failed attempt against a name that matches nobody still gets a row — ``user_id`` NULL,
+    ``identifier`` kept — because a run of those *is* the thing this table exists to show.
+    The password itself is never here, in any form.
+    """
+
+    __tablename__ = "login_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    identifier: Mapped[str] = mapped_column(String(254), default="")
+    """What was typed into the first box — a username or an email — lower-cased."""
+    username: Mapped[str] = mapped_column(String(32), default="")
+    email: Mapped[str] = mapped_column(String(254), default="")
+    at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+    status: Mapped[LoginStatus] = mapped_column(_enum(LoginStatus, "login_status"), index=True)
+    reason: Mapped[str | None] = mapped_column(String(40))
+    """Why it failed — ``bad_password`` · ``unknown_user`` · ``inactive`` · ``twofa_failed``
+    · ``rate_limited`` · ``vault_locked`` — or NULL on success. Coarse on purpose: the
+    person who typed it is told less than this."""
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    user_agent: Mapped[str] = mapped_column(String(512), default="")
+    browser: Mapped[str] = mapped_column(String(40), default="")
+    os: Mapped[str] = mapped_column(String(40), default="")
+    device: Mapped[str] = mapped_column(String(16), default="")
+    session_id: Mapped[str | None] = mapped_column(String(24), index=True)
+    """The opaque id of the session this attempt opened, so the sign-out can be matched
+    back to it. Never the token."""
+    logout_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    logout_reason: Mapped[str | None] = mapped_column(String(24))
+    """``logout`` · ``expired`` · ``revoked`` · ``vault_locked`` · ``password_changed``."""
+
+    __table_args__ = (
+        Index("ix_login_events_user_at", "user_id", "at"),
+        Index("ix_login_events_status_at", "status", "at"),
+    )

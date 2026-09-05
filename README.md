@@ -17,7 +17,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > and each buyer's own books are read live — **near-real-time from buyer channels (every
 > minute), hourly from the bots** — and **ninety days of every buyer's bot conversation and
 > channel posts are kept per connected account**, topped up every six hours. The engine is
-> exercised by **1,243 tests (1,238 pass, 5 skipped)** across 105 files against an in-memory
+> exercised by **1,358 tests (1,353 pass, 5 skipped)** across 113 files against an in-memory
 > Telegram.
 >
 > **What made the automated path work** (§115–§117). The run was reading the login code with a
@@ -141,7 +141,16 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 
 **Security**
 - [x] Passphrase-sealed vault for every stored secret (no recovery — write it down)
-- [x] Passphrase-sealed **TOTP two-factor**
+- [x] **A person signs in, not a passphrase** (**D55**) — username or email and an argon2id
+      password; three roles (owner · admin · member) and named grants on top, enforced on the
+      server for every consequential route; teams; an account page with the picture, the
+      password, the second factor and *where you are signed in*. The passphrase keeps its one
+      job — unlocking the vault — and an installation nobody has claimed still opens with it
+      alone until an owner exists
+- [x] **Every sign-in attempt is written down** — success, failure and lockout, with the
+      address, the browser and the reason; per person on their own page, everyone's for an
+      owner, and a lockout after five wrong passwords that survives a restart
+- [x] **TOTP two-factor, per person**, sealed on their own row
 - [x] `safe_mode` stays on: no code path can sign an account out except a sale the operator confirmed — a hand-sale, or a live run whose buyer name was typed — and only for those accounts, one at a time, while each sells (**D48**). Nothing to switch, no `.env` edit, no restart
 - [x] **A run looks after itself** — one account's failure is recorded on that account and the next is offered; a failure after the number went over parks the account *held* with the reason; a full country is skipped, not fatal; the run row is always finished, and the worker never retries a run. The console re-opens from the URL (`/inventory?run=<id>` survives a reload) and from the Dashboard's *last run* line; *Mark as read* clears a reply nobody had looked at
 - [x] **A number can be offered twice, on purpose** — **B6** gives each number one offer per
@@ -170,13 +179,13 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Language | **Python 3.12 / 3.14** | Telethon is the mature Telegram MTProto client; the registrator is already Python. CI runs the suite on both. |
 | API | **FastAPI** | Typed request/response, loopback-only, async where it counts. |
 | ORM / schema | **SQLAlchemy 2.0** + **Alembic** | Typed models; migrations run at startup (desktop tool, no DBA). |
-| Database | **SQLite (WAL)** | Single operator, file-local, one writer + concurrent readers. |
+| Database | **SQLite (WAL)** | One machine, file-local, one writer + concurrent readers. |
 | Telegram | **Telethon 1.43** + **cryptg** | MTProto sign-in, chat reads, sends; fast crypto. |
 | Proxies | **python-socks** | Each account dials through its own SOCKS exit. |
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
 | Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 1,243 (1,238 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 1,358 (1,353 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
@@ -258,11 +267,13 @@ Every flow, end to end: [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md).
 
 ## On screen
 
-Nine screens behind one rail (plus the account detail page they open into): **Dashboard** (a getting-started checklist until the first live
+Twelve screens behind one rail (plus the account detail page they open into): **Dashboard** (a getting-started checklist until the first live
 sale), **Inventory** (the working table: country with flag, name and dial code; state; health;
 worth at today's best price; a pinned actions column, with a **Dead** tab), **Prices**,
-**Sales**, **Buyers**, **Imports**, **Activity log**, **Profile** (the Telegram accounts you
-sell *from* — connect one before anything else) and **Settings**. `Help` in the topbar starts
+**Sales**, **Buyers**, **Users** and **Teams** (who can sign in — owners and admins only),
+**Imports**, **Activity log**, **Telegram accounts** (the accounts you sell *from* — connect
+one before anything else), **My account** (you: profile, password, two-factor, login activity)
+and **Settings**. `Help` in the topbar starts
 a spotlight tour; `Ctrl+K` jumps anywhere or finds a number.
 
 The rail badges Inventory with the number of accounts that are **ready to sell** — live
@@ -328,7 +339,8 @@ run.cmd
 
 That creates the virtual environment if needed, starts the app on `http://127.0.0.1:8765` and
 opens it. On first run you choose a passphrase — it encrypts every stored secret and there is
-no recovery, so write it down. Restarting applies any pending database migrations at startup.
+no recovery, so write it down — and create your owner account, which is what you sign in with
+from then on. Restarting applies any pending database migrations at startup.
 
 From a fresh clone:
 
@@ -357,7 +369,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 1,243 tests
+.venv/Scripts/python.exe -m pytest                    # 1,358 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 
@@ -372,10 +384,10 @@ file would publish a live account.
 │   ├── server/               # FastAPI + worker: api · services · domain · infra
 │   │   ├── domain/           # PURE: phones, sidecars, price parsers, buyer messages, states
 │   │   ├── infra/            # db, models, vault, secrets, telegram gateway, logging
-│   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, audit
+│   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, users, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 1,243 tests, incl. acceptance against the real folders
+├── tests/                    # 1,358 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

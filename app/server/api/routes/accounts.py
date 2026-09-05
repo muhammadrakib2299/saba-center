@@ -25,7 +25,7 @@ from ...services import account_files as account_file_reader
 from ...services import audit, conversations, inventory, login_codes, manual_sales, readiness
 from ...services.inventory import AccountFilter
 from ...worker import enqueue
-from ..deps import db_session, require_operator, stale_before
+from ..deps import db_session, require_operator, require_permission, stale_before
 from ..downloads import attachment
 from ..schemas import (
     AccountConversationOut,
@@ -317,7 +317,11 @@ def readiness_summary(
     )
 
 
-@router.post("/reproxy:unreachable", response_model=dict)
+@router.post(
+    "/reproxy:unreachable",
+    response_model=dict,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
 def reproxy_unreachable(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
@@ -464,7 +468,11 @@ def account_files(
     return AccountFilesOut.model_validate(files, from_attributes=True)
 
 
-@router.post("/{phone}/reveal/{field}", response_model=SecretOut)
+@router.post(
+    "/{phone}/reveal/{field}",
+    response_model=SecretOut,
+    dependencies=[Depends(require_permission("vault.reveal"))],
+)
 def reveal_secret(
     phone: str,
     field: str,
@@ -499,7 +507,11 @@ def reveal_secret(
     return SecretOut(phone=account.phone, field=field, value=value.decode())
 
 
-@router.patch("/{phone}", response_model=AccountDetail)
+@router.patch(
+    "/{phone}",
+    response_model=AccountDetail,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
 def patch_account(
     phone: str,
     payload: AccountPatch,
@@ -549,7 +561,12 @@ def account_readiness(
     )
 
 
-@router.post("/{phone}/verify", response_model=TaskOut, status_code=202)
+@router.post(
+    "/{phone}/verify",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
 def verify(
     phone: str,
     session: Session = Depends(db_session),
@@ -567,7 +584,12 @@ def verify(
     return TaskOut.model_validate(task)
 
 
-@router.post("/{phone}/login-code", response_model=TaskOut, status_code=202)
+@router.post(
+    "/{phone}/login-code",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def login_code(
     phone: str,
     payload: LoginCodeRequest | None = None,
@@ -617,7 +639,11 @@ def manual_sale_state(
     return ManualSaleReservationOut(**found) if found else None
 
 
-@router.post("/{phone}/manual-sale/start", response_model=ManualSaleReservationOut)
+@router.post(
+    "/{phone}/manual-sale/start",
+    response_model=ManualSaleReservationOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def start_manual_sale(
     phone: str,
     payload: ManualSalePreviewRequest,
@@ -636,7 +662,11 @@ def start_manual_sale(
     )
 
 
-@router.post("/{phone}/manual-sale/handed-over", response_model=ManualSaleReservationOut)
+@router.post(
+    "/{phone}/manual-sale/handed-over",
+    response_model=ManualSaleReservationOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def manual_sale_handed_over(
     phone: str,
     session: Session = Depends(db_session),
@@ -652,7 +682,11 @@ def manual_sale_handed_over(
     return ManualSaleReservationOut(**manual_sales.note_handed_over(session, phone, actor=actor))
 
 
-@router.post("/{phone}/manual-sale/cancel", response_model=ManualSaleCancelOut)
+@router.post(
+    "/{phone}/manual-sale/cancel",
+    response_model=ManualSaleCancelOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def cancel_manual_sale(
     phone: str,
     session: Session = Depends(db_session),
@@ -662,7 +696,11 @@ def cancel_manual_sale(
     return ManualSaleCancelOut(**manual_sales.cancel(session, phone, actor=actor))
 
 
-@router.post("/{phone}/login-code/reveal", response_model=SecretOut)
+@router.post(
+    "/{phone}/login-code/reveal",
+    response_model=SecretOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def reveal_login_code(
     phone: str,
     session: Session = Depends(db_session),
@@ -698,7 +736,11 @@ def reveal_login_code(
     return SecretOut(phone=account.phone, field="login_code", value=code)
 
 
-@router.post("/{phone}/manual-sale/preview", response_model=ManualSalePreviewOut)
+@router.post(
+    "/{phone}/manual-sale/preview",
+    response_model=ManualSalePreviewOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def manual_sale_preview(
     phone: str,
     payload: ManualSalePreviewRequest,
@@ -711,7 +753,12 @@ def manual_sale_preview(
     )
 
 
-@router.post("/{phone}/manual-sale", response_model=ManualSaleOut, status_code=201)
+@router.post(
+    "/{phone}/manual-sale",
+    response_model=ManualSaleOut,
+    status_code=201,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def manual_sale(
     phone: str,
     payload: ManualSaleRequest,
@@ -737,7 +784,12 @@ def manual_sale(
     return ManualSaleOut(**result)
 
 
-@router.post("/{phone}/conversation-scan", response_model=TaskOut, status_code=202)
+@router.post(
+    "/{phone}/conversation-scan",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
 def start_conversation_scan(
     phone: str,
     payload: ConversationScanRequest,
@@ -767,7 +819,11 @@ def start_conversation_scan(
     return TaskOut.model_validate(task)
 
 
-@router.post("/{phone}/conversation-scan/cancel", response_model=ConversationScanCancelOut)
+@router.post(
+    "/{phone}/conversation-scan/cancel",
+    response_model=ConversationScanCancelOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
 def cancel_conversation_scan(
     phone: str,
     session: Session = Depends(db_session),
@@ -851,7 +907,12 @@ def export_conversations_csv(
     )
 
 
-@router.post("/{phone}/conversation-scan/rescan", response_model=TaskOut, status_code=202)
+@router.post(
+    "/{phone}/conversation-scan/rescan",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
 def rescan_conversations(
     phone: str,
     payload: ConversationScanRequest,
@@ -877,7 +938,9 @@ def rescan_conversations(
     return TaskOut.model_validate(task)
 
 
-@router.post("/bulk", response_model=dict)
+@router.post(
+    "/bulk", response_model=dict, dependencies=[Depends(require_permission("inventory.write"))]
+)
 def bulk(
     payload: BulkAction,
     session: Session = Depends(db_session),

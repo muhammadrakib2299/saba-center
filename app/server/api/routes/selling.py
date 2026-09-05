@@ -34,7 +34,7 @@ from ...services import audit as audit_service
 from ...services import buyers as buyers_service
 from ...services import pricing, selling
 from ...worker import enqueue
-from ..deps import db_session, require_operator
+from ..deps import db_session, require_operator, require_permission
 from ..schemas import (
     LiveOfferOut,
     LiveRunOut,
@@ -67,7 +67,11 @@ router = APIRouter(tags=["selling"])
 # ------------------------------------------------------------------- prices
 
 
-@router.post("/buyers/{key}/prices", response_model=dict)
+@router.post(
+    "/buyers/{key}/prices",
+    response_model=dict,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
 def ingest_prices(
     key: str,
     payload: PriceIngestRequest,
@@ -88,7 +92,11 @@ def ingest_prices(
     }
 
 
-@router.post("/buyers/{key}/prices/refresh", response_model=PriceSyncOut)
+@router.post(
+    "/buyers/{key}/prices/refresh",
+    response_model=PriceSyncOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 async def refresh_prices(key: str, _: str = Depends(require_operator)) -> PriceSyncOut:
     """Ask this buyer for its price list now, through your connected account."""
     from ...services.price_sync import sync_one
@@ -96,7 +104,11 @@ async def refresh_prices(key: str, _: str = Depends(require_operator)) -> PriceS
     return PriceSyncOut(**(await sync_one(key)).as_dict())
 
 
-@router.post("/prices/refresh", response_model=PriceSyncOut)
+@router.post(
+    "/prices/refresh",
+    response_model=PriceSyncOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 async def refresh_all_prices(_: str = Depends(require_operator)) -> PriceSyncOut:
     """Ask every active buyer, and read every attached channel."""
     from ...services.price_sync import sync_all
@@ -189,7 +201,11 @@ def overview(
 # --------------------------------------------------------------------- runs
 
 
-@router.post("/sell/runs/preview", response_model=RunPreviewOut)
+@router.post(
+    "/sell/runs/preview",
+    response_model=RunPreviewOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def preview_run(
     payload: RunPreviewRequest,
     session: Session = Depends(db_session),
@@ -380,7 +396,12 @@ def internal_reconciliation(
     return ReconcileInternalOut(**settlement.reconcile_internal(session))
 
 
-@router.post("/offers/{offer_id}/settle", response_model=TaskOut, status_code=202)
+@router.post(
+    "/offers/{offer_id}/settle",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def settle_offer(
     offer_id: int,
     session: Session = Depends(db_session),
@@ -398,7 +419,12 @@ def settle_offer(
     return TaskOut.model_validate(task)
 
 
-@router.post("/sell/runs", response_model=TaskOut, status_code=202)
+@router.post(
+    "/sell/runs",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def start_run(
     payload: RunRequest,
     session: Session = Depends(db_session),
@@ -774,7 +800,11 @@ def live_run(
     )
 
 
-@router.post("/sell/runs/{run_id}/stop", response_model=RunOut)
+@router.post(
+    "/sell/runs/{run_id}/stop",
+    response_model=RunOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def stop_run(
     run_id: int,
     session: Session = Depends(db_session),
@@ -792,7 +822,11 @@ def stop_run(
     return _run_out(run, keys, booked_by_run(session, [run.id]), _sellers_map(session))
 
 
-@router.post("/offers/{offer_id}/review", response_model=dict)
+@router.post(
+    "/offers/{offer_id}/review",
+    response_model=dict,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def review_offer(
     offer_id: int,
     payload: ReviewRequest | None = None,
@@ -819,7 +853,11 @@ def review_offer(
     return {"offer_id": offer_id, "reviewed_at": offer.reviewed_at}
 
 
-@router.post("/prices/alerts/{alert_id}/ack", response_model=dict)
+@router.post(
+    "/prices/alerts/{alert_id}/ack",
+    response_model=dict,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def acknowledge_alert(
     alert_id: int,
     session: Session = Depends(db_session),
@@ -971,7 +1009,12 @@ def test_marker(
     )
 
 
-@router.post("/buyers/{key}/markers", response_model=MarkerOut, status_code=201)
+@router.post(
+    "/buyers/{key}/markers",
+    response_model=MarkerOut,
+    status_code=201,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
 def add_marker(
     key: str,
     payload: MarkerRequest,
@@ -1003,7 +1046,11 @@ def add_marker(
     )
 
 
-@router.delete("/buyers/{key}/markers/{marker_id}", response_model=dict)
+@router.delete(
+    "/buyers/{key}/markers/{marker_id}",
+    response_model=dict,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
 def retire_marker(
     key: str,
     marker_id: int,

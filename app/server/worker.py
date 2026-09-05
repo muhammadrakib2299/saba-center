@@ -704,6 +704,17 @@ def _purge_sessions(_payload: dict[str, Any]) -> dict[str, Any]:
     return purge_due()
 
 
+@handler("prune_login_history")
+def _prune_login_history(_payload: dict[str, Any]) -> dict[str, Any]:
+    from .infra.db import session_scope
+    from .services import login_history
+    from .services.app_settings import value
+
+    with session_scope() as session:
+        removed = login_history.prune(session, days=int(value("login_history_days")))
+    return {"removed": removed}
+
+
 @handler("backup")
 def _backup(_payload: dict[str, Any]) -> dict[str, Any]:
     from .services.app_settings import value

@@ -426,14 +426,16 @@ app/server/
 ├── api/
 │   ├── deps.py  errors.py  schemas.py
 │   └── routes/  accounts.py  auth.py  buyers.py  health.py  imports.py
-│                ops.py  sales.py  sellers.py  selling.py
+│                me.py  ops.py  sales.py  sellers.py  selling.py  site_settings.py
+│                teams.py  users.py
 ├── services/
 │   ├── inventory.py  importing.py  selling.py  buyers.py  pricing.py  price_sync.py
 │   ├── manual_sales.py  settlement.py  verification.py  conversations.py
 │   ├── conversation_export.py  chat_export.py   # files out: metadata rows · one chat, live
 │   ├── readiness.py  proxies.py  proxy_refresh.py  sellers.py  reconciliation.py
 │   ├── reporting.py  notifications.py  onboarding.py  safety.py  retention.py
-│   └── backup.py  auth.py  audit.py
+│   ├── backup.py  auth.py  audit.py  app_settings.py
+│   └── users.py  permissions.py  passwords.py  login_history.py   # people (D55)
 ├── domain/                  # PURE — no I/O, no session, no Telethon
 │   ├── classifier.py        # markers → verdict, fixed kind order (B10)
 │   ├── states.py            # every StrEnum: availability, liveness, verdicts, scan states
@@ -441,12 +443,13 @@ app/server/
 │   ├── routing.py           # best buyer + reason (B30)
 │   ├── sidecar.py           # the 37-key sidecar → Proxy/credential (C4, V3)
 │   ├── credential.py  buyer_messages.py  phones.py  money.py  errors.py
+│   ├── user_agents.py       # a User-Agent → browser · os · device, for the sign-in record
 ├── infra/
 │   ├── db.py  models.py     # engine, session, ORM — one module each
 │   ├── telegram/            # gateway.py (port) · telethon_gateway.py · fake.py
 │   │                        #   ← the ONLY place Telethon is imported
 │   ├── vault.py  secrets.py  logging.py
-└── migrations/              # alembic — 39 revisions, head d3f81a6c05b7
+└── migrations/              # alembic — 41 revisions, head f2a9c4d7e1b3
 ```
 
 ### Two contracts that live below every layer
@@ -460,12 +463,23 @@ through a route's `response_model` before any response class is reached, so for 
 endpoint that class never fired and Pydantic's spelling went out — including `…T15:31:21Z`
 with the fraction dropped, which is the pair that sorts backwards as text in `/audit`.
 
-**Seven settings the operator can change without a restart.**
+**Ten settings the operator can change without a restart.**
 `services/app_settings.py` holds an allow-list of definitions and resolves each key
 *database override → environment → code default*, cached for two seconds and written through
 on change. A key with no definition has no route at all, which is what keeps the kookeey
-secrets unaddressable — a 404, not a redaction. `safe_mode` is one of the seven, which is why
+secrets unaddressable — a 404, not a redaction. `safe_mode` is one of the ten, which is why
 there is no `--safe-mode` flag anywhere.
+
+**Who is acting is resolved once, before anything else runs.** `main.ActorContext` is a pure
+ASGI middleware that reads the session cookie, looks the token up in memory and sets
+`services/audit.current_actor` in the request's own context — the only place it *can* be
+set, because FastAPI runs sync dependencies and sync handlers in worker threads with a copy of
+that context, and a value set in a dependency never reaches the handler. `audit.record` then
+fills in the name for every route that still passes the literal `operator`, so a hundred
+call sites learned who was calling without being touched. `api/deps.py` builds on the same
+lookup: `require_operator` (anyone signed in; returns the name every old route took as
+`actor: str`), `require_principal` (the person with their resolved permissions) and
+`require_permission(...)` (refused with a 403 without the key).
 
 **There is no `listener/` and no `events/`.** The channel listener is part of `price_sync`,
 and there is no event bus — see §9. **There is no `offer_machine.py`**: legal transitions are
@@ -486,6 +500,10 @@ app/web/src/
 └── features/                # one folder per screen
     ├── dashboard/  inventory/  sell/  prices/  sales/  buyers/
     ├── imports/  activity/  profile/  settings/  onboarding/  lab/
+    ├── account/                 # the signed-in person: AccountPage, Claim (the owner form and
+    │                            # dialog), TwoFactor, Avatar, LoginEventsTable, session.ts
+    │                            # (the permissions the rail reads)
+    └── people/                  # UsersPage (people + the sign-in log), TeamsPage
 ```
 
 Layers are directories, so an illegal import shows up in a diff. The frontend is
@@ -505,7 +523,7 @@ asserts each one exists in the OpenAPI document. A renamed route fails the build
 | Queue | Tasks table with leases | Same table, or swap the `queue` port |
 | Buyers | 3 active + 1 dormant | *n* — they are rows |
 | Transports | bot chat, mini app (read), HTTP API, channel | A sell-side buyer API is a fourth adapter |
-| Auth | Passphrase + local cookie | Users, roles, TLS — the `require_role` seam exists |
+| Auth | People: username/email + argon2id password, three roles and named grants, per-person TOTP; the passphrase stays the vault key (**D55**) | TLS and remote access — the cookie flips `secure`, the `Host` check relaxes, nothing else moves |
 | Concurrency | 1 selling conversation | Per-buyer concurrency; the account lease already prevents the dangerous case |
 
 Nothing in the right-hand column touches `domain/`. That is the test of whether the layering

@@ -394,7 +394,7 @@ planning meeting and would be waste.
 | An ML or fuzzy classifier | Regex markers are auditable, testable and explainable to the person whose account was destroyed. "The model was 0.87 confident" is not a defence |
 | A headless browser to drive the mini app | `requestWebView` + `httpx` is smaller, faster and less fragile (**D20**) |
 | Automating the mini app *before* the capture | Driving an undocumented API blind next to a `log_out()` is the exact combination this design prevents |
-| Multi-user, RBAC matrices, SSO, MFA | One human. The seam is built; the machinery is not |
+| SSO, a generic RBAC matrix | A local tool. **People, roles, grants and per-person MFA shipped on 2026-09-05** (**D55**) — three roles, fifteen keys named after this app's own verbs, and the passphrase kept as the vault key. What is still not built is an identity provider, and a nouns × verbs grid that would protect nothing the keys do not |
 | A generic plugin system for buyers | Buyers are rows: transport, commands, dialogue, markers, prices |
 | Hosted error tracking | Traces carry phone numbers and buyer text (**T4**) |
 | A mobile app, a public API, webhooks | Nothing outside this machine should learn about this inventory |
@@ -405,6 +405,7 @@ planning meeting and would be waste.
 | Charts beyond the three that answer a decision | Dashboards nobody acts on are maintenance with no return |
 | i18n | One operator, one language. The requirement is UTF-8 correctness (**V6**), which is not the same thing |
 
-**Build the seam, not the feature:** roles, a second worker process, Postgres, remote access,
-cost/margin reporting, clear-2FA, a sell-side buyer API. Each is one adapter or one column
+**Build the seam, not the feature:** a second worker process, Postgres, remote access,
+cost/margin reporting, clear-2FA, a sell-side buyer API. (Roles were the first seam to be
+cashed in, on 2026-09-05.) Each is one adapter or one column
 away, and none earns its keep on day one.

@@ -43,6 +43,18 @@ The system enforces the gate; the reading is the operator's job and cannot be au
 
 ## 3. Incident playbook
 
+**Somebody cannot sign in.** Read the Sign-in log (Users → Sign-in log, or
+`GET /login-history?status=failed`): the reason column says *wrong password*, *no such
+person*, *account deactivated*, *wrong code* or *too many attempts*. A lockout clears itself
+after `login_lockout_minutes`; an owner clears it sooner with a password reset (Users → the
+person → *Reset password*), which mints a temporary password shown once and makes them choose
+their own. *Vault was locked* means the last session had ended and the vault locked with it:
+the sign-in form then asks for the passphrase as well, and a member who does not hold it
+needs an owner to sign in first. **The owner is locked out** — forgotten password, lost
+phone: from the machine itself, `tgsell users reset-password <username>` or
+`tgsell users disable-2fa <username>`; neither needs the vault open. An installation with no
+owner at all is created with `tgsell users create-owner <username> --email … --phone …`.
+
 **A run was queued and nothing happened.** The run row is created when the worker *claims*
 the task, not when the button is pressed, so until then there is no console to open. Inventory
 shows a strip with the queue depth and a *Stop waiting* button. `sell_run` is claimed ahead of
@@ -150,6 +162,7 @@ waiting out a full period.
 | `verify_sweep` | Every 12 h | Liveness refresh, dead rate per country, the decay curve (**M9**) |
 | `purge_sessions` | Daily | Shreds revoked `.session` copies past retention; sidecars kept (**B22**) |
 | `backup` | Daily | Encrypted DB + vault archive, retention applied |
+| `prune_login_history` | Daily | Drops `login_events` rows older than `login_history_days` (default 365). The counters on each person's row — sign-ins, failures, first and last — are kept for ever |
 
 Every job writes a row the Dashboard reads, so a silently dead job shows as an ageing
 timestamp rather than an absence.

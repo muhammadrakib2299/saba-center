@@ -7,8 +7,20 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-05** (SESSION.md §138 — **the page knew the answer and made you tick
-it anyway**. Four fixes on `/inventory?availability=sellable`, all the same shape: the app
+Last updated: **2026-09-05** (SESSION.md §157 — **the account page, looked at**. The operator's
+review of the first cut was *"looking so basic and poor"*, and what they had seen was its
+emptiest state drawn as an apology: one card now, the way a ledger keeps an account, with the
+empty seat and the claim button on it, permissions in words, a password checklist that ticks
+itself, and thirty days of sign-ins as bars. The claim dialog then opened inside its own
+animating card and was never seen — `Modal` and `Drawer` are portalled to the body now, as
+`Dropdown` already was. Still open: **the installation is unclaimed** — press *Create the owner
+account* on `/account` or the banner; nothing else changes until that is done; the new screens
+have still only been seen on the operator's monitor; remote/TLS would want the `secure` cookie
+and a rethink of who opens the vault; there is no email transport, so an invitation is a
+temporary password handed over. §156 — **a person signs in, not a passphrase**. Accounts,
+three roles with named grants, teams, an account page, per-person two-factor and a sign-in
+history, on top of the passphrase rather than instead of it (**D55**). §138 — **the page knew the answer and
+made you tick it anyway**. Four fixes on `/inventory?availability=sellable`, all the same shape: the app
 already knew and the screen made the operator work it out. The rows `readiness.evaluate` calls
 *ready* are ticked on arrival (§129's request, open six sessions), with the split stated beside
 the paging and *ready for nobody* said in a banner when no connected account could carry an

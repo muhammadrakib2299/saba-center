@@ -6,7 +6,7 @@ the reason, what it costs, what would overturn it.
 All **Accepted**. P0–P7 are shipped and the automated path has sold: **17 accounts** offered,
 handed over, signed out and settled by live runs against real buyers on 2026-09-01–02, worth
 **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not).
-1,243 tests, 39 migrations, schema head `d3f81a6c05b7`.
+41 migrations, schema head `f2a9c4d7e1b3`; the test count is in `README.md`.
 
 ---
 
@@ -1077,3 +1077,57 @@ which offer is *current*. The rule is stated once in each and asserted in
 the board's, not invent a third.
 **Reconsider if:** a run ever puts more than one account in flight. The card shows exactly one,
 which is true today and would become a lie by omission the moment `sell_run` fans out.
+
+### D55 — A person signs in; the passphrase stays the key to the vault
+
+*2026-09-05, adding people to an installation that had one anonymous operator (SESSION §156).*
+
+**The problem it replaces.** Authentication was one secret and one word: the vault passphrase
+opened everything, and every audit row said `operator`. Right for one human on one machine —
+PRODUCT.md §4 said so, and asked only that the seam be built. The brief that arrived asked for
+accounts, roles, teams, a profile and a sign-in history, and it arrived speaking a vocabulary
+this project does not have: *Board*, *Tenant*, *Access Key*, *Portal*, *TUFER*. Nothing here
+is called any of those. The mapping had to be decided before a line was written.
+
+**The choice.** The passphrase **is** the access key, and it keeps its one real job: it derives
+the data key (`infra/secrets`), and nothing else can. It is not replaced by a password and it
+does not become an identity. A **person** — `users`: username, email, phone, an argon2id
+password, a role, named grants — is what a session names from now on. Two facts the code had
+always kept apart, `unlocked` (the process holds the key) and `authenticated` (this browser
+may act), simply acquired a third: *who*. There is one installation per database, so *Board*
+and *Tenant* are the installation, *Board Owner* is the first person to claim it, and
+tenant isolation is a property the architecture has by construction rather than a query
+filter. **TUFER does not exist** anywhere in the repository — code, docs, session log — and
+nothing was invented to stand in for it.
+
+**The path that existed still exists.** A vault with no `users` row opens with the passphrase
+alone and is handed a *legacy* session that may do everything, exactly as on the morning this
+shipped. The banner invites whoever holds it to claim the installation; the moment an owner
+exists the passphrase stops issuing sessions and the sign-in form takes over. No data was
+migrated to get there — the migration is additive — and an installation-wide second factor,
+if one was enrolled, moves onto the owner at claim because only the owner could have
+enrolled it.
+
+**What a role means is a bundle of keys, not a grid.** Fifteen permissions named after this
+application's own verbs — `sell.run`, `imports.run`, `vault.reveal`, `safety.override` — three
+roles that bundle them, and grants on top for the member who needs one more thing. Three keys
+belong to the owner and cannot be given away: granting permissions, managing admins, turning
+a protection off. Every consequential route carries `require_permission(...)`; the browser
+reads the resolved set to decide what to draw and decides nothing.
+
+**The vault still locks with the last session.** An unattended unlocked app is an unattended
+vault (SECURITY §4), and that rule predates people. Its consequence is stated rather than
+hidden: after a sign-out that ended the last session, the next sign-in asks for the
+passphrase as well as the password, and a member who does not hold the passphrase needs an
+owner to have opened the vault first. The passphrase is the machine's key; opening it is an
+owner's act.
+
+**Cost:** two credentials on the sign-in form when the vault is shut; a person's first sign-in
+after a restart is two fields, not one. A hundred routes still pass `actor="operator"`, and
+the name is filled in by a request middleware rather than by each of them — a mechanism worth
+knowing about when reading an audit row. No email transport, so an invitation is a temporary
+password handed over in person, and a forgotten owner password is recovered from the machine
+(`tgsell users reset-password`).
+**Reconsider if:** the app is ever put behind TLS for more than one machine — then the vault
+should probably open once per process from the owner's own credential rather than from a
+passphrase typed into every browser, and `secure` on the cookie flips first.

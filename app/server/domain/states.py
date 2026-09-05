@@ -331,3 +331,26 @@ class SyncRunStatus(StrEnum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+
+
+class UserRole(StrEnum):
+    """Who a signed-in person is to this installation.
+
+    Three roles ship; the permission matrix in ``services/permissions.py`` is what each one
+    means, and a person may additionally carry named grants beyond their role. The seam
+    PRODUCT.md §4 asked for — one dependency, one column — is what this is.
+    """
+
+    OWNER = "owner"
+    ADMIN = "admin"
+    MEMBER = "member"
+
+
+class LoginStatus(StrEnum):
+    """What one sign-in attempt came to. One row per attempt, whatever happened."""
+
+    SUCCESS = "success"
+    FAILED = "failed"
+    LOCKED = "locked"
+    """Refused without checking the password: the identifier or the address is in a
+    lockout window. Counted separately from ``failed`` so a brute-force reads as one."""

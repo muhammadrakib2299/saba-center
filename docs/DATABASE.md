@@ -37,6 +37,9 @@ imports ──< accounts >── proxies
                             seller_accounts ──< conversation_scans >── accounts
                                                        └──< account_conversations
 
+users ──< team_members >── teams
+  └──< login_events                              (every sign-in attempt)
+
 tasks · audit_events · settings · sync_runs      (no parents)
 ```
 
@@ -505,11 +508,13 @@ so it cannot drift from reality.
 ### 3.20 `settings`
 
 `key` · `value` (JSON) · `updated_at` · `updated_by`. Operator-tunable preferences —
-**seven** operator-tunable settings under the `config.` prefix — `safe_mode`,
+**ten** operator-tunable settings under the `config.` prefix — `safe_mode`,
 `otp_submit_delay_seconds`, `verification_stale_days`, `session_ttl_minutes`,
+`login_max_failures`, `login_lockout_minutes`, `login_history_days`,
 `backup_daily_enabled`, `backup_keep`, `retention_days` — plus the rows the system writes for
 itself: `vault.key` (the **wrapped vault key**, `updated_by = operator`), `twofa` (the sealed
-TOTP secret and recovery-code hashes), `settlement.token_secret` (minted on first use), the
+TOTP secret and recovery-code hashes of an installation **nobody has claimed yet** — it moves
+onto the first owner's `users.twofa_enc` at claim, **D55**), `settlement.token_secret` (minted on first use), the
 reconciliation watermark per buyer, and the scheduler's `job.last_run.*` stamps.
 
 **No plaintext secrets** — the two that live here are sealed with the passphrase-derived key,
@@ -615,6 +620,56 @@ a post carries also land in `buyer_price_history` under the post's **own** date 
 `source = channel_post` — the price table flattens a channel to one price per country stamped
 when it was *read* (**D26**); this is the line behind it.
 
+### 3.26 `users`
+
+*Rules: D55*
+
+One person with a sign-in — never a Telegram account, which is `seller_accounts`. `id` ·
+`username` · `username_key` (lower-cased, **UNIQUE**; a soft-deleted row's key is suffixed
+`#<id>` so the name is free again) · `email` · `email_key` (same) · `phone` (E.164 with the
+`+`, or empty) · `full_name` · `password_hash` (**argon2id**, `services/passwords`) · `role`
+(`owner · admin · member`, CHECK) · `extra_permissions` (JSON list of grantable keys from
+`services/permissions.PERMISSIONS`) · `active` · `must_change_password` · `twofa_enc` (the
+sealed TOTP secret and recovery-code hashes, AAD `users:twofa:<id>`, or NULL) · `avatar_at`
+(the file lives in `data/avatars/<id>.img`) · `login_count` · `failed_login_count` ·
+`first_login_at` · `last_login_at` · `last_login_ip` · `last_failed_at` · `locked_until` (a
+brute-force lockout that survives a restart) · `password_changed_at` · `created_by` ·
+`created_at` · `updated_at` · `deleted_at` (soft). Indexes: `role`, `active`, `deleted_at`.
+
+**No plaintext, no response.** The hash and the sealed factor never reach a response model;
+`TestRedaction` walks the real OpenAPI document. The guards — nobody edits their own
+standing, rank is guarded upward, the last owner stays — are in `services/users.py`.
+
+### 3.27 `teams`
+
+`id` · `name` · `name_key` (lower-cased, **UNIQUE**, freed on soft delete like a username) ·
+`description` · `created_by` · `created_at` · `updated_at` · `deleted_at`. Grouping only: a
+permission belongs to a person, never to a team.
+
+### 3.28 `team_members`
+
+`id` · `team_id` (FK, CASCADE) · `user_id` (FK, CASCADE) · `added_by` · `added_at`.
+`UNIQUE (team_id, user_id)`.
+
+### 3.29 `login_events`
+
+*Rules: I8*
+
+One row per sign-in attempt, whatever came of it — append-only, written in the same
+transaction as the attempt, and **committed before a refusal is raised**, because the
+request's own transaction rolls back on an error and the record of the failure *is* the
+outcome. `id` · `user_id` (FK, SET NULL — NULL for a name that matched nobody) · `identifier`
+(what was typed, lower-cased) · `username` · `email` · `at` · `status` (`success · failed ·
+locked`, CHECK) · `reason` (`bad_password · unknown_user · inactive · twofa_failed ·
+rate_limited · vault_locked · bad_passphrase`, or NULL) · `ip` · `user_agent` (512 chars) ·
+`browser` · `os` · `device` (`desktop · mobile · tablet · bot`, from
+`domain/user_agents.py`) · `session_id` (the opaque id of the session it opened — never the
+token) · `logout_at` · `logout_reason` (`logout · expired · revoked · vault_locked ·
+password_changed`). Indexes: `user_id`, `at`, `status`, `session_id`, `(user_id, at)`,
+`(status, at)`. Pruned daily past `login_history_days`; the counters on `users` are kept.
+
+**Never the password**, in any column, in any form.
+
 ## 4. The three queries that matter
 
 **Buyer × country matrix with prices** — one aggregate, no N+1:
@@ -667,7 +722,7 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
 
 - Alembic from the first commit; never `create_all` outside tests. `schema.ensure_schema()`
   upgrades to head on every startup — a desktop tool has no separate migrate step — so a new
-  column ships and applies in one boot. Head is **`d3f81a6c05b7`** as of 2026-09-03, over **39**
+  column ships and applies in one boot. Head is **`f2a9c4d7e1b3`** as of 2026-09-05, over **41**
   revisions. The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`) →
   `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →
   `c7d1e93a5b28` (**scrub the login codes that were stored in `tasks.result`**) →
@@ -679,7 +734,9 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
   unreadable price shape, not one per shape per poll) → `c6a4d9b21e08`
   (`seller_accounts.is_default` — the account the app speaks through when nothing else names one)
   → `d3f81a6c05b7` (`buyer_messages.reconciled_at` — a mark on the message, replacing a cursor
-  that had been left pointing past the end of the table).
+  that had been left pointing past the end of the table) → `e7b2d4a91c63` (`buyers.short_name`)
+  → `f2a9c4d7e1b3` (**people**: `users`, `teams`, `team_members`, `login_events` — additive, and an
+  installation that never creates a user behaves exactly as before, **D55**).
 - **One of those cannot be reversed, and says so.** `c7d1e93a5b28` nulls `tasks.result` for every
   historical `read_login_code` row; its `downgrade` is a deliberate no-op, because a migration
   cannot un-forget a secret. The task rows stay, so *that* a code was read on some date survives.

@@ -161,6 +161,19 @@ class Settings(BaseSettings):
     passphrase: str | None = None
     """Development convenience only. When set, the app unlocks itself at startup."""
 
+    login_max_failures: int = 5
+    """Wrong passwords tolerated for one name, or from one address, inside the lockout
+    window before sign-in is refused without looking at the password. Changeable from Site
+    Settings; ``TGSELL_LOGIN_MAX_FAILURES`` is the starting value."""
+
+    login_lockout_minutes: int = 15
+    """How long that refusal lasts, and how far back the failures are counted. A person's
+    own lockout also survives a restart (``users.locked_until``)."""
+
+    login_history_days: int = 365
+    """How long a sign-in attempt stays on record before the daily prune removes it. The
+    counters on the user row are kept for ever; this is only the per-attempt table."""
+
     # --- logging -----------------------------------------------------------
     log_level: str = "INFO"
     log_json: bool = True
@@ -204,6 +217,12 @@ class Settings(BaseSettings):
         return self.data_dir / "backups"
 
     @property
+    def avatars_dir(self) -> Path:
+        """Profile pictures, one file per user id. Not secret, not in the vault, not in the
+        database — an image is read every time the rail draws, and the row is read constantly."""
+        return self.data_dir / "avatars"
+
+    @property
     def logs_dir(self) -> Path:
         return self.data_dir / "logs"
 
@@ -216,6 +235,7 @@ class Settings(BaseSettings):
             self.inbox_dir,
             self.exports_dir,
             self.backups_dir,
+            self.avatars_dir,
             self.logs_dir,
         ):
             path.mkdir(parents=True, exist_ok=True)

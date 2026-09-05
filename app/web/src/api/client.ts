@@ -373,6 +373,9 @@ export const api = {
   buyers: (activeOnly = false) => request<BuyerSummary[]>(`/buyers${qs({ active_only: activeOnly })}`),
   prices: (buyer?: string) => request<PriceRow[]>(`/prices${qs({ buyer })}`),
   priceAlerts: () => request<PriceAlert[]>("/prices/alerts"),
+  /** The alert has been looked at; it leaves the Prices page and the feed (§170). */
+  acknowledgeAlert: (id: number) =>
+    request<{ alert_id: number }>(`/prices/alerts/${id}/ack`, { method: "POST" }),
   /** One country, every buyer, as a step through time — plus the sales made there (D58). */
   priceHistory: (country: string, days: number, seller?: string, buyer?: string) =>
     request<PriceHistory>(`/prices/history${qs({ country, days, seller, buyer })}`),
@@ -2391,6 +2394,8 @@ export type Notice = {
   count: number;
   /** The numbers a notice about accounts is about; also written into `detail`. */
   phones: string[];
+  /** `state` — standing until fixed, the page's to fix; `event` — news with a time (D65). */
+  kind: "state" | "event";
 };
 
 /** One append-only record of a change. */

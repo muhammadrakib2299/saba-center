@@ -29,8 +29,8 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); four commits past it — `a54be96` (§166, D62), `0614186` (§167, D63), `05fd939` (§168) and §169 (D64) — **committed locally and not pushed**: the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
-| **Tests** | **1,450 — 1,445 passed, 5 skipped, 0 failed** across **121 files** — §169's own full run. The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); five commits past it — `a54be96` (§166, D62), `0614186` (§167, D63), `05fd939` (§168), §169 (D64) and §170 (D65) — **committed locally and not pushed**: the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,459 — 1,454 passed, 5 skipped, 0 failed** across **122 files** — §170's own full run. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean (build 10.6 s) |
 | **Schema head** | `f3a8b2c9d4e1` in code; the database is at `e9c4d7f21a58`, because the operator restarted the app at 02:43 local on this working tree before the follow-up existed (§166). The next start applies it. **46 migrations** |
 | **CI** | Green on `f929f61` and `429da6d` (PR #14, 2026-09-05 19:27Z–19:57Z): `secrets`, `server (py3.12)` ~13 min, `server (py3.14)` ~13 min, `web`. §166's own run is recorded in §166. The `server` legs take ~13 min each now, against ~7 in §110–§149 — worth a look at what the suite grew |
@@ -14751,3 +14751,59 @@ npm run build                             ✓ built in 10.59s
 **Left open.** The build is on disk, so the running app serves the new pages on the next
 reload; the new endpoint needs the restart the operator already owes (§167, §168). Committed
 locally, not pushed, as asked.
+
+## 170 · 2026-09-06 — The bell carries news
+
+**The operator, at 05:10 local, pasting the bell:** *Files that could not become accounts 59 ·
+Background work gave up 13 · Replies nobody has read 6 · Price lines that could not be read 4 ·
+Money not yet confirmed 37 sales worth $23.45 · "Rebuilt every minute from what the system
+already knows"* — *"always showing notifications, why?? Think about how user-friendly, and
+which important things to add, and remove the unnecessary, disturbing things."*
+
+**What the bell was.** Eighteen possible standing states, recomputed every minute, every one
+listed, and each marked *new* again whenever its count moved (`key:count`). On this machine
+that was five permanent items and *3 new* every hour: the quarantine climbs with every import,
+the money inside its window moves with every sale, and two of the five had no exit at all —
+nothing in the app acknowledged a price alert (the route existed since §130, uncalled), and a
+sale inside its window is a wait, not a task. And the things a person opens a bell *for* were
+not in it. In the last forty-eight hours here: 8 runs finished, 5 imports (batch 8's thirteen
+dead among them), TG GET refused 14 accounts, three buyers credited 76 sales worth $49.95, 56
+numbers left inventory on Telegram's word — and the bell said none of it.
+
+**What was built (D65).**
+
+- The feed carries `kind`: **`event`** is news, read out of tables that already have the time
+  on them — a run (`offered · booked · failed`, one click to its console; a dry run is not
+  news), an import, a buyer's refusals after the hand-over (one item per buyer, the numbers
+  named), a buyer's credits (the sum, or *confirmed* for a buyer that names no amount),
+  numbers Telegram refused (with the reason), a price cut (louder where we hold stock). Two
+  days deep, thirty at most, newest first, keyed by the fact itself. **`state`** is standing,
+  as before, plus one that was missing: *Money past the buyer's window* (warning), the one
+  pending sale a person has something to do about.
+- The bell counts the news and the critical states; lists the other states under the news,
+  one quiet line each, never new; hides info states (*money inside its window* is the
+  Dashboard's); says in its footer what the list is. The Dashboard's *What is in the way*
+  panel shows states only.
+- The Prices page gains **Needs a look**: the parser's alerts with a *Seen* button on
+  `POST /prices/alerts/{id}/ack` — the exit *Price lines that could not be read* never had.
+
+### Verified
+
+```
+pytest  tests/test_the_bell_carries_news.py                                        9 passed
+pytest  notifications (three files) · prices history · docs                       88 passed
+pytest -q  (the whole suite, 122 files)   1,459 — 1,454 passed, 5 skipped, 0 failed
+ruff check app tests                      All checks passed!
+ruff format --check app tests             217 files already formatted
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 12.13s
+```
+
+**Files.** `services/notifications.py`, `api/schemas.py`; `web/src/components/notifications.tsx`
+(rewritten), `web/src/api/client.ts`, `features/dashboard/DashboardPage.tsx`,
+`features/prices/PricesPage.tsx`; `tests/test_the_bell_carries_news.py` (new); and
+`DECISIONS.md` (D65), `UI-UX.md`, `TODO.md`, `README.md`.
+
+**Left open.** The read-set in the browser keeps its old stamps, so a state the operator had
+already read stays read; the news is all new the first time the bell opens after the restart
+the operator owes. Committed locally, not pushed, as asked.

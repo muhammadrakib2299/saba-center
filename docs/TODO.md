@@ -7,7 +7,11 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-06** (SESSION.md §169 — **the price line is a monitor**. The Prices
+Last updated: **2026-09-06** (SESSION.md §170 — **the bell carries news**. The feed tells
+news (a run finished, a refusal, a credit, an import, numbers Telegram refused, a price cut)
+from standing states; the bell counts the news and the critical states, lists the rest
+quietly, drops *money inside its window*, and gains *money past the window*; the Prices page
+gives the parser's alerts a *Seen* button (**D65**). §169 — **the price line is a monitor**. The Prices
 page gained a pulse strip that beats once per move, one lane per buyer, newest at the right
 edge; the per-country line moved there from Sales and was redrawn on an axis that follows its
 values, every move marked (**D64**). The Sales toolbar opens on *3d* and *Not stated*, the

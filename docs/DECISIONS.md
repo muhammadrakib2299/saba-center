@@ -1447,3 +1447,40 @@ reading on hover — the buyer, the country, from → to and when.
 minute per open tab and once per price event; both shapes re-render on every `price.updated`.
 **Reconsider if:** the history table passes a few hundred thousand rows — then the walk
 moves into SQL (`LAG` over buyer × country) behind an index on `seen_at`.
+
+### D65 — The bell carries news; the pages carry states
+
+*2026-09-06. The operator, of the bell: "always showing notifications — why? Think about how
+user-friendly and important things to add, and remove the unnecessary, disturbing things."*
+
+**What it was.** One feed of standing states, rebuilt every minute: *59 numbers could not
+become accounts*, *13 tasks gave up*, *6 replies nobody has read*, *4 price lines unreadable*,
+*37 sales worth $23.45 inside the buyer's window*. Every one true, every one already on the
+page that fixes it, and every one marked *new* again whenever its count moved — so the bell
+read *3 new* every hour about the same five worries, and two of them (the price alerts, the
+money inside its window) had no exit at all: nothing in the app acknowledged an alert, and a
+sale inside its window is a wait, not a task. Meanwhile the things a person opens a bell for
+— a run finished, a buyer refused two accounts, TG-LioN credited $3.40, an import took in
+fourteen, fifty-six numbers left inventory — were nowhere in it.
+
+**The choice.** Two kinds of item, told apart by `kind` on the feed:
+
+- **News** (`event`) — read out of tables that already carry the time: `sell_runs.ended_at`,
+  `sales.verified_at` / `rejected_at`, `imports.finished_at`, the audit row a Telegram refusal
+  wrote, `price_alerts.created_at`. No table of its own, nothing invented. Two days deep,
+  thirty at most, newest first; the key is the fact's own identity (`run:34`,
+  `refused:tg_get2`, `import:8`), so reading it once is reading it, and a per-buyer item
+  whose count grows comes back — which is what a growing thing wants.
+- **States** (`state`) — as before, standing until fixed. The bell lists the warning-or-worse
+  ones under the news, one quiet line each, and never counts them as new; a *critical* state
+  is counted, ringed and drawn in full, because a door left open is news every time you look.
+  An *info* state is the Dashboard's. One state was missing and is added: *money past the
+  buyer's window* — the pending sale a person has something to do about.
+
+The price alerts get their exit: a *Needs a look* strip on the Prices page with a *Seen*
+button on `POST /prices/alerts/{id}/ack`, a route that had existed since §130 with no caller.
+
+**Cost:** six more small queries per feed (a minute apart, per open tab), and a bell that can
+be empty — which is the point. **Reconsider if:** a buyer's credits arrive one sale at a time
+all day, so that *TG-LioN credited $x* comes back unread every few minutes; then the credit
+item should be keyed by the hour it was read in rather than by its count.

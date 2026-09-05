@@ -112,6 +112,29 @@ attention, in warning amber, and was read as a count of numbers twice — which 
 is. What wants attention is in the bell, which is built to hold it. Detail opens in a **drawer** over the list, so filters
 and scroll position survive.
 
+**The bell carries news; the pages carry states** (2026-09-06, **D65**, §170). The bell used
+to list every standing state — *59 numbers could not become accounts*, *13 tasks gave up*, *6
+replies nobody has read*, *37 sales inside the buyer's window* — rebuilt every minute and
+marked new whenever a count moved. The operator opened it to five permanent worries and *3
+new* every hour, and asked why. Two kinds of item now, told apart by `kind` on the feed:
+
+- **News** — what happened in the last two days, newest first, each with a time and read
+  once: a run finished (*offered · booked · failed*, one click to its console), a buyer
+  refused accounts after the hand-over (the numbers named), a buyer credited money (the sum;
+  a buyer that names no amount *confirmed*), an import finished (taken in · already held ·
+  could not become accounts), numbers Telegram refused (with the reason), a buyer cut a price
+  (louder where we hold stock). This is what the badge counts.
+- **Standing states** — what is in the way: listed under the news, one quiet line each (title
+  · count · chevron, the sentence on hover), and never counted as new, because a count that
+  climbs from 59 to 60 on every import is the same worry with a new number. A *critical* one
+  is the exception: counted, ringed, drawn in full at the top. An *info* state — money inside
+  its window — is the Dashboard's *What is in the way* panel's and not the bell's at all.
+  *Money past the buyer's window* is a new warning state: the one pending sale a person has
+  something to do about, and until now the Sales tile's *overdue* count and nothing more.
+
+The Dashboard panel shows states only. The footer says what the list is: *News from the last
+two days. A standing item leaves when it is fixed, on its page.*
+
 ## 3. Shared components
 
 | Component | Behaviour |
@@ -691,6 +714,11 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
   country is the one moving most in the window; the four most active are chips, the rest a
   list, and **clicking a matrix row traces that country** — the modal the row used to open
   is gone, and so is the from-zero step chart it drew.
+- **Needs a look** (2026-09-06, §170), above the pulse and only when there is something: the
+  parser's alerts — a line that looked like a price and was not read, a country a buyer
+  delisted — one row each with a **Seen** button. That button is the exit the bell's *Price
+  lines that could not be read* never had: `POST /prices/alerts/{id}/ack` existed since §130
+  and nothing in the app called it, so the notice counted for ever.
 - Full buyer × country grid: price, capacity, source, age, **direction** (a ▲ / ▼ beside a
   price that moved in the last day, with from → to and when in the tooltip — built
   2026-09-05, **D58**).

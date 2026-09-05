@@ -2096,6 +2096,8 @@ class NoticeOut(BaseModel):
     """The screen that can act on it."""
     at: Utc | None = None
     count: int = 0
+    kind: str = "state"
+    """``state`` — standing until fixed; ``event`` — news with a time (D65)."""
 
 
 # --------------------------------------------------------------------------

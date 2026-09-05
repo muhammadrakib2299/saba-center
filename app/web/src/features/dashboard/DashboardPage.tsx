@@ -83,6 +83,12 @@ export function DashboardPage() {
     queryFn: api.notifications,
     refetchInterval: 60_000,
   });
+  /* Standing states only. The feed also carries the news (D65) — a run finished, a buyer
+     credited — and that is the bell's; this panel is "what is in the way". */
+  const blocking = useMemo(
+    () => (notices.data ?? []).filter((notice) => notice.kind !== "event"),
+    [notices.data],
+  );
 
   const since = useMemo(() => new Date(Date.now() - 13 * DAY_MS).toISOString(), []);
   const recentSales = useQuery({
@@ -422,7 +428,7 @@ export function DashboardPage() {
               <Panel
                 title="What is in the way"
                 icon={<Icon.Alert size={13} {...ICON} />}
-                hint={notices.data?.length ? `${notices.data.length} open` : undefined}
+                hint={blocking.length ? `${blocking.length} open` : undefined}
                 rise={4}
                 fill
                 bodyClassName="p-0"
@@ -453,7 +459,7 @@ export function DashboardPage() {
                   )
                 }
               >
-                {(notices.data?.length ?? 0) === 0 ? (
+                {blocking.length === 0 ? (
                   <EmptyState
                     title="Nothing is blocked"
                     hint="No flagged offers, no unread replies, no stale prices, no dead exits."
@@ -461,7 +467,7 @@ export function DashboardPage() {
                   />
                 ) : (
                   <ul>
-                    {(notices.data ?? []).map((notice) => (
+                    {blocking.map((notice) => (
                       <li key={notice.key}>
                         <button
                           type="button"

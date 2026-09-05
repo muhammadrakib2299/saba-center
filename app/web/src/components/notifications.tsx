@@ -1,15 +1,27 @@
 /**
  * The bell, and what is behind it.
  *
- * One feed for everything currently asking for a person, ordered worst first. It is built
- * from facts the system already established — nothing here decides anything new — and every
- * item names the screen that can act on it. A notification you cannot act on is a worry
- * with no exit, and the operator learns to ignore the bell.
+ * Two kinds of item since D65 (§170), and the bell treats them differently:
+ *
+ * * **News** — what happened in the last two days: a run finished, a buyer refused two
+ *   accounts, TG-LioN credited $3.40, an import took in fourteen. Each has a time and a
+ *   stable key, so reading it once is reading it. This is what the bell is for, and what the
+ *   badge counts.
+ * * **Standing states** — what is in the way: fifty-nine numbers in quarantine, thirteen dead
+ *   tasks, six unread replies. True until fixed, and fixed on their own pages. Listed under
+ *   the news, one quiet line each, and never counted as new: a count that climbs from 59 to
+ *   60 on every import is the same worry with a new number, not news. A *critical* state is
+ *   the exception — counted, ringed and drawn in full, because a door left open is news every
+ *   time you look. An *info* state (money inside its window) is the Dashboard's and does not
+ *   appear here at all.
+ *
+ * It used to list every state, always, and mark each one new whenever its count moved. The
+ * operator opened it to five permanent worries and "3 new" every hour, and asked why.
  *
  * Read state lives in this browser, not in the database. Which of these someone has already
  * glanced at is a per-person convenience, not a fact about the business worth writing to an
- * append-only log. It is keyed by `key:count`, so a notice that grows — three flagged
- * offers becoming five — comes back unread, which is the behaviour you want.
+ * append-only log. It is keyed by `key:count`, so a critical state that grows — two accounts
+ * held becoming three — comes back unread, which is the behaviour you want.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -45,12 +57,19 @@ function writeSet(values: Set<string>) {
 /** `key:count` — a notice that grew is a new notice. */
 const stamp = (notice: Notice) => `${notice.key}:${notice.count}`;
 
+const isNews = (notice: Notice) => notice.kind === "event";
+/** What the bell lists at all: the news, and a state worth a person. An info state is the
+ *  Dashboard's. */
+const shown = (notice: Notice) => isNews(notice) || notice.severity !== "info";
+/** What the badge counts: the news, and a critical state. A warning that stands for weeks
+ *  is not new, however often its number moves. */
+const countsAsNew = (notice: Notice) => isNews(notice) || notice.severity === "critical";
+
 /** Every `useNotifications()` in the tree shares one read-set.
  *
- * It used to be per-hook `useState`, and the bell and the status bar each hold their own
- * instance — so "Mark all read" in the bell updated the bell and the footer kept its count
- * until a reload. A subscriber list is the smallest thing that keeps them honest without
- * dragging in a store.
+ * It used to be per-hook `useState`, and two instances each held their own — so "Mark all
+ * read" in one updated it and the other kept its count until a reload. A subscriber list is
+ * the smallest thing that keeps them honest without dragging in a store.
  */
 const readListeners = new Set<(next: Set<string>) => void>();
 
@@ -76,11 +95,15 @@ export function useNotifications() {
   }, []);
 
   const notices = query.data ?? [];
-  const unread = notices.filter((notice) => !read.has(stamp(notice)));
+  const news = notices.filter(isNews);
+  const standing = notices.filter((notice) => !isNews(notice) && notice.severity !== "info");
+  const unread = notices.filter(
+    (notice) => shown(notice) && countsAsNew(notice) && !read.has(stamp(notice)),
+  );
 
   const markAllRead = useCallback(() => {
     const next = new Set(readSet());
-    notices.forEach((notice) => next.add(stamp(notice)));
+    notices.filter(shown).forEach((notice) => next.add(stamp(notice)));
     publishRead(next);
   }, [notices]);
 
@@ -92,6 +115,8 @@ export function useNotifications() {
 
   return {
     notices,
+    news,
+    standing,
     unread,
     critical: unread.filter((notice) => notice.severity === "critical").length,
     isLoading: query.isLoading,
@@ -109,6 +134,81 @@ const SEVERITY: Record<Notice["severity"], { tone: string; dot: string; Icon: ty
     info: { tone: "text-accent", dot: "bg-accent", Icon: Icon.Info },
   };
 
+function SectionLabel({ children }: { children: string }) {
+  return (
+    <div className="sticky top-0 z-[1] border-b border-line bg-sunken px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-faint">
+      {children}
+    </div>
+  );
+}
+
+/** A piece of news, or a critical state: icon, title, the sentence, the time. */
+function NewsRow({
+  notice,
+  seen,
+  onOpen,
+}: {
+  notice: Notice;
+  seen: boolean;
+  onOpen: () => void;
+}) {
+  const style = SEVERITY[notice.severity];
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        className={cx(
+          "press flex w-full items-start gap-2.5 border-b border-line px-3 py-2.5 text-left last:border-0 hover:bg-sunken",
+          seen && "opacity-60",
+        )}
+      >
+        <span className={cx("mt-[3px] shrink-0", style.tone)}>
+          <style.Icon size={14} {...ICON} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="truncate text-[12.5px] font-medium text-ink">{notice.title}</span>
+            {!seen && <span className={cx("h-[6px] w-[6px] shrink-0 rounded-full", style.dot)} />}
+          </span>
+          <span className="mt-0.5 block text-[11px] leading-snug text-muted">{notice.detail}</span>
+          {notice.at && (
+            <span className="mt-0.5 block text-[10.5px] text-faint">
+              <RelativeTime value={notice.at} />
+            </span>
+          )}
+        </span>
+        <Icon.ChevronRight size={13} {...ICON} className="mt-[3px] shrink-0 text-faint" />
+      </button>
+    </li>
+  );
+}
+
+/** A standing state: one quiet line — the title, its number, the page. The sentence is a
+ *  hover away, because the number is what changes and the sentence is what does not. */
+function StateRow({ notice, onOpen }: { notice: Notice; onOpen: () => void }) {
+  const style = SEVERITY[notice.severity];
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        title={notice.detail}
+        className="press flex w-full items-center gap-2 border-b border-line px-3 py-1.5 text-left last:border-0 hover:bg-sunken"
+      >
+        <span className={cx("h-[6px] w-[6px] shrink-0 rounded-full", style.dot)} />
+        <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{notice.title}</span>
+        {notice.count > 0 && (
+          <span className={cx("shrink-0 font-mono text-[11.5px] font-semibold tabular-nums", style.tone)}>
+            {notice.count}
+          </span>
+        )}
+        <Icon.ChevronRight size={12} {...ICON} className="shrink-0 text-faint" />
+      </button>
+    </li>
+  );
+}
+
 export function NotificationBell({
   side = "bottom",
   align = "right",
@@ -117,15 +217,15 @@ export function NotificationBell({
   align?: "left" | "right";
 }) {
   const navigate = useNavigate();
-  const { notices, unread, critical, isLoading, markAllRead, markRead, isRead } =
+  const { news, standing, unread, critical, isLoading, markAllRead, markRead, isRead } =
     useNotifications();
 
   const count = unread.length;
   const label = useMemo(
     () =>
       count === 0
-        ? "Notifications — nothing needs you"
-        : `${count} notification${count === 1 ? "" : "s"}${critical ? `, ${critical} critical` : ""}`,
+        ? "Notifications — nothing new"
+        : `${count} new${critical ? `, ${critical} critical` : ""}`,
     [count, critical],
   );
 
@@ -133,7 +233,7 @@ export function NotificationBell({
     <Dropdown
       align={align}
       side={side}
-      width={360}
+      width={380}
       trigger={({ open, toggle }) => (
         <button
           type="button"
@@ -166,93 +266,94 @@ export function NotificationBell({
         </button>
       )}
     >
-      {(close) => (
-        <>
-          <div className="flex items-center justify-between border-b border-line px-3 py-2">
-            <span className="text-[12.5px] font-semibold text-ink">
-              Notifications
-              {count > 0 && <span className="ml-1.5 font-normal text-muted">{count} new</span>}
-            </span>
-            {count > 0 && (
-              <Button variant="ghost" size="sm" onClick={markAllRead}>
-                <Icon.CheckCheck size={12} {...ICON} />
-                Mark all read
-              </Button>
-            )}
-          </div>
+      {(close) => {
+        const open = (notice: Notice) => {
+          markRead(notice);
+          navigate(notice.to);
+          close();
+        };
+        const urgent = standing.filter((notice) => notice.severity === "critical");
+        const quiet = standing.filter((notice) => notice.severity !== "critical");
+        return (
+          <>
+            <div className="flex items-center justify-between border-b border-line px-3 py-2">
+              <span className="text-[12.5px] font-semibold text-ink">
+                Notifications
+                {count > 0 && <span className="ml-1.5 font-normal text-muted">{count} new</span>}
+              </span>
+              {count > 0 && (
+                <Button variant="ghost" size="sm" onClick={markAllRead}>
+                  <Icon.CheckCheck size={12} {...ICON} />
+                  Mark all read
+                </Button>
+              )}
+            </div>
 
-          <div className="scroll-area max-h-[420px]">
-            {isLoading ? (
-              <div className="space-y-2 p-3">
-                {[0, 1, 2].map((index) => (
-                  <div key={index} className="h-9 rounded shimmer" />
-                ))}
-              </div>
-            ) : notices.length === 0 ? (
-              <EmptyState
-                title="Nothing needs you"
-                hint="No flagged offers, no stale prices, no dead exits, no quarantine."
-                icon={<Icon.Ok size={16} {...ICON} />}
-                compact
-              />
-            ) : (
-              <ul>
-                {notices.map((notice) => {
-                  const seen = isRead(notice);
-                  const style = SEVERITY[notice.severity];
-                  return (
-                    <li key={notice.key}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          markRead(notice);
-                          navigate(notice.to);
-                          close();
-                        }}
-                        className={cx(
-                          "press flex w-full items-start gap-2.5 border-b border-line px-3 py-2.5 text-left last:border-0 hover:bg-sunken",
-                          seen && "opacity-60",
-                        )}
-                      >
-                        <span className={cx("mt-[3px] shrink-0", style.tone)}>
-                          <style.Icon size={14} {...ICON} />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-1.5">
-                            <span className="truncate text-[12.5px] font-medium text-ink">
-                              {notice.title}
-                            </span>
-                            {!seen && (
-                              <span className={cx("h-[6px] w-[6px] shrink-0 rounded-full", style.dot)} />
-                            )}
-                          </span>
-                          <span className="mt-0.5 block text-[11px] leading-snug text-muted">
-                            {notice.detail}
-                          </span>
-                          {notice.at && (
-                            <span className="mt-0.5 block text-[10.5px] text-faint">
-                              <RelativeTime value={notice.at} />
-                            </span>
-                          )}
-                        </span>
-                        <Icon.ChevronRight
-                          size={13}
-                          {...ICON}
-                          className="mt-[3px] shrink-0 text-faint"
+            <div className="scroll-area max-h-[460px]">
+              {isLoading ? (
+                <div className="space-y-2 p-3">
+                  {[0, 1, 2].map((index) => (
+                    <div key={index} className="h-9 rounded shimmer" />
+                  ))}
+                </div>
+              ) : news.length === 0 && standing.length === 0 ? (
+                <EmptyState
+                  title="Nothing happened, and nothing is in the way"
+                  hint="A run, a credit, a refusal or an import from the last two days lands here as it happens."
+                  icon={<Icon.Ok size={16} {...ICON} />}
+                  compact
+                />
+              ) : (
+                <>
+                  {urgent.length > 0 && (
+                    <ul>
+                      {urgent.map((notice) => (
+                        <NewsRow
+                          key={notice.key}
+                          notice={notice}
+                          seen={isRead(notice)}
+                          onOpen={() => open(notice)}
                         />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
+                      ))}
+                    </ul>
+                  )}
+                  <SectionLabel>What happened</SectionLabel>
+                  {news.length === 0 ? (
+                    <p className="px-3 py-2 text-[11px] text-faint">
+                      Nothing in the last two days.
+                    </p>
+                  ) : (
+                    <ul>
+                      {news.map((notice) => (
+                        <NewsRow
+                          key={notice.key}
+                          notice={notice}
+                          seen={isRead(notice)}
+                          onOpen={() => open(notice)}
+                        />
+                      ))}
+                    </ul>
+                  )}
+                  {quiet.length > 0 && (
+                    <>
+                      <SectionLabel>In the way</SectionLabel>
+                      <ul>
+                        {quiet.map((notice) => (
+                          <StateRow key={notice.key} notice={notice} onOpen={() => open(notice)} />
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
 
-          <div className="border-t border-line bg-sunken px-3 py-1.5 text-[10.5px] text-muted">
-            Rebuilt every minute from what the system already knows.
-          </div>
-        </>
-      )}
+            <div className="border-t border-line bg-sunken px-3 py-1.5 text-[10.5px] text-muted">
+              News from the last two days. A standing item leaves when it is fixed, on its page.
+            </div>
+          </>
+        );
+      }}
     </Dropdown>
   );
 }

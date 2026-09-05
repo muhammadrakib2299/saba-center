@@ -25,7 +25,13 @@ import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { BLOCKER_LABEL, BLOCKER_SENTENCE } from "../../components/readiness";
-import { DataTable, Pagination, type Column, type SortState } from "../../components/table";
+import {
+  DataTable,
+  PageRange,
+  PageStepper,
+  type Column,
+  type SortState,
+} from "../../components/table";
 import { useToast } from "../../components/toast";
 import {
   Banner,
@@ -48,6 +54,7 @@ import {
   RelativeTime,
   cx,
   money,
+  selectClass,
   problemOf,
   useTicker,
   type FilterChip,
@@ -77,7 +84,7 @@ const SERVER_SORT: Record<string, string> = {
   country: "country_iso",
   availability: "availability",
   verified: "last_verified_at",
-  imported: "imported_at",
+  dates: "imported_at",
 };
 
 export function InventoryPage() {
@@ -369,19 +376,6 @@ export function InventoryPage() {
      and the one action that matters — Sell — still goes through the buyer's live-runs switch,
      a server-issued token over this exact set, and the buyer's name typed out (D48). */
   const readyRows = rows.filter((row) => row.ready);
-  const blockedRows = rows.filter((row) => row.availability === "sellable" && !row.ready);
-  /** Each blocked row against the first thing standing in its way, commonest first — the same
-   *  rule the imports report counts by, so the top entry is the one fix that frees the most. */
-  const blockedBy = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const row of blockedRows) {
-      const key = row.blocker ?? "blocked";
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-    // `blockedRows` is derived from `accounts.data` each render; key on the data instead.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accounts.data]);
   /** Can anything actually carry an offer? Readiness asks seven questions about the account
    *  and none about the app, so with nothing connected every sellable account still reads *ready*
    *  and a run refuses at the last moment. The count comes from `seller_choices` server-side,
@@ -474,6 +468,35 @@ export function InventoryPage() {
 
   /* ---- columns --------------------------------------------------------------- */
   const columns: Column<AccountSummary>[] = [
+    {
+      // Two columns of one kind of fact, joined. They were never read apart: *registered* is
+      // how old the account is, *imported* is how long we have had it, and the gap between them
+      // is the only interesting thing either says. Sorted on the import — the one the server
+      // can order by.
+      //
+      // Not `defaultHidden`: the key changed with the merge, the view menu remembers columns by
+      // key, and a preference saved against `imported` says nothing about `dates`. Left hidden
+      // by default it would have vanished for the operator who asked for it to lead.
+      key: "dates",
+      header: "Registered & imported",
+      title: "When the account was created, and when it reached this inventory.",
+      width: "150px",
+      sortable: true,
+      value: (row) => row.imported_at,
+      render: (row) => (
+        <span className="flex flex-col leading-tight">
+          <span className="text-[11.5px] text-muted">
+            <span className="mr-1 text-[10px] uppercase tracking-[0.04em] text-faint">reg</span>
+            <RelativeTime value={row.register_time} />
+          </span>
+          <span className="text-[11.5px] text-muted">
+            <span className="mr-1 text-[10px] uppercase tracking-[0.04em] text-faint">imp</span>
+            <RelativeTime value={row.imported_at} />
+            {row.import_id && <span className="ml-1 text-faint">#{row.import_id}</span>}
+          </span>
+        </span>
+      ),
+    },
     {
       key: "phone",
       header: "Number",
@@ -638,32 +661,6 @@ export function InventoryPage() {
           </span>
         );
       },
-    },
-    {
-      key: "registered",
-      header: "Registered",
-      width: "110px",
-      defaultHidden: true,
-      value: (row) => row.register_time ?? "",
-      render: (row) => (
-        <span className="text-muted">
-          <RelativeTime value={row.register_time} />
-        </span>
-      ),
-    },
-    {
-      key: "imported",
-      header: "Imported",
-      width: "110px",
-      sortable: true,
-      defaultHidden: true,
-      value: (row) => row.imported_at,
-      render: (row) => (
-        <span className="text-muted">
-          <RelativeTime value={row.imported_at} />
-          {row.import_id && <span className="ml-1 text-faint">#{row.import_id}</span>}
-        </span>
-      ),
     },
     {
       key: "username",
@@ -1058,6 +1055,9 @@ export function InventoryPage() {
               </>
             )}
             actionsWidth="118px"
+            // Each column already carries its own filter in its heading menu, with a funnel
+            // when one is set. The toolbar button was a second door to the same map.
+            filterPanel={false}
             loading={accounts.isLoading}
             error={accounts.error}
             onRetry={() => accounts.refetch()}
@@ -1090,49 +1090,54 @@ export function InventoryPage() {
                 }
               />
             }
+            // Beside **View**, where an operator working down a list reaches for it — and
+            // where it stays put as the table scrolls. The footer keeps the count.
+            toolbar={
+              <PageStepper page={page} pages={pages} onPage={(next) => patch("page", String(next))} />
+            }
             footer={
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <Pagination
-                  page={page}
-                  pages={pages}
-                  total={total}
-                  pageSize={pageSize}
-                  onPageSize={(next) => {
-                    const search = new URLSearchParams(params);
-                    search.set("size", String(next));
-                    search.delete("page");
-                    setParams(search, { replace: true });
-                  }}
-                  onPage={(next) => patch("page", String(next))}
-                  unit="account"
-                />
-                {/* The split, where the paging already says what is in view. Not under the
-                    heading: §121 took eight summary lines out of eight page headers, which is
-                    where the eye learns to skip a block. Each blocked account is counted once,
-                    against the *first* thing standing in its way, so the leading entry is the
-                    single fix that frees the most stock — the same rule the imports report
-                    counts by, and the same words. */}
-                {(readyRows.length > 0 || blockedRows.length > 0) && (
-                  <span className="ml-auto flex flex-wrap items-center gap-x-2 gap-y-1">
-                    {readyRows.length > 0 && (
-                      <span className="text-good">{readyRows.length} ready to sell</span>
-                    )}
-                    {blockedRows.length > 0 && (
-                      <>
-                        <span className="text-faint">·</span>
-                        <span className="text-muted">
-                          {blockedRows.length} blocked —{" "}
-                          {blockedBy
-                            .map(
-                              ([key, count]) =>
-                                `${count} ${BLOCKER_SENTENCE[key] ?? key}`,
-                            )
-                            .join(" · ")}
-                        </span>
-                      </>
+                <PageRange page={page} total={total} pageSize={pageSize} unit="account" />
+                {/* Rows-per-page came off `Pagination` with the stepper. It is not a duplicate
+                    of anything — the stepper moves between pages, this sets how big one is —
+                    and dropping it would have left `?size=` reachable only by typing a URL. */}
+                {total > 25 && (
+                  <label className="flex items-center gap-1 text-faint">
+                    Rows
+                    <select
+                      aria-label="Rows per page"
+                      value={pageSize}
+                      onChange={(event) => {
+                        const search = new URLSearchParams(params);
+                        search.set("size", event.target.value);
+                        search.delete("page");
+                        setParams(search, { replace: true });
+                      }}
+                      className={cx(selectClass, "h-[22px] w-[64px] px-1 text-[11px]")}
+                    >
+                      {[25, 50, 100, 200].map((size) => (
+                        <option key={size} value={size}>
+                          {size}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {/* What the rows on this page are worth, at the best buyer per country —
+                    the same figure the Worth column totals, said once where the eye ends up.
+                    It replaced the ready/blocked split, which repeated what the Ready column
+                    already draws on every row it applies to. */}
+                <span className="ml-auto flex items-center gap-1.5">
+                  <span className="text-faint">Worth</span>
+                  <span className="font-mono text-[12.5px] font-semibold tabular-nums text-good">
+                    {money(
+                      rows.reduce(
+                        (sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
+                        0,
+                      ),
                     )}
                   </span>
-                )}
+                </span>
               </div>
             }
           />

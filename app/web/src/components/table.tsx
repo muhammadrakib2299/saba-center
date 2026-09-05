@@ -218,6 +218,7 @@ export function DataTable<T>({
   onClearAll,
   actions,
   actionsWidth = "112px",
+  filterPanel = true,
   toolbar,
   toolbarLeft,
   dense: denseDefault = false,
@@ -275,6 +276,12 @@ export function DataTable<T>({
   /** The pinned actions column. Return the buttons for one row. */
   actions?: (row: T) => ReactNode;
   actionsWidth?: string;
+  /** Draw the toolbar's **Filters** button. Columns keep their own header filters either way.
+   *
+   *  The panel and the header menus are two doors to the same `filters` map, and a table whose
+   *  columns are each one click from their own filter does not need a second surface listing
+   *  them all. Left on by default so no other table changes. */
+  filterPanel?: boolean;
   /** Extra controls at the right-hand end of the toolbar. */
   toolbar?: ReactNode;
   /** Extra controls after the search box. */
@@ -445,13 +452,14 @@ export function DataTable<T>({
   /* ---- pinned offsets ------------------------------------------------- */
   const leftPinned = visibleColumns.filter((column) => column.pin === true || column.pin === "left");
   const leftOffsets = new Map<string, number>();
+  const hasActions = !!actions;
   let offset = (selectable ? CHECK_W : 0) + (numbers ? NUMBER_W : 0);
   for (const column of leftPinned) {
     leftOffsets.set(column.key, offset);
     offset += px(column.width, 140);
   }
   const lastLeftPinned = leftPinned[leftPinned.length - 1]?.key;
-  const hasRight = !!actions;
+  const hasRight = hasActions;
   const shownTiers = useShownTiers();
   /** When a column takes the slack, the spacer must give it up rather than compete. */
   const hasGrow = visibleColumns.some((column) => column.grow);
@@ -467,7 +475,7 @@ export function DataTable<T>({
   const columnsNeed =
     (selectable ? CHECK_W : 0) +
     (numbers ? NUMBER_W : 0) +
-    (hasRight ? px(actionsWidth, 112) : 0) +
+    (hasActions ? px(actionsWidth, 112) : 0) +
     visibleColumns
       .filter((column) => !column.hideBelow || shownTiers.has(column.hideBelow))
       .reduce((total, column) => total + px(column.width, 140), 0);
@@ -559,7 +567,12 @@ export function DataTable<T>({
     <ViewMenu columns={columns} prefs={prefs} isHidden={isHidden} onPrefs={setPrefs} numbersAvailable />
   ) : null;
   const hasToolbar =
-    searchable || controlsInline || !!title || !!quick || filterable.length > 0 || !!toolbar;
+    searchable ||
+    controlsInline ||
+    !!title ||
+    !!quick ||
+    (filterPanel && filterable.length > 0) ||
+    !!toolbar;
   const filtersActive = activeFilterKeys.length;
 
   return (
@@ -581,7 +594,7 @@ export function DataTable<T>({
           )}
           {toolbarLeft}
 
-          {filterable.length > 0 && (
+          {filterPanel && filterable.length > 0 && (
             <Popover
               open={filtersOpen}
               onClose={() => setFiltersOpen(false)}
@@ -1312,6 +1325,60 @@ function ViewMenu<T>({
 /* ================================================================= pagination */
 
 const PAGE_SIZES = [25, 50, 100, 200];
+
+/** The page stepper alone — icons, and the page it is on. For a toolbar, beside **View**.
+ *
+ *  `Pagination` puts the range, the rows-per-page select and the stepper in one strip, which
+ *  is right at the foot of a table and too much for its top corner. This is the half an
+ *  operator reaches for while working down a list; :func:`PageRange` is the half that answers
+ *  "how much is there", and belongs in the footer where it already was. */
+export function PageStepper({
+  page,
+  pages,
+  onPage,
+}: {
+  page: number;
+  pages: number;
+  onPage: (next: number) => void;
+}) {
+  if (pages <= 1) return null;
+  return (
+    <span className="flex items-center gap-0.5">
+      <IconButton size="sm" label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+        <Icon.ChevronLeft size={13} {...ICON} />
+      </IconButton>
+      <span className="px-1 text-[11px] tabular-nums text-faint">
+        {page} / {pages}
+      </span>
+      <IconButton size="sm" label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+        <Icon.ChevronRight size={13} {...ICON} />
+      </IconButton>
+    </span>
+  );
+}
+
+/** `1–2 of 2 accounts` — where you are and how much is left, without the controls. */
+export function PageRange({
+  page,
+  total,
+  pageSize,
+  unit = "row",
+}: {
+  page: number;
+  total: number;
+  pageSize?: number;
+  unit?: string;
+}) {
+  const first = total === 0 ? 0 : (page - 1) * (pageSize ?? 0) + 1;
+  const last = pageSize ? Math.min(page * pageSize, total) : total;
+  return (
+    <span className="tabular-nums">
+      {pageSize && total > (pageSize ?? 0) ? `${first.toLocaleString()}–${last.toLocaleString()} of ` : ""}
+      {total.toLocaleString()} {unit}
+      {total === 1 ? "" : "s"}
+    </span>
+  );
+}
 
 export function Pagination({
   page,

@@ -63,9 +63,9 @@ export function AccountDrawer({
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["account", phone] });
       queryClient.invalidateQueries({ queryKey: ["account-readiness", phone] });
-      toast.success("Verification queued", "The worker will dial it in a moment.");
+      toast.success("Verification queued");
     },
-    onError: (error) => toast.error("Could not queue that", problemOf(error)?.detail),
+    onError: (error) => toast.error("Couldn't queue verification", problemOf(error)?.detail),
   });
 
   const sellable = data && !["sold", "quarantined"].includes(data.availability);
@@ -414,19 +414,19 @@ function ConversationScanSection({
         ? api.rescanConversations(phone, storeDetails)
         : api.startConversationScan(phone, storeDetails),
     onSuccess: () => {
-      toast.success("Scan queued", "The worker will classify the account's conversations.");
+      toast.success("Scan queued");
       queryClient.invalidateQueries({ queryKey: ["conversation-scan", phone] });
     },
-    onError: (error) => toast.error("Could not queue that", problemOf(error)?.detail),
+    onError: (error) => toast.error("Couldn't start scan", problemOf(error)?.detail),
   });
 
   const cancel = useMutation({
     mutationFn: () => api.cancelConversationScan(phone),
-    onSuccess: (result) => {
-      toast.success("Scan cancelled", `Scan ${result.scan_id} was closed before it ran.`);
+    onSuccess: () => {
+      toast.success("Scan cancelled");
       queryClient.invalidateQueries({ queryKey: ["conversation-scan", phone] });
     },
-    onError: (error) => toast.error("Could not cancel that scan", problemOf(error)?.detail),
+    onError: (error) => toast.error("Couldn't cancel scan", problemOf(error)?.detail),
   });
 
   // A just-finished scan changes the conversations list and the account's dialogs counts.
@@ -679,7 +679,7 @@ function SecretRow({
   const reveal = useMutation({
     mutationFn: () => api.revealSecret(phone, field),
     onSuccess: (result) => setValue(result.value),
-    onError: (error) => toast.error("Could not read that", problemOf(error)?.detail),
+    onError: (error) => toast.error("Couldn't read secret", problemOf(error)?.detail),
   });
 
   if (!present) {

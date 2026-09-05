@@ -133,7 +133,7 @@ export function ManualSellDrawer({
   useEffect(() => {
     if (!otpRequested || announced.current) return;
     announced.current = true;
-    toast.success("The buyer asked for the code", `Read it below for +${account.phone}.`);
+    toast.success("Buyer asked for the code", `+${account.phone}`);
   }, [otpRequested, account.phone, toast]);
 
   const [signOut, setSignOut] = useState<boolean | null>(null);
@@ -299,7 +299,7 @@ export function ManualSellDrawer({
       );
       onClose();
     },
-    onError: (error) => toast.error("Could not record that", problemOf(error)?.detail),
+    onError: (error) => toast.error("Couldn't record sale", problemOf(error)?.detail),
   });
 
   // A confirmation, because this drawer had none: the sign-out fired straight from an
@@ -444,9 +444,8 @@ export function ManualSellDrawer({
                  thing that *makes* the code readable. */
               <div className="space-y-2">
                 <Callout tone="good" compact>
-                  <span className="font-medium">The buyer has asked for the code.</span> Seen in{" "}
-                  {shown?.display_name ?? "the buyer"}&apos;s own chat — you did not have to
-                  tell us.
+                  <span className="font-medium">Buyer asked for the code.</span> Seen in{" "}
+                  {shown?.display_name ?? "the buyer"}&apos;s chat.
                 </Callout>
                 <Button
                   variant="primary"
@@ -469,12 +468,9 @@ export function ManualSellDrawer({
                  it — because the earlier lesson here is that friction without matching risk
                  buys nothing (the typed-phrase gate, §4.2). */
               <div className="space-y-2">
-                <p className="flex items-start gap-2 text-[12px] leading-relaxed text-muted">
-                  <Icon.Info size={13} {...ICON} className="mt-0.5 shrink-0 text-faint" />
-                  <span>
-                    Telegram sends the code only once the buyer starts the sign-in. Wait for it to
-                    ask — reading early finds nothing and spends an attempt.
-                  </span>
+                <p className="text-[12px] text-muted">
+                  Telegram sends the code once the buyer starts login. Reading early finds
+                  nothing.
                 </p>
                 {/* Secondary now. The primary path is the watcher above; this is the fallback
                     for a sale the app cannot see, and it writes the same stage. */}
@@ -679,39 +675,23 @@ export function ManualSellDrawer({
  *
  *  Failures first: the list exists to be acted on, and the first failure is the one worth
  *  fixing (later ones are often consequences of it). */
-/** What the operator can actually do about each blocker.
+/** One short line per blocker: whose problem it is, and whether waiting fixes it.
  *
- *  Naming the reason is half the job; the other half is whether it is *theirs* to fix. These
- *  divide into three, and the difference matters more than the wording: something the app can
- *  do (a fresh exit, a verify), something only time can do (a session somebody else holds),
- *  and something that is not a fault at all (no buyer for the country today). A list of
- *  failures with no next step is a diagnosis with no prescription. */
+ *  These were paragraphs. The information was right and the shape was wrong — a person who
+ *  cannot sell an account wants to know *what now*, not to read three sentences to find it.
+ *  One line each, because the difference between "wait" and "press Fresh exit" is the whole
+ *  of what this has to say (**Q10** for why we never close another session ourselves). */
 const WHAT_NOW: Record<string, string> = {
-  other_sessions:
-    "Someone else — usually the registrator — is still signed in. The app will not close it: " +
-    "terminating other authorisations before a sale destroys sessions we do not own, and after " +
-    "one would revoke the buyer's (Q10). Either wait for it to lapse, or sell to a buyer that " +
-    "does not check. Verify the account to refresh the count.",
-  exit: "The exit is not answering, so step 2 cannot read a login code. Try Fresh exit from the row menu.",
-  alive:
-    "Nobody has proved this account still signs in. Verify it — that is the one step that " +
-    "moves it to sellable on its own.",
-  credentials:
-    "The sidecar carries no api_id/api_hash, so no client can be built for it. Nothing here " +
-    "can fix that; the pair was incomplete when it arrived.",
-  twofa:
-    "A cloud password is set on the account and we do not hold it. A buyer that asks for it " +
-    "will stall halfway. It is on the sidecar if it was ever delivered — check the files section.",
-  country:
-    "The country could not be resolved from the number, and routing is per country, so no " +
-    "price applies. Nothing is broken about the account itself.",
-  buyer:
-    "No active buyer is paying for this country today. That is a fact about the market, not " +
-    "about the account — it may be sellable again tomorrow.",
+  other_sessions: "Wait for it to drop, or sell to a buyer that does not check. We cannot close it.",
+  exit: "Try Fresh exit from the row menu.",
+  alive: "Verify it — that alone makes it sellable.",
+  credentials: "The pair arrived incomplete. Nothing here can fix it.",
+  twofa: "Check the sidecar under Files for the password.",
+  country: "The number does not resolve to a country, so no price applies.",
+  buyer: "No buyer pays for this country today. It may sell tomorrow.",
 };
 
-const FALLBACK_WHAT_NOW =
-  "You can still record a sale you agreed another way; recording never connects to Telegram.";
+const FALLBACK_WHAT_NOW = "You can still record a sale agreed another way.";
 
 function NotReady({ checks, blocker }: { checks: ReadinessCheck[]; blocker: string | null }) {
   const failed = checks.filter((check) => !check.ok);
@@ -725,16 +705,16 @@ function NotReady({ checks, blocker }: { checks: ReadinessCheck[]; blocker: stri
           on a dead exit or on a session somebody forgot to close. The first failed check is
           already computed — `readiness_blocker` — and already has an English sentence in the
           shared vocabulary. It belongs here. */}
-      <h3 className="flex items-start gap-2 text-[13px] font-semibold text-ink">
-        <Icon.Alert size={14} {...ICON} className="mt-[2px] shrink-0 text-warn" />
-        <span>
-          Not sellable —{" "}
-          <span className="text-warn">
-            {(blocker && (BLOCKER_SENTENCE[blocker] ?? blocker)) ?? "a check has not passed"}
-          </span>
-        </span>
+      {/* Heading, reason, what to do — three lines the eye takes in at once, rather than one
+          sentence carrying all three. */}
+      <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+        <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
+        Can&apos;t sell
       </h3>
-      <p className="mt-1.5 text-[12px] leading-relaxed text-muted">{WHAT_NOW[blocker ?? ""] ?? FALLBACK_WHAT_NOW}</p>
+      <p className="mt-1 text-[12.5px] font-medium text-warn">
+        {(blocker && (BLOCKER_SENTENCE[blocker] ?? blocker)) ?? "a check has not passed"}
+      </p>
+      <p className="mt-0.5 text-[12px] text-muted">{WHAT_NOW[blocker ?? ""] ?? FALLBACK_WHAT_NOW}</p>
       <ul className="mt-2.5 space-y-1.5">
         {failed.map((check) => (
           <li key={check.key} className="flex items-baseline gap-2 text-[12px]">
@@ -868,11 +848,11 @@ function FateSection({
       );
       toast.success(
         fate === "quarantine" ? "Set aside" : `Moved to ${fate}`,
-        `+${account.phone} is out of Sellable. Release it from the row menu to put it back.`,
+        "Release from the row menu to undo.",
       );
       onDone();
     },
-    onError: (error) => toast.error("Could not do that", problemOf(error)?.detail),
+    onError: (error) => toast.error("Couldn't move account", problemOf(error)?.detail),
   });
 
   return (
@@ -881,15 +861,9 @@ function FateSection({
         <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
         Didn&apos;t sell? Set what happened to it
       </h3>
-      <p className="mt-1 text-[12px] leading-relaxed text-muted">
-        If the buyer refused it or the account is gone, move it out of Sellable into the right
-        bucket. Nothing is dialled and no sign-out happens — you can put it back any time.
-        {/* Said plainly, because the grid below now mixes verdicts with waits, and the
-            difference between them is the whole point of separating them. */}{" "}
-        <span className="text-faint">
-          If it <em>did</em> sell, record it in step 3 instead — that is what writes it to the
-          books.
-        </span>
+      <p className="mt-1 text-[12px] text-muted">
+        Moves it out of Sellable. Nothing is dialled, and you can put it back.{" "}
+        <span className="text-faint">If it sold, record it in step 3 instead.</span>
       </p>
       {note.trim() && (
         <p className="mt-2 text-[11.5px] text-muted">
@@ -973,7 +947,7 @@ function CloudPassword({ phone, stored }: { phone: string; stored: boolean }) {
   const reveal = useMutation({
     mutationFn: () => api.revealSecret(phone, "twofa_password"),
     onSuccess: (result) => setValue(result.value),
-    onError: (error) => toast.error("Could not read that", problemOf(error)?.detail),
+    onError: (error) => toast.error("Couldn't read code", problemOf(error)?.detail),
   });
 
   if (!stored) {

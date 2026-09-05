@@ -28,7 +28,7 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, **eight commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, `832038e` §143, `55d1e07` §144, and §145) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Branch** | `dev`, **nine commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, `832038e` §143, `55d1e07` §144, `f26afc7` §145, and §146) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
 | **Tests** | **1,229 — 1,224 passed, 5 skipped, 0 failed** across **104 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc --noEmit` and `npm run build` all clean |
 | **Schema head** | `d3f81a6c05b7` in code *and* in the database. **39 migrations** |
@@ -12726,3 +12726,83 @@ path — an actual bot asking, on the operator's real chat — has not been watc
 `app/web/src/features/inventory/ManualSell.tsx` · `app/web/src/api/client.ts` ·
 `tests/test_the_buyer_asking_is_not_something_you_tell_us.py` (new) · `docs/API.md` ·
 `README.md` · `docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `SESSION.md`.
+
+---
+
+## 146 · 2026-09-05 — Shorter, and the table rearranged twice
+
+**Asked:** a UX-writing pass over Inventory — cut long text, plain words, short toasts — and a
+table rearrangement. The table order changed mid-flight, twice, which is recorded here because
+one of the reversals left something worth knowing.
+
+### The words
+
+The paragraphs cut hardest were **mine, from §143**. That session added a *what now* line per
+blocker; this one asked for one line, not three sentences. Both briefs were right — the
+information belonged there, the shape did not. `WHAT_NOW` is one line per blocker now.
+
+The blocked panel reads as three lines rather than one sentence carrying three facts:
+
+```
+Can't sell
+someone else is still signed in
+Wait for it to drop, or sell to a buyer that does not check. We cannot close it.
+```
+
+Toast errors were six different apologies — *Could not do that*, *That did not work*, *Could
+not queue that* — and are now named for what failed: **Couldn't move account**, **Couldn't
+record sale**, **Couldn't read code**, **Couldn't queue verification**, **Couldn't start scan**,
+**Couldn't cancel scan**. Two of them I first wired to the wrong mutation — the verify error
+reading *Couldn't start scan* — which is what happens when you patch by string and not by
+reading the block.
+
+### The table
+
+`Registered` and `Imported` are one column, **Registered & imported**, two lines in a cell.
+Paging moved to the toolbar beside **View** as an icon stepper (`‹ 1 / 1 ›`); the footer keeps
+the count. The toolbar's **Filters** button is off — every column already carries its own
+filter in its heading menu, with a funnel when one is set, so the panel was a second door to
+the same map. `filterPanel` is a new `DataTable` prop, defaulting to on, so no other table
+changed.
+
+**The catch, and it would have been a silent regression.** The merge changed the column key
+from `imported` to `dates`, and the view menu remembers columns by key. The old column was
+`defaultHidden`, and a preference saved against `imported` says nothing about `dates` — so the
+merged column would have arrived **hidden** for the one operator who asked for it. It is not
+`defaultHidden` any more.
+
+### Rearranged twice
+
+Actions went first, then back to last; dates went last, then first. The final order is
+
+`Registered & imported · Number · Country · Status · Ready · Health · Worth · Username · Actions`
+
+`actionsFirst` — the `DataTable` prop written for the first version, four render sites and a
+pin-offset change — was **removed** when nothing used it, for the reason `hand_sale_watch` was
+removed unwired in §144: a capability with no caller is a maintenance cost with no benefit.
+
+### The footer
+
+The ready/blocked split came out at the operator's request and is replaced by the total
+**Worth** of the rows in view, at the best buyer per country — the same figure the Worth column
+already totals. `blockedRows` and `blockedBy` went with it.
+
+### Not done, and why
+
+* **Status has no column filter, deliberately.** It was removed once already because the quick
+  tabs are that axis's one control; adding it back would restore the duplication.
+* **Worth and the date column have no filter.** `DataTable` offers `text`, `select` and `multi`
+  — there is no range type, and inventing one for two columns is more machinery than the ask
+  is worth. Both still sort.
+
+### Verified
+
+**1,229 tests, 1,224 pass, 5 skipped.** `ruff`, `tsc --noEmit`, `npm run build` clean. Column
+order and the `defaultHidden` fix were checked by parsing the built column array, not by eye —
+which remains the gap: no `.tsx` test runner, and none of this has been seen rendered.
+
+### Files
+
+`app/web/src/components/table.tsx` · `app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/features/inventory/ManualSell.tsx` ·
+`app/web/src/features/inventory/AccountDrawer.tsx` · `SESSION.md`.

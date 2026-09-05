@@ -17,7 +17,7 @@ from app.server.domain.states import AccountDisposition, Availability
 from app.server.infra.db import session_scope, utcnow
 from app.server.infra.models import AuditEvent, Task
 from app.server.infra.telegram import VerifyOutcome
-from app.server.services import inventory, possession, readiness, twofa, verification
+from app.server.services import cloud_password, inventory, possession, readiness, verification
 from tests.conftest import SELL_PHONE
 
 HEADERS = {"X-Requested-With": "tg-sell"}
@@ -79,13 +79,13 @@ async def test_a_reset_starts_the_timer_and_parks_the_account(selling_world) -> 
     _lock()
     selling_world.accounts[SELL_PHONE].cloud_password = True
 
-    result = await twofa.reset_task(SELL_PHONE, owner="test", reason="test")
+    result = await cloud_password.reset_task(SELL_PHONE, owner="test", reason="test")
 
     assert result["state"] == "wait" and result["until"] is not None
     account = _account()
     assert account.availability is Availability.QUARANTINED
     assert account.disposition is AccountDisposition.WAITING
-    assert account.waiting_kind == twofa.WAITING_KIND
+    assert account.waiting_kind == cloud_password.WAITING_KIND
     assert account.waiting_until is not None
     assert abs((account.waiting_until - (utcnow() + timedelta(days=7))).total_seconds()) < 5
     assert account.lease_owner is None, "the lease is released with the connection"
@@ -97,7 +97,7 @@ async def test_the_sweep_asks_again_on_the_day_and_the_ok_puts_it_back(selling_w
     _lock()
     state = selling_world.accounts[SELL_PHONE]
     state.cloud_password = True
-    await twofa.reset_task(SELL_PHONE, owner="test", reason="test")
+    await cloud_password.reset_task(SELL_PHONE, owner="test", reason="test")
 
     # The day comes: on the row, and on Telegram's side.
     with session_scope() as session:
@@ -115,7 +115,9 @@ async def test_the_sweep_asks_again_on_the_day_and_the_ok_puts_it_back(selling_w
     with session_scope() as session:
         assert possession.sweep(session)["queued"] == [], "one open task per account"
 
-    result = await twofa.reset_task(SELL_PHONE, owner="test", reason="the seven days are up")
+    result = await cloud_password.reset_task(
+        SELL_PHONE, owner="test", reason="the seven days are up"
+    )
 
     assert result["state"] == "ok"
     account = _account()
@@ -135,7 +137,7 @@ async def test_a_refused_reset_is_written_down_and_changes_nothing(selling_world
     state.cloud_password = True
     state.reset_retry_at = datetime.now(UTC) + timedelta(hours=1)
 
-    result = await twofa.reset_task(SELL_PHONE, owner="test", reason="test")
+    result = await cloud_password.reset_task(SELL_PHONE, owner="test", reason="test")
 
     assert result["state"] == "retry"
     account = _account()
@@ -150,10 +152,10 @@ async def test_cancelling_puts_a_locked_account_back_to_locked(selling_world) ->
     _lock()
     state = selling_world.accounts[SELL_PHONE]
     state.cloud_password = True
-    await twofa.reset_task(SELL_PHONE, owner="test", reason="test")
-    assert _account().waiting_kind == twofa.WAITING_KIND
+    await cloud_password.reset_task(SELL_PHONE, owner="test", reason="test")
+    assert _account().waiting_kind == cloud_password.WAITING_KIND
 
-    await twofa.cancel_task(SELL_PHONE, owner="test")
+    await cloud_password.cancel_task(SELL_PHONE, owner="test")
 
     account = _account()
     assert account.availability is Availability.LOCKED_2FA
@@ -180,7 +182,7 @@ def test_the_routes_queue_tasks_and_refuse_the_wrong_states(selling_world, clien
 
     with session_scope() as session:
         account = inventory.get_account(session, SELL_PHONE)
-        twofa.park(session, account, utcnow() + timedelta(days=7), actor="test")
+        cloud_password.park(session, account, utcnow() + timedelta(days=7), actor="test")
     cancel = client.post(f"/api/v1/accounts/{SELL_PHONE}/cloud-password/cancel", headers=HEADERS)
     assert cancel.status_code == 202
     assert cancel.json()["kind"] == "cancel_cloud_password_reset"

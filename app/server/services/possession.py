@@ -355,9 +355,9 @@ def sweep(session: Session, *, now: datetime | None = None) -> dict:
         # A cloud-password reset is not over on the day — Telegram has to be asked again, and
         # only its answer puts the account back. That task releases it (D59).
         if account.waiting_kind == "twofa_reset":
-            from . import twofa
+            from . import cloud_password
 
-            if twofa.queue_reset(session, account, reason="the seven days are up"):
+            if cloud_password.queue_reset(session, account, reason="the seven days are up"):
                 queued.append(account.phone)
             continue
         inventory.set_availability(

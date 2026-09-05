@@ -624,9 +624,9 @@ def reset_cloud_password(
     with the date; the hourly sweep asks again on the day, and Telegram's *ok* puts it back
     sellable and re-verified. Refused for a sold account, or one with no password.
     """
-    from ...services import twofa
+    from ...services import cloud_password
 
-    return TaskOut.model_validate(twofa.request_reset(session, phone, actor=actor))
+    return TaskOut.model_validate(cloud_password.request_reset(session, phone, actor=actor))
 
 
 @router.post(
@@ -641,9 +641,9 @@ def cancel_cloud_password_reset(
     actor: str = Depends(require_operator),
 ) -> TaskOut:
     """Withdraw a pending reset. The account goes back to *locked* (it still has a password)."""
-    from ...services import twofa
+    from ...services import cloud_password
 
-    return TaskOut.model_validate(twofa.request_cancel(session, phone, actor=actor))
+    return TaskOut.model_validate(cloud_password.request_cancel(session, phone, actor=actor))
 
 
 @router.post(

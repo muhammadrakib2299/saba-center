@@ -10,10 +10,11 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-09-05, 06:10 local (2026-09-05 00:10Z)
+## Where this stands · 2026-09-06, 00:44 local (2026-09-05 18:44Z)
 
-*Read from `data/app.db` (read-only), not from memory. Replace this block each session
-rather than appending to it; the dated entries below are the history.*
+*Read from `data/app.db` (read-only) and from the running server's `/health`, not from memory.
+Replace this block each session rather than appending to it; the dated entries below are the
+history.*
 
 > The **time** matters as much as the date. This block was read twice during §140 and the
 > numbers moved between the readings — a hand-sale of `+4915215693816` at $1.00 landed in
@@ -28,30 +29,36 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, **fifteen commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, `832038e` §143, `55d1e07` §144, `f26afc7` §145, `9b5c994` §146, `fa00acd` §147, `640af2a` §148, and §149) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
-| **Tests** | **1,243 — 1,238 passed, 5 skipped, 0 failed** across **105 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
-| **Gates** | `ruff check`, `ruff format --check`, `tsc --noEmit` and `npm run build` all clean |
-| **Schema head** | `d3f81a6c05b7` in code *and* in the database. **39 migrations** |
-| **CI** | The `server` job runs ~7 min per matrix leg (3.12 and 3.14). It was 23 min until §110 |
+| **Branch** | `dev`, **six commits ahead of `origin/dev`** (`f684e69` §161, `c86af9e` §162, `9254dc9` the CI fix, `0de82d5` §163, `ce9d6f4` §164 and §165), pushed and merged to `main` in this session — §165 records how that went. `origin/main` was at `2115a0d` (PR #13, 2026-09-05 09:52Z) when this was written. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,415 — 1,410 passed, 5 skipped, 0 failed** across **118 files**, after §165; before it, 21 failed (§164). The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean |
+| **Schema head** | `c3f9a7e25d18` in code *and* in the database. **44 migrations** |
+| **CI** | The last run on `dev` before this session (`a4fd877`, 2026-09-05 17:07Z) **failed** on the two vault-job assertions `9254dc9` fixed. `main` was green at `2115a0d`. The `server` job runs ~7 min per matrix leg (3.12 and 3.14) |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
+| **The machine** | 8 GB. With Chrome open the suite errors on Argon2id memory and Node cannot allocate a heap (§164); close the browser before the gates |
 
 **This laptop's data.**
 
 | | |
 |---|---|
-| **Stock** | **34 accounts held** — **2 sellable** (neither `ready`: both blocked on `other_sessions`), **26 sold**, **6 quarantined**, all six carrying `disposition = waiting`. By liveness: 8 alive, 26 dead. This is a far smaller book than §117's 78: the database was cleared on 2026-09-02 and rebuilt from three imports |
-| **Imports** | 3 runs, all finished: `D:\Projects\2fa`, `D:\Projects\Active Accounts`, and `Batch-01-05-Sept-2026` (9 imported, 2026-09-04 19:56). **`Batch-02-05-Sept-2026` is the one §139 unblocked** — 452 of its 460 pairs are ready and it has not been run yet |
-| **The books** | **734 sale rows / $430.14**, 708 verified. 708 are reconstructed from the buyers' own chat ($414.94), **24 came from live runs ($13.40)** and 2 from hand-sales ($1.80) |
-| **Sellers** | one connected account, `8801351643115` — authorised, active, and the default |
-| **Buyers** | four active. Live runs on for **tglion, tg_get2, botstar**; **`newone` is off** — it is the mini app, which v1 does not automate (**D20**) |
-| **Exits** | 70 proxies on record |
-| **Quarantine** | 74 open quarantine *items* — 72 `dead_session`, 2 `legacy_marker`. Separately, **6 accounts carry `disposition = waiting`** — the §140 bucket is in use |
-| **Runs** | 9 sell runs on record |
-| **Safe mode** | **ON** (`config.safe_mode = true`). It was off at §117; it is on now. A live run opens its own per-account window (**D48**) and does not need the baseline off |
+| **Stock** | **78 accounts held** — **4 sellable**, **68 sold**, **6 quarantined**, all six carrying `disposition = waiting`. By liveness: 10 alive, 68 dead. None deleted |
+| **Imports** | 6 runs, all finished, none in error: `D:\Projects\2fa` (33), `D:\Projects\Active Accounts` (28), and from `D:\Projects\TG AC Files` the batches 01 (9), 03 (19), 04 (24) and 05 (2) of 5 Sept. **`Batch-02-05-Sept-2026` is still on disk and has still not been run** — §139 found 452 of its 460 pairs ready |
+| **The books** | **888 sale rows / $530.67**, 827 verified, 10 blocked. 818 are reconstructed from the buyers' own chat ($488.97), **64 came from live runs ($37.10)** and 6 from hand-sales ($4.60). By buyer: tglion 403 / $273.30, tg_get2 340 / $257.37, botstar 145 / $0.00 — it never states a price. Newest sale 2026-09-05 13:50Z, $0.40, a live run |
+| **Sellers** | one connected account, `8801611345818` (*Md. Rakib*) — authorised, active, role *both*, the default; last checked 18:40Z |
+| **Buyers** | four active. Live runs on for **tglion, tg_get2, botstar**; **`newone` is off** — it is the mini app, which v1 does not automate (**D20**). Live price rows: tg_get2 205, tglion 184, botstar 53, newone 41, all read at 18:10Z |
+| **Exits** | 122 proxies on record — 78 in service, all `ok`; 44 retired |
+| **Quarantine** | 76 open quarantine *items* on **37 numbers** — 74 `dead_session`, 2 `legacy_marker`; `/health` counts the numbers, by design. None of the 37 has an account row. Separately, **6 accounts carry `disposition = waiting`** |
+| **Runs** | 28 sell runs on record, all completed. Tasks: 2,017 done, 11 dead, none pending |
+| **Alerts** | 3 price alerts, none acknowledged — 1 `delisted`, 2 `parse_failed` |
+| **People** | 1 user, the owner; 9 sign-ins on record |
+| **Safe mode** | **ON** (`config.safe_mode = true`, set 2026-09-05 11:11Z by the operator) |
+| **The worker** | **ticking.** The server (pid 3252, started 00:35 local, on the D61 code) wrote `worker.heartbeat` at 18:43:44Z, eighteen seconds before this reading; the queue was empty; 28 encrypted copies in `data/backups`, newest 18:36Z; the database is 15.5 MB; 117.7 GB free |
 
 **Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The two items still blocked on the
 operator are the git-history purge of the leaked secrets and the vault-passphrase rotation.
-Immediately: **restart the server** — §139 and §140 both need it (§139's UI half and §140's assets are already served, but both have Python behind them) — then import `Batch-02-05-Sept-2026`.
+Immediately: the server is already on this code and the UI was rebuilt at 00:43 local —
+**reload the browser** to see *Prices* and *Diagnostics* on Settings; then import
+`Batch-02-05-Sept-2026`.
 
 ---
 
@@ -14365,3 +14372,41 @@ notice), `api/routes/health.py` and `api/schemas.py` (diagnostics on `/health`, 
 ever audits that table must skip it. The Diagnostics card's disk warning is a fixed two
 gigabytes. And the eight-gigabyte laptop is a gate of its own: with a browser open, the suite and
 the build fail for memory before they can fail for anything else.
+
+## 165 · 2026-09-06 — The TOTP module is back; D59 had written over it
+
+**Found by** the full suite in §164, the first full run since §162: twenty-one failures, every
+one `AttributeError: module 'app.server.services.twofa' has no attribute …` — `begin_enrolment`,
+`totp`, `verify_totp`, `generate_secret`. §162 (**D59**, clearing an account's Telegram cloud
+password) had written its service as `services/twofa.py`, the name the per-person TOTP module
+had carried since §56 (`78f0509`), and the write replaced the file rather than joining it. The
+sign-in code kept importing `twofa` and kept finding *a* module, so nothing failed at import; it
+failed on the first enrolment, and the first enrolment on this laptop was a test. Signing in with
+a password still worked; setting up or checking a second factor did not. `git status` cannot show
+this kind of mistake — one session's new file under another session's name — and only a full run
+catches it, which is the argument for running one before every commit.
+
+**What was done.** Two modules, each under the name of what it does. `services/twofa.py` is the
+TOTP module again, byte for byte as `78f0509` left it — RFC 6238 on the standard library, the
+RFC's vectors, the recovery codes, the QR. §162's service is `services/cloud_password.py`,
+unchanged inside; its callers (`api/routes/accounts.py`, `services/possession.py`, `worker.py`
+and its own test) import it by the new name. Nothing persisted moves: `accounts.waiting_kind =
+"twofa_reset"`, the task kinds and the `twofa.reset_*` log events keep their strings. D59 in
+`DECISIONS.md` and the service tree in `ARCHITECTURE.md` name both modules.
+
+### Verified
+
+```
+pytest  two-factor · sign-in · cloud password · possession · docs contract (18 files)   262 passed, 5 skipped
+pytest -q  (the whole suite, 118 files)   1,410 passed, 5 skipped, 0 failed
+ruff check app tests                      All checks passed!
+ruff format --check app tests             212 files already formatted
+```
+
+**Files.** `app/server/services/twofa.py` (restored), `app/server/services/cloud_password.py`
+(new: the D59 service), `app/server/api/routes/accounts.py`, `app/server/services/possession.py`,
+`app/server/worker.py`, `tests/test_a_cloud_password_can_be_cleared.py`, `docs/DECISIONS.md`,
+`docs/ARCHITECTURE.md`.
+
+**Then, in the same session:** `dev` pushed, CI watched, `dev → main` merged — recorded below
+once it has happened.

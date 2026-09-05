@@ -7,8 +7,11 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-06** (SESSION.md §164 — **the Settings page sets the pace, and hears
-the worker**. Three numbers a price decision depends on — how often the channels are read, how
+Last updated: **2026-09-06** (SESSION.md §165 — **the TOTP module is back; D59 had written over
+it**. Twenty-one two-factor tests had been failing on `dev` since §162, whose cloud-password
+service was written as `services/twofa.py`, the TOTP module's own name; they are `twofa.py` and
+`cloud_password.py` now and the full suite is clean again. §164 — **the Settings page sets the
+pace, and hears the worker**. Three numbers a price decision depends on — how often the channels are read, how
 often the bots are asked, how far a payout may fall before an alert — are Site Settings under
 *Prices*, and the scheduler follows within a tick; the scheduler leaves a heartbeat every tick,
 `/health` reports it with the database size, the free disk, the schema revision and the copies on

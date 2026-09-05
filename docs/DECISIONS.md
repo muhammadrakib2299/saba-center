@@ -1271,7 +1271,7 @@ sidecar's word survives only where Telegram will not say.
 **Telegram's procedure, not ours.** From the account's own signed-in session,
 `account.resetPassword` starts a seven-day timer — any device that knows the password can
 decline it meanwhile — and, asked again after the date, removes the password. That is what
-`services/twofa` does, as a task: the first answer parks the account as *Waiting ·
+`services/cloud_password` does, as a task: the first answer parks the account as *Waiting ·
 twofa_reset* with the date; the hourly sweep asks again on the day; only Telegram's *ok*
 clears the flag, forgets any password we held, puts the account back sellable, and queues a
 verification. A refusal (*retry later*) is written down and changes nothing. Cancelling is

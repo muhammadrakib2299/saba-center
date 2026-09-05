@@ -147,13 +147,20 @@ Columns: select · # · **Registered & imported** (both in one cell) · **Number
 copy) · **Country** (flag + name + dial · ISO, marked when `ambiguous` — **R4**, with copy) ·
 Status · Ready · Health · **Worth** · **Note** · actions.
 
-**Registered & imported carries both halves of a date** (2026-09-05, §153): the stamp and the
-clock, on each line — `reg 5 Sep 2026 12:30 · 2h ago`, `imp 5 Sep 2026 02:30 · 4h ago #4`. It
-had only the clock, which is the wrong half to keep alone: *2h ago* cannot be matched against a
-delivery folder, a line in a buyer's chat or another screen, and an absolute stamp alone makes
-the reader do the arithmetic this table exists to save them. The stamp leads because it is the
-one you compare; the clock follows in faint type. `#4` is the import the account arrived in, so
-a whole batch traces back to its folder.
+**Registered & imported carries both halves of a date** (2026-09-05, §153), stacked (§154):
+
+    REG 05 Sep 2026        IMP 05 Sep 2026
+        12:30 · 2h ago         02:30 · 4h ago #4
+
+It had only the clock, which is the wrong half to keep alone: *2h ago* cannot be matched against
+a delivery folder, a line in a buyer's chat or another screen, and an absolute stamp alone makes
+the reader do the arithmetic this table exists to save them. The date leads because it is the
+one you compare; the time and the age sit under it in fainter type, for the glance that only
+wants freshness. `#4` is the import the account arrived in, so a whole batch traces back to its
+folder.
+
+On one line this needed **240px** of a table with no spare width. Stacked it is the **150px**
+the column always had — the same two facts, in a quarter of the room.
 
 **Worth says three things** (2026-09-05, §152), where it used to say one price and one name:
 
@@ -204,16 +211,30 @@ itself, and Inventory answered a key it had no server column for by clearing the
 `sortable` and did nothing when clicked. `serverSort` marks the five the API orders
 (`SERVER_SORT`); everything else is ordered in the browser and rides in the URL as `col.sort`.
 
-**Every heading that has a menu now shows the chevron.** It was drawn only on columns that
-*also* sorted, so *Health* and *Worth* — filterable, not sortable — had a menu with nothing
-pointing at it: the only way in was to click a label that looks exactly like the labels that
-sort. One chevron, one meaning: there is more here.
+**One icon per heading, and it is the state** (§154). There were up to three — a funnel, a sort
+indicator and a menu chevron — and all three answer the same question: *is anything set on this
+column, and where do I change it*. So one glyph, always in the same place, always the way in:
 
-**Heading text is `--c-ink`, not `--c-muted`** (§153). The operator noticed *Registered &
-imported* reading stronger than its neighbours and asked for that everywhere — it had it only
-because it happened to be the sorted column, picking up the accent. The rest sat a step down in
-grey, so the row read as two classes of heading when they are all the same thing. The accent
-still marks sorted-or-filtered, and now has to earn that against ink rather than against grey.
+    ↑ ↓        sorted, and which way        (accent)
+    funnel     filtered                     (accent)
+    ⌄          neither — there is a menu    (faint)
+
+It is drawn on every heading whose menu holds something. Before §153 it needed the column to
+sort as well, so *Health* and *Worth* — filterable, not sortable — had a menu with nothing
+pointing at it, and the only way in was to click a label that looks exactly like the labels that
+sort.
+
+**Heading text is `--c-ink` and stays there** (§153, finished in §154). The operator noticed
+*Registered & imported* reading stronger than its neighbours and asked for that everywhere. Two
+causes, and the first fix only got one: the others were `--c-muted` grey, *and* the sorted
+column's label turned accent. Every heading is ink in every state now, and the icon carries
+sorted-or-filtered — which is what makes it a signal rather than a second thing to read.
+
+**No prose at the top of a filter menu** (§154). `column.title` opened every menu as a
+paragraph explaining a heading that already says the same thing in two or three words, and prose
+above a control is prose people learn to skip. It is the heading cell's own `title` now — where
+you go looking when a column name is not enough — and on a sortable column that is a gain, not a
+move: the label's tooltip said *"Sort by …"*, so the sentence was not reachable at all.
 
 The number is shown whole rather than masked (2026-09-05, §140). It is the value this table
 exists to be read for — matched against a line in a buyer's chat, where it appears in full —

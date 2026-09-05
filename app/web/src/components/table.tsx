@@ -767,6 +767,11 @@ export function DataTable<T>({
                         minWidth: column.width,
                         left: leftOffsets.get(column.key),
                       }}
+                      // The sentence `column.title` carries lives here now, as the cell's own
+                      // tooltip. It used to open every filter menu as a paragraph, which is a
+                      // paragraph people stop reading — and on a sortable column it was lost
+                      // entirely, because the label's tooltip said "Sort by …" instead.
+                      title={column.title}
                       className={cx(
                         "h-[38px] border-b border-line bg-surface px-3 py-0 font-semibold",
                         ALIGN[column.align ?? "left"],
@@ -805,51 +810,57 @@ export function DataTable<T>({
                                 ? toggleSort(column)
                                 : setMenuKey(menuKey === column.key ? null : column.key)
                             }
+                            /* No colour of its own, in any state.
+                               The label used to turn accent when the column was sorted or
+                               filtered, so the sorted heading read a different colour from its
+                               neighbours — which is what the operator was looking at when they
+                               asked for one colour across the row. Every heading is `--c-ink`
+                               now and stays there; the state is the icon's job. */
                             className={cx(
                               "press inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 -mx-1",
-                              hasMenu && "hover:bg-sunken hover:text-ink",
+                              hasMenu && "hover:bg-sunken",
                               column.align === "right" && "flex-row-reverse",
-                              (sorted || filtered) && "text-accent",
                             )}
                           >
                             <span>{column.header}</span>
-                            {filtered && <Icon.Funnel size={10} {...ICON} className="shrink-0" />}
-                            {canSort && (
-                              // Always drawn, faintly. A control that appears only on hover is a
-                              // control most people never find.
-                              <span
-                                className={cx(
-                                  "shrink-0",
-                                  sorted ? "text-accent" : "text-faint opacity-60",
-                                )}
-                              >
-                                {sorted ? (
-                                  sort!.dir === "asc" ? (
-                                    <Icon.ArrowUp size={11} {...ICON} />
-                                  ) : (
-                                    <Icon.ArrowDown size={11} {...ICON} />
-                                  )
-                                ) : (
-                                  <Icon.ArrowUpDown size={11} {...ICON} />
-                                )}
-                              </span>
-                            )}
                           </button>
-                          {/* The menu's own handle, now that the label sorts. Drawn whenever
-                              the menu holds something — a filter, or Hide.
-                              It used to require `canSort` as well, so a column that could be
-                              filtered but not sorted had a menu and nothing pointing at it:
-                              the only way in was to click a label that looks exactly like the
-                              labels that sort. One chevron, one meaning — *there is more
-                              here* — on every heading that has more. */}
+                          {/* **One** icon, whatever the column is doing.
+                              There were up to three — a funnel, a sort indicator and a menu
+                              chevron — and they answer the same question: *is anything set on
+                              this column, and where do I change it*. So one glyph, and it is
+                              the state: the direction when sorted, a funnel when filtered, and
+                              otherwise the chevron that says there is a menu. It is always the
+                              way in, so its meaning never changes even as its shape does. */}
                           {hasMenu && (canFilter || !column.required) && (
                             <button
                               type="button"
                               aria-label={`${typeof column.header === "string" ? column.header : "Column"} menu`}
+                              title={
+                                sorted
+                                  ? `Sorted ${sort!.dir === "asc" ? "ascending" : "descending"} — open the menu`
+                                  : filtered
+                                    ? "Filtered — open the menu"
+                                    : "Filter, or hide this column"
+                              }
                               onClick={() => setMenuKey(menuKey === column.key ? null : column.key)}
-                              className="press ml-0.5 rounded px-0.5 text-faint hover:bg-sunken hover:text-ink"
+                              className={cx(
+                                "press ml-0.5 shrink-0 rounded px-0.5 hover:bg-sunken",
+                                sorted || filtered
+                                  ? "text-accent"
+                                  : "text-faint opacity-70 hover:text-ink hover:opacity-100",
+                              )}
                             >
-                              <Icon.ChevronDown size={11} {...ICON} />
+                              {sorted ? (
+                                sort!.dir === "asc" ? (
+                                  <Icon.ArrowUp size={11} {...ICON} />
+                                ) : (
+                                  <Icon.ArrowDown size={11} {...ICON} />
+                                )
+                              ) : filtered ? (
+                                <Icon.Funnel size={11} {...ICON} />
+                              ) : (
+                                <Icon.ChevronDown size={11} {...ICON} />
+                              )}
                             </button>
                           )}
                           </span>
@@ -1120,11 +1131,11 @@ function HeaderMenu<T>({
   const canFilter = !!(column.filter && column.value);
   return (
     <div className="py-1">
-      {column.title && (
-        <p className="border-b border-line px-2.5 pb-2 pt-1 text-[11px] leading-snug text-muted">
-          {column.title}
-        </p>
-      )}
+      {/* `column.title` used to open this menu as a paragraph. Every menu began with two lines
+          of prose explaining a heading that already says the same thing in two or three words,
+          and prose at the top of a control is prose people learn to skip past. The sentence is
+          not lost — it is the heading cell's own tooltip now, which is where you go looking
+          when a column name is not enough. */}
       {canFilter && (
         <>
           <MenuLabel>Filter</MenuLabel>

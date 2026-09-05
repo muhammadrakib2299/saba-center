@@ -13547,3 +13547,88 @@ at 29501, so the utilities that strip the panel's frame do win over `@layer comp
 
 `app/web/src/styles.css` · `app/web/src/components/table.tsx` · `app/web/src/components/ui.tsx` ·
 `app/web/src/features/inventory/InventoryPage.tsx` · `docs/UI-UX.md` · `SESSION.md`.
+
+---
+
+## 154 · 2026-09-05 — One colour, one icon, and a column that stopped sprawling
+
+Three corrections to §153, all of them the operator seeing what I had actually shipped rather
+than what I had described.
+
+### The colour fix only got half the cause
+
+§153 moved `.thead th` from `--c-muted` to `--c-ink` and I called it done. The operator looked
+again and said the headings still did not match — correctly, because there were **two** reasons
+*Registered & imported* read differently and I had only removed one. It was the sorted column,
+and the label carried `(sorted || filtered) && "text-accent"`. Grey neighbours became ink
+neighbours; the sorted one stayed blue.
+
+The label has no colour of its own now, in any state. Ink, always. What changed is what carries
+the state — see below — which is a better division anyway: a heading says what the column is,
+and the control beside it says what is being done to it.
+
+### Three icons answering one question
+
+A heading could show a funnel, a sort indicator and a menu chevron. All three answer *is
+anything set on this column, and where do I change it*, and the operator asked for one.
+
+One glyph now, always in the same place, always the way into the menu:
+
+    ↑ ↓        sorted, and which way        accent
+    funnel     filtered                     accent
+    ⌄          neither — there is a menu    faint
+
+**Cost, and it is a real one:** an unsorted sortable column no longer advertises that it sorts.
+The chevron says *there is a menu*, not *this orders*. The label's tooltip still says "Sort by
+…" and clicking it still sorts, but the affordance is quieter than the ⇅ it replaced. That is
+the trade the ask makes, and it is worth writing down rather than discovering later.
+
+### The paragraph on top of every filter menu
+
+`column.title` opened each menu with two lines of prose explaining a heading that already says
+the same thing in two or three words. Prose above a control is prose people learn to skip past.
+
+It is the heading cell's own tooltip now. On a **sortable** column that is a gain rather than a
+move: the label's tooltip said *"Sort by …"*, so the sentence was not reachable at all — it
+existed only in the menu it was cluttering.
+
+### 240px was too much to pay for a date
+
+§153 put the stamp and the clock on one line, which needed 240px of a table with no spare width.
+Stacked, it is the 150px the column always had:
+
+    REG 05 Sep 2026        IMP 05 Sep 2026
+        12:30 · 2h ago         02:30 · 4h ago #4
+
+Same two facts, a quarter of the room. The date leads because it is the one you match against a
+delivery folder or a buyer's chat; the time and the age sit under it in fainter type for the
+glance that only wants freshness. Two-digit day so a column of them lines up.
+
+### Checked rather than assumed
+
+The operator reported the colour change had not taken, which could as easily have been a stale
+browser as a bug. I read the **built** stylesheet before touching anything: `.thead th` was
+emitting `color: var(--c-ink)`, and Tailwind's preflight gives `button { color: inherit }`, so
+the CSS was doing exactly what it claimed. That is what narrowed it to `text-accent` on the
+label — a second cause in a different file, which guessing would not have found.
+
+The other tables were swept for the same problems. `ImportReportModal`, `PreviewReview` and
+`AccountDetailPage` all carry `.thead` and inherit the fix; `RunConsole` sets `text-faint` on
+its header **row**, which is dead — a direct rule on `th` beats an inherited one — so it already
+reads ink. None of the four draws icons in a heading.
+
+### Verified
+
+`tsc --noEmit`, `npm run build`, `ruff` clean; `test_docs_match_the_build` green.
+
+### Left open
+
+* **Still not seen rendered.** Every judgement in §153 and §154 is a visual one.
+* **A sortable column is quieter about it**, as above.
+* **`RunConsole`'s dead `text-faint`** is left in place: removing it changes nothing on screen,
+  and cosmetic churn inside an unrelated commit is how a diff stops being reviewable.
+
+### Files
+
+`app/web/src/components/table.tsx` · `app/web/src/features/inventory/InventoryPage.tsx` ·
+`docs/UI-UX.md` · `SESSION.md`.

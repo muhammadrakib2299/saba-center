@@ -675,9 +675,9 @@ export function InventoryPage() {
       // No `title`. The menu carried "When the account was created, and when it reached this
       // inventory", which is what the heading already says in three words — a sentence at the
       // top of every filter menu is a sentence people stop reading.
-      // +90px: the cell now carries the date and the clock on both lines, because *when* and
-      // *how long ago* answer different questions and the row had only ever offered the second.
-      width: "240px",
+      // Back to 150px. Holding the date and the clock on **one** line cost 90px of a table
+      // that has no spare width; stacked, the same two facts fit the column this always was.
+      width: "150px",
       sortable: true,
       serverSort: true,
       value: (row) => row.imported_at,
@@ -1795,49 +1795,53 @@ function StampLine({
   /** The import this account arrived in, so a whole batch can be traced back to its folder. */
   batch?: number | null;
 }) {
-  return (
-    <span className="flex items-baseline gap-1 whitespace-nowrap text-[11px] text-muted">
-      <span className="w-[20px] shrink-0 text-[9.5px] uppercase tracking-[0.04em] text-faint">
-        {label}
+  if (!at) {
+    return (
+      <span className="flex items-baseline gap-1 text-[11px] text-faint">
+        <span className="text-[9.5px] uppercase tracking-[0.04em]">{label}</span>—
       </span>
-      {at ? (
-        <>
-          <span className="tabular-nums">{stamp(at)}</span>
-          <span className="text-faint">
-            · <RelativeTime value={at} />
-          </span>
-        </>
-      ) : (
-        <span className="text-faint">—</span>
-      )}
-      {batch ? (
-        <span className="text-faint" title={`Import #${batch}`}>
-          #{batch}
-        </span>
-      ) : null}
+    );
+  }
+  /* Stacked, not strung out. On one line this needed 240px of a table with no spare width;
+     the date over the time is the same two facts in the 150px the column always had. The
+     date leads because it is what you match against a delivery folder or a buyer's chat;
+     the clock and the age sit under it, quieter, for the glance that only wants freshness. */
+  return (
+    <span className="flex flex-col whitespace-nowrap leading-[1.35]">
+      <span className="text-[11px] text-muted">
+        <span className="mr-1 text-[9.5px] uppercase tracking-[0.04em] text-faint">{label}</span>
+        <span className="tabular-nums">{stampDate(at)}</span>
+      </span>
+      <span className="text-[10.5px] text-faint">
+        <span className="tabular-nums">{stampTime(at)}</span> · <RelativeTime value={at} />
+        {batch ? <span title={`Import #${batch}`}> #{batch}</span> : null}
+      </span>
     </span>
   );
 }
 
-/** `5 Sep 2026 12:30` — the browser's own locale for the month, 24-hour clock for the time.
- *
- *  Deliberately not `toLocaleString()`: that yields `05/09/2026, 12:30:00` here, which is four
- *  characters of seconds nobody reads and a day/month order that is ambiguous to half the
- *  world in a cell that has to be scanned, not parsed. */
-function stamp(value: string): string {
+/** `05 Sep 2026` — the browser's own locale for the month, two-digit day so a column of these
+ *  lines up. Deliberately not `toLocaleDateString()` alone: `05/09/2026` is a day/month order
+ *  that is ambiguous to half the world in a cell meant to be scanned rather than parsed. */
+function stampDate(value: string): string {
   const when = new Date(value);
   if (Number.isNaN(when.getTime())) return "—";
-  const date = when.toLocaleDateString(undefined, {
-    day: "numeric",
+  return when.toLocaleDateString(undefined, {
+    day: "2-digit",
     month: "short",
     year: "numeric",
   });
-  const time = when.toLocaleTimeString(undefined, {
+}
+
+/** `12:30`. Twenty-four hour, and no seconds — four characters nobody reads in a table. */
+function stampTime(value: string): string {
+  const when = new Date(value);
+  if (Number.isNaN(when.getTime())) return "";
+  return when.toLocaleTimeString(undefined, {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   });
-  return `${date} ${time}`;
 }
 
 /** Liveness, the last proof, and the exit — one glance says whether this can be sold. */

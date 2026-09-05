@@ -145,8 +145,24 @@ parameter would show a subset of a subset that no control on screen describes.
 
 Columns: select · # · **Registered & imported** (both in one cell) · **Number** (in full, with
 copy) · **Country** (flag + name + dial · ISO, marked when `ambiguous` — **R4**, with copy) ·
-Status · Ready · Health · **Worth** (best price now: buyer + $, from the matrix) · **Note** ·
-actions.
+Status · Ready · Health · **Worth** · **Note** · actions.
+
+**Worth says three things** (2026-09-05, §152), where it used to say one price and one name:
+
+* **The price**, at the best live offer for that country.
+* **Who pays it — all of them.** Buyers tie: three pay $1.00 for Germany, and naming whichever
+  the price list yielded first read as a decision that had been made when the choice was free.
+  Worse, filtering by *best buyer* hid the row from the two who would pay exactly the same. Ties
+  are drawn together with a `=`, and the filter matches **any** of them (`filterValue`, a column
+  may match on several values now).
+* **The next best**, underneath. One number cannot answer *what is this country still worth if
+  that buyer fills up*, and that question had nowhere to be asked.
+
+The names are **short names** (`buyers.short_name`), because `TG-LioN | API` truncates to
+`TG-LioN | A…` in this cell — the one place a buyer is read most often was the one place it
+could not be read. Not derived: *BOT - STAR* → *Bot star* is a rule, but *TG GET* → *Tg_gete*
+is a preference, so it is a column an operator edits on the Buyers page. `NULL` falls back to
+the display name, so a buyer added later reads correctly without anyone remembering it exists.
 
 On **Sold**, the three columns about stock — *Ready*, *Health*, *Worth* — give way to five
 about the sale: **Buyer · Price · Paid · How · Sold**. They said nothing about a number that
@@ -160,6 +176,19 @@ Sorting is a click on the heading; the chevron beside it opens the filter and *H
 The toolbar's **Filters** button is off here — every column carries its own. Country and *Worth*
 build their choices from **the rows in view**, each with a count, because a filter offering a
 country that is not on the page is offering to empty the table.
+
+**The Worth filter did nothing at all** until 2026-09-05 (§152), and the cause was structural
+rather than local. `onFiltersChange` was all-or-nothing: providing it told the table the
+*server* had filtered, so the table applied none of them itself — and Inventory's handler read
+`country` and `liveness` and dropped every other key on the floor. *Worth* is derived in the
+browser from the live price list, which the API knows nothing about, so picking a best buyer
+set a chip, changed nothing, and read as broken.
+
+Filtering is now **per column, not per table**. A column marked `serverFilter` is the parent's
+to turn into a request; every other one is applied where its value actually lives. Client-side
+keys ride in the URL under `col.<key>`, so they survive a reload and a shared link like every
+other filter on this page, and a view emptied by one gets *"No row matches — clear a filter"*
+rather than the parent's *"no accounts yet"*, which was a different and wrong sentence.
 
 The number is shown whole rather than masked (2026-09-05, §140). It is the value this table
 exists to be read for — matched against a line in a buyer's chat, where it appears in full —
@@ -176,8 +205,35 @@ the common blocker; the Ready column now names that blocker in the row itself, s
 was a second answer to a question already answered. The server still honours `has_2fa`, and a
 URL carrying it shows a removable chip.
 
-Row actions: open drawer · verify · **try a fresh exit** · hold/release · set a fate · copy phone.
-Bulk: verify · **fresh exit** · **Sell selected →**.
+**Row actions are grouped** (2026-09-05, §152). It was a flat list of eleven items with one
+divider — *Open details* next to *Move to Deleted*, six near-identical fates at the bottom, and
+nothing saying it held four different kinds of decision. The headings are those four questions:
+
+    Open details
+    Sell it            Sell by hand · Get the login code
+    Check it           Verify now · Try a fresh exit
+    Move it            Hold back / Put back to sellable · the five fates
+    Finish the sale    Sign out          ← only on a sale that never signed out
+
+The fates are the **sell-by-hand drawer's five**, imported rather than re-listed, so one account
+offers the same choices wherever the operator reaches it. (Six became five when Frozen/Banned
+and Dead/Deleted were merged at the operator's request; this menu had never caught up. The
+*stored* dispositions are still all six — what merged is the choice, not the data.)
+
+**Sign out** is the only item here that destroys anything, so it is last, on its own, behind a
+confirmation, and drawn only on a row that needs it: a sale whose credential is still signed in.
+TG GET will not credit while our own session is live, which is what the Sold tab has been
+calling *blocked* with nothing on the row to act on. It is **not a new door** — it re-runs
+`POST /offers/{id}/settle`, the resume that already existed, through the same confirm token, the
+same hash-verified archive and the same account-scoped safety window (**D48**). There is no way
+here to sign out an account that was never sold, and there should not be.
+
+**Bulk actions.** Verify · **Sell selected →** · and a **More** menu carrying the same moves
+over the whole selection, in the same order and the same words as the row menu: fresh exit, hold,
+release, and the five fates. Ticking twelve accounts and then opening twelve separate menus to
+move them was the selection being thrown away at the moment it became useful. *Sign out* is
+deliberately **not** in it: it is per-sale, needs that sale's own token, and a bulk version would
+be one click that destroys twelve credentials.
 
 **The page ticks what can be sold** (2026-09-05, §138). Arriving asks *"what can I sell?"*, the
 view already opens on **Sellable**, and `readiness.evaluate` has answered that question per row

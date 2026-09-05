@@ -1958,6 +1958,7 @@ export function MenuItem({
   disabled,
   right,
   active,
+  title,
 }: {
   icon?: ReactNode;
   children: ReactNode;
@@ -1966,12 +1967,17 @@ export function MenuItem({
   disabled?: boolean;
   right?: ReactNode;
   active?: boolean;
+  /** The sentence a two-word item cannot carry. *Frozen or banned* is the label; "Telegram or
+   *  the buyer shut it" is why you would pick it, and the drawer has room to say so where a
+   *  menu does not. */
+  title?: string;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      title={title}
       className={cx(
         "press flex w-full items-center gap-2.5 px-2.5 py-[7px] text-left text-[12.5px]",
         "disabled:cursor-not-allowed disabled:opacity-45",

@@ -370,7 +370,11 @@ GET    /buyers                       + offerable counts, price freshness, live_r
                                        peer status, transport, each buyer's own books per
                                        connected account
 GET    /buyers/{key}                 one buyer, same shape as a row of the list
-PATCH  /buyers/{key}                 {active, live_runs_enabled, requires_sign_out, notes}
+PATCH  /buyers/{key}                 {active, live_runs_enabled, requires_sign_out,
+                                     short_name, notes}. `short_name` is the buyer where
+                                     there is no room for `display_name` — Inventory's
+                                     *Worth* cell. Blank clears it, and cleared means
+                                     *use the display name* rather than *show nothing*
 POST   /buyers/{key}/pin-peer        resolves the handle once and pins the id       (B13)
 POST   /buyers/seed                  insert the four observed buyers; never overwrites
 GET    /buyers/{key}/markers         ?include_retired=

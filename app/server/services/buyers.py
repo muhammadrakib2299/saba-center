@@ -27,6 +27,10 @@ log = get_logger("buyers")
 class BuyerSeed:
     key: str
     display_name: str
+    short_name: str
+    """The name for a column too narrow for `display_name`. Not derived — *BOT - STAR* to
+    *Bot star* is a rule, but *TG GET* to *Tg_gete* is a preference, and the operator edits it
+    on the Buyers page."""
     bot_handle: str
     peer_id: int
     transport: Transport
@@ -67,6 +71,7 @@ SEEDS: tuple[BuyerSeed, ...] = (
     BuyerSeed(
         key="tglion",
         display_name="TG-LioN | API",
+        short_name="TG_Lion",
         bot_handle="@TGLionAPI_bot",
         peer_id=7407502440,
         transport=Transport.BOT_CHAT,
@@ -145,6 +150,7 @@ SEEDS: tuple[BuyerSeed, ...] = (
     BuyerSeed(
         key="tg_get2",
         display_name="TG GET",
+        short_name="Tg_gete",
         bot_handle="@tg_get2_bot",
         peer_id=7727979280,
         transport=Transport.BOT_CHAT,
@@ -215,6 +221,7 @@ SEEDS: tuple[BuyerSeed, ...] = (
     BuyerSeed(
         key="newone",
         display_name="NewOne Receiver",
+        short_name="New one",
         bot_handle="@Virtual_Nuumberr_bot",
         peer_id=6507648134,
         transport=Transport.MINI_APP,
@@ -246,6 +253,7 @@ SEEDS: tuple[BuyerSeed, ...] = (
     BuyerSeed(
         key="botstar",
         display_name="BOT - STAR",
+        short_name="Bot start",
         bot_handle="@STTAR1_BOT",
         peer_id=7791593059,
         transport=Transport.BOT_CHAT,
@@ -335,6 +343,7 @@ def seed_buyers(session: Session, *, actor: str = "system") -> dict[str, int]:
         buyer = Buyer(
             key=seed.key,
             display_name=seed.display_name,
+            short_name=seed.short_name or None,
             bot_handle=seed.bot_handle,
             peer_id=seed.peer_id,
             peer_pinned_at=utcnow(),

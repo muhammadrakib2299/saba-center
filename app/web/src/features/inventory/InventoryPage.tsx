@@ -54,13 +54,14 @@ import {
   RelativeTime,
   cx,
   money,
+  plural,
   selectClass,
   problemOf,
   useTicker,
   type FilterChip,
 } from "../../components/ui";
 import { AccountDrawer } from "./AccountDrawer";
-import { ManualSellDrawer } from "./ManualSell";
+import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
 import { RunConsole } from "./RunConsole";
 import { LIVE_RUN_STATES } from "./RunsPage";
 import { SellSelectionModal } from "./SellSelection";
@@ -88,6 +89,16 @@ const SERVER_SORT: Record<string, string> = {
   dates: "imported_at",
 };
 
+/** One buyer's offer for a country. */
+type Offer = { cents: number; buyer: string; name: string };
+
+/** What a country is worth, and to whom — including the parts a single winner cannot say.
+ *
+ *  `tied` is every buyer paying the top price (one entry when nobody ties), so a free choice
+ *  reads as a free choice. `runnerUp` is the best price *below* the top, which is what the
+ *  country is still worth if the winner fills up. */
+type BestPrice = Offer & { tied: Offer[]; runnerUp: Offer | null };
+
 export function InventoryPage() {
   useTicker(60_000);
 
@@ -96,6 +107,8 @@ export function InventoryPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [openPhone, setOpenPhone] = useState<string | null>(null);
   const [selling, setSelling] = useState<AccountSummary | null>(null);
+  /** The sold account whose sign-out never completed, waiting on a confirmation. */
+  const [signingOut, setSigningOut] = useState<AccountSummary | null>(null);
   const [confirm, setConfirm] = useState<"hold" | "release" | "quarantine" | null>(null);
   /** The numbers the operator ticked, once they have asked to sell them. */
   const [sellingBatch, setSellingBatch] = useState<string[] | null>(null);
@@ -259,15 +272,50 @@ export function InventoryPage() {
 
   /** country → the best live price and who pays it. Recomputed as prices move. */
   const best = useMemo(() => {
-    const names = new Map((buyers.data ?? []).map((b) => [b.key, b.display_name]));
+    /* Short names, because this ends up in a hundred-pixel cell under a price, on every row.
+       `TG-LioN | API` truncates there; `TG_Lion` does not. `short_name` is a column on the
+       buyer, editable on the Buyers page, and falling back to the display name means a buyer
+       added later reads correctly without anyone remembering the field exists. */
+    const names = new Map(
+      (buyers.data ?? []).map((b) => [b.key, b.short_name?.trim() || b.display_name]),
+    );
     const active = new Set((buyers.data ?? []).filter((b) => b.active).map((b) => b.key));
-    const map = new Map<string, { cents: number; buyer: string; name: string }>();
+
+    /* Every offer per country, best first — not just the winner.
+     *
+     * One winner was two lies at once. **Buyers tie**: when three pay $1.00 for Germany, the
+     * cell named whichever the price list happened to yield first and the other two were
+     * invisible, so the operator could not see that the choice was free. And a single figure
+     * cannot answer *what if that buyer is full tomorrow* — the runner-up is the number that
+     * says how much a country is really worth to us, and it was nowhere on the page. */
+    const byCountry = new Map<string, { cents: number; buyer: string; name: string }[]>();
     for (const row of prices.data ?? []) {
       if (!active.has(row.buyer) || row.capacity === "full") continue;
-      const current = map.get(row.country_iso);
-      if (!current || row.price_cents > current.cents) {
-        map.set(row.country_iso, { cents: row.price_cents, buyer: row.buyer, name: names.get(row.buyer) ?? row.buyer });
-      }
+      const list = byCountry.get(row.country_iso) ?? [];
+      list.push({
+        cents: row.price_cents,
+        buyer: row.buyer,
+        name: names.get(row.buyer) ?? row.buyer,
+      });
+      byCountry.set(row.country_iso, list);
+    }
+
+    const map = new Map<string, BestPrice>();
+    for (const [iso, offers] of byCountry) {
+      // Price descending, then name, so a tie is drawn in a stable order rather than in
+      // whatever order the price list arrived in.
+      offers.sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
+      const top = offers[0];
+      const tied = offers.filter((offer) => offer.cents === top.cents);
+      const runnerUp = offers.find((offer) => offer.cents < top.cents) ?? null;
+      map.set(iso, {
+        cents: top.cents,
+        buyer: top.buyer,
+        name: top.name,
+        // Every buyer paying the top price, best-first — one entry when nobody ties.
+        tied,
+        runnerUp,
+      });
     }
     return map;
   }, [prices.data, buyers.data]);
@@ -330,6 +378,26 @@ export function InventoryPage() {
       );
     },
     onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
+  });
+
+  /* Finish a sale whose sign-out did not happen.
+   *
+   * Not a new destructive path: `POST /offers/{id}/settle` is the resume that already existed,
+   * and it re-checks everything the original sale checked — the run's confirm token over this
+   * exact number, the hash-verified archive, and the safety window (D48). A sale recorded
+   * *without* sign-out has no token, and the server refuses by name; the toast carries its
+   * words rather than a guess made here. */
+  const signOut = useMutation({
+    mutationFn: (offerId: number) => api.settleOffer(offerId),
+    onSuccess: () => {
+      setSigningOut(null);
+      refreshInventory({ worker: true });
+      toast.success(
+        "Sign-out queued",
+        "The credential is archived, then signed out and deleted. The row updates when the worker is done.",
+      );
+    },
+    onError: (error) => toast.error("Could not sign it out", problemOf(error)?.detail),
   });
 
   const verifyOne = useMutation({
@@ -446,18 +514,43 @@ export function InventoryPage() {
   // are its one control), so only the axes the tabs do not cover remain — country and
   // health (liveness). The 2FA gap was a third; its column is gone, so its filter is a chip
   // now (below) rather than a control with no column to hang off.
+  /* Two kinds of column filter, and the difference used to lose one of them.
+   *
+   * `country` and `health` are **server** axes: they become query parameters and the API
+   * returns fewer rows. Everything else — *Worth* is the one that matters — is derived in the
+   * browser from the live price list, which the API knows nothing about.
+   *
+   * This function used to read `next.country` and `next.health` and drop the rest on the
+   * floor; and because it exists at all, the table believed the server had filtered and
+   * applied none of them itself. So picking a best buyer in the *Worth* menu set a chip,
+   * changed nothing, and read as broken. Client-side keys are now carried in the URL under
+   * `col.<key>` — the table applies them (columns not marked `serverFilter`), and they
+   * survive a reload and a shared link like every other filter on this page. */
+  const CLIENT_FILTER_PREFIX = "col.";
   const columnFilters: Record<string, string> = {
     country: params.getAll("country").join(","),
     health: params.getAll("liveness")[0] ?? "",
   };
+  for (const [key, value] of params.entries()) {
+    if (key.startsWith(CLIENT_FILTER_PREFIX) && value) {
+      columnFilters[key.slice(CLIENT_FILTER_PREFIX.length)] = value;
+    }
+  }
   const onColumnFilters = (next: Record<string, string>) => {
     const search = new URLSearchParams(params);
     search.delete("page");
     // `has_2fa` is deliberately not cleared here. It is no longer one of this panel's own
     // axes, so touching country or health must leave it exactly as it was found.
     for (const key of ["country", "liveness"]) search.delete(key);
+    for (const key of [...search.keys()]) {
+      if (key.startsWith(CLIENT_FILTER_PREFIX)) search.delete(key);
+    }
     (next.country ?? "").split(",").filter(Boolean).forEach((iso) => search.append("country", iso.toLowerCase()));
     if (next.health) search.append("liveness", next.health);
+    for (const [key, value] of Object.entries(next)) {
+      if (key === "country" || key === "health" || !value) continue;
+      search.set(CLIENT_FILTER_PREFIX + key, value);
+    }
     setParams(search, { replace: true });
   };
 
@@ -499,8 +592,13 @@ export function InventoryPage() {
   const bestBuyerOptions = useMemo(() => {
     const counts = new Map<string, number>();
     for (const row of rows) {
-      const name = row.country_iso ? best.get(row.country_iso)?.name : undefined;
-      if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+      // Every buyer paying the top price, not just the one drawn first. A row three buyers
+      // would each take at the same price counts for all three, or picking two of them
+      // would hide a row the third is equally happy to buy.
+      const entry = row.country_iso ? best.get(row.country_iso) : undefined;
+      for (const offer of entry?.tied ?? []) {
+        counts.set(offer.name, (counts.get(offer.name) ?? 0) + 1);
+      }
     }
     return [...counts.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
@@ -614,6 +712,8 @@ export function InventoryPage() {
       width: "208px",
       sortable: true,
       filter: "multi",
+      // The API takes `?country=`, so the rows that arrive are already narrowed.
+      serverFilter: true,
       options: countryOptions,
       value: (row) => row.country_iso ?? "",
       render: (row) => (
@@ -700,6 +800,8 @@ export function InventoryPage() {
       title: "Does the credential still sign in, when was that last proved, and is its exit up?",
       width: "170px",
       filter: "select",
+      // `?liveness=` — the server narrows this one too.
+      serverFilter: true,
       options: LIVENESS,
       value: (row) => row.liveness,
       render: (row) => <HealthCell row={row} />,
@@ -709,7 +811,9 @@ export function InventoryPage() {
       // Narrow drops detail before it scrolls — price and buyer, both secondary to knowing which account this is.
       hideBelow: "md",
       header: "Worth",
-      width: "118px",
+      // +32px: the cell now carries a runner-up line under the winner, and a tie draws more
+      // than one name. Both are short names (`short_name`), which is what makes that fit.
+      width: "150px",
       align: "right",
       // Filtered by **who would pay**, not by the amount. A price range is a poor question to
       // ask of this column — the figure is derived per country and moves on its own — whereas
@@ -719,18 +823,59 @@ export function InventoryPage() {
       filterLabel: "Best buyer",
       options: bestBuyerOptions,
       value: (row) => (row.country_iso ? (best.get(row.country_iso)?.name ?? "") : ""),
+      /* Every buyer at the top price. `value` is one name — fine for search and for the chip
+         — but a row is a match for each of them, and filtering on the winner alone hid rows
+         from buyers who pay exactly the same for that country. */
+      filterValue: (row) =>
+        (row.country_iso ? best.get(row.country_iso)?.tied : undefined)?.map(
+          (offer) => offer.name,
+        ) ?? [],
       sortValue: (row) => (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
       total: (shown) =>
         money(shown.reduce((sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0), 0)),
       render: (row) => {
         const entry = row.country_iso ? best.get(row.country_iso) : undefined;
         if (!entry) return <span className="text-[11px] text-faint">no price</span>;
+        /* Three facts, not one.
+           The price. **Who pays it** — all of them when they tie, because "$1.00 · TG_Lion"
+           over a country three buyers pay $1.00 for reads as a decision that was made, when
+           in fact the choice is free. And the **next best**, which is what the country is
+           still worth if the winner fills up — the question a page showing one number cannot
+           answer at all. */
+        const tie = entry.tied.length > 1;
+        const next = entry.runnerUp;
         return (
-          <span className="inline-flex flex-col items-end">
-            <span className={cx("font-mono tabular-nums", row.availability === "sellable" ? "font-semibold text-good" : "text-muted")}>
+          <span className="inline-flex flex-col items-end leading-tight">
+            <span
+              className={cx(
+                "font-mono tabular-nums",
+                row.availability === "sellable" ? "font-semibold text-good" : "text-muted",
+              )}
+            >
               {money(entry.cents)}
             </span>
-            <span className="max-w-[100px] truncate text-[10.5px] text-faint">{entry.name}</span>
+            <span
+              className="max-w-[142px] truncate text-[10.5px] text-faint"
+              title={
+                tie
+                  ? `${entry.tied.length} buyers pay ${money(entry.cents)} here: ${entry.tied
+                      .map((offer) => offer.name)
+                      .join(", ")}`
+                  : entry.name
+              }
+            >
+              {entry.tied.map((offer) => offer.name).join(" · ")}
+              {tie && <span className="ml-1 text-accent">=</span>}
+            </span>
+            {next && (
+              <span
+                className="max-w-[142px] truncate text-[10px] text-faint/80"
+                title={`Next best: ${next.name} pays ${money(next.cents)}`}
+              >
+                then <span className="font-mono tabular-nums">{money(next.cents)}</span>{" "}
+                {next.name}
+              </span>
+            )}
           </span>
         );
       },
@@ -1122,6 +1267,19 @@ export function InventoryPage() {
                by request — it is a repair, not a step in selling, and it is still on each
                row's `…` menu and on the header button that acts on every unreachable account
                at once. Hold, Release and Copy stay in that menu too. */
+            /* Two buttons and a menu.
+             *
+             * *Verify* and *Sell* stay as buttons because this bar is where a sale starts.
+             * Everything else an operator does to a **set** of accounts lived only on the
+             * per-row `…` menu, so moving twelve numbers to *Frozen or banned* was twelve
+             * menus — the ticking was already done and then thrown away. The menu below is
+             * the same actions over the selection, in the same order and the same words as
+             * the row menu, so there is one vocabulary rather than two.
+             *
+             * Hold, Release and the fates are all reversible and make no Telegram call. The
+             * one irreversible action in this page — *Sign out* — is deliberately **not**
+             * here: it is per-sale, needs that sale's own confirm token, and a bulk version
+             * would be a button that destroys twelve credentials on one click. */
             selectionActions={(chosen) => (
               <>
                 <Button
@@ -1136,6 +1294,71 @@ export function InventoryPage() {
                   <Icon.Sell size={12} {...ICON} />
                   Sell
                 </Button>
+                <Dropdown
+                  width={230}
+                  align="right"
+                  // The selection bar floats near the bottom of the table, so a menu opening
+                  // downward opens off the end of the window.
+                  side="top"
+                  trigger={({ open, toggle }) => (
+                    <Button
+                      size="sm"
+                      variant={open ? "soft" : "default"}
+                      onClick={toggle}
+                      loading={bulk.isPending}
+                    >
+                      <Icon.More size={12} {...ICON} />
+                      More
+                    </Button>
+                  )}
+                >
+                  {(close) => {
+                    const phones = [...chosen];
+                    const run = (action: BulkActionKind) => () => {
+                      close();
+                      bulk.mutate({ action, phones });
+                    };
+                    return (
+                      <div className="py-1">
+                        <MenuLabel>{plural(phones.length, "account")}</MenuLabel>
+                        <MenuItem
+                          icon={<Icon.Refresh size={13} {...ICON} />}
+                          title="A new exit IP in each account's own country, then a re-verify."
+                          onClick={run("refresh_exit")}
+                        >
+                          Try a fresh exit
+                        </MenuItem>
+
+                        <MenuDivider />
+                        <MenuLabel>Move them</MenuLabel>
+                        <MenuItem
+                          icon={<Icon.Pin size={13} {...ICON} />}
+                          title="Out of every run until released. Nothing is destroyed."
+                          onClick={run("hold")}
+                        >
+                          Hold back
+                        </MenuItem>
+                        <MenuItem
+                          icon={<Icon.Play size={13} {...ICON} />}
+                          title="Back into the pool. A verified account becomes sellable again."
+                          onClick={run("release")}
+                        >
+                          Put back to sellable
+                        </MenuItem>
+                        {FATE_OPTIONS.map((fate) => (
+                          <MenuItem
+                            key={fate.key}
+                            icon={<Icon.Alert size={13} {...ICON} />}
+                            title={fate.blurb}
+                            onClick={run(fate.key)}
+                          >
+                            {fate.label}
+                          </MenuItem>
+                        ))}
+                      </div>
+                    );
+                  }}
+                </Dropdown>
               </>
             )}
             actions={(row) => (
@@ -1170,6 +1393,16 @@ export function InventoryPage() {
                   )}
                 >
                   {(close) => (
+                    /* Grouped, and in the drawer's own words.
+                     *
+                     * It was a flat list of eleven items with one divider: *Open details* next
+                     * to *Move to Deleted*, six near-identical fates at the bottom, and nothing
+                     * saying that it holds four different kinds of decision. The headings are
+                     * those four questions — sell it, check it, move it, finish the sale — and
+                     * the fates are the **drawer's five**, imported rather than re-listed, so
+                     * one account offers the same choices wherever the operator reaches it.
+                     * (Six became five when Frozen/Banned and Dead/Deleted were merged at the
+                     * operator's request; this menu had never caught up.) */
                     <div className="py-1">
                       <MenuItem
                         icon={<Icon.Eye size={13} {...ICON} />}
@@ -1181,6 +1414,19 @@ export function InventoryPage() {
                       >
                         Open details
                       </MenuItem>
+
+                      <MenuDivider />
+                      <MenuLabel>Sell it</MenuLabel>
+                      <MenuItem
+                        icon={<Icon.SellByHand size={13} {...ICON} />}
+                        disabled={!canSellByHand(row)}
+                        onClick={() => {
+                          close();
+                          setSelling(row);
+                        }}
+                      >
+                        Sell by hand
+                      </MenuItem>
                       <MenuItem
                         icon={<Icon.Otp size={13} {...ICON} />}
                         disabled={!canSellByHand(row)}
@@ -1191,7 +1437,9 @@ export function InventoryPage() {
                       >
                         Get the login code
                       </MenuItem>
+
                       <MenuDivider />
+                      <MenuLabel>Check it</MenuLabel>
                       <MenuItem
                         icon={<Icon.Verify size={13} {...ICON} />}
                         disabled={row.availability === "sold"}
@@ -1214,6 +1462,9 @@ export function InventoryPage() {
                       >
                         Try a fresh exit
                       </MenuItem>
+
+                      <MenuDivider />
+                      <MenuLabel>Move it</MenuLabel>
                       {row.availability === "held" || row.availability === "quarantined" ? (
                         <MenuItem
                           icon={<Icon.Play size={13} {...ICON} />}
@@ -1241,22 +1492,46 @@ export function InventoryPage() {
                           and makes no Telegram call, so Release above puts it back. Shown only
                           on rows that could still be sold, so a set-aside row is not offered
                           its own fate again. */}
-                      {canSellByHand(row) && (
+                      {canSellByHand(row) &&
+                        FATE_OPTIONS.map((fate) => (
+                          <MenuItem
+                            key={fate.key}
+                            icon={<Icon.Alert size={13} {...ICON} />}
+                            title={fate.blurb}
+                            onClick={() => {
+                              close();
+                              bulk.mutate({ action: fate.key, phones: [row.phone] });
+                            }}
+                          >
+                            {fate.label}
+                          </MenuItem>
+                        ))}
+
+                      {/* The one item here that destroys something, so it is last, on its own,
+                          and only on a row that needs it.
+
+                          A sale whose credential is still signed in is unfinished business:
+                          TG GET will not credit while our own session is live, which is what
+                          the Sold tab has been calling *blocked* with nothing on the row to
+                          act on. This is not a new door — it re-runs the settlement that did
+                          not complete, through the same confirm token, the same archive and
+                          the same safety window. There is no way here to sign out an account
+                          that was never sold, and there should not be. */}
+                      {row.sold_offer_id !== null && !row.sold_signed_out && (
                         <>
                           <MenuDivider />
-                          <MenuLabel>Didn&apos;t sell — set its fate</MenuLabel>
-                          {FATES.map((fate) => (
-                            <MenuItem
-                              key={fate}
-                              icon={<Icon.Alert size={13} {...ICON} />}
-                              onClick={() => {
-                                close();
-                                bulk.mutate({ action: fate, phones: [row.phone] });
-                              }}
-                            >
-                              Move to {FATE_LABEL[fate]}
-                            </MenuItem>
-                          ))}
+                          <MenuLabel>Finish the sale</MenuLabel>
+                          <MenuItem
+                            icon={<Icon.Lock size={13} {...ICON} />}
+                            tone="danger"
+                            title="Sign the account out and delete the credential — the step this sale never completed. It cannot be undone."
+                            onClick={() => {
+                              close();
+                              setSigningOut(row);
+                            }}
+                          >
+                            Sign out
+                          </MenuItem>
                         </>
                       )}
                     </div>
@@ -1404,6 +1679,30 @@ export function InventoryPage() {
 
       {consoleRunId !== null && !Number.isNaN(consoleRunId) && (
         <RunConsole runId={consoleRunId} onClose={() => openConsole(null)} />
+      )}
+
+      {signingOut && signingOut.sold_offer_id !== null && (
+        <ConfirmDialog
+          title="Sign this account out?"
+          icon={<Icon.Lock size={16} {...ICON} />}
+          tone="danger"
+          body={
+            <>
+              <span className="font-mono">+{signingOut.phone}</span> is signed out of Telegram and
+              its credential deleted. <strong>This cannot be undone.</strong>
+              <span className="mt-2 block text-muted">
+                It is the step this sale never completed — {buyerName(signingOut.sold_to ?? "")}{" "}
+                will not confirm the money while our own session is live. A hash-verified copy is
+                archived first and shredded after the retention window.
+              </span>
+            </>
+          }
+          confirmLabel="Sign it out"
+          cancelLabel="Leave it signed in"
+          loading={signOut.isPending}
+          onConfirm={() => signOut.mutate(signingOut.sold_offer_id!)}
+          onCancel={() => setSigningOut(null)}
+        />
       )}
 
       {confirm && (

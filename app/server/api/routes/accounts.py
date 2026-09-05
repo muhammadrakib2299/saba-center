@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from ...domain.errors import NotFoundError
 from ...domain.phones import country_name, mask
 from ...domain.states import Availability
-from ...infra.models import Account, Buyer, ConversationScan, Proxy, Sale
+from ...infra.models import Account, Buyer, ConversationScan, Offer, Proxy, Sale
 from ...infra.secrets import secret_box
 from ...infra.vault import Vault
 from ...services import account_files as account_file_reader
@@ -67,17 +67,24 @@ def _sales_for(session: Session, accounts: list) -> dict[str, Any]:
     phones = [a.phone for a in accounts if str(a.availability) == "sold"]
     if not phones:
         return {}
+    # `Offer.signed_out` rides along because a sale whose credential is still live is the one
+    # an operator has to come back to — TG GET will not credit while our session is up, and the
+    # Sold tab said "blocked — sign the account out" with nothing on the row that could.
+    # An outer join: a reconstructed sale (`buyer_history`) has no offer, and must still appear.
     rows = session.execute(
-        select(Sale, Buyer.key)
+        select(Sale, Buyer.key, Offer.signed_out)
         .join(Buyer, Buyer.id == Sale.buyer_id)
+        .outerjoin(Offer, Offer.id == Sale.offer_id)
         .where(Sale.account_phone.in_(phones))
         .order_by(Sale.sold_at.desc())
     ).all()
     found: dict[str, Any] = {}
-    for sale, buyer_key in rows:
+    for sale, buyer_key, signed_out in rows:
         # First wins: the query is newest-first, so a re-sold number keeps its latest sale.
         if sale.account_phone not in found:
             sale.buyer_key = buyer_key
+            # No offer means nothing to sign out from here, so it must not read as unfinished.
+            sale.signed_out = True if signed_out is None else bool(signed_out)
             found[sale.account_phone] = sale
     return found
 

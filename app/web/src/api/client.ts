@@ -488,6 +488,8 @@ export const api = {
     body: Partial<{
       active: boolean;
       live_runs_enabled: boolean;
+      /** Blank clears it, and a cleared short name falls back to the display name. */
+      short_name: string;
       requires_sign_out: boolean;
       notes: string;
     }>,
@@ -811,6 +813,14 @@ export type AccountSummary = {
   sold_rejected_at: string | null;
   /** The buyer will not verify while our session is live — TG GET's "wait 24 hours". */
   sold_blocked_at: string | null;
+  /** The offer behind the sale, so a row can act on it. `null` on a sale reconstructed from
+   *  the buyer's own chat, which has no offer of ours. */
+  sold_offer_id: number | null;
+  /** Has the credential actually gone? A sold account still signed in is unfinished business:
+   *  TG GET will not confirm the money while our session is live, which is what the Sold tab
+   *  calls *blocked*. Defaults true, so a row with no offer never invites an action it cannot
+   *  take. */
+  sold_signed_out: boolean;
 };
 
 export type AccountEvent = {
@@ -1246,6 +1256,10 @@ export type QuarantineItem = {
 export type BuyerSummary = {
   key: string;
   display_name: string;
+  /** The buyer where there is no room for `display_name` — Inventory's *Best buyer* cell sits
+   *  under a price in a hundred-pixel column. `null` means there is no short form; draw the
+   *  display name. */
+  short_name: string | null;
   bot_handle: string;
   peer_id: number | null;
   peer_pinned_at: string | null;

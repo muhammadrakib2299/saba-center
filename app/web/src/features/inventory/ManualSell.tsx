@@ -818,7 +818,7 @@ function StepCard({
  *  is the honest "not now, no reason recorded" that the tab has always shown and this panel
  *  never offered. Filing a 2FA timer under `dead` because there was nowhere else to put it is
  *  how stock gets written off while it is still worth money. */
-const FATE_OPTIONS: {
+export const FATE_OPTIONS: {
   key: FateChoice;
   label: string;
   blurb: string;
@@ -871,7 +871,7 @@ function fateFromNote(note: string): AccountFate | null {
 /** Where this account goes when the sale does not happen. `quarantine` sits alongside the
  *  fates because it is the same move with no verdict attached — the generic *Set aside* the
  *  tab has always had and this panel could not reach. */
-type FateChoice = AccountFate | "quarantine";
+export type FateChoice = AccountFate | "quarantine";
 
 /** "Didn't sell? Set its fate." The alternative outcome to recording a sale: the buyer
  *  refused it (the ❄️ frozen reply that motivated this), or the account is otherwise gone. */

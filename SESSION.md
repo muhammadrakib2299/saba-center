@@ -13331,3 +13331,130 @@ the window before it reaches the door — which is the point.
 `app/server/infra/telegram/fake.py` · `app/web/src/api/client.ts` ·
 `tests/test_the_guard_is_not_something_you_turn_off.py` · `docs/SECURITY.md` · `docs/API.md` ·
 `SESSION.md`.
+
+---
+
+## 152 · 2026-09-05 — A filter that did nothing, and a column that said one thing
+
+Four asks on `?availability=sellable`, and the first turned out to be structural rather than a
+loose wire.
+
+### The Worth filter was dropped twice over
+
+Picking a best buyer set a chip and changed nothing. Two independent reasons, either of which
+alone would have been enough:
+
+1. **`onFiltersChange` was all-or-nothing.** Providing the callback told the table the *server*
+   had filtered, so it applied **none** of them itself.
+2. **Inventory's handler read two keys and dropped the rest.** `country` and `liveness` became
+   query parameters; every other key hit the floor, so the chip did not even survive a render.
+
+*Worth* is derived in the browser from the live price list, which the API knows nothing about.
+So a column whose value only exists client-side was handed to a mechanism that assumed the
+server had already dealt with it.
+
+Filtering is now **per column**. `Column.serverFilter` marks the ones the parent really does
+turn into a request; everything else is applied where its value lives. Client-side keys ride in
+the URL under `col.<key>`, so they survive a reload and a shared link. And the empty state
+follows: a view emptied by a client-side filter now offers *"clear a filter"* instead of falling
+through to *"no accounts yet"*, which was a different and wrong sentence.
+
+### Worth now says three things, where it said one
+
+**Buyers tie.** Three pay $1.00 for Germany, and the cell named whichever the price list
+happened to yield first. That read as a decision that had been made when the choice was free —
+and it filtered accordingly: picking one of the three hid every row from the other two, who
+would have paid exactly the same. Ties are drawn together with a `=`, and a column may now match
+on several values (`Column.filterValue`), so *"show me what TG GET would take"* answers
+truthfully.
+
+**The runner-up.** One number cannot answer *what is this country still worth if that buyer
+fills up*. It is a second line under the winner.
+
+**Names that fit.** `TG-LioN | API` truncates to `TG-LioN | A…` in a hundred-and-fifty-pixel
+cell — the one place a buyer is read most often was the one place it could not be read. So
+`buyers.short_name`, seeded with the four the operator asked for:
+
+| | |
+|---|---|
+| TG-LioN \| API | `TG_Lion` |
+| TG GET | `Tg_gete` |
+| NewOne Receiver | `New one` |
+| BOT - STAR | `Bot start` |
+
+Deliberately **not derived**. *BOT - STAR* → *Bot star* is a rule; *TG GET* → *Tg_gete* is a
+preference, and a preference belongs in a field an operator can edit — so there is an inline
+editor on each buyer card. `NULL` falls back to the display name, so a buyer added later reads
+correctly without anyone remembering the field exists.
+
+*One to check:* `Tg_gete` is **longer** than `TG GET` (7 characters against 6). My own test
+caught it, asserting the short name was shorter than the display name — the assertion was wrong
+(what matters is that it fits the cell, and both do), but the oddity is real and the operator
+may have been transcribing a name they did not have in front of them. One click on the card
+fixes it.
+
+### The row menu was eleven flat items
+
+*Open details* next to *Move to Deleted*, six near-identical fates at the bottom, and nothing
+saying it held four different kinds of decision. Now grouped by those four questions — **Sell
+it · Check it · Move it · Finish the sale** — with the fates imported from the sell-by-hand
+drawer rather than re-listed, so one account offers the same choices wherever it is reached.
+(Six became five when Frozen/Banned and Dead/Deleted were merged at the operator's request;
+this menu had never caught up. The *stored* dispositions are still all six — what merged is
+the choice, not the data.)
+
+**Sign out** is new, and it is the only item here that destroys anything: last, on its own,
+behind a confirmation, and drawn only on a sale whose credential is still signed in. TG GET will
+not credit while our own session is live — which is exactly what the Sold tab has been calling
+*blocked*, with nothing on the row to act on.
+
+It is **not a new door**. It re-runs `POST /offers/{id}/settle`, the resume that already
+existed, through the same confirm token, the same hash-verified archive and the same
+account-scoped safety window (**D48**). A sale recorded *without* sign-out has no token and the
+server refuses by name. There is no way here to sign out an account that was never sold, and
+there should not be.
+
+### Ticking twelve and then opening twelve menus
+
+The selection bar had *Verify* and *Sell*. Every other move — hold, release, a fate — was on the
+per-row menu only, so moving twelve numbers to *Frozen or banned* meant twelve menus: the
+selection was thrown away at the moment it became useful. There is now a **More** menu on the
+bar carrying the same actions over the whole selection, in the same order and the same words.
+
+*Sign out* is deliberately not in it. It is per-sale, needs that sale's own token, and a bulk
+version would be one click that destroys twelve credentials.
+
+### Verified
+
+**9 new tests** in `test_a_column_a_hundred_pixels_wide.py`, all passing. `ruff`,
+`tsc --noEmit`, `npm run build` clean; `test_docs_match_the_build` green.
+
+One of those nine failed on its first run and was **right to**. It asserted that a short name is
+shorter than the display name it replaces, and `Tg_gete` (7) against `TG GET` (6) is not. The
+assertion was the thing that was wrong — the requirement is that the name fits the cell, and
+both do — so it now asserts that, and the oddity is written down above rather than papered over.
+
+**A new migration ships with this** (`e7b2d4a91c63`), so the server must be restarted; it
+applies on boot and backfills the four short names only where the column is still empty.
+
+### Left open
+
+* **None of it has been seen rendered**, as ever.
+* **The Worth cell is now three lines in 150px.** It reads in the numbers I have; a country with
+  four tied buyers and a long runner-up will truncate, and truncation there is the bug this
+  section was about.
+* **No test covers the filter fix itself** — it is `table.tsx`, and there is still no test
+  runner for `.tsx` here. The backend halves (the column, the seed, the API, the offer id) have
+  nine.
+
+### Files
+
+`app/server/migrations/versions/e7b2d4a91c63_*.py` (new) · `app/server/infra/models.py` ·
+`app/server/services/buyers.py` · `app/server/api/schemas.py` ·
+`app/server/api/routes/buyers.py` · `app/server/api/routes/accounts.py` ·
+`app/web/src/components/table.tsx` · `app/web/src/components/ui.tsx` ·
+`app/web/src/features/inventory/InventoryPage.tsx` ·
+`app/web/src/features/inventory/ManualSell.tsx` ·
+`app/web/src/features/buyers/BuyersPage.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_a_column_a_hundred_pixels_wide.py` (new) · `docs/UI-UX.md` · `docs/API.md` ·
+`SESSION.md`.

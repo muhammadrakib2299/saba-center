@@ -140,6 +140,16 @@ class AccountSummary(BaseModel):
     sold_rejected_at: Utc | None = None
     sold_blocked_at: Utc | None = None
     """Set when the buyer will not verify while our session is live (TG GET's *wait 24 hours*)."""
+    sold_offer_id: int | None = None
+    """The offer behind the sale, so a row can act on it.
+
+    `blocked` is the case this exists for: TG GET will not credit while our own session is
+    live, and the fix is to finish the sign-out that did not happen. The Sold tab has been
+    saying *blocked — sign the account out* with nothing on the row to do it with."""
+    sold_signed_out: bool = True
+    """Whether the credential has actually gone. A sale whose offer is still signed in is the
+    one an operator has to come back to; defaults True so a row with no offer never invites an
+    action it cannot take."""
     """The hand-sale holding this account, if one is open.
 
     An `offered` account is normally a run mid-conversation, and the row refuses *Sell by hand*
@@ -168,6 +178,8 @@ class AccountSummary(BaseModel):
             sold_verified_at=getattr(sale, "verified_at", None),
             sold_rejected_at=getattr(sale, "rejected_at", None),
             sold_blocked_at=getattr(sale, "blocked_at", None),
+            sold_offer_id=getattr(sale, "offer_id", None),
+            sold_signed_out=bool(getattr(sale, "signed_out", True)),
             phone=account.phone,
             phone_masked=mask(account.phone),
             username=account.username or "",
@@ -913,6 +925,9 @@ class BuyerChannelOut(BaseModel):
 class BuyerOut(BaseModel):
     key: str
     display_name: str
+    short_name: str | None = None
+    """The buyer where there is no room for `display_name` — Inventory's *Best buyer* cell.
+    ``None`` means there is no short form and the display name is what to draw."""
     bot_handle: str
     peer_id: int | None
     peer_pinned_at: Utc | None
@@ -1321,6 +1336,9 @@ class BuyerPatch(BaseModel):
     """Earned by a reviewed dry run (**C1**). There was no way to set it at all, so the
     whole automated path was gated behind a switch with no handle."""
     requires_sign_out: bool | None = None
+    short_name: str | None = Field(default=None, max_length=40)
+    """The name for a column too narrow for `display_name`. Empty clears it, and a cleared
+    short name means *use the display name* rather than *show nothing*."""
     notes: str | None = Field(default=None, max_length=8000)
 
 

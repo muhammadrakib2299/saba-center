@@ -80,11 +80,28 @@ export type Column<T> = {
    *  (a name, a handful of choices), and the order worth having is *how much* (a number).
    *  One accessor cannot be both without making one of them wrong. */
   sortValue?: (row: T) => string | number | null | undefined;
+  /** The values this row should match on, when a row legitimately has more than one.
+   *
+   *  `value` is one string, which is right for one country or one status. Inventory's *Worth*
+   *  is not: when three buyers pay the same for Germany, all three are the best buyer, and a
+   *  filter built on the winner alone hides a row from two buyers who would take it. Returning
+   *  every one of them makes "show me what TG GET would take" answer truthfully. Falls back to
+   *  `value` when absent. */
+  filterValue?: (row: T) => string[];
   /** What is drawn. Defaults to `value`. */
   render?: (row: T, index: number) => ReactNode;
   sortable?: boolean;
   /** `text` — a box · `select` — one of · `multi` — any of (comma-joined in the filter map). */
   filter?: "text" | "select" | "multi";
+  /** This column's filter is turned into a **request** by the parent; do not also apply it here.
+   *
+   *  Without it, `onFiltersChange` was all-or-nothing: providing the callback told the table
+   *  the *server* filtered, so it applied none of them itself. On Inventory that silently threw
+   *  away every filter the server does not know about — *Worth* is derived in the browser from
+   *  the live price list, so picking a best buyer set a chip, changed nothing, and looked
+   *  broken. Mark the columns the parent really does send (country, health); everything else
+   *  filters here, where its value actually lives. */
+  serverFilter?: boolean;
   /** Fixed choices for a select filter; otherwise built from the rows present. */
   options?: Option[];
   /** Label in the Filters panel and on chips, when the header is too terse. */
@@ -379,8 +396,12 @@ export function DataTable<T>({
       }
       const seen = new Set<string>();
       for (const row of rows) {
-        const value = column.value!(row);
-        if (value !== null && value !== undefined && value !== "") seen.add(String(value));
+        const values = column.filterValue
+          ? column.filterValue(row)
+          : [column.value!(row)];
+        for (const value of values) {
+          if (value !== null && value !== undefined && value !== "") seen.add(String(value));
+        }
       }
       map.set(column.key, [...seen].sort());
     }
@@ -401,11 +422,22 @@ export function DataTable<T>({
       );
     }
 
-    if (!serverFiltered && activeFilterKeys.length) {
+    /* Per column, not per table. A column the parent turns into a request is already applied
+       by the time these rows arrive; every other one is applied right here. */
+    if (activeFilterKeys.length) {
       out = out.filter((row) =>
         columns.every((column) => {
+          if (serverFiltered && column.serverFilter) return true;
           const term = filters[column.key];
           if (!term || !column.value) return true;
+          if (column.filterValue) {
+            const values = column.filterValue(row);
+            if (column.filter === "multi") {
+              const wanted = new Set(term.split(","));
+              return values.some((entry) => wanted.has(entry));
+            }
+            return values.includes(term);
+          }
           const value = column.value(row);
           const text = value === null || value === undefined ? "" : String(value);
           if (column.filter === "select") return text === term;
@@ -582,6 +614,11 @@ export function DataTable<T>({
     (filterPanel && filterable.length > 0) ||
     !!toolbar;
   const filtersActive = activeFilterKeys.length;
+  /** Filters **this table** applied, as opposed to ones the parent turned into a request.
+   *  Only these can be undone by clearing them here, which is what the empty state offers. */
+  const clientFiltersActive = activeFilterKeys.filter(
+    (key) => !serverFiltered || !columns.find((column) => column.key === key)?.serverFilter,
+  ).length;
 
   return (
     <div className="relative flex h-full min-h-0 flex-col" data-tour={tourId}>
@@ -985,7 +1022,10 @@ export function DataTable<T>({
         )}
 
         {!loading && !error && visible.length === 0 &&
-          ((filtersActive > 0 || search) && !serverFiltered && !serverSearched ? (
+          /* "Clear a filter" is only honest about filters this table can clear. A view emptied
+             by a client-side one now gets that offer too — it used to fall through to the
+             parent's "no accounts yet", which is a different and wrong sentence. */
+          ((clientFiltersActive > 0 || (search && !serverSearched)) ? (
             <EmptyState
               title="No row matches"
               hint="Clear a filter or the search to widen the view."

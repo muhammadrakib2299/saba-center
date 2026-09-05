@@ -290,6 +290,24 @@ short form matched no pattern at all until 2026-08-25, so it read as `unknown`, 
 way an operator learned of it was noticing a `Congratulations` that never came. It is now
 parsed as a **rejection** and has its own marker.
 
+or — **after** the receipt, on the same bubble — the refusal that took longest to read:
+
+```
+📵 | Number +447932325217 🇬🇧 rejected due to spam!
+
+🔓 : TGX0gQ
+```
+
+**This arrives as an edit.** The bubble that said *Account received … Price ( 0.40 )* becomes
+this one a few seconds to a minute later, once the buyer has signed in with our code and Telegram
+has told it the account is spam-limited. By then a run has read the receipt, signed the account
+out and moved on (**D29**), and the record's parser wanted the word *is* — BOT - STAR's wording —
+so seventeen of these on the operator's laptop carried no event kind at all. Since **D62** both
+wordings are read, a run reads its chat back after every settlement, the sale is voided and the
+account is set aside as *frozen* with the code on its note. **What the `🔓` code unlocks is not
+written anywhere the buyer has written**: it has never been sent back to the bot on this record,
+and the bot's menu has no command that takes one (**Q17**).
+
 Three things follow, and they matter more than anything else in this document.
 
 **(a) The acknowledgement is where the price is, not the confirmation.** `Price ( 0.65 )`

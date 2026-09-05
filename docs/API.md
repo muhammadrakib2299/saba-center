@@ -764,7 +764,8 @@ GET    /notifications            everything currently asking for a person, worst
                                  item names a screen that can act on it, and each count is
                                  about *this* installation: a sale reconstructed from a
                                  buyer's own chat is not work owed, quarantine is counted in
-                                 numbers, and exit counts are over exits in service
+                                 numbers, exit counts are over exits in service, and a
+                                 notice about accounts names them (`phones`, **D62**)
 GET    /onboarding               the five steps from an empty app to a live sale — seller,
                                  import, verify, prices, live. There is no rehearsal step
 GET    /audit                    ?entity=&action=&actor=&q=&from=&to=               (I8)

@@ -103,7 +103,9 @@ function dimensions(offer: LiveOffer) {
   // archive copy is kept for the retention window and purged after it.
   const account = offer.signed_out
     ? "Signed out · session deleted"
-    : offer.handover_ack || ["account_received", "buyer_processing", "classifying", "signing_out"].includes(stage)
+    : offer.verdict === "rejected" && offer.handover_ack
+      ? "Handed back · still ours"
+      : offer.handover_ack || ["account_received", "buyer_processing", "classifying", "signing_out"].includes(stage)
       ? "Held by buyer"
       : HANDED_OVER.has(stage)
         ? "Code sent"
@@ -132,7 +134,9 @@ function dimensions(offer: LiveOffer) {
       : offer.verdict === "duplicate"
         ? "Already sent"
         : offer.verdict === "rejected"
-          ? "Rejected"
+          ? offer.detail
+            ? `Refused — ${offer.detail}`
+            : "Refused"
           : offer.verdict === "blocked"
             ? "Blocked"
             : offer.verdict === "country_full"
@@ -159,6 +163,11 @@ function dimensions(offer: LiveOffer) {
 /** One word for the table, and how it should read. */
 function overall(offer: LiveOffer): { text: string; tone: "good" | "warn" | "bad" | "accent" | "neutral" | "info" } {
   // The column is one word wide; the whole fact is on the row's title and in the panel.
+  // The buyer's refusal outranks our sign-out. An account handed back — "rejected due to
+  // spam!", edited over the receipt after we had already signed out — is not a sale, whatever
+  // became of the credential. A row reading "Signed out" for it was true and was not the news
+  // (D62); the panel keeps both facts.
+  if (offer.verdict === "rejected") return { text: "Refused", tone: "bad" };
   if (offer.signed_out) return { text: "Signed out", tone: "info" };
   if (offer.sale?.verified_at) return { text: "Verified", tone: "good" };
   if (offer.sale?.blocked_at) return { text: "Blocked", tone: "bad" };
@@ -169,7 +178,8 @@ function overall(offer: LiveOffer): { text: string; tone: "good" | "warn" | "bad
   // reading "Sold" for it was the console counting revenue that is not coming. A duplicate a
   // buyer *does* sign out on never reaches here: it has a sale, and the branches above it win.
   if (offer.verdict === "duplicate") return { text: "Already sent", tone: "neutral" };
-  if (offer.verdict === "rejected" || offer.verdict === "failed") return { text: "Rejected", tone: "bad" };
+  // A connection that never completed is not a refusal: the buyer said nothing at all.
+  if (offer.verdict === "failed") return { text: "Failed", tone: "bad" };
   if (offer.verdict === "blocked") return { text: "Blocked", tone: "bad" };
   if (offer.verdict === "country_full") return { text: "Country full", tone: "warn" };
   if (offer.verdict === "needs_2fa") return { text: "Needs 2FA", tone: "warn" };

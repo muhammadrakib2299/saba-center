@@ -10,7 +10,7 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-09-06, 00:44 local (2026-09-05 18:44Z)
+## Where this stands · 2026-09-06, 02:54 local (2026-09-05 20:54Z)
 
 *Read from `data/app.db` (read-only) and from the running server's `/health`, not from memory.
 Replace this block each session rather than appending to it; the dated entries below are the
@@ -29,11 +29,11 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, pushed: `origin/dev` is at `f929f61` (§165) plus this record. **PR #14** *dev → main* carries the sixteen commits since PR #13 (§150–§165) and merges on green — after that `origin/main` is level with `dev`; it was at `2115a0d` (PR #13, 2026-09-05 09:52Z) when this was written. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
-| **Tests** | **1,415 — 1,410 passed, 5 skipped, 0 failed** across **118 files**, after §165; before it, 21 failed (§164). The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); §166 is the one commit past it, **committed locally and not pushed** — the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,433 — 1,428 passed, 5 skipped, 0 failed** across **119 files** (§166 added eighteen). The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean |
-| **Schema head** | `c3f9a7e25d18` in code *and* in the database. **44 migrations** |
-| **CI** | **Green on `f929f61`** — run 33987174195 (push, 2026-09-05 19:27Z) and PR #14's run 33987220192: `secrets`, `server (py3.12)` 13m31s, `server (py3.14)` 12m42s, `web`. The run before it (`a4fd877`, 17:07Z) had failed on the two vault-job assertions `9254dc9` fixed. The `server` legs now take ~13 min each, against ~7 in §110–§149 — worth a look at what the suite grew |
+| **Schema head** | `f3a8b2c9d4e1` in code; the database is at `e9c4d7f21a58`, because the operator restarted the app at 02:43 local on this working tree before the follow-up existed (§166). The next start applies it. **46 migrations** |
+| **CI** | Green on `f929f61` and `429da6d` (PR #14, 2026-09-05 19:27Z–19:57Z): `secrets`, `server (py3.12)` ~13 min, `server (py3.14)` ~13 min, `web`. §166's own run is recorded in §166. The `server` legs take ~13 min each now, against ~7 in §110–§149 — worth a look at what the suite grew |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
 | **The machine** | 8 GB. With Chrome open the suite errors on Argon2id memory and Node cannot allocate a heap (§164); close the browser before the gates |
 
@@ -41,24 +41,25 @@ history.*
 
 | | |
 |---|---|
-| **Stock** | **78 accounts held** — **4 sellable**, **68 sold**, **6 quarantined**, all six carrying `disposition = waiting`. By liveness: 10 alive, 68 dead. None deleted |
-| **Imports** | 6 runs, all finished, none in error: `D:\Projects\2fa` (33), `D:\Projects\Active Accounts` (28), and from `D:\Projects\TG AC Files` the batches 01 (9), 03 (19), 04 (24) and 05 (2) of 5 Sept. **`Batch-02-05-Sept-2026` is still on disk and has still not been run** — §139 found 452 of its 460 pairs ready |
-| **The books** | **888 sale rows / $530.67**, 827 verified, 10 blocked. 818 are reconstructed from the buyers' own chat ($488.97), **64 came from live runs ($37.10)** and 6 from hand-sales ($4.60). By buyer: tglion 403 / $273.30, tg_get2 340 / $257.37, botstar 145 / $0.00 — it never states a price. Newest sale 2026-09-05 13:50Z, $0.40, a live run |
+| **Stock** | **102 accounts held** — **5 sellable**, **84 sold**, **10 quarantined** (6 `waiting`, 4 `dead`), **1 held** (`+447581858715`, the buyer's refusal not yet applied), **2 unverified**. By liveness: 16 alive, 84 dead, 2 unknown. None deleted. After the next record pass (§166): **71 sold, 24 quarantined** — fourteen numbers TG GET refused as spam become *frozen* with a dated note |
+| **Imports** | 7 runs, all finished, none in error: `D:\Projects\2fa` (33), `D:\Projects\Active Accounts` (28), and from `D:\Projects\TG AC Files` the batches 01 (9), 03 (19), 04 (24), 05 (2) of 5 Sept and **06 (28) of 6 Sept, imported 01:38 local**. **`Batch-02-05-Sept-2026` is still on disk and has still not been run** — §139 found 452 of its 460 pairs ready |
+| **The books** | **905 sale rows / $539.57**, 827 verified, 11 blocked, none yet marked rejected. 818 are reconstructed from the buyers' own chat ($488.97), **79 came from live runs ($43.90)** and 8 from hand-sales ($6.70). Fourteen of the pending ones are refusals the record pass will void (§166). Newest sales: run #33's four to TG GET, 02:17–02:19 local |
 | **Sellers** | one connected account, `8801611345818` (*Md. Rakib*) — authorised, active, role *both*, the default; last checked 18:40Z |
 | **Buyers** | four active. Live runs on for **tglion, tg_get2, botstar**; **`newone` is off** — it is the mini app, which v1 does not automate (**D20**). Live price rows: tg_get2 205, tglion 184, botstar 53, newone 41, all read at 18:10Z |
-| **Exits** | 122 proxies on record — 78 in service, all `ok`; 44 retired |
-| **Quarantine** | 76 open quarantine *items* on **37 numbers** — 74 `dead_session`, 2 `legacy_marker`; `/health` counts the numbers, by design. None of the 37 has an account row. Separately, **6 accounts carry `disposition = waiting`** |
-| **Runs** | 28 sell runs on record, all completed. Tasks: 2,017 done, 11 dead, none pending |
+| **Exits** | 149 proxies on record — 98 in service, 51 retired |
+| **Quarantine** | 84 open quarantine *items* on **41 numbers**; `/health` counts the numbers, by design. Separately, **6 accounts carry `disposition = waiting`** and 4 `dead` |
+| **Runs** | 33 sell runs on record, 32 completed. #32 (14 to TG GET, 01:58–02:09 local) and #33 (4, 02:17–02:19) are §166's evidence. Tasks: 2,212 done, **13 dead** — ten of them `end_other_sessions` on two numbers whose sessions were revoked (fixed in §166; dismiss them), none pending |
 | **Alerts** | 3 price alerts, none acknowledged — 1 `delisted`, 2 `parse_failed` |
 | **People** | 1 user, the owner; 9 sign-ins on record |
 | **Safe mode** | **ON** (`config.safe_mode = true`, set 2026-09-05 11:11Z by the operator) |
-| **The worker** | **ticking.** The server (pid 3252, started 00:35 local, on the D61 code) wrote `worker.heartbeat` at 18:43:44Z, eighteen seconds before this reading; the queue was empty; 28 encrypted copies in `data/backups`, newest 18:36Z; the database is 15.5 MB; 117.7 GB free |
+| **The worker** | **ticking.** The server (pid 10220, started **02:43 local on this working tree**, §166's code included) wrote `worker.heartbeat` at 20:54:27Z, fifteen seconds before this reading; the queue was empty |
 
 **Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The two items still blocked on the
 operator are the git-history purge of the leaked secrets and the vault-passphrase rotation.
-Immediately: the server is already on this code and the UI was rebuilt at 00:43 local —
-**reload the browser** to see *Prices* and *Diagnostics* on Settings; then import
-`Batch-02-05-Sept-2026`.
+Immediately: **restart the app** (it applies `f3a8b2c9d4e1`), then press **Reconcile** for TG
+GET on the Buyers page — or wait for the six-hourly pass — and the fourteen refused numbers
+move to *Frozen* with their notes and their sales read *rejected*; dismiss the thirteen dead
+tasks; then import `Batch-02-05-Sept-2026`.
 
 ---
 
@@ -14415,3 +14416,107 @@ since `72e390a`; the `server` legs took thirteen minutes against the seven they 
 *dev → main: people sign in, price history, sole possession, cloud passwords, and the Settings
 page hears the worker* — sixteen commits since PR #13, §150–§165 — merges on the green of this
 record's own run, as PR #13 did on `72e390a`.
+
+## 166 · 2026-09-06 — A buyer's refusal after the hand-over is read, and a spam refusal is a fate
+
+**The operator, at 01:52 local, watching a live run to TG GET:** *"some number are spam when
+our system give the login code, buyer bot replied but in the automatic selling modal showing
+signout only … need to show the spam things in the modal … automatically the spam accounts move
+to the banned, Frozen and spam table with note. explore deeply think about this, and check also
+database buyer history and conversations."* Then, mid-way: the bell's *Handed over, but still
+signed in — 2 account(s)* should name the numbers; and were the four accounts of the next run
+really signed out, with their session files deleted?
+
+**What the record showed.** Run #32: fourteen candidates, twelve acknowledged and signed out on
+the receipt (**D29**), verdict `unknown` — the designed happy path. Nine of the twelve had then
+been refused: TG GET *edits its own receipt* into `📵 | Number +44… 🇬🇧 rejected due to spam!
+🔓 : TGX0gQ` a few seconds to a minute after the sign-out, when the run is already on the next
+number and nothing is listening. The record had stored the edited text within a second of the
+run ending — and parsed it as nothing: the only spam pattern was BOT - STAR's, with the word
+*is* in it, which TG GET drops. **Seventeen** such refusals on this laptop since 2026-08-23,
+every one `event_kind = NULL`; fourteen with a sale *pending* behind them and the account
+*sold*; one of those — `+447581858715` — a sign-out that had timed out, so its offer sat in
+*needs attention* inviting a person to *settle it again* and destroy an account the buyer had
+already refused. The `🔓` code is undocumented: never sent back, no command takes it
+(**Q17**).
+
+Run #33's four (`+58424…246`, `+53592…716`, `+53585…817`, `+49152…817`): every offer
+`signed_out`, a `settlement.signed_out` audit row for each, the accounts `sold` and `dead`, and
+in the vault only the hash-verified `sold/` copies — the live session files are gone. Properly
+done; the buyer has said nothing about them yet.
+
+**What was built (D62).**
+
+- *The parser reads both wordings*, keeps the `🔓` code on the event, and TG GET has a marker
+  for it, so a refusal inside the dialogue is a verdict. `services/refusals.py` is the one place
+  that knows what a refusal after the hand-over means: the sale is void; the offer closes on the
+  buyer's word — a failed sign-out is **not** retried, and `settle()` refuses a `rejected`
+  verdict outright; the account is set aside as **frozen** (the operator's own button already
+  files spam-blocked stock there) with a dated note: who, when, whether our session was already
+  gone, the code.
+- *The run reads the chat back* after every settlement and for `run_listen_seconds` (60) after
+  its last account, storing what it finds on the record and applying it through the same record
+  pass the six-hourly job runs — so the console row turns to **Refused** while the operator is
+  watching. Inside the dialogue, a refusal after the acknowledgement owes no sign-out. A
+  sign-out that failed and was finished by a later offer is *superseded* — settlement does it
+  from now on; the migration did it for the two on this laptop. And a stored bubble whose
+  words have changed is **re-read** — text, meaning, `reconciled_at` cleared — because the
+  refusal lands *between* two read-backs in practice, and a read that skipped a known id
+  would have kept the receipt for ever. Edited channel posts are re-read the same way.
+- *The console*: **Refused** outranks *Signed out*; the panel reads *Refused — refused as spam;
+  🔓 …* beside *Signed out · session deleted*; a connection that never completed reads
+  **Failed**, not *Rejected*.
+- *Notices name their numbers* (`phones`, and in the text — each number once): the hand-over
+  alarm, the orphan sign-out, flagged offers, unread replies, dead tasks. The hand-over alarm no
+  longer counts a refused or a superseded attempt.
+- *A revoked session is a dead account, not a task to retry*: `end_other_sessions` on *"the
+  authorization has been invalidated"* queues a verification (**D41**) and completes. It had
+  died ten times on two numbers in one afternoon and filled the bell.
+- Migration `e9c4d7f21a58`: the marker, the record re-read with today's parser (the seventeen
+  now `rejected`, left unreconciled for the next pass), the superseded attempts. Then
+  `f3a8b2c9d4e1`: the first version's `EXISTS` ran over an aggregate subquery — always one row
+  — and had superseded `+447581858715` too. The operator had restarted the app at 02:43 local,
+  on this working tree, before the rehearsal on a copy caught it; so the correction is its own
+  revision, applied at the next start.
+
+### Verified
+
+```
+pytest  the new file — parser · record · door · run · notices · revoked session   19 passed
+pytest  the same, with the record and hand-sale files, after the last change      47 passed
+pytest  selling · settlement · reconciliation · notices · possession … (33 files)  418 passed
+pytest -q  (the whole suite, 119 files)   1,428 passed, 5 skipped, 0 failed
+ruff check app tests                      All checks passed!
+ruff format --check app tests             214 files already formatted
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 8.19s
+```
+
+The whole suite ran before the edit handling went in; the three files it touches ran again
+after it, above.
+
+And on a **consistent copy of the operator's live database** (`sqlite3` backup, taken at 02:58
+local with the head the running app had left, `e9c4d7f21a58`): `f3a8b2c9d4e1` reopened `1177`;
+the record pass read the seventeen refusals and voided **14 sales**, set **14 accounts** aside as
+*frozen* with their notes (`sold` 84 → 71, `quarantined` 10 → 24), closed `1177` as
+`buyer.refused_after_handover`, left no offer in *needs attention* and no account *held*; the
+hand-over alarm and the flagged-offers notice are gone, and the two notices that remain name
+their numbers. The live database was read, never written.
+
+**Files.** `app/server/domain/buyer_messages.py`, `app/server/domain/classifier.py`,
+`app/server/domain/states.py`, `app/server/services/refusals.py` (new),
+`app/server/services/inventory.py`, `app/server/services/reconciliation.py`,
+`app/server/services/selling.py`, `app/server/services/settlement.py`,
+`app/server/services/notifications.py`, `app/server/services/possession.py`,
+`app/server/infra/telegram/fake.py`, `app/server/config.py`, the two migrations,
+`app/web/src/features/inventory/RunConsole.tsx`, `app/web/src/api/client.ts`, `.env.example`,
+`tests/conftest.py`, `tests/test_a_refusal_after_the_handover_is_read.py`, and the docs:
+`DECISIONS.md` (D62), `BUYERS.md`, `PRODUCT.md` (B24), `DATABASE.md`, `UI-UX.md`,
+`WORKFLOWS.md`, `API.md`, `env.md`, `OPERATIONS.md`, `ARCHITECTURE.md`, `TODO.md` (Q17 and
+three items).
+
+**Left open.** The live app is on this tree but not on `f3a8b2c9d4e1`: the next restart
+applies it, and the next record pass — the six-hourly job, *Reconcile* on the Buyers page, or a
+run's own read-back — moves the seventeen. The `🔓` code's meaning (**Q17**). Two numbers with
+two pending sales each. Other refusals after the hand-over still leave the account `sold`.
+Three sign-outs timed out on connect in one day. All four in `TODO.md`.

@@ -2359,6 +2359,8 @@ export type Notice = {
   to: string;
   at: string | null;
   count: number;
+  /** The numbers a notice about accounts is about; also written into `detail`. */
+  phones: string[];
 };
 
 /** One append-only record of a change. */

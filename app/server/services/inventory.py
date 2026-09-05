@@ -15,6 +15,7 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from ..domain.buyer_messages import BuyerEvent
 from ..domain.errors import ConflictError, NotFoundError
 from ..domain.states import (
     AccountDisposition,
@@ -353,6 +354,81 @@ def set_availability(
 
 def _disp(value: AccountDisposition | None) -> str | None:
     return value.value if value is not None else None
+
+
+def refuse_after_handover(
+    session: Session,
+    account: Account,
+    *,
+    buyer_name: str,
+    event: BuyerEvent,
+    signed_out: bool,
+    when: datetime,
+    actor: str = "buyer",
+    offer_id: int | None = None,
+) -> bool:
+    """The buyer took this number and handed it back: set it aside as *frozen*, with a note
+    saying so (**D62**). Returns whether anything changed.
+
+    The one way an account leaves ``sold`` other than by hand, and it is the buyer's own
+    message that opens it — :func:`set_availability` keeps refusing ``sold`` for every other
+    caller, because a bulk action must never reach or leave the terminal state by accident.
+    The fate is the one the operator's *Frozen or banned* button already files a spam-blocked
+    number under, so the tab, the filter and the Status column need no new word.
+    """
+    if (
+        account.availability is Availability.QUARANTINED
+        and account.disposition is AccountDisposition.FROZEN
+    ):
+        return False
+    previous, previous_disposition = account.availability, account.disposition
+    note = refusal_note(buyer_name, event, signed_out=signed_out, when=when)
+    account.availability = Availability.QUARANTINED
+    account.disposition = AccountDisposition.FROZEN
+    account.held_reason = None
+    account.waiting_until = None
+    account.waiting_kind = None
+    account.notes = f"{account.notes.rstrip()}\n{note}" if account.notes else note
+    account.updated_at = utcnow()
+    audit.account_event(
+        session,
+        account_id=account.id,
+        kind=AccountEventKind.QUARANTINED,
+        from_state=previous.value,
+        to_state=Availability.QUARANTINED.value,
+        actor=actor,
+        detail={
+            "disposition": AccountDisposition.FROZEN.value,
+            "reason": note,
+            "offer_id": offer_id,
+        },
+    )
+    audit.record(
+        session,
+        action="account.frozen",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        before={"availability": previous.value, "disposition": _disp(previous_disposition)},
+        after={
+            "availability": Availability.QUARANTINED.value,
+            "disposition": AccountDisposition.FROZEN.value,
+            "reason": note,
+        },
+    )
+    return True
+
+
+def refusal_note(buyer_name: str, event: BuyerEvent, *, signed_out: bool, when: datetime) -> str:
+    """One dated line on the account: who refused it, whether our session was already gone,
+    and the code the buyer handed back — the only thing it gives us about a number it took."""
+    code = f" (🔓 {event.code})" if event.code else ""
+    ours = (
+        "Our session had already been signed out; the sale is void."
+        if signed_out
+        else "Our session is still ours — nothing was signed out; the sale is void."
+    )
+    return f"{when:%Y-%m-%d %H:%M}Z — {buyer_name} refused this number as spam after the hand-over{code}. {ours}"
 
 
 def record_manual_sale_state(

@@ -354,7 +354,9 @@ table's summary line — *"N accounts · $X on this page · N ready"* — went w
 already selected and the Ready column beside it said the same things.
 
 The four fate tabs — **Banned · Frozen · Dead · Deleted** — are the operator's own verdict on
-stock that did not sell, and are a different axis from *availability*: each is a `quarantined`
+stock that did not sell (and, since **D62**, the buyer's: a number refused as spam after the
+hand-over lands under **Frozen** by itself, with a dated note in the drawer), and are a different
+axis from *availability*: each is a `quarantined`
 account carrying a `disposition`, so the tab filters on that (**D42**). They land after *Sold*
 and, like every bracketed tab, show only when a bucket holds something. *Set aside* is the
 generic remainder — `quarantined` minus the fated — so an account is never counted under two
@@ -641,7 +643,11 @@ and **Mark as read** on a reply the classifier could not place (`POST /offers/{i
 scrolls inside itself** — a TG-Lion receipt is six lines and a TG GET one is four, so two
 accounts of that used to push the table and the stop control off the top of the window. When
 an account is settled its panel reads **Signed out · session deleted**, because that deletion
-is the sale; the table column stays one word wide, because it is a column. The
+is the sale; the table column stays one word wide, because it is a column. A number the buyer
+hands back after that — TG GET's *rejected due to spam*, edited over its own receipt — reads
+**Refused** in the column and *Refused — refused as spam; 🔓 …* in the panel, with *Signed out ·
+session deleted* still beside it when that is what happened (**D62**); a connection that never
+completed reads **Failed**, not *Rejected*, because the buyer said nothing. The
 console also says which ticked accounts were never offered and why (held, already offered to this
 buyer, a full country, a dead exit), and why a *failed* run failed.
 
@@ -928,7 +934,9 @@ they can be selected and **marked as seen**, one number or every number of one r
 deletes nothing — the files stay in `data/quarantine/` with their verdict, which is what
 separates quarantine from a silent skip (**F1**, **F2**) — it records that a person has looked,
 so a heap of correctly-refused sessions stops being reported as work owed. Without that exit a
-notice counts for ever, and *a notification you cannot act on is a worry with no exit*.
+notice counts for ever, and *a notification you cannot act on is a worry with no exit*. And
+a notice about accounts **names them** — *+447581858715* rather than *1 account(s)* — so it can
+be checked against a row instead of believed: the first four, then *and N more* (**D62**).
 
 Accounts Telegram *refused* (**D41**) have no inventory row at all — their pairs are here, under
 `dead_session` / `banned_account`, with the verdict on them.

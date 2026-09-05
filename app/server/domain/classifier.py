@@ -255,6 +255,11 @@ DEFAULT_MARKERS: dict[str, list[dict]] = {
         # came: a refusal after the buyer had the account, which is exactly `rejected`. It
         # names the number, so `expect_phone` keeps it from being read as somebody else's.
         {"kind": "rejected", "pattern": "Number verification expired", "is_regex": False},
+        # "📵 | Number +447932325217 🇬🇧 rejected due to spam! / 🔓 : TGX0gQ" — the buyer took
+        # the number, signed in, and Telegram told it the account is spam-limited. A refusal
+        # after the hand-over, sent as an *edit* of the receipt (**D62**). Non-destructive:
+        # nothing is ever signed out on it, and settlement refuses a `rejected` verdict.
+        {"kind": "rejected", "pattern": "rejected due to spam", "is_regex": False},
         # "📵 | You are banned due to too many incorrect code requests! / Your ban will end
         # in : 2026-08-26 02:08:29 AM" and its softer twin "🖐| Your account has been
         # temporarily banned due to excessive code requests".

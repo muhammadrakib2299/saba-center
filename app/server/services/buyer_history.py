@@ -136,27 +136,43 @@ def store_buyer_messages(
     messages: list[Message],
     floor: datetime | None = None,
 ) -> int:
-    """Keep the messages of one buyer chat. Returns how many were new.
+    """Keep the messages of one buyer chat. Returns how many were new — or newly worded.
 
     Idempotent on ``(seller, peer, message id)``; a message older than ``floor`` is left out.
     An unstamped message (the in-memory fake sends those) is dated now rather than dropped.
+
+    **An edit is new information.** TG GET refuses a number by *editing* its own receipt into
+    "rejected due to spam!" seconds to a minute after we signed out (**D62**), and a run's
+    first read-back can land in between — storing the receipt, and then skipping the same id
+    for ever. A stored bubble whose words have changed is therefore re-read: the text, what it
+    means, and ``reconciled_at`` cleared so the record pass applies the new meaning. The
+    original wording is not kept; the bubble the buyer shows is the bubble on record.
     """
     if not messages:
         return 0
     ids = [int(m.id) for m in messages]
-    already = set(
-        session.scalars(
-            select(BuyerMessage.message_id).where(
+    existing = {
+        row.message_id: row
+        for row in session.scalars(
+            select(BuyerMessage).where(
                 BuyerMessage.seller_account_id == seller_id,
                 BuyerMessage.peer_id == peer_id,
                 BuyerMessage.message_id.in_(ids),
             )
         )
-    )
+    }
+    already = set(existing)
     stored = 0
     now = utcnow()
     for message in messages:
         if int(message.id) in already:
+            row = existing.get(int(message.id))
+            text = (message.text or "")[:4000]
+            if row is not None and not message.outgoing and text and text != (row.text or ""):
+                row.text = text
+                row.event_kind, row.event_phone, row.price_cents = _annotate(text)
+                row.reconciled_at = None
+                stored += 1
             continue
         when = message_time(message) or now
         if floor is not None and when < floor:
@@ -201,18 +217,54 @@ def store_channel_posts(
     if not messages:
         return 0, 0
     ids = [int(m.id) for m in messages]
-    already = set(
-        session.scalars(
-            select(BuyerChannelPost.message_id).where(
+    existing = {
+        row.message_id: row
+        for row in session.scalars(
+            select(BuyerChannelPost).where(
                 BuyerChannelPost.channel_id == channel.id,
                 BuyerChannelPost.message_id.in_(ids),
             )
         )
-    )
+    }
+    already = set(existing)
     posts = prices = 0
     now = utcnow()
     for message in messages:
         if int(message.id) in already:
+            # A post edited in place — a price corrected on the same bubble — is re-read the
+            # same way an edited bot message is (D62): new words, new quotes, new history rows
+            # under the moment the edit was seen.
+            row = existing.get(int(message.id))
+            text = (message.text or "")[:4000]
+            if row is None or not text or text == (row.text or ""):
+                continue
+            quotes = parse_price_list(text).quotes
+            row.text = text
+            row.quotes = [
+                {
+                    "country_iso": q.country_iso,
+                    "dial_code": q.dial_code,
+                    "price_cents": q.price_cents,
+                    "capacity": q.capacity.value,
+                    "qty_wanted": q.qty_wanted,
+                }
+                for q in quotes
+            ]
+            row.quote_count = len(quotes)
+            for quote in quotes:
+                session.add(
+                    BuyerPriceHistory(
+                        buyer_id=channel.buyer_id,
+                        country_iso=quote.country_iso,
+                        price_cents=quote.price_cents,
+                        capacity=quote.capacity.value,
+                        qty_wanted=quote.qty_wanted,
+                        source=POST_PRICE_SOURCE,
+                        seen_at=now,
+                    )
+                )
+                prices += 1
+            posts += 1
             continue
         when = message_time(message) or now
         if floor is not None and when < floor:

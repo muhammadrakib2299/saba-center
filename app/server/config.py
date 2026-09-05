@@ -82,6 +82,12 @@ class Settings(BaseSettings):
     login_code_wait_seconds: int = 120
     """How long the manual-sale login-code reader listens before giving up."""
 
+    run_listen_seconds: int = 60
+    """After its last account, a live run keeps reading the buyer's chat this long for a
+    refusal that arrives as an edit of the receipt — TG GET's ``rejected due to spam!``
+    (**D62**). ``0`` turns the wait off; the read-back after every account and the six-hourly
+    record pass remain."""
+
     login_code_recent_seconds: int = 300
     """How old a code already in the service chat may be and still be offered.
 

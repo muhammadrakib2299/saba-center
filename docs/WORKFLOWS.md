@@ -505,6 +505,12 @@ verdict ∈ {sold, duplicate}                    ← the ONLY entry condition (B
        enqueue purge_session at now + retention_days               (B22)
   │
   6. EMIT offer.classified + run progress
+  │
+  7. READ BACK  the buyer's chat — now, and for run_listen_seconds after the last account
+       a receipt edited into "rejected due to spam!" → the sale is void, the offer
+       reads refused, the account is set aside as frozen with the buyer's words on
+       it. Nothing is ever signed out on a refusal, and a sign-out that had failed
+       is closed rather than retried (D62)
 ```
 
 **Why the sale is written before the destruction.** The alternative leaves a destroyed account

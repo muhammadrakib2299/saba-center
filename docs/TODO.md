@@ -7,7 +7,12 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-06** (SESSION.md §165 — **the TOTP module is back; D59 had written over
+Last updated: **2026-09-06** (SESSION.md §166 — **a buyer's refusal after the hand-over is read,
+and a spam refusal is a fate**. TG GET edits its receipt into *rejected due to spam!* seconds
+after the sign-out; seventeen of those sat unread on the record. The parser reads it, a run reads
+its chat back after every settlement, the sale is void, the offer reads *Refused*, the account is
+set aside as *frozen* with the buyer's words on it, and notices name their numbers (**D62**).
+§165 — **the TOTP module is back; D59 had written over
 it**. Twenty-one two-factor tests had been failing on `dev` since §162, whose cloud-password
 service was written as `services/twofa.py`, the TOTP module's own name; they are `twofa.py` and
 `cloud_password.py` now and the full suite is clean again. §164 — **the Settings page sets the
@@ -897,6 +902,27 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       dialogue, and decide whether it joins the active three (**D23**: a form, a marker set, a
       dry run). *The stored copy went with the 2026-09-01 reset; the chat itself is still in
       Telegram, and `sync_buyer_history` pulls ninety days back on connect.*
+
+- [ ] **[Q17] What TG GET's `🔓` code unlocks.** Every spam refusal carries six characters
+      (`🔓 : TGX0gQ`) — seventeen on this record — and none has ever been sent back to the bot or
+      named in its menu. Kept verbatim on the account's note since **D62**; whether it is a cloud
+      password, a release token or a support reference is unknown. Ask the buyer.
+
+- [ ] **Two numbers carry two pending sales each.** A sign-out that failed left its offer
+      waiting; the number was re-offered and the second attempt settled, and each attempt had
+      booked a sale — `447507994891` (2 × $0.40) and `26879265312` ($0.45 verified, $0.60
+      pending). **D62** supersedes the first offers; the phantom sales are a person's call, and
+      settlement should reuse a pending sale for the same number and buyer rather than book
+      another.
+
+- [ ] **Other refusals after the hand-over leave the account `sold`.** *Number verification
+      expired … Number deleted or withdrawn* voids the sale (§101) but files nothing; only a spam
+      refusal is a fate (**D62**). Decide whether *withdrawn* is `dead` or `deleted`.
+
+- [ ] **Three sign-outs failed on 2026-09-05 on the same 45-second connect timeout** as two
+      pre-flight failures — the exit answers, Telegram does not finish the sign-in. Settlement
+      retries nothing and the offer waits for a person. A second attempt inside settlement, or a
+      longer timeout for the door than for a dial, would have finished all three.
 
 - [ ] **[Q15] NewOne's status words, from the record.** *Open*, *Open again*, *Risk control
       active for this country* and *Time 2h* now sit in `buyer_channel_posts.text` under the

@@ -1336,3 +1336,40 @@ the one move the page will not offer.
 **Cost:** one settings read per scheduler pass; one `settings` row rewritten every twenty
 seconds. **Reconsider if:** the worker moves to its own process on another machine — the
 heartbeat then needs the shared database, which it already uses.
+
+### D62 — A buyer's refusal after the hand-over is read, and a spam refusal is a fate
+
+*2026-09-06. The operator watched a run say "Signed out" nine times for numbers TG GET had
+refused.*
+
+**What the buyer actually does.** TG GET takes the number, asks for the login code, signs in,
+answers *"Account received … Price ( 0.40 )"* — and then, seconds to a minute later, **edits
+that bubble** into `📵 | Number +… rejected due to spam! 🔓 : TGX0gQ`. The run reads the
+receipt, signs the account out (**D29**) and moves on; the edit lands on a message nobody is
+watching. On the record it then parsed as nothing: the one spam pattern was BOT - STAR's, with
+the word *is* in it. Seventeen such refusals sat on this laptop with no event kind, every sale
+behind them *pending*, every account *sold*.
+
+**Read it wherever it arrives.** One pattern for both wordings, with the `🔓` code kept on the
+event. A marker for TG GET, so a refusal that lands inside the dialogue is a verdict. And the run
+**reads the chat back** after every settlement, and again for a minute after its last account
+(`run_listen_seconds`), storing what it finds on the record and applying it through the same
+record pass the six-hourly job runs — so the console row turns to *Refused* while the operator is
+still looking, and a refusal that arrives later is caught by the next pass.
+
+**What a refusal after the hand-over means**, in one place (`app/server/services/refusals.py`):
+the sale is void (`rejected_at`); the offer closes on the buyer's word — a sign-out that had
+failed is *not* retried, because the retry would destroy an account the buyer has already
+declined, and settlement refuses a `rejected` verdict outright; and the account is set aside as
+**frozen** with a dated note saying who refused it, whether our session was already gone, and the
+buyer's code. *Frozen* rather than a new word, because the operator's own *Frozen or banned*
+button already files spam-blocked stock there.
+
+**Nothing is owed on a refusal.** `sold` was terminal and settlement owned it; a refusal after
+the hand-over is the one other door out of it, opened only by the buyer's own message.
+
+**Cost:** one history read of one bot chat per settled account, plus up to a minute at the end
+of a run; one row per new message on `buyer_messages`. **Reconsider if:** a buyer refuses hours
+after the receipt rather than seconds — then the record pass is the reader and the run's
+listening is decoration; or if what the `🔓` code unlocks turns out to be worth acting on
+(**Q17**).

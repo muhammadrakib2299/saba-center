@@ -222,6 +222,14 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
                 f"settle; this is {offer.verdict} with no acknowledgement.",
                 code="settlement.wrong_verdict",
             )
+        if offer.verdict is Verdict.REJECTED:
+            # The buyer took the number and handed it back — "rejected due to spam!" over
+            # its own receipt (**D62**). The acknowledgement is still on the row, and it must
+            # not open the door: nothing is destroyed on a refusal, however it arrived.
+            raise SettlementRefused(
+                "The buyer refused this number. Nothing is signed out on a refusal.",
+                code="settlement.refused_by_buyer",
+            )
         if offer.dry_run:
             raise SettlementRefused(
                 "This offer was made in a dry run. Nothing may be signed out.",
@@ -426,6 +434,26 @@ async def settle(offer_id: int, *, actor: str = "worker") -> SettlementResult:
         # door is open; the sign-out just happened, and a sold row must not go on saying so.
         account.held_reason = None
         account.updated_at = utcnow()
+
+        # Earlier attempts at this number with this buyer are over. A sign-out that failed
+        # left its offer in *needs attention* — "can be settled again" — and when the number
+        # was re-offered instead, that row outlived its meaning: a person was still being
+        # asked to settle it, and the hand-over alarm counted it for ever (**D62**).
+        for earlier in session.scalars(
+            select(Offer).where(
+                Offer.account_phone == phone,
+                Offer.buyer_id == offer.buyer_id,
+                Offer.id != offer.id,
+                Offer.signed_out.is_(False),
+                Offer.state.in_([OfferState.NEEDS_ATTENTION, OfferState.CLASSIFIED]),
+            )
+        ):
+            earlier.state = OfferState.ABORTED
+            earlier.stage = OfferStage.DONE
+            earlier.stage_at = utcnow()
+            earlier.settled_at = utcnow()
+            earlier.error_code = "offer.superseded"
+            earlier.error_detail = f"superseded by offer #{offer.id}, which signed the account out"
 
         audit.account_event(
             session,

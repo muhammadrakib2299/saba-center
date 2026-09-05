@@ -297,6 +297,33 @@ async def end_other_sessions_task(phone: str, *, owner: str, reason: str) -> dic
                 "too_young_until": iso_utc(exc.until),
                 "detail": exc.message,
             }
+        except Exception as exc:
+            if not session_revoked(exc):
+                raise
+            # The session is gone — somebody terminated every session on the account, or the
+            # key is no longer registered. Not work to retry three times an hour, every hour:
+            # it is a dead account, and verification is what records that (**D41**) and takes
+            # the row out of the sweep's reach. Ten dead tasks on two numbers in one afternoon.
+            with session_scope() as session:
+                account = inventory.get_account(session, phone)
+                from ..worker import enqueue
+
+                enqueue(
+                    session,
+                    "verify_account",
+                    {"phone": phone},
+                    idempotency_key=f"verify:{phone}:{utcnow():%Y%m%d%H}",
+                    account_id=account.id,
+                )
+            log.warning("possession.session_revoked", phone=phone, error=str(exc)[:160])
+            return {
+                "phone": phone,
+                "others_before": None,
+                "ended": 0,
+                "others_after": None,
+                "alone": False,
+                "detail": f"the session is revoked ({str(exc)[:120]}); verification queued",
+            }
         return result.as_dict()
     finally:
         if client is not None:
@@ -305,6 +332,25 @@ async def end_other_sessions_task(phone: str, *, owner: str, reason: str) -> dic
             account = session.scalar(select(Account).where(Account.phone == phone))
             if account is not None:
                 verification._release_lease(account)
+
+
+def session_revoked(exc: BaseException) -> bool:
+    """Telegram's own words for a session that no longer exists, as Telethon raises them."""
+    name = exc.__class__.__name__
+    text = str(exc).lower()
+    return (
+        name
+        in {
+            "SessionRevokedError",
+            "AuthKeyUnregisteredError",
+            "AuthKeyInvalidError",
+            "AuthKeyDuplicatedError",
+            "UserDeactivatedError",
+            "UserDeactivatedBanError",
+        }
+        or "authorization has been invalidated" in text
+        or "key is not registered" in text
+    )
 
 
 def _queue_reset(session: Session, account: Account, reason: str) -> bool:

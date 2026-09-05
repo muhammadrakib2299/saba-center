@@ -129,7 +129,9 @@ the people arrived. A team is a label on the person and nothing more (**D60**).
 - Only `sellable` enters a run. `held` replaces the old `keep/` folder — a decision, not a
   location.
 - `unknown` never changes liveness and never signs out. **[E]** and non-negotiable.
-- `sold` is terminal for every buyer, forever.
+- `sold` is terminal for every buyer — with one door out of it, opened only by the buyer's
+  own refusal after the hand-over: `[ sold ] ──refused as spam──► [ quarantined · frozen ]`,
+  the sale void, a dated note on the row (**D62**).
 - `quarantined` makes broken artefacts visible instead of silently skipped (**F1**, **F2**).
 
 ## 6. Business rules
@@ -276,6 +278,10 @@ Numbered so code and tests can cite them.
 - **B22** A revoked `.session` is a liability with no value: purge it after the retention
   window, keep the sidecar forever. **[R]**
 - **B23** One process, one client, one account at a time, enforced by a lease. **[E → R]**
+- **B24** A refusal after the hand-over is read wherever it arrives — the run's own chat read
+  back after every settlement, or the record pass — and it voids the sale, closes the offer
+  without a retry, and sets the account aside as *frozen* with the buyer's own words on it.
+  Nothing is ever signed out on a refusal. **[R]** (**D62**)
 
 ## 7. Primary use cases
 

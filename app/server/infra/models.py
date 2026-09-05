@@ -37,6 +37,7 @@ from ..domain.states import (
     CountrySource,
     ImportItemOutcome,
     Liveness,
+    LoginStatus,
     OfferStage,
     OfferState,
     QuarantineReason,
@@ -45,6 +46,7 @@ from ..domain.states import (
     SyncRunStatus,
     TaskState,
     Transport,
+    UserRole,
     Verdict,
 )
 from .db import UtcDateTime, utcnow
@@ -355,16 +357,36 @@ class Account(Base):
     with that exact docstring (**B7b**) and was called by nothing, so the number that decides
     whether a sale can complete was never once read (**M11**).
 
-    Recorded, never acted on: **Q10** asked whether the app may reset an account's other
-    authorizations and answered *no*. Terminating them after the buyer has signed in would
-    revoke the **buyer's** session, and before the sale it destroys sessions we do not own. So
-    this is reported to the operator and the decision stays theirs.
+    Acted on since **D57**, and only *before* a hand-over: ``services/possession`` ends the
+    other devices' sessions from the account's own connection right before the number goes to
+    a buyer, re-reads the list, and hands over only an account that is ours alone. Never after
+    the receipt — by then the buyer's own login is one of the "others". Telegram refuses the
+    reset from a session under a day old, and that account is parked as *Waiting* until the
+    day is up (``waiting_until``).
 
     ``None`` means nobody has looked — an account verified before this existed — which is a
     different fact from ``0`` and is drawn differently."""
     other_sessions_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     """When that count was taken. It ages: a number clean an hour ago can have been signed
     into since, so the drawer shows the age rather than implying it is live."""
+    other_sessions_detail: Mapped[list | None] = mapped_column(JSON)
+    """The other devices themselves — ``device``, ``app``, ``ip``, ``country``, ``created_at``,
+    ``active_at`` per entry, as Telegram's own Devices screen lists them. What turns "1 other
+    session" into "a Xiaomi in Vietnam signed in the day this was registered", which is the
+    difference between a registrator's leftover and a rival buyer. No secret in it."""
+    session_created_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When *our* session on this account was created, as Telegram lists it. Telegram lets a
+    session end the others only once it is a day old, so ``session_created_at + 24h`` is the
+    moment a shared account can be made ours alone."""
+    waiting_until: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+    """When a *Waiting* fate ends. Set with the fate — a sessions reset that Telegram will
+    allow from this date, a cloud-password reset that completes then — and read by the hourly
+    sweep, which puts the account back and re-checks it. ``NULL`` on every other row."""
+    waiting_kind: Mapped[str | None] = mapped_column(String(24))
+    """*What* a Waiting account waits for, so the sweep knows what to do on the day:
+    ``sessions`` (Telegram's day-old rule, **D57**) · ``twofa_reset`` (a cloud-password reset
+    that completes on the date, **D59**) · ``NULL`` (a date the operator typed; released and
+    re-verified)."""
 
     held_reason: Mapped[str | None] = mapped_column(Text)
     disposition: Mapped[AccountDisposition | None] = mapped_column(
@@ -644,6 +666,10 @@ class Offer(Base):
     A buyer that will not credit while our session is live is owed the sign-out from this
     moment, and the receipt is the only proof we have that it is holding the account."""
     signed_out: Mapped[bool] = mapped_column(Boolean, default=False)
+    sessions_ended: Mapped[int | None] = mapped_column(Integer)
+    """How many other devices were signed out of the account right before this hand-over
+    (**D57**). ``0`` is an account that was already ours alone; ``NULL`` is an offer made
+    before the step existed, or one the policy skipped it for."""
     archive_manifest: Mapped[dict | None] = mapped_column(JSON)
 
     error_code: Mapped[str | None] = mapped_column(String(60))
@@ -1125,3 +1151,114 @@ class SyncRun(Base):
     task_id: Mapped[int | None] = mapped_column(Integer)
 
     __table_args__ = (Index("ix_sync_runs_target", "target_type", "target_id", "started_at"),)
+
+
+# --------------------------------------------------------------------------
+# People: who is signed in, what they may do, and every time they tried.
+#
+# The vault passphrase was the whole of authentication until 2026-09-05 — one secret, one
+# anonymous "operator". These four tables put a *person* behind the session. The passphrase
+# keeps its one real job, unwrapping the data key, and stops being an identity (**D55**).
+# --------------------------------------------------------------------------
+
+
+class User(Base):
+    """One person with a sign-in. Never a Telegram account — those are `seller_accounts`."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(32))
+    username_key: Mapped[str] = mapped_column(String(48), unique=True)
+    """``username`` lower-cased — the column the UNIQUE constraint and every lookup use, so
+    ``Rakib`` and ``rakib`` are one person. A soft-deleted row's key is suffixed with its id
+    (``rakib#3``) to free the name; ``username`` itself is left as it was written."""
+    email: Mapped[str] = mapped_column(String(254))
+    email_key: Mapped[str] = mapped_column(String(270), unique=True)
+    phone: Mapped[str] = mapped_column(String(20), default="")
+    """E.164 with the ``+`` — a person's contact number, not stock. Never masked: it is
+    theirs, shown to them and to whoever manages them."""
+    full_name: Mapped[str] = mapped_column(String(120), default="")
+    team: Mapped[str | None] = mapped_column(String(60))
+    """A label — *night shift*, *Dhaka office* — and nothing more (**D60**). It carries no
+    permission and scopes nothing; it says what a person is called on the Users page. The
+    `teams` and `team_members` tables it replaced said the same thing with two tables, a
+    page and seven routes."""
+    password_hash: Mapped[str] = mapped_column(String(255))
+    """argon2id, via ``services/passwords``. Never plaintext, and no response model carries
+    it — ``TestRedaction`` walks the real OpenAPI document."""
+    role: Mapped[UserRole] = mapped_column(
+        _enum(UserRole, "user_role"), default=UserRole.MEMBER, index=True
+    )
+    extra_permissions: Mapped[list] = mapped_column(JSON, default=list)
+    """Named grants beyond the role — ``["sell.run"]`` lets a member start runs. An allow-list
+    of keys from ``services/permissions.PERMISSIONS``; unknown keys are refused at the edge."""
+    active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    """Set by a reset or a first sign-in with a temporary password. Until it is cleared the
+    person can reach nothing but their own account page."""
+    twofa_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """This person's sealed TOTP secret and recovery-code hashes, or NULL. Sealed with the
+    vault key under AAD ``users:twofa:<id>`` — the installation-wide ``settings.twofa`` row it
+    replaces moves here when the first owner claims the installation."""
+    avatar_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When a picture was last uploaded. The file lives in ``data/avatars/<id>``; NULL means
+    initials are drawn instead."""
+    login_count: Mapped[int] = mapped_column(Integer, default=0)
+    failed_login_count: Mapped[int] = mapped_column(Integer, default=0)
+    first_login_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    last_login_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    last_login_ip: Mapped[str | None] = mapped_column(String(64))
+    last_failed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    locked_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """A brute-force lockout that survives a restart. Attempts inside the window are refused
+    without the password being checked and are written down as ``locked``."""
+    password_changed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    """The user who created this one; NULL for the owner who claimed the installation."""
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+    """Soft deletion. The row stays because audit rows and login history name it."""
+
+
+class LoginEvent(Base):
+    """One sign-in attempt, whatever came of it. Append-only, like `audit_events`.
+
+    A failed attempt against a name that matches nobody still gets a row — ``user_id`` NULL,
+    ``identifier`` kept — because a run of those *is* the thing this table exists to show.
+    The password itself is never here, in any form.
+    """
+
+    __tablename__ = "login_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    identifier: Mapped[str] = mapped_column(String(254), default="")
+    """What was typed into the first box — a username or an email — lower-cased."""
+    username: Mapped[str] = mapped_column(String(32), default="")
+    email: Mapped[str] = mapped_column(String(254), default="")
+    at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+    status: Mapped[LoginStatus] = mapped_column(_enum(LoginStatus, "login_status"), index=True)
+    reason: Mapped[str | None] = mapped_column(String(40))
+    """Why it failed — ``bad_password`` · ``unknown_user`` · ``inactive`` · ``twofa_failed``
+    · ``rate_limited`` · ``vault_locked`` — or NULL on success. Coarse on purpose: the
+    person who typed it is told less than this."""
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    user_agent: Mapped[str] = mapped_column(String(512), default="")
+    browser: Mapped[str] = mapped_column(String(40), default="")
+    os: Mapped[str] = mapped_column(String(40), default="")
+    device: Mapped[str] = mapped_column(String(16), default="")
+    session_id: Mapped[str | None] = mapped_column(String(24), index=True)
+    """The opaque id of the session this attempt opened, so the sign-out can be matched
+    back to it. Never the token."""
+    logout_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    logout_reason: Mapped[str | None] = mapped_column(String(24))
+    """``logout`` · ``expired`` · ``revoked`` · ``vault_locked`` · ``password_changed``."""
+
+    __table_args__ = (
+        Index("ix_login_events_user_at", "user_id", "at"),
+        Index("ix_login_events_status_at", "status", "at"),
+    )

@@ -10,10 +10,11 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-09-05, 06:10 local (2026-09-05 00:10Z)
+## Where this stands · 2026-09-06, 00:44 local (2026-09-05 18:44Z)
 
-*Read from `data/app.db` (read-only), not from memory. Replace this block each session
-rather than appending to it; the dated entries below are the history.*
+*Read from `data/app.db` (read-only) and from the running server's `/health`, not from memory.
+Replace this block each session rather than appending to it; the dated entries below are the
+history.*
 
 > The **time** matters as much as the date. This block was read twice during §140 and the
 > numbers moved between the readings — a hand-sale of `+4915215693816` at $1.00 landed in
@@ -28,30 +29,36 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, **fifteen commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, `832038e` §143, `55d1e07` §144, `f26afc7` §145, `9b5c994` §146, `fa00acd` §147, `640af2a` §148, and §149) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
-| **Tests** | **1,243 — 1,238 passed, 5 skipped, 0 failed** across **105 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
-| **Gates** | `ruff check`, `ruff format --check`, `tsc --noEmit` and `npm run build` all clean |
-| **Schema head** | `d3f81a6c05b7` in code *and* in the database. **39 migrations** |
-| **CI** | The `server` job runs ~7 min per matrix leg (3.12 and 3.14). It was 23 min until §110 |
+| **Branch** | `dev`, pushed: `origin/dev` is at `f929f61` (§165) plus this record. **PR #14** *dev → main* carries the sixteen commits since PR #13 (§150–§165) and merges on green — after that `origin/main` is level with `dev`; it was at `2115a0d` (PR #13, 2026-09-05 09:52Z) when this was written. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,415 — 1,410 passed, 5 skipped, 0 failed** across **118 files**, after §165; before it, 21 failed (§164). The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean |
+| **Schema head** | `c3f9a7e25d18` in code *and* in the database. **44 migrations** |
+| **CI** | **Green on `f929f61`** — run 33987174195 (push, 2026-09-05 19:27Z) and PR #14's run 33987220192: `secrets`, `server (py3.12)` 13m31s, `server (py3.14)` 12m42s, `web`. The run before it (`a4fd877`, 17:07Z) had failed on the two vault-job assertions `9254dc9` fixed. The `server` legs now take ~13 min each, against ~7 in §110–§149 — worth a look at what the suite grew |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
+| **The machine** | 8 GB. With Chrome open the suite errors on Argon2id memory and Node cannot allocate a heap (§164); close the browser before the gates |
 
 **This laptop's data.**
 
 | | |
 |---|---|
-| **Stock** | **34 accounts held** — **2 sellable** (neither `ready`: both blocked on `other_sessions`), **26 sold**, **6 quarantined**, all six carrying `disposition = waiting`. By liveness: 8 alive, 26 dead. This is a far smaller book than §117's 78: the database was cleared on 2026-09-02 and rebuilt from three imports |
-| **Imports** | 3 runs, all finished: `D:\Projects\2fa`, `D:\Projects\Active Accounts`, and `Batch-01-05-Sept-2026` (9 imported, 2026-09-04 19:56). **`Batch-02-05-Sept-2026` is the one §139 unblocked** — 452 of its 460 pairs are ready and it has not been run yet |
-| **The books** | **734 sale rows / $430.14**, 708 verified. 708 are reconstructed from the buyers' own chat ($414.94), **24 came from live runs ($13.40)** and 2 from hand-sales ($1.80) |
-| **Sellers** | one connected account, `8801351643115` — authorised, active, and the default |
-| **Buyers** | four active. Live runs on for **tglion, tg_get2, botstar**; **`newone` is off** — it is the mini app, which v1 does not automate (**D20**) |
-| **Exits** | 70 proxies on record |
-| **Quarantine** | 74 open quarantine *items* — 72 `dead_session`, 2 `legacy_marker`. Separately, **6 accounts carry `disposition = waiting`** — the §140 bucket is in use |
-| **Runs** | 9 sell runs on record |
-| **Safe mode** | **ON** (`config.safe_mode = true`). It was off at §117; it is on now. A live run opens its own per-account window (**D48**) and does not need the baseline off |
+| **Stock** | **78 accounts held** — **4 sellable**, **68 sold**, **6 quarantined**, all six carrying `disposition = waiting`. By liveness: 10 alive, 68 dead. None deleted |
+| **Imports** | 6 runs, all finished, none in error: `D:\Projects\2fa` (33), `D:\Projects\Active Accounts` (28), and from `D:\Projects\TG AC Files` the batches 01 (9), 03 (19), 04 (24) and 05 (2) of 5 Sept. **`Batch-02-05-Sept-2026` is still on disk and has still not been run** — §139 found 452 of its 460 pairs ready |
+| **The books** | **888 sale rows / $530.67**, 827 verified, 10 blocked. 818 are reconstructed from the buyers' own chat ($488.97), **64 came from live runs ($37.10)** and 6 from hand-sales ($4.60). By buyer: tglion 403 / $273.30, tg_get2 340 / $257.37, botstar 145 / $0.00 — it never states a price. Newest sale 2026-09-05 13:50Z, $0.40, a live run |
+| **Sellers** | one connected account, `8801611345818` (*Md. Rakib*) — authorised, active, role *both*, the default; last checked 18:40Z |
+| **Buyers** | four active. Live runs on for **tglion, tg_get2, botstar**; **`newone` is off** — it is the mini app, which v1 does not automate (**D20**). Live price rows: tg_get2 205, tglion 184, botstar 53, newone 41, all read at 18:10Z |
+| **Exits** | 122 proxies on record — 78 in service, all `ok`; 44 retired |
+| **Quarantine** | 76 open quarantine *items* on **37 numbers** — 74 `dead_session`, 2 `legacy_marker`; `/health` counts the numbers, by design. None of the 37 has an account row. Separately, **6 accounts carry `disposition = waiting`** |
+| **Runs** | 28 sell runs on record, all completed. Tasks: 2,017 done, 11 dead, none pending |
+| **Alerts** | 3 price alerts, none acknowledged — 1 `delisted`, 2 `parse_failed` |
+| **People** | 1 user, the owner; 9 sign-ins on record |
+| **Safe mode** | **ON** (`config.safe_mode = true`, set 2026-09-05 11:11Z by the operator) |
+| **The worker** | **ticking.** The server (pid 3252, started 00:35 local, on the D61 code) wrote `worker.heartbeat` at 18:43:44Z, eighteen seconds before this reading; the queue was empty; 28 encrypted copies in `data/backups`, newest 18:36Z; the database is 15.5 MB; 117.7 GB free |
 
 **Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The two items still blocked on the
 operator are the git-history purge of the leaked secrets and the vault-passphrase rotation.
-Immediately: **restart the server** — §139 and §140 both need it (§139's UI half and §140's assets are already served, but both have Python behind them) — then import `Batch-02-05-Sept-2026`.
+Immediately: the server is already on this code and the UI was rebuilt at 00:43 local —
+**reload the browser** to see *Prices* and *Diagnostics* on Settings; then import
+`Batch-02-05-Sept-2026`.
 
 ---
 
@@ -13756,3 +13763,655 @@ it is the only part of this push that had never been executed anywhere before CI
 `app/web/src/features/inventory/RunsPage.tsx` ·
 `app/web/src/features/inventory/InventoryPage.tsx` · `app/web/src/api/client.ts` ·
 `tests/test_a_run_counts_as_it_goes.py` · `docs/API.md` · `docs/UI-UX.md` · `SESSION.md`.
+
+## 156 · 2026-09-05 — A person signs in, not a passphrase
+
+The brief arrived as a specification for a *User/Team Management & Profile System*, twenty
+sections long, and it spoke a language this project does not: **Board**, **Tenant**, **Access
+Key**, **Portal**, and a thing called **TUFER** that was to be found, understood and moved under
+the profile page. The first instruction in it was the right one — *do not start by blindly
+writing new code* — so the first hour was reading.
+
+### What was actually here
+
+Authentication was one secret and one word. The vault passphrase (`services/auth.py`) unwrapped
+the data key through Argon2id and, in the same call, issued the browser an in-memory session
+token; every audit row said `operator`. An optional TOTP factor was sealed under the
+installation-wide `settings.twofa` row. `api/deps.py` carried a `require_role` seam that nothing
+called, and PRODUCT.md §4 said, in as many words, *build the seam and ship one role*. Ninety-one
+mutating routes took `_: str = Depends(require_operator)` and a dozen of them read the returned
+string as `actor: str` and passed it into a service.
+
+**TUFER does not exist.** Not in the code, not in the fifteen documents, not in the audit
+folder, not in the 13,700 lines of this log. A case-insensitive search of the repository finds
+nothing. It is reported here as a fact rather than guessed at; nothing was invented to stand in
+for it, and the "move it under the profile" requirement is closed as *not applicable*.
+
+**Board and Tenant are the installation.** One database, one vault, one machine. There is no
+entity to isolate from another, so *tenant isolation* is a property this architecture has by
+construction rather than a `WHERE tenant_id = ?` that could be forgotten. The **Access Key is
+the passphrase**, and the decision the brief asked for — replace it, keep it for setup, keep it
+for joining, or keep it as an additional mechanism — answers itself once its job is understood:
+it *derives the encryption key*. Nothing else can. It cannot be replaced by a password without
+rewriting the vault, and it should not be: it stays the machine's key, and a **person** becomes
+what a session names (**D55**).
+
+### What was built
+
+**Four tables**, additive (`f2a9c4d7e1b3`): `users` (username and email with lower-cased unique
+keys, E.164 phone, an argon2id hash on the library the vault already uses, a role, named grants,
+a sealed per-person TOTP factor, the counters a sign-in screen wants, a lockout that survives a
+restart, soft deletion), `teams`, `team_members`, and `login_events` — one row per attempt
+whatever came of it, with the address, the browser and OS read off the User-Agent by a new pure
+module (`domain/user_agents.py`), the reason when it failed, and the sign-out stamped back onto
+the row that opened the session. Six indexes on the last, as asked.
+
+**The two facts stayed two, and a third joined them.** `unlocked` is still whether the process
+holds the key; `authenticated` is still whether this browser may act; `user` is now *who*.
+`auth.status()` reports all three plus `users_exist`, `login_required` and `claim_required`, and
+the gate in `App.tsx` has four faces: first run (passphrase and owner in one form), the
+passphrase alone for an installation nobody has claimed, the sign-in form (with the passphrase
+field appearing only while the vault is shut), and the code step.
+
+**The old path is untouched.** A vault with no `users` row unlocks with the passphrase exactly
+as it did this morning and gets a *legacy* session that may do everything. A banner across the
+shell offers to create the owner account; `POST /auth/claim` creates it, moves any
+installation-wide second factor onto it (only the owner could have enrolled it), ends every
+passphrase-only session, and signs the owner in. From then on the passphrase opens the vault for
+the process and issues no session. Every existing test that unlocks with the passphrase still
+passes without a line changed — 31 in `test_api.py` and `test_twofa_flow.py` alone.
+
+**Fifteen permissions, three roles, grants on top** (`services/permissions.py`). The keys are
+this application's own verbs — `sell.run`, `imports.run`, `inventory.write`, `vault.reveal`,
+`settings.manage`, `users.manage` — rather than a nouns × verbs grid. An owner holds all
+fifteen; an admin all but the three owner-only keys (grant a permission, manage admins, turn a
+protection off); a member starts with nothing beyond the screens and earns keys by grant. Every
+consequential route now carries `dependencies=[Depends(require_permission("…"))]` — fifty-nine
+decorators, patched by exact string so none was missed — and answers 403 without the key. The
+guards on people themselves live in `services/users.py`: nobody edits their own standing, an
+admin is managed only by an owner, an owner only by an owner, the last active owner cannot be
+deactivated, demoted or removed, and a deactivation ends the person's sessions on their very
+next request because the session is checked against the row every time.
+
+**Who did it, on every audit row, without touching the rows' writers.** Ninety-odd call sites
+pass `actor="operator"`. Rather than edit each, `services/audit.record` now resolves that
+literal — and `None` — from a context variable that a pure ASGI middleware (`main.ActorContext`)
+sets from the session cookie before anything else runs. It has to be a middleware: FastAPI runs
+sync dependencies and sync handlers in worker threads with a *copy* of the request context, so a
+value set in a dependency never reaches the handler. Verified by test: a member granted
+`settings.manage` changes `backup_keep`, and the audit row and the settings row both say `sam`.
+
+**A failed sign-in commits before it refuses.** The first run of the new tests found every
+failure row missing: the request raised, `db_session` rolled back, and the record of the
+brute force went with it. `_record_failure` and `_refuse_locked` now `session.commit()` before
+raising — the record *is* the outcome of that request — and the lockout test that clears the
+in-memory counters to simulate a restart passes because `users.locked_until` is on disk.
+
+**A second connection cannot see an uncommitted insert.** The second bug of the day: `claim`
+created the owner and then `status()` looked the new session up through `session_scope()` — a
+different connection — found no such user, revoked the token it had just issued, and, that
+being the last token, **locked the vault**. `principal_for` takes the request's own session now
+wherever the row may have been written in the same transaction.
+
+**The screens.** *My account* (`features/account/`): profile with a picture (PNG/JPEG under a
+megabyte, checked by its bytes, initials otherwise), the standing card, password change (the
+old one proves it is you; every other session of yours ends), the two-factor card moved here
+from Site Settings, *where you are signed in* with *sign out everywhere else*, and a login
+activity tab — four tiles, the last twenty attempts, the devices seen in thirty days. *Users*
+(`features/people/`): the table, the drawer with details, role, the grants checklist, the
+sign-in counters, deactivate / reset (a temporary password shown once, in a dialog, with a copy
+control) / remove (type the username), and *Add person*; a *Sign-in log* tab for everyone's
+attempts with the failed ones one click away. *Teams*: a card grid that opens with the one
+sentence the word needs — a team carries no permission. The rail grew a **People** group,
+drawn only for `users.read`, a **My account** item, and a chip at the foot naming the
+signed-in person; the lock button drops the key for *everyone* and is live only for owners and
+admins. Site Settings gained the three lockout settings and lost the 2FA card, with a pointer.
+
+**No email transport**, so no invitation email and no reset link: an owner creates a person
+with a temporary password and hands it over; the person is made to choose their own before any
+other page opens (`auth.password_change_required`). A forgotten *owner* password is recovered
+from the machine — `tgsell users reset-password`, `disable-2fa`, `create-owner`, `list`,
+`activate`, `deactivate`, `make-owner` — none of which needs the vault open.
+
+### Verified
+
+**49 new tests in five files**, every one of them red before it was green and three of them
+finding real bugs (above): `test_a_person_signs_in_not_a_passphrase` (the old path, claiming,
+first run, sign-in by either name in either case, wrong password and unknown name reading the
+same, logout, expiry written down, deactivation, the lockout and its survival of a restart, the
+locked vault, locking it for everyone, a person's second factor and the recovery code that
+works once, the installation-wide factor moving onto the owner, no password or hash anywhere in
+a response); `test_roles_are_enforced_on_the_server` (a member reads and changes nothing
+consequential, cannot see or touch anyone, cannot promote themselves through `/me`; a grant
+takes effect on the next request; an admin manages members and settings but not admins, grants
+or the guard; the last owner stays; deactivation ends a live session at once; a role change
+takes effect at once); `test_users_and_teams`; `test_every_login_is_written_down` (address,
+browser, OS and device on the row; reason and never the password; the sign-out stamp; the
+person's own activity; everyone's history and the totals; a lockout as its own row; the daily
+prune keeping the counters; the three site settings); `test_the_profile_is_the_persons_own`
+(including the actor on the audit row). The redaction sweep, the fixed-width timestamp sweep,
+the client-path contract and the docs-vs-build contract all pass against the new surface:
+33 endpoints and four tables documented in `API.md` and `DATABASE.md`. `ruff`, the secret scan
+over every changed file, `tsc --noEmit` and `npm run build` are clean. The migration was
+exercised against a **copy of the real `data/app.db`** first: `e7b2d4a91c63 → f2a9c4d7e1b3`,
+four tables, six indexes on `login_events`, nothing else touched.
+
+**The whole suite, afterwards: 1,353 passed, 5 skipped, 0 failed** (1,348 in the background
+run with the five docs-contract tests deselected, plus those five green on their own), in
+62 minutes on this machine.
+
+**The server needs a restart** — every part of this is Python. The UI is built and is already
+what the running process serves; against the old backend it degrades to the passphrase screen
+and behaves as before, and after the restart the banner appears.
+
+### Left open
+
+* **Not seen rendered.** Fourteen new or rewritten screens and dialogs, none of them looked at
+  in a browser: the running instance is the old process and restarting it was not mine to do
+  mid-day. The first thing to do after `run.cmd` is claim the installation and read every tab.
+* **The vault still locks with the last session**, and that now has a consequence stated in
+  D55: a sign-out that ends the last session means the next sign-in asks for the passphrase as
+  well, and a member who does not hold it needs an owner to open the vault first.
+* **Remote / TLS** would want `secure` on the cookie and a rethink of who opens the vault.
+* **TUFER** is closed as not found. If it exists somewhere outside this repository, that is
+  where it lives.
+
+### Files
+
+`app/server/domain/states.py` · `app/server/domain/user_agents.py` · `app/server/infra/models.py` ·
+`app/server/migrations/versions/f2a9c4d7e1b3_a_person_signs_in_not_a_passphrase.py` ·
+`app/server/config.py` · `app/server/services/app_settings.py` · `app/server/services/audit.py` ·
+`app/server/services/auth.py` · `app/server/services/users.py` ·
+`app/server/services/permissions.py` · `app/server/services/passwords.py` ·
+`app/server/services/login_history.py` · `app/server/api/deps.py` · `app/server/api/schemas.py` ·
+`app/server/api/routes/auth.py` · `app/server/api/routes/users.py` ·
+`app/server/api/routes/teams.py` · `app/server/api/routes/me.py` ·
+`app/server/api/routes/site_settings.py` · seven gated route modules · `app/server/main.py` ·
+`app/server/jobs.py` · `app/server/worker.py` · `app/server/cli.py` · `app/web/src/App.tsx` ·
+`app/web/src/api/client.ts` · `app/web/src/components/icons.tsx` ·
+`app/web/src/features/account/*` · `app/web/src/features/people/*` ·
+`app/web/src/features/settings/SiteSettings.tsx` · `app/web/src/features/onboarding/*` ·
+five test files · `docs/API.md` · `docs/DATABASE.md` · `docs/SECURITY.md` · `docs/PRODUCT.md` ·
+`docs/UI-UX.md` · `docs/ARCHITECTURE.md` · `docs/ROADMAP.md` · `docs/DECISIONS.md` ·
+`docs/TODO.md` · `docs/env.md` · `docs/OPERATIONS.md` · `docs/TECHNOLOGY.md` ·
+`docs/WORKFLOWS.md` · `.env.example` · `README.md` · `SESSION.md`.
+
+## 157 · 2026-09-05 — The account page, looked at
+
+The operator opened `/account` and `/account?tab=activity` on the restarted server and sent
+one line: *"looking so basic and poor, UI must be neat"*. They were right twice over.
+
+**What they actually saw** was worse than what §156 described. This installation has a vault
+and nobody has claimed it yet, so the session is passphrase-only — and the page's answer to
+that was a grey `EmptyState` in an otherwise empty panel: one sentence, no tabs, nothing to do.
+The `?tab=activity` link showed the identical box. The first impression of the whole feature
+was its emptiest state, drawn as an apology.
+
+**And the claimed version was generic.** Two cards, a form, a list of rows: the default account
+page any console draws, with none of this app's own vocabulary on it — no mark, no mono
+identifiers, no stamps beyond the role, tiles with a number and nothing under it, and a
+"Login activity" tab that was a table and four tiles with no rhythm to read.
+
+### What changed
+
+**One card, the way a ledger keeps an account.** The heading is the person: picture or initials
+at 76px, the name, the role and standing stamped beside it, and underneath, in the mono, the
+row number with the app's own mark — `№ 1` — and the handle they sign in with. The mark is
+not decoration: a person here is a numbered row in the same book as everything else, and the
+handle is an identifier, so it is set like one. The tabs are cut into the same card and the
+body sits on the page's paper inside it, so Profile, Security and Login activity read as pages
+of one account.
+
+**The empty seat.** A passphrase-only session now gets the same card with a dashed ring where
+the picture goes, *Nobody yet* stamped *passphrase session*, three sentences on what claiming
+changes and what it does not, and the one button that fills the seat. `ClaimDialog` and the
+owner fields moved out of `App.tsx` into `features/account/Claim.tsx` so the banner, the
+first-run screen and this page share one definition of what an owner is made of.
+
+**Profile** gained *What you can do*: permissions as stamps in words rather than keys (from
+`GET /permissions`), split into what the role carries and what was granted on top; an owner
+gets the one sentence instead of fifteen stamps that all mean "everything". *Standing* became a
+proper ledger of rows with stamps where the value is a state.
+
+**Security**: the password form carries a checklist that ticks itself as the person types —
+the four rules of `services/passwords.check_policy`, read off the screen rather than off an
+error. Sessions got device glyphs, the address in the mono, and a footer that says what a
+session is.
+
+**Login activity leads with the rhythm.** A new `daily` series on `LoginStatsOut` — thirty
+days, oldest first, every day present with its successes, failures and lockouts — drawn with the
+app's own `Bars`: one series in the accent ink, hover naming the date and both counts, a tick
+and no bar for a day with nothing. One series, so no legend; the failures live in the tile
+beside it, where a status colour is allowed to mean what it says. The four tiles carry
+breakdowns now (last week and first time; last day and last reason; the device; *this machine*
+for a loopback address), which is what a headline number needs to be worth a tile.
+
+**The dialog that never appeared.** The operator pressed *Create the owner account* and
+nothing happened. The dialog was rendering — inside the card, and the card animates in with a
+transform (`.rise`); a `position: fixed` scrim inside a transformed, `overflow-hidden` box is
+positioned by the box and clipped by it. `Dropdown` had met the same wall on 2026-09-03 and
+solved it by portalling to `<body>`; `Modal` and `Drawer` now do the same, which also covers
+every confirm dialog drawn inside a panel and the people drawer drawn inside a filled one. The
+account page's dialog is additionally rendered beside its card rather than in it.
+
+### Verified
+
+`tsc --noEmit` and `npm run build` clean; the client-path and docs-vs-build contracts pass;
+the daily series is asserted in `test_every_login_is_written_down` (thirty entries, ordered,
+today carrying the one success and the one failure, every other day zero). **Still not seen
+rendered** — the operator's screen is the only one this has been looked at on, and the next
+look is theirs.
+
+**Asked for, and added: the eye.** The operator signed out, came back to a locked vault, and
+met two long secrets to type blind on one form. Every password and passphrase field now carries
+a show/hide control — one shared `SecretInput` in `components/ui.tsx`, used on the sign-in,
+first-run and unlock screens, the owner form, the password change, and the add-person dialog,
+where it starts revealed because that password is typed to be handed over.
+
+**Asked for, and removed: the name in the rail.** The chip above the foot — *Adip Mahmud ·
+Owner* on every screen — went; the person is the fourth icon in the foot now, beside lock,
+theme and collapse: their picture or initials in the same 30px button, name and role in the
+tooltip and at the head of the menu, the same three things to do.
+
+**And the People group.** One heading over two rows was furniture; Users and Teams sit in
+System now, after Telegram accounts and before Settings, in the operator's order. The
+rail is back to three groups.
+
+**And then the rail item.** *My account* left the System group at the operator's request:
+the foot icon opens it, the palette lists it, and a page reachable from two places on the
+same strip is one place too many. `g y` went with it; `g o` and `g w` stay.
+
+**The whole suite is running as this is committed** — the last complete run (§156: 1,353
+passed, 5 skipped) predates the daily series, a one-function backend change with its own test.
+Its result is recorded in the entry that follows, not claimed here.
+
+### Files
+
+`app/server/services/login_history.py` · `app/server/api/schemas.py` ·
+`app/web/src/api/client.ts` · `app/web/src/features/account/AccountPage.tsx` ·
+`app/web/src/features/account/Claim.tsx` · `app/web/src/App.tsx` ·
+`tests/test_every_login_is_written_down.py` · `docs/UI-UX.md` · `SESSION.md`.
+
+## 158 · 2026-09-05 — The suite result, now that it has run
+
+§157 was committed with the whole suite still going and said so rather than claiming it. It has
+finished: **1,354 passed, 5 skipped, 0 failed**, in twenty minutes — the docs-versus-build
+contract included this time, and one test more than the run before it, because the fixed-width
+timestamp sweep parametrises over every response model and `DailyLoginOut` is a new one.
+
+Four commits sit on `dev` for the day's work, oldest first: the feature (`cd3cb16`), the eye on
+every password field (`c475733`), the person as the fourth icon in the rail foot (`4e4a85c`),
+and *My account* leaving the rail (`2e58f0d`). Each of the last three was the operator looking
+at the screen and saying one sentence, which is the review this feature had been missing.
+
+**The installation is claimed** — the owner is `adipmahmud01` — so the passphrase-only path is
+history on this machine and the sign-in form is what stands in front of it. Not pushed; CI has
+not run on any of it yet, and the 3.14 leg is the one that has never executed this code.
+
+## 159 · 2026-09-05 — Buyers and Sales follow the connected account
+
+The operator sent two pages and one paste from the second:
+
+    Scope   Every sale 888   Sold by this app 848
+    64 sold by this app · 818 read from a buyer's chat · 6 recorded by hand
+
+*Sold by this app 848* above *64 sold by this app*. Both true, about different things, under the
+same four words. And the ask for both pages was the same sentence: show the data for the
+connected Telegram account.
+
+### What the database said
+
+Two `seller_accounts` rows. Row 1 — `klmpopp`, connected on 2026-09-04, **signed out**
+(`authorized = 0`, `active = 0`) and still **`is_default = 1`**. Row 2 — *Md. Rakib*, connected
+2026-09-05, authorized, not the default. Sales through row 1: 744 (48 by a run, 692 read from the
+buyers' chats, 4 by hand). Through row 2: 104. Traceable to nobody: 40. Total 888.
+
+So: `earned_here()` means *the offer names a row the app still holds*, and a disconnected row is
+still held (a disconnect keeps it for a reconnect, and the tests say so) — hence 848. `source =
+app` means *a run or a hand sale made it* — hence 64. Two definitions, one label. And both pages
+"follow the default account" only while it is connected; the flag was on the signed-out row, so
+they followed nobody, fell back to *every account*, and **hid the picker**, because the picker was
+drawn only with more than one account *connected*. The account the operator was signed in as
+could not be chosen anywhere on either page.
+
+### What changed
+
+**The default is a connected account (D56).** `disconnect` hands the flag to the first other
+connected account or clears it; `_persist` — the end of a login — adopts it when no connected
+account holds it; and `repair_default` runs once at startup for the machines that disconnected
+before the rule existed. This one's flag moved to *Md. Rakib* the moment the server restarted.
+
+**A page's scope is an account.** The Sales toolbar opens on the connected account and offers
+every account the app holds, each with its count from a new unfiltered `by_account` on the
+summary: *Md. Rakib · connected · default (104)*, *klmpopp · signed out (744)*, *Not traceable to
+an account (40)*, *Every account (888)*. The "Every sale / Sold by this app" segments went, and
+`seller=none` is the fourth scope on the API. The words *sold by this app* appear once now, in the
+footer, and mean the source. Buyers opens on the connected account too, lists signed-out accounts
+as such, and — the part the operator was asking for — a card scoped to an account shows **that
+account's own sales and offers** with the buyer (`sales_by_account`), with the all-time figure
+demoted to a note: *104 · $70.20, of 403 all-time*.
+
+**What was deliberately not changed.** `earned_here()` still counts a signed-out account's rows,
+and the deleted-account tests still pass unchanged. The ledger keeps every sale; the pages just
+stopped hiding which account each one belongs to.
+
+### Verified
+
+Eight new tests in `test_the_pages_follow_the_connected_account.py` — the handover on disconnect,
+the clear when nobody is left, adoption on connect, the startup repair and its idempotence, the
+summary's split and its stillness under a scope, the fourth scope, the buyer's per-account
+figures, and that `by_source` never names an account. The 203 existing seller, scope, buyer,
+redaction and timestamp tests pass unchanged. `tsc`, the build, and the client-path and
+docs-versus-build contracts are clean. **The server needs a restart** for the API shapes and the
+startup repair; the UI is built and degrades to the old figures until then.
+
+**The full suite, and what it found instead.** The run after the commit came back *1 failed,
+45 errors, 1,318 passed* — and all forty-six were the same line, `argon2.exceptions.HashingError:
+Memory allocation error`, raised inside `hash_secret_raw`: the vault's own KDF, in the `data_dir`
+fixture, across one contiguous stretch of modules (phase10 … the_window) and nowhere before or
+after. Argon2id asks the OS for 64 MiB per hash; for a few minutes the machine had none to give.
+Re-run on their own, all forty-six pass; the two full runs earlier in the day were green on the
+same code paths. Not a defect, but it did show one of mine: `services/passwords` minted its decoy
+hash **at import**, so every process that imports the auth service — the CLI, the worker, the
+suite's subprocess — paid a 64 MiB hash for a sign-in that might never happen, and the one that
+failed outright was a CLI subprocess doing exactly that. It is minted on first use now.
+
+**The second full run was stopped by the machine itself** — the harness killed it for low
+memory before it had printed a single failure, or its first progress marker. The numbers at that
+moment: 8 GB in total, 570 MB free, over a gigabyte in memory compression, the app server, a
+browser, an editor, Defender and this tool sharing the rest. So the honest position at the end of
+the day is this: the last *complete* run on this machine — 1,354 passed, 5 skipped, before the
+connected-account change — was green; every test that failed under pressure passes alone; and
+the changed surfaces are covered by the targeted runs that did complete — 203 seller, scope,
+buyer, redaction and timestamp tests, the 8 new ones, and both frontend contracts. What this
+branch has **not** had is a complete run after `7401f27`, and it should get one on a quieter
+machine, or after the browser is closed, before it is pushed. Not claimed here.
+
+## 160 · 2026-09-05 — The account is ours alone before it is handed over
+
+**What the operator saw.** Three TG GET refusals in the connected account's chat history —
+*"Cannot verify the account with number +34631619285, you have an active session you haven't
+logged out from. Please wait 24 hours"* — and the conclusion that the app leaves its own session
+signed in after a sale, so the buyer never pays. The Sales page agreed with them: the Window
+column read **blocked · sign out**, and its tooltip said *your session is still live — sign the
+account out*.
+
+**What the record says.** All three, and every other refusal in fourteen days, were signed out by
+settlement three to eight seconds after the receipt: `offers.signed_out`, an archive manifest, a
+`signed_out` account event. The buyer refused an hour later, at the end of its window. What every
+refused account had, and no paid account had, was **another device** at its last verification:
+
+| buyer | other devices | paid | blocked | still open |
+|---|---|---|---|---|
+| TG GET | 0 | 4 | 0 | 6 |
+| TG GET | 1–3 | 0 | 6 | 11 |
+| TG-Lion | 0 | 4 | 0 | 27 |
+| TG-Lion | 1–14 | 0 | 0 | 12 |
+
+The session is the registrator's. Telegram lets a session end the others only once it is a day
+old (`FRESH_RESET_AUTHORISATION_FORBIDDEN`), which is why the buyer's minutes-old login says
+*wait 24 hours*, and why **D46**'s "count, don't kill" left seventeen TG GET hand-overs in two
+days unpaid: a run never read the count, and nothing could act on it.
+
+**The decision (D57).** Q10 is reversed for the one moment D46 itself named: *before* the
+hand-over, from the account's own connection, never after. `services/possession.py` lists the
+devices, signs the others out (`auth.resetAuthorizations`), lists them again, and hands back
+whether the account is alone. A live run does it between opening the account's client and its
+first message; a hand-sale queues it with the reservation, and the drawer reads back *signed 1
+other device out — this account is yours alone* before step 1. Telegram's day-old rule is
+honoured, not fought: a too-young session parks the account as *Waiting* with the date
+(`accounts.waiting_until`), and the hourly `possession_sweep` releases it and queues the reset,
+so a shared account sells itself the moment it can. Two switches under a new *Selling* section
+on Site Settings: the step (`sole_possession_before_handover`, on) and whether a still-shared
+account may go out anyway (`offer_shared_accounts`, off). Verification now stores the devices
+themselves (`other_sessions_detail`: device, app, address, dates) and our own session's start,
+and a NEEDS_2FA verdict finally sets `twofa_present`, which only the importer ever wrote.
+
+**Words.** Sales and the sold-inventory pill read **blocked · another device** with the buyer's
+retry time; readiness says *they are signed out right before the number is handed over* or
+*this session can sign them out from <date>*; the hand-sale drawer's blocker line stopped saying
+*we cannot close it*. Reconciliation no longer flips `sign_out_required` on an offer that had
+already signed out. Migration `a1d7e5c92b40` (four nullable columns, one index).
+
+**What did not change.** Settlement's sign-out, its order, and its single call site. A dry run
+touches nothing. Nothing here is reachable after a receipt.
+
+### Verified
+
+Twenty-seven tests in `test_the_account_is_ours_alone_before_it_is_handed_over.py` and the
+updated `test_a_sold_account_is_not_ours_any_more.py`: the devices and the start date are
+stored; a live run ends the other sessions on the one connection before the number goes out and
+records `sessions_ended`; a too-young session parks the account with the right date and sends
+nothing; a known wait is skipped at the preview with the date; the shared-hand-over switch is
+written into the transcript; the policy-off path stops at pre-flight; a dry run never touches a
+device; the task reports both outcomes and releases its lease; the sweep releases, queues once,
+and skips the young; parking never lands in the past; the reservation queues the task and is
+idempotent; the route queues and refuses a sold account; the preview and the detail carry the
+facts without a secret; the Waiting fate takes a date; readiness follows the policy; a block
+after our sign-out asks for nothing; the two settings sit in *Selling*. Thirty-one existing
+selling, inventory, reconciliation, worker and settings files pass unchanged; the
+docs-versus-build and client-path contracts are clean; `tsc` and the build are clean.
+
+## 161 · 2026-09-05 — Prices have a history and a pulse
+
+**The ask.** *"I need a pricing up and down graph chart on the Sales page"*, and *"how to make
+the pricing always update and realtime."*
+
+**What was already true, and unseen.** The server has been near-realtime for weeks — the
+channel pass reads only what is new every sixty seconds, bots are asked hourly, a failed parse
+never overwrites — and `buyer_price_history` has taken a row on *every* observation since June:
+16,496 rows on this machine, read by nothing. The browser polled the matrix every two minutes,
+so a post the server had in one minute was up to two minutes old on screen, and no line was
+ever drawn through the history. API.md §7 specified a WebSocket; `websocket` appeared zero
+times in either language.
+
+**What was built (D58).** `services/price_history` reads the table three ways: one country's
+price per buyer as *change points* (`GET /prices/history` — consecutive equal observations
+collapse, the last point is the price now, and the priced sales made there ride alongside,
+scoped like the Sales page); the last move per buyer × country (`/prices/changes`); and a
+daily close per cell (`/prices/sparklines`). `services/live` is the pulse: `GET /events`,
+server-sent, one direction, cookie-authenticated, reading the same tables every two seconds
+from a cursor opened at connect and forwarding `price.updated` (only when the price differs
+from the last the stream saw for that key), `price.alert`, `sale.recorded` and `run.finished`.
+The browser (`api/live.ts`, mounted once in the shell) treats each as *refetch this*, never as
+truth, and keeps every timer — the matrix's fell from two minutes to thirty seconds as the
+fallback.
+
+**On screen.** Sales gained *What Spain is worth*: each buyer's advertised price as a **step**
+line — a price holds until it moves, and a smoothed curve would draw prices never offered —
+with every priced sale there dotted at the price paid, hollow while pending; a dot under its
+line is *Paid under quote*, seen where it happened. The four countries with the most sales in
+the window are one click each, the rest a list. `charts.tsx` grew `Lines` for it: one axis
+from zero, a legend past one series, a crosshair that reads every series at the hovered moment.
+The Prices matrix opens on the countries we hold stock in with *All* one click away, shows a
+▲ / ▼ beside a price that moved in the last day, a *Trend* column of thirty daily closes, a
+row click that opens the country's chart, *unreadable* where it used to print `$0.00`, and a
+dot in the header that says *live*, *reconnecting* or *polling*.
+
+**A check that had been asleep.** `test_docs_match_the_build` paired only bare fences, so a
+tagged block's closing fence opened a phantom block and shifted every pair after it — which
+is how the old §7's `GET /api/v1/events` sat in a fenced block for weeks without the phantom
+check noticing. It pairs tagged fences now; nothing else surfaced.
+
+### Verified
+
+Twelve tests in `test_prices_have_a_history_and_a_pulse.py`: a series is made of moves, not
+observations; one buyer can be asked for alone; the dots are what we were paid and never an
+unstated amount; changes report the last move per key; sparklines carry the close forward; the
+history route answers and refuses a bad country; changes and sparklines answer; the live cursor
+forwards only what moved and never replays; a frame is one event line and one data line; the
+stream says hello, pings in the quiet and stops when the browser leaves; the stream needs a
+signed-in person; nothing in a history row is a secret. Eleven price, sales, reporting and
+notification files pass unchanged; the docs-versus-build and client-path contracts are clean;
+`tsc` and the build are clean.
+
+## 162 · 2026-09-05 — A cloud password we do not hold can be cleared
+
+**The six Waiting rows.** Four were TG GET *needs_2fa* verdicts: the buyer signed in with our
+code and Telegram asked it for the account's cloud password, which the sidecar said did not
+exist and which nobody here holds. The readiness check for exactly this (**R2**) had stayed
+green on every one, because `twofa_present` was only ever written by the importer. The other
+two were abandoned hand-sales the reaper had already returned. The roadmap listed *a clear-2FA
+workflow* under "later, when the locked accounts are worth unlocking".
+
+**What was built (D59).** Verification asks Telegram (`account.getPassword`) on the same dial
+as the verdict and records its answer; the sidecar's word survives only where Telegram will not
+say. `services/twofa` is Telegram's own procedure as a task: `account.resetPassword` from the
+account's signed-in session starts a seven-day timer, the account parks as *Waiting ·
+twofa_reset* with the date, the hourly sweep asks again on the day, and only Telegram's *ok*
+clears the flag, forgets any password we held, puts the account back sellable and queues a
+verification. A refusal is written down and changes nothing; cancelling is one call and the
+account goes back to *locked*. `accounts.waiting_kind` (migration `b2e8f6d13c57`) is what lets
+the sweep tell this wait from the D57 one and from a date the operator typed. The drawer's 2FA
+row carries the button and the date; the readiness line and the hand-sale blocker say where the
+way out is. Never a sign-out; the session stays signed in throughout.
+
+### Verified
+
+Seven tests in `test_a_cloud_password_can_be_cleared.py`: verification takes Telegram's word and
+leaves the sidecar's where Telegram is silent; a reset starts the timer, parks the account with
+the date and releases its lease; the sweep asks again on the day, once, and Telegram's *ok* puts
+the account back and re-proves it; a refused reset is written down and changes nothing;
+cancelling puts a locked account back to locked; the routes queue and refuse the wrong states;
+readiness says how to clear it. The nineteen D57 tests pass with the sweep's new branch; the
+docs-versus-build and client-path contracts are clean; `tsc` and the build are clean. Run one
+file at a time today — the machine had three hundred megabytes free and the vault's KDF wants
+sixty-four of them per hash.
+
+## 163 · 2026-09-05 — A team is a label on the person
+
+**The operator:** *"this page feels useless — I made a team and I am confused."* The Teams page
+opened with the one sentence the word needed — a team carries no permission of its own — and
+that sentence was the whole feature: two tables, a page, a member drawer and seven routes to
+change what a person is called. D55 had put roles and grants on the person, correctly, because a
+grant is audited under a name; what was left for a team was to be a word.
+
+**What was built (D60).** A word is a column. `users.team` is a free label, shown on the Users
+table, edited in the person's drawer and the *Add person* dialog, filterable with `?team=`, and
+carrying nothing. Migration `c3f9a7e25d18` writes every membership on record into it (the first
+team a person was in) and drops `teams` and `team_members`; `/teams` redirects to Users; the
+routes, the page, the client functions and the schemas are gone. The other reading — a team that
+owns Telegram accounts and buyers so members sell only their own stock — is real tenant isolation
+and is written down as the thing to build if a second person ever sells from separate stock.
+
+### Verified
+
+`test_users_and_teams.py` (eight tests, the teams one rewritten as *a team is a label and nothing
+more*: tidied, filterable case-blind, cleared, capped at sixty characters, `/teams` a 404),
+`test_roles_are_enforced_on_the_server.py`, `test_the_profile_is_the_persons_own.py`, the
+docs-versus-build and client-path contracts; `tsc` and the build are clean. A first cut of the
+client edit took the wrong slice of `client.ts` and the type-checker caught it at once; redone
+from the committed file with exact boundaries.
+
+## 164 · 2026-09-06 — The Settings page sets the pace, and hears the worker
+
+**The ask.** *"Settings — how to improve, what can we add."* The page held ten values in three
+sections; what was missing was everything a price decision depends on, and the one failure no
+screen could see.
+
+**What was built (D61).** A *Prices* section: how often the channels are read (a constant in
+the job table until now), how often the bots are asked (`.env`, read once at startup), and how
+far a payout may fall before an alert (a constant in `pricing`). A job may now name the setting
+that sets its pace (`Job.interval_setting`); `jobs.due`, `jobs.status`, the alert, the stale-price
+notice and `price_sync` read the running value, so a change on the page moves the scheduler
+within a tick. And a pulse: the scheduler writes `worker.heartbeat` every tick, `/health`
+reports it beside the process-local `worker_running` together with the database size, the free
+disk, the schema revision and the copies in `data/backups` (`GET /backups` lists them, newest
+first, never a byte of them), and a heartbeat five minutes old is the critical *The worker has
+gone quiet* notice — the absence that used to have no date. The page grew a *Diagnostics* card
+that reads and never sets, with the restore command beside the copies; restoring stays a
+command, because a restore over a live database is the one move the page will not offer.
+
+### Verified
+
+Eight tests in `test_the_settings_page_sets_the_pace_and_hears_the_worker.py`: the three
+settings live under *prices* with their `.env` defaults; a job runs at the pace the operator set
+(and is due, or not, by it); the alert threshold is the setting; a value out of range is refused;
+the scheduler leaves a heartbeat and health reports it with the revision, the size and the disk;
+a quiet worker is a critical notice that clears when the beat returns; the backups on disk are
+listed and counted; the running value is read where prices are used.
+
+The first pass through the gates broke on the machine, not the code. Chrome held three of the
+laptop's eight gigabytes: the settings suite errored at fixture setup — twenty-six
+`argon2.exceptions.HashingError: Memory allocation error`, the vault's Argon2id key derivation
+unable to get its memory, and not one assertion failed — and `tsc` stopped because Node could not
+allocate a heap. With Chrome closed (3.1 GB free) the same commands ran to the end, on 2026-09-06
+from 00:41 local:
+
+```
+pytest  jobs · health · notices · settings · docs contract (18 files)   227 passed
+pytest -q  (the whole suite, 118 files)   1,389 passed, 5 skipped, 21 failed
+ruff check app tests                      All checks passed!
+ruff format --check app tests             211 files already formatted
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 14.67s
+```
+
+The twenty-one failures are all in `test_twofa.py`, `test_twofa_flow.py` and the two enrolment
+tests of `test_a_person_signs_in_not_a_passphrase.py`, every one an `AttributeError: module
+'app.server.services.twofa' has no attribute …` — nothing to do with this entry, and older than
+it: **§162 (D59) wrote its cloud-password service over the TOTP module of the same name.** Found
+here because this is the first full run since; fixed in §165.
+
+And on the live server, started at 00:35 local on this code: `GET /health` returned
+`worker_heartbeat_at = 2026-09-05T18:43:44Z`, eighteen seconds before the read, with
+`schema_revision c3f9a7e25d18`, `db_size_bytes 15531536`, `disk_free_bytes 117682688000`,
+`backups_count 28` and `last_backup_at 2026-09-05T18:36:12Z`; the `settings` table carries the
+`worker.heartbeat` row, `updated_by = scheduler`. The pulse is real, not only tested.
+
+**Files.** `config.py` (two fields, one docstring), `services/app_settings.py` (a *prices*
+section, three definitions), `jobs.py` (`Job.interval_setting`, `every()`, `heartbeat()`,
+`last_heartbeat()`; `due` and `status` read the pace), `services/pricing.py`,
+`services/price_sync.py` and `services/notifications.py` (the running value; the quiet-worker
+notice), `api/routes/health.py` and `api/schemas.py` (diagnostics on `/health`, `GET /backups`,
+`BackupFileOut`), `web/src/api/client.ts` and `features/settings/SiteSettings.tsx` (*Prices* and
+*Diagnostics*), `.env.example`, `docs/API.md`, `DECISIONS.md` (D61), `OPERATIONS.md` (§4b),
+`UI-UX.md`, `env.md`, `TODO.md` (the silent-job item closed), and the test file.
+
+**Left open.** The heartbeat is one `settings` row rewritten every twenty seconds; anything that
+ever audits that table must skip it. The Diagnostics card's disk warning is a fixed two
+gigabytes. And the eight-gigabyte laptop is a gate of its own: with a browser open, the suite and
+the build fail for memory before they can fail for anything else.
+
+## 165 · 2026-09-06 — The TOTP module is back; D59 had written over it
+
+**Found by** the full suite in §164, the first full run since §162: twenty-one failures, every
+one `AttributeError: module 'app.server.services.twofa' has no attribute …` — `begin_enrolment`,
+`totp`, `verify_totp`, `generate_secret`. §162 (**D59**, clearing an account's Telegram cloud
+password) had written its service as `services/twofa.py`, the name the per-person TOTP module
+had carried since §56 (`78f0509`), and the write replaced the file rather than joining it. The
+sign-in code kept importing `twofa` and kept finding *a* module, so nothing failed at import; it
+failed on the first enrolment, and the first enrolment on this laptop was a test. Signing in with
+a password still worked; setting up or checking a second factor did not. `git status` cannot show
+this kind of mistake — one session's new file under another session's name — and only a full run
+catches it, which is the argument for running one before every commit.
+
+**What was done.** Two modules, each under the name of what it does. `services/twofa.py` is the
+TOTP module again, byte for byte as `78f0509` left it — RFC 6238 on the standard library, the
+RFC's vectors, the recovery codes, the QR. §162's service is `services/cloud_password.py`,
+unchanged inside; its callers (`api/routes/accounts.py`, `services/possession.py`, `worker.py`
+and its own test) import it by the new name. Nothing persisted moves: `accounts.waiting_kind =
+"twofa_reset"`, the task kinds and the `twofa.reset_*` log events keep their strings. D59 in
+`DECISIONS.md` and the service tree in `ARCHITECTURE.md` name both modules.
+
+### Verified
+
+```
+pytest  two-factor · sign-in · cloud password · possession · docs contract (18 files)   262 passed, 5 skipped
+pytest -q  (the whole suite, 118 files)   1,410 passed, 5 skipped, 0 failed
+ruff check app tests                      All checks passed!
+ruff format --check app tests             212 files already formatted
+```
+
+**Files.** `app/server/services/twofa.py` (restored), `app/server/services/cloud_password.py`
+(new: the D59 service), `app/server/api/routes/accounts.py`, `app/server/services/possession.py`,
+`app/server/worker.py`, `tests/test_a_cloud_password_can_be_cleared.py`, `docs/DECISIONS.md`,
+`docs/ARCHITECTURE.md`.
+
+**Then, in the same session.** `dev` pushed at 01:27 local, `a4fd877..f929f61`. CI on `f929f61`
+— the push run (33987174195) and PR #14's own run (33987220192) — green on all four jobs:
+`secrets`, `server (py3.12)` 13m31s, `server (py3.14)` 12m42s, `web`. The first green `dev`
+since `72e390a`; the `server` legs took thirteen minutes against the seven they used to. PR #14,
+*dev → main: people sign in, price history, sole possession, cloud passwords, and the Settings
+page hears the worker* — sixteen commits since PR #13, §150–§165 — merges on the green of this
+record's own run, as PR #13 did on `72e390a`.

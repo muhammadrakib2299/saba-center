@@ -24,7 +24,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -54,7 +54,7 @@ from ..infra.models import (
     SellRun,
     Transcript,
 )
-from ..infra.telegram import PinnedPeer, get_gateway
+from ..infra.telegram import PinnedPeer, SessionTooYoung, get_gateway
 from . import app_settings, audit, verification
 from .inventory import get_account
 
@@ -199,6 +199,10 @@ class PreflightResult:
     ok: bool
     verdict: Verdict | None = None
     detail: str = ""
+    park_until: datetime | None = None
+    """Set when the stop is *another device is signed in and Telegram will not let this
+    session sign it out before this date* (**D57**). The offer parks the account as Waiting
+    until then instead of leaving it sellable-and-refusable."""
 
 
 def preflight(
@@ -295,6 +299,29 @@ def preflight(
     if account.last_verified_at < utcnow() - timedelta(days=stale_days):
         return PreflightResult(False, Verdict.FAILED, f"last verified over {stale_days} days ago")
 
+    # D57 — a buyer that requires sole possession will not pay for an account another device
+    # is signed in to. With the policy on, the run signs those devices out right before the
+    # hand-over (`_offer_one`); this is only a stop when that cannot happen.
+    if not dry_run and buyer.requires_sign_out and (account.other_sessions or 0) > 0:
+        from . import possession
+
+        if not possession.policy_on() and not possession.shared_allowed():
+            return PreflightResult(
+                False,
+                Verdict.FAILED,
+                f"{account.other_sessions} other device(s) signed in — this buyer refuses a "
+                "shared account; sign them out first",
+            )
+        until = possession.shared_until(account, buyer)
+        if until is not None:
+            return PreflightResult(
+                False,
+                Verdict.FAILED,
+                "another device is signed in and this session can only sign it out from "
+                f"{until:%d %b %H:%M} UTC — parked as Waiting until then",
+                park_until=until,
+            )
+
     # The exit, before a single byte. A live offer opens the account's own connection through
     # its exit to read the login code, and an exit the last probe found dead — or a dial that
     # never reached Telegram — used to be discovered *there*, as an exception that took the
@@ -317,6 +344,13 @@ def preflight(
     return PreflightResult(True)
 
 
+def _shared_until(account: Account, buyer: Buyer):
+    """The date a shared account has to wait for before it can go to this buyer (D57)."""
+    from . import possession
+
+    return possession.shared_until(account, buyer)
+
+
 @dataclass(frozen=True, slots=True)
 class SkipReason:
     """Why an account the operator ticked will not be offered.
@@ -330,8 +364,9 @@ class SkipReason:
     """
 
     kind: str
-    """``unknown_phone`` · ``not_sellable`` · ``already_offered`` · ``country_full`` ·
-    ``dead_exit``. **B6**'s deliberate re-offer covers exactly ``already_offered``."""
+    """``unknown_phone`` · ``not_sellable`` · ``shared`` · ``already_offered`` ·
+    ``country_full`` · ``dead_exit``. **B6**'s deliberate re-offer covers exactly
+    ``already_offered``; ``shared`` is a date, and the account goes on its own once it comes."""
     text: str
 
     def __str__(self) -> str:  # so an f-string or a log line still reads as before
@@ -390,6 +425,17 @@ def eligible(
             skipped.append((phone, SkipReason("unknown_phone", "not in inventory")))
         elif account.availability not in (Availability.SELLABLE, Availability.UNVERIFIED):
             skipped.append((phone, SkipReason("not_sellable", f"is {account.availability.value}")))
+        elif (until := _shared_until(account, buyer)) is not None:
+            skipped.append(
+                (
+                    phone,
+                    SkipReason(
+                        "shared",
+                        "another device is signed in; this session can sign it out from "
+                        f"{until:%d %b %H:%M} UTC",
+                    ),
+                )
+            )
         elif phone in already_offered:
             skipped.append(
                 (
@@ -1553,6 +1599,57 @@ def _offer_failed_before_contact(
     )
 
 
+def _system_line(text: str) -> dict:
+    return {"direction": "system", "text": text, "at": utcnow().isoformat()}
+
+
+def _offer_parked_not_alone(
+    offer_id: int, phone: str, until: datetime | None, *, actor: str, run_id: int
+) -> OfferOutcome:
+    """Another device is signed in and Telegram will not let this session sign it out yet.
+
+    Nothing was sent. The offer is aborted like any other pre-contact stop, and the account
+    is parked as *Waiting* until the day is up — the hourly sweep releases it and queues the
+    reset, so it comes back on its own (**D57**).
+    """
+    with session_scope() as session:
+        offer = session.get(Offer, offer_id)
+        account = get_account(session, phone)
+        assert offer is not None
+        from . import possession
+
+        if account.availability is Availability.OFFERED:
+            account.availability = Availability.SELLABLE
+        when = possession.park_until_alone(session, account, until, actor=actor, offer_id=offer_id)
+        detail = (
+            "another device is signed in and this session can only sign it out from "
+            f"{when:%d %b %H:%M} UTC — parked as Waiting until then"
+        )
+        offer.verdict = Verdict.FAILED
+        offer.state = OfferState.ABORTED
+        offer.stage = OfferStage.DONE
+        offer.stage_at = utcnow()
+        offer.error_code = "run.not_alone"
+        offer.error_detail = detail
+        offer.settled_at = utcnow()
+        _upsert_transcript(
+            session,
+            offer_id,
+            [{"direction": "system", "text": detail, "at": utcnow().isoformat()}],
+        )
+        audit.record(
+            session,
+            action="offer.parked",
+            actor=actor,
+            entity_type="offer",
+            entity_id=offer_id,
+            run_id=run_id,
+            after={"phone": phone, "until": when.isoformat(), "handed_over": False},
+        )
+    log.info("offer.parked_not_alone", phone=phone, until=until)
+    return OfferOutcome(phone=phone, verdict=Verdict.FAILED, detail=detail, offer_id=offer_id)
+
+
 def _offer_failed_mid_dialogue(
     offer_id: int,
     phone: str,
@@ -1717,6 +1814,12 @@ async def _offer_one(
             offer.error_detail = check.detail
             offer.settled_at = utcnow()
             log.info("offer.preflight_stop", phone=phone, verdict=str(check.verdict))
+            if check.park_until is not None:
+                from . import possession
+
+                possession.park_until_alone(
+                    session, account, check.park_until, actor=actor, offer_id=offer_id
+                )
             return OfferOutcome(
                 phone=phone,
                 verdict=check.verdict or Verdict.FAILED,
@@ -1747,6 +1850,73 @@ async def _offer_one(
                 run_id=run_id,
             )
 
+    # D57 — ours alone, before the first message. The account's own client is open and has
+    # not spoken to anyone; this is the one moment ending the other devices' sessions cannot
+    # touch a buyer's login, because no buyer has one yet.
+    sessions_ended: int | None = None
+    possession_notes: list[dict] = []
+    if account_client is not None:
+        from . import possession
+
+        if possession.policy_on():
+            with session_scope() as session:
+                row = session.get(Offer, offer_id)
+                if row is not None:
+                    row.stage = OfferStage.TAKING_POSSESSION
+                    row.stage_at = utcnow()
+            try:
+                taken = await possession.take_sole_possession(
+                    account_client,
+                    phone,
+                    actor=actor,
+                    reason=f"hand-over to {buyer_display}",
+                    run_id=run_id,
+                    offer_id=offer_id,
+                )
+            except SessionTooYoung as exc:
+                if requires_sign_out and not possession.shared_allowed():
+                    with contextlib.suppress(Exception):
+                        await account_client.close()
+                    return _offer_parked_not_alone(
+                        offer_id, phone, exc.until, actor=actor, run_id=run_id
+                    )
+                possession_notes.append(
+                    _system_line(
+                        "another device is still signed in — Telegram will not let this "
+                        "session sign it out yet; handed over shared (setting)"
+                    )
+                )
+            except Exception as exc:
+                with contextlib.suppress(Exception):
+                    await account_client.close()
+                return _offer_failed_before_contact(
+                    offer_id,
+                    phone,
+                    "could not sign the other devices out: "
+                    f"{str(exc)[:300] or exc.__class__.__name__}",
+                    actor=actor,
+                    run_id=run_id,
+                )
+            else:
+                sessions_ended = taken.ended
+                if not taken.alone and requires_sign_out and not possession.shared_allowed():
+                    with contextlib.suppress(Exception):
+                        await account_client.close()
+                    return _offer_failed_before_contact(
+                        offer_id,
+                        phone,
+                        f"{taken.others_after} other device(s) still signed in after the "
+                        "reset — not handed over",
+                        actor=actor,
+                        run_id=run_id,
+                    )
+                if taken.ended:
+                    possession_notes.append(
+                        _system_line(
+                            f"signed {taken.ended} other device(s) out before the hand-over"
+                        )
+                    )
+
     interpreter = DialogueInterpreter(
         seller_client,
         account_client,
@@ -1760,6 +1930,10 @@ async def _offer_one(
         # inside an offer where stopping is still free, because nothing has been handed over.
         should_cancel=lambda: _stop_requested(run_id),
     )
+    # What the possession step did belongs at the top of the transcript, before the first
+    # message — the interpreter writes the whole list as it goes, so a note appended to the
+    # row now would be overwritten by the dialogue a moment later.
+    interpreter.transcript.extend(possession_notes)
     try:
         reply = await interpreter.run(dialogue, phone)
     except Exception as exc:
@@ -1808,6 +1982,7 @@ async def _offer_one(
             handover.price_cents if handover else None
         )
         offer.sign_out_required = interpreter.sign_out_required or requires_sign_out
+        offer.sessions_ended = sessions_ended
         offer.otp_attempts = interpreter.otp_attempts
         offer.otp_received = interpreter.otp_received
         offer.sent_at = utcnow()

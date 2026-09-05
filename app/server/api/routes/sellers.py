@@ -32,7 +32,7 @@ from ...services import conversations as conversations_service
 from ...services import sellers as sellers_service
 from ...services import sync_runs as sync_runs_service
 from ...worker import enqueue
-from ..deps import db_session, require_operator
+from ..deps import db_session, require_operator, require_permission
 from ..downloads import attachment
 from ..schemas import (
     AccountConversationOut,
@@ -120,20 +120,32 @@ def list_sellers(
     return [_to_out(session, row) for row in sellers_service.list_sellers(session)]
 
 
-@router.post("/login/start", response_model=SellerLoginOut)
+@router.post(
+    "/login/start",
+    response_model=SellerLoginOut,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 async def start(payload: SellerStartRequest, _: str = Depends(require_operator)) -> SellerLoginOut:
     """Ask Telegram to send a login code to that number's own Telegram app."""
     return SellerLoginOut(**await sellers_service.start_login(payload.phone))
 
 
-@router.post("/login/code", response_model=SellerLoginOut)
+@router.post(
+    "/login/code",
+    response_model=SellerLoginOut,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 async def submit_code(
     payload: SellerCodeRequest, _: str = Depends(require_operator)
 ) -> SellerLoginOut:
     return SellerLoginOut(**await sellers_service.submit_code(payload.login_id, payload.code))
 
 
-@router.post("/login/password", response_model=SellerLoginOut)
+@router.post(
+    "/login/password",
+    response_model=SellerLoginOut,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 async def submit_password(
     payload: SellerPasswordRequest, _: str = Depends(require_operator)
 ) -> SellerLoginOut:
@@ -143,7 +155,11 @@ async def submit_password(
     )
 
 
-@router.post("/login/{login_id}/cancel", response_model=dict)
+@router.post(
+    "/login/{login_id}/cancel",
+    response_model=dict,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 def cancel(login_id: str, _: str = Depends(require_operator)) -> dict:
     sellers_service.cancel_login(login_id)
     return {"cancelled": login_id}
@@ -159,7 +175,11 @@ async def dialogs(phone: str, _: str = Depends(require_operator)) -> list[Dialog
     return [DialogOut(**row) for row in await sellers_service.list_dialogs(phone)]
 
 
-@router.post("/{phone}/attach", response_model=dict)
+@router.post(
+    "/{phone}/attach",
+    response_model=dict,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 def attach(
     phone: str,
     payload: AddBuyerFromDialogRequest,
@@ -266,7 +286,12 @@ def _task_states(session: Session, ids: list[int]) -> list[TaskStateOut]:
     return out
 
 
-@router.post("/{phone}/first-sync", response_model=FirstSyncOut, status_code=202)
+@router.post(
+    "/{phone}/first-sync",
+    response_model=FirstSyncOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 def start_first_sync(
     phone: str,
     session: Session = Depends(db_session),
@@ -336,7 +361,11 @@ def get_seller(
     return _to_out(session, _require(session, phone))
 
 
-@router.patch("/{phone}", response_model=SellerOut)
+@router.patch(
+    "/{phone}",
+    response_model=SellerOut,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 def patch_seller(
     phone: str,
     payload: SellerPatch,
@@ -375,7 +404,12 @@ def patch_seller(
     return _to_out(session, row)
 
 
-@router.post("/{phone}/sync", response_model=TaskOut, status_code=202)
+@router.post(
+    "/{phone}/sync",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 def sync_seller_now(
     phone: str,
     session: Session = Depends(db_session),
@@ -500,7 +534,12 @@ def seller_history_posts(
     )
 
 
-@router.post("/{phone}/history-sync", response_model=TaskOut, status_code=202)
+@router.post(
+    "/{phone}/history-sync",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 def start_history_sync(
     phone: str,
     payload: HistorySyncRequest | None = None,
@@ -543,7 +582,12 @@ def seller_photo(
 # -- the conversation scan, for a connected account -------------------------------
 
 
-@router.post("/{phone}/conversation-scan", response_model=TaskOut, status_code=202)
+@router.post(
+    "/{phone}/conversation-scan",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 def start_seller_conversation_scan(
     phone: str,
     payload: ConversationScanRequest,
@@ -569,7 +613,12 @@ def start_seller_conversation_scan(
     return TaskOut.model_validate(task)
 
 
-@router.post("/{phone}/conversation-scan/rescan", response_model=TaskOut, status_code=202)
+@router.post(
+    "/{phone}/conversation-scan/rescan",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 def rescan_seller_conversations(
     phone: str,
     payload: ConversationScanRequest,
@@ -606,7 +655,11 @@ def latest_seller_conversation_scan(
     return ConversationScanOut.model_validate(scan)
 
 
-@router.post("/{phone}/conversation-scan/cancel", response_model=ConversationScanCancelOut)
+@router.post(
+    "/{phone}/conversation-scan/cancel",
+    response_model=ConversationScanCancelOut,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 def cancel_seller_conversation_scan(
     phone: str,
     session: Session = Depends(db_session),
@@ -806,7 +859,11 @@ def export_seller_conversations_json(
 # -- forgetting an account, two ways --------------------------------------------
 
 
-@router.post("/{phone}/disconnect", response_model=dict)
+@router.post(
+    "/{phone}/disconnect",
+    response_model=dict,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 def disconnect(
     phone: str,
     session: Session = Depends(db_session),
@@ -819,7 +876,11 @@ def disconnect(
     return {"disconnected": phone}
 
 
-@router.delete("/{phone}", response_model=SellerDeleteOut)
+@router.delete(
+    "/{phone}",
+    response_model=SellerDeleteOut,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
 def delete_seller(
     phone: str,
     session: Session = Depends(db_session),

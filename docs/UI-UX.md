@@ -73,12 +73,25 @@ Fixed left sidebar, grouped by what you are *doing*.
 │ SYSTEM             │                                                     │
 │  ▸ Imports         │                                                     │
 │  ▸ Telegram accts  │   ← the accounts you sell *from*                    │
+│  ▸ Users           │   ← owners and admins only                          │
+│  ▸ Teams           │                                                     │
 │  ▸ Settings        │                                                     │
 │  ▸ Activity log    │                                                     │
 │ ──────────────     │                                                     │
-│  🔓  ☾  ⇤          │   ← lock · theme · collapse                         │
+│  ◉  🔓  ☾  ⇤       │   ← you · lock · theme · collapse                   │
 └────────────────────┴────────────────────────────────────────────────────┘
 ```
+
+**Users and Teams are drawn only for a person who may read them.** They sit in System,
+between the Telegram accounts and Settings — the operator's order — and appear for owners
+and admins (`users.read`); a member's rail simply has no such rows, rather than a page that
+refuses. They had a group of their own for a day (§156); one heading over two rows was
+furniture. The first icon in the rail foot is the signed-in person —
+their picture or initials, name and role in its tooltip — and opens their account, their
+login activity, or signs them out; it replaced a two-line name-and-role chip the operator
+asked to have removed, and then the *My account* rail item too, because a page reachable
+from two places on the same strip is one place too many. The palette still lists it. The lock button beside it drops the key for *everyone* and is live
+only for owners and admins (`vault.lock`).
 
 **There is no Sell item.** Selling a selection starts from Inventory (tick rows → *Sell
 selected*), and a single manual sale from an account's own drawer — one door, not two. The
@@ -112,6 +125,7 @@ and scroll position survive.
 | `EmptyState` / `ErrorState` | One sentence, one action; the error variant carries the `code` and "copy diagnostics". |
 | `ConfirmDestructive` | Red header, plain-language consequence, the count, a scrollable list of exactly what is affected, type-to-confirm above the threshold. |
 | `StaleBadge` | Verification older than N days (**B5**). |
+| `Modal` / `Drawer` / `Dropdown` | **Portalled to the body** (2026-09-05, §157). Rendered in place, a `position: fixed` overlay is positioned and clipped by whatever ancestor carries a transform or `overflow: hidden` — and every panel animates in with one. The account page's claim dialog opened inside its own card and was never seen. |
 
 ## 4. Screens
 
@@ -414,6 +428,12 @@ Three deliberate choices in that list:
   different money and carry different risk. Verification fills them because that is the
   only moment the account is legitimately open, and the scan is nearly free once the client
   is connected.
+* **A password we do not hold has a way out** (2026-09-05, **D59**). The drawer's 2FA row
+  reads *set · no password stored* with **Reset the cloud password** beside it: Telegram's own
+  seven-day reset from the account's signed-in session. The row then reads *reset requested ·
+  completes <date>* with **Cancel the reset**, the account sits under Waiting with that date,
+  and it comes back sellable on its own when Telegram says so. The *Devices* section above it
+  (D57) lists the other devices and offers **Sign the other devices out**.
 * **A secret is shown when it is asked for, and not before.** `api_hash` and the 2FA
   password each render as *stored · show*; pressing it is a POST the server audits. The
   account detail carries only whether a secret exists. These are the operator’s own
@@ -646,8 +666,16 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
 
 *New screen, and the reason revenue moves.*
 
-- Full buyer × country grid: price, capacity, source, age, direction.
-- Per-country history sparkline; click for the full chart.
+- Full buyer × country grid: price, capacity, source, age, **direction** (a ▲ / ▼ beside a
+  price that moved in the last day, with from → to and when in the tooltip — built
+  2026-09-05, **D58**).
+- Per-country history sparkline — the *Trend* column, thirty daily closes of the best
+  buyer's price — and **click the row for the full chart**: every buyer's line for that
+  country as a step through time, with the sales made there dotted at the price paid.
+- **Opens on the countries we hold stock in**, with *All* one click away; a country nobody
+  has priced readably shows *unreadable*, never `$0.00`.
+- **Live.** The page refetches every thirty seconds and the moment the server reads a new
+  price (`GET /events`); a dot in the header says *live*, *reconnecting* or *polling*.
 - Parse failures at the top: raw text, which buyer, which format, and "fix the parser or enter
   it manually".
 - **Quote vs paid** panel: where confirmed sale prices differ from advertised ones beyond
@@ -680,6 +708,23 @@ it into a live-price screen made a current-price surface read as half a stock re
 - **Show: All · Verified · Pending · Not stated** beside the range — one control, not the
   Filters panel that came off this page by request. Each tile names a population and this is
   how it opens; it filters rows already loaded, so it cannot disagree with the tiles above.
+- **What a country is worth, over time** (2026-09-05, **D58**). Below the revenue chart: each
+  buyer's advertised price for one country as a step line, and every priced sale there as a
+  dot at the price paid — a dot under its line is a buyer paying less than it promised, seen
+  where it happened. The four countries with the most sales in the window are one click
+  each, the rest a list; the range follows the page's, never shorter than a week; the scope
+  follows the account picker.
+- **One scope: the account** (2026-09-05, §159). The toolbar opens on the *connected* account
+  — the default if it is connected, else the only one — and offers every account the app holds
+  with its count: *Md. Rakib · connected · default (104)*, *klmpopp · signed out (744)*, *Not
+  traceable to an account (40)*, *Every account (888)*. The counts come from the summary's
+  unfiltered `by_account` and do not move when a choice is made. The "Every sale / Sold by this
+  app" segments are gone: on the operator's machine the signed-out account's 744 sales still
+  counted as "sold by this app" (its row is still held), the picker was hidden (one account
+  connected), and the footer said "64 sold by this app" about `source = app` — three true
+  numbers, two of them under the same words. The words now appear once, in the footer, and
+  mean the source: a run or a hand sale the app made, against *read from a buyer's chat* and
+  *recorded by hand*, scoped like everything else on the page.
 - Per-buyer cards with the buyer's **own** balance/pending beside our figure (**B31**).
 - Table: date · phone (masked) · country · buyer · **quoted** · **paid** · verification
   (Verified ✓ / Pending) · **Window** · price source (`bot` / `parsed` — legacy rows visibly
@@ -692,11 +737,13 @@ it into a live-price screen made a current-price surface read as half a stock re
 - **The window is the one the buyer's own message named, and a blocked sale says so** (2026-09-01).
   Reconciliation writes the buyer's stated wait to the sale — TG GET's *"verified after 3600
   seconds"*, its active-session *"Please wait 24 hours"* — so the countdown reflects the buyer,
-  not a per-buyer default set once at sale time. And a sale the buyer will not verify while our
-  session is live (`blocked_at`) reads **blocked · sign out** in red rather than a countdown: it
-  is pending on *our* sign-out, not the clock, and once its ordinary one-hour window elapsed the
-  old column called it *overdue* and pointed at the buyer instead of the fix. The Sales tile
-  counts *blocked* as its own bucket, apart from *pending* and *overdue*.
+  not a per-buyer default set once at sale time. And a sale the buyer will not verify because
+  a session is live on the number (`blocked_at`) reads **blocked · another device** in red
+  rather than a countdown, with the buyer's retry time in the tooltip. It read *blocked · sign
+  out* until 2026-09-05, and that named the wrong actor: every blocked sale on record was one
+  the app had signed out of seconds after the receipt, and the session the buyer meant was the
+  registrator's (**D57**). The Sales tile counts *blocked* as its own bucket, apart from
+  *pending* and *overdue*.
 - The **Δ** column was removed the same day — a third money column for one subtraction. What
   it signalled stayed: a shortfall paints the **Paid** figure amber, warms the row, and is
   counted by the *Paid under quote* tile, so the fact is on screen three ways.
@@ -738,7 +785,11 @@ live-runs status, offerable count, average payout, and price freshness.
 read through our connected accounts rather than from our ledger. Because a buyer keeps a
 **separate** account per connected Telegram (**D35**), the page's existing **by account**
 selector now switches the card to that account's books; *every account* shows the newest reading
-across them. Our figure beside theirs is the reconciliation signal (**B31**) — read only along a
+across them. **Our side follows the same choice** (2026-09-05, §159): with an account picked the
+card's *Sales* and *Offers* are that account's own trading with the buyer — *104 · $70.20, of 403
+all-time* — from the API's `sales_by_account`, and the page opens on the connected account rather
+than on whichever row carries the default flag. The selector lists every account the app holds,
+signed-out ones said so, and is drawn whenever there is more than one row. Our figure beside theirs is the reconciliation signal (**B31**) — read only along a
 route the account has actually observed (**D36**), never a cold message.
 
 Per buyer: identity (handle **and pinned peer id**, with a warning banner if the handle now
@@ -996,9 +1047,17 @@ rows and no new colour.
 and `?tab=backup` all redirect to the first, because those are now *sections* of one page
 rather than tabs of their own.
 
-**Site Settings** is where seven values live that used to need a file edit and a restart: safe
-mode, the login-code hold, the staleness window, the session timeout, the retention window,
-and both backup settings. Each is written through `PUT /settings/{key}` into the `settings`
+**Site Settings** is where fifteen values live that used to need a file edit and a restart: safe
+mode, the login-code hold, the staleness window, the two *Selling* switches (sign other devices
+out before a hand-over; hand over a still-shared account anyway — **D57**), the three *Prices*
+numbers (how often the channels are read, how often the bots are asked, how far a price may
+fall before an alert — the scheduler follows within a tick, **D61**), the session timeout,
+the sign-in lockout (attempts and minutes), the sign-in history retention, the
+session-retention window, and both backup settings. Below them a *Diagnostics* card, read and
+never set: the worker's heartbeat, the queue, the database size and schema revision, the free
+disk, and the encrypted copies on disk with the restore command beside them. Two-factor authentication **left this page** on 2026-09-05: it is per person
+now, on My account → Security. Turning a `danger_off` switch off is refused for anyone but an
+owner, and the page says so. Each is written through `PUT /settings/{key}` into the `settings`
 table, and the resolution order is **database override → `.env` → code default** — clearing
 one hands it back to the file. Saving is optimistic with a real rollback and a Saving→Saved
 flash; anything flagged `danger_off` confirms before it goes off.
@@ -1011,7 +1070,87 @@ redaction.
 kept, not shown. **Scheduled work** shows each job, its age and whether it is due; the daily
 backup is the only one an operator can switch off.
 
+### 4.10 My account
+
+*Reshaped 2026-09-05 (§157) after the operator's review of the first cut: "looking so basic
+and poor".*
+
+**One card, the way a ledger keeps an account** (`features/account/AccountPage.tsx`). The
+heading of the card is the person: the picture or initials at 76px with *Change picture* under
+it, the name at 18px, the role and standing stamped beside it, and underneath — in the mono,
+because it is an identifier and not a name — the row number with the app's own mark (`№ 1`) and
+the handle they sign in with (`@rakib`). A third line carries the email and the phone with
+their glyphs; a fourth, in faint ink, says since when, when they last signed in and from what,
+and how many times. The tabs are cut into the same card, and the tab body sits on the page's
+paper inside it, so the three views read as pages of one account rather than three screens.
+
+**Profile.** *Details* — full name, username, email, phone in a two-column form with one
+*Save details* that stays disabled until something changed. Beside it *Standing*, a ledger of
+rows the person cannot edit (role, status, two-factor, teams, member since, last sign-in,
+password changed), and *What you can do*: the permissions they hold as stamps, in words rather
+than keys, split into what the role carries and what was granted on top — or, for an owner,
+the one sentence that says everything, including the three keys nobody else can be given.
+
+**Security.** The password form carries a checklist that ticks itself as the person types —
+ten characters, a letter and a digit, not their own name or address, typed the same twice — so
+the policy is read off the screen instead of off an error. The two-factor card that used to sit
+on Site Settings. *Where you are signed in*: every live session with a device glyph, the
+address in the mono, when it began and when it expires, this browser marked, and *Sign out
+everywhere else*.
+
+**Login activity** leads with the rhythm: *Sign-ins, last 30 days* as one bar per day in the
+accent ink (the app's own `Bars`, hover names the date and both counts; a day with a tick and no
+bar is a day with nothing), beside four tiles whose breakdowns say what the headline is made of
+— signed in (last week, first time), failed attempts (last day, last reason), last sign-in (the
+device), from (the address, *this machine* for loopback, or the lockout if there is one). Under
+them the last twenty attempts in the shared `LoginEventsTable` and the devices seen in thirty
+days with a copyable address. All of it the person's own, by construction.
+
+**A passphrase-only session gets the same card with an empty seat**: a dashed ring where the
+picture goes, *Nobody yet* stamped *passphrase session*, three sentences on what claiming
+changes and what it does not, and the one button that fills the seat. This is the page a person
+goes to when they wonder who the app thinks they are; the answer belongs here with its remedy,
+not in a grey box.
+
+A person signed in with a temporary password is sent here on arrival and can reach nothing
+else until the password is theirs; both Profile and Security say so in amber.
+
+### 4.11 Users
+
+Owners and admins only (`users.read` to look, `users.manage` to touch). **Users**
+(`features/people/UsersPage.tsx`) is a table — person with picture, email, role stamp, status
+stamp (active · deactivated · locked out · temporary password), two-factor, last sign-in,
+sign-ins with failures beside them, the team label — filtered by a search box, a role segment
+and a status segment. A row opens the person in a drawer: details form (name, username,
+email, phone, team), role select and the grants
+checklist (keys the role already carries are shown ticked and greyed; only an owner may tick
+more), a *Sign-ins* card with the counters and an expandable list of their recent attempts,
+and a *Standing* card — deactivate or reactivate, reset the password (a temporary one is shown
+once in a dialog with a copy control, never again), remove (type the username). What the
+person asking may not do is not drawn: an admin looking at an owner reads a note instead of
+buttons. *Add person* is a dialog — username, name, email, phone, role, a password to hand over,
+and a checkbox (on by default) making them choose their own at first sign-in. There is no
+invitation email, and the dialog says so.
+
+The **Sign-in log** tab (`audit.read`) is everyone's attempts: four tiles — signed in, failed and
+locked out over 24 hours with the week beside each, and *unknown names* this week, the figure
+that reads as someone guessing — over the same table with the person column added, a search
+across name, email, address and browser, and a result segment with *Failed* one click away.
+
+**There is no Teams page** (2026-09-05, **D60**). It opened with the one sentence the word
+needed — a team carries no permission of its own — and the operator made one team and could
+not say what it was for. A team is a label on the person now: a field on the Users drawer and
+the *Add person* dialog, a column, a `?team=` filter. `/teams` redirects to Users.
+
 ## 5. Forms
+
+**Every password and passphrase field carries an eye** (`SecretInput`, 2026-09-05, §157) —
+show me what I typed, then hide it again. The sign-in form asks for two long secrets when the
+vault is shut, and a passphrase entered blind and wrong costs one of the vault's five
+attempts. The eye is a real button, named and `aria-pressed`, and a mouse click on it keeps
+the caret in the field. The one field that starts revealed is the password an owner types to
+hand to somebody else.
+
 
 - Labels above inputs, one column, grouped, help text under the field.
 - Validation on blur; submit disabled only while a request is in flight.
@@ -1043,7 +1182,7 @@ Acceptance criteria, not polish. Every screen implements all eight.
 | Background work | A persistent, non-blocking banner ("Verifying 24 accounts… 12 done") |
 | Stale | Prices and verifications past their window are amber with their age — never silently trusted |
 | Error | Human message + code + retry + copy diagnostics; never a raw exception |
-| Degraded | The backend not answering is a screen of its own, not a banner behind a working-looking app: `/auth/session` failing shows a retry, and until `/health` answers the status row says *checking…* rather than asserting "Worker stopped · Safe mode OFF", which it used to do on every cold start. **There is no WebSocket** (ARCHITECTURE §9), so there is nothing to reconnect — the screens poll |
+| Degraded | The backend not answering is a screen of its own, not a banner behind a working-looking app: `/auth/session` failing shows a retry, and until `/health` answers the status row says *checking…* rather than asserting "Worker stopped · Safe mode OFF", which it used to do on every cold start. The live feed (`GET /events`, **D58**) is one direction and advisory: when it drops, the Prices page's dot reads *reconnecting*, the hook retries on a slow clock, and every screen keeps its own timer — nothing on screen depends on the stream being up |
 
 ## 8. Accessibility and the small things
 

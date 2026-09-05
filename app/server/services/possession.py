@@ -1,0 +1,399 @@
+"""Making an account ours alone before it is handed over (**D57**).
+
+The session that blocks a sale is not ours. Six TG GET refusals in two days — *"you have an
+active session you haven't logged out from. Please wait 24 hours"* — every one on an account
+settlement had provably signed out of within eight seconds of the receipt, and every one on an
+account that carried **another device's** session at its last verification: the registrator's
+login, or an earlier buyer's attempt. Nothing with another device on it has ever been paid
+for; nothing without one has ever been refused. **Q10** answered *no* to ending those sessions,
+and **D46** named the one moment it would be safe: *before* the hand-over, never after, because
+after the receipt the buyer's own login is one of the "others".
+
+This module is that moment. From the account's own connection — the one a run opens anyway
+to read the login code, and the one the hand-sale drawer opens at step 2 — it lists the
+devices, signs the others out, lists them again, and hands back a :class:`Possession` that
+says whether the account is alone. Only an account that is alone goes to a buyer that requires
+it; the rest are parked as *Waiting* until Telegram will allow the reset, which it refuses
+from a session under a day old (the very rule behind the buyer's "24 hours").
+
+Three rules:
+
+* **Before, never after.** Nothing here is reachable from settlement or from anything that
+  runs once a number has gone out. The run calls it between opening the account's client and
+  its first message; the drawer calls it before the number is copied.
+* **A fact is written every time.** The list read here is stored on the account whether or
+  not the reset succeeded, with the devices themselves, so "1 other session" becomes a device,
+  an app, an address and a date on the drawer.
+* **Nothing is inferred.** *Alone* means the second read came back with no other device —
+  not that the reset call returned without an error.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..domain.states import AccountDisposition, AccountEventKind, Availability, TaskState
+from ..infra.db import session_scope, utcnow
+from ..infra.logging import get_logger
+from ..infra.models import Account, Buyer, Task
+from ..infra.telegram import Authorization, SessionTooYoung, get_gateway
+from ..infra.telegram.gateway import iso_utc
+from . import app_settings, audit, inventory
+
+log = get_logger("possession")
+
+#: Telegram lets a session end the others only once it has been signed in for this long.
+RESET_ALLOWED_AFTER = timedelta(hours=24)
+
+#: How long a shared account waits when Telegram refused the reset and gave no date — the
+#: rule is a day, so a day from now is the latest it can possibly be allowed.
+DEFAULT_WAIT = timedelta(hours=24)
+
+#: What a Waiting row parked here is waiting for (`accounts.waiting_kind`).
+WAITING_KIND = "sessions"
+
+
+@dataclass(frozen=True, slots=True)
+class Possession:
+    """What one attempt found and did. ``alone`` is the only thing a hand-over may rely on."""
+
+    phone: str
+    others_before: int
+    ended: int
+    others_after: int
+    devices: list[dict] = field(default_factory=list)
+
+    @property
+    def alone(self) -> bool:
+        return self.others_after == 0
+
+    def as_dict(self) -> dict:
+        return {
+            "phone": self.phone,
+            "others_before": self.others_before,
+            "ended": self.ended,
+            "others_after": self.others_after,
+            "alone": self.alone,
+            "devices": list(self.devices),
+        }
+
+
+# ------------------------------------------------------------------ the policy
+
+
+def policy_on() -> bool:
+    """Sign the other devices out before a hand-over (Site Settings → Selling)."""
+    return bool(app_settings.value("sole_possession_before_handover"))
+
+
+def shared_allowed() -> bool:
+    """Hand a still-shared account over anyway, when the reset was refused."""
+    return bool(app_settings.value("offer_shared_accounts"))
+
+
+def endable_at(account: Account, *, now: datetime | None = None) -> datetime | None:
+    """When Telegram will let this account's session end the others.
+
+    ``None`` means *now, as far as we know*: either the session is a day old already, or
+    Telegram never told us when it was created — in which case the attempt itself is the
+    only way to find out.
+    """
+    if account.session_created_at is None:
+        return None
+    at = account.session_created_at + RESET_ALLOWED_AFTER
+    return at if at > (now or utcnow()) else None
+
+
+def shared_until(account: Account, buyer: Buyer | None, *, now: datetime | None = None):
+    """The date a run has to wait for before this account can go to this buyer, or ``None``.
+
+    Only a buyer that requires sole possession is stopped, only while the policy is on and
+    still-shared hand-overs are off, and only when the wait is *known* — an unknown creation
+    date is tried live rather than assumed.
+    """
+    if buyer is not None and not buyer.requires_sign_out:
+        return None
+    if not (account.other_sessions or 0):
+        return None
+    if not policy_on() or shared_allowed():
+        return None
+    return endable_at(account, now=now)
+
+
+# ------------------------------------------------------------------ the facts
+
+
+def record_sessions(session: Session, account: Account, entries: list[Authorization]) -> None:
+    """Store what a live session list said: the count, the devices, and our own start date."""
+    others = [entry for entry in entries if not entry.current]
+    mine = next((entry for entry in entries if entry.current), None)
+    account.other_sessions = len(others)
+    account.other_sessions_at = utcnow()
+    account.other_sessions_detail = [entry.as_dict() for entry in others]
+    if mine is not None and mine.created_at is not None:
+        account.session_created_at = mine.created_at
+    account.updated_at = utcnow()
+
+
+# ------------------------------------------------------------------ the act
+
+
+async def take_sole_possession(
+    client,
+    phone: str,
+    *,
+    actor: str,
+    reason: str,
+    run_id: int | None = None,
+    offer_id: int | None = None,
+) -> Possession:
+    """Sign the other devices out and prove the account is alone.
+
+    Raises :class:`SessionTooYoung` when Telegram refuses the reset — after the list it read
+    has been written to the account, so the drawer can show who is there and from when the
+    reset will be allowed. Any other failure raises as it is: a fact that could not be read
+    is not a verdict, and the caller decides what an unreadable list means for its hand-over.
+    """
+    before = await client.sessions()
+    others = [entry for entry in before if not entry.current]
+    devices = [entry.as_dict() for entry in others]
+    ended = 0
+    after = before
+    if others:
+        try:
+            ended = await client.end_other_sessions()
+        except SessionTooYoung as exc:
+            with session_scope() as session:
+                account = inventory.get_account(session, phone)
+                record_sessions(session, account, before)
+                audit.record(
+                    session,
+                    action="account.sessions_not_ended",
+                    actor=actor,
+                    entity_type="account",
+                    entity_id=phone,
+                    run_id=run_id,
+                    after={
+                        "others": len(others),
+                        "until": iso_utc(exc.until),
+                        "reason": reason,
+                        "offer_id": offer_id,
+                    },
+                )
+            log.info("possession.too_young", phone=phone, others=len(others), until=exc.until)
+            raise
+        after = await client.sessions()
+
+    left = len([entry for entry in after if not entry.current])
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        record_sessions(session, account, after)
+        if others:
+            state = account.availability.value
+            audit.account_event(
+                session,
+                account_id=account.id,
+                kind=AccountEventKind.SESSIONS_ENDED,
+                from_state=state,
+                to_state=state,
+                actor=actor,
+                detail={
+                    "ended": ended,
+                    "left": left,
+                    "devices": devices,
+                    "reason": reason,
+                    "offer_id": offer_id,
+                },
+            )
+            audit.record(
+                session,
+                action="account.sessions_ended",
+                actor=actor,
+                entity_type="account",
+                entity_id=phone,
+                run_id=run_id,
+                after={"ended": ended, "left": left, "reason": reason, "offer_id": offer_id},
+            )
+    result = Possession(phone, len(others), ended, left, devices)
+    log.info("possession.taken", phone=phone, ended=ended, left=left, alone=result.alone)
+    return result
+
+
+def park_until_alone(
+    session: Session,
+    account: Account,
+    until: datetime | None,
+    *,
+    actor: str,
+    offer_id: int | None = None,
+) -> datetime:
+    """Set a shared account aside as *Waiting* until Telegram will allow the reset.
+
+    The one fate that is expected to end: :func:`sweep` releases it on the day and queues the
+    reset, so the account sells itself the moment it can.
+    """
+    when = until or (
+        account.session_created_at + RESET_ALLOWED_AFTER
+        if account.session_created_at is not None
+        else utcnow() + DEFAULT_WAIT
+    )
+    if when <= utcnow():
+        when = utcnow() + DEFAULT_WAIT
+    reason = (
+        f"another device is signed in; this session can sign it out from {when:%Y-%m-%d %H:%M} UTC"
+    )
+    inventory.set_availability(
+        session,
+        account,
+        Availability.QUARANTINED,
+        reason=reason,
+        disposition=AccountDisposition.WAITING,
+        actor=actor,
+        until=when,
+        kind=WAITING_KIND,
+    )
+    log.info("possession.parked", phone=account.phone, until=when, offer_id=offer_id)
+    return when
+
+
+# ------------------------------------------------------------------ the background
+
+
+async def end_other_sessions_task(phone: str, *, owner: str, reason: str) -> dict:
+    """One account, one dial: list, end, list again. The worker's ``end_other_sessions``."""
+    from . import verification
+
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        if account.availability is Availability.SOLD:
+            from ..domain.errors import ConflictError
+
+            raise ConflictError("A sold account is not ours to touch.")
+        if not verification._acquire_lease(session, account, owner):
+            from ..domain.errors import ConflictError
+
+            raise ConflictError(f"{phone} is already leased by {account.lease_owner}.")
+        credential = verification.build_credential(session, account)
+
+    client = None
+    try:
+        client = await get_gateway().account_session(credential)
+        try:
+            result = await take_sole_possession(client, phone, actor=owner, reason=reason)
+        except SessionTooYoung as exc:
+            with session_scope() as session:
+                account = inventory.get_account(session, phone)
+                left = account.other_sessions or 0
+            return {
+                "phone": phone,
+                "others_before": left,
+                "ended": 0,
+                "others_after": left,
+                "alone": False,
+                "too_young_until": iso_utc(exc.until),
+                "detail": exc.message,
+            }
+        return result.as_dict()
+    finally:
+        if client is not None:
+            await client.close()
+        with session_scope() as session:
+            account = session.scalar(select(Account).where(Account.phone == phone))
+            if account is not None:
+                verification._release_lease(account)
+
+
+def _queue_reset(session: Session, account: Account, reason: str) -> bool:
+    """One open reset task per account. Says whether this call created it."""
+    from ..worker import enqueue
+
+    open_task = session.scalar(
+        select(Task).where(
+            Task.kind == "end_other_sessions",
+            Task.account_id == account.id,
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    )
+    if open_task is not None:
+        return False
+    enqueue(
+        session,
+        "end_other_sessions",
+        {"phone": account.phone, "reason": reason},
+        account_id=account.id,
+    )
+    return True
+
+
+def sweep(session: Session, *, now: datetime | None = None) -> dict:
+    """The hourly pass: release the *Waiting* accounts whose day is up, and queue the reset
+    for every sellable account another device is still signed in to, once Telegram allows it.
+
+    Two lists, one reason: a shared account should sell itself the moment it can, without a
+    person remembering a date. Nothing dials here — each account gets its own task.
+    """
+    from ..worker import enqueue
+
+    now = now or utcnow()
+    released: list[str] = []
+    queued: list[str] = []
+
+    due = session.scalars(
+        select(Account).where(
+            Account.deleted_at.is_(None),
+            Account.availability == Availability.QUARANTINED,
+            Account.disposition == AccountDisposition.WAITING,
+            Account.waiting_until.is_not(None),
+            Account.waiting_until <= now,
+        )
+    ).all()
+    for account in due:
+        # A cloud-password reset is not over on the day — Telegram has to be asked again, and
+        # only its answer puts the account back. That task releases it (D59).
+        if account.waiting_kind == "twofa_reset":
+            from . import cloud_password
+
+            if cloud_password.queue_reset(session, account, reason="the seven days are up"):
+                queued.append(account.phone)
+            continue
+        inventory.set_availability(
+            session,
+            account,
+            Availability.SELLABLE,
+            reason="the waiting period ended",
+            actor="scheduler",
+        )
+        released.append(account.phone)
+        if (account.other_sessions or 0) > 0 and policy_on():
+            if _queue_reset(session, account, "the waiting period ended"):
+                queued.append(account.phone)
+        else:
+            enqueue(
+                session,
+                "verify_account",
+                {"phone": account.phone},
+                idempotency_key=f"verify:{account.phone}:{now:%Y%m%d%H}",
+                account_id=account.id,
+            )
+
+    if policy_on():
+        shared = session.scalars(
+            select(Account).where(
+                Account.deleted_at.is_(None),
+                Account.availability.in_([Availability.SELLABLE, Availability.HELD]),
+                Account.other_sessions > 0,
+            )
+        ).all()
+        for account in shared:
+            if account.phone in queued or endable_at(account, now=now) is not None:
+                continue
+            if _queue_reset(session, account, "the hourly sweep found another device"):
+                queued.append(account.phone)
+
+    if released or queued:
+        log.info("possession.sweep", released=len(released), queued=len(queued))
+    return {"released": released, "queued": queued}

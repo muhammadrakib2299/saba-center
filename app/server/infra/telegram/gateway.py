@@ -45,6 +45,68 @@ class SafeModeError(AppError):
     title = "Safe mode is on"
 
 
+class SessionTooYoung(AppError):
+    """Telegram refused to end the account's other sessions because ours is under a day old.
+
+    ``FRESH_RESET_AUTHORISATION_FORBIDDEN``: a session may only terminate the others once it
+    has been signed in for 24 hours — the same rule that makes a buyer's fresh session say
+    *"Please wait 24 hours"*. ``until`` is when it becomes possible, when the adapter could
+    work that out from the current session's own creation time.
+    """
+
+    code = "telegram.session_too_young"
+    http_status = 409
+    title = "This session is too new to sign the others out"
+
+    def __init__(self, message: str, *, until: datetime | None = None) -> None:
+        super().__init__(message)
+        self.until = until
+
+
+@dataclass(frozen=True, slots=True)
+class PasswordReset:
+    """What ``account.resetPassword`` answered.
+
+    ``ok`` — the cloud password is gone. ``wait`` — Telegram started its timer and the reset
+    completes at ``until``; ask again then. ``retry`` — a reset was declined or is rate-limited
+    and may be asked for again at ``until``.
+    """
+
+    state: str
+    until: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Authorization:
+    """One signed-in device on an account, as Telegram lists it.
+
+    Nothing secret in it: the device, the app, the address and the two dates are what the
+    account's own *Devices* screen shows. ``current`` marks the session this app holds.
+    """
+
+    device: str = ""
+    app: str = ""
+    ip: str = ""
+    country: str = ""
+    created_at: datetime | None = None
+    active_at: datetime | None = None
+    current: bool = False
+
+    @property
+    def label(self) -> str:
+        return f"{self.device} / {self.app} / {self.ip}"
+
+    def as_dict(self) -> dict:
+        return {
+            "device": self.device,
+            "app": self.app,
+            "ip": self.ip,
+            "country": self.country,
+            "created_at": iso_utc(self.created_at),
+            "active_at": iso_utc(self.active_at),
+        }
+
+
 class VerifyOutcome(StrEnum):
     ALIVE = "alive"
     DEAD = "dead"
@@ -396,6 +458,33 @@ class AccountSession(Protocol):
         ...
 
     async def authorizations(self) -> list[str]: ...
+
+    async def sessions(self) -> list[Authorization]:
+        """Every signed-in device, ours included (``current``). ``authorizations()`` is the
+        older, label-only view of the same list without ours."""
+        ...
+
+    async def end_other_sessions(self) -> int:
+        """DESTRUCTIVE for everyone but us: terminate every other device's session and say how
+        many there were. Telegram refuses it from a session under a day old
+        (:class:`SessionTooYoung`). Called before a hand-over and never after one (**D57**):
+        after the receipt the buyer's own login is one of the "others"."""
+        ...
+
+    async def has_cloud_password(self) -> bool | None:
+        """Whether a cloud (two-step) password stands on the account — Telegram's own answer,
+        which outranks the sidecar. ``None`` when it would not say."""
+        ...
+
+    async def reset_cloud_password(self) -> PasswordReset:
+        """Ask Telegram to remove the cloud password (``account.resetPassword``). The first
+        call starts a seven-day timer; a call after ``until`` completes it. Never destructive
+        to the credential; the session stays signed in throughout (**D59**)."""
+        ...
+
+    async def cancel_cloud_password_reset(self) -> None:
+        """Withdraw a pending reset (``account.declinePasswordReset``)."""
+        ...
 
     async def log_out(self) -> None:
         """DESTRUCTIVE. Deletes the session file. One call site in the entire codebase."""

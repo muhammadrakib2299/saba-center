@@ -34,7 +34,7 @@ from ...services.importing import (
     validate_source,
 )
 from ...worker import enqueue
-from ..deps import db_session, require_operator
+from ..deps import db_session, require_operator, require_permission
 from ..downloads import attachment
 from ..schemas import (
     ActiveImportOut,
@@ -56,7 +56,11 @@ log = get_logger("imports")
 router = APIRouter(tags=["imports"])
 
 
-@router.post("/imports/preview", response_model=ImportPreviewOut)
+@router.post(
+    "/imports/preview",
+    response_model=ImportPreviewOut,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
 def preview_import(
     payload: ImportPreviewRequest,
     session: Session = Depends(db_session),
@@ -100,7 +104,12 @@ def preview_import(
     )
 
 
-@router.post("/imports", response_model=TaskOut, status_code=202)
+@router.post(
+    "/imports",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
 def start_import(
     payload: ImportRequest,
     session: Session = Depends(db_session),
@@ -182,7 +191,12 @@ def import_scan(
     return ImportScanOut(**scan_status(session, import_id))
 
 
-@router.post("/imports/{import_id}/rescan", response_model=dict, status_code=202)
+@router.post(
+    "/imports/{import_id}/rescan",
+    response_model=dict,
+    status_code=202,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
 def import_rescan(
     import_id: int,
     session: Session = Depends(db_session),
@@ -414,7 +428,11 @@ def list_quarantine(
     ]
 
 
-@router.post("/quarantine/resolve", response_model=list[QuarantineOut])
+@router.post(
+    "/quarantine/resolve",
+    response_model=list[QuarantineOut],
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
 def resolve_quarantine_items(
     body: QuarantineResolveIn,
     session: Session = Depends(db_session),
@@ -474,7 +492,11 @@ def get_task(
 _CANCELLABLE_KINDS = ("import_path", "conversation_scan")
 
 
-@router.post("/tasks/{task_id}/cancel", response_model=TaskOut)
+@router.post(
+    "/tasks/{task_id}/cancel",
+    response_model=TaskOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
 def cancel_task(
     task_id: int,
     session: Session = Depends(db_session),
@@ -532,7 +554,11 @@ def cancel_task(
     return TaskOut.model_validate(task)
 
 
-@router.post("/tasks/{task_id}/retry", response_model=TaskOut)
+@router.post(
+    "/tasks/{task_id}/retry",
+    response_model=TaskOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
 def retry_task(
     task_id: int,
     session: Session = Depends(db_session),
@@ -573,7 +599,11 @@ def retry_task(
     return TaskOut.model_validate(task)
 
 
-@router.post("/tasks/{task_id}/dismiss", response_model=TaskOut)
+@router.post(
+    "/tasks/{task_id}/dismiss",
+    response_model=TaskOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
 def dismiss_task(
     task_id: int,
     session: Session = Depends(db_session),

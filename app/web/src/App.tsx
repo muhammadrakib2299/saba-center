@@ -1,5 +1,5 @@
 /**
- * The shell: the rail, the topbar tools, routes, the status footer, and the lock screen.
+ * The shell: the rail, the topbar tools, routes, the status footer, and the sign-in screens.
  *
  * Three fixed edges and one moving middle. The window never scrolls; the rail is fixed,
  * every page's topbar is fixed, the footer is fixed, and exactly one region inside each
@@ -10,13 +10,21 @@
  * the content as the work. The topbar carries the page's own actions on the left of a
  * hairline and the tools that follow you everywhere — search, help, the bell, the theme,
  * the lock — on the right of it.
+ *
+ * Since 2026-09-05 a session names a person. The gate in front of the shell has four faces
+ * — first run, the passphrase alone (an installation nobody has claimed), the sign-in form,
+ * and the code step — and the rail carries who is signed in. What each person may *see* is
+ * decided here from the permissions the session reports; what they may *do* is decided on
+ * the server for every request, whatever this file draws.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError } from "./api/client";
+import { useLiveEvents } from "./api/live";
+import type { Session, User } from "./api/client";
 import { ErrorBoundary } from "./components/boundary";
 import { CommandPalette, useCommandHotkey, type Command } from "./components/command";
 import * as Icon from "./components/icons";
@@ -29,16 +37,25 @@ import {
   Banner,
   Button,
   ConfirmDialog,
+  Dropdown,
   Field,
   Footer,
   HeaderToolsContext,
   IconButton,
   Kbd,
+  MenuDivider,
+  MenuItem,
+  MenuLabel,
+  SecretInput,
   cx,
   inputClass,
   problemOf,
   useHotkey,
 } from "./components/ui";
+import { AccountPage } from "./features/account/AccountPage";
+import { Avatar } from "./features/account/Avatar";
+import { ClaimDialog, EMPTY_OWNER, OwnerFields, ownerReady } from "./features/account/Claim";
+import { ROLE_LABEL, permissionsOf, useCan } from "./features/account/session";
 import { ActivityPage } from "./features/activity/ActivityPage";
 import { BuyersPage } from "./features/buyers/BuyersPage";
 import { DashboardPage } from "./features/dashboard/DashboardPage";
@@ -47,6 +64,7 @@ import { InventoryPage } from "./features/inventory/InventoryPage";
 import { RunsPage } from "./features/inventory/RunsPage";
 import { HelpMenu, Shortcuts, WelcomeDialog } from "./features/onboarding/HelpMenu";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
+import { UsersPage } from "./features/people/UsersPage";
 import { PricesPage } from "./features/prices/PricesPage";
 import { AccountDetailPage } from "./features/profile/AccountDetailPage";
 import { ProfilePage } from "./features/profile/ProfilePage";
@@ -59,6 +77,8 @@ type NavItem = {
   icon: typeof Icon.Dashboard;
   badge?: "sellable" | "quarantine";
   key: string;
+  /** Drawn only for a person holding this permission. The server decides regardless. */
+  permission?: string;
 };
 
 /**
@@ -86,13 +106,21 @@ const NAV: { label: string; items: NavItem[] }[] = [
   {
     label: "System",
     // Order asked for by the operator, and it happens to be the order of the work: bring
-    // stock in, connect the accounts that sell it, configure, then read what happened.
+    // stock in, connect the accounts that sell it, decide who else may sign in, configure,
+    // then read what happened.
     items: [
       { to: "/imports", label: "Imports", icon: Icon.Imports, badge: "quarantine", key: "t" },
       // "Profile" described a person; this page is a list of connected Telegram accounts and
       // always was. `Icon.Phone` over `Icon.Profile` for the same reason — the avatar glyph
       // said "your account here", when the page is about several accounts elsewhere.
       { to: "/profile", label: "Telegram accounts", icon: Icon.Phone, key: "u" },
+      // Who can sign in, and how they are grouped. They had a group of their own for a day;
+      // the operator put them here, between the accounts the app sells from and the
+      // settings. Drawn only for someone who may read them — a member sees no such rows
+      // rather than a page that refuses.
+      { to: "/users", label: "Users", icon: Icon.People, key: "o", permission: "users.read" },
+      // *My account* is deliberately not here: the person's own icon at the foot of the rail
+      // opens it, and a page reachable from two places on the same strip is one place too many.
       { to: "/settings", label: "Settings", icon: Icon.Settings, key: "," },
       { to: "/activity", label: "Activity log", icon: Icon.ActivityLog, key: "a" },
     ],
@@ -148,13 +176,12 @@ function Gate() {
       </div>
     );
   }
-  if (!session.data.authenticated) {
-    return (
-      <LockScreen
-        initialised={session.data.initialised}
-        twoFactorRequired={session.data.twofa_required}
-      />
-    );
+  const state = session.data;
+  if (!state.authenticated) {
+    if (!state.initialised) return <RegisterScreen />;
+    if (state.twofa_required) return <CodeScreen pendingId={state.twofa_pending_id} />;
+    if (state.users_exist) return <SignInScreen unlocked={state.unlocked} />;
+    return <UnlockScreen />;
   }
   return <Shell />;
 }
@@ -183,11 +210,15 @@ function useCramped(): boolean {
 }
 
 function Shell() {
+  // One live feed per signed-in shell: prices, alerts, sales and runs invalidate their
+  // queries the moment the server writes them (D58). Every timer below it stays.
+  useLiveEvents();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
   const tour = useTour();
   const { theme, setTheme } = useTheme();
+  const { can, user } = useCan();
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(COLLAPSE_KEY) === "1";
@@ -220,6 +251,31 @@ function Shell() {
       queryClient.invalidateQueries({ queryKey: ["session"] });
     },
   });
+  const signOut = useMutation({
+    mutationFn: api.logout,
+    onSuccess: () => {
+      queryClient.clear();
+      queryClient.invalidateQueries({ queryKey: ["session"] });
+    },
+  });
+
+  // The groups this person may see. The server still refuses what the rail hides.
+  const nav = useMemo(
+    () =>
+      NAV.map((group) => ({
+        ...group,
+        items: group.items.filter((item) => !item.permission || can(item.permission)),
+      })).filter((group) => group.items.length > 0),
+    [can],
+  );
+
+  // A temporary password opens nothing but the account page (the server refuses the rest
+  // with `auth.password_change_required`), so land there rather than on a wall of 403s.
+  useEffect(() => {
+    if (user?.must_change_password && !location.pathname.startsWith("/account")) {
+      navigate("/account?tab=security", { replace: true });
+    }
+  }, [user?.must_change_password, location.pathname, navigate]);
 
   // Ctrl+B, the shortcut every editor uses for exactly this.
   useHotkey("ctrl+b", (event) => {
@@ -243,7 +299,7 @@ function Shell() {
         return;
       }
       if (armed && Date.now() - armed < 1200) {
-        const item = NAV.flatMap((group) => group.items).find((entry) => entry.key === event.key);
+        const item = nav.flatMap((group) => group.items).find((entry) => entry.key === event.key);
         if (item) {
           event.preventDefault();
           navigate(item.to);
@@ -253,11 +309,11 @@ function Shell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [navigate]);
+  }, [navigate, nav]);
 
   const commands = useMemo<Command[]>(
     () => [
-      ...NAV.flatMap((group) =>
+      ...nav.flatMap((group) =>
         group.items.map<Command>((item) => ({
           id: `go:${item.to}`,
           label: item.label,
@@ -278,6 +334,15 @@ function Shell() {
         group: "Go to",
         keywords: "selling workflows monitor console board live",
         run: () => navigate("/runs"),
+      },
+      {
+        // Not in the rail (the foot icon opens it); still one keystroke away from anywhere.
+        id: "account",
+        label: "My account",
+        icon: <Icon.Account size={14} {...ICON} />,
+        group: "Go to",
+        keywords: "profile password two-factor login activity me",
+        run: () => navigate("/account"),
       },
       {
         id: "tour",
@@ -317,15 +382,31 @@ function Shell() {
         group: "Actions",
         run: () => navigate("/imports"),
       },
-      {
-        id: "lock",
-        label: "Lock the vault",
-        icon: <Icon.Lock size={14} {...ICON} />,
-        group: "Actions",
-        run: () => setConfirmLock(true),
-      },
+      ...(user
+        ? [
+            {
+              id: "signout",
+              label: "Sign out",
+              icon: <Icon.LogOut size={14} {...ICON} />,
+              group: "Actions" as const,
+              keywords: "logout leave",
+              run: () => signOut.mutate(),
+            },
+          ]
+        : []),
+      ...(can("vault.lock")
+        ? [
+            {
+              id: "lock",
+              label: "Lock the vault",
+              icon: <Icon.Lock size={14} {...ICON} />,
+              group: "Actions" as const,
+              run: () => setConfirmLock(true),
+            },
+          ]
+        : []),
     ],
-    [navigate, tour, theme, setTheme],
+    [navigate, tour, theme, setTheme, nav, user, can, signOut],
   );
 
   /* The search box is drawn on the Dashboard and nowhere else.
@@ -371,11 +452,16 @@ function Shell() {
     <HeaderToolsContext.Provider value={tools}>
       <div className="flex h-full overflow-hidden bg-app text-ink">
         <Sidebar
-            collapsed={railCollapsed}
-            onToggle={toggle}
-            canToggle={!cramped}
-            onLock={() => setConfirmLock(true)}
-          />
+          groups={nav}
+          collapsed={railCollapsed}
+          onToggle={toggle}
+          canToggle={!cramped}
+          canLock={can("vault.lock")}
+          onLock={() => setConfirmLock(true)}
+          user={user}
+          onSignOut={() => signOut.mutate()}
+          signingOut={signOut.isPending}
+        />
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <SystemBanner />
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -395,6 +481,13 @@ function Shell() {
               <Route path="/activity" element={<ActivityPage />} />
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/profile/:phone" element={<AccountDetailPage />} />
+              <Route path="/account" element={<AccountPage />} />
+              <Route
+                path="/users"
+                element={can("users.read") ? <UsersPage /> : <Navigate to="/account" replace />}
+              />
+              {/* The Teams page went on 2026-09-05 (D60): a team is a label on the person. */}
+              <Route path="/teams" element={<Navigate to="/users" replace />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
@@ -413,8 +506,8 @@ function Shell() {
           icon={<Icon.Lock size={16} {...ICON} />}
           body={
             <>
-              The data key is dropped from memory and every screen goes blank until the
-              passphrase is entered again.
+              The data key is dropped from memory and <strong>everyone</strong> is signed out —
+              every screen goes blank until someone enters the passphrase again.
               <span className="mt-2 block text-muted">
                 Anything already running in the worker keeps running.
               </span>
@@ -434,14 +527,39 @@ function Shell() {
 /**
  * One strip across the top, for the condition that changes what every screen means.
  *
- * Only three things qualify. Safe mode off means a run can destroy an account. A stopped
+ * Only four things qualify. Safe mode off means a run can destroy an account. A stopped
  * worker means nothing scheduled is happening. A development instance on the fake Telegram
- * means nothing on screen is real. Anything narrower belongs on the screen it affects, or
- * in the bell — a banner for a local problem teaches people to close banners.
+ * means nothing on screen is real. And an installation nobody has claimed is one where the
+ * passphrase alone still opens everything — a state worth ending. Anything narrower belongs
+ * on the screen it affects, or in the bell — a banner for a local problem teaches people to
+ * close banners.
  */
 function SystemBanner() {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
+  const session = useQuery({ queryKey: ["session"], queryFn: api.session, refetchInterval: 30_000 });
+  const [claiming, setClaiming] = useState(false);
   const data = health.data;
+
+  if (session.data?.claim_required) {
+    return (
+      <>
+        <Banner
+          tone="info"
+          icon={<Icon.Account size={13} {...ICON} />}
+          action={
+            <Button size="sm" variant="primary" onClick={() => setClaiming(true)}>
+              Create your account
+            </Button>
+          }
+        >
+          You are in with the passphrase alone. Create the owner account so that sign-ins name a
+          person — the passphrase keeps unlocking the vault.
+        </Banner>
+        {claiming && <ClaimDialog onClose={() => setClaiming(false)} />}
+      </>
+    );
+  }
+
   if (!data) return null;
 
   if (!data.worker_running) {
@@ -518,17 +636,28 @@ function SafeModeIndicator() {
 /* ===================================================================== sidebar */
 
 function Sidebar({
+  groups,
   collapsed,
   onToggle,
   canToggle = true,
+  canLock,
   onLock,
+  user,
+  onSignOut,
+  signingOut,
 }: {
+  groups: typeof NAV;
   collapsed: boolean;
   onToggle: () => void;
   /** False while the window is too narrow to expand into — the control would do nothing. */
   canToggle?: boolean;
+  /** Only an owner or admin may drop the key for everyone; a member sees a dead padlock. */
+  canLock: boolean;
   /** Raises the shell's own confirm dialog, so the rail and the command palette share one. */
   onLock: () => void;
+  user: User | null;
+  onSignOut: () => void;
+  signingOut: boolean;
 }) {
   // One query, not two: the rail no longer reads the dashboard, because nothing it draws
   // comes from there any more.
@@ -582,7 +711,7 @@ function Sidebar({
       </div>
 
       <div className={cx("rail-scroll flex-1 py-3", collapsed ? "px-2" : "px-2.5")}>
-        {NAV.map((group, index) => (
+        {groups.map((group, index) => (
           <div key={group.label} className={index > 0 ? "mt-4" : undefined}>
             {collapsed ? (
               index > 0 && <div className="mx-2 mb-2 border-t border-rail-line" />
@@ -606,8 +735,99 @@ function Sidebar({
         ))}
       </div>
 
-      <RailFoot collapsed={collapsed} onToggle={canToggle ? onToggle : undefined} onLock={onLock} />
+      <RailFoot
+        collapsed={collapsed}
+        onToggle={canToggle ? onToggle : undefined}
+        onLock={onLock}
+        canLock={canLock}
+        user={user}
+        onSignOut={onSignOut}
+        signingOut={signingOut}
+      />
     </nav>
+  );
+}
+
+/**
+ * Who is signed in, as one control among the rail foot's icons.
+ *
+ * It was a two-line chip above the foot — name and role — and the operator asked for the
+ * name to go: the rail is for navigating, and a strip that names you on every screen is a
+ * label nobody reads twice. The picture (or initials) in a button the size of the lock, the
+ * theme and the collapse beside it says who as well, and opens the same three things: the
+ * account page, the login activity, and sign out. The name and role live in the tooltip and
+ * at the head of the menu.
+ */
+function UserButton({
+  user,
+  onSignOut,
+  signingOut,
+}: {
+  user: User | null;
+  onSignOut: () => void;
+  signingOut: boolean;
+}) {
+  const navigate = useNavigate();
+  const name = user ? user.full_name || user.username : "Operator";
+  const role = user ? ROLE_LABEL[user.role] : "passphrase session";
+  return (
+    <Dropdown
+      align="left"
+      side="top"
+      width={220}
+      trigger={({ toggle, open }) => (
+        <IconButton
+          label={`${name} · ${role} — account, login activity, sign out`}
+          active={open}
+          onClick={toggle}
+          data-tour="user-chip"
+        >
+          {user ? (
+            <Avatar user={user} src={api.userAvatarUrl(user.id, user.avatar_at)} size={18} className="ring-rail-line" />
+          ) : (
+            <Icon.Account size={15} {...ICON} />
+          )}
+        </IconButton>
+      )}
+    >
+      {(close) => (
+        <>
+          <MenuLabel>
+            {name}
+            <span className="ml-1.5 normal-case tracking-normal text-faint">· {role}</span>
+          </MenuLabel>
+          <MenuItem
+            icon={<Icon.Account size={14} {...ICON} />}
+            onClick={() => {
+              close();
+              navigate("/account");
+            }}
+          >
+            My account
+          </MenuItem>
+          <MenuItem
+            icon={<Icon.SignIn size={14} {...ICON} />}
+            onClick={() => {
+              close();
+              navigate("/account?tab=activity");
+            }}
+          >
+            Login activity
+          </MenuItem>
+          <MenuDivider />
+          <MenuItem
+            icon={<Icon.LogOut size={14} {...ICON} />}
+            disabled={signingOut}
+            onClick={() => {
+              close();
+              onSignOut();
+            }}
+          >
+            {user ? "Sign out" : "End this session"}
+          </MenuItem>
+        </>
+      )}
+    </Dropdown>
   );
 }
 
@@ -708,7 +928,8 @@ function NavRow({
 }
 
 /**
- * The foot of the rail: lock, theme, collapse. Three controls, nothing to read.
+ * The foot of the rail: you, lock, theme, collapse. Four controls, nothing to read.
+ * (The person joined on 2026-09-05, §157, replacing a name-and-role chip above the foot.)
  *
  * It used to print worker · vault · safe mode · account count · version — five lines of
  * telemetry in the one place a person looks to *navigate*. None of it was actionable there:
@@ -724,20 +945,34 @@ function RailFoot({
   collapsed,
   onToggle,
   onLock,
+  canLock,
+  user,
+  onSignOut,
+  signingOut,
 }: {
   collapsed: boolean;
   /** Absent while the window is too narrow to expand into: no control rather than a dead one. */
   onToggle?: () => void;
   onLock: () => void;
+  canLock: boolean;
+  user: User | null;
+  onSignOut: () => void;
+  signingOut: boolean;
 }) {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
   const unlocked = health.data?.vault_unlocked ?? false;
 
   const lockButton = (
     <IconButton
-      label={unlocked ? "Lock the vault" : "The vault is already locked"}
-      disabled={!unlocked}
-      tone={unlocked ? "danger" : undefined}
+      label={
+        !unlocked
+          ? "The vault is already locked"
+          : canLock
+            ? "Lock the vault (signs everyone out)"
+            : "Only an owner or admin can lock the vault"
+      }
+      disabled={!unlocked || !canLock}
+      tone={unlocked && canLock ? "danger" : undefined}
       onClick={onLock}
     >
       {unlocked ? <Icon.Unlock size={15} {...ICON} /> : <Icon.Lock size={15} {...ICON} />}
@@ -761,6 +996,7 @@ function RailFoot({
         collapsed ? "flex-col px-2" : "justify-center px-2.5",
       )}
     >
+      <UserButton user={user} onSignOut={onSignOut} signingOut={signingOut} />
       {lockButton}
       <ThemeButton />
       {collapseButton}
@@ -804,7 +1040,6 @@ function ThemeButton() {
 
 /* =================================================================== status bar */
 
-/** The strip along the bottom of the window. */
 /**
  * The footer, reduced to what is *true about this connection*.
  *
@@ -829,7 +1064,16 @@ function StatusBar() {
       left={
         <span className="flex items-center gap-1.5" title="This session is private to your machine.">
           <Icon.Secure size={11} {...ICON} className="text-good" />
-          <span className="text-muted">Private session</span>
+          <span className="text-muted">
+            {data?.user ? (
+              <>
+                Signed in as <span className="text-ink">{data.user.username}</span> ·{" "}
+                {ROLE_LABEL[data.user.role]}
+              </>
+            ) : (
+              "Private session"
+            )}
+          </span>
         </span>
       }
       right={
@@ -850,34 +1094,217 @@ function StatusBar() {
   );
 }
 
-/* ================================================================= lock screen */
+/* ================================================================ the gate */
 
-function LockScreen({
-  initialised,
-  twoFactorRequired,
+/** The frame every sign-in screen shares: the mark, the name, one panel, one footnote. */
+function GateFrame({
+  subtitle,
+  icon,
+  title,
+  children,
+  wide,
 }: {
-  initialised: boolean;
-  twoFactorRequired: boolean;
+  subtitle: string;
+  icon: ReactNode;
+  title: string;
+  children: ReactNode;
+  wide?: boolean;
 }) {
+  return (
+    <div className="flex h-full items-center justify-center overflow-y-auto bg-app p-6">
+      <div className={cx("w-full", wide ? "max-w-[560px]" : "max-w-[400px]")}>
+        <div className="mb-5 flex items-center gap-3">
+          <BrandMark size={44} />
+          <div>
+            <p className="text-[16px] font-semibold leading-tight text-ink">TG Sell Automations</p>
+            <p className="text-[11.5px] text-muted">{subtitle}</p>
+          </div>
+        </div>
+        <div className="panel dialog-in p-6">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-[7px] bg-accent-soft text-accent">
+              {icon}
+            </span>
+            <h1 className="text-[15px] font-semibold leading-tight text-ink">{title}</h1>
+          </div>
+          {children}
+        </div>
+        <p className="mt-3 text-center text-[11px] text-faint">
+          Runs on 127.0.0.1 only. Nothing leaves this machine except what you send to a buyer.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function GateError({ error }: { error: string | null }) {
+  if (!error) return null;
+  return (
+    <p className="flex items-start gap-2 rounded-[6px] bg-bad-soft px-2.5 py-2 text-[11.5px] text-bad">
+      <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
+      {error}
+    </p>
+  );
+}
+
+/** First run: the passphrase that protects the vault, and the person who owns it. */
+function RegisterScreen() {
   const queryClient = useQueryClient();
   const [passphrase, setPassphrase] = useState("");
-  const [code, setCode] = useState("");
+  const [owner, setOwner] = useState(EMPTY_OWNER);
   const [error, setError] = useState<string | null>(null);
 
   const submit = useMutation({
-    mutationFn: () => (initialised ? api.unlock(passphrase) : api.setup(passphrase)),
-    onSuccess: (result) => {
+    mutationFn: () =>
+      api.setup(passphrase, {
+        username: owner.username,
+        email: owner.email,
+        phone: owner.phone,
+        password: owner.password,
+        full_name: owner.full_name,
+      }),
+    onSuccess: () => {
       setError(null);
-      // Passphrase accepted. If a second factor is now required, stay on this screen — the
-      // session refetch flips it to the code step; otherwise we are in.
-      if (!result.twofa_required) queryClient.invalidateQueries();
-      else queryClient.setQueryData(["session"], result);
+      queryClient.invalidateQueries();
     },
     onError: (err) => setError((err as ApiError).problem?.detail ?? "That did not work."),
   });
 
+  const ready = passphrase.trim().length >= 8 && ownerReady(owner);
+
+  return (
+    <GateFrame
+      subtitle="First run"
+      icon={<Icon.Vault size={16} {...ICON} />}
+      title="Set up this installation"
+      wide
+    >
+      <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
+        Two things, once. A <strong className="text-ink">passphrase</strong> encrypts every stored
+        secret on this machine — there is no recovery, so write it down. And{" "}
+        <strong className="text-ink">your own account</strong>: you become the owner, and every
+        sign-in from here names a person.
+      </p>
+      <form
+        className="mt-4 space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) submit.mutate();
+        }}
+      >
+        <Field label="Vault passphrase" hint="At least 8 characters. Asked for whenever the vault is locked.">
+          <SecretInput
+            autoFocus
+            autoComplete="new-password"
+            className="h-[38px] text-[14px]"
+            value={passphrase}
+            onChange={setPassphrase}
+          />
+        </Field>
+        <div className="border-t border-line pt-4">
+          <p className="mb-3 text-[12.5px] font-semibold text-ink">The owner</p>
+          <OwnerFields value={owner} onChange={setOwner} />
+        </div>
+        <GateError error={error} />
+        <Button variant="primary" size="lg" className="w-full" type="submit" loading={submit.isPending} disabled={!ready}>
+          Create vault and owner account
+        </Button>
+      </form>
+    </GateFrame>
+  );
+}
+
+/** A person signs in: username or email, the password, and the passphrase while the vault is shut. */
+function SignInScreen({ unlocked }: { unlocked: boolean }) {
+  const queryClient = useQueryClient();
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
+  const [passphrase, setPassphrase] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [needPassphrase, setNeedPassphrase] = useState(!unlocked);
+  useEffect(() => {
+    if (!unlocked) setNeedPassphrase(true);
+  }, [unlocked]);
+
+  const submit = useMutation({
+    mutationFn: () => api.login(identifier.trim(), password, needPassphrase ? passphrase : undefined),
+    onSuccess: (result: Session) => {
+      setError(null);
+      if (result.twofa_required) queryClient.setQueryData(["session"], result);
+      else queryClient.invalidateQueries();
+    },
+    onError: (err) => {
+      const problem = (err as ApiError).problem;
+      if (problem?.code === "auth.vault_locked") setNeedPassphrase(true);
+      setPassword("");
+      setError(problem?.detail ?? "That did not work.");
+    },
+  });
+
+  const ready = identifier.trim().length > 0 && password.length > 0 && (!needPassphrase || passphrase.trim().length >= 8);
+
+  return (
+    <GateFrame subtitle="Sign in" icon={<Icon.SignIn size={16} {...ICON} />} title="Sign in as yourself">
+      <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
+        {needPassphrase
+          ? "The vault is locked, so the passphrase is needed as well as your password: one opens the machine's secrets, the other says who you are."
+          : "Your username or email, and your password. Every attempt is written down."}
+      </p>
+      <form
+        className="mt-4 space-y-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) submit.mutate();
+        }}
+      >
+        <Field label="Username or email">
+          <input
+            autoFocus
+            autoComplete="username"
+            className={cx(inputClass, "h-[38px] text-[14px]")}
+            value={identifier}
+            onChange={(event) => setIdentifier(event.target.value)}
+          />
+        </Field>
+        <Field label="Password">
+          <SecretInput
+            autoComplete="current-password"
+            className="h-[38px] text-[14px]"
+            value={password}
+            onChange={setPassword}
+          />
+        </Field>
+        {needPassphrase && (
+          <Field label="Vault passphrase" hint="The one chosen when this installation was set up.">
+            <SecretInput
+              autoComplete="off"
+              className="h-[38px] text-[14px]"
+              value={passphrase}
+              onChange={setPassphrase}
+            />
+          </Field>
+        )}
+        <GateError error={error} />
+        <Button variant="primary" size="lg" className="w-full" type="submit" loading={submit.isPending} disabled={!ready}>
+          Sign in
+        </Button>
+      </form>
+      <p className="mt-3 text-[11px] leading-relaxed text-faint">
+        Forgotten your password? An owner can reset it from the Users page, or from the machine
+        itself with <code className="font-mono">tgsell users reset-password</code>.
+      </p>
+    </GateFrame>
+  );
+}
+
+/** The code step — a person's own second factor, or the unclaimed installation's. */
+function CodeScreen({ pendingId }: { pendingId: string | null }) {
+  const queryClient = useQueryClient();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
   const verify = useMutation({
-    mutationFn: () => api.verify2fa(code.trim()),
+    mutationFn: () => api.verify2fa(code.trim(), pendingId),
     onSuccess: () => {
       setError(null);
       queryClient.invalidateQueries();
@@ -888,145 +1315,97 @@ function LockScreen({
     },
   });
 
-  if (twoFactorRequired) {
-    return (
-      <div className="flex h-full items-center justify-center bg-app p-6">
-        <div className="w-full max-w-[400px]">
-          <div className="mb-5 flex items-center gap-3">
-            <BrandMark size={44} />
-            <div>
-              <p className="text-[16px] font-semibold leading-tight text-ink">TG Sell Automations</p>
-              <p className="text-[11.5px] text-muted">Two-factor authentication</p>
-            </div>
-          </div>
-          <div className="panel dialog-in p-6">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-[7px] bg-accent-soft text-accent">
-                <Icon.Secure size={16} {...ICON} />
-              </span>
-              <h1 className="text-[15px] font-semibold leading-tight text-ink">Enter your code</h1>
-            </div>
-            <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
-              Open your authenticator app and enter the 6-digit code. Lost your phone? Enter one of
-              your recovery codes instead.
-            </p>
-            <form
-              className="mt-4 space-y-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (code.trim()) verify.mutate();
-              }}
-            >
-              <Field label="Authentication code">
-                <input
-                  autoFocus
-                  inputMode="text"
-                  autoComplete="one-time-code"
-                  placeholder="123456"
-                  className={cx(inputClass, "h-[38px] text-center font-mono text-[16px] tracking-[0.3em]")}
-                  value={code}
-                  onChange={(event) => {
-                    setError(null);
-                    setCode(event.target.value);
-                  }}
-                />
-              </Field>
-              {error && (
-                <p className="flex items-start gap-2 rounded-[6px] bg-bad-soft px-2.5 py-2 text-[11.5px] text-bad">
-                  <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
-                  {error}
-                </p>
-              )}
-              <Button
-                variant="primary"
-                size="lg"
-                className="w-full"
-                type="submit"
-                loading={verify.isPending}
-                disabled={code.trim().length < 6}
-              >
-                Verify
-              </Button>
-              <button
-                type="button"
-                className="press w-full text-center text-[11.5px] text-muted hover:text-ink"
-                onClick={() => api.lock().finally(() => queryClient.invalidateQueries())}
-              >
-                Start over
-              </button>
-            </form>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex h-full items-center justify-center bg-app p-6">
-      <div className="w-full max-w-[400px]">
-        <div className="mb-5 flex items-center gap-3">
-          <BrandMark size={44} />
-          <div>
-            <p className="text-[16px] font-semibold leading-tight text-ink">TG Sell Automations</p>
-            <p className="text-[11.5px] text-muted">Inventory · prices · recorded sales</p>
-          </div>
-        </div>
-
-        <div className="panel dialog-in p-6">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-[7px] bg-accent-soft text-accent">
-              {initialised ? <Icon.Lock size={16} {...ICON} /> : <Icon.Vault size={16} {...ICON} />}
-            </span>
-            <h1 className="text-[15px] font-semibold leading-tight text-ink">
-              {initialised ? "Unlock the vault" : "Set a passphrase"}
-            </h1>
-          </div>
-
-          <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
-            {initialised
-              ? "The passphrase decrypts the stored secrets. Without it the app can read nothing sensitive."
-              : "This encrypts every stored secret, bound to this machine. There is no recovery — write it down somewhere safe."}
-          </p>
-
-          <form
-            className="mt-4 space-y-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              submit.mutate();
+    <GateFrame subtitle="Two-factor authentication" icon={<Icon.Secure size={16} {...ICON} />} title="Enter your code">
+      <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
+        Open your authenticator app and enter the 6-digit code. Lost your phone? Enter one of your
+        recovery codes instead.
+      </p>
+      <form
+        className="mt-4 space-y-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (code.trim()) verify.mutate();
+        }}
+      >
+        <Field label="Authentication code">
+          <input
+            autoFocus
+            inputMode="text"
+            autoComplete="one-time-code"
+            placeholder="123456"
+            className={cx(inputClass, "h-[38px] text-center font-mono text-[16px] tracking-[0.3em]")}
+            value={code}
+            onChange={(event) => {
+              setError(null);
+              setCode(event.target.value);
             }}
-          >
-            <Field label="Passphrase">
-              <input
-                type="password"
-                autoFocus
-                autoComplete="current-password"
-                className={cx(inputClass, "h-[38px] text-[14px]")}
-                value={passphrase}
-                onChange={(event) => setPassphrase(event.target.value)}
-              />
-            </Field>
-            {error && (
-              <p className="flex items-start gap-2 rounded-[6px] bg-bad-soft px-2.5 py-2 text-[11.5px] text-bad">
-                <Icon.Alert size={13} {...ICON} className="mt-px shrink-0" />
-                {error}
-              </p>
-            )}
-            <Button
-              variant="primary"
-              size="lg"
-              className="w-full"
-              type="submit"
-              loading={submit.isPending}
-              disabled={passphrase.trim().length < 8}
-            >
-              {initialised ? "Unlock" : "Create vault"}
-            </Button>
-          </form>
-        </div>
-        <p className="mt-3 text-center text-[11px] text-faint">
-          Runs on 127.0.0.1 only. Nothing leaves this machine except what you send to a buyer.
-        </p>
-      </div>
-    </div>
+          />
+        </Field>
+        <GateError error={error} />
+        <Button variant="primary" size="lg" className="w-full" type="submit" loading={verify.isPending} disabled={code.trim().length < 6}>
+          Verify
+        </Button>
+        <button
+          type="button"
+          className="press w-full text-center text-[11.5px] text-muted hover:text-ink"
+          onClick={() => api.logout().finally(() => queryClient.invalidateQueries())}
+        >
+          Start over
+        </button>
+      </form>
+    </GateFrame>
   );
 }
+
+/** An installation with a vault and no people: the passphrase alone, exactly as before. */
+function UnlockScreen() {
+  const queryClient = useQueryClient();
+  const [passphrase, setPassphrase] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = useMutation({
+    mutationFn: () => api.unlock(passphrase),
+    onSuccess: (result) => {
+      setError(null);
+      // Passphrase accepted. If a second factor is now required, stay on this screen — the
+      // session refetch flips it to the code step; otherwise we are in.
+      if (!result.twofa_required) queryClient.invalidateQueries();
+      else queryClient.setQueryData(["session"], result);
+    },
+    onError: (err) => setError((err as ApiError).problem?.detail ?? "That did not work."),
+  });
+
+  return (
+    <GateFrame subtitle="Inventory · prices · recorded sales" icon={<Icon.Lock size={16} {...ICON} />} title="Unlock the vault">
+      <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
+        The passphrase decrypts the stored secrets. Without it the app can read nothing sensitive.
+        Nobody has an account here yet, so it is also the whole sign-in — for now.
+      </p>
+      <form
+        className="mt-4 space-y-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit.mutate();
+        }}
+      >
+        <Field label="Passphrase">
+          <SecretInput
+            autoFocus
+            autoComplete="current-password"
+            className="h-[38px] text-[14px]"
+            value={passphrase}
+            onChange={setPassphrase}
+          />
+        </Field>
+        <GateError error={error} />
+        <Button variant="primary" size="lg" className="w-full" type="submit" loading={submit.isPending} disabled={passphrase.trim().length < 8}>
+          Unlock
+        </Button>
+      </form>
+    </GateFrame>
+  );
+}
+
+// `permissionsOf` is what the rail and the routes read; exported for the palette's tests.
+export { permissionsOf };

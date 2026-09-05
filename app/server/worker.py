@@ -458,6 +458,45 @@ def _check_proxies(payload: dict[str, Any]) -> dict[str, Any]:
         }
 
 
+@handler("end_other_sessions")
+async def _end_other_sessions(payload: dict[str, Any]) -> dict[str, Any]:
+    """Sign the other devices out of one account, from its own connection (**D57**)."""
+    from .services.possession import end_other_sessions_task
+
+    return await end_other_sessions_task(
+        str(payload["phone"]),
+        owner=worker_id(),
+        reason=str(payload.get("reason") or "requested"),
+    )
+
+
+@handler("reset_cloud_password")
+async def _reset_cloud_password(payload: dict[str, Any]) -> dict[str, Any]:
+    """Ask Telegram to remove an account's cloud password, once (**D59**)."""
+    from .services.cloud_password import reset_task
+
+    return await reset_task(
+        str(payload["phone"]), owner=worker_id(), reason=str(payload.get("reason") or "requested")
+    )
+
+
+@handler("cancel_cloud_password_reset")
+async def _cancel_cloud_password_reset(payload: dict[str, Any]) -> dict[str, Any]:
+    from .services.cloud_password import cancel_task
+
+    return await cancel_task(str(payload["phone"]), owner=worker_id())
+
+
+@handler("possession_sweep")
+def _possession_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Hourly: release the Waiting accounts whose day is up, and queue the reset for every
+    shared account Telegram will now allow it on. Nothing dials here."""
+    from .services.possession import sweep
+
+    with session_scope() as session:
+        return sweep(session)
+
+
 @handler("settle_offer")
 async def _settle_offer(payload: dict[str, Any]) -> dict[str, Any]:
     from .services.settlement import settle
@@ -704,6 +743,17 @@ def _purge_sessions(_payload: dict[str, Any]) -> dict[str, Any]:
     return purge_due()
 
 
+@handler("prune_login_history")
+def _prune_login_history(_payload: dict[str, Any]) -> dict[str, Any]:
+    from .infra.db import session_scope
+    from .services import login_history
+    from .services.app_settings import value
+
+    with session_scope() as session:
+        removed = login_history.prune(session, days=int(value("login_history_days")))
+    return {"removed": removed}
+
+
 @handler("backup")
 def _backup(_payload: dict[str, Any]) -> dict[str, Any]:
     from .services.app_settings import value
@@ -724,7 +774,7 @@ def _backup(_payload: dict[str, Any]) -> dict[str, Any]:
 #: console never opened (it waits for the run to exist), and the screen said nothing at all
 #: for a quarter of an hour. The queue was working exactly as designed; the design had the
 #: wrong idea about which work a person is standing over.
-INTERACTIVE_KINDS = ("read_login_code", "settle_offer", "sell_run")
+INTERACTIVE_KINDS = ("read_login_code", "settle_offer", "sell_run", "end_other_sessions")
 
 
 def claim_one(session: Session, owner: str) -> Task | None:

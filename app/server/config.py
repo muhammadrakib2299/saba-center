@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     safe_mode: bool = True
     """When true, any destructive Telegram call raises. P0 has none; it stays on."""
 
+    sole_possession_before_handover: bool = True
+    """Sign the other devices out of an account before its number goes to a buyer (**D57**).
+    Initial value only; Site Settings changes it at runtime."""
+
+    offer_shared_accounts: bool = False
+    """When the other devices cannot be signed out (Telegram refuses it from a session under a
+    day old), still hand the number over to a buyer that requires sole possession. Off means
+    the account is parked as *Waiting* until the day is up. Initial value only."""
+
     # --- telegram ----------------------------------------------------------
     seller_api_id: int = 2040
     seller_api_hash: str = "b18441a1ff607e10a989891a5462e627"
@@ -55,7 +64,16 @@ class Settings(BaseSettings):
     own; inventory accounts always dial with the api_id stored in their own sidecar."""
 
     price_refresh_seconds: int = 3600
-    """How often prices are pulled. Buyers move them within a day (**N17**)."""
+    """How often each buyer's bot is asked for its prices. Buyers move them within a day
+    (**N17**). Initial value only; Site Settings changes it at runtime (**D61**)."""
+
+    price_channel_seconds: int = 60
+    """How often the buyers' price channels are read — only what is new since the last
+    parsed post. Initial value only; Site Settings changes it at runtime."""
+
+    price_drop_alert_percent: float = 30.0
+    """A payout falling by more than this in one update raises an alert worth a glance before
+    a run. Initial value only; Site Settings changes it at runtime."""
 
     telegram_fake: bool = False
     """Development only. Route every Telegram call to the in-memory fake, so the UI can be
@@ -161,6 +179,19 @@ class Settings(BaseSettings):
     passphrase: str | None = None
     """Development convenience only. When set, the app unlocks itself at startup."""
 
+    login_max_failures: int = 5
+    """Wrong passwords tolerated for one name, or from one address, inside the lockout
+    window before sign-in is refused without looking at the password. Changeable from Site
+    Settings; ``TGSELL_LOGIN_MAX_FAILURES`` is the starting value."""
+
+    login_lockout_minutes: int = 15
+    """How long that refusal lasts, and how far back the failures are counted. A person's
+    own lockout also survives a restart (``users.locked_until``)."""
+
+    login_history_days: int = 365
+    """How long a sign-in attempt stays on record before the daily prune removes it. The
+    counters on the user row are kept for ever; this is only the per-attempt table."""
+
     # --- logging -----------------------------------------------------------
     log_level: str = "INFO"
     log_json: bool = True
@@ -204,6 +235,12 @@ class Settings(BaseSettings):
         return self.data_dir / "backups"
 
     @property
+    def avatars_dir(self) -> Path:
+        """Profile pictures, one file per user id. Not secret, not in the vault, not in the
+        database — an image is read every time the rail draws, and the row is read constantly."""
+        return self.data_dir / "avatars"
+
+    @property
     def logs_dir(self) -> Path:
         return self.data_dir / "logs"
 
@@ -216,6 +253,7 @@ class Settings(BaseSettings):
             self.inbox_dir,
             self.exports_dir,
             self.backups_dir,
+            self.avatars_dir,
             self.logs_dir,
         ):
             path.mkdir(parents=True, exist_ok=True)

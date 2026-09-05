@@ -174,11 +174,31 @@ def for_account(
         sessions_ok = True
         sessions_detail = "no other sessions at the last check"
     else:
-        sessions_ok = False
-        sessions_detail = (
-            f"{others} other session(s) were live at the last check — a buyer that requires "
-            "sole possession will refuse to verify this number"
-        )
+        # D57: with the policy on, the other devices are signed out right before the
+        # hand-over, so a shared account is only *not ready* while Telegram would refuse
+        # that — the day after our session was created has not come yet.
+        from . import possession
+
+        endable = possession.endable_at(account, now=now)
+        if possession.policy_on() and endable is None:
+            sessions_ok = True
+            sessions_detail = (
+                f"{others} other session(s) at the last check — they are signed out right "
+                "before the number is handed over"
+            )
+        elif possession.policy_on():
+            sessions_ok = possession.shared_allowed()
+            sessions_detail = (
+                f"{others} other session(s) — this session can sign them out from "
+                f"{endable:%d %b %H:%M} UTC"
+                + ("; handed over shared until then (setting)" if sessions_ok else "")
+            )
+        else:
+            sessions_ok = possession.shared_allowed()
+            sessions_detail = (
+                f"{others} other session(s) were live at the last check — a buyer that "
+                "requires sole possession will refuse to verify this number"
+            )
     report.checks.append(Check("other_sessions", "Other sessions", sessions_ok, sessions_detail))
 
     # 4. R2: a cloud password we do not hold means the buyer cannot finish the sale.
@@ -188,7 +208,8 @@ def for_account(
             "twofa",
             "2FA",
             not gap,
-            "a cloud password is set and we do not hold it"
+            "a cloud password is set and we do not hold it — reset it from the drawer; "
+            "Telegram removes it after seven days"
             if gap
             else ("password stored" if account.twofa_present else "none set"),
         )

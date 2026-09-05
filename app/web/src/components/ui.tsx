@@ -1519,6 +1519,51 @@ export const selectClass = cx(inputClass, "cursor-pointer pr-7");
 
 export const textareaClass = cx(inputClass, "h-auto min-h-[80px] resize-y py-2 leading-relaxed");
 
+/**
+ * A password or passphrase field with the one control such a field needs: show me what I
+ * typed. Two long secrets on the sign-in form, entered blind, is how a wrong passphrase
+ * costs one of the five attempts the vault allows.
+ *
+ * The eye is a real button — focusable, named, `aria-pressed` — but a mouse click on it
+ * keeps the caret in the field, so revealing does not mean re-clicking into the box.
+ */
+export function SecretInput({
+  value,
+  onChange,
+  className,
+  defaultShown = false,
+  ...props
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onChange"> & {
+  value: string;
+  onChange: (next: string) => void;
+  /** Start revealed — for a password an owner types to hand over, not one of their own. */
+  defaultShown?: boolean;
+}) {
+  const [shown, setShown] = useState(defaultShown);
+  return (
+    <div className="relative">
+      <input
+        {...props}
+        type={shown ? "text" : "password"}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className={cx(inputClass, "pr-8", className)}
+      />
+      <button
+        type="button"
+        aria-label={shown ? "Hide what you typed" : "Show what you typed"}
+        aria-pressed={shown}
+        title={shown ? "Hide" : "Show"}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => setShown((current) => !current)}
+        className="press absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-faint hover:text-ink"
+      >
+        {shown ? <Icon.EyeOff size={13} {...ICON} /> : <Icon.Eye size={13} {...ICON} />}
+      </button>
+    </div>
+  );
+}
+
 export function SearchInput({
   value,
   onChange,
@@ -2028,6 +2073,12 @@ export function MenuDivider() {
 
 /* ===================================================================== dialogs */
 
+// Both overlays are portalled to <body>, for the reason `Dropdown` already is: rendered in
+// place, a `position: fixed` scrim is positioned and clipped by whatever ancestor happens to
+// carry a transform, a filter or `overflow: hidden` — and every panel on these pages animates
+// in with a transform (`.rise`). Found on 2026-09-05 when the account page's claim dialog
+// opened inside its own card and was never seen.
+
 function useDismiss(onClose: () => void) {
   useEffect(() => {
     const layer = () => onClose();
@@ -2084,7 +2135,7 @@ export function Modal({
   useDismiss(onClose);
   const max = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl" }[width];
 
-  return (
+  return createPortal(
     <div
       className="scrim-in fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ background: "var(--scrim)" }}
@@ -2144,7 +2195,8 @@ export function Modal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -2175,7 +2227,7 @@ export function Drawer({
   bodyClassName?: string;
 }) {
   useDismiss(onClose);
-  return (
+  return createPortal(
     <div
       className="scrim-in fixed inset-0 z-40 flex justify-end"
       style={{ background: "var(--scrim)" }}
@@ -2216,7 +2268,8 @@ export function Drawer({
           </div>
         )}
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

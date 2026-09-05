@@ -109,6 +109,15 @@ class AccountSummary(BaseModel):
     other_sessions: int | None = None
     """Authorizations besides ours at the last verification — what a buyer refuses to pay for
     (**B7b**). ``None`` is "nobody has looked", which is not the same as ``0``."""
+    session_created_at: Utc | None = None
+    """When our own session on this account was created, as Telegram lists it."""
+    sessions_endable_at: Utc | None = None
+    """When Telegram will let this account's own session sign the other devices out — a day
+    after ours was created. ``None`` is *now, as far as we know* (**D57**)."""
+    waiting_until: Utc | None = None
+    """When a *Waiting* fate ends and the hourly sweep puts the account back."""
+    waiting_kind: str | None = None
+    """What it waits for: ``sessions`` · ``twofa_reset`` · null for a date the operator typed."""
     hand_sale_offer_id: int | None = None
     notes: str | None = None
     """The operator's own words about this account.
@@ -206,6 +215,10 @@ class AccountSummary(BaseModel):
             ready=ready,
             blocker=blocker,
             other_sessions=account.other_sessions,
+            session_created_at=account.session_created_at,
+            sessions_endable_at=_endable_at(account),
+            waiting_until=account.waiting_until,
+            waiting_kind=account.waiting_kind,
             hand_sale_offer_id=hand_sale_offer_id,
         )
 
@@ -234,6 +247,12 @@ class ProxyOut(BaseModel):
     health: str
 
 
+def _endable_at(account: Any):
+    from ..services.possession import endable_at
+
+    return endable_at(account)
+
+
 class AccountDetail(AccountSummary):
     telegram_user_id: int | None = None
     api_id: int | None = None
@@ -252,6 +271,9 @@ class AccountDetail(AccountSummary):
     # `notes` is inherited from `AccountSummary`, which carries it for the table's Note column.
     vault_path: str
     proxy: ProxyOut | None = None
+    other_sessions_detail: list[dict] = Field(default_factory=list)
+    """The other devices at the last check — device, app, address, country and dates, as the
+    account's own Devices screen would list them. No secret in it."""
     events: list[AccountEventOut] = Field(default_factory=list)
 
 
@@ -356,6 +378,9 @@ class BulkAction(BaseModel):
     disposition, and every one of them is reversed by ``release``."""
     phones: list[str] = Field(min_length=1, max_length=500)
     reason: str | None = None
+    until: Utc | None = None
+    """For ``waiting`` only: when the wait ends. The hourly sweep releases the account then
+    and re-checks it, so the date is acted on rather than remembered (**D57**)."""
 
 
 class ImportRequest(BaseModel):
@@ -726,6 +751,16 @@ class SessionOut(BaseModel):
     """A second factor is set up; a fresh unlock will require a code."""
     twofa_required: bool = False
     """The vault is open but this browser has not passed the code step yet."""
+    twofa_pending_id: str | None = None
+    """The sign-in waiting for its code, when there is one. Sent back with the code."""
+    users_exist: bool = False
+    """Somebody has claimed this installation. Until then the passphrase alone signs in."""
+    login_required: bool = False
+    """People exist and this browser holds no session: the sign-in form, not the passphrase."""
+    claim_required: bool = False
+    """No people yet. The holder of the passphrase session is invited to become the owner."""
+    user: UserOut | None = None
+    """Who this session belongs to. ``None`` for a passphrase-only session."""
     # Real facts about *this* connection, shown in the footer. For the loopback build they
     # say "you are connected locally"; deployed behind a proxy some day, the same fields
     # carry the real client. Never geo-invented — a loopback address has no city, and the
@@ -756,6 +791,23 @@ class HealthOut(BaseModel):
     worker_running: bool
     telegram_fake: bool = False
     """True only in a development instance routed at the in-memory Telegram."""
+    worker_heartbeat_at: Utc | None = None
+    """The scheduler's last tick (**D61**). ``worker_running`` is this process's own task;
+    the heartbeat is the fact, and it covers a worker running as a separate process too."""
+    schema_revision: str | None = None
+    db_size_bytes: int = 0
+    disk_free_bytes: int = 0
+    backups_count: int = 0
+    last_backup_at: Utc | None = None
+
+
+class BackupFileOut(BaseModel):
+    """One encrypted file in ``data/backups``. Names and sizes; never contents."""
+
+    name: str
+    kind: str
+    bytes: int
+    at: Utc
 
 
 # --- selling one account by hand ---------------------------------------------
@@ -785,6 +837,14 @@ class ManualSaleReservationOut(BaseModel):
     stage_at: Utc | None = None
     started_at: Utc | None = None
     availability: str
+    other_sessions: int | None = None
+    sessions_endable_at: Utc | None = None
+    possession_task_id: int | None = None
+    possession_task_state: str | None = None
+    possession: dict | None = None
+    """What the sign-out of the other devices found and did, once the task has run: how many
+    were ended, how many are left, whether the account is alone, or from when Telegram will
+    allow it (``too_young_until``)."""
 
 
 class ManualSaleCancelOut(BaseModel):
@@ -817,6 +877,10 @@ class ManualSalePreviewOut(BaseModel):
     sign_out_blockers: list[str]
     twofa_present: bool
     twofa_password_stored: bool
+    other_sessions: int | None = None
+    sessions_endable_at: Utc | None = None
+    sole_possession_policy: bool = True
+    shared_allowed: bool = False
     warnings: list[str]
     blockers: list[str]
     confirm_token: str | None = None
@@ -866,6 +930,20 @@ class VerifyResultOut(BaseModel):
     liveness: str
     availability: str
     detail: str = ""
+
+
+class BuyerSalesByAccountOut(BaseModel):
+    """Our sales and offers with one buyer through one connected account (or through none)."""
+
+    phone: str | None
+    phone_masked: str | None
+    label: str
+    authorized: bool
+    is_default: bool = False
+    sales: int
+    revenue_cents: int
+    revenue_display: str
+    offers: int
 
 
 class BuyerBookOut(BaseModel):
@@ -962,6 +1040,11 @@ class BuyerOut(BaseModel):
     their_books: list[BuyerBookOut] = []
     """The buyer's books per connected account — one entry per account that has read it. The
     ``their_*`` fields above are the most recent across all accounts, for the 'every account' view."""
+    sales_by_account: list[BuyerSalesByAccountOut] = []
+    """Our side of the books, per account: the sales and offers with this buyer that went
+    through each connected account, and a ``phone = None`` entry for those traceable to none.
+    What the card shows once an account is picked, so the figure is that account's trading
+    rather than the installation's all-time total."""
 
     sources: list[BuyerSourceOut] = []
     """Which connected accounts can reach this buyer. Empty means no scan has proved a route."""
@@ -1163,6 +1246,24 @@ class LiveRunOut(BaseModel):
     seller_label: str | None = None
 
 
+class SalesByAccountOut(BaseModel):
+    """How much of the window went through one connected account — or through none.
+
+    Computed over the whole window regardless of the ``seller`` filter, so the picker can
+    print every choice with its count before it is chosen. ``phone`` is ``None`` for the sales
+    traceable to no account at all; ``authorized`` says whether the account is still signed
+    in, because a signed-out one keeps its history and its row and must not read as current.
+    """
+
+    phone: str | None
+    phone_masked: str | None
+    label: str
+    authorized: bool
+    is_default: bool = False
+    count: int
+    gross_cents: int
+
+
 class SalesSummaryOut(BaseModel):
     from_: Utc
     to: Utc
@@ -1209,6 +1310,9 @@ class SalesSummaryOut(BaseModel):
     rejected_cents: int = 0
     """Money on sales the buyer refused outright."""
     rejected_count: int = 0
+    by_account: list[SalesByAccountOut] = []
+    """The window split by the account it went through, unfiltered — every choice the account
+    picker offers, with its count, including *not traceable to an account*."""
     by_source: dict[str, int] = Field(default_factory=dict)
     """How each sale in the window came to be on the books: ``app`` (a run made it),
     ``manual`` (the operator recorded it) or ``buyer_history`` (reconciliation reconstructed
@@ -1280,6 +1384,51 @@ class SiteSettingUpdate(BaseModel):
 class PriceIngestRequest(BaseModel):
     text: str = Field(min_length=1, max_length=200_000)
     source: str = Field(default="command", pattern="^(command|channel|manual)$")
+
+
+class PricePointOut(BaseModel):
+    at: Utc
+    price_cents: int
+    source: str
+
+
+class PriceSeriesOut(BaseModel):
+    """One buyer's price for one country as a step through time (**M13**)."""
+
+    buyer: str
+    display_name: str
+    current_cents: int | None
+    first_cents: int | None
+    change_cents: int | None
+    changed_at: Utc | None
+    points: list[PricePointOut]
+
+
+class SalePointOut(BaseModel):
+    at: Utc
+    buyer: str
+    price_cents: int
+    quoted_price_cents: int | None
+    verified: bool
+
+
+class PriceHistoryOut(BaseModel):
+    country_iso: str
+    country_name: str | None = None
+    days: int
+    since: Utc
+    series: list[PriceSeriesOut]
+    sales: list[SalePointOut] = Field(default_factory=list)
+    """What we were actually paid there in the window — dots on the same axis."""
+
+
+class PriceChangeOut(BaseModel):
+    buyer: str
+    country_iso: str
+    from_cents: int
+    to_cents: int
+    at: Utc
+    direction: str
 
 
 class PriceRowOut(BaseModel):
@@ -1915,3 +2064,244 @@ class NoticeOut(BaseModel):
     """The screen that can act on it."""
     at: Utc | None = None
     count: int = 0
+
+
+# --------------------------------------------------------------------------
+# People: who is signed in, what they may do, and every time they tried.
+#
+# Nothing here carries a password, a hash, a sealed factor or a token. `UserOut` is what
+# every screen gets; the request models take a password in and never hand one back — the
+# one exception, a *temporary* password issued by a reset, is shown once and audited.
+# --------------------------------------------------------------------------
+
+
+class UserOut(BaseModel):
+    """One person, as every response carries them. No secret of any kind."""
+
+    id: int
+    username: str
+    email: str
+    phone: str = ""
+    full_name: str = ""
+    role: str
+    permissions: list[str]
+    """The resolved set — role plus grants. What the browser draws from; never what decides."""
+    extra_permissions: list[str] = []
+    active: bool
+    must_change_password: bool = False
+    twofa_enrolled: bool = False
+    avatar_at: Utc | None = None
+    login_count: int = 0
+    failed_login_count: int = 0
+    first_login_at: Utc | None = None
+    last_login_at: Utc | None = None
+    last_login_ip: str | None = None
+    last_failed_at: Utc | None = None
+    locked_until: Utc | None = None
+    password_changed_at: Utc | None = None
+    created_at: Utc
+    updated_at: Utc
+    deleted_at: Utc | None = None
+    team: str = ""
+    """A label and nothing more — no permission, no scope (**D60**)."""
+
+
+class UserCreateRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=32)
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+    phone: str | None = Field(default=None, max_length=32)
+    full_name: str | None = Field(default=None, max_length=120)
+    team: str | None = Field(default=None, max_length=60)
+    role: str = "member"
+    extra_permissions: list[str] = []
+    must_change_password: bool = True
+    """On by default: a password somebody else chose is a temporary one."""
+
+
+class UserPatchRequest(BaseModel):
+    username: str | None = Field(default=None, min_length=3, max_length=32)
+    email: str | None = Field(default=None, min_length=3, max_length=254)
+    phone: str | None = Field(default=None, max_length=32)
+    full_name: str | None = Field(default=None, max_length=120)
+    team: str | None = Field(default=None, max_length=60)
+    role: str | None = None
+    extra_permissions: list[str] | None = None
+    active: bool | None = None
+
+
+class ProfilePatchRequest(BaseModel):
+    username: str | None = Field(default=None, min_length=3, max_length=32)
+    email: str | None = Field(default=None, min_length=3, max_length=254)
+    phone: str | None = Field(default=None, max_length=32)
+    full_name: str | None = Field(default=None, max_length=120)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
+
+
+class TemporaryPasswordOut(BaseModel):
+    """Shown once, to the person who asked for the reset. Audited without the value."""
+
+    user_id: int
+    username: str
+    temporary_password: str
+
+
+class LoginRequest(BaseModel):
+    identifier: str = Field(min_length=1, max_length=254)
+    """A username or an email address; either is accepted, case-insensitively."""
+    password: str = Field(min_length=1, max_length=256)
+    passphrase: str | None = Field(default=None, max_length=256)
+    """The vault passphrase, needed only while the vault is locked."""
+
+    @field_validator("identifier", "passphrase", mode="before")
+    @classmethod
+    def _trim(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class ClaimRequest(BaseModel):
+    """Become the owner of an installation that has a vault and nobody yet."""
+
+    username: str = Field(min_length=3, max_length=32)
+    email: str = Field(min_length=3, max_length=254)
+    phone: str = Field(min_length=3, max_length=32)
+    password: str = Field(min_length=1, max_length=256)
+    full_name: str | None = Field(default=None, max_length=120)
+
+
+class SetupRequest(BaseModel):
+    """First run: the passphrase that protects the vault, and the owner who holds it.
+
+    The owner fields are optional so the older shape — a passphrase alone — still works;
+    without them the vault is created and the screen invites a claim next.
+    """
+
+    passphrase: str = Field(min_length=8, max_length=256)
+    username: str | None = Field(default=None, min_length=3, max_length=32)
+    email: str | None = Field(default=None, min_length=3, max_length=254)
+    phone: str | None = Field(default=None, max_length=32)
+    password: str | None = Field(default=None, max_length=256)
+    full_name: str | None = Field(default=None, max_length=120)
+
+    @field_validator("passphrase", mode="before")
+    @classmethod
+    def _trim(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class TwoFactorVerifyRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+    pending_id: str | None = None
+    """The sign-in this code completes. Absent for an unclaimed installation's own factor."""
+
+
+class PermissionOut(BaseModel):
+    key: str
+    label: str
+    description: str
+    owner_only: bool
+    roles: list[str]
+
+
+class SessionInfoOut(BaseModel):
+    session_id: str
+    created_at: Utc
+    expires_at: Utc
+    ip: str
+    device: str
+    current: bool
+
+
+class RevokedOut(BaseModel):
+    revoked: int
+
+
+class LoginEventOut(BaseModel):
+    id: int
+    user_id: int | None
+    identifier: str
+    username: str
+    email: str
+    at: Utc
+    status: str
+    reason: str | None
+    ip: str
+    user_agent: str
+    browser: str
+    os: str
+    device: str
+    session_id: str | None
+    logout_at: Utc | None
+    logout_reason: str | None
+
+
+class RecentDeviceOut(BaseModel):
+    browser: str
+    os: str
+    device: str
+    ip: str
+    first_seen: Utc
+    last_seen: Utc
+    count: int
+
+
+class DailyLoginOut(BaseModel):
+    """One calendar day (UTC) of one person's attempts. Every day in the window is present."""
+
+    day: str
+    success: int
+    failed: int
+    locked: int
+
+
+class LoginStatsOut(BaseModel):
+    """One person's sign-in figures. Their own, or an owner's view of theirs."""
+
+    user_id: int
+    username: str
+    total_success: int
+    total_failed: int
+    total_locked: int
+    failed_last_24h: int
+    success_last_7d: int
+    last_success_at: Utc | None
+    last_success_ip: str | None
+    last_success_device: str
+    last_failed_at: Utc | None
+    last_failed_reason: str | None
+    first_login_at: Utc | None
+    account_created_at: Utc
+    locked_until: Utc | None
+    recent_devices: list[RecentDeviceOut]
+    daily: list[DailyLoginOut] = []
+    """The last thirty days, oldest first, zero days included — what the activity tab draws."""
+
+
+class LoginActivityOut(BaseModel):
+    """The account page's Login activity tab in one call: figures, recent rows, live sessions."""
+
+    stats: LoginStatsOut
+    recent: list[LoginEventOut]
+    sessions: list[SessionInfoOut]
+
+
+class LoginOverviewOut(BaseModel):
+    success_24h: int
+    failed_24h: int
+    locked_24h: int
+    success_7d: int
+    failed_7d: int
+    locked_7d: int
+    success_total: int
+    failed_total: int
+    locked_total: int
+    people_signed_in_7d: int
+    unknown_names_7d: int
+
+
+# `SessionOut` names `UserOut`, which is declared below it. Resolve the reference now.
+SessionOut.model_rebuild()

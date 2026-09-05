@@ -1,25 +1,43 @@
-"""Unlock, lock, and session state."""
+"""Sign in, sign out, the vault, and the second factor.
+
+Two credentials, two jobs. The **passphrase** opens the vault for the process — it is the
+access key to the machine's secrets and it stays exactly that. A **person** signs in with
+their username or email and their own password, and that is what a session names.
+
+An installation nobody has claimed yet still signs in with the passphrase alone, as it
+always did; ``/auth/claim`` is how the first person becomes its owner (**D55**).
+"""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
+from ...infra.models import User
 from ...services import app_settings, auth
 from ..deps import (
     CSRF_HEADER,
     CSRF_VALUE,
+    PENDING_COOKIE,
     SESSION_COOKIE,
     CsrfError,
+    client_ip,
     db_session,
-    require_operator,
+    require_permission,
+    require_principal,
+    user_agent,
 )
 from ..schemas import (
+    ClaimRequest,
+    LoginRequest,
+    RevokedOut,
+    SessionInfoOut,
     SessionOut,
+    SetupRequest,
     TwoFactorConfirmRequest,
-    TwoFactorRequest,
     TwoFactorSetupOut,
     TwoFactorStatusOut,
+    TwoFactorVerifyRequest,
     UnlockRequest,
 )
 
@@ -36,6 +54,20 @@ def _set_cookie(response: Response, token: str) -> None:
         path="/api",
         max_age=int(app_settings.value("session_ttl_minutes")) * 60,
     )
+    response.delete_cookie(PENDING_COOKIE, path="/api")
+
+
+def _set_pending(response: Response, pending_id: str) -> None:
+    """The sign-in waiting for its code survives a refetch of /session through this."""
+    response.set_cookie(
+        PENDING_COOKIE,
+        pending_id,
+        httponly=True,
+        samesite="strict",
+        secure=False,
+        path="/api",
+        max_age=int(auth.PENDING_LOGIN_TTL.total_seconds()),
+    )
 
 
 def _guard_csrf(request: Request) -> None:
@@ -43,33 +75,70 @@ def _guard_csrf(request: Request) -> None:
         raise CsrfError("This request is missing its origin header.")
 
 
-@router.get("/session", response_model=SessionOut)
-def session_state(request: Request, session: Session = Depends(db_session)) -> SessionOut:
+def _state(
+    session: Session,
+    request: Request,
+    *,
+    token: str | None = None,
+    pending_id: str | None = None,
+) -> SessionOut:
     return SessionOut(
         **auth.status(
             session,
-            token=request.cookies.get(SESSION_COOKIE),
-            client_ip=request.client.host if request.client else "",
-            user_agent=request.headers.get("user-agent", ""),
+            token=token,
+            client_ip=client_ip(request),
+            user_agent=user_agent(request),
+            pending_id=pending_id,
         )
+    )
+
+
+def _current_user(session: Session, request: Request) -> User | None:
+    principal = request.state.principal
+    if principal.user_id is None:
+        return None
+    return session.get(User, principal.user_id)
+
+
+@router.get("/session", response_model=SessionOut)
+def session_state(request: Request, session: Session = Depends(db_session)) -> SessionOut:
+    return _state(
+        session,
+        request,
+        token=request.cookies.get(SESSION_COOKIE),
+        pending_id=request.cookies.get(PENDING_COOKIE),
     )
 
 
 @router.post("/setup", response_model=SessionOut)
 def setup(
-    payload: UnlockRequest,
+    payload: SetupRequest,
     request: Request,
     response: Response,
     session: Session = Depends(db_session),
 ) -> SessionOut:
-    """First run only: choose the passphrase that protects the vault."""
+    """First run only: choose the passphrase that protects the vault — and, given the owner
+    fields, become its owner in the same breath."""
     _guard_csrf(request)
     auth.setup(session, payload.passphrase)
     session.commit()
-    token = auth.unlock(session, payload.passphrase)
+    token = auth.unlock(
+        session, payload.passphrase, client_ip=client_ip(request), user_agent=user_agent(request)
+    )
+    if payload.username and payload.email and payload.password:
+        _user, token = auth.claim_installation(
+            session,
+            username=payload.username,
+            email=payload.email,
+            phone=payload.phone or "",
+            password=payload.password,
+            full_name=payload.full_name or "",
+            client_ip=client_ip(request),
+            user_agent=user_agent(request),
+        )
     if token:
         _set_cookie(response, token)
-    return SessionOut(**auth.status(session, token=token))
+    return _state(session, request, token=token)
 
 
 @router.post("/unlock", response_model=SessionOut)
@@ -79,51 +148,147 @@ def unlock(
     response: Response,
     session: Session = Depends(db_session),
 ) -> SessionOut:
+    """The passphrase. Opens the vault for the process; signs a browser in only while the
+    installation has no people yet."""
     _guard_csrf(request)
-    token = auth.unlock(session, payload.passphrase)
+    token = auth.unlock(
+        session, payload.passphrase, client_ip=client_ip(request), user_agent=user_agent(request)
+    )
     if token:
         _set_cookie(response, token)
-    # token is None when a second factor is required: the vault is open, the browser is not
-    # in yet, and SessionOut carries twofa_required so the screen shows the code step.
-    return SessionOut(
-        **auth.status(
-            session,
-            token=token or request.cookies.get(SESSION_COOKIE),
-            client_ip=request.client.host if request.client else "",
-            user_agent=request.headers.get("user-agent", ""),
-        )
+    # token is None when something more is owed: a second factor (unclaimed installation),
+    # or a person's own sign-in. SessionOut says which.
+    return _state(session, request, token=token or request.cookies.get(SESSION_COOKIE))
+
+
+@router.post("/login", response_model=SessionOut)
+def login(
+    request: Request,
+    payload: LoginRequest,
+    response: Response,
+    session: Session = Depends(db_session),
+) -> SessionOut:
+    """Username or email, the password, and the passphrase while the vault is locked.
+
+    Every attempt is written to ``login_events`` with the address and the device it came
+    from; a wrong password counts toward the lockout and says only that the pair did not
+    match. A person with a second factor gets a ``twofa_pending_id`` back and finishes at
+    ``/auth/2fa/verify``.
+    """
+    _guard_csrf(request)
+    result = auth.login(
+        session,
+        identifier=payload.identifier,
+        password=payload.password,
+        passphrase=payload.passphrase,
+        client_ip=client_ip(request),
+        user_agent=user_agent(request),
     )
+    if result.token:
+        _set_cookie(response, result.token)
+        return _state(session, request, token=result.token)
+    assert result.pending_id is not None
+    _set_pending(response, result.pending_id)
+    return _state(session, request, pending_id=result.pending_id)
 
 
 @router.post("/2fa/verify", response_model=SessionOut)
 def verify_2fa(
     request: Request,
-    payload: TwoFactorRequest,
+    payload: TwoFactorVerifyRequest,
     response: Response,
     session: Session = Depends(db_session),
 ) -> SessionOut:
-    """The code step. Callable without a session (like unlock) but only while the vault is
-    open from a passphrase; a wrong code is counted and eventually re-locks the vault."""
+    """The code step. Finishes a person's sign-in (``pending_id``), or — for an unclaimed
+    installation — the passphrase unlock. A wrong code is counted; enough of them end the
+    attempt."""
     _guard_csrf(request)
-    token = auth.verify_2fa(session, payload.code)
-    _set_cookie(response, token)
-    return SessionOut(
-        **auth.status(
-            session,
-            token=token,
-            client_ip=request.client.host if request.client else "",
-            user_agent=request.headers.get("user-agent", ""),
-        )
+    pending_id = payload.pending_id or request.cookies.get(PENDING_COOKIE)
+    token = auth.verify_2fa(
+        session,
+        payload.code,
+        pending_id=pending_id if auth.users_exist(session) else None,
+        client_ip=client_ip(request),
+        user_agent=user_agent(request),
     )
+    _set_cookie(response, token)
+    return _state(session, request, token=token)
+
+
+@router.post("/claim", response_model=SessionOut)
+def claim(
+    request: Request,
+    payload: ClaimRequest,
+    response: Response,
+    session: Session = Depends(db_session),
+) -> SessionOut:
+    """Become the owner of an installation that has a vault and no people. Once."""
+    _guard_csrf(request)
+    _user, token = auth.claim_installation(
+        session,
+        username=payload.username,
+        email=payload.email,
+        phone=payload.phone,
+        password=payload.password,
+        full_name=payload.full_name or "",
+        client_ip=client_ip(request),
+        user_agent=user_agent(request),
+    )
+    _set_cookie(response, token)
+    return _state(session, request, token=token)
+
+
+@router.post("/logout", response_model=SessionOut)
+def logout(
+    request: Request,
+    response: Response,
+    session: Session = Depends(db_session),
+) -> SessionOut:
+    """End this browser's session. The vault locks with the last session, as it always has."""
+    _guard_csrf(request)
+    auth.logout(session, request.cookies.get(SESSION_COOKIE))
+    response.delete_cookie(SESSION_COOKIE, path="/api")
+    response.delete_cookie(PENDING_COOKIE, path="/api")
+    return _state(session, request)
+
+
+@router.post("/lock", response_model=SessionOut)
+def lock(
+    request: Request,
+    response: Response,
+    session: Session = Depends(db_session),
+) -> SessionOut:
+    """Drop the key and end every session. Owners and admins; a legacy session may too."""
+    _guard_csrf(request)
+    token = request.cookies.get(SESSION_COOKIE)
+    principal = auth.principal_for(token)
+    if principal is not None and not principal.allows("vault.lock"):
+        from ..deps import ForbiddenError
+
+        raise ForbiddenError("Locking the vault ends everyone's session; ask an owner or admin.")
+    if principal is None:
+        # Not signed in, or a stale cookie: nothing to lock on this person's behalf beyond
+        # what the old button did — drop this token if it exists.
+        auth.lock(token)
+    else:
+        auth.lock_vault(session, actor=principal.username)
+    response.delete_cookie(SESSION_COOKIE, path="/api")
+    return _state(session, request)
+
+
+# ------------------------------------------------------------ the second factor
 
 
 @router.get("/2fa", response_model=TwoFactorStatusOut)
 def twofa_status(
-    session: Session = Depends(db_session), _: str = Depends(require_operator)
+    request: Request,
+    session: Session = Depends(db_session),
+    _principal: object = Depends(require_principal),
 ) -> TwoFactorStatusOut:
+    user = _current_user(session, request)
     return TwoFactorStatusOut(
-        enrolled=auth.twofa_enrolled(session),
-        recovery_codes_left=auth.twofa_recovery_remaining(session),
+        enrolled=auth.twofa_enrolled(session, user),
+        recovery_codes_left=auth.twofa_recovery_remaining(session, user),
     )
 
 
@@ -131,12 +296,12 @@ def twofa_status(
 def setup_2fa(
     request: Request,
     session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
+    _principal: object = Depends(require_principal),
 ) -> TwoFactorSetupOut:
     """Begin enrolment: a secret, its QR, and ten recovery codes shown once. Nothing is sealed
-    until the operator proves the code at /2fa/confirm."""
-    _guard_csrf(request)
-    pending_id, enrolment = auth.begin_2fa_enrolment(session)
+    until the person proves the code at /2fa/confirm. Per person: your factor is yours."""
+    user = _current_user(session, request)
+    pending_id, enrolment = auth.begin_2fa_enrolment(session, user=user)
     return TwoFactorSetupOut(
         pending_id=pending_id,
         secret=enrolment.secret,
@@ -151,12 +316,12 @@ def confirm_2fa(
     request: Request,
     payload: TwoFactorConfirmRequest,
     session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
+    _principal: object = Depends(require_principal),
 ) -> TwoFactorStatusOut:
-    _guard_csrf(request)
-    auth.confirm_2fa_enrolment(session, payload.pending_id, payload.code)
+    user = _current_user(session, request)
+    auth.confirm_2fa_enrolment(session, payload.pending_id, payload.code, user=user)
     return TwoFactorStatusOut(
-        enrolled=True, recovery_codes_left=auth.twofa_recovery_remaining(session)
+        enrolled=True, recovery_codes_left=auth.twofa_recovery_remaining(session, user)
     )
 
 
@@ -164,20 +329,46 @@ def confirm_2fa(
 def disable_2fa(
     request: Request,
     session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
+    _principal: object = Depends(require_principal),
 ) -> TwoFactorStatusOut:
-    _guard_csrf(request)
-    auth.disable_2fa(session)
+    user = _current_user(session, request)
+    auth.disable_2fa(session, user=user, actor=request.state.principal.username)
     return TwoFactorStatusOut(enrolled=False, recovery_codes_left=None)
 
 
-@router.post("/lock", response_model=SessionOut)
-def lock(
+# ------------------------------------------------------------------ sessions
+
+
+@router.get("/sessions", response_model=list[SessionInfoOut])
+def my_sessions(
     request: Request,
-    response: Response,
+    _principal: object = Depends(require_principal),
+) -> list[SessionInfoOut]:
+    """Every live session of the person asking — this one marked. Facts from memory, never
+    invented: the address and the device each one signed in with."""
+    principal = request.state.principal
+    if principal.user_id is None:
+        return []
+    return [
+        SessionInfoOut(**row)
+        for row in auth.sessions_for(principal.user_id, current_token=principal.token)
+    ]
+
+
+@router.post("/sessions/revoke-others", response_model=RevokedOut)
+def revoke_other_sessions(
+    request: Request,
     session: Session = Depends(db_session),
-) -> SessionOut:
-    _guard_csrf(request)
-    auth.lock(request.cookies.get(SESSION_COOKIE))
-    response.delete_cookie(SESSION_COOKIE, path="/api")
-    return SessionOut(**auth.status(session))
+    _principal: object = Depends(require_principal),
+) -> RevokedOut:
+    """Sign out everywhere else. This browser keeps its session."""
+    principal = request.state.principal
+    if principal.user_id is None:
+        return RevokedOut(revoked=0)
+    count = auth.revoke_sessions(principal.user_id, except_token=principal.token)
+    auth.flush_closures(session)
+    return RevokedOut(revoked=count)
+
+
+# Kept importable by name for the vault-lock permission gate on the rail.
+_ = require_permission

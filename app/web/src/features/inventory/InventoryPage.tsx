@@ -409,6 +409,14 @@ export function InventoryPage() {
     onError: (error) => toast.error("Could not sign it out", problemOf(error)?.detail),
   });
 
+  const endSessionsOne = useMutation({
+    mutationFn: (phone: string) => api.endOtherSessions(phone),
+    onSuccess: (_task, phone) => {
+      toast.info("Signing the other devices out", `+${phone}`);
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    },
+    onError: (error) => toast.error("Couldn't queue it", problemOf(error)?.detail),
+  });
   const verifyOne = useMutation({
     mutationFn: (phone: string) => api.verifyAccount(phone),
     onSuccess: (_task, phone) => {
@@ -799,7 +807,22 @@ export function InventoryPage() {
                   : undefined
             }
           />
-          {row.held_reason && <span className="max-w-[110px] truncate text-[10px] text-faint">{row.held_reason}</span>}
+          {row.waiting_until ? (
+            <span
+              className="max-w-[110px] truncate text-[10px] text-faint"
+              title={`${
+                row.waiting_kind === "twofa_reset"
+                  ? "The cloud-password reset completes"
+                  : row.waiting_kind === "sessions"
+                    ? "The other devices can be signed out"
+                    : "Comes back on its own"
+              } at ${new Date(row.waiting_until).toLocaleString()}`}
+            >
+              until {new Date(row.waiting_until).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+            </span>
+          ) : (
+            row.held_reason && <span className="max-w-[110px] truncate text-[10px] text-faint">{row.held_reason}</span>
+          )}
         </span>
       ),
     },
@@ -997,7 +1020,7 @@ export function InventoryPage() {
             kind="plain"
             size="sm"
             tone="bad"
-            title="The buyer will not verify while our session is live — sign the account out"
+            title="The buyer found another device signed in to this number — not this app, which signed out at the receipt. It looks again after 24 hours."
           />
         ) : (
           <Pill value="waiting" kind="plain" size="sm" tone="warn" />
@@ -1497,6 +1520,21 @@ export function InventoryPage() {
                         }}
                       >
                         Verify now
+                      </MenuItem>
+                      <MenuItem
+                        icon={<Icon.LogOut size={13} {...ICON} />}
+                        disabled={row.availability === "sold" || !(row.other_sessions ?? 0) || !!row.sessions_endable_at}
+                        title={
+                          row.sessions_endable_at
+                            ? `Telegram lets this session sign the others out from ${new Date(row.sessions_endable_at).toLocaleString()}`
+                            : "Sign every other device out of this account, from its own connection. Done before a hand-over anyway (D57)."
+                        }
+                        onClick={() => {
+                          close();
+                          endSessionsOne.mutate(row.phone);
+                        }}
+                      >
+                        Sign other devices out
                       </MenuItem>
                       {/* For an unreachable account: a new exit IP in its own country, then a
                           re-verify. A working one becomes sellable on its own. */}

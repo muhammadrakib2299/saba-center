@@ -20,8 +20,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type SaleRow } from "../../api/client";
+import { STATE_WORD, accountName, effectiveDefault } from "../profile/accounts";
 import { useToast } from "../../components/toast";
 import { AreaLine, HBars } from "../../components/charts";
+import { PricePanel } from "./PricePanel";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
@@ -100,32 +102,24 @@ export function SalesPage() {
    * filters the rows already loaded, so it is instant and cannot disagree with the tiles —
    * both describe the same window, and only the tiles ever describe money. */
   const [show, setShow] = useState<"all" | "verified" | "pending" | "unstated">("all");
-  /* Whose sales.
-     A deleted account's takings stay on the books — that is the ledger's answer and it is the
-     right one — but they are not this account's trading, and totalling the two was how this
-     page came to report money the operator had never made. The scope stays.
+  /* Whose sales — the one scope this page has (§159).
 
-     The **default** does not. `here` is `earned_here()`, which needs an offer naming a seller
-     this app still holds, and a hand sale never has one: the operator pastes the number into
-     the buyer's chat themselves, so nothing was observed to attribute. On the operator's own
-     machine that is 644 of 659 sales — so opening on `here` showed 15 sales and hid the rest
-     behind an eleven-pixel grey note, and before the offer even recorded its seller (§125) it
-     showed *nothing at all* over a ledger holding $374.54. A page about money opens on the
-     money. */
-  const [who, setWho] = useState<"here" | "all">("all");
-  /* Which account's takings. `null` is "the operator has not chosen on this screen", which is
-     not the same as "" — deliberately every account — so following the default and overriding
-     it stay distinguishable. The default is set on Profile and every page that can be about
-     one account follows it. */
+     It had two: an account picker drawn only when more than one account was *connected*, and
+     an "Every sale / Sold by this app" pair of segments drawn when it was not. On the operator's
+     machine the old account had been signed out rather than deleted, so its 744 sales still
+     counted as "sold by this app" (the offer names a row the app still holds), the picker was
+     hidden (one account connected), and the footer said "64 sold by this app" about a different
+     thing (`source = app`). Three true numbers, two of them under the same words.
+
+     One control now: the account. `null` is "the operator has not chosen on this screen", which
+     is not the same as "" — deliberately every account — so following the connected account
+     and overriding it stay distinguishable. `none` is the sales traceable to no account. */
   const [pickedAccount, setPickedAccount] = useState<string | null>(null);
   const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
-  const connectedAccounts = (sellers.data ?? []).filter((row) => row.authorized);
-  const defaultAccount = connectedAccounts.find((row) => row.is_default);
-  const account = pickedAccount ?? defaultAccount?.phone ?? "";
-  /* One account beats the two-population scope: naming an account *is* a scope, and a
-     narrower one. `here` stays for "any account this app still holds", which is the question
-     §126 built the segments for and is still the right one with no account chosen. */
-  const seller = account || (who === "here" ? "here" : undefined);
+  const accounts = sellers.data ?? [];
+  const followed = effectiveDefault(accounts);
+  const account = pickedAccount ?? followed?.phone ?? "";
+  const seller = account || undefined;
   const [reconciling, setReconciling] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -164,7 +158,7 @@ export function SalesPage() {
   // nothing on screen to say so. That is the wrong failure for the page whose stated job is
   // "the only place a buyer quietly paying less than it promised becomes visible".
   const sales = useQuery({
-    queryKey: ["sales", days, who, account],
+    queryKey: ["sales", days, account],
     queryFn: async () => {
       const first = await api.sales({ from_: from, page_size: 200, seller });
       const items = [...first.items];
@@ -177,18 +171,16 @@ export function SalesPage() {
     },
   });
   const summary = useQuery({
-    queryKey: ["sales-summary", days, who, account],
+    queryKey: ["sales-summary", days, account],
     queryFn: () => api.salesSummary({ from_: from, seller }),
   });
-  /* The two populations, whichever scope is showing.
-     `elsewhere_count` is computed without the scope filter — it is always "sales in the window
-     not traceable to an account held here" — so the other half is arithmetic either way, and
-     both numbers can sit on the control instead of one of them being a footnote. */
-  const elsewhere = summary.data?.elsewhere_count ?? 0;
-  const attributed = Math.max(
-    0,
-    (summary.data?.count ?? 0) - (who === "all" ? elsewhere : 0),
-  );
+  /* Every choice the picker offers, with its count — computed by the server over the whole
+     window regardless of the scope, so the numbers on the options do not move when one is
+     chosen. Accounts with nothing in the window are still offered, at zero. */
+  const byAccount = summary.data?.by_account ?? [];
+  const unattributed = byAccount.find((row) => row.phone === null)?.count ?? 0;
+  const everyCount = byAccount.reduce((sum, row) => sum + row.count, 0);
+  const quiet = accounts.filter((row) => !byAccount.some((entry) => entry.phone === row.phone));
   /* What the window is actually made of, in the words the operator asked the question in:
      "is this still showing the previous account's data?". `elsewhere_count` answers a
      different question — how many name no account held here — and lumps a sale reconstructed
@@ -506,70 +498,55 @@ export function SalesPage() {
         tools={
           <>
             {/* Whose sales, on the left: it decides what the rest of the row is about.
-                Follows the default account set on Profile until the operator chooses here, and
-                is only drawn where there is a choice to make. */}
-            {connectedAccounts.length > 1 && (
-              <>
-                <span className="w-[190px] shrink-0">
-                  <select
-                    className={selectClass}
-                    aria-label="Show sales earned through"
-                    title="Only a sale whose offer names this account is counted. A hand sale has no observed seller, and a sale reconstructed from a deleted account's chat names one this app no longer holds — neither is claimed for whoever is selected here."
-                    value={account}
-                    onChange={(event) => setPickedAccount(event.target.value)}
-                  >
-                    <option value="">Every account</option>
-                    {connectedAccounts.map((row) => (
-                      <option key={row.phone} value={row.phone}>
-                        {row.label || row.phone_masked}
-                        {row.is_default ? " · default" : ""}
+                Follows the connected account until the operator chooses here. Every account
+                the app holds is offered — a signed-out one included, and said so, because its
+                sales are on the books and this is where "then whose are the rest" is
+                answered — and so are the sales traceable to no account at all. Each choice
+                carries its count, so the question is answered before it is asked. */}
+            {(byAccount.length > 0 || accounts.length > 0) && (
+              <span className="w-[280px] shrink-0">
+                <select
+                  className={selectClass}
+                  aria-label="Show sales through"
+                  title="A sale is counted for the account whose offer names it. A signed-out account keeps its rows and its history. A sale reconstructed from a deleted account's chat, or recorded by hand with no observed seller, is traceable to no account and is offered as its own choice."
+                  value={account}
+                  onChange={(event) => setPickedAccount(event.target.value)}
+                >
+                  {byAccount
+                    .filter((row) => row.phone !== null)
+                    .map((row) => (
+                      <option key={row.phone ?? ""} value={row.phone ?? ""}>
+                        {row.label} · {row.authorized ? "connected" : "signed out"}
+                        {row.authorized && row.is_default ? " · default" : ""} ({row.count})
                       </option>
                     ))}
-                  </select>
-                </span>
-              </>
+                  {quiet.map((row) => (
+                    <option key={row.phone} value={row.phone}>
+                      {accountName(row)} · {STATE_WORD[row.state]} (0)
+                    </option>
+                  ))}
+                  {unattributed > 0 && (
+                    <option value="none">Not traceable to an account ({unattributed})</option>
+                  )}
+                  <option value="">Every account ({everyCount})</option>
+                </select>
+              </span>
             )}
-
-            {/* Offered only when both sides hold something, and only with no account named:
-                picking one *is* a scope, and a narrower one, so the segments would then be
-                offering to widen a choice the operator just made. If every sale is attributed,
-                or none is, the choice decides nothing and the counts on it would be a row of
-                zeroes explaining an option that does not apply. */}
-            {!account && elsewhere > 0 && attributed > 0 && (
-              <>
-                <span className="mx-1 h-4 w-px bg-line" />
-                <span className="text-[11.5px] text-muted">Scope</span>
-                {/* Both numbers on the control itself. The split used to live in a note beside
-                    it, at eleven pixels in the faint ink, which is where the operator did not
-                    read it and concluded the page was empty. */}
-                <Segmented
-                  value={who}
-                  onChange={(next) => setWho(next as "here" | "all")}
-                  options={[
-                    { value: "all", label: "Every sale", count: attributed + elsewhere },
-                    { value: "here", label: "Sold by this app", count: attributed },
-                  ]}
-                />
-                {/* Where the rows came from, not just how many name a held account.
-                    "Every sale 659 / Sold by this app 15" is true and still leaves the
-                    operator asking what the other 644 are — and on this machine 642 of them
-                    were read out of the ninety-day history of a Telegram account that has
-                    since been deleted. `elsewhere_count` cannot say that: a reconstructed sale
-                    and a hand sale both have a NULL seller, for different reasons. `source` is
-                    a typed column that knows, so the line says it. */}
-                <span
-                  className="text-[11px] text-faint"
-                  title={
-                    "Sold by this app: the sale's offer names a connected account still held here — a run, or a hand sale the record has since matched to an account's own history. " +
-                    "Read from a buyer's chat: reconciliation reconstructed it from ninety days of the buyer's own messages, which may have been read through an account since disconnected — it is on the books and stays there. " +
-                    "Recorded by hand: the operator entered it; the app was never in that conversation."
-                  }
-                >
-                  {who === "here"
-                    ? `${elsewhere} more not traceable to an account held here`
-                    : composition}
-                </span>
-              </>
+            {/* Where the rows came from — `source` is a typed column that knows, and it is the
+                only place the words "sold by this app" appear on the page now: a run or a hand
+                sale the app itself made, as opposed to a sale read back out of a buyer's chat
+                or typed in. Scoped to the account chosen, like every other figure here. */}
+            {composition && (
+              <span
+                className="text-[11px] text-faint"
+                title={
+                  "Sold by this app: a run, or a hand sale made from this app. " +
+                  "Read from a buyer's chat: reconciliation reconstructed it from ninety days of the buyer's own messages, which may have been read through an account since disconnected — it is on the books and stays there. " +
+                  "Recorded by hand: the operator entered it; the app was never in that conversation."
+                }
+              >
+                {composition}
+              </span>
             )}
 
             {/* Window on the right. `ml-auto` pushes it and everything after it to the far
@@ -814,6 +791,11 @@ export function SalesPage() {
             </Panel>
           </div>
 
+          {/* The price up-and-down graph the operator asked for: what each buyer advertised
+              for a country over time, and what this ledger was actually paid there, on one
+              axis. Scoped to the same account and range as everything above it. */}
+          <PricePanel countries={summary.data?.per_country ?? []} days={days} seller={seller} />
+
           {/* A fixed height, ~15 dense rows tall (`DataTable` is `h-full` and scrolls its own
               body, so it needs a bounded parent). In the old fill layout the table took only the
               viewport's leftover — five or six rows on a laptop; now it always shows a proper page
@@ -951,20 +933,22 @@ function Window({ sale, nowMs }: { sale: SaleRow; nowMs: number }) {
       </span>
     );
 
-  // Blocked takes precedence over the clock. The buyer will not verify while our session is
-  // still live on the number (TG GET's "active session … wait 24 hours"), so a countdown is a
-  // false promise — the money cannot come until the account is signed out. This is the state
-  // the operator most needs to see, and the one the old Window column showed as "overdue".
+  // Blocked takes precedence over the clock. The buyer found a live session on the number
+  // (TG GET's "active session … wait 24 hours") and restarted its clock. That session is not
+  // this app's — the app signs out seconds after the receipt, and the record proves it — it is
+  // another device's, the registrator's as a rule, which the buyer's own login can only end
+  // once it is a day old (D57). This column used to say "sign out", and sent the operator
+  // looking for a sign-out bug that was not there.
   if (sale.blocked_at) {
     const until = sale.verification_deadline_at
-      ? ` The buyer said it would wait until ${new Date(sale.verification_deadline_at).toLocaleString()}.`
-      : "";
+      ? ` It looks again at ${new Date(sale.verification_deadline_at).toLocaleString()}.`
+      : " It looks again after 24 hours.";
     return (
       <span
         className="text-[11.5px] font-semibold text-bad"
-        title={`The buyer will not verify while your session is still live on this number — sign the account out.${until}`}
+        title={`The buyer found another device signed in to this number — not this app, which signed out at the receipt.${until}`}
       >
-        blocked · sign out
+        blocked · another device
       </span>
     );
   }

@@ -40,6 +40,9 @@ class Job:
     :func:`rearm_vault_jobs` clears these clocks the moment the vault opens, so the next tick
     schedules them for real. See ``services/auth.unlock``.
     """
+    interval_setting: str | None = None
+    """A Site Settings key whose value, in seconds, replaces ``every`` at runtime (**D61**).
+    The declared ``every`` is then only the shape of the job; the operator sets the pace."""
 
 
 JOBS: tuple[Job, ...] = (
@@ -66,12 +69,14 @@ JOBS: tuple[Job, ...] = (
         kind="sync_prices_all",
         every=timedelta(hours=1),
         payload={},
+        interval_setting="price_refresh_seconds",
         description="Ask each buyer for its prices and read its channels. They move within a day (N17).",
     ),
     Job(
         kind="sync_price_channels",
         every=timedelta(seconds=60),
         payload={},
+        interval_setting="price_channel_seconds",
         description="Near-real-time prices: read only what is new in the buyers' price channels "
         "every minute (incremental). Bots stay hourly — a channel post is live, a bot ask is not.",
     ),
@@ -115,6 +120,22 @@ JOBS: tuple[Job, ...] = (
         payload={},
         needs_vault=True,
         description="Encrypted database and vault snapshot.",
+    ),
+    Job(
+        kind="prune_login_history",
+        every=timedelta(days=1),
+        payload={},
+        description="Drop sign-in attempts older than the retention window. The totals on "
+        "each person's account are kept; only the per-attempt rows go.",
+    ),
+    Job(
+        kind="possession_sweep",
+        every=timedelta(hours=1),
+        payload={},
+        needs_vault=True,
+        description="Make shared stock ours alone (D57): release the Waiting accounts whose "
+        "day is up, and sign the other devices out of every sellable account Telegram will "
+        "now allow it on — one task per account, through its own connection.",
     ),
 )
 
@@ -182,6 +203,18 @@ def enabled(kind: str) -> bool:
     return True if key is None else bool(app_settings.value(key))
 
 
+def every(job: Job) -> timedelta:
+    """The job's pace right now: the operator's setting when it has one, else as declared."""
+    if job.interval_setting is None:
+        return job.every
+    from .services import app_settings
+
+    try:
+        return timedelta(seconds=max(1.0, float(app_settings.value(job.interval_setting))))
+    except Exception:  # pragma: no cover - a bad setting must not stop the scheduler
+        return job.every
+
+
 def due(session: Session) -> list[Job]:
     now = utcnow()
     out: list[Job] = []
@@ -189,9 +222,35 @@ def due(session: Session) -> list[Job]:
         if not enabled(job.kind):
             continue
         last = get_last_run(session, job.kind)
-        if last is None or now - last >= job.every:
+        if last is None or now - last >= every(job):
             out.append(job)
     return out
+
+
+HEARTBEAT_KEY = "worker.heartbeat"
+
+
+def heartbeat(session: Session) -> None:
+    """The scheduler's own pulse, once a tick — so a worker that stopped is a fact with a
+    date rather than an absence (**D61**). Read by ``/health`` and the notices."""
+    stamp = utcnow().isoformat().replace("+00:00", "Z")
+    row = session.get(SettingRow, HEARTBEAT_KEY)
+    if row is None:
+        session.add(SettingRow(key=HEARTBEAT_KEY, value=stamp, updated_by="scheduler"))
+    else:
+        row.value = stamp
+
+
+def last_heartbeat(session: Session):
+    row = session.get(SettingRow, HEARTBEAT_KEY)
+    if row is None or not row.value:
+        return None
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(str(row.value).replace("Z", "+00:00"))
+    except ValueError:  # pragma: no cover
+        return None
 
 
 def schedule_due(session: Session) -> list[str]:
@@ -200,6 +259,7 @@ def schedule_due(session: Session) -> list[str]:
     from .worker import enqueue
 
     scheduled: list[str] = []
+    heartbeat(session)
     for job in due(session):
         enqueue(session, job.kind, job.payload, idempotency_key=None)
         mark_ran(session, job.kind)
@@ -214,11 +274,11 @@ def status(session: Session) -> list[dict]:
     return [
         {
             "kind": job.kind,
-            "every_seconds": int(job.every.total_seconds()),
+            "every_seconds": int(every(job).total_seconds()),
             "description": job.description,
             "last_run": (last := get_last_run(session, job.kind)) and last.isoformat(),
             "age_seconds": int((now - last).total_seconds()) if last else None,
-            "due": enabled(job.kind) and (last is None or (now - last) >= job.every),
+            "due": enabled(job.kind) and (last is None or (now - last) >= every(job)),
             "enabled": enabled(job.kind),
         }
         for job in JOBS

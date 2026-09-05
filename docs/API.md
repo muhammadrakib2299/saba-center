@@ -24,37 +24,85 @@ were remote, so exposing it later is a deployment change rather than a rewrite.
 
 ## 2. Authentication
 
-A passphrase set on first run, exchanged for an `HttpOnly`, `SameSite=Strict` session cookie.
-Mutating requests also require `X-Requested-With: tg-sell` and a localhost `Host` — together
-these defeat classic CSRF and DNS rebinding, the realistic browser-borne attacks on a
-localhost service. The server binds to `127.0.0.1` only.
+Two credentials, two jobs. The **vault passphrase** unwraps the data key for the process —
+it is the access key to the machine's secrets and it stays exactly that
+([`SECURITY.md`](SECURITY.md#3-secrets-at-rest)). A **person** signs in with their username
+or email and their own password, and that is what a session names. A session is still an
+`HttpOnly`, `SameSite=Strict` cookie held in memory; mutating requests also require
+`X-Requested-With: tg-sell` and a localhost `Host` — together these defeat classic CSRF and
+DNS rebinding, the realistic browser-borne attacks on a localhost service. The server binds to
+`127.0.0.1` only.
+
+**An installation nobody has claimed yet** — a vault and no `users` row — signs in with the
+passphrase alone, exactly as it did before people existed (**D55**). `/auth/claim` is how the
+first person becomes its owner; from then on `/auth/unlock` opens the vault for the process and
+issues no session, and `/auth/login` is the way in.
 
 ```
-POST /auth/setup   {passphrase}   → first run only: choose the passphrase that protects
-                                    the vault, then unlock in the same call
-POST /auth/unlock  {passphrase}   → cookie; unlocks the vault key for the process
-POST /auth/lock                    → clears the cookie; drops the key from memory
-POST /auth/2fa/verify              {code} → the second step after an unlock when 2FA is
-                                   enrolled. A TOTP code or a one-time recovery code. Issues
-                                   the session on success; five wrong codes re-lock the vault
-GET  /auth/2fa                     → {enrolled, recovery_codes_left} — the Settings panel state
-POST /auth/2fa/setup               → {pending_id, secret, uri, qr_svg, recovery_codes} — begins
-                                   enrolment; nothing is sealed until /confirm. Recovery codes
-                                   are shown once, here
-POST /auth/2fa/confirm             {pending_id, code} → seals the secret once the authenticator
-                                   is proven. The TOTP secret and recovery-code hashes are sealed
-                                   with the passphrase-derived key — never stored in the clear
-POST /auth/2fa/disable             → removes the second factor; unlock returns to passphrase-only
 GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,
-                                   client_ip, client_label, device} — the last three are
-                                   real facts about this connection for the footer:
+                                   twofa_enrolled, twofa_required, twofa_pending_id,
+                                   users_exist, login_required, claim_required, user,
+                                   client_ip, client_label, device} — `user` is the person
+                                   behind the session (null for a passphrase-only one);
                                    `client_label` is "Local" for a loopback/private address
-                                   (never an invented city), `device` is a coarse
-                                   "Chrome on Windows" from the User-Agent
+                                   (never an invented city), `device` a coarse "Chrome on
+                                   Windows" from the User-Agent
+POST /auth/setup   {passphrase, username?, email?, phone?, password?, full_name?}
+                                   → first run only: the passphrase that protects the vault
+                                   and, given the owner fields, the owner in the same call.
+                                   The older passphrase-only shape still works; the screen
+                                   then invites a claim
+POST /auth/unlock  {passphrase}   → opens the vault for the process. With no people yet this
+                                   is the whole sign-in and a session comes back; with people
+                                   it issues nothing and the response says `login_required`
+POST /auth/login   {identifier, password, passphrase?}
+                                   → cookie. `identifier` is a username or an email, either
+                                   case; `passphrase` is needed only while the vault is
+                                   locked (401 `auth.vault_locked` says so). A wrong pair is
+                                   401 `auth.invalid_credentials` and says nothing more; too
+                                   many of them are 429 `auth.rate_limited` for the lockout
+                                   window. Every attempt is written to `login_events`. A
+                                   person with a second factor gets `twofa_required` and a
+                                   `twofa_pending_id` back and finishes at /2fa/verify
+POST /auth/claim   {username, email, phone, password, full_name?}
+                                   → the first person becomes the owner of an installation
+                                   that has a vault and nobody. Once: 409 afterwards. Every
+                                   passphrase-only session ends; the owner's own begins. An
+                                   installation-wide second factor moves onto the owner
+POST /auth/logout                  → ends this browser's session and stamps `logout_at` on
+                                   its `login_events` row. The vault locks with the last
+                                   session, as it always has
+POST /auth/lock                    → drops the key from memory and ends **every** session.
+                                   Needs `vault.lock` (owners and admins); audited
+POST /auth/2fa/verify              {code, pending_id?} → the second step. With `pending_id`
+                                   (or the pending cookie) it finishes a person's sign-in
+                                   against *their* sealed factor — a TOTP code or one of
+                                   their recovery codes; five wrong codes discard the
+                                   sign-in. Without one it is the unclaimed installation's
+                                   factor, unchanged: five wrong codes re-lock the vault
+GET  /auth/2fa                     → {enrolled, recovery_codes_left} — the signed-in person's
+                                   own factor
+POST /auth/2fa/setup               → {pending_id, secret, uri, qr_svg, recovery_codes} — begins
+                                   enrolment for the signed-in person; nothing is sealed
+                                   until /confirm. Recovery codes are shown once, here
+POST /auth/2fa/confirm             {pending_id, code} → seals the secret on the person's row
+                                   (`users.twofa_enc`, AAD `users:twofa:<id>`) once the
+                                   authenticator is proven. Never stored in the clear
+POST /auth/2fa/disable             → removes the signed-in person's second factor
+GET  /auth/sessions                → every live session of the person asking — device,
+                                   address, since, expiry — with this one marked `current`.
+                                   Facts from memory, never invented
+POST /auth/sessions/revoke-others  → {revoked} — sign out everywhere else; this browser
+                                   keeps its session
 ```
 
-The passphrase also unlocks the secret key ([`SECURITY.md`](SECURITY.md#3-secrets-at-rest)),
-so a locked app cannot be made to sell anything.
+**Roles and permissions.** Every route that changes something consequential carries a
+`require_permission(...)` dependency and answers 403 `auth.forbidden` without the key. The
+keys, what each role carries and how a grant adds to a role are in
+`services/permissions.py` and are served by `GET /permissions`; the browser reads them only to
+decide what to draw. A passphrase-only session holds every key. A person signed in with a
+temporary password can reach nothing but `/auth/*` and `/me*` until they change it (403
+`auth.password_change_required`).
 
 ## 3. Redaction is a layer, not a habit
 
@@ -83,7 +131,28 @@ GET    /accounts/{phone}         account + last 20 events. *Not* offer history �
                                  buyer a country is worth most to comes from
                                  /accounts/{phone}/readiness, separately
 POST   /accounts/{phone}/verify  → 202 task; also fetches the profile photo and
-                                 counts the account's chats while it is connected
+                                 counts the account's chats while it is connected, and
+                                 records the other devices signed in to it — device,
+                                 app, address, date — beside the count (**D57**)
+POST   /accounts/{phone}/sessions/end
+                                 → 202 task. Signs every other device out of the account
+                                 from its own connection and re-reads the list (**D57**).
+                                 The result says how many were ended, how many are left,
+                                 and — when Telegram refused because our own session is
+                                 under a day old — from when it will allow it
+                                 (`too_young_until`). Before a hand-over only; a sold
+                                 account is 409. Needs `sell.run`
+POST   /accounts/{phone}/cloud-password/reset
+                                 → 202 task. Asks Telegram to remove the account's cloud
+                                 password from its own signed-in session (**D59**). The first
+                                 answer starts Telegram's seven-day timer and parks the
+                                 account as Waiting · `twofa_reset` with the date; the hourly
+                                 sweep asks again on the day, and Telegram's *ok* puts it
+                                 back sellable and re-verified. 409 for a sold account or one
+                                 with no password. Needs `inventory.write`
+POST   /accounts/{phone}/cloud-password/cancel
+                                 → 202 task. Withdraws a pending reset; the account goes back
+                                 to `locked_2fa`. 409 when nothing is pending
 GET    /accounts/{phone}/photo   the stored profile photo as image/jpeg, no-store.
                                  404 is a real answer and the drawer draws it
 GET    /accounts/{phone}/files   both of the account's own files, read from the vault at
@@ -100,9 +169,11 @@ POST   /accounts/{phone}/reveal/{field}  one stored secret, by name — `api_has
                                  deliberate act, and it writes an audit line.
                                  Never a field on the account detail: a secret
                                  nobody asked for never crosses the wire
-POST   /accounts/bulk            {action, phones[], reason?}. action ∈ verify · refresh_exit ·
-                                 hold · release · quarantine · frozen · banned · dead ·
-                                 deleted · waiting · duplicate.
+POST   /accounts/bulk            {action, phones[], reason?, until?}. action ∈ verify ·
+                                 refresh_exit · hold · release · quarantine · frozen ·
+                                 banned · dead · deleted · waiting · duplicate. `until` is
+                                 for `waiting` only: when the wait ends, and the hourly
+                                 sweep puts the account back on that date (**D57**).
                                  `refresh_exit` gives an unreachable account a fresh kookeey exit
                                  (a new IP in its own country) and re-verifies it — a proved
                                  sign-in turns it sellable on its own. The six fates set an
@@ -368,7 +439,11 @@ POST   /tasks/{id}/dismiss       accept that a DEAD task will not succeed, and s
 ```
 GET    /buyers                       + offerable counts, price freshness, live_runs_enabled,
                                        peer status, transport, each buyer's own books per
-                                       connected account
+                                       connected account, and `sales_by_account[]` — our sales
+                                       and offers with the buyer per account they went through
+                                       (`phone: null` for none), so a card scoped to the
+                                       connected account shows that account's trading rather
+                                       than the installation's all-time figure (§159)
 GET    /buyers/{key}                 one buyer, same shape as a row of the list
 PATCH  /buyers/{key}                 {active, live_runs_enabled, requires_sign_out,
                                      short_name, notes}. `short_name` is the buyer where
@@ -403,6 +478,15 @@ POST   /buyers/{key}/prices/refresh  ask one buyer now, through the connected ac
 POST   /buyers/{key}/prices          paste a /list or /cap reply in
 GET    /prices/alerts                drops, disappearances, parse failures
 POST   /prices/alerts/{id}/ack       acknowledge one, so the panel can be cleared
+GET    /prices/history               ?country=es&days=30&buyer=&seller=  one country, every
+                                     buyer, as a step through time: consecutive equal
+                                     observations collapse into one point, the last point is
+                                     the price now — plus the priced sales made there in the
+                                     window, scoped like the Sales page (**D58**, **M13**)
+GET    /prices/changes               ?hours=24  the last move per buyer × country inside the
+                                     window, newest first: from, to, when, direction
+GET    /prices/sparklines            ?days=30  daily closes per `buyer:country`, oldest first,
+                                     a day with no observation carrying the last one forward
 ```
 
 The buyer × country matrix is `POST /sell/overview`, not a `/prices/matrix` — it takes a
@@ -473,9 +557,14 @@ GET    /sales                    ?from=&to=&buyer=&country=&seller=&status=&pric
                                  and `blocked_at` — the last set when the buyer will not verify
                                  while our session is live (TG GET's active-session "wait 24
                                  hours"), so the Window reads "blocked — sign out". CSV too.
-                                 `seller=here` narrows to the accounts this app still holds; a
-                                 deleted account's sales stay on the books by design, and
-                                 without this they read as the current account's trading.
+                                 `seller` takes four shapes: omitted (every sale), `here`
+                                 (through any account this app still holds — a signed-out
+                                 one included, since its row and history stay), `none`
+                                 (through no account: reconstructed from a deleted account's
+                                 chat, or recorded by hand with no observed seller), or one
+                                 account's phone. A deleted account's sales stay on the books
+                                 by design, and without a scope they read as the current
+                                 account's trading.
                                  `status` ∈ verified · pending · blocked · rejected, and
                                  `priced` ∈ priced · unstated — the same definitions the
                                  summary counts with, so a figure on a tile opens as rows.
@@ -490,9 +579,14 @@ GET    /sales                    ?from=&to=&buyer=&country=&seller=&status=&pric
 GET    /sales/summary            ?from=&to=&seller=  → {count, gross_cents, net_cents,
                                  verified_*, pending_*, blocked_*, rejected_*, quoted_*,
                                  adjustments_cents, unpriced_count, unpriced_verified_count,
-                                 elsewhere_count, per_buyer[], per_country[]}. Takes the same
-                                 `seller` filter as the list, or the tiles describe a different
-                                 population from the table under them.
+                                 elsewhere_count, by_source{}, by_account[], per_buyer[],
+                                 per_country[]}. Takes the same `seller` filter as the list, or
+                                 the tiles describe a different population from the table
+                                 under them. `by_account` is the window split by the account
+                                 it went through — **unfiltered**, one entry per account with
+                                 `authorized` and `is_default`, plus a `phone: null` entry for
+                                 the sales traceable to none — so the account picker can print
+                                 every choice with its count before one is chosen (§159)
                                  **Money is split by what has happened to it.** `gross_cents`
                                  is every sale added together — *what was agreed* — and reads
                                  as *what came in*; the two differ by every sale still inside
@@ -659,7 +753,10 @@ GET    /sellers/{phone}/conversations/export.json  ?scan_id=  the same rows type
                                  with the account and the scan alongside
 GET    /health                   version, safe mode, vault, worker, queue depth, accounts,
                                  `sellable` (live stock — what the rail badges Inventory
-                                 with) and `open_quarantine` (in **numbers**, not files)
+                                 with) and `open_quarantine` (in **numbers**, not files);
+                                 since **D61** also `worker_heartbeat_at` (the scheduler's
+                                 last tick), `schema_revision`, `db_size_bytes`,
+                                 `disk_free_bytes`, `backups_count`, `last_backup_at`
 GET    /jobs                     every scheduled job with its age and whether it is due
 GET    /tasks/{id}               one task's state, result and `acknowledged_at` — what the
                                  UI polls
@@ -673,7 +770,65 @@ GET    /onboarding               the five steps from an empty app to a live sale
 GET    /audit                    ?entity=&action=&actor=&q=&from=&to=               (I8)
 GET    /audit/actions            the action names actually present, for the filter
 POST   /backup                   → 202 task: an **encrypted** database + vault snapshot
+GET    /backups                  every encrypted file in `data/backups`, newest first —
+                                 name, kind, bytes, date. Never a byte of a file
 ```
+
+### People
+
+Who can sign in, what they may do, how they are grouped, and every time anyone tried. Every
+guard is in `services/users.py`, on the server: nobody edits their own standing, an admin is
+managed only by an owner, an owner only by an owner, and the last active owner cannot be
+deactivated, demoted or removed. The password never appears in any response — the one
+exception, the *temporary* password a reset mints, is shown once and audited without it.
+
+```
+GET    /permissions              every permission key with its label, description, whether it
+                                 is owner-only, and the roles that carry it
+GET    /users                    ?q=&role=&status=&team=&page=&page_size= — needs
+                                 `users.read`. `q` matches username, email, name and phone
+POST   /users                    {username, email, password, phone?, full_name?, team?,
+                                 role?, extra_permissions?, must_change_password?} → 201. Needs
+                                 `users.manage`; `admin` needs `users.manage_admins`, `owner`
+                                 an owner, grants `permissions.manage`. The password is
+                                 temporary by default — they choose their own at first sign-in
+GET    /users/{id}               one person, with resolved `permissions`, counters and the
+                                 team label (**D60**: a label, never a permission)
+PATCH  /users/{id}               {username?, email?, phone?, full_name?, team?, role?,
+                                 extra_permissions?, active?} — each guarded on its own
+POST   /users/{id}/activate
+POST   /users/{id}/deactivate    their sessions end now, not at their next sign-in
+DELETE /users/{id}               soft: the row stays (history names it), the name and the
+                                 address are freed. Sessions end
+POST   /users/{id}/reset-password
+                                 → {user_id, username, temporary_password} shown once; their
+                                 sessions end and they must change it. There is no email
+                                 transport on a loopback desktop tool — the owner hands it over
+GET    /users/{id}/avatar        the picture, or 404 meaning initials
+GET    /users/{id}/login-history ?status=&page=&page_size= — needs `audit.read`
+GET    /users/{id}/login-stats   totals, firsts, lasts, lockout, devices seen, and `daily` — the
+                                 last thirty days, every day present — needs `audit.read`
+GET    /login-history            ?user_id=&status=&q=&from_=&to=&page=&page_size= — everyone's
+                                 attempts, newest first. Needs `audit.read`
+GET    /login-history/stats      installation-wide figures: signed in / failed / locked out
+                                 over 24h, 7d and all time; people signed in this week;
+                                 names that matched nobody this week
+
+GET    /me                       the signed-in person. 409 for a passphrase-only session
+PATCH  /me                       {username?, email?, phone?, full_name?} — never role or
+                                 standing; a `role` in the body is ignored
+POST   /me/password              {current_password, new_password} → the old one proves it is
+                                 you; every *other* session of yours ends
+GET    /me/avatar                PUT /me/avatar (multipart `file`, PNG or JPEG under 1 MB,
+                                 checked by its bytes) · DELETE /me/avatar
+PUT    /me/avatar
+DELETE /me/avatar
+GET    /me/login-activity        {stats, recent, sessions} — your figures (with the thirty-day
+                                 `daily` series the activity tab draws), your last twenty
+                                 attempts, every session you hold right now
+```
+
+A team is grouping and nothing more: a permission belongs to a person, never to a team.
 
 ### Site settings
 
@@ -682,7 +837,11 @@ in `services/app_settings.DEFINITIONS`: a key with no definition there has no ro
 all, which is why the kookeey pair, `TGSELL_PASSPHRASE` and the seller api hash cannot be read
 or written through this API — `PUT /settings/kookeey_master_password` is a 404, not a
 redaction. Resolution order is **database override → `.env` → the code's default**, so an
-installation nobody has touched still behaves exactly as its file says.
+installation nobody has touched still behaves exactly as its file says. Fifteen keys in five
+sections — safety, **selling** (`sole_possession_before_handover`, `offer_shared_accounts`,
+**D57**), **prices** (`price_channel_seconds`, `price_refresh_seconds`,
+`price_drop_alert_percent` — the scheduler and the alert read them live, **D61**), security,
+backup.
 
 ```
 GET    /settings                 every changeable setting: its value now, the `.env` default
@@ -690,15 +849,24 @@ GET    /settings                 every changeable setting: its value now, the `.
                                  accepts, and the name — never the value — of its variable
 PUT    /settings/{key}           {value} → the setting. Validated against the definition's
                                  own type and bounds (422 with the reason, and no row
-                                 written); audited in the same transaction as the change.
-                                 Takes effect immediately — `safe_mode` moves the guard in
-                                 `services/safety.active()`, not just the display
+                                 written); audited in the same transaction as the change,
+                                 under the signed-in person's name. Takes effect immediately
+                                 — `safe_mode` moves the guard in `services/safety.active()`,
+                                 not just the display. Needs `settings.manage`; turning a
+                                 `danger_off` setting **off** additionally needs the owner-only
+                                 `safety.override`
 DELETE /settings/{key}           drop the override, so `.env` decides again
 ```
 
 ## 5. Destructive endpoints and the confirmation token
 
 Exactly one endpoint can destroy credentials: `POST /sell/runs` with `dry_run=false`.
+
+One more is destructive for *other people's* sessions and never for ours:
+`POST /accounts/{phone}/sessions/end`, and the same step inside a live run and a hand-sale
+(**D57**). It ends the registrator's login, or an earlier buyer's attempt, from the account's
+own connection — before the number goes out, when no buyer has a session it could touch —
+and it is refused for a sold account. Audited under `account.sessions_ended`.
 
 ```
 preview → confirm_token = HMAC(server_key, {account_id_set_hash, buyer_id, limit, issued_at})
@@ -744,43 +912,43 @@ Status mapping: `400` malformed · `401` locked · `403` role · `404` missing �
 conflict (the common one) · `422` semantic validation · `429` local rate limit · `503` worker
 down or breaker open.
 
-## 7. WebSocket — **specified, not built**
+## 7. Live events — server-sent, built 2026-09-05
 
-> Nothing below exists. There is no `/events` route, no event bus and no socket client:
-> `websocket` appears zero times in the Python and zero times in the TypeScript. The UI
-> polls instead, with `refetchInterval` on the queries that need to be live, and every
-> screen is correct without it — which is why this went unnoticed for so long.
->
-> It is kept here because the event shapes are the right ones and this is the design to
-> build against, not because any of it is running. **ARCHITECTURE §9** and **UI-UX §7**
-> (the "Degraded — live updates reconnecting" state) describe the same unbuilt thing.
+Every screen polls on a timer and is correct without this; what the stream adds is latency
+(**D58**). `GET /events` is one direction, cookie-authenticated, same origin, and read off the
+same tables the worker writes — every two seconds from a cursor opened at connect, so nothing
+old is replayed. The browser treats each event as **refetch this**, never as the fact: a
+`price.updated` invalidates the price queries, it does not patch a cell. If the stream drops
+the timers are still there and the screen stays correct. **No command travels this way** —
+every action is an HTTP request with an audit trail.
 
 ```
-GET /api/v1/events        (cookie-authenticated, same origin only)
+GET    /events                   text/event-stream. `hello` first, then one frame per fact,
+                                 and a comment line every fifteen quiet seconds
 ```
 
-```jsonc
-{"type":"run.started",      "run_id":41,"buyer":"tglion","dry_run":false,"count":18}
-{"type":"offer.state",      "run_id":41,"offer_id":903,"phone_masked":"90537…445",
-                            "state":"awaiting_reply","stage_ms":12400}
-{"type":"offer.classified", "run_id":41,"offer_id":903,"verdict":"sold",
-                            "price_cents":64,"quoted_price_cents":70,"signed_out":true}
-{"type":"run.paused",       "run_id":41,"reason":"country_full","country":"th"}
-{"type":"run.finished",     "run_id":41,"sold":11,"duplicate":1,"failed":3,"unknown":3,
-                            "earned_cents":704,"expected_cents":770}
-{"type":"import.progress",  "import_id":7,"done":24,"total":31,"duplicates":2,"quarantined":1}
-{"type":"account.verified", "phone_masked":"90537…445","liveness":"alive"}
-{"type":"price.updated",    "buyer":"tglion","country":"ru","price_cents":140,"source":"channel"}
-{"type":"price.alert",      "buyer":"tg_get2","country":"th","code":"drop","from":55,"to":35}
-{"type":"balance.updated",  "buyer":"newone","balance_cents":0,"pending_cents":120}
-{"type":"proxy.health",     "proxy_id":2,"health":"degraded","fail_count":3}
-{"type":"alert",            "level":"warning","code":"otp_failure_rate",
-                            "message":"4 of 5 offers to TH had no login code"}
+```
+event: hello           {"type":"hello","at":"…","poll_seconds":2}
+event: price.updated   {"type":"price.updated","buyer":"tglion","country":"ru",
+                        "price_cents":140,"from_cents":100,"source":"channel","at":"…"}
+event: price.alert     {"type":"price.alert","id":9,"buyer":"tg_get2","country":"th",
+                        "code":"price_drop","detail":"TH fell 36%","from_cents":55,"to_cents":35}
+event: sale.recorded   {"type":"sale.recorded","id":884,"buyer":"tglion","country":"es",
+                        "phone_masked":"34600…214","price_cents":90,"source":"app","at":"…"}
+event: run.finished    {"type":"run.finished","run_id":41,"buyer":"tglion","state":"completed",
+                        "dry_run":false,"sold":11,"failed":3,"earned_cents":704}
 ```
 
-Client → server: `{"type":"ping"}` only. **The socket carries no commands** — every action is
-an HTTP request with an audit trail. If it drops, the UI falls back to polling and stays
-correct.
+A `price.updated` is a history row whose price differs from the last one the stream saw for
+that buyer × country: sixty identical channel reads an hour send nothing. The frontend hook is
+`api/live.ts`; the Prices page shows the feed's state as a dot (*live · reconnecting ·
+polling*).
+
+**Not built, and no longer planned as a socket:** `run.started` · `offer.state` ·
+`offer.classified` · `run.paused` · `import.progress` · `account.verified` ·
+`balance.updated` · `proxy.health` · `alert`. The run console polls its own endpoint every
+five seconds and an import its progress at 1.5 s; both are inside the latency the stream
+would buy. Add one of them to `services/live.poll` when a screen actually waits on it.
 
 ## 7b. Specified elsewhere, not built
 

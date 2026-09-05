@@ -68,6 +68,43 @@ export function AccountDrawer({
     onError: (error) => toast.error("Couldn't queue verification", problemOf(error)?.detail),
   });
 
+  const endSessions = useMutation({
+    mutationFn: () => api.endOtherSessions(phone),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["account", phone] });
+      queryClient.invalidateQueries({ queryKey: ["account-readiness", phone] });
+      toast.success("Signing the other devices out", "The list is re-read when it is done.");
+    },
+    onError: (error) => toast.error("Couldn't queue it", problemOf(error)?.detail),
+  });
+
+  const invalidateAccount = () => {
+    queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    queryClient.invalidateQueries({ queryKey: ["account", phone] });
+    queryClient.invalidateQueries({ queryKey: ["account-readiness", phone] });
+    queryClient.invalidateQueries({ queryKey: ["account-stats"] });
+  };
+  const resetPassword = useMutation({
+    mutationFn: () => api.resetCloudPassword(phone),
+    onSuccess: () => {
+      invalidateAccount();
+      toast.success(
+        "Reset requested",
+        "Telegram takes seven days. The account waits, and comes back on its own.",
+      );
+    },
+    onError: (error) => toast.error("Couldn't request it", problemOf(error)?.detail),
+  });
+  const cancelReset = useMutation({
+    mutationFn: () => api.cancelCloudPasswordReset(phone),
+    onSuccess: () => {
+      invalidateAccount();
+      toast.success("Reset cancelled", "The password stays; the account goes back to locked.");
+    },
+    onError: (error) => toast.error("Couldn't cancel it", problemOf(error)?.detail),
+  });
+
   const sellable = data && !["sold", "quarantined"].includes(data.availability);
 
   return (
@@ -129,12 +166,39 @@ export function AccountDrawer({
               {data.dial_code && <span className="ml-2 text-faint">{data.dial_code}</span>}
               {data.country_iso && <span className="ml-1 text-faint">· {data.country_iso.toUpperCase()}</span>}
             </Row>
+            {/* The R2 gap, with its way out. A password we do not hold used to be a dead end
+                — the buyer refuses, the account waits, nobody can do anything — and four of
+                this machine's six Waiting rows were exactly that. Telegram's own reset is
+                seven days from the account's signed-in session (D59). */}
             <Row label="2FA">
-              {data.twofa_present
-                ? data.twofa_password_stored
-                  ? "set · password stored"
-                  : "set · no password stored"
-                : "not set"}
+              {data.waiting_kind === "twofa_reset" ? (
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-warn">
+                    reset requested · completes{" "}
+                    {data.waiting_until ? new Date(data.waiting_until).toLocaleString() : "in 7 days"}
+                  </span>
+                  <Button size="sm" onClick={() => cancelReset.mutate()} loading={cancelReset.isPending}>
+                    Cancel the reset
+                  </Button>
+                </span>
+              ) : data.twofa_present ? (
+                <span className="flex flex-wrap items-center gap-2">
+                  <span>{data.twofa_password_stored ? "set · password stored" : "set · no password stored"}</span>
+                  {!data.twofa_password_stored && data.availability !== "sold" && (
+                    <Button
+                      size="sm"
+                      onClick={() => resetPassword.mutate()}
+                      loading={resetPassword.isPending}
+                      title="Telegram removes the password seven days after it is asked. The account waits as Waiting and comes back sellable on its own."
+                    >
+                      <Icon.Lock size={12} {...ICON} />
+                      Reset the cloud password
+                    </Button>
+                  )}
+                </span>
+              ) : (
+                "not set"
+              )}
             </Row>
           </Section>
 
@@ -149,6 +213,66 @@ export function AccountDrawer({
                 ? `${data.proxy.kind} ${data.proxy.host}:${data.proxy.port}${data.proxy.has_credentials ? " (with credentials)" : ""} · ${data.proxy.health}`
                 : "—"}
             </Row>
+          </Section>
+
+          {/* The devices, not the count. "1 other session" was the whole of what the app could
+              say about the thing a buyer refuses to pay for; the list Telegram returns names
+              the device, the app, the address and the day it signed in — which is how a
+              registrator's leftover is told from a rival buyer. And the button: D57 signs
+              them out before a hand-over, and this is the same act on demand. */}
+          <Section title="Devices" icon={<Icon.Fingerprint size={13} {...ICON} />}>
+            <Row label="Other devices">
+              {data.other_sessions === null ? (
+                <span className="text-faint">not checked — verify to find out</span>
+              ) : data.other_sessions === 0 ? (
+                <span>none at the last check</span>
+              ) : (
+                <span className="text-warn">
+                  {data.other_sessions} signed in at the last check
+                </span>
+              )}
+            </Row>
+            {data.other_sessions_detail.map((device, index) => (
+              <Row key={index} label={index === 0 ? "Which" : ""}>
+                <span className="font-mono text-[11.5px]">
+                  {[device.device, device.app, device.ip, device.country].filter(Boolean).join(" · ")}
+                </span>
+                {device.created_at && (
+                  <span className="ml-2 text-faint">
+                    since <RelativeTime value={device.created_at} />
+                  </span>
+                )}
+              </Row>
+            ))}
+            <Row label="Ours since">
+              <RelativeTime value={data.session_created_at ?? null} />
+            </Row>
+            <Row label="Can sign them out">
+              {data.sessions_endable_at ? (
+                <span>
+                  from {new Date(data.sessions_endable_at).toLocaleString()}
+                  <span className="ml-1 text-faint">— Telegram's one-day rule</span>
+                </span>
+              ) : (
+                "now"
+              )}
+            </Row>
+            {data.waiting_until && (
+              <Row label="Waiting until">{new Date(data.waiting_until).toLocaleString()}</Row>
+            )}
+            {(data.other_sessions ?? 0) > 0 && data.availability !== "sold" && (
+              <div className="mt-2">
+                <Button
+                  size="sm"
+                  onClick={() => endSessions.mutate()}
+                  loading={endSessions.isPending}
+                  disabled={!!data.sessions_endable_at}
+                >
+                  <Icon.LogOut size={12} {...ICON} />
+                  Sign the other devices out
+                </Button>
+              </div>
+            )}
           </Section>
 
           <Section title="Where it came from" icon={<Icon.Upload size={13} {...ICON} />}>

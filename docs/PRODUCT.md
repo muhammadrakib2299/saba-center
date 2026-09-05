@@ -14,7 +14,8 @@ on the web · **[R]** my recommendation · **[Q]** open question
 
 ## 1. In one paragraph
 
-A single operator holds a stock of registered Telegram accounts, each a pair of files: a
+A single operator — since 2026-09-05, a small team, each signing in as themselves (§4) —
+holds a stock of registered Telegram accounts, each a pair of files: a
 Telethon `.session` (the auth key — *the account*) and a `.json` sidecar (phone, device
 fingerprint, proxy, provenance). Three buyer platforms on Telegram purchase these numbers.
 Two are chat bots: the operator's own Telegram account sends a command, the buyer signs in
@@ -84,15 +85,21 @@ code, API and UI.
 
 ## 4. Users and roles
 
-One human **[E]**. The seller account is personal. No team, no tenancy, no approval chain.
+One installation, one vault, and — since 2026-09-05 — the **people** who may sign in to it
+(**D55**). The seller account is still personal; there is no tenancy and no approval chain.
+A person signs in with a username or email and their own password; the vault passphrase
+stays the machine's access key. What a role means is a bundle of named permissions
+(`services/permissions.py`), and a person may carry grants beyond their role.
 
 | Role | When | Sees | Can do |
 |------|------|------|--------|
-| **Operator** | Day one — the only role | Everything except raw secrets (2FA passwords, `api_hash`, proxy and API credentials are redacted) | Import, verify, hold/release, edit buyers, markers, dialogues and prices, connect seller accounts, run dry and live, export |
-| **Viewer** | Only if someone else ever needs numbers **[R, deferred]** | Inventory, sales, runs | Nothing destructive |
-| **Admin** | Only if `Viewer` exists **[R, deferred]** | + settings, audit, vault paths | Retention purges, key rotation |
+| **Owner** | The first person to claim the installation; may make others owners | Everything except raw secrets (revealed one at a time, audited) | Everything, including the three owner-only acts: grant a permission beyond a role, manage admins, turn a protection off |
+| **Admin** | Made by an owner | Everything an owner sees | Everything but the owner-only acts: manage members, reset passwords, change settings, sell, import, connect Telegram accounts, read everyone's history |
+| **Member** | Made by an owner or admin | Every screen, without the People pages | Nothing consequential until granted — each of `sell.run`, `imports.run`, `inventory.write`, … is a named grant an owner can add |
+| **Operator** (passphrase only) | An installation nobody has claimed yet | Everything | Everything — the pre-people behaviour, kept until an owner exists |
 
-Build the *seam* — one `require_role` dependency, a `role` column — and ship one role.
+The one human is still the common case; the seam PRODUCT.md asked for was built, and then
+the people arrived. A team is a label on the person and nothing more (**D60**).
 
 ## 5. The account lifecycle
 
@@ -241,8 +248,10 @@ Numbered so code and tests can cite them.
 - **B36** **The session that stops a buyer paying is usually not ours.** A resold account carries
   the registrator's login; a buyer that requires sole possession refuses while any other session
   is live. The count is read on the same dial that proves the account signs in, reported before
-  the number is handed over, and **never reset by this app** — after a sale the buyer's own
-  session is one of the "others" (**D46**, **Q10**). **[R]**
+  the number is handed over, and — since **D57** — the other devices are **signed out before the
+  hand-over, from the account's own connection, and never after one**: after a sale the buyer's
+  own session is one of the "others" (**D46**). Telegram allows the reset only from a session a
+  day old; a younger one parks the account as *Waiting* until then. **[R]**
 
 ### Accounting
 

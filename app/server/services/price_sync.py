@@ -29,14 +29,13 @@ from datetime import timedelta
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
 from ..domain.errors import ConflictError
 from ..domain.states import SellerRole, SyncRunStatus
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import AccountConversation, Buyer, BuyerChannel, SellerAccount, SyncRun
 from ..infra.telegram import Message, PinnedPeer, VerifyOutcome, get_gateway
-from . import pricing, sync_runs
+from . import app_settings, pricing, sync_runs
 
 log = get_logger("price_sync")
 
@@ -201,7 +200,7 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
     from pathlib import Path
 
     report = SyncReport()
-    next_run = utcnow() + timedelta(seconds=get_settings().price_refresh_seconds)
+    next_run = utcnow() + timedelta(seconds=int(app_settings.value("price_refresh_seconds")))
 
     with session_scope() as session:
         sellers = sellers_for(session, SellerRole.PRICES)
@@ -672,7 +671,7 @@ def staleness(session: Session) -> dict:
 
 
 def due_for_refresh(session: Session, *, max_age: timedelta | None = None) -> list[str]:
-    max_age = max_age or timedelta(seconds=get_settings().price_refresh_seconds)
+    max_age = max_age or timedelta(seconds=int(app_settings.value("price_refresh_seconds")))
     return [
         key
         for key, age in staleness(session).items()

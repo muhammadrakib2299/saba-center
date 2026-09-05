@@ -14,7 +14,7 @@ import asyncio
 import contextlib
 import io
 import re
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -24,6 +24,7 @@ from ...services import safety
 from .gateway import (
     AccountCredential,
     AccountSnapshot,
+    Authorization,
     ChatMessage,
     DialogDetails,
     DialogMeta,
@@ -31,10 +32,12 @@ from .gateway import (
     LoginOutcome,
     LoginStep,
     Message,
+    PasswordReset,
     PinnedPeer,
     ProxySpec,
     SafeModeError,
     ServiceChatState,
+    SessionTooYoung,
     TelegramError,
     VerifyOutcome,
     VerifyResult,
@@ -342,6 +345,25 @@ def _restriction_text(user) -> str:
     return "; ".join(p for p in parts if p)
 
 
+def _as_utc(value) -> datetime | None:
+    if not isinstance(value, datetime):
+        return None
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def _authorization(entry) -> Authorization:
+    """One row of ``account.getAuthorizations``, reduced to what the Devices screen shows."""
+    return Authorization(
+        device=str(getattr(entry, "device_model", "") or ""),
+        app=str(getattr(entry, "app_name", "") or ""),
+        ip=str(getattr(entry, "ip", "") or ""),
+        country=str(getattr(entry, "country", "") or ""),
+        created_at=_as_utc(getattr(entry, "date_created", None)),
+        active_at=_as_utc(getattr(entry, "date_active", None)),
+        current=bool(getattr(entry, "current", False)),
+    )
+
+
 class TelethonAccountSession:
     def __init__(self, client, credential: AccountCredential) -> None:
         self._client = client
@@ -490,16 +512,71 @@ class TelethonAccountSession:
         """
         return await _snapshot(self._client)
 
-    async def authorizations(self) -> list[str]:
-        """Other live sessions. TG GET refuses to pay while one exists (**B7b**)."""
+    async def sessions(self) -> list[Authorization]:
+        """Every device signed in to this account, as Telegram lists them, ours marked."""
         from telethon.tl import functions
 
         result = await self._client(functions.account.GetAuthorizationsRequest())
-        return [
-            f"{a.device_model} / {a.app_name} / {a.ip}"
-            for a in result.authorizations
-            if not a.current
-        ]
+        return [_authorization(entry) for entry in result.authorizations]
+
+    async def authorizations(self) -> list[str]:
+        """Other live sessions. TG GET refuses to pay while one exists (**B7b**)."""
+        return [entry.label for entry in await self.sessions() if not entry.current]
+
+    async def end_other_sessions(self) -> int:
+        """Terminate every other device's session (``auth.resetAuthorizations``).
+
+        Telegram lets a session do this only once it has been signed in for a day —
+        ``FRESH_RESET_AUTHORISATION_FORBIDDEN`` otherwise — which is the very rule behind a
+        buyer's *"Please wait 24 hours"*. The refusal is raised as :class:`SessionTooYoung`
+        with the moment it stops applying, so the caller can park the account until then
+        rather than hand it over shared.
+        """
+        from telethon import errors
+        from telethon.tl import functions
+
+        before = await self.sessions()
+        others = [entry for entry in before if not entry.current]
+        if not others:
+            return 0
+        try:
+            await self._client(functions.auth.ResetAuthorizationsRequest())
+        except errors.FreshResetAuthorisationForbiddenError as exc:
+            mine = next((entry for entry in before if entry.current), None)
+            until = (
+                mine.created_at + timedelta(hours=24)
+                if mine is not None and mine.created_at is not None
+                else None
+            )
+            raise SessionTooYoung(
+                f"{self._credential.phone}: Telegram only lets a session end the others once "
+                "it has been signed in for 24 hours",
+                until=until,
+            ) from exc
+        return len(others)
+
+    async def has_cloud_password(self) -> bool | None:
+        from telethon.tl import functions
+
+        result = await self._client(functions.account.GetPasswordRequest())
+        return bool(getattr(result, "has_password", False))
+
+    async def reset_cloud_password(self) -> PasswordReset:
+        from telethon.tl import functions, types
+
+        result = await self._client(functions.account.ResetPasswordRequest())
+        if isinstance(result, types.account.ResetPasswordOk):
+            return PasswordReset("ok")
+        if isinstance(result, types.account.ResetPasswordRequestedWait):
+            return PasswordReset("wait", until=_as_utc(result.until_date))
+        if isinstance(result, types.account.ResetPasswordFailedWait):
+            return PasswordReset("retry", until=_as_utc(result.retry_date))
+        raise TelegramError(f"{self._credential.phone}: unexpected reset answer {result!r}")
+
+    async def cancel_cloud_password_reset(self) -> None:
+        from telethon.tl import functions
+
+        await self._client(functions.account.DeclinePasswordResetRequest())
 
     async def log_out(self) -> None:
         if safety.active(self._credential.phone):

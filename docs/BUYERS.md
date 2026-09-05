@@ -302,9 +302,15 @@ values seen, **21600 s for `+44`**. The seed's number is only a fallback — the
 stored comes from the reply itself, per sale (**B18**).
 
 **(c) Signing out is part of the sale protocol, not bookkeeping.** *"you have an active session
-you haven't logged out from"* is the buyer refusing to verify because our own session is still
-live. Three of the observed submissions failed this way. The predecessor's `log_out()` was
+you haven't logged out from"* is the buyer refusing to verify because a session is still live on
+the number. Three of the observed submissions failed this way. The predecessor's `log_out()` was
 never merely a way to mark stock as spent — **it is what makes the buyer pay**. See **B7b**.
+
+And the session it means is usually **not ours** (**D46**): every refusal on record landed on an
+account this app had signed out of seconds after the receipt, and every one carried another
+device — the registrator's, as a rule. Since **D57** those devices are signed out *before* the
+number goes over, from the account's own connection, and a buyer that requires sole possession
+gets only an account that is alone.
 
 This is why the sign-out now happens on the **receipt** rather than on a confirmed sale
 (**D29**). Waiting for the `Congratulations` first is a deadlock: it will not come while our

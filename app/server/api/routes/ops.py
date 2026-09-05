@@ -8,14 +8,14 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ...infra.models import AuditEvent
 from ...services import notifications, onboarding, proxies, reporting
 from ...worker import enqueue
-from ..deps import db_session, require_operator
+from ..deps import db_session, require_operator, require_permission
 from ..schemas import AuditOut, NoticeOut, OnboardingOut, Page, ProxyHealthOut, TaskOut
 
 router = APIRouter(tags=["ops"])
@@ -37,7 +37,11 @@ def list_proxies(
     return [ProxyHealthOut(**row) for row in proxies.summary(session)]
 
 
-@router.post("/proxies/check", response_model=list[ProxyHealthOut])
+@router.post(
+    "/proxies/check",
+    response_model=list[ProxyHealthOut],
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
 def check_proxies(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
 ) -> list[ProxyHealthOut]:
@@ -66,7 +70,11 @@ def otp(session: Session = Depends(db_session), _: str = Depends(require_operato
     return reporting.otp_success(session)
 
 
-@router.get("/audit", response_model=Page[AuditOut])
+@router.get(
+    "/audit",
+    response_model=Page[AuditOut],
+    dependencies=[Depends(require_permission("audit.read"))],
+)
 def audit_log(
     entity: str | None = None,
     action: str | None = None,
@@ -139,7 +147,11 @@ def audit_log(
     )
 
 
-@router.get("/audit/actions", response_model=list[str])
+@router.get(
+    "/audit/actions",
+    response_model=list[str],
+    dependencies=[Depends(require_permission("audit.read"))],
+)
 def audit_actions(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
 ) -> list[str]:
@@ -155,9 +167,34 @@ def list_notifications(
     return [NoticeOut(**row) for row in notifications.collect(session)]
 
 
-@router.post("/backup", response_model=TaskOut, status_code=202)
+@router.post(
+    "/backup",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("settings.manage"))],
+)
 def run_backup(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
 ) -> TaskOut:
     """Encrypt or move the result off this machine — it is a full credential copy."""
     return TaskOut.model_validate(enqueue(session, "backup", {}))
+
+
+@router.get("/events")
+async def events(request: Request, _: str = Depends(require_operator)):
+    """Live events, server-sent (**D58**). One direction, cookie-authenticated, same origin.
+
+    ``hello`` first, then ``price.updated`` · ``price.alert`` · ``sale.recorded`` ·
+    ``run.finished`` as the tables change, and a comment line every fifteen quiet seconds.
+    The browser treats each as *refetch this*, never as the fact itself; if the stream drops
+    the timers are still there and every screen stays correct. No command travels this way.
+    """
+    from fastapi.responses import StreamingResponse
+
+    from ...services import live
+
+    return StreamingResponse(
+        live.stream(request.is_disconnected),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )

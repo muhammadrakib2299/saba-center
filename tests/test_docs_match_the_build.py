@@ -45,8 +45,11 @@ def test_every_endpoint_api_md_lists_as_real_exists() -> None:
 
     listed = {
         _normalise(m.group(1), m.group(2))
+        # A fence may carry a language (```json). Pairing only bare fences let a tagged
+        # block's *closing* fence open a phantom block, which shifted every pair after it —
+        # and hid the old §7's `GET /api/v1/events` from this very check for weeks.
         for block in re.findall(
-            r"```\n(.*?)```", (DOCS / "API.md").read_text(encoding="utf-8"), re.S
+            r"```[a-z]*\n(.*?)```", (DOCS / "API.md").read_text(encoding="utf-8"), re.S
         )
         for m in re.finditer(r"^(GET|POST|PATCH|PUT|DELETE)\s+(/[\w{}\-./:]+)", block, re.M)
     }

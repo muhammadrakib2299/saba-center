@@ -372,7 +372,7 @@ purge and the passphrase rotation — are unchanged. See [`TODO.md`](TODO.md).
 | A fourth or fifth buyer | Nothing — a form, a marker set, a dry run (**D23**) |
 | A buyer publishes a sell-side API | A third adapter behind the same port |
 | Cost data arrives (**[Q1]**) | Margin reporting, per-country profitability |
-| The 113 locked accounts are worth unlocking | A clear-2FA workflow |
+| ~~The 113 locked accounts are worth unlocking~~ | ~~A clear-2FA workflow~~ — built 2026-09-05 (**D59**): Telegram's seven-day reset from the drawer, the account waiting with the date and coming back on its own |
 | A second person needs access | Roles, login, TLS — the seam exists |
 | Stock exceeds a few thousand | Postgres, a separate worker process |
 
@@ -394,7 +394,7 @@ planning meeting and would be waste.
 | An ML or fuzzy classifier | Regex markers are auditable, testable and explainable to the person whose account was destroyed. "The model was 0.87 confident" is not a defence |
 | A headless browser to drive the mini app | `requestWebView` + `httpx` is smaller, faster and less fragile (**D20**) |
 | Automating the mini app *before* the capture | Driving an undocumented API blind next to a `log_out()` is the exact combination this design prevents |
-| Multi-user, RBAC matrices, SSO, MFA | One human. The seam is built; the machinery is not |
+| SSO, a generic RBAC matrix | A local tool. **People, roles, grants and per-person MFA shipped on 2026-09-05** (**D55**) — three roles, fifteen keys named after this app's own verbs, and the passphrase kept as the vault key. What is still not built is an identity provider, and a nouns × verbs grid that would protect nothing the keys do not |
 | A generic plugin system for buyers | Buyers are rows: transport, commands, dialogue, markers, prices |
 | Hosted error tracking | Traces carry phone numbers and buyer text (**T4**) |
 | A mobile app, a public API, webhooks | Nothing outside this machine should learn about this inventory |
@@ -402,9 +402,10 @@ planning meeting and would be waste.
 | Bulk sign-out, "clean up dead accounts", any destructive bulk action | There must be exactly one path that loses an account |
 | Importing `Privious_AC` (451 pairs) | Dormant credentials, zero revenue, maximum blast radius |
 | Gaming buyer VIP/leaderboard programmes | Record the tier; do not build strategy around a counterparty's incentive scheme |
-| Charts beyond the three that answer a decision | Dashboards nobody acts on are maintenance with no return |
+| Charts beyond the four that answer a decision | Dashboards nobody acts on are maintenance with no return. The fourth (2026-09-05, **D58**) is a country's price over time against what was paid there — it answers *is this country still worth selling into, and to whom* |
 | i18n | One operator, one language. The requirement is UTF-8 correctness (**V6**), which is not the same thing |
 
-**Build the seam, not the feature:** roles, a second worker process, Postgres, remote access,
-cost/margin reporting, clear-2FA, a sell-side buyer API. Each is one adapter or one column
-away, and none earns its keep on day one.
+**Build the seam, not the feature:** a second worker process, Postgres, remote access,
+cost/margin reporting, a sell-side buyer API. (Roles were the first seam to be cashed in, on
+2026-09-05; clear-2FA the second, the same day, once the Waiting rows showed it was stock and
+not an edge case.) Each is one adapter or one column away, and none earns its keep on day one.

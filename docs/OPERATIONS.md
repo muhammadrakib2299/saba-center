@@ -43,6 +43,18 @@ The system enforces the gate; the reading is the operator's job and cannot be au
 
 ## 3. Incident playbook
 
+**Somebody cannot sign in.** Read the Sign-in log (Users → Sign-in log, or
+`GET /login-history?status=failed`): the reason column says *wrong password*, *no such
+person*, *account deactivated*, *wrong code* or *too many attempts*. A lockout clears itself
+after `login_lockout_minutes`; an owner clears it sooner with a password reset (Users → the
+person → *Reset password*), which mints a temporary password shown once and makes them choose
+their own. *Vault was locked* means the last session had ended and the vault locked with it:
+the sign-in form then asks for the passphrase as well, and a member who does not hold it
+needs an owner to sign in first. **The owner is locked out** — forgotten password, lost
+phone: from the machine itself, `tgsell users reset-password <username>` or
+`tgsell users disable-2fa <username>`; neither needs the vault open. An installation with no
+owner at all is created with `tgsell users create-owner <username> --email … --phone …`.
+
 **A run was queued and nothing happened.** The run row is created when the worker *claims*
 the task, not when the button is pressed, so until then there is no console to open. Inventory
 shows a strip with the queue depth and a *Stop waiting* button. `sell_run` is claimed ahead of
@@ -140,9 +152,9 @@ waiting out a full period.
 
 | Job (`jobs.py`) | Cadence | Output |
 |-----|---------|--------|
-| `sync_price_channels` | Every 60s | Near-real-time channel prices — reads only what is *new* since the last parsed post (incremental). A channel post is live; a bot ask is not |
+| `sync_price_channels` | Every `price_channel_seconds` (60 s) | Near-real-time channel prices — reads only what is *new* since the last parsed post (incremental). A channel post is live; a bot ask is not. The pace is a Site Setting (**D61**) |
 | `seller_health` | Every 5 min | A cheap `whoami` per connected account, so a sign-out shows within minutes. The operator's own durable accounts only — never stock |
-| `sync_prices_all` | Hourly, and before every run | Buyer-bot prices and capacity per buyer, plus a full channel re-read; alerts on drops, disappearances, parse failures |
+| `sync_prices_all` | Every `price_refresh_seconds` (hourly), and before every run | Buyer-bot prices and capacity per buyer, plus a full channel re-read; alerts on drops (at `price_drop_alert_percent`), disappearances, parse failures |
 | `sync_buyer_books` | Hourly, and once on connect | Each connected account's own books at every buyer it has an observed route to — balance, buyer-side account id, verified/unverified counts, rank. Per account, since a buyer keeps separate books for each; the buyer's word, never our ledger (**D24**) |
 | `release_abandoned_sales` | Every 15 min | Gives back accounts reserved by a hand-sale nobody finished. Opening the *Sell by hand* drawer reserves the account (`offered`) so no run and no second tab can take it mid-sale; closing the tab instead of the drawer leaves that reservation behind, and without this the number never returns to stock. Releases only — a reservation that became a sale is never touched, and a fate recorded meanwhile (frozen, banned) is left alone |
 | `check_proxies` | Hourly when idle, before every run | First **retires** every exit no held account dials through, in its own committed transaction; then dials only the exits in service. Health transitions, breaker state. Retirement is not deletion — the row holds a sealed credential and is named by offers — and attaching an account puts one straight back |
@@ -150,9 +162,21 @@ waiting out a full period.
 | `verify_sweep` | Every 12 h | Liveness refresh, dead rate per country, the decay curve (**M9**) |
 | `purge_sessions` | Daily | Shreds revoked `.session` copies past retention; sidecars kept (**B22**) |
 | `backup` | Daily | Encrypted DB + vault archive, retention applied |
+| `prune_login_history` | Daily | Drops `login_events` rows older than `login_history_days` (default 365). The counters on each person's row — sign-ins, failures, first and last — are kept for ever |
+| `possession_sweep` | Hourly, needs the vault | The Waiting fate's clock (**D57**, **D59**): a *sessions* wait whose day is up is released and its `end_other_sessions` task queued; a *twofa_reset* wait is asked of Telegram again (`reset_cloud_password`) and only its *ok* puts the account back; a wait with no kind is released and re-verified. Also queues one `end_other_sessions` task for every sellable account another device is signed in to, once Telegram's day-old rule allows it. Nothing dials in the sweep itself |
 
 Every job writes a row the Dashboard reads, so a silently dead job shows as an ageing
 timestamp rather than an absence.
+
+## 4b. The worker's heartbeat
+
+The scheduler writes `worker.heartbeat` into `settings` on every tick (twenty seconds), and
+`/health` reports it as `worker_heartbeat_at` beside `worker_running` — the first is the fact,
+the second is this process's own task. A heartbeat five minutes old raises the critical
+*The worker has gone quiet* notice, which is the one that used to be an absence: no price
+read, no reconciliation, no sweep, and nothing on any screen saying so (**D61**). The Settings
+page's *Diagnostics* card shows the heartbeat, the queue depth, the database size and schema
+revision, the free disk, and the encrypted copies in `data/backups` with their dates.
 
 ## 5. Backup and restore
 

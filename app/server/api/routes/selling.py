@@ -32,9 +32,9 @@ from ...infra.models import (
 )
 from ...services import audit as audit_service
 from ...services import buyers as buyers_service
-from ...services import pricing, selling
+from ...services import price_history, pricing, selling
 from ...worker import enqueue
-from ..deps import db_session, require_operator
+from ..deps import db_session, require_operator, require_permission
 from ..schemas import (
     LiveOfferOut,
     LiveRunOut,
@@ -42,6 +42,8 @@ from ..schemas import (
     MarkerOut,
     MarkerRequest,
     MarkerTestResult,
+    PriceChangeOut,
+    PriceHistoryOut,
     PriceIngestRequest,
     PriceRowOut,
     PriceSyncOut,
@@ -67,7 +69,11 @@ router = APIRouter(tags=["selling"])
 # ------------------------------------------------------------------- prices
 
 
-@router.post("/buyers/{key}/prices", response_model=dict)
+@router.post(
+    "/buyers/{key}/prices",
+    response_model=dict,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
 def ingest_prices(
     key: str,
     payload: PriceIngestRequest,
@@ -88,7 +94,11 @@ def ingest_prices(
     }
 
 
-@router.post("/buyers/{key}/prices/refresh", response_model=PriceSyncOut)
+@router.post(
+    "/buyers/{key}/prices/refresh",
+    response_model=PriceSyncOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 async def refresh_prices(key: str, _: str = Depends(require_operator)) -> PriceSyncOut:
     """Ask this buyer for its price list now, through your connected account."""
     from ...services.price_sync import sync_one
@@ -96,7 +106,11 @@ async def refresh_prices(key: str, _: str = Depends(require_operator)) -> PriceS
     return PriceSyncOut(**(await sync_one(key)).as_dict())
 
 
-@router.post("/prices/refresh", response_model=PriceSyncOut)
+@router.post(
+    "/prices/refresh",
+    response_model=PriceSyncOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 async def refresh_all_prices(_: str = Depends(require_operator)) -> PriceSyncOut:
     """Ask every active buyer, and read every attached channel."""
     from ...services.price_sync import sync_all
@@ -158,6 +172,53 @@ def price_alerts(
     ]
 
 
+@router.get("/prices/history", response_model=PriceHistoryOut)
+def price_history_for(
+    country: str,
+    days: int = 30,
+    buyer: str | None = None,
+    seller: str | None = None,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> PriceHistoryOut:
+    """One country, every buyer, as a step through time — plus the sales made there.
+
+    Read out of ``buyer_price_history``, which took a row on every observation since June and
+    was drawn nowhere (**M13**). Consecutive equal observations collapse into one point, so
+    the line is flat between moves and the last point is the price as it stands now. ``seller``
+    scopes the sale dots the way the Sales page is scoped (a phone, ``here``, ``none``).
+    """
+    iso = country.strip().lower()
+    if len(iso) != 2 or not iso.isalpha():
+        raise ConflictError("country must be a two-letter ISO code.")
+    data = price_history.series(
+        session, country_iso=iso, days=days, buyer_keys=[buyer] if buyer else None
+    )
+    data["country_name"] = country_name(iso)
+    data["sales"] = price_history.sales_points(session, country_iso=iso, days=days, seller=seller)
+    return PriceHistoryOut(**data)
+
+
+@router.get("/prices/changes", response_model=list[PriceChangeOut])
+def price_changes(
+    hours: int = 24,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> list[PriceChangeOut]:
+    """The last move per buyer × country inside the window, newest first — the ▲ / ▼ marks."""
+    return [PriceChangeOut(**row) for row in price_history.changes(session, hours=hours)]
+
+
+@router.get("/prices/sparklines", response_model=dict[str, list[int]])
+def price_sparklines(
+    days: int = 30,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> dict[str, list[int]]:
+    """Daily closes per ``buyer:country``, oldest first, for a line in a matrix cell."""
+    return price_history.sparklines(session, days=days)
+
+
 # ---------------------------------------------------------------- the matrix
 
 
@@ -189,7 +250,11 @@ def overview(
 # --------------------------------------------------------------------- runs
 
 
-@router.post("/sell/runs/preview", response_model=RunPreviewOut)
+@router.post(
+    "/sell/runs/preview",
+    response_model=RunPreviewOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def preview_run(
     payload: RunPreviewRequest,
     session: Session = Depends(db_session),
@@ -380,7 +445,12 @@ def internal_reconciliation(
     return ReconcileInternalOut(**settlement.reconcile_internal(session))
 
 
-@router.post("/offers/{offer_id}/settle", response_model=TaskOut, status_code=202)
+@router.post(
+    "/offers/{offer_id}/settle",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def settle_offer(
     offer_id: int,
     session: Session = Depends(db_session),
@@ -398,7 +468,12 @@ def settle_offer(
     return TaskOut.model_validate(task)
 
 
-@router.post("/sell/runs", response_model=TaskOut, status_code=202)
+@router.post(
+    "/sell/runs",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def start_run(
     payload: RunRequest,
     session: Session = Depends(db_session),
@@ -774,7 +849,11 @@ def live_run(
     )
 
 
-@router.post("/sell/runs/{run_id}/stop", response_model=RunOut)
+@router.post(
+    "/sell/runs/{run_id}/stop",
+    response_model=RunOut,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def stop_run(
     run_id: int,
     session: Session = Depends(db_session),
@@ -792,7 +871,11 @@ def stop_run(
     return _run_out(run, keys, booked_by_run(session, [run.id]), _sellers_map(session))
 
 
-@router.post("/offers/{offer_id}/review", response_model=dict)
+@router.post(
+    "/offers/{offer_id}/review",
+    response_model=dict,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def review_offer(
     offer_id: int,
     payload: ReviewRequest | None = None,
@@ -819,7 +902,11 @@ def review_offer(
     return {"offer_id": offer_id, "reviewed_at": offer.reviewed_at}
 
 
-@router.post("/prices/alerts/{alert_id}/ack", response_model=dict)
+@router.post(
+    "/prices/alerts/{alert_id}/ack",
+    response_model=dict,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
 def acknowledge_alert(
     alert_id: int,
     session: Session = Depends(db_session),
@@ -971,7 +1058,12 @@ def test_marker(
     )
 
 
-@router.post("/buyers/{key}/markers", response_model=MarkerOut, status_code=201)
+@router.post(
+    "/buyers/{key}/markers",
+    response_model=MarkerOut,
+    status_code=201,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
 def add_marker(
     key: str,
     payload: MarkerRequest,
@@ -1003,7 +1095,11 @@ def add_marker(
     )
 
 
-@router.delete("/buyers/{key}/markers/{marker_id}", response_model=dict)
+@router.delete(
+    "/buyers/{key}/markers/{marker_id}",
+    response_model=dict,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
 def retire_marker(
     key: str,
     marker_id: int,

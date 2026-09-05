@@ -16,7 +16,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type AccountFate, type AccountSummary, type ManualSalePreview, type ReadinessCheck } from "../../api/client";
+import {
+  api,
+  type AccountFate,
+  type AccountSummary,
+  type ManualSalePreview,
+  type ManualSaleReservation,
+  type ReadinessCheck,
+} from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { BLOCKER_SENTENCE } from "../../components/readiness";
@@ -141,6 +148,18 @@ export function ManualSellDrawer({
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["manual-sale-state", account.phone] }),
   });
   const sentAt = watched.data?.stage === "submitting_number" ? watched.data.stage_at : null;
+
+  // D57 — the other devices are signed out before the number goes out. The reservation
+  // queues it on its own; this is the button for a second try, or for the policy being off.
+  const endSessions = useMutation({
+    mutationFn: () => api.endOtherSessions(account.phone),
+    onSuccess: () => {
+      toast.info("Signing the other devices out", `+${account.phone}`);
+      queryClient.invalidateQueries({ queryKey: ["manual-sale-state", account.phone] });
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    },
+    onError: (error) => toast.error("Could not queue it", problemOf(error)?.detail),
+  });
 
   const announced = useRef(false);
   useEffect(() => {
@@ -438,17 +457,15 @@ export function ManualSellDrawer({
           {/* The number that decides whether the sale completes, said before the number is
               handed over rather than after. TG GET's *"you have an active session you haven't
               logged out from"* is about these, not ours — settlement revokes ours seconds
-              after the sale. `null` is "nobody has looked", which is not `0` and must not be
-              drawn as reassurance. */}
-          {account.other_sessions !== null && account.other_sessions > 0 && (
-            <Callout tone="warn" compact className="mt-2">
-              {account.other_sessions === 1
-                ? "One other session is still signed in to this account"
-                : `${account.other_sessions} other sessions are still signed in to this account`}
-              . A buyer that checks will refuse it, and no sign-out here removes them — they
-              are not ours.
-            </Callout>
-          )}
+              after the sale. Since D57 the reservation queues the sign-out of those devices
+              the moment the sale opens, and this reads back what it found. */}
+          <PossessionNote
+            state={watched.data ?? null}
+            preview={shown ?? null}
+            fallback={account.other_sessions}
+            pending={endSessions.isPending}
+            onEnd={() => endSessions.mutate()}
+          />
         </StepCard>
 
         {/* --------------------------------------------------------- step 2 */}
@@ -717,16 +734,148 @@ export function ManualSellDrawer({
  *  One line each, because the difference between "wait" and "press Fresh exit" is the whole
  *  of what this has to say (**Q10** for why we never close another session ourselves). */
 const WHAT_NOW: Record<string, string> = {
-  other_sessions: "Wait for it to drop, or sell to a buyer that does not check. We cannot close it.",
+  other_sessions:
+    "Sign the other devices out from step 1 below, or wait until the date shown — Telegram only lets this session do it a day after it was created.",
   exit: "Try Fresh exit from the row menu.",
   alive: "Verify it — that alone makes it sellable.",
   credentials: "The pair arrived incomplete. Nothing here can fix it.",
-  twofa: "Check the sidecar under Files for the password.",
+  twofa:
+    "Check the sidecar under Files for the password, or reset it from the account drawer — Telegram removes it after seven days and the account comes back on its own.",
   country: "The number does not resolve to a country, so no price applies.",
   buyer: "No buyer pays for this country today. It may sell tomorrow.",
 };
 
 const FALLBACK_WHAT_NOW = "You can still record a sale agreed another way.";
+
+/** Whether the account is ours alone, in the drawer's own words, with the one button it needs.
+ *
+ *  Six states, each a sentence: nothing to do; being done; done and alone; done and not alone;
+ *  could not be done; and *not yet* — Telegram lets a session sign the others out only a day
+ *  after it was created, and the date is the whole of what the operator needs then. The task
+ *  is queued by the reservation itself (`manual_sales.start`), so most of the time this reads
+ *  "done" before step 1 has been read. */
+function PossessionNote({
+  state,
+  preview,
+  fallback,
+  pending,
+  onEnd,
+}: {
+  state: ManualSaleReservation | null;
+  preview: ManualSalePreview | null;
+  fallback: number | null;
+  pending: boolean;
+  onEnd: () => void;
+}) {
+  const others = state?.other_sessions ?? fallback;
+  const taskState = state?.possession_task_state ?? null;
+  const result = state?.possession ?? null;
+  const endable = state?.sessions_endable_at ?? preview?.sessions_endable_at ?? null;
+  const policyOn = preview?.sole_possession_policy ?? true;
+  const sharedAllowed = preview?.shared_allowed ?? false;
+
+  if (taskState === "pending" || taskState === "leased") {
+    return (
+      <Callout tone="info" compact className="mt-2">
+        <span className="flex items-center gap-2">
+          <Icon.Spinner size={12} {...ICON} className="animate-spin text-accent" />
+          Signing {others ?? "the"} other device{others === 1 ? "" : "s"} out before you hand
+          it over…
+        </span>
+      </Callout>
+    );
+  }
+  if (taskState === "done" && result?.alone) {
+    return (
+      <Callout tone="good" compact className="mt-2">
+        {result.ended
+          ? `Signed ${result.ended} other device${result.ended === 1 ? "" : "s"} out — this account is yours alone.`
+          : "No other device is signed in — this account is yours alone."}
+      </Callout>
+    );
+  }
+  if (taskState === "done" && result && !result.alone && result.too_young_until) {
+    return (
+      <Callout
+        tone="warn"
+        compact
+        className="mt-2"
+        action={
+          <Button size="sm" onClick={onEnd} loading={pending}>
+            Try again
+          </Button>
+        }
+      >
+        Another device is signed in, and Telegram lets this session sign it out only from{" "}
+        {new Date(result.too_young_until).toLocaleString()}.{" "}
+        {sharedAllowed
+          ? "You can still hand it over; the buyer will wait a day before it verifies."
+          : "Hand it over after that, or the buyer will refuse and wait a day."}
+      </Callout>
+    );
+  }
+  if (taskState === "done" && result && !result.alone) {
+    return (
+      <Callout
+        tone="warn"
+        compact
+        className="mt-2"
+        action={
+          <Button size="sm" onClick={onEnd} loading={pending}>
+            Try again
+          </Button>
+        }
+      >
+        {result.others_after ?? "Some"} other device(s) are still signed in after the reset.
+      </Callout>
+    );
+  }
+  if (taskState === "failed" || taskState === "dead") {
+    return (
+      <Callout
+        tone="bad"
+        compact
+        className="mt-2"
+        action={
+          <Button size="sm" onClick={onEnd} loading={pending}>
+            Try again
+          </Button>
+        }
+      >
+        The other devices could not be signed out{result?.detail ? `: ${result.detail}` : ""}.
+      </Callout>
+    );
+  }
+  if (others === null || others === 0) return null;
+  if (endable) {
+    return (
+      <Callout tone="warn" compact className="mt-2">
+        {others === 1 ? "One other device is" : `${others} other devices are`} signed in to this
+        account. Telegram lets this session sign {others === 1 ? "it" : "them"} out from{" "}
+        {new Date(endable).toLocaleString()}.{" "}
+        {sharedAllowed
+          ? "You can still hand it over; the buyer will wait a day before it verifies."
+          : "Hand it over after that, or the buyer will refuse and wait a day."}
+      </Callout>
+    );
+  }
+  return (
+    <Callout
+      tone="warn"
+      compact
+      className="mt-2"
+      action={
+        <Button size="sm" variant="primary" onClick={onEnd} loading={pending}>
+          Sign {others === 1 ? "it" : "them"} out
+        </Button>
+      }
+    >
+      {others === 1 ? "One other device is" : `${others} other devices are`} signed in to this
+      account. A buyer that checks will refuse it
+      {policyOn ? " — sign them out before you copy the number." : "."}
+    </Callout>
+  );
+}
 
 function NotReady({ checks, blocker }: { checks: ReadinessCheck[]; blocker: string | null }) {
   const failed = checks.filter((check) => !check.ok);

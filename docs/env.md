@@ -74,6 +74,8 @@ Defaults are the code's own. Blank means unset, and unset is meaningful for the 
 |---|---|---|
 | `TGSELL_SAFE_MODE` | `true` | **UI.** While true, no code path can sign an account out: settlement refuses, a live run refuses before sending anything, and the gateway refuses at `log_out` itself. |
 | `TGSELL_OTP_SUBMIT_DELAY_SECONDS` | `1.0` | **UI.** How long a login code is **held** after it arrives, before it goes to the buyer. A code not yet submitted is an account not yet handed over, so a stop inside this window still stops the hand-over — and a bot handed six digits the instant it asked does not read as a person. **Floored at 0.5 s** (`MIN_OTP_HOLD_SECONDS`): `0` still holds half a second. Only a dialogue step naming its own `delay_s` is taken at its word (**D51**). |
+| `TGSELL_SOLE_POSSESSION_BEFORE_HANDOVER` | `true` | **UI.** Right before a number goes to a buyer, sign every other device out of the account from the account's own connection and check it is alone (**D57**). A buyer that finds another device refuses to pay and waits a day. Off means shared accounts are only reported, never cleared. |
+| `TGSELL_OFFER_SHARED_ACCOUNTS` | `false` | **UI.** When the other devices cannot be signed out — Telegram refuses it from a session under a day old — still send the number to a buyer that requires sole possession. Off parks the account as *Waiting* until the day is up. |
 | `TGSELL_LOGIN_CODE_WAIT_SECONDS` | `120` | How long the manual-sale login-code reader listens before giving up. |
 | `TGSELL_LOGIN_CODE_RECENT_SECONDS` | `300` | How old a code already sitting in the service chat may be and still be offered. Was a hard-coded 90 s, which is shorter than the gap between a buyer pressing *Send Code* and an operator finishing the paste. |
 
@@ -111,7 +113,9 @@ Defaults are the code's own. Blank means unset, and unset is meaningful for the 
 
 | Variable | Default | What it is |
 |---|---|---|
-| `TGSELL_PRICE_REFRESH_SECONDS` | `3600` | How often buyer **bots** are asked for prices. Buyer price **channels** are read every 60 s on a separate job. |
+| `TGSELL_PRICE_REFRESH_SECONDS` | `3600` | **UI.** How often each buyer's **bot** is asked for prices. A price older than three of these reads as stale. |
+| `TGSELL_PRICE_CHANNEL_SECONDS` | `60` | **UI.** How often the buyers' price **channels** are read — only what is new since the last parsed post. |
+| `TGSELL_PRICE_DROP_ALERT_PERCENT` | `30` | **UI.** A payout falling by at least this much in one update raises a price alert. |
 | `TGSELL_VERIFICATION_STALE_DAYS` | `7` | **UI.** An account verified longer ago than this shows as stale. |
 | `TGSELL_VERIFY_CONCURRENCY` | `4` | How many accounts verify at once. |
 | `TGSELL_VERIFY_TIMEOUT_S` | `45` | How long one dial may take before it is abandoned, so a single hung exit cannot stall a whole import. |
@@ -133,6 +137,9 @@ Defaults are the code's own. Blank means unset, and unset is meaningful for the 
 | Variable | Default | What it is |
 |---|---|---|
 | `TGSELL_PASSPHRASE` | *(unset)* | **Development convenience only.** Unlocks the vault at startup without a prompt — which means the passphrase sits in plaintext beside the data it protects. Leave unset: a locked app can read no secret. |
+| `TGSELL_LOGIN_MAX_FAILURES` | `5` | Wrong passwords tolerated for one name, or from one address, inside the lockout window before sign-in is refused without the password being checked. **Changeable from Site Settings**; this is the starting value. |
+| `TGSELL_LOGIN_LOCKOUT_MINUTES` | `15` | How long that refusal lasts, and how far back the failures are counted. A person's own lockout survives a restart. Changeable from Site Settings. |
+| `TGSELL_LOGIN_HISTORY_DAYS` | `365` | How long each sign-in attempt stays in `login_events` before the daily prune. The totals on the person's row are kept for ever. Changeable from Site Settings. |
 | `TGSELL_LOG_LEVEL` | `INFO` | |
 | `TGSELL_LOG_JSON` | `true` | |
 

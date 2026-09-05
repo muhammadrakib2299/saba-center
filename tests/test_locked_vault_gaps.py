@@ -155,9 +155,14 @@ def test_a_genuinely_verified_account_still_passes(data_dir):
 # --- the schedule --------------------------------------------------------------------
 
 
+#: Every job that can do nothing while the vault is locked. A new one joins this set on
+#: purpose, or the startup tick marks it ran against a locked vault and it waits a cycle.
+VAULT_JOBS = {"check_proxies", "backup", "possession_sweep"}
+
+
 def test_vault_dependent_jobs_are_declared():
     kinds = {job.kind for job in jobs.JOBS if job.needs_vault}
-    assert kinds == {"check_proxies", "backup"}
+    assert kinds == VAULT_JOBS
 
 
 def test_unlocking_makes_the_vault_dependent_jobs_due_again(data_dir):
@@ -170,10 +175,10 @@ def test_unlocking_makes_the_vault_dependent_jobs_due_again(data_dir):
         assert not [j.kind for j in jobs.due(session)], "nothing should be due yet"
         cleared = jobs.rearm_vault_jobs(session)
 
-    assert set(cleared) == {"check_proxies", "backup"}
+    assert set(cleared) == VAULT_JOBS
     with session_scope() as session:
         due_now = {job.kind for job in jobs.due(session)}
-        assert due_now == {"check_proxies", "backup"}, "only the vault-dependent ones re-arm"
+        assert due_now == VAULT_JOBS, "only the vault-dependent ones re-arm"
 
 
 def test_rearming_is_idempotent_and_survives_a_missing_clock(data_dir):

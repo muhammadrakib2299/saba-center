@@ -522,6 +522,87 @@ def _single_instance(settings):
                 lock.unlink()
 
 
+def cmd_users(args: argparse.Namespace) -> int:
+    """People, from the machine itself — the recovery path when nobody can sign in.
+
+    There is no email transport on a loopback desktop tool, so a forgotten owner password
+    is recovered here, by whoever can open a terminal on the machine that holds the vault.
+    Passwords are never printed except the one-time temporary one a reset mints.
+    """
+    from getpass import getpass
+
+    from .domain.states import UserRole
+    from .services import auth
+    from .services import users as users_service
+
+    with session_scope() as session:
+        if args.action == "list":
+            rows, total = users_service.list_users(session, page=1, page_size=200)
+            print(f"{total} user(s)\n")
+            for user in rows:
+                state = "active" if user.active else "inactive"
+                last = f"{user.last_login_at:%Y-%m-%d %H:%M}" if user.last_login_at else "never"
+                print(
+                    f"  #{user.id:<4} {user.username:<20} {user.role!s:<7} {state:<9}"
+                    f" {user.email:<32} last sign-in {last}"
+                )
+            return 0
+
+        if args.action == "create-owner":
+            if users_service.count_users(session):
+                print(
+                    "error: this installation already has people. Sign in as an owner and use "
+                    "the Users page, or `users reset-password`.",
+                    file=sys.stderr,
+                )
+                return 2
+            if not auth.autounlock_from_settings(session) and not auth.secret_box.unlocked:
+                passphrase = getpass("Vault passphrase: ")
+                auth._open_vault(session, passphrase)
+            password = getpass(f"Password for {args.username}: ")
+            user, _token = auth.claim_installation(
+                session,
+                username=args.username,
+                email=args.email,
+                phone=args.phone or "",
+                password=password,
+                full_name=args.full_name or "",
+            )
+            print(f"owner #{user.id} {user.username} created")
+            return 0
+
+        user = users_service.find_by_identifier(session, args.username)
+        if user is None:
+            print(f"error: no user called {args.username!r}", file=sys.stderr)
+            return 2
+
+        if args.action == "reset-password":
+            temporary = users_service.reset_password(session, user, actor="cli")
+            auth.revoke_sessions(user.id, reason="password_changed")
+            print(f"temporary password for {user.username}: {temporary}")
+            print("They must change it at their next sign-in. It is shown here once.")
+            return 0
+        if args.action == "activate":
+            users_service.set_active(session, user, True, actor="cli")
+            user.locked_until = None
+            print(f"{user.username} is active")
+            return 0
+        if args.action == "deactivate":
+            users_service.set_active(session, user, False, actor="cli")
+            auth.revoke_sessions(user.id, reason="revoked")
+            print(f"{user.username} is deactivated")
+            return 0
+        if args.action == "disable-2fa":
+            auth.disable_2fa(session, user=user, actor="cli")
+            print(f"two-factor removed for {user.username}")
+            return 0
+        if args.action == "make-owner":
+            users_service.set_role(session, user, UserRole.OWNER, actor="cli")
+            print(f"{user.username} is an owner")
+            return 0
+    return 2
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -612,6 +693,25 @@ def main(argv: list[str] | None = None) -> int:
     p_backup.add_argument("--to", default=None, help="where to write the restored file")
     p_backup.add_argument("--force", action="store_true", help="overwrite the restore target")
     p_backup.set_defaults(func=cmd_backup)
+
+    p_users = sub.add_parser("users", help="people: list, create the owner, reset a password")
+    p_users.add_argument(
+        "action",
+        choices=[
+            "list",
+            "create-owner",
+            "reset-password",
+            "activate",
+            "deactivate",
+            "disable-2fa",
+            "make-owner",
+        ],
+    )
+    p_users.add_argument("username", nargs="?", default=None, help="username or email")
+    p_users.add_argument("--email", default=None, help="create-owner: the owner's email")
+    p_users.add_argument("--phone", default=None, help="create-owner: the owner's phone")
+    p_users.add_argument("--full-name", dest="full_name", default=None)
+    p_users.set_defaults(func=cmd_users)
 
     p_serve = sub.add_parser("serve", help="run the app")
     p_serve.add_argument("--host", default="127.0.0.1")

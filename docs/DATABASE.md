@@ -37,6 +37,9 @@ imports ──< accounts >── proxies
                             seller_accounts ──< conversation_scans >── accounts
                                                        └──< account_conversations
 
+users ──< team_members >── teams
+  └──< login_events                              (every sign-in attempt)
+
 tasks · audit_events · settings · sync_runs      (no parents)
 ```
 
@@ -189,7 +192,11 @@ exit. Rows migrated from before the change carry the literal fingerprint `legacy
 | `cost_cents` | INTEGER | **[Q1]** — null until answered; the column exists from day one (**M1**) |
 | `register_time` / `imported_at` / `last_verified_at` | TEXT | |
 | `verify_result` | TEXT | `alive`/`dead`/`unreachable`/`needs_2fa` |
-| `other_sessions` / `other_sessions_at` | INTEGER / TEXT | How many authorizations **besides ours** were live at the last verification, and when that was counted. **This is what a buyer refuses to pay for** — TG GET's *"you have an active session you haven't logged out from"* is about the registrator's login, not ours (**D46**, **B7b**). Read on the same dial as the snapshot, never allowed to change a verdict. `NULL` means nobody has looked, which is a different fact from `0` and is drawn differently. Recorded, never reset: **Q10** |
+| `other_sessions` / `other_sessions_at` | INTEGER / TEXT | How many authorizations **besides ours** were live at the last verification, and when that was counted. **This is what a buyer refuses to pay for** — TG GET's *"you have an active session you haven't logged out from"* is about the registrator's login, not ours (**D46**, **B7b**). Read on the same dial as the snapshot, never allowed to change a verdict. `NULL` means nobody has looked, which is a different fact from `0` and is drawn differently. Acted on since **D57**: the other devices are signed out *before* a hand-over, from the account's own connection, never after one |
+| `other_sessions_detail` | JSON | The other devices themselves — `device`, `app`, `ip`, `country`, `created_at`, `active_at` per entry, as Telegram's own Devices screen lists them. What turns "1 other session" into a registrator's tablet with a date. No secret in it (**D57**) |
+| `session_created_at` | TEXT | When *our* session on this account was created, as Telegram lists it. Telegram lets a session end the others only once it is a day old, so this plus 24 h is when a shared account can be made ours alone (**D57**) |
+| `waiting_until` | TEXT | When a *Waiting* fate ends. Set with the fate — a sessions reset Telegram will allow from then, a cloud-password reset that completes then — and read by the hourly `possession_sweep`, which puts the account back and re-checks it. Indexed; `NULL` on every other row |
+| `waiting_kind` | TEXT | *What* it waits for, so the sweep knows what to do on the day: `sessions` (release, sign the other devices out — **D57**) · `twofa_reset` (ask Telegram again; only its *ok* puts the account back — **D59**) · `NULL` (a date the operator typed; release and re-verify) |
 | `held_reason` | TEXT | the `keep/` policy, finally written down (**M7**) |
 | `disposition` | TEXT | CHECK enum, **nullable** — `frozen` \| `banned` \| `dead` \| `deleted` \| `waiting` \| `duplicate`. *Why* an account was set aside by hand: the operator's own verdict on stock that did not sell (TG GET's `frozen by the company`, a session gone dead). Only ever non-null while `availability = quarantined`; `NULL` is the generic *Set aside*. Cleared on release. Distinct from Telegram's refusal at verification, which removes the row (**D41**) |
 | `sold_offer_id` | INTEGER | Which offer sold it. Documented from P3 and **not migrated until 2026-08-26** — settlement and reconciliation both assigned it and SQLAlchemy dropped it on every flush. No FK: a legacy ledger row may name an offer that predates this database |
@@ -355,6 +362,11 @@ does not need to be: `offers.seller_account_id` and `sell_runs.seller_account_id
 record which account acted. A binding table earns its place only when a buyer must be pinned
 to one seller, which nothing requires yet.
 
+**`is_default` is held by a connected account** (**D56**, §159). `disconnect` hands it to the
+first other connected account or clears it; a connecting account adopts it when no connected one
+holds it; and startup moves a flag left on a signed-out row. A signed-out default is what made two
+pages follow nobody after a swap.
+
 ### 3.11 `sell_runs`
 
 *Rules: B15, B30*
@@ -390,6 +402,8 @@ pending sales legitimately reads `sold = 0`. What the operator sees is derived f
 `quoted_price_cents` (what the list promised) · `price_cents` (what the buyer confirmed) ·
 `price_source` (`bot_field`/`parsed`/`none`) · `dry_run` · `proxy_id` · `seller_account_id` ·
 `otp_attempts` · `otp_received` · `sign_out_required` · `signed_out` · `handover_ack_at` ·
+`sessions_ended` (how many other devices were signed out right before this hand-over, **D57**;
+`0` is an account that was already alone, `NULL` an offer made before the step existed) ·
 `archive_manifest` (JSON) · `error_code` · `error_detail` · `source` · `reviewed_at` ·
 `queued_at` · `sent_at` · `replied_at` · `settled_at` · `verification_deadline_at`.
 
@@ -505,11 +519,13 @@ so it cannot drift from reality.
 ### 3.20 `settings`
 
 `key` · `value` (JSON) · `updated_at` · `updated_by`. Operator-tunable preferences —
-**seven** operator-tunable settings under the `config.` prefix — `safe_mode`,
+**ten** operator-tunable settings under the `config.` prefix — `safe_mode`,
 `otp_submit_delay_seconds`, `verification_stale_days`, `session_ttl_minutes`,
+`login_max_failures`, `login_lockout_minutes`, `login_history_days`,
 `backup_daily_enabled`, `backup_keep`, `retention_days` — plus the rows the system writes for
 itself: `vault.key` (the **wrapped vault key**, `updated_by = operator`), `twofa` (the sealed
-TOTP secret and recovery-code hashes), `settlement.token_secret` (minted on first use), the
+TOTP secret and recovery-code hashes of an installation **nobody has claimed yet** — it moves
+onto the first owner's `users.twofa_enc` at claim, **D55**), `settlement.token_secret` (minted on first use), the
 reconciliation watermark per buyer, and the scheduler's `job.last_run.*` stamps.
 
 **No plaintext secrets** — the two that live here are sealed with the passphrase-derived key,
@@ -615,6 +631,47 @@ a post carries also land in `buyer_price_history` under the post's **own** date 
 `source = channel_post` — the price table flattens a channel to one price per country stamped
 when it was *read* (**D26**); this is the line behind it.
 
+### 3.26 `users`
+
+*Rules: D55*
+
+One person with a sign-in — never a Telegram account, which is `seller_accounts`. `id` ·
+`username` · `username_key` (lower-cased, **UNIQUE**; a soft-deleted row's key is suffixed
+`#<id>` so the name is free again) · `email` · `email_key` (same) · `phone` (E.164 with the
+`+`, or empty) · `full_name` · `team` (a label — *night shift* — and nothing more: no
+permission, no scope, **D60**; it replaced the `teams` / `team_members` tables on 2026-09-05)
+· `password_hash` (**argon2id**, `services/passwords`) · `role`
+(`owner · admin · member`, CHECK) · `extra_permissions` (JSON list of grantable keys from
+`services/permissions.PERMISSIONS`) · `active` · `must_change_password` · `twofa_enc` (the
+sealed TOTP secret and recovery-code hashes, AAD `users:twofa:<id>`, or NULL) · `avatar_at`
+(the file lives in `data/avatars/<id>.img`) · `login_count` · `failed_login_count` ·
+`first_login_at` · `last_login_at` · `last_login_ip` · `last_failed_at` · `locked_until` (a
+brute-force lockout that survives a restart) · `password_changed_at` · `created_by` ·
+`created_at` · `updated_at` · `deleted_at` (soft). Indexes: `role`, `active`, `deleted_at`.
+
+**No plaintext, no response.** The hash and the sealed factor never reach a response model;
+`TestRedaction` walks the real OpenAPI document. The guards — nobody edits their own
+standing, rank is guarded upward, the last owner stays — are in `services/users.py`.
+
+### 3.27 `login_events`
+
+*Rules: I8*
+
+One row per sign-in attempt, whatever came of it — append-only, written in the same
+transaction as the attempt, and **committed before a refusal is raised**, because the
+request's own transaction rolls back on an error and the record of the failure *is* the
+outcome. `id` · `user_id` (FK, SET NULL — NULL for a name that matched nobody) · `identifier`
+(what was typed, lower-cased) · `username` · `email` · `at` · `status` (`success · failed ·
+locked`, CHECK) · `reason` (`bad_password · unknown_user · inactive · twofa_failed ·
+rate_limited · vault_locked · bad_passphrase`, or NULL) · `ip` · `user_agent` (512 chars) ·
+`browser` · `os` · `device` (`desktop · mobile · tablet · bot`, from
+`domain/user_agents.py`) · `session_id` (the opaque id of the session it opened — never the
+token) · `logout_at` · `logout_reason` (`logout · expired · revoked · vault_locked ·
+password_changed`). Indexes: `user_id`, `at`, `status`, `session_id`, `(user_id, at)`,
+`(status, at)`. Pruned daily past `login_history_days`; the counters on `users` are kept.
+
+**Never the password**, in any column, in any form.
+
 ## 4. The three queries that matter
 
 **Buyer × country matrix with prices** — one aggregate, no N+1:
@@ -667,7 +724,7 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
 
 - Alembic from the first commit; never `create_all` outside tests. `schema.ensure_schema()`
   upgrades to head on every startup — a desktop tool has no separate migrate step — so a new
-  column ships and applies in one boot. Head is **`d3f81a6c05b7`** as of 2026-09-03, over **39**
+  column ships and applies in one boot. Head is **`c3f9a7e25d18`** as of 2026-09-05, over **44**
   revisions. The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`) →
   `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →
   `c7d1e93a5b28` (**scrub the login codes that were stored in `tasks.result`**) →
@@ -679,7 +736,13 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
   unreadable price shape, not one per shape per poll) → `c6a4d9b21e08`
   (`seller_accounts.is_default` — the account the app speaks through when nothing else names one)
   → `d3f81a6c05b7` (`buyer_messages.reconciled_at` — a mark on the message, replacing a cursor
-  that had been left pointing past the end of the table).
+  that had been left pointing past the end of the table) → `e7b2d4a91c63` (`buyers.short_name`)
+  → `f2a9c4d7e1b3` (**people**: `users`, `teams`, `team_members`, `login_events` — additive, and an
+  installation that never creates a user behaves exactly as before, **D55**) → `a1d7e5c92b40`
+  (`accounts.other_sessions_detail` / `session_created_at` / `waiting_until`, `offers.sessions_ended`
+  — the account is ours alone before it is handed over, **D57**) → `b2e8f6d13c57`
+  (`accounts.waiting_kind` — a Waiting fate knows what it waits for, **D59**) → `c3f9a7e25d18`
+  (`users.team`; the `teams` and `team_members` tables go — a team is a label, **D60**).
 - **One of those cannot be reversed, and says so.** `c7d1e93a5b28` nulls `tasks.result` for every
   historical `read_login_code` row; its `downgrade` is a deliberate no-op, because a migration
   cannot un-forget a secret. The task rows stay, so *that* a code was read on some date survives.

@@ -21,12 +21,13 @@ from ...infra.models import (
 from ...services import buyers as buyers_service
 from ...services import reconciliation
 from ...worker import enqueue
-from ..deps import db_session, require_operator
+from ..deps import db_session, require_operator, require_permission
 from ..schemas import (
     BuyerBookOut,
     BuyerChannelOut,
     BuyerOut,
     BuyerPatch,
+    BuyerSalesByAccountOut,
     BuyerSourceOut,
     PinPeerRequest,
     ReconcileRequest,
@@ -157,6 +158,61 @@ def _price_summary(session: Session, buyer) -> tuple[int, int | None, object | N
     return int(row[0] or 0), (int(row[1]) if row[1] is not None else None), row[2]
 
 
+def _sales_by_account(session: Session, buyer) -> list[BuyerSalesByAccountOut]:
+    """Our sales and offers with this buyer, per account they went through — and through none.
+
+    The card shows one of these once an account is picked, so "Sales" is that account's own
+    trading with the buyer rather than the installation's all-time figure, which after a swap
+    describes somebody the operator no longer is.
+    """
+    sales_rows = session.execute(
+        select(
+            Offer.seller_account_id,
+            func.count(Sale.id),
+            func.coalesce(func.sum(Sale.price_cents), 0),
+        )
+        .select_from(Sale)
+        .join(Offer, Offer.id == Sale.offer_id, isouter=True)
+        .where(Sale.buyer_id == buyer.id)
+        .group_by(Offer.seller_account_id)
+    ).all()
+    offer_rows = session.execute(
+        select(Offer.seller_account_id, func.count(Offer.id))
+        .where(Offer.buyer_id == buyer.id)
+        .group_by(Offer.seller_account_id)
+    ).all()
+    sellers = {row.id: row for row in session.scalars(select(SellerAccount))}
+    offers_by = {seller_id: int(count) for seller_id, count in offer_rows}
+    seen: set[int | None] = set()
+    out: list[BuyerSalesByAccountOut] = []
+    for seller_id in [*(sid for sid, _c, _a in sales_rows), *offers_by]:
+        if seller_id in seen:
+            continue
+        seen.add(seller_id)
+        # A dangling id — an account since deleted — reads as nobody, which is what it is.
+        seller = sellers.get(seller_id) if seller_id is not None else None
+        count, cents = next(
+            ((int(c), int(a)) for sid, c, a in sales_rows if sid == seller_id), (0, 0)
+        )
+        out.append(
+            BuyerSalesByAccountOut(
+                phone=seller.phone if seller else None,
+                phone_masked=mask(seller.phone) if seller else None,
+                label=(seller.label or seller.username or mask(seller.phone))
+                if seller
+                else "Not traceable to an account",
+                authorized=bool(seller.authorized) if seller else False,
+                is_default=bool(seller.is_default) if seller else False,
+                sales=count,
+                revenue_cents=cents,
+                revenue_display=format_cents(cents),
+                offers=offers_by.get(seller_id, 0),
+            )
+        )
+    out.sort(key=lambda row: (not row.authorized, not row.is_default, -row.sales))
+    return out
+
+
 def _to_out(session: Session, buyer) -> BuyerOut:
     sales = session.execute(
         select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
@@ -221,6 +277,7 @@ def _to_out(session: Session, buyer) -> BuyerOut:
         their_rank=balance.rank if balance else None,
         their_balance_at=balance.fetched_at if balance else None,
         their_books=_books_for(session, buyer),
+        sales_by_account=_sales_by_account(session, buyer),
         sources=_sources_for(session, buyer),
         channels=_channels_for(session, buyer),
         price_countries=countries,
@@ -249,7 +306,9 @@ def get_buyer(
     return _to_out(session, buyers_service.get_buyer(session, key))
 
 
-@router.patch("/{key}", response_model=BuyerOut)
+@router.patch(
+    "/{key}", response_model=BuyerOut, dependencies=[Depends(require_permission("buyers.manage"))]
+)
 def patch_buyer(
     key: str,
     payload: BuyerPatch,
@@ -283,7 +342,11 @@ def patch_buyer(
     return _to_out(session, buyer)
 
 
-@router.post("/{key}/pin-peer", response_model=BuyerOut)
+@router.post(
+    "/{key}/pin-peer",
+    response_model=BuyerOut,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
 def pin_peer(
     key: str,
     payload: PinPeerRequest,
@@ -296,7 +359,12 @@ def pin_peer(
     return _to_out(session, buyer)
 
 
-@router.post("/{key}/reconcile", response_model=TaskOut, status_code=202)
+@router.post(
+    "/{key}/reconcile",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
 def reconcile(
     key: str,
     payload: ReconcileRequest,
@@ -316,7 +384,11 @@ def reconcile(
     return TaskOut.model_validate(task)
 
 
-@router.post("/{key}/reconcile:preview", response_model=ReconcileResultOut)
+@router.post(
+    "/{key}/reconcile:preview",
+    response_model=ReconcileResultOut,
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
 def reconcile_preview(
     key: str,
     payload: ReconcileRequest,
@@ -349,7 +421,11 @@ def reconcile_preview(
     return result
 
 
-@router.post("/seed", response_model=list[BuyerOut])
+@router.post(
+    "/seed",
+    response_model=list[BuyerOut],
+    dependencies=[Depends(require_permission("buyers.manage"))],
+)
 def seed(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),

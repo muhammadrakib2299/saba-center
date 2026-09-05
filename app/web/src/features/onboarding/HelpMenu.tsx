@@ -250,6 +250,7 @@ const SHORTCUTS: { keys: string[]; what: string }[] = [
   { keys: ["Esc"], what: "Close a dialog, drawer or menu" },
   { keys: ["?"], what: "This list" },
   { keys: ["g", "then i"], what: "Go to Inventory (also g d, g s, g p, g b, g m, g t)" },
+  { keys: ["g", "then o"], what: "Go to Users" },
 ];
 
 export function Shortcuts({ onClose }: { onClose: () => void }) {

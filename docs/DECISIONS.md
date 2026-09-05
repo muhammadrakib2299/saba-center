@@ -6,7 +6,7 @@ the reason, what it costs, what would overturn it.
 All **Accepted**. P0–P7 are shipped and the automated path has sold: **17 accounts** offered,
 handed over, signed out and settled by live runs against real buyers on 2026-09-01–02, worth
 **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not).
-1,243 tests, 39 migrations, schema head `d3f81a6c05b7`.
+41 migrations, schema head `f2a9c4d7e1b3`; the test count is in `README.md`.
 
 ---
 
@@ -1077,3 +1077,262 @@ which offer is *current*. The rule is stated once in each and asserted in
 the board's, not invent a third.
 **Reconsider if:** a run ever puts more than one account in flight. The card shows exactly one,
 which is true today and would become a lie by omission the moment `sell_run` fans out.
+
+### D55 — A person signs in; the passphrase stays the key to the vault
+
+*2026-09-05, adding people to an installation that had one anonymous operator (SESSION §156).*
+
+**The problem it replaces.** Authentication was one secret and one word: the vault passphrase
+opened everything, and every audit row said `operator`. Right for one human on one machine —
+PRODUCT.md §4 said so, and asked only that the seam be built. The brief that arrived asked for
+accounts, roles, teams, a profile and a sign-in history, and it arrived speaking a vocabulary
+this project does not have: *Board*, *Tenant*, *Access Key*, *Portal*, *TUFER*. Nothing here
+is called any of those. The mapping had to be decided before a line was written.
+
+**The choice.** The passphrase **is** the access key, and it keeps its one real job: it derives
+the data key (`infra/secrets`), and nothing else can. It is not replaced by a password and it
+does not become an identity. A **person** — `users`: username, email, phone, an argon2id
+password, a role, named grants — is what a session names from now on. Two facts the code had
+always kept apart, `unlocked` (the process holds the key) and `authenticated` (this browser
+may act), simply acquired a third: *who*. There is one installation per database, so *Board*
+and *Tenant* are the installation, *Board Owner* is the first person to claim it, and
+tenant isolation is a property the architecture has by construction rather than a query
+filter. **TUFER does not exist** anywhere in the repository — code, docs, session log — and
+nothing was invented to stand in for it.
+
+**The path that existed still exists.** A vault with no `users` row opens with the passphrase
+alone and is handed a *legacy* session that may do everything, exactly as on the morning this
+shipped. The banner invites whoever holds it to claim the installation; the moment an owner
+exists the passphrase stops issuing sessions and the sign-in form takes over. No data was
+migrated to get there — the migration is additive — and an installation-wide second factor,
+if one was enrolled, moves onto the owner at claim because only the owner could have
+enrolled it.
+
+**What a role means is a bundle of keys, not a grid.** Fifteen permissions named after this
+application's own verbs — `sell.run`, `imports.run`, `vault.reveal`, `safety.override` — three
+roles that bundle them, and grants on top for the member who needs one more thing. Three keys
+belong to the owner and cannot be given away: granting permissions, managing admins, turning
+a protection off. Every consequential route carries `require_permission(...)`; the browser
+reads the resolved set to decide what to draw and decides nothing.
+
+**The vault still locks with the last session.** An unattended unlocked app is an unattended
+vault (SECURITY §4), and that rule predates people. Its consequence is stated rather than
+hidden: after a sign-out that ended the last session, the next sign-in asks for the
+passphrase as well as the password, and a member who does not hold the passphrase needs an
+owner to have opened the vault first. The passphrase is the machine's key; opening it is an
+owner's act.
+
+**Cost:** two credentials on the sign-in form when the vault is shut; a person's first sign-in
+after a restart is two fields, not one. A hundred routes still pass `actor="operator"`, and
+the name is filled in by a request middleware rather than by each of them — a mechanism worth
+knowing about when reading an audit row. No email transport, so an invitation is a temporary
+password handed over in person, and a forgotten owner password is recovered from the machine
+(`tgsell users reset-password`).
+**Reconsider if:** the app is ever put behind TLS for more than one machine — then the vault
+should probably open once per process from the owner's own credential rather than from a
+passphrase typed into every browser, and `secure` on the cookie flips first.
+
+### D56 — The default is a connected account, and a page's scope is an account
+
+*2026-09-05, after the operator's review of Buyers and Sales (SESSION §159).*
+
+**The problem it replaces.** The Sales page read *Sold by this app 848* above *64 sold by this
+app*. Both were true. The old Telegram account had been disconnected, not deleted, so its row
+stayed with 744 sales and the **default flag**; the pages that "follow the default" required it
+to be connected, found nobody, fell back to *every account*, and hid the account picker because
+only one account was connected. Meanwhile `earned_here()` — *held here* — counted the signed-out
+row, so 848 was "sold by this app" by one definition and 64 (`source = app`) by another, and the
+account the operator was actually signed in as could not be chosen anywhere.
+
+**The choice.** Two rules, one on each side. On the server, **the default is a connected
+account**: a disconnect hands the flag to the first other connected account or clears it, a
+connecting account adopts it when no connected one holds it, and startup repairs a flag left on a
+signed-out row once. In the browser, **a page's scope is an account**, and the account is the
+one choice on the page: the connected account by default, every account the app holds offered
+with its count — signed-out ones said so — plus *not traceable to an account* and *every
+account*. The two-population "Every sale / Sold by this app" control is gone, and the words
+*sold by this app* mean one thing, the source. The API grew what the pickers need: `by_account`
+on the sales summary (unfiltered, so the counts do not move under a choice), `seller=none` on the
+list, and `sales_by_account` on each buyer.
+
+**What was kept.** `earned_here()` still means *a row the app still holds*, signed-out included:
+a disconnect keeps the row for a reconnect, and its sales are the ledger's fact. The tests that
+hold that stayed green. What changed is that the pages no longer hide the distinction behind one
+word.
+
+**Cost:** the summary runs one more grouped query; a card scoped to an account reads a second
+pair of figures beside the all-time one. **Reconsider if:** the app ever sells through several
+accounts at once as a matter of course — then a page's scope may want to be a *team* of accounts
+rather than one, and the picker becomes a multi-select.
+
+### D57 — The account is ours alone before it is handed over, and never after
+
+*2026-09-05, from the forensics on six refused sales. Reverses **Q10** for one moment.*
+
+**The evidence first.** Six TG GET refusals in two days — *"you have an active session you
+haven't logged out from. Please wait 24 hours"* — every one on an account the app had provably
+signed out of within eight seconds of the receipt (`offers.signed_out`, the archive manifest,
+the `signed_out` account event), and every one on an account that carried **another device's**
+session at its last verification. The split over fourteen days is perfect: of the sales made on
+accounts with no other device, nine were paid and none refused; of the sales made on accounts
+with one to fourteen other devices, **none was paid and every refusal was one of them**. The
+operator read *blocked · sign out* on the Sales page and went looking for a sign-out bug. There
+was none; there was a session nobody had ever ended.
+
+**Whose session, and why 24 hours.** A resold account carries the registrator's login and,
+sometimes, an earlier buyer's attempt. Telegram lets a session terminate the others only once it
+has been signed in for a day (`FRESH_RESET_AUTHORISATION_FORBIDDEN`), and the buyer's session is
+minutes old when it checks — so *"wait 24 hours"* is Telegram's rule, relayed. The same rule
+binds us: the stock's own session can end the others only once *it* is a day old.
+
+**The choice.** D46 kept the count and refused the reset, and named the one moment it would be
+safe: *"resetting belongs before the hand-over and never after it."* This decision is that
+moment, built. Before the first message of a run, and when a hand-sale is reserved, the account's
+own connection lists the devices, signs the others out, and lists them again; only an account
+that is alone goes to a buyer that requires it (`services/possession`). When Telegram refuses
+because the session is too new, the account is parked as *Waiting* with the date it stops
+applying, and the hourly `possession_sweep` puts it back and queues the reset — so a shared
+account sells itself the moment it can, and nobody remembers a date. Two settings, on the Site
+Settings page under *Selling*: the step itself (`sole_possession_before_handover`, on), and
+whether a still-shared account may go out anyway (`offer_shared_accounts`, off). The step is
+audited per account (`account.sessions_ended`), the devices are recorded beside the count, and
+the offer says how many it ended (`offers.sessions_ended`).
+
+**What did not change.** Nothing here runs after a receipt. Settlement's own sign-out stays
+exactly where D29 put it, and a reset after the hand-over would end the buyer's login — which
+is the half of Q10 that was right and stays right. A dry run touches nothing. The count is
+still the fact everything else rests on, and it is still read on the same dial as the verdict.
+
+**Words.** The Sales page and the sold-inventory pill now read *blocked · another device* with
+the retry time, because *sign out* named the wrong actor and the operator believed it.
+
+**Cost:** one more round trip on the account's connection before every live hand-over (two
+reads and one reset, a few seconds), and the registrator's leftover session is ended by us
+rather than by the buyer a day later. **Reconsider if:** a buyer is observed paying for a shared
+account — the step would become per-buyer (it already only *stops* for a buyer that requires
+sole possession) — or if Telegram changes the day-old rule.
+
+### D58 — Prices have a history and a pulse: a step line, and a server-sent stream
+
+*2026-09-05. The operator asked for "a pricing up and down graph" on Sales, and for prices
+that "always update and are realtime".*
+
+**The history was already there.** `buyer_price_history` has taken a row on every
+observation since June — the hourly bot answer, the per-minute channel pass, every paste —
+sixteen thousand rows on the operator's machine, and not one screen drew a line through them
+(**M13**). A buyer cutting a country from 1.00 to 0.70 was invisible until the totals looked
+wrong. `services/price_history` reads it three ways: one country's price per buyer as change
+points (`GET /prices/history`), the last move per buyer × country (`/prices/changes`), and a
+daily close per cell (`/prices/sparklines`). None of it writes.
+
+**A price is a step, not a curve.** A price holds until the buyer moves it, so the chart draws
+it flat between moves and vertical at them; a smoothed line would draw prices that were never
+offered. Consecutive equal observations collapse into one point — sixty identical channel
+reads an hour are one flat segment — and the last point is always the price as it stands
+now, so a series never looks as though the price stopped existing. One axis, from zero; a
+legend whenever there is more than one buyer; and the sales made in that country dotted at
+the price actually paid, hollow while pending. A dot under its buyer's line is the *Paid
+under quote* tile, seen where it happened. This is the fourth chart the roadmap allows: it
+answers *is this country still worth selling into, and to whom*.
+
+**Realtime is a stream, not a socket.** API.md §7 specified a WebSocket and nothing was ever
+built; every screen polled and was correct. What was missing was latency, and the smallest
+thing that buys it is `GET /events`: server-sent, one direction, cookie-authenticated, read
+off the same tables the worker writes every two seconds from a cursor opened at connect. It
+forwards `price.updated` (only when the price differs from the last the stream saw for that
+key), `price.alert`, `sale.recorded` and `run.finished`. The browser treats each as *refetch
+this*, never as truth, and keeps every timer — the Prices page's went from two minutes to
+thirty seconds as the fallback. A poll of the database rather than a bus because the writer
+and the reader are separate processes when the worker runs apart, and the tables already
+carry every fact. The matrix opens on the countries we hold stock in, a zero reads
+*unreadable*, and a row click opens the country's chart.
+
+**Cost:** four cheap queries every two seconds per open shell; one more chart on Sales.
+**Reconsider if:** a screen genuinely waits on a per-offer stage — then `offer.state` joins
+the stream — or if two operators share a server and the polling multiplies, at which point
+the cursor moves server-side and the stream becomes a fan-out of one poll.
+
+### D59 — A cloud password we do not hold is cleared, on Telegram's own seven-day clock
+
+*2026-09-05. The operator asked how the six Waiting accounts could be made sellable.*
+
+**What they were.** Four of the six were TG GET *needs_2fa* verdicts: the buyer signed in
+with our code and Telegram asked it for the account's cloud (two-step) password, which the
+sidecar said did not exist and which nobody here holds. The readiness check for exactly this
+(**R2**) had stayed green on every one of them, because `twofa_present` was only ever written
+by the importer — a buyer's refusal, or Telegram's own `SessionPasswordNeeded`, changed
+nothing on the row. The roadmap listed *a clear-2FA workflow* under "later, when the locked
+accounts are worth unlocking". They are stock; they were worth it the day they arrived.
+
+**Telegram's word.** Verification now asks `account.getPassword` on the same dial as the
+verdict and records `has_password` on the account. A NEEDS_2FA verdict does the same. The
+sidecar's word survives only where Telegram will not say.
+
+**Telegram's procedure, not ours.** From the account's own signed-in session,
+`account.resetPassword` starts a seven-day timer — any device that knows the password can
+decline it meanwhile — and, asked again after the date, removes the password. That is what
+`services/cloud_password` does, as a task: the first answer parks the account as *Waiting ·
+twofa_reset* with the date; the hourly sweep asks again on the day; only Telegram's *ok*
+clears the flag, forgets any password we held, puts the account back sellable, and queues a
+verification. A refusal (*retry later*) is written down and changes nothing. Cancelling is
+one call and the account goes back to *locked*, because it still has a password. The drawer's
+2FA row is the button, and `accounts.waiting_kind` is what lets the sweep tell this wait from
+the D57 one.
+
+**What it is not.** Never a sign-out, never destructive to the credential — the session stays
+signed in throughout. It removes somebody else's password on an account that is ours to sell,
+which is the same argument as D57, and it happens only when asked, one account at a time,
+under `inventory.write`, audited.
+
+**Cost:** one dial to request, one to complete; a week of waiting per account, which is
+Telegram's price, not ours. **Reconsider if:** Telegram shortens or removes the timer, or a
+recovery email is found on any of this stock — then the email path is the faster one.
+
+### D60 — A team is a label on the person, not a page
+
+*2026-09-05. The operator: "this page feels useless — I made a team and I am confused."*
+
+**What Teams was.** Two tables, a page, a member drawer and seven routes, opening with the
+one sentence the word needed: *a permission belongs to a person, never to a team, so putting
+someone in a team changes what they are called, not what they may do.* That sentence is the
+whole feature. The spec that asked for teams asked for them beside roles and permissions, and
+D55 built the roles and permissions on the person — correctly, because a grant is audited under
+a name and a team is not a name. What was left for a team to do was to be a word.
+
+**The choice.** A word is a column. `users.team` is a free label — *night shift*, *Dhaka
+office* — shown on the Users table, edited in the person's drawer and the *Add person* dialog,
+filterable with `?team=`, and carrying nothing. The migration writes every membership on
+record into it (the first team a person was in) and drops the two tables; `/teams` redirects
+to Users. The other reading — a team that owns Telegram accounts and buyers, so members see
+and sell only their team's stock — is real tenant isolation inside one installation, and it is
+not built, because one operator sells here today and a scope nobody uses is a scope nobody
+tests. If a second person ever sells from their own accounts, that is the feature to build,
+and it starts from this column.
+
+**Cost:** a page and seven routes gone; anyone who had made a team keeps its name on each
+member. **Reconsider if:** two people sell from separate stock on one installation.
+
+### D61 — The pace of prices is a setting, and the worker has a pulse
+
+*2026-09-06. The operator asked what the Settings page was missing.*
+
+**Three numbers that were code.** How often the price channels are read (a constant in the job
+table), how often the bots are asked (`.env`, read once at startup), and how far a payout may
+fall before an alert (a constant in `pricing`). Each is a decision about money — a slower read
+is a staler matrix, a lower bar is more alerts — and each needed an edit and a restart. They are
+Site Settings under *Prices* now; a job may name the setting that sets its pace
+(`Job.interval_setting`), and `jobs.due` and the alert read the running value, so a change on
+the page moves the scheduler within a tick.
+
+**An absence with a date.** A worker that stops is the one failure every screen was blind to:
+prices stop moving, reconciliation stops, the sweeps stop, and nothing says so, because a
+missing tick is not an event. The scheduler now writes a heartbeat every tick; `/health`
+reports it beside the process-local `worker_running`, and a heartbeat five minutes old is a
+critical notice. The same endpoint carries the database size, the free disk, the schema
+revision and the copies in `data/backups`, and the Settings page shows them on a *Diagnostics*
+card that reads and never sets. Restoring stays a command: a restore over a live database is
+the one move the page will not offer.
+
+**Cost:** one settings read per scheduler pass; one `settings` row rewritten every twenty
+seconds. **Reconsider if:** the worker moves to its own process on another machine — the
+heartbeat then needs the shared database, which it already uses.

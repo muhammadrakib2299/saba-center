@@ -64,6 +64,37 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** A file upload. `request` sets a JSON content type whenever there is a body; a multipart
+ *  body must let the browser set its own boundary, so this is the one call that bypasses it. */
+async function upload<T>(path: string, method: "PUT" | "POST", file: File): Promise<T> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const response = await fetch(`${BASE}${path}`, {
+    method,
+    credentials: "same-origin",
+    headers: { "X-Requested-With": "tg-sell" },
+    body: form,
+  });
+  if (!response.ok) {
+    let problem: Problem;
+    try {
+      problem = (await response.json()) as Problem;
+    } catch {
+      problem = {
+        type: "about:blank",
+        title: "Network error",
+        status: response.status,
+        code: "network.error",
+        detail: `The server answered ${response.status}.`,
+        errors: [],
+        correlation_id: "",
+      };
+    }
+    throw new ApiError(problem);
+  }
+  return (await response.json()) as T;
+}
+
 export const qs = (params: Record<string, unknown>) => {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -77,9 +108,13 @@ export const qs = (params: Record<string, unknown>) => {
 
 export const api = {
   session: () => request<Session>("/auth/session"),
-  /** The code step after a passphrase unlock, when 2FA is enrolled. */
-  verify2fa: (code: string) =>
-    request<Session>("/auth/2fa/verify", { method: "POST", body: JSON.stringify({ code }) }),
+  /** The code step: after a person's password (`pending_id`), or after a passphrase unlock
+   *  on an installation nobody has claimed yet. */
+  verify2fa: (code: string, pending_id?: string | null) =>
+    request<Session>("/auth/2fa/verify", {
+      method: "POST",
+      body: JSON.stringify({ code, pending_id: pending_id ?? undefined }),
+    }),
   twofaStatus: () => request<TwoFactorStatus>("/auth/2fa"),
   twofaSetup: () => request<TwoFactorSetup>("/auth/2fa/setup", { method: "POST" }),
   twofaConfirm: (pending_id: string, code: string) =>
@@ -90,11 +125,70 @@ export const api = {
   twofaDisable: () => request<TwoFactorStatus>("/auth/2fa/disable", { method: "POST" }),
   unlock: (passphrase: string) =>
     request<Session>("/auth/unlock", { method: "POST", body: JSON.stringify({ passphrase }) }),
-  setup: (passphrase: string) =>
-    request<Session>("/auth/setup", { method: "POST", body: JSON.stringify({ passphrase }) }),
+  /** First run: the passphrase that protects the vault, and the owner who holds it. */
+  setup: (passphrase: string, owner?: OwnerPayload) =>
+    request<Session>("/auth/setup", {
+      method: "POST",
+      body: JSON.stringify({ passphrase, ...(owner ?? {}) }),
+    }),
   lock: () => request<Session>("/auth/lock", { method: "POST" }),
 
+  // --- people: sign in as yourself, claim the installation, your own sessions ---------
+  /** Username or email, the password, and the passphrase while the vault is shut. */
+  login: (identifier: string, password: string, passphrase?: string) =>
+    request<Session>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ identifier, password, passphrase: passphrase || undefined }),
+    }),
+  logout: () => request<Session>("/auth/logout", { method: "POST" }),
+  /** Become the owner of an installation that has a vault and nobody yet. Once. */
+  claim: (owner: OwnerPayload) =>
+    request<Session>("/auth/claim", { method: "POST", body: JSON.stringify(owner) }),
+  mySessions: () => request<SessionInfo[]>("/auth/sessions"),
+  revokeOtherSessions: () =>
+    request<{ revoked: number }>("/auth/sessions/revoke-others", { method: "POST" }),
+
+  // --- my account -------------------------------------------------------------------
+  me: () => request<User>("/me"),
+  updateMe: (patch: ProfilePatch) =>
+    request<User>("/me", { method: "PATCH", body: JSON.stringify(patch) }),
+  changePassword: (current_password: string, new_password: string) =>
+    request<User>("/me/password", {
+      method: "POST",
+      body: JSON.stringify({ current_password, new_password }),
+    }),
+  /** A URL, because the browser fetches the image itself. 404 means initials. */
+  myAvatarUrl: (at: string | null) => `${BASE}/me/avatar${at ? `?v=${encodeURIComponent(at)}` : ""}`,
+  /** Multipart, so not through `request`: a PNG or JPEG under 1 MB, checked by its bytes. */
+  uploadAvatar: (file: File) => upload<User>("/me/avatar", "PUT", file),
+  removeAvatar: () => request<User>("/me/avatar", { method: "DELETE" }),
+  myLoginActivity: () => request<LoginActivity>("/me/login-activity"),
+
+  // --- users and teams (owners and admins) --------------------------------------------
+  permissions: () => request<PermissionInfo[]>("/permissions"),
+  users: (params: UserQuery) => request<Page<User>>(`/users${qs(params)}`),
+  user: (id: number) => request<User>(`/users/${id}`),
+  createUser: (payload: UserCreate) =>
+    request<User>("/users", { method: "POST", body: JSON.stringify(payload) }),
+  updateUser: (id: number, patch: UserPatch) =>
+    request<User>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  activateUser: (id: number) => request<User>(`/users/${id}/activate`, { method: "POST" }),
+  deactivateUser: (id: number) => request<User>(`/users/${id}/deactivate`, { method: "POST" }),
+  deleteUser: (id: number) => request<User>(`/users/${id}`, { method: "DELETE" }),
+  /** A temporary password, shown once. Audited without the value. */
+  resetUserPassword: (id: number) =>
+    request<TemporaryPassword>(`/users/${id}/reset-password`, { method: "POST" }),
+  userAvatarUrl: (id: number, at: string | null) =>
+    `${BASE}/users/${id}/avatar${at ? `?v=${encodeURIComponent(at)}` : ""}`,
+  userLoginHistory: (id: number, params: { status?: string; page?: number; page_size?: number }) =>
+    request<Page<LoginEvent>>(`/users/${id}/login-history${qs(params)}`),
+  userLoginStats: (id: number) => request<LoginStats>(`/users/${id}/login-stats`),
+  loginHistory: (params: LoginHistoryQuery) =>
+    request<Page<LoginEvent>>(`/login-history${qs(params)}`),
+  loginOverview: () => request<LoginOverview>("/login-history/stats"),
+
   health: () => request<Health>("/health"),
+  backups: () => request<BackupFile[]>("/backups"),
   onboarding: () => request<Onboarding>("/onboarding"),
 
   accounts: (params: AccountQuery) => request<Page<AccountSummary>>(`/accounts${qs(params)}`),
@@ -125,10 +219,21 @@ export const api = {
     `${BASE}/accounts/export.csv${qs(params)}`,
   verifyAccount: (phone: string) =>
     request<Task>(`/accounts/${phone}/verify`, { method: "POST" }),
-  bulk: (action: BulkActionKind, phones: string[], reason?: string) =>
+  /** Sign every other device out of the account, from its own connection (D57). Queued: it
+   *  dials Telegram. The task's result says how many were ended, how many are left, and —
+   *  when Telegram refused because our session is under a day old — from when it will allow it. */
+  endOtherSessions: (phone: string) =>
+    request<Task>(`/accounts/${phone}/sessions/end`, { method: "POST" }),
+  /** Ask Telegram to remove the account's cloud password (D59). Seven days; the account waits
+   *  and comes back on its own when Telegram says ok. */
+  resetCloudPassword: (phone: string) =>
+    request<Task>(`/accounts/${phone}/cloud-password/reset`, { method: "POST" }),
+  cancelCloudPasswordReset: (phone: string) =>
+    request<Task>(`/accounts/${phone}/cloud-password/cancel`, { method: "POST" }),
+  bulk: (action: BulkActionKind, phones: string[], reason?: string, until?: string | null) =>
     request<BulkResult>("/accounts/bulk", {
       method: "POST",
-      body: JSON.stringify({ action, phones, reason }),
+      body: JSON.stringify({ action, phones, reason, until: until ?? null }),
     }),
 
   // --- conversation classification -------------------------------------------
@@ -268,6 +373,14 @@ export const api = {
   buyers: (activeOnly = false) => request<BuyerSummary[]>(`/buyers${qs({ active_only: activeOnly })}`),
   prices: (buyer?: string) => request<PriceRow[]>(`/prices${qs({ buyer })}`),
   priceAlerts: () => request<PriceAlert[]>("/prices/alerts"),
+  /** One country, every buyer, as a step through time — plus the sales made there (D58). */
+  priceHistory: (country: string, days: number, seller?: string, buyer?: string) =>
+    request<PriceHistory>(`/prices/history${qs({ country, days, seller, buyer })}`),
+  /** The last move per buyer × country inside the window, newest first. */
+  priceChanges: (hours = 24) => request<PriceChange[]>(`/prices/changes${qs({ hours })}`),
+  /** Daily closes per `buyer:country`, oldest first, for a line in a cell. */
+  priceSparklines: (days = 30) =>
+    request<Record<string, number[]>>(`/prices/sparklines${qs({ days })}`),
   ingestPrices: (buyer: string, text: string, source = "command") =>
     request<Record<string, unknown>>(`/buyers/${buyer}/prices`, {
       method: "POST",
@@ -609,10 +722,197 @@ export type Session = {
   twofa_enrolled: boolean;
   /** the vault is open but this browser has not passed the code step yet */
   twofa_required: boolean;
+  /** the sign-in waiting for its code, sent back with the code */
+  twofa_pending_id: string | null;
+  /** somebody has claimed this installation; until then the passphrase alone signs in */
+  users_exist: boolean;
+  /** people exist and this browser holds no session: the sign-in form, not the passphrase */
+  login_required: boolean;
+  /** no people yet: the passphrase session is invited to become the owner */
+  claim_required: boolean;
+  /** who this session belongs to; null for a passphrase-only session */
+  user: User | null;
   /** real facts about this connection — "Local" for loopback, never invented geo */
   client_ip: string;
   client_label: string;
   device: string;
+};
+
+// --- people ---------------------------------------------------------------------------
+
+export type UserRole = "owner" | "admin" | "member";
+
+/** One person, as every response carries them. No secret of any kind. */
+export type User = {
+  id: number;
+  username: string;
+  email: string;
+  phone: string;
+  full_name: string;
+  role: UserRole;
+  /** the resolved set — role plus grants. What the browser draws from; never what decides */
+  permissions: string[];
+  extra_permissions: string[];
+  active: boolean;
+  must_change_password: boolean;
+  twofa_enrolled: boolean;
+  avatar_at: string | null;
+  login_count: number;
+  failed_login_count: number;
+  first_login_at: string | null;
+  last_login_at: string | null;
+  last_login_ip: string | null;
+  last_failed_at: string | null;
+  locked_until: string | null;
+  password_changed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  /** A label and nothing more — no permission, no scope (D60). Empty when unset. */
+  team: string;
+};
+
+export type OwnerPayload = {
+  username: string;
+  email: string;
+  phone: string;
+  password: string;
+  full_name?: string;
+};
+
+export type ProfilePatch = {
+  username?: string;
+  email?: string;
+  phone?: string;
+  full_name?: string;
+};
+
+export type UserCreate = {
+  username: string;
+  email: string;
+  password: string;
+  phone?: string;
+  full_name?: string;
+  team?: string;
+  role?: UserRole;
+  extra_permissions?: string[];
+  must_change_password?: boolean;
+};
+
+export type UserPatch = ProfilePatch & {
+  team?: string;
+  role?: UserRole;
+  extra_permissions?: string[];
+  active?: boolean;
+};
+
+export type UserQuery = {
+  q?: string;
+  role?: string;
+  status?: string;
+  team?: string;
+  page?: number;
+  page_size?: number;
+};
+
+export type TemporaryPassword = { user_id: number; username: string; temporary_password: string };
+
+export type PermissionInfo = {
+  key: string;
+  label: string;
+  description: string;
+  owner_only: boolean;
+  roles: string[];
+};
+
+export type SessionInfo = {
+  session_id: string;
+  created_at: string;
+  expires_at: string;
+  ip: string;
+  device: string;
+  current: boolean;
+};
+
+export type LoginStatus = "success" | "failed" | "locked";
+
+export type LoginEvent = {
+  id: number;
+  user_id: number | null;
+  identifier: string;
+  username: string;
+  email: string;
+  at: string;
+  status: LoginStatus;
+  reason: string | null;
+  ip: string;
+  user_agent: string;
+  browser: string;
+  os: string;
+  device: string;
+  session_id: string | null;
+  logout_at: string | null;
+  logout_reason: string | null;
+};
+
+export type RecentDevice = {
+  browser: string;
+  os: string;
+  device: string;
+  ip: string;
+  first_seen: string;
+  last_seen: string;
+  count: number;
+};
+
+/** One calendar day (UTC) of a person's attempts. Every day in the window is present. */
+export type DailyLogin = { day: string; success: number; failed: number; locked: number };
+
+export type LoginStats = {
+  user_id: number;
+  username: string;
+  total_success: number;
+  total_failed: number;
+  total_locked: number;
+  failed_last_24h: number;
+  success_last_7d: number;
+  last_success_at: string | null;
+  last_success_ip: string | null;
+  last_success_device: string;
+  last_failed_at: string | null;
+  last_failed_reason: string | null;
+  first_login_at: string | null;
+  account_created_at: string;
+  locked_until: string | null;
+  recent_devices: RecentDevice[];
+  /** the last thirty days, oldest first, zero days included */
+  daily: DailyLogin[];
+};
+
+export type LoginActivity = { stats: LoginStats; recent: LoginEvent[]; sessions: SessionInfo[] };
+
+export type LoginHistoryQuery = {
+  user_id?: number;
+  status?: string;
+  q?: string;
+  from_?: string;
+  to?: string;
+  page?: number;
+  page_size?: number;
+};
+
+export type LoginOverview = {
+  success_24h: number;
+  failed_24h: number;
+  locked_24h: number;
+  success_7d: number;
+  failed_7d: number;
+  locked_7d: number;
+  success_total: number;
+  failed_total: number;
+  locked_total: number;
+  people_signed_in_7d: number;
+  unknown_names_7d: number;
 };
 
 export type TwoFactorSetup = {
@@ -634,7 +934,7 @@ export type TwoFactorStatus = { enrolled: boolean; recovery_codes_left: number |
 export type SiteSetting = {
   key: string;
   kind: "bool" | "int" | "float";
-  section: "safety" | "security" | "backup";
+  section: "safety" | "selling" | "prices" | "security" | "backup";
   label: string;
   description: string;
   env_var: string;
@@ -665,7 +965,17 @@ export type Health = {
   worker_running: boolean;
   /** Only true in a development instance routed at the in-memory Telegram. */
   telegram_fake: boolean;
+  /** The scheduler's last tick (D61) — the fact; `worker_running` is this process's own task. */
+  worker_heartbeat_at: string | null;
+  schema_revision: string | null;
+  db_size_bytes: number;
+  disk_free_bytes: number;
+  backups_count: number;
+  last_backup_at: string | null;
 };
+
+/** One encrypted file in data/backups. Names and sizes; never contents. */
+export type BackupFile = { name: string; kind: string; bytes: number; at: string };
 
 export type OnboardingStep = {
   key: "seller" | "import" | "verify" | "prices" | "live";
@@ -791,6 +1101,15 @@ export type AccountSummary = {
   /** Authorizations besides ours at the last verification — what a buyer refuses to pay for.
    *  `null` is "nobody has looked", which is not the same as `0`. */
   other_sessions: number | null;
+  /** When Telegram will let this account's own session sign the other devices out — a day after
+   *  ours was created. `null` is "now, as far as we know" (D57). */
+  sessions_endable_at: string | null;
+  /** When our own session on this account was created, as Telegram lists it. */
+  session_created_at: string | null;
+  /** When a Waiting fate ends and the hourly sweep puts the account back. */
+  waiting_until: string | null;
+  /** What it waits for: `sessions` · `twofa_reset` · null for a date the operator typed. */
+  waiting_kind: string | null;
   /** The hand-sale holding this account, if one is open. An `offered` account is normally a run
    *  mid-conversation; this distinguishes a sale the operator started and has not finished, so
    *  the row can offer the way back into it. */
@@ -842,6 +1161,16 @@ export type DialogCounts = {
   total?: number;
 };
 
+/** One other device signed in to an account. No secret in it. */
+export type OtherDevice = {
+  device: string;
+  app: string;
+  ip: string;
+  country?: string;
+  created_at?: string | null;
+  active_at?: string | null;
+};
+
 export type AccountDetail = AccountSummary & {
   telegram_user_id: number | null;
   api_id: number | null;
@@ -859,6 +1188,8 @@ export type AccountDetail = AccountSummary & {
   notes: string | null;
   vault_path: string;
   proxy: { id: number; kind: string; host: string; port: number; has_credentials: boolean; health: string } | null;
+  /** The other devices at the last check, as the account's own Devices screen would list them. */
+  other_sessions_detail: OtherDevice[];
   events: AccountEvent[];
 };
 
@@ -932,6 +1263,18 @@ export type ManualSaleReservation = {
   stage_at: string | null;
   started_at: string | null;
   availability: string;
+  /** D57 — whether the account is ours alone, and what is being done about it. */
+  other_sessions: number | null;
+  sessions_endable_at: string | null;
+  possession_task_id: number | null;
+  possession_task_state: string | null;
+  possession: {
+    ended?: number;
+    others_after?: number;
+    alone?: boolean;
+    too_young_until?: string | null;
+    detail?: string;
+  } | null;
 };
 
 export type ManualSalePreview = {
@@ -956,6 +1299,10 @@ export type ManualSalePreview = {
   sign_out_blockers: string[];
   twofa_present: boolean;
   twofa_password_stored: boolean;
+  other_sessions: number | null;
+  sessions_endable_at: string | null;
+  sole_possession_policy: boolean;
+  shared_allowed: boolean;
   warnings: string[];
   blockers: string[];
   confirm_token: string | null;
@@ -1292,6 +1639,8 @@ export type BuyerSummary = {
   /** The buyer's books per connected account — one per account that has read it. The `their_*`
    *  fields above are the newest across all accounts (the "every account" view). */
   their_books: BuyerBook[];
+  /** our sales and offers with this buyer, per account they went through (`phone: null` = none) */
+  sales_by_account: BuyerSalesByAccount[];
   /** Connected accounts proven to reach this buyer. Empty means no scan has proved a route. */
   sources: BuyerSource[];
   price_countries: number;
@@ -1304,6 +1653,18 @@ export type BuyerSummary = {
 
 /** The buyer's own books for one connected account. A buyer keeps a separate account per
  *  operator Telegram, so id and balance differ by which account asked. */
+export type BuyerSalesByAccount = {
+  phone: string | null;
+  phone_masked: string | null;
+  label: string;
+  authorized: boolean;
+  is_default: boolean;
+  sales: number;
+  revenue_cents: number;
+  revenue_display: string;
+  offers: number;
+};
+
 export type BuyerBook = {
   seller_phone: string | null;
   seller_label: string | null;
@@ -1356,6 +1717,46 @@ export type PriceRow = {
   /** How many the buyer still wants, when the list says so. `null` is "not published",
    *  which is not the same as none wanted. */
   qty_wanted: number | null;
+};
+
+export type PricePoint = { at: string; price_cents: number; source: string };
+
+/** One buyer's price for one country as change points; the last point is the present. */
+export type PriceSeries = {
+  buyer: string;
+  display_name: string;
+  current_cents: number | null;
+  first_cents: number | null;
+  change_cents: number | null;
+  changed_at: string | null;
+  points: PricePoint[];
+};
+
+export type SalePoint = {
+  at: string;
+  buyer: string;
+  price_cents: number;
+  quoted_price_cents: number | null;
+  verified: boolean;
+};
+
+export type PriceHistory = {
+  country_iso: string;
+  country_name: string | null;
+  days: number;
+  since: string;
+  series: PriceSeries[];
+  /** What we were actually paid there in the window — dots on the same axis. */
+  sales: SalePoint[];
+};
+
+export type PriceChange = {
+  buyer: string;
+  country_iso: string;
+  from_cents: number;
+  to_cents: number;
+  at: string;
+  direction: "up" | "down";
 };
 
 export type PriceSync = {
@@ -1842,6 +2243,18 @@ export type ReconcileResult = {
   unreadable: string[];
 };
 
+/** How much of a sales window went through one connected account, or through none. */
+export type SalesByAccount = {
+  phone: string | null;
+  phone_masked: string | null;
+  label: string;
+  /** still signed in — a signed-out account keeps its rows and must not read as current */
+  authorized: boolean;
+  is_default: boolean;
+  count: number;
+  gross_cents: number;
+};
+
 export type SalesSummary = {
   from_: string;
   to: string;
@@ -1876,6 +2289,9 @@ export type SalesSummary = {
   rejected_count: number;
   /** Sales in the window not traceable to an account this app still holds. */
   elsewhere_count: number;
+  /** The window split by the account it went through — unfiltered, every choice the account
+   *  picker offers with its count, including *not traceable to an account* (`phone: null`). */
+  by_account: SalesByAccount[];
   /**
    * How each sale in the window got onto the books: `app` (a run made it), `manual` (the
    * operator recorded it), `buyer_history` (reconciliation reconstructed it from a buyer's

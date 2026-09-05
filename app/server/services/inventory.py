@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Select, func, or_, select
@@ -272,8 +272,14 @@ def set_availability(
     reason: str | None = None,
     disposition: AccountDisposition | None = None,
     actor: str = "operator",
+    until: datetime | None = None,
+    kind: str | None = None,
 ) -> Account:
     """The single place an account changes availability.
+
+    ``until`` is the date a *Waiting* fate ends — a sessions reset Telegram will allow from
+    then, a cloud-password reset that completes then. Stored only with that fate, cleared by
+    every other change, and read by the hourly sweep that puts the account back (**D57**).
 
     ``sold`` is terminal and unreachable from here — settlement owns it (P3).
 
@@ -295,6 +301,9 @@ def set_availability(
     account.availability = target
     account.held_reason = reason if target is Availability.HELD else None
     account.disposition = disposition if target is Availability.QUARANTINED else None
+    waiting = target is Availability.QUARANTINED and disposition is AccountDisposition.WAITING
+    account.waiting_until = until if waiting else None
+    account.waiting_kind = kind if waiting else None
     account.updated_at = utcnow()
 
     kind = {
@@ -308,6 +317,10 @@ def set_availability(
         detail["reason"] = reason
     if disposition is not None:
         detail["disposition"] = disposition.value
+    if account.waiting_until is not None:
+        detail["until"] = account.waiting_until.isoformat()
+    if account.waiting_kind:
+        detail["kind"] = account.waiting_kind
     audit.account_event(
         session,
         account_id=account.id,

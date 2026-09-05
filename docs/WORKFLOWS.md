@@ -242,7 +242,14 @@ Sequential, one account at a time. Each offer:
    live only: open the ACCOUNT's own connection through its       without messaging
    exit — the login code is read there. A dry run never opens      the buyer:
    it. If the exit will not connect: this account FAILS, the       needs_2fa / dead /
-   next one is offered                                             exit not working
+   next one is offered                                             exit not working /
+                   ▼                                               another device,
+   OURS ALONE (D57): on that same connection, list the devices,    parked as Waiting
+   sign the others out, list again. Only an account that is        until the day is up
+   alone goes on to a buyer that requires it. Telegram refuses
+   the reset from a session under a day old → the account is
+   parked as Waiting with the date; the hourly sweep brings it
+   back. Recorded on the offer (`sessions_ended`)
                    ▼
    run THIS BUYER'S dialogue on the seller client (BUYERS.md §5)
    the number goes over in E.164 — `+` and the digits, the form a person
@@ -353,6 +360,10 @@ It deserves the same treatment.
         ▼
   RESERVED  · Offer(source=manual, verdict=NULL), account → offered      (D45)
         │    no run's pre-flight and no second tab can take the number
+        │    and, when another device is signed in, one `end_other_sessions`
+        │    task is queued with the reservation (D57): the drawer reads back
+        │    "signed N other devices out" before step 1 is reached, or the
+        │    date from which Telegram will allow it
         │
         │  step 1 — copy the number, paste it into the buyer's bot
         │  POST …/manual-sale/handed-over  ← the copy IS the hand-over
@@ -404,9 +415,14 @@ It deserves the same treatment.
    `sellable` on top of that would undo what the operator just recorded.
 
 **What still has to be true before step 1**, and is shown above it: the seven readiness checks —
-credentials → exit → **signs in** → **other sessions** → 2FA → country → buyer. The fourth is the
-one that decides whether the buyer will ever pay (**D46**), and none of them blocks the sale: a
-sale agreed out of band is still worth recording, and recording never dials.
+credentials → exit → **signs in** → **other devices** → 2FA → country → buyer. The fourth is the
+one that decides whether the buyer will ever pay (**D46**), and since **D57** it is *done* rather
+than reported: the reservation signs the other devices out, and the check only stays red while
+Telegram would refuse that (the day after our session was created has not come). None of them
+blocks the sale: a sale agreed out of band is still worth recording, and recording never dials.
+The fifth — a cloud password we do not hold — has its own way out since **D59**: *Reset the
+cloud password* in the account drawer asks Telegram, the account waits seven days under
+*Waiting · twofa_reset*, and the sweep finishes it.
 
 ## 5. Pre-flight
 
@@ -563,6 +579,12 @@ result.
          sale price differs from the advertised one beyond tolerance
         ▼
  matrix + routing recompute; expected revenue shown before any run
+        ▼
+ the browser hears about it (D58): every history row is a candidate
+ `price.updated` on GET /events, sent only when the price differs from the
+ last one the stream saw for that buyer × country; the Prices page refetches
+ within seconds instead of on its thirty-second timer. The same table feeds
+ the Trend column, the ▲ / ▼ marks, and the Sales page's country chart.
 ```
 
 Four formats are parsed today, each a pure function with fixture tests:
@@ -678,6 +700,41 @@ last 90 days (or a year) as `.txt` · `.json` — read live, paged a hundred at 
 server, streamed with `no-store`, stored nowhere.
 
 ---
+
+## 10b. Workflow F2 — sign in as a person, and manage the people
+
+*2026-09-05, **D55**. The passphrase keeps its one job — unwrapping the data key — and a
+person signs in as themselves. An installation nobody has claimed still opens with the
+passphrase alone.*
+
+```
+First run          POST /auth/setup {passphrase, username, email, phone, password}
+                     → the vault is created, unlocked, and the owner created and signed in
+Unclaimed vault    POST /auth/unlock {passphrase}  → a *legacy* session that may do everything
+                     the shell shows a banner → POST /auth/claim {username, email, phone, password}
+                     → owner created · any installation-wide 2FA moved onto them · every legacy
+                       session ended · the owner signed in
+Every sign-in      POST /auth/login {identifier, password[, passphrase]}
+                     lockout check (name, address, the person's own locked_until)  → 429 `locked` row
+                     argon2id verify (an unknown name costs the same)              → 401 `failed` row
+                     active?                                                        → 401 `failed` row
+                     vault shut? passphrase opens it, or 401 auth.vault_locked
+                     twofa_enc?  → twofa_pending_id (+ cookie) → POST /auth/2fa/verify {code}
+                     → `success` row · counters on the person · auth.login audit · cookie
+Every request      ActorContext middleware names the person from the cookie (audit actor)
+                     require_operator → the session, checked against the user row every time
+                     require_permission(key) → 403 auth.forbidden without it
+Sign out           POST /auth/logout → logout_at stamped on the row; the vault locks with the
+                     last session, as it always has
+People             Users page → POST /users (temporary password, handed over) · PATCH role /
+                     grants / standing · POST reset-password · DELETE (soft)
+                     every one an audit row under the signed-in name
+```
+
+There is no email transport: an invitation is a person created with a temporary password and
+told so by the owner; a forgotten owner password is recovered from the machine
+(`tgsell users reset-password`). See [`API.md §2`](API.md#2-authentication) and
+[`SECURITY.md §4`](SECURITY.md#4-access-control).
 
 ## 11. Workflow G — verification sweep
 

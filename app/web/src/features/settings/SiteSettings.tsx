@@ -14,6 +14,9 @@
  * through `PUT /settings/{key}` into the `settings` table, and `.env` becomes what it should
  * always have been: the initial value, not the running one.
  *
+ * Two-factor authentication left this page on 2026-09-05: it is per person now, on
+ * `features/account/AccountPage.tsx`.
+ *
  * Two rules the UI keeps because the backend cannot keep them alone:
  *
  * * **Nothing secret is here.** The server only defines non-secret keys, so the kookeey pair
@@ -26,15 +29,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 
 import { api } from "../../api/client";
-import type { SiteSetting, TwoFactorSetup } from "../../api/client";
+import type { SiteSetting } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
 import {
   Button,
-  Checkbox,
   ConfirmDialog,
   ErrorState,
   Panel,
@@ -73,7 +76,24 @@ export function SiteSettingsTab({
         stale={find("verification_stale_days")}
         loading={settings.isLoading}
       />
-      <SecuritySection ttl={find("session_ttl_minutes")} loading={settings.isLoading} />
+      <SellingSection
+        possession={find("sole_possession_before_handover")}
+        shared={find("offer_shared_accounts")}
+        loading={settings.isLoading}
+      />
+      <PricesSection
+        channels={find("price_channel_seconds")}
+        bots={find("price_refresh_seconds")}
+        drop={find("price_drop_alert_percent")}
+        loading={settings.isLoading}
+      />
+      <SecuritySection
+        ttl={find("session_ttl_minutes")}
+        lockAfter={find("login_max_failures")}
+        lockFor={find("login_lockout_minutes")}
+        historyDays={find("login_history_days")}
+        loading={settings.isLoading}
+      />
       <BackupSection
         daily={find("backup_daily_enabled")}
         keep={find("backup_keep")}
@@ -82,6 +102,7 @@ export function SiteSettingsTab({
         onBackup={onBackup}
         backupPending={backupPending}
       />
+      <DiagnosticsSection />
     </div>
   );
 }
@@ -458,18 +479,208 @@ function SafetySection({
   );
 }
 
+/* =================================================================== selling */
+function SellingSection({
+  possession,
+  shared,
+  loading,
+}: {
+  possession: SiteSetting | undefined;
+  shared: SiteSetting | undefined;
+  loading: boolean;
+}) {
+  return (
+    <section>
+      <SectionTitle
+        icon={<Icon.SellByHand size={13} {...ICON} />}
+        title="Selling"
+        hint="what happens to an account in the seconds before its number goes to a buyer"
+      />
+      <Panel rise={1}>
+        <SettingSwitch setting={possession} loading={loading} />
+        <div className="mt-1">
+          <Divider />
+          <SettingSwitch setting={shared} loading={loading} />
+        </div>
+      </Panel>
+    </section>
+  );
+}
+
+/* ==================================================================== prices */
+function PricesSection({
+  channels,
+  bots,
+  drop,
+  loading,
+}: {
+  channels: SiteSetting | undefined;
+  bots: SiteSetting | undefined;
+  drop: SiteSetting | undefined;
+  loading: boolean;
+}) {
+  return (
+    <section>
+      <SectionTitle
+        icon={<Icon.Prices size={13} {...ICON} />}
+        title="Prices"
+        hint="how often the buyers are read, and how far a price may fall before you hear of it"
+      />
+      <Panel rise={1}>
+        <SettingNumber setting={channels} loading={loading} />
+        <Divider />
+        <SettingNumber setting={bots} loading={loading} />
+        <Divider />
+        <SettingNumber setting={drop} loading={loading} />
+        <p className="mt-2.5 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-muted">
+          <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
+          A channel post is live and a bot answer is the buyer's whole list, so the two paces
+          are different on purpose. The live feed tells the browser the moment a read finds a
+          change; these set how often a read happens.
+        </p>
+      </Panel>
+    </section>
+  );
+}
+
+/* =============================================================== diagnostics */
+function bytes(value: number): string {
+  if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(1)} GB`;
+  if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(1)} MB`;
+  if (value >= 1024) return `${Math.round(value / 1024)} KB`;
+  return `${value} B`;
+}
+
+/** The facts behind "is this machine in a state worth trusting" (D61): the scheduler's
+ *  heartbeat, the database and the disk, the schema, and the copies on disk. */
+function DiagnosticsSection() {
+  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 30_000 });
+  const backups = useQuery({ queryKey: ["backups"], queryFn: api.backups, refetchInterval: 60_000 });
+  const data = health.data;
+  const beat = data?.worker_heartbeat_at ? Date.now() - new Date(data.worker_heartbeat_at).getTime() : null;
+  const quiet = beat !== null && beat > 5 * 60_000;
+  return (
+    <section>
+      <SectionTitle
+        icon={<Icon.Verify size={13} {...ICON} />}
+        title="Diagnostics"
+        hint="what the machine says about itself — read, never set"
+      />
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Panel title="This installation" icon={<Icon.Monitor size={13} {...ICON} />} rise={1}>
+          {!data ? (
+            <SkeletonText lines={4} />
+          ) : (
+            <>
+              <Row label="Worker">
+                {data.worker_heartbeat_at ? (
+                  <span className={cx(quiet ? "text-bad" : "text-good")}>
+                    {quiet ? "quiet" : "ticking"} · last heartbeat{" "}
+                    <RelativeTime value={data.worker_heartbeat_at} />
+                  </span>
+                ) : data.worker_running ? (
+                  <span className="text-muted">running · no heartbeat yet</span>
+                ) : (
+                  <span className="text-bad">not running</span>
+                )}
+              </Row>
+              <Row label="Queue">{data.pending_tasks} task{data.pending_tasks === 1 ? "" : "s"} waiting</Row>
+              <Row label="Database">
+                {bytes(data.db_size_bytes)}
+                {data.schema_revision && (
+                  <span className="ml-2 font-mono text-[11px] text-faint">{data.schema_revision}</span>
+                )}
+              </Row>
+              <Row label="Disk free">
+                <span className={cx(data.disk_free_bytes < 2 * 1024 ** 3 && "text-warn")}>
+                  {bytes(data.disk_free_bytes)}
+                </span>
+              </Row>
+              <Row label="Version">
+                <span className="font-mono text-[11.5px]">{data.version}</span>
+                {data.telegram_fake && <span className="ml-2 text-warn">in-memory Telegram</span>}
+              </Row>
+            </>
+          )}
+        </Panel>
+        <Panel title="Copies on disk" icon={<Icon.Download size={13} {...ICON} />} rise={2}>
+          {!backups.data ? (
+            <SkeletonText lines={3} />
+          ) : backups.data.length === 0 ? (
+            <p className="text-[12px] text-warn">No backup on this machine yet.</p>
+          ) : (
+            <ul className="space-y-1 text-[12px]">
+              {backups.data.slice(0, 6).map((file) => (
+                <li key={file.name} className="flex items-baseline justify-between gap-3">
+                  <span className="truncate font-mono text-[11.5px] text-ink">{file.name}</span>
+                  <span className="shrink-0 text-muted">
+                    {bytes(file.bytes)} · <RelativeTime value={file.at} />
+                  </span>
+                </li>
+              ))}
+              {backups.data.length > 6 && (
+                <li className="text-faint">and {backups.data.length - 6} more</li>
+              )}
+            </ul>
+          )}
+          <p className="mt-2.5 text-[11.5px] leading-relaxed text-muted">
+            Restoring is a command, not a button — a restore over a live database is the one
+            move this page will not offer:{" "}
+            <code className="rounded bg-sunken px-1 font-mono text-[11px]">
+              tgsell backup --restore data/backups/&lt;file&gt; --to scratch/app.db
+            </code>
+          </p>
+        </Panel>
+      </div>
+    </section>
+  );
+}
+
 /* ================================================================== security */
 
-function SecuritySection({ ttl, loading }: { ttl: SiteSetting | undefined; loading: boolean }) {
+function SecuritySection({
+  ttl,
+  lockAfter,
+  lockFor,
+  historyDays,
+  loading,
+}: {
+  ttl: SiteSetting | undefined;
+  lockAfter: SiteSetting | undefined;
+  lockFor: SiteSetting | undefined;
+  historyDays: SiteSetting | undefined;
+  loading: boolean;
+}) {
+  const navigate = useNavigate();
   return (
     <section>
       <SectionTitle
         icon={<Icon.Lock size={13} {...ICON} />}
         title="Security"
-        hint="who can open this app, and for how long"
+        hint="who can open this app, for how long, and what a wrong password costs"
       />
       <div className="grid gap-3 lg:grid-cols-2">
-        <TwoFactorCard />
+        <Panel title="Sign-in" icon={<Icon.SignIn size={13} {...ICON} />} rise={1}>
+          <SettingNumber setting={lockAfter} loading={loading} />
+          <Divider />
+          <SettingNumber setting={lockFor} loading={loading} />
+          <Divider />
+          <SettingNumber setting={historyDays} loading={loading} />
+          <Divider />
+          <p className="mt-2.5 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-muted">
+            <Icon.Info size={12} {...ICON} className="mt-px shrink-0" />
+            Two-factor authentication is per person now, and lives on each person's own account
+            page.{" "}
+            <button
+              type="button"
+              className="press font-medium text-accent hover:underline"
+              onClick={() => navigate("/account?tab=security")}
+            >
+              Open yours
+            </button>
+            .
+          </p>
+        </Panel>
         <Panel title="Session" icon={<Icon.Clock size={13} {...ICON} />} rise={2}>
           <SettingNumber setting={ttl} loading={loading} />
           <Divider />
@@ -478,125 +689,12 @@ function SecuritySection({ ttl, loading }: { ttl: SiteSetting | undefined; loadi
             The passphrase and the kookeey credentials are not settings and never appear on
             this page. They live in <code className="rounded bg-sunken px-1 font-mono">.env</code>{" "}
             and in this machine's keyring, where the app can read them and the browser cannot.
+            The vault locks with the last session, so the passphrase is asked for again at the
+            next sign-in.
           </p>
         </Panel>
       </div>
     </section>
-  );
-}
-
-/**
- * Two-factor authentication. Unchanged behaviour, moved here from its own tab.
- *
- * It was already dynamic — enrolment has always lived in the `settings` table — which is why
- * nothing about the flow needed rewriting to fit a page of settings that now all behave the
- * same way.
- */
-function TwoFactorCard() {
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const status = useQuery({ queryKey: ["twofa"], queryFn: api.twofaStatus });
-  const [setup, setSetup] = useState<TwoFactorSetup | null>(null);
-  const [code, setCode] = useState("");
-  const [confirmDisable, setConfirmDisable] = useState(false);
-
-  const begin = useMutation({
-    mutationFn: () => api.twofaSetup(),
-    onSuccess: (result) => {
-      setCode("");
-      setSetup(result);
-    },
-    onError: (error) => toast.error("Could not start setup", problemOf(error)?.detail),
-  });
-  const confirm = useMutation({
-    mutationFn: () => api.twofaConfirm(setup!.pending_id, code.trim()),
-    onSuccess: () => {
-      toast.success("Two-factor is on", "You will be asked for a code the next time you unlock.");
-      setSetup(null);
-      setCode("");
-      queryClient.invalidateQueries({ queryKey: ["twofa"] });
-      queryClient.invalidateQueries({ queryKey: ["session"] });
-    },
-    onError: (error) => toast.error("That code did not match", problemOf(error)?.detail),
-  });
-  const disable = useMutation({
-    mutationFn: () => api.twofaDisable(),
-    onSuccess: () => {
-      toast.success("Two-factor is off", "Unlock is back to the passphrase alone.");
-      setConfirmDisable(false);
-      queryClient.invalidateQueries({ queryKey: ["twofa"] });
-      queryClient.invalidateQueries({ queryKey: ["session"] });
-    },
-    onError: (error) => toast.error("Could not turn it off", problemOf(error)?.detail),
-  });
-
-  const enrolled = status.data?.enrolled;
-
-  return (
-    <Panel title="Two-factor authentication" icon={<Icon.Lock size={13} {...ICON} />} rise={1}>
-      <p className="text-[12px] leading-relaxed text-muted">
-        A second step after your passphrase: a 6-digit code from an authenticator app (Google
-        Authenticator, Authy, 1Password). Someone who learns your passphrase still cannot open
-        the app without your phone.
-      </p>
-
-      {status.isLoading ? (
-        <SkeletonText lines={3} />
-      ) : enrolled && !setup ? (
-        <div className="mt-3 flex items-center gap-2.5 rounded-[7px] bg-good-soft px-3.5 py-3">
-          <Icon.Check size={16} {...ICON} className="shrink-0 text-good" />
-          <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-2 text-[13px] font-semibold text-good">
-              On <Pill kind="plain" tone="good" value="Active" />
-            </p>
-            <p className="text-[11.5px] text-muted">
-              {status.data?.recovery_codes_left ?? "—"} recovery code
-              {status.data?.recovery_codes_left === 1 ? "" : "s"} left.
-            </p>
-          </div>
-          <Button variant="ghost" onClick={() => setConfirmDisable(true)}>
-            Turn off
-          </Button>
-        </div>
-      ) : setup ? (
-        <Enrolling
-          setup={setup}
-          code={code}
-          onCode={setCode}
-          confirming={confirm.isPending}
-          onConfirm={() => confirm.mutate()}
-          onCancel={() => setSetup(null)}
-        />
-      ) : (
-        <div className="mt-3 flex items-center gap-2.5 rounded-[7px] bg-warn-soft px-3.5 py-3">
-          <Icon.Alert size={16} {...ICON} className="shrink-0 text-warn" />
-          <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-2 text-[13px] font-semibold text-warn">
-              Off <Pill kind="plain" tone="warn" value="Inactive" />
-            </p>
-            <p className="text-[11.5px] text-muted">The passphrase alone opens this app.</p>
-          </div>
-          <Button variant="primary" loading={begin.isPending} onClick={() => begin.mutate()}>
-            <Icon.Lock size={12} {...ICON} />
-            Set up
-          </Button>
-        </div>
-      )}
-
-      {confirmDisable && (
-        <ConfirmDialog
-          title="Turn off two-factor?"
-          tone="danger"
-          icon={<Icon.Lock size={16} {...ICON} />}
-          body="Unlocking will go back to the passphrase alone. You can set it up again at any time."
-          confirmLabel="Turn off"
-          cancelLabel="Keep it on"
-          loading={disable.isPending}
-          onConfirm={() => disable.mutate()}
-          onCancel={() => setConfirmDisable(false)}
-        />
-      )}
-    </Panel>
   );
 }
 
@@ -671,120 +769,5 @@ function BackupSection({
         </Panel>
       </div>
     </section>
-  );
-}
-
-/* ========================================================== 2FA enrolment ui */
-
-function Enrolling({
-  setup,
-  code,
-  onCode,
-  confirming,
-  onConfirm,
-  onCancel,
-}: {
-  setup: TwoFactorSetup;
-  code: string;
-  onCode: (next: string) => void;
-  confirming: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  const [savedCodes, setSavedCodes] = useState(false);
-  return (
-    <div className="mt-4 space-y-4">
-      <ol className="space-y-4">
-        <li>
-          <p className="text-[12.5px] font-semibold text-ink">
-            1 &middot; Scan this in your authenticator app
-          </p>
-          <div className="mt-2 flex flex-wrap items-start gap-4">
-            <div
-              className="shrink-0 rounded-[8px] border border-line bg-white p-2"
-              // The QR is a self-contained SVG string from the server — no external fetch.
-              dangerouslySetInnerHTML={{ __html: setup.qr_svg }}
-            />
-            <div className="min-w-0 flex-1">
-              <p className="text-[11.5px] text-muted">Can't scan? Enter this key by hand:</p>
-              <code className="mt-1 block break-all rounded bg-sunken px-2 py-1.5 font-mono text-[12px] text-ink">
-                {setup.secret}
-              </code>
-            </div>
-          </div>
-        </li>
-
-        <li>
-          <p className="text-[12.5px] font-semibold text-ink">2 &middot; Save your recovery codes</p>
-          <p className="text-[11.5px] text-muted">
-            Use one of these to get in if you lose your phone. Each works once. This is the only
-            time they are shown.
-          </p>
-          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 rounded-[7px] border border-line bg-sunken px-3 py-2.5 font-mono text-[12.5px] text-ink">
-            {setup.recovery_codes.map((rc: string) => (
-              <span key={rc} className="font-mono tabular-nums">
-                {rc}
-              </span>
-            ))}
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                void navigator.clipboard
-                  ?.writeText(setup.recovery_codes.join("\n"))
-                  .catch(() => undefined)
-              }
-            >
-              <Icon.Copy size={11} {...ICON} />
-              Copy
-            </Button>
-            <Checkbox
-              checked={savedCodes}
-              onChange={setSavedCodes}
-              label="I have saved these codes"
-            />
-          </div>
-        </li>
-
-        <li>
-          <p className="text-[12.5px] font-semibold text-ink">3 &middot; Enter the code to confirm</p>
-          <form
-            className="mt-2 flex flex-wrap items-end gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (savedCodes && code.trim().length >= 6) onConfirm();
-            }}
-          >
-            <input
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              placeholder="123456"
-              className={cx(
-                inputClass,
-                "h-[38px] w-[140px] text-center font-mono text-[15px] tracking-[0.3em]",
-              )}
-              value={code}
-              onChange={(event) => onCode(event.target.value)}
-            />
-            <Button
-              variant="primary"
-              type="submit"
-              loading={confirming}
-              disabled={!savedCodes || code.trim().length < 6}
-            >
-              Turn on
-            </Button>
-            <Button variant="ghost" type="button" onClick={onCancel}>
-              Cancel
-            </Button>
-          </form>
-          {!savedCodes && (
-            <p className="mt-1.5 text-[11px] text-warn">Save your recovery codes first.</p>
-          )}
-        </li>
-      </ol>
-    </div>
   );
 }

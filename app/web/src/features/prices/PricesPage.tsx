@@ -18,7 +18,9 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type BuyerSummary, type PriceRow } from "../../api/client";
+import { api, type BuyerSummary, type PriceChange, type PriceRow } from "../../api/client";
+import { useLiveState, type LiveState } from "../../api/live";
+import { Lines, Sparkline } from "../../components/charts";
 import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
@@ -35,6 +37,9 @@ import {
   PageFill,
   PageHeader,
   Panel,
+  Pill,
+  Segmented,
+  SkeletonChart,
   cx,
   inputClass,
   money,
@@ -50,6 +55,8 @@ type MatrixRow = {
   bestBuyer: string | null;
   spread: number;
   wanted: number | null;
+  /** Thirty daily closes of the best buyer's price — a line for the Trend cell. */
+  trend: number[];
 };
 
 /** The three codes `price_sync` actually writes.
@@ -72,10 +79,35 @@ export function PricesPage() {
   const prices = useQuery({
     queryKey: ["prices"],
     queryFn: () => api.prices(),
-    refetchInterval: 120_000,
+    // Thirty seconds, down from two minutes — and the live feed invalidates this the moment
+    // a channel post is read, so the timer is the fallback rather than the pace.
+    refetchInterval: 30_000,
   });
   const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
   const overview = useQuery({ queryKey: ["sell-overview"], queryFn: () => api.sellOverview({}) });
+  /* What moved in the last day, and thirty days of closes per cell — the two readings of the
+     history table that fit in a matrix (D58). Both are refetched by the live feed. */
+  const changes = useQuery({
+    queryKey: ["price-changes"],
+    queryFn: () => api.priceChanges(24),
+    refetchInterval: 60_000,
+  });
+  const sparks = useQuery({
+    queryKey: ["price-sparklines"],
+    queryFn: () => api.priceSparklines(30),
+    refetchInterval: 300_000,
+  });
+  const live = useLiveState();
+  /* The matrix opens on the countries we hold stock in — the question it is opened with —
+     and offers the whole list one click away. With no stock at all there is nothing to
+     narrow to, and it shows everything. */
+  const [scope, setScope] = useState<"stock" | "all">("stock");
+  const [chartIso, setChartIso] = useState<string | null>(null);
+  const changeMap = useMemo(() => {
+    const map = new Map<string, PriceChange>();
+    for (const move of changes.data ?? []) map.set(`${move.buyer}:${move.country_iso}`, move);
+    return map;
+  }, [changes.data]);
 
   const connected = (sellers.data ?? []).some((seller) => seller.authorized && seller.active);
   const active = useMemo(() => (buyers.data ?? []).filter((b) => b.active), [buyers.data]);
@@ -148,7 +180,9 @@ export function PricesPage() {
       .map(([iso, byBuyer]) => {
         const usable = active
           .map((buyer) => byBuyer[buyer.key])
-          .filter((row): row is PriceRow => !!row && row.capacity !== "full");
+          // A zero is a parse failure wearing a number, never a price: it is drawn as
+          // "unreadable" in its cell and takes no part in best, spread or the total.
+          .filter((row): row is PriceRow => !!row && row.capacity !== "full" && row.price_cents > 0);
         const cents = usable.map((row) => row.price_cents);
         const best = cents.length ? Math.max(...cents) : 0;
         const worst = cents.length ? Math.min(...cents) : 0;
@@ -156,18 +190,23 @@ export function PricesPage() {
           (sum, row) => (row.qty_wanted === null ? sum : (sum ?? 0) + row.qty_wanted),
           null,
         );
+        const bestBuyer = usable.find((row) => row.price_cents === best)?.buyer ?? null;
+        const trendOf = bestBuyer ?? Object.keys(byBuyer)[0];
         return {
           iso,
           byBuyer,
           stock: stock.get(iso) ?? 0,
           best,
-          bestBuyer: usable.find((row) => row.price_cents === best)?.buyer ?? null,
+          bestBuyer,
           spread: best - worst,
           wanted,
+          trend: (trendOf && sparks.data?.[`${trendOf}:${iso}`]) || [],
         };
-      })
-      ;
-  }, [prices.data, active, query, stock]);
+      });
+  }, [prices.data, active, query, stock, sparks.data]);
+
+  const stocked = useMemo(() => rows.filter((row) => row.stock > 0), [rows]);
+  const shownRows = scope === "stock" && stocked.length > 0 ? stocked : rows;
 
   /** Freshness per buyer — the header's honesty check. */
   const freshness = useMemo(() => {
@@ -213,7 +252,11 @@ export function PricesPage() {
       group: "What each buyer pays",
       value: (row) => row.byBuyer[buyer.key]?.price_cents ?? 0,
       render: (row) => (
-        <PriceCell row={row.byBuyer[buyer.key]} isBest={row.bestBuyer === buyer.key} />
+        <PriceCell
+          row={row.byBuyer[buyer.key]}
+          isBest={row.bestBuyer === buyer.key}
+          change={changeMap.get(`${buyer.key}:${row.iso}`)}
+        />
       ),
     })),
     {
@@ -230,6 +273,19 @@ export function PricesPage() {
           </span>
         ) : (
           <span className="text-faint">no usable price</span>
+        ),
+      hideBelow: "lg",
+    },
+    {
+      key: "trend",
+      header: "Trend",
+      width: "96px",
+      title: "Thirty days of the best buyer's price. Click the row for every buyer's line.",
+      render: (row) =>
+        row.trend.length > 1 ? (
+          <Sparkline values={row.trend} height={18} />
+        ) : (
+          <span className="text-faint">—</span>
         ),
       hideBelow: "lg",
     },
@@ -280,6 +336,7 @@ export function PricesPage() {
         }
         tools={
           <>
+            <LiveDot state={live} />
             <span className="text-[11.5px] text-muted">
               Freshness per buyer — refresh one, or paste a list the app could not reach:
             </span>
@@ -322,7 +379,24 @@ export function PricesPage() {
           <Panel
             title="The matrix"
             icon={<Icon.Globe size={13} {...ICON} />}
-            hint="crossed out means full · ×n is how many that buyer still wants"
+            hint="crossed out means full · ×n is how many that buyer still wants · click a row for its history"
+            actions={
+              <Segmented
+                size="sm"
+                ariaLabel="Which countries"
+                value={scope}
+                onChange={setScope}
+                options={[
+                  {
+                    value: "stock",
+                    label: "Where we hold stock",
+                    count: stocked.length,
+                    title: "Only the countries with sellable accounts in Inventory",
+                  },
+                  { value: "all", label: "All", count: rows.length },
+                ]}
+              />
+            }
             fill
             bodyClassName="p-0"
             rise={2}
@@ -331,12 +405,13 @@ export function PricesPage() {
           >
             <DataTable
               id="prices"
-              rows={rows}
+              rows={shownRows}
               columns={columns}
               getKey={(row) => row.iso}
+              onRowClick={(row) => setChartIso(row.iso)}
               totals
               striped
-              title={`${rows.length} countr${rows.length === 1 ? "y" : "ies"}`}
+              title={`${shownRows.length} countr${shownRows.length === 1 ? "y" : "ies"}`}
               search={query}
               onSearchChange={setQuery}
               searchPlaceholder="Country name or code"
@@ -366,7 +441,10 @@ export function PricesPage() {
               footer={
                 <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
                   <span>
-                    {rows.length} row{rows.length === 1 ? "" : "s"}
+                    {shownRows.length} row{shownRows.length === 1 ? "" : "s"}
+                    {scope === "stock" && stocked.length > 0 && rows.length > stocked.length
+                      ? ` · ${rows.length - stocked.length} more without stock`
+                      : ""}
                   </span>
                   {opportunity > 0 && (
                     <span>
@@ -383,6 +461,8 @@ export function PricesPage() {
           </Panel>
         </div>
       </PageFill>
+
+      {chartIso && <CountryChart iso={chartIso} onClose={() => setChartIso(null)} />}
 
       {pasting && (
         <Modal
@@ -503,8 +583,105 @@ function BuyerChip({
   );
 }
 
-function PriceCell({ row, isBest }: { row?: PriceRow; isBest: boolean }) {
+/** The feed's state, as a dot: live, reconnecting, or plain polling. */
+function LiveDot({ state }: { state: LiveState }) {
+  const tone = state === "live" ? "good" : state === "reconnecting" ? "warn" : "neutral";
+  const word = state === "live" ? "live" : state === "reconnecting" ? "reconnecting" : "polling";
+  return (
+    <Pill
+      value={word}
+      kind="plain"
+      size="sm"
+      dot
+      tone={tone}
+      title={
+        state === "live"
+          ? "A price the server reads is on this screen within seconds"
+          : state === "reconnecting"
+            ? "The live feed dropped; the page still refreshes every thirty seconds"
+            : "Refreshing every thirty seconds"
+      }
+    />
+  );
+}
+
+/** Every buyer's line for one country, on the same chart the Sales page draws. */
+function CountryChart({ iso, onClose }: { iso: string; onClose: () => void }) {
+  const [days, setDays] = useState<"7" | "30" | "90">("30");
+  const history = useQuery({
+    queryKey: ["price-history", iso, Number(days), ""],
+    queryFn: () => api.priceHistory(iso, Number(days)),
+  });
+  const series = (history.data?.series ?? []).map((row) => ({
+    key: row.buyer,
+    label: row.display_name,
+    points: row.points.map((point) => ({ t: Date.parse(point.at), value: point.price_cents })),
+  }));
+  const dots = (history.data?.sales ?? []).map((sale) => ({
+    t: Date.parse(sale.at),
+    value: sale.price_cents,
+    series: sale.buyer,
+    label: `${money(sale.price_cents)} paid`,
+    hint: `${sale.buyer} · ${sale.verified ? "verified" : "pending"} · ${new Date(sale.at).toLocaleString()}`,
+    hollow: !sale.verified,
+  }));
+  return (
+    <Modal
+      width="xl"
+      title={`${countryName(iso)} — what each buyer has paid for it`}
+      subtitle="A price holds until the buyer moves it, so the line is flat between moves. Dots are sales made here, at the price actually paid."
+      icon={<Icon.Prices size={16} {...ICON} />}
+      onClose={onClose}
+      footer={
+        <Segmented
+          size="sm"
+          ariaLabel="Range"
+          value={days}
+          onChange={setDays}
+          options={[
+            { value: "7", label: "7d" },
+            { value: "30", label: "30d" },
+            { value: "90", label: "90d" },
+          ]}
+        />
+      }
+    >
+      {history.isLoading ? (
+        <SkeletonChart height={220} />
+      ) : series.length === 0 ? (
+        <EmptyState title="No price on record in this range" compact />
+      ) : (
+        <Lines
+          series={series}
+          dots={dots}
+          height={220}
+          format={(cents) => money(cents)}
+          from={history.data ? Date.parse(history.data.since) : undefined}
+          to={Date.now()}
+        />
+      )}
+    </Modal>
+  );
+}
+
+function PriceCell({
+  row,
+  isBest,
+  change,
+}: {
+  row?: PriceRow;
+  isBest: boolean;
+  change?: PriceChange;
+}) {
   if (!row) return <span className="text-faint">—</span>;
+  if (row.price_cents <= 0) {
+    // A zero is a parse failure wearing a number (TODO §130): say so rather than price it.
+    return (
+      <span className="text-[11px] text-faint" title={row.raw_line ?? "the line could not be read"}>
+        unreadable
+      </span>
+    );
+  }
 
   const ageSeconds = Math.round((Date.now() - new Date(row.observed_at).getTime()) / 1000);
   const full = row.capacity === "full";
@@ -528,6 +705,17 @@ function PriceCell({ row, isBest }: { row?: PriceRow; isBest: boolean }) {
         </span>
       )}
       {ageSeconds > 6 * 3600 && !full && <Age seconds={ageSeconds} />}
+      {change && !full && (
+        <span
+          className={cx(
+            "text-[10px] font-semibold",
+            change.direction === "up" ? "text-good" : "text-bad",
+          )}
+          title={`${money(change.from_cents)} → ${money(change.to_cents)} · ${new Date(change.at).toLocaleString()}`}
+        >
+          {change.direction === "up" ? "▲" : "▼"}
+        </span>
+      )}
       <span
         className={cx(
           "font-mono tabular-nums",

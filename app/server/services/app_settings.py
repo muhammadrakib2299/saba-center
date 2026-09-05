@@ -61,7 +61,7 @@ PREFIX = "config."
 CACHE_TTL = 2.0
 
 Kind = Literal["bool", "int", "float"]
-Section = Literal["safety", "security", "backup"]
+Section = Literal["safety", "selling", "prices", "security", "backup"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +149,49 @@ DEFINITIONS: tuple[Definition, ...] = (
         maximum=1440,
         unit="minutes",
     ),
+    Definition(
+        key="login_max_failures",
+        kind="int",
+        section="security",
+        label="Lock a sign-in after",
+        description=(
+            "Wrong passwords tolerated for one name, or from one address, before sign-in is "
+            "refused for the lockout period below. Refused attempts are written down as "
+            "locked, without the password being checked."
+        ),
+        env_var="TGSELL_LOGIN_MAX_FAILURES",
+        minimum=3,
+        maximum=20,
+        unit="attempts",
+    ),
+    Definition(
+        key="login_lockout_minutes",
+        kind="int",
+        section="security",
+        label="Keep it locked for",
+        description=(
+            "How long a locked name or address stays refused, and how far back the failures "
+            "are counted. A person's own lockout survives a restart."
+        ),
+        env_var="TGSELL_LOGIN_LOCKOUT_MINUTES",
+        minimum=1,
+        maximum=1440,
+        unit="minutes",
+    ),
+    Definition(
+        key="login_history_days",
+        kind="int",
+        section="security",
+        label="Keep sign-in history for",
+        description=(
+            "How long each sign-in attempt stays on record. The totals on a person's account "
+            "are kept for ever; this only prunes the per-attempt rows."
+        ),
+        env_var="TGSELL_LOGIN_HISTORY_DAYS",
+        minimum=30,
+        maximum=3650,
+        unit="days",
+    ),
     # ---------------------------------------------------------------- backup
     Definition(
         key="backup_daily_enabled",
@@ -190,6 +233,78 @@ DEFINITIONS: tuple[Definition, ...] = (
         minimum=1,
         maximum=3650,
         unit="days",
+    ),
+    # ---------------------------------------------------------------- selling
+    Definition(
+        key="sole_possession_before_handover",
+        kind="bool",
+        section="selling",
+        label="Sign other devices out before a hand-over",
+        description=(
+            "Right before a number goes to a buyer, sign every other device out of the account "
+            "from the account's own connection and check it is alone. A buyer that finds "
+            "another device refuses to pay and waits a day (TG GET). Off means shared "
+            "accounts are only reported, never cleared."
+        ),
+        env_var="TGSELL_SOLE_POSSESSION_BEFORE_HANDOVER",
+    ),
+    Definition(
+        key="offer_shared_accounts",
+        kind="bool",
+        section="selling",
+        label="Hand over an account that is still shared",
+        description=(
+            "When the other devices cannot be signed out — Telegram refuses it from a session "
+            "under a day old — still send the number to a buyer that requires sole possession. "
+            "Off parks the account as Waiting until the day is up, which is when the buyer's "
+            "own session could take it anyway."
+        ),
+        env_var="TGSELL_OFFER_SHARED_ACCOUNTS",
+    ),
+    # ---------------------------------------------------------------- prices
+    Definition(
+        key="price_channel_seconds",
+        kind="int",
+        section="prices",
+        label="Read the price channels every",
+        description=(
+            "How often each buyer's price channel is read for new posts. A channel post is "
+            "live, so this is the pace the matrix moves at; the live feed tells the browser "
+            "the moment a read finds a change."
+        ),
+        env_var="TGSELL_PRICE_CHANNEL_SECONDS",
+        minimum=30,
+        maximum=3600,
+        unit="seconds",
+    ),
+    Definition(
+        key="price_refresh_seconds",
+        kind="int",
+        section="prices",
+        label="Ask each buyer's bot every",
+        description=(
+            "How often /list and /cap are sent to each buyer's bot. A bot answer is the "
+            "buyer's whole list and outranks its channel (D26); it costs a message per buyer, "
+            "so hourly is the usual pace. A price older than three of these reads as stale."
+        ),
+        env_var="TGSELL_PRICE_REFRESH_SECONDS",
+        minimum=300,
+        maximum=86400,
+        unit="seconds",
+    ),
+    Definition(
+        key="price_drop_alert_percent",
+        kind="float",
+        section="prices",
+        label="Alert when a price falls by",
+        description=(
+            "A payout dropping by at least this much in one update raises a price alert, "
+            "which the Dashboard and the bell show until it is acknowledged."
+        ),
+        env_var="TGSELL_PRICE_DROP_ALERT_PERCENT",
+        minimum=5,
+        maximum=90,
+        unit="%",
     ),
 )
 
@@ -334,6 +449,7 @@ def set_value(session: Session, key: str, raw: Any, *, actor: str = "operator") 
 
     new = _coerce(definition, raw)
     before = value(key)
+    actor = audit.resolve_actor(actor)
 
     row = session.get(SettingRow, PREFIX + key)
     if row is None:
@@ -371,6 +487,7 @@ def clear(session: Session, key: str, *, actor: str = "operator") -> dict:
     if definition is None:
         raise NotFoundError(f"{key} is not a setting this application can change.")
 
+    actor = audit.resolve_actor(actor)
     row = session.get(SettingRow, PREFIX + key)
     if row is not None:
         before = value(key)

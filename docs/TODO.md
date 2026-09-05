@@ -7,8 +7,34 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-05** (SESSION.md §138 — **the page knew the answer and made you tick
-it anyway**. Four fixes on `/inventory?availability=sellable`, all the same shape: the app
+Last updated: **2026-09-06** (SESSION.md §165 — **the TOTP module is back; D59 had written over
+it**. Twenty-one two-factor tests had been failing on `dev` since §162, whose cloud-password
+service was written as `services/twofa.py`, the TOTP module's own name; they are `twofa.py` and
+`cloud_password.py` now and the full suite is clean again. §164 — **the Settings page sets the
+pace, and hears the worker**. Three numbers a price decision depends on — how often the channels are read, how
+often the bots are asked, how far a payout may fall before an alert — are Site Settings under
+*Prices*, and the scheduler follows within a tick; the scheduler leaves a heartbeat every tick,
+`/health` reports it with the database size, the free disk, the schema revision and the copies on
+disk, and a heartbeat five minutes old is the critical *worker has gone quiet* notice (**D61**).
+§159 — **Buyers and Sales follow the connected
+account**. The old Telegram account was disconnected, not deleted, kept the default flag, and
+both pages followed nobody: *Sold by this app 848* above *64 sold by this app*. The default is a
+connected account now (**D56**), a page's one scope is an account with every choice counted,
+and a buyer card scoped to an account shows that account's own trading. §157 — **the account
+page, looked at**. The operator's
+review of the first cut was *"looking so basic and poor"*, and what they had seen was its
+emptiest state drawn as an apology: one card now, the way a ledger keeps an account, with the
+empty seat and the claim button on it, permissions in words, a password checklist that ticks
+itself, and thirty days of sign-ins as bars. The claim dialog then opened inside its own
+animating card and was never seen — `Modal` and `Drawer` are portalled to the body now, as
+`Dropdown` already was. Still open: **the installation is unclaimed** — press *Create the owner
+account* on `/account` or the banner; nothing else changes until that is done; the new screens
+have still only been seen on the operator's monitor; remote/TLS would want the `secure` cookie
+and a rethink of who opens the vault; there is no email transport, so an invitation is a
+temporary password handed over. §156 — **a person signs in, not a passphrase**. Accounts,
+three roles with named grants, a team label, an account page, per-person two-factor and a sign-in
+history, on top of the passphrase rather than instead of it (**D55**). §138 — **the page knew the answer and
+made you tick it anyway**. Four fixes on `/inventory?availability=sellable`, all the same shape: the app
 already knew and the screen made the operator work it out. The rows `readiness.evaluate` calls
 *ready* are ticked on arrival (§129's request, open six sessions), with the split stated beside
 the paging and *ready for nobody* said in a banner when no connected account could carry an
@@ -438,7 +464,9 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       every message unapplied on purpose — the first pass afterwards *is* the repair. Proven on
       a copy of the operator's live database: 659 → 789 sales, $374.54 → $459.82.
 
-- [ ] **Nothing notices when a background job stops doing anything.** This one ran on time,
+- [x] **Nothing notices when a background job stops doing anything.** Done 2026-09-06
+      (**D61**): the scheduler writes a heartbeat every tick, `/health` reports it, and a
+      critical *worker has gone quiet* notice fires when it is five minutes old. This one ran on time,
       returned cleanly and did nothing, for two days. `job.last_run.*` records *that* a job
       ran, never *whether it moved anything*, so a job that has silently become a no-op is
       indistinguishable from a quiet week. `reconciliation.unreconciled()` now gives one job a
@@ -600,12 +628,10 @@ what the screens could not say, and six of them are now fixed.
       sold through *Md. Rakib*. A buyer keeps separate books per account, which is the whole
       point of `sync_buyer_books`, so the card must name the account its figures came from.
 
-- [ ] **The Prices matrix renders all 232 countries at once, and $0.00 is drawn as a price.**
-      No pagination and no virtualisation, on a page where the operator holds stock in two
-      countries; and Egypt and the United States show a TG GET price of **$0.00**, which is a
-      parse failure wearing a number. §128 fixed exactly this on the Buyers page (*never
-      priced*) and the matrix never got it. A "we hold stock here" filter would make the table
-      answer the question it is opened with.
+- [x] **The Prices matrix renders all 232 countries at once, and $0.00 is drawn as a price.**
+      Done 2026-09-05 (**D58**): the matrix opens on the countries we hold stock in with *All*
+      one click away, a zero reads *unreadable* and takes no part in best or spread, and the
+      table gained a Trend column, ▲ / ▼ marks and a per-country chart on click.
 
 ---
 
@@ -847,18 +873,18 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       `source = buyer_history`. That is **D24** working, not a bug — read the Sales page once
       afterwards.
 
-- [ ] **Other sessions are counted but nothing can clear them (D46).** `accounts.other_sessions`
-      now records what a buyer refuses to pay for, and the readiness check says so before the
-      number is handed over. What an operator still cannot do from the app is *act* on it —
-      **Q10** answered *no* to resetting an account's other authorizations, and the forensics
-      say why: after a sale the buyer's own session is one of the "others". The open question is
-      whether there is a safe moment **before** the hand-over to offer it, with the buyer's
-      agreement. Until then the count is advice, and the operator's remedy is to sell that number
-      to a buyer that does not check.
+- [x] **Other sessions are counted but nothing can clear them (D46).** Done 2026-09-05
+      (**D57**): the safe moment is *before* the hand-over, from the account's own connection,
+      and both paths take it — a run before its first message, a hand-sale with its
+      reservation. Telegram's day-old rule parks the rest as *Waiting* with the date, and the
+      hourly `possession_sweep` brings them back. Two settings under *Selling*.
 
-- [ ] **A blocked sale has no sign-out action (SESSION §81).** When TG GET answers a hand-sale
-      with *"active session … Please wait 24 hours"*, the Sales row now reads **blocked · sign
-      out** — but there is nowhere on the page to *do* it. The account was marked `sold` by the
+- [x] **A blocked sale has no sign-out action (SESSION §81).** Closed 2026-09-05 as the wrong
+      ask: every blocked sale on record was already signed out (**D57**), and the words *sign
+      out* named the wrong actor. The row now reads **blocked · another device** with the
+      buyer's retry time. When TG GET answers a hand-sale
+      with *"active session … Please wait 24 hours"*, the Sales row used to read **blocked · sign
+      out** — but there was nowhere on the page to *do* it. The account was marked `sold` by the
       hand-sale, so it is not sellable-by-hand, and `settlement.settle` refuses a non-destructive
       verdict (the reconcile set the offer to `blocked`). The clean fix is a **Sign out** action
       on a blocked sale that resumes settlement for that offer through the one-way door — but that

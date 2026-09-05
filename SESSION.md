@@ -13426,8 +13426,8 @@ version would be one click that destroys twelve credentials.
 
 ### Verified
 
-**9 new tests** in `test_a_column_a_hundred_pixels_wide.py`, all passing. `ruff`,
-`tsc --noEmit`, `npm run build` clean; `test_docs_match_the_build` green.
+**9 new tests** in `test_a_column_a_hundred_pixels_wide.py`. Full suite **1,272 passed, 5
+skipped, 0 failed**. `ruff`, `tsc --noEmit`, `npm run build` clean.
 
 One of those nine failed on its first run and was **right to**. It asserted that a short name is
 shorter than the display name it replaces, and `Tg_gete` (7) against `TG GET` (6) is not. The

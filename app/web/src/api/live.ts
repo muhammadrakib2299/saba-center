@@ -43,6 +43,7 @@ const STALE: Record<string, string[][]> = {
     ["price-changes"],
     ["price-sparklines"],
     ["price-history"],
+    ["price-moves"],
     ["sell-overview"],
     ["dashboard"],
   ],

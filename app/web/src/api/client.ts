@@ -378,6 +378,9 @@ export const api = {
     request<PriceHistory>(`/prices/history${qs({ country, days, seller, buyer })}`),
   /** The last move per buyer × country inside the window, newest first. */
   priceChanges: (hours = 24) => request<PriceChange[]>(`/prices/changes${qs({ hours })}`),
+  /** Every move inside the window, newest first, whichever country — the pulse strip (§169). */
+  priceMoves: (hours = 168, limit = 400) =>
+    request<PriceMove[]>(`/prices/moves${qs({ hours, limit })}`),
   /** Daily closes per `buyer:country`, oldest first, for a line in a cell. */
   priceSparklines: (days = 30) =>
     request<Record<string, number[]>>(`/prices/sparklines${qs({ days })}`),
@@ -1758,6 +1761,19 @@ export type PriceHistory = {
   series: PriceSeries[];
   /** What we were actually paid there in the window — dots on the same axis. */
   sales: SalePoint[];
+};
+
+/** One beat of the pulse strip: a buyer moved a country's price (§169). */
+export type PriceMove = {
+  buyer: string;
+  display_name: string;
+  country_iso: string;
+  country_name: string | null;
+  from_cents: number;
+  to_cents: number;
+  at: string;
+  direction: "up" | "down";
+  source: string;
 };
 
 export type PriceChange = {

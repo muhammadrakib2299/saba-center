@@ -19,8 +19,8 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type BuyerSummary, type PriceChange, type PriceRow } from "../../api/client";
-import { useLiveState, type LiveState } from "../../api/live";
-import { Lines, Sparkline } from "../../components/charts";
+import { useLiveState } from "../../api/live";
+import { Sparkline } from "../../components/charts";
 import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
@@ -37,15 +37,14 @@ import {
   PageFill,
   PageHeader,
   Panel,
-  Pill,
   Segmented,
-  SkeletonChart,
   cx,
   inputClass,
   money,
   problemOf,
   useTicker,
 } from "../../components/ui";
+import { LiveDot, PricePulse } from "./PricePulse";
 
 type MatrixRow = {
   iso: string;
@@ -360,8 +359,10 @@ export function PricesPage() {
         }
       />
 
+      {/* Natural flow, like Sales: the pulse and the trace above, the matrix at a fixed
+          height that scrolls its own body, and the page scrolling to reach it. */}
       <PageFill>
-        <div className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
+        <div className="flex flex-col gap-3">
           {!connected && !sellers.isLoading && (
             <Panel
               title="No Telegram account is connected"
@@ -376,10 +377,17 @@ export function PricesPage() {
             </Panel>
           )}
 
+          <PricePulse
+            countries={rows.map((row) => ({ iso: row.iso, stock: row.stock }))}
+            country={chartIso}
+            onCountry={setChartIso}
+            live={live}
+          />
+
           <Panel
             title="The matrix"
             icon={<Icon.Globe size={13} {...ICON} />}
-            hint="crossed out means full · ×n is how many that buyer still wants · click a row for its history"
+            hint="crossed out means full · ×n is how many that buyer still wants · click a row to trace it above"
             actions={
               <Segmented
                 size="sm"
@@ -397,9 +405,9 @@ export function PricesPage() {
                 ]}
               />
             }
-            fill
             bodyClassName="p-0"
-            rise={2}
+            className="h-[560px] shrink-0"
+            rise={3}
             busy={prices.isFetching}
             tourId="prices-matrix"
           >
@@ -461,8 +469,6 @@ export function PricesPage() {
           </Panel>
         </div>
       </PageFill>
-
-      {chartIso && <CountryChart iso={chartIso} onClose={() => setChartIso(null)} />}
 
       {pasting && (
         <Modal
@@ -580,87 +586,6 @@ function BuyerChip({
         <Icon.Copy size={11} {...ICON} />
       </button>
     </span>
-  );
-}
-
-/** The feed's state, as a dot: live, reconnecting, or plain polling. */
-function LiveDot({ state }: { state: LiveState }) {
-  const tone = state === "live" ? "good" : state === "reconnecting" ? "warn" : "neutral";
-  const word = state === "live" ? "live" : state === "reconnecting" ? "reconnecting" : "polling";
-  return (
-    <Pill
-      value={word}
-      kind="plain"
-      size="sm"
-      dot
-      tone={tone}
-      title={
-        state === "live"
-          ? "A price the server reads is on this screen within seconds"
-          : state === "reconnecting"
-            ? "The live feed dropped; the page still refreshes every thirty seconds"
-            : "Refreshing every thirty seconds"
-      }
-    />
-  );
-}
-
-/** Every buyer's line for one country, on the same chart the Sales page draws. */
-function CountryChart({ iso, onClose }: { iso: string; onClose: () => void }) {
-  const [days, setDays] = useState<"7" | "30" | "90">("30");
-  const history = useQuery({
-    queryKey: ["price-history", iso, Number(days), ""],
-    queryFn: () => api.priceHistory(iso, Number(days)),
-  });
-  const series = (history.data?.series ?? []).map((row) => ({
-    key: row.buyer,
-    label: row.display_name,
-    points: row.points.map((point) => ({ t: Date.parse(point.at), value: point.price_cents })),
-  }));
-  const dots = (history.data?.sales ?? []).map((sale) => ({
-    t: Date.parse(sale.at),
-    value: sale.price_cents,
-    series: sale.buyer,
-    label: `${money(sale.price_cents)} paid`,
-    hint: `${sale.buyer} · ${sale.verified ? "verified" : "pending"} · ${new Date(sale.at).toLocaleString()}`,
-    hollow: !sale.verified,
-  }));
-  return (
-    <Modal
-      width="xl"
-      title={`${countryName(iso)} — what each buyer has paid for it`}
-      subtitle="A price holds until the buyer moves it, so the line is flat between moves. Dots are sales made here, at the price actually paid."
-      icon={<Icon.Prices size={16} {...ICON} />}
-      onClose={onClose}
-      footer={
-        <Segmented
-          size="sm"
-          ariaLabel="Range"
-          value={days}
-          onChange={setDays}
-          options={[
-            { value: "7", label: "7d" },
-            { value: "30", label: "30d" },
-            { value: "90", label: "90d" },
-          ]}
-        />
-      }
-    >
-      {history.isLoading ? (
-        <SkeletonChart height={220} />
-      ) : series.length === 0 ? (
-        <EmptyState title="No price on record in this range" compact />
-      ) : (
-        <Lines
-          series={series}
-          dots={dots}
-          height={220}
-          format={(cents) => money(cents)}
-          from={history.data ? Date.parse(history.data.since) : undefined}
-          to={Date.now()}
-        />
-      )}
-    </Modal>
   );
 }
 

@@ -20,10 +20,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type SaleRow } from "../../api/client";
-import { STATE_WORD, accountName, effectiveDefault } from "../profile/accounts";
+import { accountName, effectiveDefault } from "../profile/accounts";
 import { useToast } from "../../components/toast";
 import { AreaLine, HBars } from "../../components/charts";
-import { PricePanel } from "./PricePanel";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
@@ -86,14 +85,11 @@ export function SalesPage() {
      hours after the receipt, so three days covers last night and the two before it while
      keeping the table short enough to read every row. A month opens on 82 rows of mostly
      settled history, which is a report rather than a working view. */
-  /* Opens on **All**, not three days.
-   *
-   * Three days is the right window for "did last night get paid", and it was chosen for that.
-   * But it is the wrong default for the page that is meant to be the record: on this machine
-   * three days is 79 of 734 sales and $52.30 of $430.14, and nothing on the screen said the
-   * other 655 existed — a range control set to a narrow default reads as an empty ledger, not
-   * as a filtered one. The narrow windows are one click away and now say what they cost. */
-  const [range, setRange] = useState<string>("3650");
+  /* Opens on **three days** again (2026-09-06, §169, at the operator's request). §141 had
+   * moved it to *All* so the page read as the record rather than an empty ledger; the
+   * operator checks this page the morning after a run, and three days is that question.
+   * *All* is one click away at the right, and every window still says what it costs. */
+  const [range, setRange] = useState<string>("3");
   /* Which slice of the window the table shows.
    *
    * Not a Filters panel — that came off this page at the operator's request and stays off.
@@ -101,7 +97,12 @@ export function SalesPage() {
    * population, and a number you cannot open is a number you have to take on trust. It
    * filters the rows already loaded, so it is instant and cannot disagree with the tiles —
    * both describe the same window, and only the tiles ever describe money. */
-  const [show, setShow] = useState<"all" | "verified" | "pending" | "refused" | "unstated">("all");
+  /* Opens on *Not stated* (2026-09-06, §169, the operator's choice): the sales the buyer
+     confirmed without naming an amount are the ones a person still has something to do about.
+     *All* is the first segment, one click to the left. */
+  const [show, setShow] = useState<"all" | "verified" | "pending" | "refused" | "unstated">(
+    "unstated",
+  );
   /* Whose sales — the one scope this page has (§159).
 
      It had two: an account picker drawn only when more than one account was *connected*, and
@@ -178,25 +179,7 @@ export function SalesPage() {
      window regardless of the scope, so the numbers on the options do not move when one is
      chosen. Accounts with nothing in the window are still offered, at zero. */
   const byAccount = summary.data?.by_account ?? [];
-  const unattributed = byAccount.find((row) => row.phone === null)?.count ?? 0;
-  const everyCount = byAccount.reduce((sum, row) => sum + row.count, 0);
   const quiet = accounts.filter((row) => !byAccount.some((entry) => entry.phone === row.phone));
-  /* What the window is actually made of, in the words the operator asked the question in:
-     "is this still showing the previous account's data?". `elsewhere_count` answers a
-     different question — how many name no account held here — and lumps a sale reconstructed
-     from a deleted account's chat together with one the operator typed in. `source` is a
-     typed column and separates them without inferring anything. */
-  const composition = useMemo(() => {
-    const by = summary.data?.by_source ?? {};
-    const parts: string[] = [];
-    if (by.app) parts.push(`${by.app} sold by this app`);
-    if (by.buyer_history) parts.push(`${by.buyer_history} read from a buyer's chat`);
-    if (by.manual) parts.push(`${by.manual} recorded by hand`);
-    for (const [key, count] of Object.entries(by)) {
-      if (!["app", "buyer_history", "manual"].includes(key)) parts.push(`${count} ${key}`);
-    }
-    return parts.join(" · ");
-  }, [summary.data?.by_source]);
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
 
   /** A buyer's own name for its key, falling back to the key while the list is loading or
@@ -500,16 +483,18 @@ export function SalesPage() {
           <>
             {/* Whose sales, on the left: it decides what the rest of the row is about.
                 Follows the connected account until the operator chooses here. Every account
-                the app holds is offered — a signed-out one included, and said so, because its
-                sales are on the books and this is where "then whose are the rest" is
-                answered — and so are the sales traceable to no account at all. Each choice
-                carries its count, so the question is answered before it is asked. */}
+                the app holds is offered by name — a signed-out one included, because its
+                sales are on the books — and *All Accounts* is everything, the sales traceable
+                to no account among them. Names only, at the operator's request (§169): the
+                counts, the connected/signed-out word and the *default* mark came off the
+                options, and the "N sold by this app · N read from a buyer's chat · N recorded
+                by hand" line that stood beside the picker is gone with them. */}
             {(byAccount.length > 0 || accounts.length > 0) && (
-              <span className="w-[280px] shrink-0">
+              <span className="w-[150px] shrink-0">
                 <select
                   className={selectClass}
                   aria-label="Show sales through"
-                  title="A sale is counted for the account whose offer names it. A signed-out account keeps its rows and its history. A sale reconstructed from a deleted account's chat, or recorded by hand with no observed seller, is traceable to no account and is offered as its own choice."
+                  title="A sale is counted for the account whose offer names it. A signed-out account keeps its rows and its history. All Accounts includes the sales traceable to no account — read from a buyer's chat through an account since disconnected, or recorded by hand."
                   value={account}
                   onChange={(event) => setPickedAccount(event.target.value)}
                 >
@@ -517,36 +502,16 @@ export function SalesPage() {
                     .filter((row) => row.phone !== null)
                     .map((row) => (
                       <option key={row.phone ?? ""} value={row.phone ?? ""}>
-                        {row.label} · {row.authorized ? "connected" : "signed out"}
-                        {row.authorized && row.is_default ? " · default" : ""} ({row.count})
+                        {row.label}
                       </option>
                     ))}
                   {quiet.map((row) => (
                     <option key={row.phone} value={row.phone}>
-                      {accountName(row)} · {STATE_WORD[row.state]} (0)
+                      {accountName(row)}
                     </option>
                   ))}
-                  {unattributed > 0 && (
-                    <option value="none">Not traceable to an account ({unattributed})</option>
-                  )}
-                  <option value="">Every account ({everyCount})</option>
+                  <option value="">All Accounts</option>
                 </select>
-              </span>
-            )}
-            {/* Where the rows came from — `source` is a typed column that knows, and it is the
-                only place the words "sold by this app" appear on the page now: a run or a hand
-                sale the app itself made, as opposed to a sale read back out of a buyer's chat
-                or typed in. Scoped to the account chosen, like every other figure here. */}
-            {composition && (
-              <span
-                className="text-[11px] text-faint"
-                title={
-                  "Sold by this app: a run, or a hand sale made from this app. " +
-                  "Read from a buyer's chat: reconciliation reconstructed it from ninety days of the buyer's own messages, which may have been read through an account since disconnected — it is on the books and stays there. " +
-                  "Recorded by hand: the operator entered it; the app was never in that conversation."
-                }
-              >
-                {composition}
               </span>
             )}
 
@@ -565,8 +530,9 @@ export function SalesPage() {
                 start date read as a calendar boundary the page does not have. `ariaLabel` keeps
                 the group named for a screen reader, which has no pressed segment to look at.
                 Each segment carries the span it means, for a hover. */}
-            {/* The slice, then the window: what these rows are, then over what period. */}
-            <span className="ml-auto shrink-0">
+            {/* The slice beside the account, on the left; the window alone on the right
+                (§169, the operator's layout): what these rows are, then over what period. */}
+            <span className="shrink-0">
               <Segmented
                 value={show}
                 onChange={(value) => setShow(value as typeof show)}
@@ -596,7 +562,7 @@ export function SalesPage() {
                 ]}
               />
             </span>
-            <span className="shrink-0">
+            <span className="ml-auto shrink-0">
               <Segmented
                 value={range}
                 onChange={setRange}
@@ -812,10 +778,8 @@ export function SalesPage() {
             </Panel>
           </div>
 
-          {/* The price up-and-down graph the operator asked for: what each buyer advertised
-              for a country over time, and what this ledger was actually paid there, on one
-              axis. Scoped to the same account and range as everything above it. */}
-          <PricePanel countries={summary.data?.per_country ?? []} days={days} seller={seller} />
+          {/* *What a country is worth* stood here from D58 to §169. It is on the Prices page
+              now, at the operator's request, beside the pulse strip that shows every move. */}
 
           {/* A fixed height, ~15 dense rows tall (`DataTable` is `h-full` and scrolls its own
               body, so it needs a bounded parent). In the old fill layout the table took only the

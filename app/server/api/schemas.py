@@ -1447,6 +1447,20 @@ class PriceChangeOut(BaseModel):
     direction: str
 
 
+class PriceMoveOut(BaseModel):
+    """One beat of the pulse strip: a buyer moved a country's price (§169)."""
+
+    buyer: str
+    display_name: str
+    country_iso: str
+    country_name: str | None = None
+    from_cents: int
+    to_cents: int
+    at: Utc
+    direction: str
+    source: str
+
+
 class PriceRowOut(BaseModel):
     buyer: str
     country_iso: str

@@ -485,6 +485,10 @@ GET    /prices/history               ?country=es&days=30&buyer=&seller=  one cou
                                      window, scoped like the Sales page (**D58**, **M13**)
 GET    /prices/changes               ?hours=24  the last move per buyer × country inside the
                                      window, newest first: from, to, when, direction
+GET    /prices/moves                 ?hours=168&limit=400  *every* move inside the window,
+                                     newest first, whichever country — the beats of the
+                                     Prices page's pulse strip (§169); a key's first row
+                                     inside the window is read against its last row before it
 GET    /prices/sparklines            ?days=30  daily closes per `buyer:country`, oldest first,
                                      a day with no observation carrying the last one forward
 ```

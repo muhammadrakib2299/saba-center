@@ -1410,3 +1410,40 @@ real and nothing showed it); the Buyers card a *Lately* line — the day's trade
 `dialogs` read per account per hour, and seven cheap queries every two seconds per open browser
 tab. **Reconsider if:** Telegram answers a top-up with a flood wait — the setting's floor is
 sixty seconds and its default five minutes for that reason.
+
+### D64 — The price line is a monitor: every move beats, and the axis follows the values
+
+*2026-09-06. The operator, of the price chart on the Sales page: "totally confusing, not
+understandable, looks poor — modernise it; show the pricing up and down history, the bots'
+prices up and down, like the heart monitor in a hospital, live updating." And: move it off
+the Sales page onto Prices.*
+
+**What was wrong with it.** **D58**'s step chart drew one country's price per buyer from
+zero. A price lives between $0.40 and $0.55, so on an axis from $0 the moves flattened into a
+line and the operator read *nothing happened*. And one country rarely moves — Venezuela, the
+top seller here, moved twice in thirty days — so a per-country chart is a flatline most days,
+while across the matrix the buyers moved **two hundred and twenty prices in a week** and no
+screen drew one of them. The chart answered "what is Venezuela worth" and was asked "what
+are the bots doing".
+
+**The choice.** Two shapes on the Prices page, the screen where the routing decision is
+made, one window between them (24h · 7d · 30d · 90d):
+
+- **The pulse strip** — one lane per active buyer, a flat line that beats once per move: a
+  spike up in green for a rise, down in red for a cut, its height the size of the move, the
+  newest at the right edge where *now* is, and a head that pulses while the feed is live. A
+  buyer that has not moved all week is a flatline, which is the true reading. Fed by a new
+  `GET /prices/moves` — *every* move in the window, where `/prices/changes` keeps one per
+  key for the ▲ beside a cell — and refetched the moment the stream says `price.updated`.
+- **The trace** — the per-country line, kept, on an axis that follows its values with round
+  ticks, every move marked ▲ or ▼ where it happened, a live head at *now*, the sales dotted
+  at the price paid. The country is the one moving most in the window; a matrix row click
+  traces it, and the modal the row used to open is gone.
+
+Hand-drawn SVG like every chart here, flat fills, the theme through CSS variables, and a real
+reading on hover — the buyer, the country, from → to and when.
+
+**Cost:** one more endpoint, walking up to a window of a twenty-thousand-row table once a
+minute per open tab and once per price event; both shapes re-render on every `price.updated`.
+**Reconsider if:** the history table passes a few hundred thousand rows — then the walk
+moves into SQL (`LAG` over buyer × country) behind an index on `seen_at`.

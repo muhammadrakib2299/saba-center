@@ -675,12 +675,27 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
 
 *New screen, and the reason revenue moves.*
 
+- **Price pulse** (2026-09-06, **D64**, §169). Above the matrix: one lane per active buyer
+  that beats once per move — a spike up in green for a rise, down in red for a cut, its
+  height the size of the move — newest at the right edge, where *now* is and a head pulses
+  while the feed is live. A buyer that has not moved all week is a flatline, which is the
+  true reading. Two hundred moves a week across sixty countries on the operator's machine,
+  and until now no screen drew one of them. Fed by `GET /prices/moves`, refetched the moment
+  the stream says `price.updated`; the window (24h · 7d · 30d · 90d) is shared with the
+  trace below it. Hover a beat for the buyer, the country, from → to and when.
+- **What a country is worth** moved here from the Sales page the same day, at the operator's
+  request, and was redrawn as a monitor: the axis follows the values instead of starting at
+  zero (a price that lives between $0.40 and $0.55 flattened into one line and read as
+  *nothing happened*), every move is marked ▲ or ▼ where it happened, a live head sits at
+  *now*, and the sales made there are dotted at the price paid, hollow while pending. The
+  country is the one moving most in the window; the four most active are chips, the rest a
+  list, and **clicking a matrix row traces that country** — the modal the row used to open
+  is gone, and so is the from-zero step chart it drew.
 - Full buyer × country grid: price, capacity, source, age, **direction** (a ▲ / ▼ beside a
   price that moved in the last day, with from → to and when in the tooltip — built
   2026-09-05, **D58**).
 - Per-country history sparkline — the *Trend* column, thirty daily closes of the best
-  buyer's price — and **click the row for the full chart**: every buyer's line for that
-  country as a step through time, with the sales made there dotted at the price paid.
+  buyer's price — and **click the row to trace it above** (§169).
 - **Opens on the countries we hold stock in**, with *All* one click away; a country nobody
   has priced readably shows *unreadable*, never `$0.00`.
 - **Live.** The page refetches every thirty seconds and the moment the server reads a new
@@ -701,12 +716,12 @@ it into a live-price screen made a current-price surface read as half a stock re
 
 ### 4.5 Sales
 
-- A date range that is **always visible and always applied** (**C8**), **defaulting to all of
-  it** (2026-09-05, §141). It defaulted to three days, which is the right window for *did last
-  night get paid* and the wrong one for the page that is meant to be the record: three days was
-  79 of 734 sales here, and a narrow default reads as an empty ledger rather than a filtered
-  one. The API had the same bug more quietly — omitting `from` meant thirty days, so the total
-  shrank every day as the window slid forward. Both mean everything now.
+- A date range that is **always visible and always applied** (**C8**), **defaulting to three
+  days** — again, since 2026-09-06 (§169), at the operator's request. §141 had moved it to
+  *All* so the page read as the record rather than an empty ledger (three days was 79 of 734
+  sales here); the operator checks this page the morning after a run, and three days is that
+  question. *All* is one click away, at the right of the toolbar, and every window still says
+  what it costs. The API still means everything when `from` is omitted (§141's fix stands).
 - **Money is split by what happened to it, never summed into one figure** (§141). *Verified* is
   what the buyer confirmed; *Pending* is agreed, still inside its window, and still refusable.
   A single *Net* tile answered *what was agreed* and was read as *what came in* — on the
@@ -719,26 +734,27 @@ it into a live-price screen made a current-price surface read as half a stock re
   sales and move no money total. *Average sale* stood where *Not stated* now does and was
   removed by request: it was one number over two populations, and the honest version needed a
   footnote longer than the tile.
-- **Show: All · Verified · Pending · Refused · Not stated** beside the range — one control, not the
-  Filters panel that came off this page by request. Each tile names a population and this is
-  how it opens; it filters rows already loaded, so it cannot disagree with the tiles above.
-- **What a country is worth, over time** (2026-09-05, **D58**). Below the revenue chart: each
-  buyer's advertised price for one country as a step line, and every priced sale there as a
-  dot at the price paid — a dot under its line is a buyer paying less than it promised, seen
-  where it happened. The four countries with the most sales in the window are one click
-  each, the rest a list; the range follows the page's, never shorter than a week; the scope
-  follows the account picker.
+- **Show: All · Verified · Pending · Refused · Not stated** on the left, beside the account,
+  with the window alone on the right (2026-09-06, §169, the operator's layout) — one control,
+  not the Filters panel that came off this page by request. It **opens on *Not stated***, the
+  operator's choice: the sales the buyer confirmed without naming an amount are the ones a
+  person still has something to do about; *All* is the first segment. Each tile names a
+  population; the control filters rows already loaded, so it cannot disagree with the tiles.
+- **What a country is worth, over time** stood below the revenue chart from **D58** to §169
+  and is on the Prices page now (2026-09-06, **D64**), redrawn as a monitor beside the pulse
+  strip that shows every move.
 - **One scope: the account** (2026-09-05, §159). The toolbar opens on the *connected* account
   — the default if it is connected, else the only one — and offers every account the app holds
-  with its count: *Md. Rakib · connected · default (104)*, *klmpopp · signed out (744)*, *Not
-  traceable to an account (40)*, *Every account (888)*. The counts come from the summary's
-  unfiltered `by_account` and do not move when a choice is made. The "Every sale / Sold by this
-  app" segments are gone: on the operator's machine the signed-out account's 744 sales still
-  counted as "sold by this app" (its row is still held), the picker was hidden (one account
-  connected), and the footer said "64 sold by this app" about `source = app` — three true
-  numbers, two of them under the same words. The words now appear once, in the footer, and
-  mean the source: a run or a hand sale the app made, against *read from a buyer's chat* and
-  *recorded by hand*, scoped like everything else on the page.
+  by name — *Md. Rakib*, *All Accounts* — **names only since 2026-09-06 (§169)**, at the
+  operator's request: the counts, the *connected / signed out* word and the *default* mark came
+  off the options, the picker narrowed to fit a name, and the *Not traceable to an account*
+  choice went with them (those sales are inside *All Accounts*). The "Every sale / Sold by
+  this app" segments are gone since §159: on the operator's machine the signed-out account's
+  744 sales still counted as "sold by this app" (its row is still held), the picker was hidden
+  (one account connected), and the footer said "64 sold by this app" about `source = app` —
+  three true numbers, two of them under the same words. The *N sold by this app · N read from
+  a buyer's chat · N recorded by hand* line that then stood beside the picker was removed in
+  §169 by request; `by_source` is still on the summary for anyone who asks.
 - Per-buyer cards with the buyer's **own** balance/pending beside our figure (**B31**).
 - Table: date · phone (masked) · country · buyer · **quoted** · **paid** · verification
   (Verified ✓ / Pending) · **Window** · price source (`bot` / `parsed` — legacy rows visibly

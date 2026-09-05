@@ -12,6 +12,8 @@ table, each shaped for the place that shows it:
   — what we were *paid*, dotted on the same axis as what was *advertised*.
 * :func:`changes` — the last move per buyer × country inside a window: from, to, when. The
   matrix's ▲ / ▼ mark, and the dashboard's "what moved today".
+* :func:`moves` — **every** move inside a window, newest first, whichever country: the pulse
+  strip on the Prices page, where each buyer's lane beats once per move (§169).
 * :func:`sparklines` — thirty daily closes per buyer × country, for a 40-pixel line in a cell.
 
 Nothing here writes. Every figure is integer cents, the way the ledger keeps them (**B12**).
@@ -251,6 +253,71 @@ def changes(session: Session, *, hours: int = 24) -> list[dict]:
         }
         for c in sorted(moved.values(), key=lambda c: c.at, reverse=True)
     ]
+
+
+#: The most moves one answer carries. Two hundred and twenty in a week on the operator's
+#: machine; a strip that draws two thousand is a smear, not a reading.
+MAX_MOVES = 2000
+
+
+def moves(session: Session, *, hours: int = 24 * 7, limit: int = 400) -> list[dict]:
+    """Every move inside the window, newest first — the beats of the pulse strip.
+
+    :func:`changes` keeps one move per key, which is what a ▲ beside a cell wants. A strip that
+    shows a buyer's week wants all of them: a key that moved four times is four beats. Same
+    walk, nothing dropped, and the first observation of a key inside the window is still not a
+    move — there is nothing to compare it with — unless the key has a row before the window,
+    in which case that row is the price it moved *from*.
+    """
+    hours = max(1, min(int(hours), 24 * MAX_DAYS))
+    limit = max(1, min(int(limit), MAX_MOVES))
+    since = utcnow() - timedelta(hours=hours)
+    buyers = _buyers(session)
+
+    # The price each key stood at when the window opened, so a move in its first hour is
+    # read against what came before it rather than swallowed.
+    last: dict[tuple[int, str], int] = {}
+    before_window = session.execute(
+        select(
+            BuyerPriceHistory.buyer_id,
+            BuyerPriceHistory.country_iso,
+            BuyerPriceHistory.price_cents,
+        )
+        .where(BuyerPriceHistory.seen_at < since)
+        .order_by(BuyerPriceHistory.seen_at, BuyerPriceHistory.id)
+    ).all()
+    for buyer_id, iso, cents in before_window:
+        last[(buyer_id, iso)] = cents
+
+    rows = session.scalars(
+        select(BuyerPriceHistory)
+        .where(BuyerPriceHistory.seen_at >= since)
+        .order_by(BuyerPriceHistory.seen_at, BuyerPriceHistory.id)
+    ).all()
+    out: list[dict] = []
+    for row in rows:
+        key = (row.buyer_id, row.country_iso)
+        before = last.get(key)
+        last[key] = row.price_cents
+        if before is None or before == row.price_cents:
+            continue
+        buyer = buyers.get(row.buyer_id)
+        if buyer is None:
+            continue
+        out.append(
+            {
+                "buyer": buyer.key,
+                "display_name": buyer.display_name,
+                "country_iso": row.country_iso,
+                "from_cents": before,
+                "to_cents": row.price_cents,
+                "at": row.seen_at,
+                "direction": "up" if row.price_cents > before else "down",
+                "source": row.source,
+            }
+        )
+    out.reverse()
+    return out[:limit]
 
 
 def sparklines(session: Session, *, days: int = 30) -> dict[str, list[int]]:

@@ -29,8 +29,8 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); three commits past it — `a54be96` (§166, D62), `0614186` (§167, D63) and §168 — **committed locally and not pushed**: the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
-| **Tests** | **1,446 — 1,441 passed, 5 skipped, 0 failed** across **121 files** — §168's own full run (§167's, 1,443 — 1,438 passed, is recorded in §167). The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); four commits past it — `a54be96` (§166, D62), `0614186` (§167, D63), `05fd939` (§168) and §169 (D64) — **committed locally and not pushed**: the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,450 — 1,445 passed, 5 skipped, 0 failed** across **121 files** — §169's own full run. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean (build 10.6 s) |
 | **Schema head** | `f3a8b2c9d4e1` in code; the database is at `e9c4d7f21a58`, because the operator restarted the app at 02:43 local on this working tree before the follow-up existed (§166). The next start applies it. **46 migrations** |
 | **CI** | Green on `f929f61` and `429da6d` (PR #14, 2026-09-05 19:27Z–19:57Z): `secrets`, `server (py3.12)` ~13 min, `server (py3.14)` ~13 min, `web`. §166's own run is recorded in §166. The `server` legs take ~13 min each now, against ~7 in §110–§149 — worth a look at what the suite grew |
@@ -14685,3 +14685,69 @@ updated, **Q18**), `README.md` (the count).
 **Left open.** The live app runs the tree of 03:26 local and does not have this yet; the next
 restart picks it up. **Q18** is the operator's: set a re-imported number the record knows aside
 on import, refuse it, or leave it as now with the note. Committed locally, not pushed, as asked.
+
+## 169 · 2026-09-06 — The price line is a monitor
+
+**The operator, at 04:30 local, with the app open on `/sales`:** remove the *30 sold by this
+app · 93 read from a buyer's chat · 3 recorded by hand* line; the account picker should carry
+the name only — *Md. Rakib* and *All Accounts* — and narrow to fit; the window chips (24h · 3d
+· 7d · 30d · 90d · All) on the right and **3d** selected; the slice chips (All · Verified ·
+Pending · Refused · Not stated) on the left and **Not stated** selected; take *What Venezuela
+is worth* off this page and put it on `/prices`; and of the chart itself: *"deeply analyze
+the pricing graph — it is totally confusing, not understandable, and looks poor; modernise it;
+show the pricing up and down history, the bots' prices up and down, like the heart monitor in
+a hospital, live updating."*
+
+**What the chart was doing wrong.** **D58**'s step chart drew one country from zero, so a
+price that lives between $0.40 and $0.55 flattened into a line. And one country rarely moves:
+Venezuela, the top seller here, moved twice in thirty days. Meanwhile the buyers moved **220
+prices in the last seven days** across the matrix (370 in thirty) and no screen drew one of
+them — `/prices/changes` keeps one move per key for the ▲ beside a cell. The chart answered
+*what is Venezuela worth* and was being asked *what are the bots doing*.
+
+**What was built (D64).**
+
+- `GET /prices/moves?hours=&limit=` — *every* move in the window, newest first, whichever
+  country; a key's first row inside the window is read against its last row before it, so a
+  move in the window's first hour is not swallowed. `price_history.moves`, capped at 2,000.
+- **Price pulse**, above the matrix: one lane per active buyer that beats once per move — a
+  QRS-shaped spike, up in green for a rise, down in red for a cut, its height the size of the
+  move — newest at the right edge, where *now* is and a head pulses while the feed is live.
+  ▲n ▼m per lane, *no move* for a flatline. Hover a beat for buyer · country · from → to ·
+  when · source. Refetched on `price.updated` (the stale map gained `price-moves`).
+- **What a country is worth**, moved from Sales and redrawn: the axis follows the values with
+  round ticks, every move is marked ▲/▼ where it happened, a live head sits at *now*, sales
+  are dotted at the price paid (hollow while pending), and the buyer's colour is the same in
+  both shapes. The country is the one moving most in the window, the four most active are
+  chips, the rest a list, and a matrix row click traces it — the row's modal is gone, and so
+  is `Lines` in `charts.tsx`; the monitor lives in `components/trace.tsx`.
+- Sales: the source line is gone; the picker is names only — *Md. Rakib*, *All Accounts* —
+  150 px wide, without *Not traceable to an account* (those sales are inside *All Accounts*);
+  the slice chips sit on the left beside the account and open on **Not stated**; the window
+  sits alone on the right and opens on **3d** (§141's *All* default reversed by request; the
+  API still means everything when `from` is omitted).
+
+On this machine *Not stated · 3d* opens on 4 of the last 190 sales, all BOT - STAR's; *All*
+is the first segment.
+
+### Verified
+
+```
+pytest  tests/test_prices_have_a_history_and_a_pulse.py · test_docs_match_the_build.py   20 passed
+pytest -q  (the whole suite, 121 files)   1,450 — 1,445 passed, 5 skipped, 0 failed
+ruff check app tests                      All checks passed!
+ruff format --check app tests             216 files already formatted
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 10.59s
+```
+
+**Files.** `services/price_history.py`, `api/schemas.py`, `api/routes/selling.py`;
+`web/src/components/trace.tsx` (new), `web/src/components/charts.tsx`, `web/src/api/client.ts`,
+`web/src/api/live.ts`, `features/prices/PricePulse.tsx` (new), `features/prices/PricesPage.tsx`,
+`features/sales/SalesPage.tsx`, `features/sales/PricePanel.tsx` (deleted);
+`tests/test_prices_have_a_history_and_a_pulse.py` (three more); and `DECISIONS.md` (D64),
+`API.md`, `UI-UX.md`, `TODO.md`, `README.md`.
+
+**Left open.** The build is on disk, so the running app serves the new pages on the next
+reload; the new endpoint needs the restart the operator already owes (§167, §168). Committed
+locally, not pushed, as asked.

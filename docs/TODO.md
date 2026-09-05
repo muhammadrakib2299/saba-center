@@ -7,7 +7,12 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-06** (SESSION.md §168 — **a number that was never ours**. A re-imported
+Last updated: **2026-09-06** (SESSION.md §169 — **the price line is a monitor**. The Prices
+page gained a pulse strip that beats once per move, one lane per buyer, newest at the right
+edge; the per-country line moved there from Sales and was redrawn on an axis that follows its
+values, every move marked (**D64**). The Sales toolbar opens on *3d* and *Not stated*, the
+account picker is names only with *All Accounts*, and the source line beside it is gone — all
+at the operator's request. §168 — **a number that was never ours**. A re-imported
 number that TG GET had refused nine days earlier answered the run's first request with *The key
 is not registered in the system* — the buyer's own device had ended our session. The run now
 queues a verification on a revoked session so Telegram's answer takes the number out of stock

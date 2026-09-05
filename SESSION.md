@@ -14020,3 +14020,19 @@ Its result is recorded in the entry that follows, not claimed here.
 `app/web/src/api/client.ts` · `app/web/src/features/account/AccountPage.tsx` ·
 `app/web/src/features/account/Claim.tsx` · `app/web/src/App.tsx` ·
 `tests/test_every_login_is_written_down.py` · `docs/UI-UX.md` · `SESSION.md`.
+
+## 158 · 2026-09-05 — The suite result, now that it has run
+
+§157 was committed with the whole suite still going and said so rather than claiming it. It has
+finished: **1,354 passed, 5 skipped, 0 failed**, in twenty minutes — the docs-versus-build
+contract included this time, and one test more than the run before it, because the fixed-width
+timestamp sweep parametrises over every response model and `DailyLoginOut` is a new one.
+
+Four commits sit on `dev` for the day's work, oldest first: the feature (`cd3cb16`), the eye on
+every password field (`c475733`), the person as the fourth icon in the rail foot (`4e4a85c`),
+and *My account* leaving the rail (`2e58f0d`). Each of the last three was the operator looking
+at the screen and saying one sentence, which is the review this feature had been missing.
+
+**The installation is claimed** — the owner is `adipmahmud01` — so the passphrase-only path is
+history on this machine and the sign-in form is what stands in front of it. Not pushed; CI has
+not run on any of it yet, and the 3.14 leg is the one that has never executed this code.

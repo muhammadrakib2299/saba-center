@@ -27,9 +27,21 @@ _hasher = PasswordHasher()
 #: A hash of nothing in particular, verified against when the *user* does not exist — so a
 #: sign-in for an unknown name costs the same time as one for a known name with a wrong
 #: password, and the difference cannot be measured from outside.
-_DECOY_HASH = _hasher.hash(pysecrets.token_urlsafe(24))
+#:
+#: Minted on first use, not at import. Argon2id allocates 64 MiB for every hash, and this
+#: module is imported by everything that imports the auth service — the CLI, the worker, every
+#: test — so an import-time hash charged every process start for a sign-in that may never
+#: happen, and once failed a CLI subprocess outright when the machine was short of memory.
+_decoy_hash: str | None = None
 
 _TEMP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"
+
+
+def _decoy() -> str:
+    global _decoy_hash
+    if _decoy_hash is None:
+        _decoy_hash = _hasher.hash(pysecrets.token_urlsafe(24))
+    return _decoy_hash
 
 
 def hash_password(password: str) -> str:
@@ -39,7 +51,7 @@ def hash_password(password: str) -> str:
 def verify_password(stored_hash: str | None, password: str) -> bool:
     """Constant-time as far as argon2 allows; a missing hash still costs a real verify."""
     try:
-        _hasher.verify(stored_hash or _DECOY_HASH, password)
+        _hasher.verify(stored_hash or _decoy(), password)
     except (VerifyMismatchError, VerificationError, InvalidHashError):
         return False
     return stored_hash is not None

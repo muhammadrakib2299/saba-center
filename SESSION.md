@@ -14097,3 +14097,15 @@ figures, and that `by_source` never names an account. The 203 existing seller, s
 redaction and timestamp tests pass unchanged. `tsc`, the build, and the client-path and
 docs-versus-build contracts are clean. **The server needs a restart** for the API shapes and the
 startup repair; the UI is built and degrades to the old figures until then.
+
+**The full suite, and what it found instead.** The run after the commit came back *1 failed,
+45 errors, 1,318 passed* — and all forty-six were the same line, `argon2.exceptions.HashingError:
+Memory allocation error`, raised inside `hash_secret_raw`: the vault's own KDF, in the `data_dir`
+fixture, across one contiguous stretch of modules (phase10 … the_window) and nowhere before or
+after. Argon2id asks the OS for 64 MiB per hash; for a few minutes the machine had none to give.
+Re-run on their own, all forty-six pass; the two full runs earlier in the day were green on the
+same code paths. Not a defect, but it did show one of mine: `services/passwords` minted its decoy
+hash **at import**, so every process that imports the auth service — the CLI, the worker, the
+suite's subprocess — paid a 64 MiB hash for a sign-in that might never happen, and the one that
+failed outright was a CLI subprocess doing exactly that. It is minted on first use now. The suite
+is running again as this is written; its result follows.

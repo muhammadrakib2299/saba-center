@@ -1131,3 +1131,36 @@ password handed over in person, and a forgotten owner password is recovered from
 **Reconsider if:** the app is ever put behind TLS for more than one machine — then the vault
 should probably open once per process from the owner's own credential rather than from a
 passphrase typed into every browser, and `secure` on the cookie flips first.
+
+### D56 — The default is a connected account, and a page's scope is an account
+
+*2026-09-05, after the operator's review of Buyers and Sales (SESSION §159).*
+
+**The problem it replaces.** The Sales page read *Sold by this app 848* above *64 sold by this
+app*. Both were true. The old Telegram account had been disconnected, not deleted, so its row
+stayed with 744 sales and the **default flag**; the pages that "follow the default" required it
+to be connected, found nobody, fell back to *every account*, and hid the account picker because
+only one account was connected. Meanwhile `earned_here()` — *held here* — counted the signed-out
+row, so 848 was "sold by this app" by one definition and 64 (`source = app`) by another, and the
+account the operator was actually signed in as could not be chosen anywhere.
+
+**The choice.** Two rules, one on each side. On the server, **the default is a connected
+account**: a disconnect hands the flag to the first other connected account or clears it, a
+connecting account adopts it when no connected one holds it, and startup repairs a flag left on a
+signed-out row once. In the browser, **a page's scope is an account**, and the account is the
+one choice on the page: the connected account by default, every account the app holds offered
+with its count — signed-out ones said so — plus *not traceable to an account* and *every
+account*. The two-population "Every sale / Sold by this app" control is gone, and the words
+*sold by this app* mean one thing, the source. The API grew what the pickers need: `by_account`
+on the sales summary (unfiltered, so the counts do not move under a choice), `seller=none` on the
+list, and `sales_by_account` on each buyer.
+
+**What was kept.** `earned_here()` still means *a row the app still holds*, signed-out included:
+a disconnect keeps the row for a reconnect, and its sales are the ledger's fact. The tests that
+hold that stayed green. What changed is that the pages no longer hide the distinction behind one
+word.
+
+**Cost:** the summary runs one more grouped query; a card scoped to an account reads a second
+pair of figures beside the all-time one. **Reconsider if:** the app ever sells through several
+accounts at once as a matter of course — then a page's scope may want to be a *team* of accounts
+rather than one, and the picker becomes a multi-select.

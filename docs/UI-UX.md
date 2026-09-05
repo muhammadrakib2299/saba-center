@@ -694,6 +694,17 @@ it into a live-price screen made a current-price surface read as half a stock re
 - **Show: All · Verified · Pending · Not stated** beside the range — one control, not the
   Filters panel that came off this page by request. Each tile names a population and this is
   how it opens; it filters rows already loaded, so it cannot disagree with the tiles above.
+- **One scope: the account** (2026-09-05, §159). The toolbar opens on the *connected* account
+  — the default if it is connected, else the only one — and offers every account the app holds
+  with its count: *Md. Rakib · connected · default (104)*, *klmpopp · signed out (744)*, *Not
+  traceable to an account (40)*, *Every account (888)*. The counts come from the summary's
+  unfiltered `by_account` and do not move when a choice is made. The "Every sale / Sold by this
+  app" segments are gone: on the operator's machine the signed-out account's 744 sales still
+  counted as "sold by this app" (its row is still held), the picker was hidden (one account
+  connected), and the footer said "64 sold by this app" about `source = app` — three true
+  numbers, two of them under the same words. The words now appear once, in the footer, and
+  mean the source: a run or a hand sale the app made, against *read from a buyer's chat* and
+  *recorded by hand*, scoped like everything else on the page.
 - Per-buyer cards with the buyer's **own** balance/pending beside our figure (**B31**).
 - Table: date · phone (masked) · country · buyer · **quoted** · **paid** · verification
   (Verified ✓ / Pending) · **Window** · price source (`bot` / `parsed` — legacy rows visibly
@@ -752,7 +763,11 @@ live-runs status, offerable count, average payout, and price freshness.
 read through our connected accounts rather than from our ledger. Because a buyer keeps a
 **separate** account per connected Telegram (**D35**), the page's existing **by account**
 selector now switches the card to that account's books; *every account* shows the newest reading
-across them. Our figure beside theirs is the reconciliation signal (**B31**) — read only along a
+across them. **Our side follows the same choice** (2026-09-05, §159): with an account picked the
+card's *Sales* and *Offers* are that account's own trading with the buyer — *104 · $70.20, of 403
+all-time* — from the API's `sales_by_account`, and the page opens on the connected account rather
+than on whichever row carries the default flag. The selector lists every account the app holds,
+signed-out ones said so, and is drawn whenever there is more than one row. Our figure beside theirs is the reconciliation signal (**B31**) — read only along a
 route the account has actually observed (**D36**), never a cold message.
 
 Per buyer: identity (handle **and pinned peer id**, with a warning banner if the handle now

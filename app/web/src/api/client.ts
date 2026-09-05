@@ -1602,6 +1602,8 @@ export type BuyerSummary = {
   /** The buyer's books per connected account — one per account that has read it. The `their_*`
    *  fields above are the newest across all accounts (the "every account" view). */
   their_books: BuyerBook[];
+  /** our sales and offers with this buyer, per account they went through (`phone: null` = none) */
+  sales_by_account: BuyerSalesByAccount[];
   /** Connected accounts proven to reach this buyer. Empty means no scan has proved a route. */
   sources: BuyerSource[];
   price_countries: number;
@@ -1614,6 +1616,18 @@ export type BuyerSummary = {
 
 /** The buyer's own books for one connected account. A buyer keeps a separate account per
  *  operator Telegram, so id and balance differ by which account asked. */
+export type BuyerSalesByAccount = {
+  phone: string | null;
+  phone_masked: string | null;
+  label: string;
+  authorized: boolean;
+  is_default: boolean;
+  sales: number;
+  revenue_cents: number;
+  revenue_display: string;
+  offers: number;
+};
+
 export type BuyerBook = {
   seller_phone: string | null;
   seller_label: string | null;
@@ -2152,6 +2166,18 @@ export type ReconcileResult = {
   unreadable: string[];
 };
 
+/** How much of a sales window went through one connected account, or through none. */
+export type SalesByAccount = {
+  phone: string | null;
+  phone_masked: string | null;
+  label: string;
+  /** still signed in — a signed-out account keeps its rows and must not read as current */
+  authorized: boolean;
+  is_default: boolean;
+  count: number;
+  gross_cents: number;
+};
+
 export type SalesSummary = {
   from_: string;
   to: string;
@@ -2186,6 +2212,9 @@ export type SalesSummary = {
   rejected_count: number;
   /** Sales in the window not traceable to an account this app still holds. */
   elsewhere_count: number;
+  /** The window split by the account it went through — unfiltered, every choice the account
+   *  picker offers with its count, including *not traceable to an account* (`phone: null`). */
+  by_account: SalesByAccount[];
   /**
    * How each sale in the window got onto the books: `app` (a run made it), `manual` (the
    * operator recorded it), `buyer_history` (reconciliation reconstructed it from a buyer's

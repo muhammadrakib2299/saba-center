@@ -416,7 +416,11 @@ POST   /tasks/{id}/dismiss       accept that a DEAD task will not succeed, and s
 ```
 GET    /buyers                       + offerable counts, price freshness, live_runs_enabled,
                                        peer status, transport, each buyer's own books per
-                                       connected account
+                                       connected account, and `sales_by_account[]` — our sales
+                                       and offers with the buyer per account they went through
+                                       (`phone: null` for none), so a card scoped to the
+                                       connected account shows that account's trading rather
+                                       than the installation's all-time figure (§159)
 GET    /buyers/{key}                 one buyer, same shape as a row of the list
 PATCH  /buyers/{key}                 {active, live_runs_enabled, requires_sign_out,
                                      short_name, notes}. `short_name` is the buyer where
@@ -521,9 +525,14 @@ GET    /sales                    ?from=&to=&buyer=&country=&seller=&status=&pric
                                  and `blocked_at` — the last set when the buyer will not verify
                                  while our session is live (TG GET's active-session "wait 24
                                  hours"), so the Window reads "blocked — sign out". CSV too.
-                                 `seller=here` narrows to the accounts this app still holds; a
-                                 deleted account's sales stay on the books by design, and
-                                 without this they read as the current account's trading.
+                                 `seller` takes four shapes: omitted (every sale), `here`
+                                 (through any account this app still holds — a signed-out
+                                 one included, since its row and history stay), `none`
+                                 (through no account: reconstructed from a deleted account's
+                                 chat, or recorded by hand with no observed seller), or one
+                                 account's phone. A deleted account's sales stay on the books
+                                 by design, and without a scope they read as the current
+                                 account's trading.
                                  `status` ∈ verified · pending · blocked · rejected, and
                                  `priced` ∈ priced · unstated — the same definitions the
                                  summary counts with, so a figure on a tile opens as rows.
@@ -538,9 +547,14 @@ GET    /sales                    ?from=&to=&buyer=&country=&seller=&status=&pric
 GET    /sales/summary            ?from=&to=&seller=  → {count, gross_cents, net_cents,
                                  verified_*, pending_*, blocked_*, rejected_*, quoted_*,
                                  adjustments_cents, unpriced_count, unpriced_verified_count,
-                                 elsewhere_count, per_buyer[], per_country[]}. Takes the same
-                                 `seller` filter as the list, or the tiles describe a different
-                                 population from the table under them.
+                                 elsewhere_count, by_source{}, by_account[], per_buyer[],
+                                 per_country[]}. Takes the same `seller` filter as the list, or
+                                 the tiles describe a different population from the table
+                                 under them. `by_account` is the window split by the account
+                                 it went through — **unfiltered**, one entry per account with
+                                 `authorized` and `is_default`, plus a `phone: null` entry for
+                                 the sales traceable to none — so the account picker can print
+                                 every choice with its count before one is chosen (§159)
                                  **Money is split by what has happened to it.** `gross_cents`
                                  is every sale added together — *what was agreed* — and reads
                                  as *what came in*; the two differ by every sale still inside

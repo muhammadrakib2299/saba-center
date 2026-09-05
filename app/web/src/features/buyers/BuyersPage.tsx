@@ -21,6 +21,7 @@ import {
   type MarkerRow,
   type MarkerTestResult,
 } from "../../api/client";
+import { STATE_WORD, accountName, effectiveDefault } from "../profile/accounts";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
@@ -67,7 +68,11 @@ export function BuyersPage() {
      on Profile, so a buyer's books, sales and offer counts are the ones belonging to the
      account the app actually speaks through. Choosing here stays sticky for the visit. */
   const [pickedAccount, setPickedAccount] = useState<string | null>(null);
-  const defaultAccount = (sellers.data ?? []).find((row) => row.is_default && row.authorized);
+  /* The connected account, not whichever row carries the flag: a signed-out account kept the
+     default on this machine after a swap, so the page followed nobody and showed every
+     account's figures added together (§159). */
+  const accounts = sellers.data ?? [];
+  const defaultAccount = effectiveDefault(accounts);
   const fromAccount = pickedAccount ?? defaultAccount?.phone ?? "";
   const setFromAccount = setPickedAccount;
 
@@ -90,8 +95,6 @@ export function BuyersPage() {
   const reachable = all.filter((buyer) => buyer.sources.length > 0).length;
   const shared = all.filter((buyer) => buyer.sources.length > 1).length;
   const quoting = all.filter((buyer) => buyer.price_countries > 0).length;
-  const connectedAccounts = (sellers.data ?? []).filter((row) => row.authorized);
-
   return (
     <Page>
       <PageHeader
@@ -110,7 +113,7 @@ export function BuyersPage() {
              *Reachable through* label — the options say "Any account", "Md. Rakib", so the
              control names itself. `aria-label` carries the full sentence for a screen reader,
              which has no toolbar to look at. */
-          connectedAccounts.length > 1 ? (
+          accounts.length > 1 ? (
             /* The width lives on a wrapper, not on the select. `selectClass` builds on
                `inputClass`, which hard-codes `w-full` — so a `w-[190px]` beside it lost the
                cascade, the control stretched the whole toolbar and pushed itself onto a line
@@ -122,12 +125,13 @@ export function BuyersPage() {
                 value={fromAccount}
                 onChange={(event) => setFromAccount(event.target.value)}
               >
-                <option value="">Any account</option>
-                {connectedAccounts.map((row) => (
+                {accounts.map((row) => (
                   <option key={row.phone} value={row.phone}>
-                    {row.label || row.phone_masked}
+                    {accountName(row)} · {STATE_WORD[row.state]}
+                    {row.authorized && row.is_default ? " · default" : ""}
                   </option>
                 ))}
+                <option value="">Any account</option>
               </select>
             </span>
           ) : null
@@ -201,7 +205,7 @@ export function BuyersPage() {
                 <span className="font-medium text-ink">
                   {defaultAccount.label || defaultAccount.phone_masked}
                 </span>{" "}
-                can reach — your default account. {all.length - rows.length} other{" "}
+                can reach — the connected account. {all.length - rows.length} other{" "}
                 {all.length - rows.length === 1 ? "buyer is" : "buyers are"} hidden.{" "}
                 <button
                   type="button"
@@ -252,6 +256,16 @@ function BuyerCard({
   onMarkers: () => void;
   rise: 1 | 2 | 3 | 4;
 }) {
+  // Our side of the books for the chosen account: its own sales and offers with this buyer.
+  // With "any account" the card falls back to the all-time figures and the app's share.
+  const mine = selectedAccount
+    ? ((buyer.sales_by_account ?? []).find((row) => row.phone === selectedAccount) ?? {
+        sales: 0,
+        revenue_cents: 0,
+        revenue_display: "$0.00",
+        offers: 0,
+      })
+    : null;
   // With an account chosen, show that account's books; with "every account", the newest across
   // all of them (the flattened `their_*` fields the API already sends).
   const book = selectedAccount
@@ -302,6 +316,31 @@ function BuyerCard({
             reading "0 · $0.00" over a buyer that has paid for 272 accounts is technically true
             and reads as a dead integration. Same correction as the Sales page (§126). */}
         <Row label="Sales">
+          {mine ? (
+            <span>
+              {mine.sales}
+              {" · "}
+              {mine.sales > 0 && mine.revenue_cents === 0 ? (
+                <span
+                  className="text-muted"
+                  title="This buyer has never stated an amount for these sales, so nothing can be totalled. The sales are real; the price is not on record."
+                >
+                  never priced
+                </span>
+              ) : (
+                mine.revenue_display
+              )}
+              {buyer.sales_count !== mine.sales && (
+                <span
+                  className="ml-1.5 text-[11px] text-faint"
+                  title={`${buyer.sales_count} all-time with this buyer through every account this installation has held, worth ${buyer.revenue_display}. Sales through a signed-out account and sales traceable to no account stay on the books deliberately.`}
+                >
+                  of {buyer.sales_count} all-time
+                </span>
+              )}
+            </span>
+          ) : (
+            <>
           <span>
             {buyer.sales_count}
             {" · "}
@@ -327,13 +366,28 @@ function BuyerCard({
               {buyer.sales_count_here} by this app
             </span>
           )}
+            </>
+          )}
         </Row>
         <Row label="Offers">
-          {buyer.offers_count}
-          {buyer.offers_count !== buyer.offers_count_here && (
-            <span className="ml-1.5 text-[11px] text-faint">
-              {buyer.offers_count_here} by this app
-            </span>
+          {mine ? (
+            <>
+              {mine.offers}
+              {buyer.offers_count !== mine.offers && (
+                <span className="ml-1.5 text-[11px] text-faint">
+                  of {buyer.offers_count} all-time
+                </span>
+              )}
+            </>
+          ) : (
+            <>
+              {buyer.offers_count}
+              {buyer.offers_count !== buyer.offers_count_here && (
+                <span className="ml-1.5 text-[11px] text-faint">
+                  {buyer.offers_count_here} by this app
+                </span>
+              )}
+            </>
           )}
         </Row>
         <Row label="Verification">

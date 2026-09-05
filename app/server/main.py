@@ -161,6 +161,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         filled = backfill_channel_handles(session)
         if filled:
             log.info("startup.channel_handles_backfilled", count=filled)
+        # The default is a connected account (D56). A flag left on a signed-out one is moved
+        # here, once, so the pages that follow the default follow somebody who is there.
+        from .services.sellers import repair_default
+
+        moved = repair_default(session)
+        if moved:
+            log.info("startup.default_account_repaired", phone=moved)
 
     _stop_event = asyncio.Event()
     _worker_task = (

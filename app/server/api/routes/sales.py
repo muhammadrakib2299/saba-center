@@ -17,11 +17,11 @@ from ...domain.errors import NotFoundError
 from ...domain.money import format_cents
 from ...domain.phones import country_name, dial_code_for, mask
 from ...infra.db import utcnow
-from ...infra.models import Buyer, Offer, Sale, SaleAdjustment, Transcript
+from ...infra.models import Buyer, Offer, Sale, SaleAdjustment, SellerAccount, Transcript
 from ...services import audit, reconciliation
 from ..deps import db_session, require_operator, require_permission
 from ..downloads import attachment
-from ..schemas import Page, SaleAdjustRequest, SaleOut, SalesSummaryOut
+from ..schemas import Page, SaleAdjustRequest, SaleOut, SalesByAccountOut, SalesSummaryOut
 
 router = APIRouter(tags=["sales"])
 
@@ -109,12 +109,14 @@ def list_sales(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> Page[SaleOut]:
-    """``seller`` narrows the population, and takes three shapes:
+    """``seller`` narrows the population, and takes four shapes:
 
     * omitted — every sale in the window;
     * ``here`` — sold through **any** account this app still holds (the §126 scope);
+    * ``none`` — sold through **no** account: reconstructed from a deleted account's chat,
+      or recorded by hand with no observed seller;
     * a **phone number** — sold through that one account, which is what a page following the
-      operator's default asks for.
+      connected account asks for.
 
     A number that is not connected is not an error: it selects nothing, which is the honest
     answer to "what did this account earn" about an account the app does not hold.
@@ -140,6 +142,8 @@ def list_sales(
         stmt = stmt.where(Sale.price_source == UNSTATED)
     if seller == "here":
         stmt = stmt.where(reconciliation.earned_here())
+    elif seller == "none":
+        stmt = stmt.where(reconciliation.earned_by_nobody())
     elif seller:
         stmt = stmt.where(reconciliation.earned_by(seller))
 
@@ -216,6 +220,8 @@ def summary(
     window: tuple = (Sale.sold_at >= start, Sale.sold_at <= end)
     if seller == "here":
         window = (*window, reconciliation.earned_here())
+    elif seller == "none":
+        window = (*window, reconciliation.earned_by_nobody())
     elif seller:
         window = (*window, reconciliation.earned_by(seller))
 
@@ -314,6 +320,43 @@ def summary(
         ).all()
     }
 
+    # The window split by the account it went through — unfiltered, so the account picker
+    # can print every choice with its count before one is chosen. A signed-out account keeps
+    # its row and its history and is listed with `authorized=False`, which is what stops it
+    # reading as the current account's trading.
+    by_account = [
+        {
+            "phone": phone,
+            "phone_masked": mask(phone) if phone else None,
+            "label": (label or username or mask(phone)) if phone else "Not traceable to an account",
+            "authorized": bool(authorized),
+            "is_default": bool(is_default),
+            "count": int(count),
+            "gross_cents": int(cents),
+        }
+        for phone, label, username, authorized, is_default, count, cents in session.execute(
+            select(
+                SellerAccount.phone,
+                SellerAccount.label,
+                SellerAccount.username,
+                SellerAccount.authorized,
+                SellerAccount.is_default,
+                func.count(Sale.id),
+                func.coalesce(func.sum(Sale.price_cents), 0),
+            )
+            .select_from(Sale)
+            .join(Offer, Offer.id == Sale.offer_id, isouter=True)
+            .join(SellerAccount, SellerAccount.id == Offer.seller_account_id, isouter=True)
+            .where(Sale.sold_at >= start, Sale.sold_at <= end)
+            .group_by(SellerAccount.id)
+            .order_by(
+                SellerAccount.authorized.desc().nulls_last(),
+                SellerAccount.is_default.desc().nulls_last(),
+                func.count(Sale.id).desc(),
+            )
+        ).all()
+    ]
+
     # How much of the window is *not* this app's own accounts — the number that explains a
     # total which does not match what a buyer says about the account you are signed in as.
     elsewhere = (
@@ -363,6 +406,7 @@ def summary(
         rejected_count=rejected_count,
         unpriced_verified_count=int(unpriced_verified),
         elsewhere_count=int(elsewhere),
+        by_account=[SalesByAccountOut(**row) for row in by_account],
         by_source=by_source,
         count=int(total_count or 0),
         gross_cents=int(gross or 0),

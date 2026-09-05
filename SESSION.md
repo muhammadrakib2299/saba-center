@@ -14040,3 +14040,60 @@ at the screen and saying one sentence, which is the review this feature had been
 **The installation is claimed** — the owner is `adipmahmud01` — so the passphrase-only path is
 history on this machine and the sign-in form is what stands in front of it. Not pushed; CI has
 not run on any of it yet, and the 3.14 leg is the one that has never executed this code.
+
+## 159 · 2026-09-05 — Buyers and Sales follow the connected account
+
+The operator sent two pages and one paste from the second:
+
+    Scope   Every sale 888   Sold by this app 848
+    64 sold by this app · 818 read from a buyer's chat · 6 recorded by hand
+
+*Sold by this app 848* above *64 sold by this app*. Both true, about different things, under the
+same four words. And the ask for both pages was the same sentence: show the data for the
+connected Telegram account.
+
+### What the database said
+
+Two `seller_accounts` rows. Row 1 — `klmpopp`, connected on 2026-09-04, **signed out**
+(`authorized = 0`, `active = 0`) and still **`is_default = 1`**. Row 2 — *Md. Rakib*, connected
+2026-09-05, authorized, not the default. Sales through row 1: 744 (48 by a run, 692 read from the
+buyers' chats, 4 by hand). Through row 2: 104. Traceable to nobody: 40. Total 888.
+
+So: `earned_here()` means *the offer names a row the app still holds*, and a disconnected row is
+still held (a disconnect keeps it for a reconnect, and the tests say so) — hence 848. `source =
+app` means *a run or a hand sale made it* — hence 64. Two definitions, one label. And both pages
+"follow the default account" only while it is connected; the flag was on the signed-out row, so
+they followed nobody, fell back to *every account*, and **hid the picker**, because the picker was
+drawn only with more than one account *connected*. The account the operator was signed in as
+could not be chosen anywhere on either page.
+
+### What changed
+
+**The default is a connected account (D56).** `disconnect` hands the flag to the first other
+connected account or clears it; `_persist` — the end of a login — adopts it when no connected
+account holds it; and `repair_default` runs once at startup for the machines that disconnected
+before the rule existed. This one's flag moved to *Md. Rakib* the moment the server restarted.
+
+**A page's scope is an account.** The Sales toolbar opens on the connected account and offers
+every account the app holds, each with its count from a new unfiltered `by_account` on the
+summary: *Md. Rakib · connected · default (104)*, *klmpopp · signed out (744)*, *Not traceable to
+an account (40)*, *Every account (888)*. The "Every sale / Sold by this app" segments went, and
+`seller=none` is the fourth scope on the API. The words *sold by this app* appear once now, in the
+footer, and mean the source. Buyers opens on the connected account too, lists signed-out accounts
+as such, and — the part the operator was asking for — a card scoped to an account shows **that
+account's own sales and offers** with the buyer (`sales_by_account`), with the all-time figure
+demoted to a note: *104 · $70.20, of 403 all-time*.
+
+**What was deliberately not changed.** `earned_here()` still counts a signed-out account's rows,
+and the deleted-account tests still pass unchanged. The ledger keeps every sale; the pages just
+stopped hiding which account each one belongs to.
+
+### Verified
+
+Eight new tests in `test_the_pages_follow_the_connected_account.py` — the handover on disconnect,
+the clear when nobody is left, adoption on connect, the startup repair and its idempotence, the
+summary's split and its stillness under a scope, the fourth scope, the buyer's per-account
+figures, and that `by_source` never names an account. The 203 existing seller, scope, buyer,
+redaction and timestamp tests pass unchanged. `tsc`, the build, and the client-path and
+docs-versus-build contracts are clean. **The server needs a restart** for the API shapes and the
+startup repair; the UI is built and degrades to the old figures until then.

@@ -878,6 +878,20 @@ class VerifyResultOut(BaseModel):
     detail: str = ""
 
 
+class BuyerSalesByAccountOut(BaseModel):
+    """Our sales and offers with one buyer through one connected account (or through none)."""
+
+    phone: str | None
+    phone_masked: str | None
+    label: str
+    authorized: bool
+    is_default: bool = False
+    sales: int
+    revenue_cents: int
+    revenue_display: str
+    offers: int
+
+
 class BuyerBookOut(BaseModel):
     """The buyer's own books for one connected account.
 
@@ -972,6 +986,11 @@ class BuyerOut(BaseModel):
     their_books: list[BuyerBookOut] = []
     """The buyer's books per connected account — one entry per account that has read it. The
     ``their_*`` fields above are the most recent across all accounts, for the 'every account' view."""
+    sales_by_account: list[BuyerSalesByAccountOut] = []
+    """Our side of the books, per account: the sales and offers with this buyer that went
+    through each connected account, and a ``phone = None`` entry for those traceable to none.
+    What the card shows once an account is picked, so the figure is that account's trading
+    rather than the installation's all-time total."""
 
     sources: list[BuyerSourceOut] = []
     """Which connected accounts can reach this buyer. Empty means no scan has proved a route."""
@@ -1173,6 +1192,24 @@ class LiveRunOut(BaseModel):
     seller_label: str | None = None
 
 
+class SalesByAccountOut(BaseModel):
+    """How much of the window went through one connected account — or through none.
+
+    Computed over the whole window regardless of the ``seller`` filter, so the picker can
+    print every choice with its count before it is chosen. ``phone`` is ``None`` for the sales
+    traceable to no account at all; ``authorized`` says whether the account is still signed
+    in, because a signed-out one keeps its history and its row and must not read as current.
+    """
+
+    phone: str | None
+    phone_masked: str | None
+    label: str
+    authorized: bool
+    is_default: bool = False
+    count: int
+    gross_cents: int
+
+
 class SalesSummaryOut(BaseModel):
     from_: Utc
     to: Utc
@@ -1219,6 +1256,9 @@ class SalesSummaryOut(BaseModel):
     rejected_cents: int = 0
     """Money on sales the buyer refused outright."""
     rejected_count: int = 0
+    by_account: list[SalesByAccountOut] = []
+    """The window split by the account it went through, unfiltered — every choice the account
+    picker offers, with its count, including *not traceable to an account*."""
     by_source: dict[str, int] = Field(default_factory=dict)
     """How each sale in the window came to be on the books: ``app`` (a run made it),
     ``manual`` (the operator recorded it) or ``buyer_history`` (reconciliation reconstructed

@@ -358,6 +358,11 @@ does not need to be: `offers.seller_account_id` and `sell_runs.seller_account_id
 record which account acted. A binding table earns its place only when a buyer must be pinned
 to one seller, which nothing requires yet.
 
+**`is_default` is held by a connected account** (**D56**, §159). `disconnect` hands it to the
+first other connected account or clears it; a connecting account adopts it when no connected one
+holds it; and startup moves a flag left on a signed-out row. A signed-out default is what made two
+pages follow nobody after a swap.
+
 ### 3.11 `sell_runs`
 
 *Rules: B15, B30*

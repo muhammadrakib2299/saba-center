@@ -541,6 +541,17 @@ def earned_by(phone: str) -> object:
     )
 
 
+def earned_by_nobody() -> object:
+    """A condition selecting the sales traceable to **no** account — the offer names none.
+
+    The third population, and the one the two above deliberately leave out: a sale
+    reconstructed from a deleted account's chat, or a hand sale the operator typed in with no
+    observed seller. The Sales page offers it as its own choice — *not traceable to an account*
+    — because the count of it is the honest answer to "where did the rest go".
+    """
+    return Sale.offer_id.in_(select(Offer.id).where(Offer.seller_account_id.is_(None)))
+
+
 def unreconciled(session: Session, buyer: Buyer) -> int:
     """How many of this buyer's messages are still waiting to be applied to the books."""
     return int(

@@ -7,7 +7,12 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-05** (SESSION.md §157 — **the account page, looked at**. The operator's
+Last updated: **2026-09-05** (SESSION.md §159 — **Buyers and Sales follow the connected
+account**. The old Telegram account was disconnected, not deleted, kept the default flag, and
+both pages followed nobody: *Sold by this app 848* above *64 sold by this app*. The default is a
+connected account now (**D56**), a page's one scope is an account with every choice counted,
+and a buyer card scoped to an account shows that account's own trading. §157 — **the account
+page, looked at**. The operator's
 review of the first cut was *"looking so basic and poor"*, and what they had seen was its
 emptiest state drawn as an apology: one card now, the way a ledger keeps an account, with the
 empty seat and the claim button on it, permissions in words, a password checklist that ticks

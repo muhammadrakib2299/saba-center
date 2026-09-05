@@ -300,6 +300,10 @@ async def _persist(phone: str, identity: Identity | None, *, actor: str) -> None
             entity_id=phone,
             after={"telegram_user_id": identity.user_id, "username": row.username},
         )
+        # The default is a connected account (D56). With none connected holding it, the one
+        # that just signed in takes it — which is what every page that "follows the default"
+        # needs to be true for the account the operator can actually see.
+        adopt_default(session, row, actor=actor)
 
 
 async def list_dialogs(phone: str) -> list[dict]:
@@ -600,6 +604,11 @@ def disconnect(session: Session, phone: str, *, actor: str = "operator") -> None
 
     Signing out is reserved for inventory; doing it to the operator's own account by
     accident would be a bad surprise.
+
+    If this was the default, the default moves to the first other connected account — or is
+    cleared, so the next account to connect adopts it. A signed-out account holding the flag
+    is what made two pages follow an account the operator was no longer, and hide the choice
+    because only one account was connected (D56).
     """
     row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
     if row is None:
@@ -614,6 +623,79 @@ def disconnect(session: Session, phone: str, *, actor: str = "operator") -> None
         entity_id=phone,
         note="local record only; the Telegram session was not revoked",
     )
+    if row.is_default:
+        row.is_default = False
+        session.flush()
+        _hand_default_to_a_connected_account(session, actor=actor, reason=f"{phone} disconnected")
+
+
+def _hand_default_to_a_connected_account(
+    session: Session, *, actor: str | None, reason: str
+) -> SellerAccount | None:
+    """Give the default to the first connected account, in the order the resolvers use."""
+    candidate = session.scalar(
+        select(SellerAccount)
+        .where(SellerAccount.authorized.is_(True))
+        .order_by(SellerAccount.created_at)
+    )
+    if candidate is None:
+        return None
+    candidate.is_default = True
+    audit.record(
+        session,
+        action="seller.default_moved",
+        actor=actor,
+        entity_type="seller",
+        entity_id=candidate.phone,
+        after={"label": candidate.label or candidate.username or candidate.phone},
+        note=reason,
+    )
+    session.flush()
+    return candidate
+
+
+def adopt_default(session: Session, row: SellerAccount, *, actor: str | None = None) -> bool:
+    """Make ``row`` the default if no **connected** account holds it. Returns whether it did.
+
+    An unconnected holder is displaced: the flag on a signed-out account is exactly the state
+    this exists to end. A connected holder is left alone — the operator chose it.
+    """
+    holder = session.scalar(select(SellerAccount).where(SellerAccount.is_default.is_(True)))
+    if holder is not None and holder.authorized:
+        return False
+    if holder is not None:
+        holder.is_default = False
+    row.is_default = True
+    audit.record(
+        session,
+        action="seller.default_moved",
+        actor=actor,
+        entity_type="seller",
+        entity_id=row.phone,
+        before={"was": holder.phone if holder else None},
+        after={"label": row.label or row.username or row.phone},
+        note="the default is a connected account",
+    )
+    session.flush()
+    return True
+
+
+def repair_default(session: Session) -> str | None:
+    """At startup: if the default sits on a signed-out account, move it to a connected one.
+
+    Idempotent and silent when there is nothing to do. This is the migration for the machines
+    that disconnected an account before D56 existed — the flag was left behind, and every page
+    that followed the default followed nobody.
+    """
+    holder = session.scalar(select(SellerAccount).where(SellerAccount.is_default.is_(True)))
+    if holder is None or holder.authorized:
+        return None
+    holder.is_default = False
+    session.flush()
+    moved = _hand_default_to_a_connected_account(
+        session, actor="system", reason=f"{holder.phone} is signed out"
+    )
+    return moved.phone if moved is not None else None
 
 
 def delete_account(session: Session, phone: str, *, actor: str = "operator") -> dict:

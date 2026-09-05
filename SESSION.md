@@ -28,7 +28,7 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, **five commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, and §142) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Branch** | `dev`, **six commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, `1004bd7` §141, `9a93f97` §142, and §143) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
 | **Tests** | **1,214 — 1,209 passed, 5 skipped, 0 failed** across **103 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc --noEmit` and `npm run build` all clean |
 | **Schema head** | `d3f81a6c05b7` in code *and* in the database. **39 migrations** |
@@ -39,13 +39,13 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Stock** | **34 accounts held** — **4 sellable**, 4 locked on 2FA, **26 sold**. By liveness: 8 alive, 26 dead. This is a far smaller book than §117's 78: the database was cleared on 2026-09-02 and rebuilt from three imports |
+| **Stock** | **34 accounts held** — **2 sellable** (neither `ready`: both blocked on `other_sessions`), **26 sold**, **6 quarantined**, all six carrying `disposition = waiting`. By liveness: 8 alive, 26 dead. This is a far smaller book than §117's 78: the database was cleared on 2026-09-02 and rebuilt from three imports |
 | **Imports** | 3 runs, all finished: `D:\Projects\2fa`, `D:\Projects\Active Accounts`, and `Batch-01-05-Sept-2026` (9 imported, 2026-09-04 19:56). **`Batch-02-05-Sept-2026` is the one §139 unblocked** — 452 of its 460 pairs are ready and it has not been run yet |
 | **The books** | **734 sale rows / $430.14**, 708 verified. 708 are reconstructed from the buyers' own chat ($414.94), **24 came from live runs ($13.40)** and 2 from hand-sales ($1.80) |
 | **Sellers** | one connected account, `8801351643115` — authorised, active, and the default |
 | **Buyers** | four active. Live runs on for **tglion, tg_get2, botstar**; **`newone` is off** — it is the mini app, which v1 does not automate (**D20**) |
 | **Exits** | 70 proxies on record |
-| **Quarantine** | **74 open** — 72 `dead_session` and 2 `legacy_marker`. None resolved, and **no account carries a `disposition`** — the six fate buckets are all empty on this machine |
+| **Quarantine** | 74 open quarantine *items* — 72 `dead_session`, 2 `legacy_marker`. Separately, **6 accounts carry `disposition = waiting`** — the §140 bucket is in use |
 | **Runs** | 9 sell runs on record |
 | **Safe mode** | **ON** (`config.safe_mode = true`). It was off at §117; it is on now. A live run opens its own per-account window (**D48**) and does not need the baseline off |
 
@@ -12463,3 +12463,95 @@ restart**: the scan, the worker loop and the provider field are all Python.
 `scripts/bench_import.py` (new) ·
 `tests/test_a_thousand_accounts_is_not_five_hours.py` (new) · `docs/API.md` ·
 `docs/UI-UX.md` · `README.md` · `docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `SESSION.md`.
+
+---
+
+## 143 · 2026-09-05 — The heading that carried no information
+
+**Asked:** audit the Inventory pages and the Sell-by-hand drawer — duplication, missing
+information, every button, every field, the disposition workflow, the table columns. Above
+all: *"do not just show a generic 'This account cannot be sold right now' — show the exact
+blocking reason."*
+
+### The four pages, checked against the database
+
+All four URLs answer, and their counts reconcile: **34 accounts = 2 sellable + 26 sold + 6
+quarantined**, and all six quarantined carry `disposition = waiting`. So the *Waiting* bucket
+added in §140 is in use, its tab appears (a bucket with nothing in it is not a tab, §71), and
+the generic *Set aside* tab correctly disappears — `quarantined − fated = 0`.
+
+Worth noting for its own sake: **`sellable = 2` and `ready = 0`.** Both sellable accounts are
+blocked, which is exactly the state the drawer was worst at explaining.
+
+### The finding, and it is the one that was asked about
+
+`+584241216408` — the number in the brief — reads:
+
+```
+ready = False   blocker = other_sessions
+  OK   API credentials   present
+  OK   Exit              gate.kookeey.info:1000 reachable
+  OK   Signs in          verified
+  FAIL Other sessions    1 other session(s) were live at the last check
+  OK   2FA               none set
+  OK   Country           VE
+  OK   A buyer wants it  NewOne Receiver pays 100c
+```
+
+Every one of those facts was already computed, already sent, and already drawn. What the
+drawer did with them was print **"This account cannot be sold right now"** — eleven words
+that are identical for a dead exit, a missing cloud password and a session somebody forgot to
+close — and then list all seven checks underneath, six of them green.
+
+Three changes, all to presentation; nothing new is computed.
+
+**The heading names the reason.** `readiness_blocker` already holds the first failed check and
+`components/readiness.ts` already holds an English sentence for every key. The heading reads
+**"Not sellable — someone else is still signed in"**.
+
+**Each blocker says whose problem it is.** A diagnosis with no prescription is half an answer,
+and the three kinds are genuinely different: something the app can do (*exit* → Fresh exit;
+*alive* → verify), something only time can do (*other_sessions* — the app will not terminate
+another authorisation, because doing it before a sale destroys sessions we do not own and
+after one revokes the buyer's, **Q10**), and something that is not a fault at all (*buyer* —
+no buyer pays for that country today; it may sell tomorrow).
+
+**Six green ticks stop shouting.** `ReadinessSection` drew all seven checks every time, so a
+healthy account spent seven rows repeating what the `ready` pill above them had already said,
+and the one row that mattered on an unhealthy one had to be found among them. Failures are
+listed; passes collapse to *"6 checks passed"* and open on a click.
+
+### And one that was not asked about
+
+**Verify now refreshed the table behind the drawer and not the drawer.** It invalidated
+`["accounts"]` alone, so the panel the button was pressed in kept showing the state from
+before the press — including the readiness checklist that is the reason to press it.
+`["account", phone]` and `["account-readiness", phone]` are invalidated too now. `OperatorNotes`
+three hundred lines below had been doing this correctly all along, which is how the omission
+survived.
+
+### Verified
+
+`tsc --noEmit`, `npm run build`, `ruff check`, `ruff format` clean; **1,214 tests, 1,209 pass,
+5 skipped**. The four inventory URLs and both blocked accounts were read out of the live
+database in-process.
+
+**No test covers the three UI changes.** There is no frontend test runner in this project —
+`package.json` has `dev`, `build`, `preview`, `typecheck` and no `test` — so a `.tsx` change is
+verified by the compiler and the build and then by eye. Mine has not had the eye: no
+Playwright, and `/inventory` sits behind the vault cookie. That is the honest limit of this
+entry.
+
+### Not done, and deliberately
+
+The brief asks for a context-aware drawer that changes shape by state, a redesigned
+disposition selector, and a column-by-column re-think of four tables. Held back because the
+first two would rewrite screens that §138 and §140 changed days ago on the operator's own
+instructions — the ticking, the tabs, the two-group fate grid — and a third pass before any of
+it has been used in anger is churn, not improvement. The blocked-account case is the one that
+demonstrably hurt today; it is fixed. The rest wants a session with the screen open.
+
+### Files
+
+`app/web/src/features/inventory/ManualSell.tsx` ·
+`app/web/src/features/inventory/AccountDrawer.tsx` · `SESSION.md`.

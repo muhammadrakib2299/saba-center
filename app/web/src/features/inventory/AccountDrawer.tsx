@@ -57,7 +57,15 @@ export function AccountDrawer({
   const verify = useMutation({
     mutationFn: () => api.verifyAccount(phone),
     onSuccess: () => {
+      // The drawer's own two queries as well as the table's.
+      //
+      // This invalidated `["accounts"]` alone, so the row behind the drawer refreshed and the
+      // drawer standing in front of it did not — the panel you pressed the button in kept
+      // showing the state from before you pressed it, including the readiness checklist that
+      // is the whole reason to press it.
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["account", phone] });
+      queryClient.invalidateQueries({ queryKey: ["account-readiness", phone] });
       toast.success("Verification queued", "The worker will dial it in a moment.");
     },
     onError: (error) => toast.error("Could not queue that", problemOf(error)?.detail),
@@ -727,22 +735,71 @@ function ReadinessSection({ phone }: { phone: string }) {
           </span>
         )}
       </div>
-      {data.checks.map((check) => (
-        <div key={check.key} className="flex items-baseline gap-2 py-[3px] text-[12px]">
-          <span className={cx("shrink-0 font-semibold", check.ok ? "text-good" : "text-bad")}>
-            {check.ok ? "✓" : "✗"}
-          </span>
-          <span className="w-[104px] shrink-0 text-muted">{check.label}</span>
-          <span className={cx("min-w-0 flex-1", check.ok ? "text-faint" : "text-ink")}>
-            {check.detail}
-          </span>
-          {/* The first failure is the one to act on — the rest are often downstream of it. */}
-          {check.key === data.blocker && (
-            <span className="shrink-0 text-[11px] font-semibold text-warn">fix this first</span>
-          )}
-        </div>
-      ))}
+      <ReadinessChecks checks={data.checks} blocker={data.blocker} />
     </Section>
+  );
+}
+
+/**
+ * The seven checks, with the passing ones out of the way.
+ *
+ * Every one was drawn, every time. On a healthy account that is seven rows of green ticks
+ * saying what the `ready` pill directly above them already said, and the one row that
+ * matters on an unhealthy one has to be found among them. Failures are listed; passes
+ * collapse to a line that can be opened, because the answer to "why is this fine?" is worth
+ * having and is not worth seven rows by default.
+ */
+function ReadinessChecks({
+  checks,
+  blocker,
+}: {
+  checks: { key: string; label: string; ok: boolean; detail: string }[];
+  blocker: string | null;
+}) {
+  const [showPassed, setShowPassed] = useState(false);
+  const failed = checks.filter((check) => !check.ok);
+  const passed = checks.filter((check) => check.ok);
+  const row = (check: { key: string; label: string; ok: boolean; detail: string }) => (
+    <div key={check.key} className="flex items-baseline gap-2 py-[3px] text-[12px]">
+      <span className={cx("shrink-0 font-semibold", check.ok ? "text-good" : "text-bad")}>
+        {check.ok ? "✓" : "✗"}
+      </span>
+      <span className="w-[104px] shrink-0 text-muted">{check.label}</span>
+      <span className={cx("min-w-0 flex-1", check.ok ? "text-faint" : "text-ink")}>
+        {check.detail}
+      </span>
+      {/* The first failure is the one to act on — the rest are often downstream of it. */}
+      {check.key === blocker && (
+        <span className="shrink-0 text-[11px] font-semibold text-warn">fix this first</span>
+      )}
+    </div>
+  );
+
+  return (
+    <>
+      {failed.map(row)}
+      {passed.length > 0 && (
+        <>
+          <button
+            type="button"
+            onClick={() => setShowPassed((value) => !value)}
+            className="mt-0.5 flex w-full items-baseline gap-2 py-[3px] text-left text-[11.5px] text-faint hover:text-ink"
+          >
+            <span className="shrink-0 font-semibold text-good">✓</span>
+            <span>
+              {passed.length} check{passed.length === 1 ? "" : "s"} passed
+              {failed.length === 0 ? " — nothing is in the way" : ""}
+            </span>
+            <Icon.ChevronDown
+              size={11}
+              {...ICON}
+              className={cx("ml-auto shrink-0 transition-transform", showPassed && "rotate-180")}
+            />
+          </button>
+          {showPassed && passed.map(row)}
+        </>
+      )}
+    </>
   );
 }
 

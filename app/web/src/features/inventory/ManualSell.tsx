@@ -19,6 +19,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type AccountFate, type AccountSummary, type ManualSalePreview, type ReadinessCheck } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
+import { BLOCKER_SENTENCE } from "../../components/readiness";
 import { useToast } from "../../components/toast";
 import {
   Age,
@@ -619,21 +620,62 @@ export function ManualSellDrawer({
  *
  *  Failures first: the list exists to be acted on, and the first failure is the one worth
  *  fixing (later ones are often consequences of it). */
+/** What the operator can actually do about each blocker.
+ *
+ *  Naming the reason is half the job; the other half is whether it is *theirs* to fix. These
+ *  divide into three, and the difference matters more than the wording: something the app can
+ *  do (a fresh exit, a verify), something only time can do (a session somebody else holds),
+ *  and something that is not a fault at all (no buyer for the country today). A list of
+ *  failures with no next step is a diagnosis with no prescription. */
+const WHAT_NOW: Record<string, string> = {
+  other_sessions:
+    "Someone else — usually the registrator — is still signed in. The app will not close it: " +
+    "terminating other authorisations before a sale destroys sessions we do not own, and after " +
+    "one would revoke the buyer's (Q10). Either wait for it to lapse, or sell to a buyer that " +
+    "does not check. Verify the account to refresh the count.",
+  exit: "The exit is not answering, so step 2 cannot read a login code. Try Fresh exit from the row menu.",
+  alive:
+    "Nobody has proved this account still signs in. Verify it — that is the one step that " +
+    "moves it to sellable on its own.",
+  credentials:
+    "The sidecar carries no api_id/api_hash, so no client can be built for it. Nothing here " +
+    "can fix that; the pair was incomplete when it arrived.",
+  twofa:
+    "A cloud password is set on the account and we do not hold it. A buyer that asks for it " +
+    "will stall halfway. It is on the sidecar if it was ever delivered — check the files section.",
+  country:
+    "The country could not be resolved from the number, and routing is per country, so no " +
+    "price applies. Nothing is broken about the account itself.",
+  buyer:
+    "No active buyer is paying for this country today. That is a fact about the market, not " +
+    "about the account — it may be sellable again tomorrow.",
+};
+
+const FALLBACK_WHAT_NOW =
+  "You can still record a sale you agreed another way; recording never connects to Telegram.";
+
 function NotReady({ checks, blocker }: { checks: ReadinessCheck[]; blocker: string | null }) {
   const failed = checks.filter((check) => !check.ok);
   const passed = checks.filter((check) => check.ok);
-  const exitIsDown = blocker === "exit";
   return (
     <section className="rounded-[9px] border border-line bg-warn-soft p-3.5">
-      <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-        <Icon.Alert size={14} {...ICON} className="shrink-0 text-warn" />
-        This account cannot be sold right now
+      {/* The reason, in the heading.
+          This said "This account cannot be sold right now" and put the *why* in a list below
+          it. The heading is the part that gets read, and it was the one part carrying no
+          information: every blocked account said the same eleven words whether it was waiting
+          on a dead exit or on a session somebody forgot to close. The first failed check is
+          already computed — `readiness_blocker` — and already has an English sentence in the
+          shared vocabulary. It belongs here. */}
+      <h3 className="flex items-start gap-2 text-[13px] font-semibold text-ink">
+        <Icon.Alert size={14} {...ICON} className="mt-[2px] shrink-0 text-warn" />
+        <span>
+          Not sellable —{" "}
+          <span className="text-warn">
+            {(blocker && (BLOCKER_SENTENCE[blocker] ?? blocker)) ?? "a check has not passed"}
+          </span>
+        </span>
       </h3>
-      <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
-        {exitIsDown
-          ? "Step 2 reads the login code by connecting as this account, and its exit is not answering — that step will fail. Recording a sale still works if you agreed one another way."
-          : "You can still record a sale you agreed another way; recording never connects to Telegram."}
-      </p>
+      <p className="mt-1.5 text-[12px] leading-relaxed text-muted">{WHAT_NOW[blocker ?? ""] ?? FALLBACK_WHAT_NOW}</p>
       <ul className="mt-2.5 space-y-1.5">
         {failed.map((check) => (
           <li key={check.key} className="flex items-baseline gap-2 text-[12px]">

@@ -37,6 +37,7 @@ import {
   Pill,
   RelativeTime,
   Row,
+  SecretInput,
   SkeletonText,
   Stat,
   Tabs,
@@ -570,31 +571,18 @@ function PasswordCard({ user }: { user: User }) {
         }}
       >
         <Field label="Current password">
-          <input
-            type="password"
-            autoComplete="current-password"
-            className={inputClass}
-            value={current}
-            onChange={(event) => setCurrent(event.target.value)}
-          />
+          <SecretInput autoComplete="current-password" value={current} onChange={setCurrent} />
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="New password">
-            <input
-              type="password"
-              autoComplete="new-password"
-              className={inputClass}
-              value={next}
-              onChange={(event) => setNext(event.target.value)}
-            />
+            <SecretInput autoComplete="new-password" value={next} onChange={setNext} />
           </Field>
           <Field label="New password, again">
-            <input
-              type="password"
+            <SecretInput
               autoComplete="new-password"
-              className={cx(inputClass, again.length > 0 && again !== next && "border-bad")}
+              className={cx(again.length > 0 && again !== next && "border-bad")}
               value={again}
-              onChange={(event) => setAgain(event.target.value)}
+              onChange={setAgain}
             />
           </Field>
         </div>

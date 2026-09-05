@@ -1099,6 +1099,14 @@ permission of its own.
 
 ## 5. Forms
 
+**Every password and passphrase field carries an eye** (`SecretInput`, 2026-09-05, §157) —
+show me what I typed, then hide it again. The sign-in form asks for two long secrets when the
+vault is shut, and a passphrase entered blind and wrong costs one of the vault's five
+attempts. The eye is a real button, named and `aria-pressed`, and a mouse click on it keeps
+the caret in the field. The one field that starts revealed is the password an owner types to
+hand to somebody else.
+
+
 - Labels above inputs, one column, grouped, help text under the field.
 - Validation on blur; submit disabled only while a request is in flight.
 - Errors inline and specific, from the API's `errors[]` ("Pattern is not a valid regex:

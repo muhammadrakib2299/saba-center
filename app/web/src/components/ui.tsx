@@ -1519,6 +1519,51 @@ export const selectClass = cx(inputClass, "cursor-pointer pr-7");
 
 export const textareaClass = cx(inputClass, "h-auto min-h-[80px] resize-y py-2 leading-relaxed");
 
+/**
+ * A password or passphrase field with the one control such a field needs: show me what I
+ * typed. Two long secrets on the sign-in form, entered blind, is how a wrong passphrase
+ * costs one of the five attempts the vault allows.
+ *
+ * The eye is a real button — focusable, named, `aria-pressed` — but a mouse click on it
+ * keeps the caret in the field, so revealing does not mean re-clicking into the box.
+ */
+export function SecretInput({
+  value,
+  onChange,
+  className,
+  defaultShown = false,
+  ...props
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onChange"> & {
+  value: string;
+  onChange: (next: string) => void;
+  /** Start revealed — for a password an owner types to hand over, not one of their own. */
+  defaultShown?: boolean;
+}) {
+  const [shown, setShown] = useState(defaultShown);
+  return (
+    <div className="relative">
+      <input
+        {...props}
+        type={shown ? "text" : "password"}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className={cx(inputClass, "pr-8", className)}
+      />
+      <button
+        type="button"
+        aria-label={shown ? "Hide what you typed" : "Show what you typed"}
+        aria-pressed={shown}
+        title={shown ? "Hide" : "Show"}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => setShown((current) => !current)}
+        className="press absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-faint hover:text-ink"
+      >
+        {shown ? <Icon.EyeOff size={13} {...ICON} /> : <Icon.Eye size={13} {...ICON} />}
+      </button>
+    </div>
+  );
+}
+
 export function SearchInput({
   value,
   onChange,

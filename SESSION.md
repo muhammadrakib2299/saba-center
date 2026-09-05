@@ -13995,6 +13995,12 @@ today carrying the one success and the one failure, every other day zero). **Sti
 rendered** — the operator's screen is the only one this has been looked at on, and the next
 look is theirs.
 
+**Asked for, and added: the eye.** The operator signed out, came back to a locked vault, and
+met two long secrets to type blind on one form. Every password and passphrase field now carries
+a show/hide control — one shared `SecretInput` in `components/ui.tsx`, used on the sign-in,
+first-run and unlock screens, the owner form, the password change, and the add-person dialog,
+where it starts revealed because that password is typed to be handed over.
+
 **The whole suite is running as this is committed** — the last complete run (§156: 1,353
 passed, 5 skipped) predates the daily series, a one-function backend change with its own test.
 Its result is recorded in the entry that follows, not claimed here.

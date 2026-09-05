@@ -13,7 +13,16 @@ import { api } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
-import { Button, Callout, Field, Modal, cx, inputClass, problemOf } from "../../components/ui";
+import {
+  Button,
+  Callout,
+  Field,
+  Modal,
+  SecretInput,
+  cx,
+  inputClass,
+  problemOf,
+} from "../../components/ui";
 
 /** What the owner forms hold: the owner payload plus the repeated password. */
 export type OwnerForm = {
@@ -89,21 +98,18 @@ export function OwnerFields({
         />
       </Field>
       <Field label="Password" hint="At least 10 characters with a letter and a digit.">
-        <input
-          className={inputClass}
-          type="password"
+        <SecretInput
           autoComplete="new-password"
           value={value.password}
-          onChange={(event) => onChange({ ...value, password: event.target.value })}
+          onChange={(password) => onChange({ ...value, password })}
         />
       </Field>
       <Field label="Password, again" error={mismatch ? "These do not match." : null}>
-        <input
-          className={cx(inputClass, mismatch && "border-bad")}
-          type="password"
+        <SecretInput
+          className={cx(mismatch && "border-bad")}
           autoComplete="new-password"
           value={value.confirm}
-          onChange={(event) => onChange({ ...value, confirm: event.target.value })}
+          onChange={(confirm) => onChange({ ...value, confirm })}
         />
       </Field>
     </div>

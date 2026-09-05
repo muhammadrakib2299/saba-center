@@ -41,6 +41,7 @@ import {
   RelativeTime,
   Row,
   SearchInput,
+  SecretInput,
   Segmented,
   SkeletonText,
   Stat,
@@ -830,12 +831,11 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
           </select>
         </Field>
         <Field label="Password" hint="At least 10 characters with a letter and a digit. Hand it to them.">
-          <input
-            className={inputClass}
-            type="text"
+          <SecretInput
+            defaultShown
             autoComplete="off"
             value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            onChange={(password) => setForm({ ...form, password })}
           />
         </Field>
         <div className="sm:col-span-2">

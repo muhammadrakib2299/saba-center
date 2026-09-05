@@ -45,6 +45,7 @@ import {
   MenuDivider,
   MenuItem,
   MenuLabel,
+  SecretInput,
   cx,
   inputClass,
   problemOf,
@@ -1186,13 +1187,12 @@ function RegisterScreen() {
         }}
       >
         <Field label="Vault passphrase" hint="At least 8 characters. Asked for whenever the vault is locked.">
-          <input
-            type="password"
+          <SecretInput
             autoFocus
             autoComplete="new-password"
-            className={cx(inputClass, "h-[38px] text-[14px]")}
+            className="h-[38px] text-[14px]"
             value={passphrase}
-            onChange={(event) => setPassphrase(event.target.value)}
+            onChange={setPassphrase}
           />
         </Field>
         <div className="border-t border-line pt-4">
@@ -1261,22 +1261,20 @@ function SignInScreen({ unlocked }: { unlocked: boolean }) {
           />
         </Field>
         <Field label="Password">
-          <input
-            type="password"
+          <SecretInput
             autoComplete="current-password"
-            className={cx(inputClass, "h-[38px] text-[14px]")}
+            className="h-[38px] text-[14px]"
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
+            onChange={setPassword}
           />
         </Field>
         {needPassphrase && (
           <Field label="Vault passphrase" hint="The one chosen when this installation was set up.">
-            <input
-              type="password"
+            <SecretInput
               autoComplete="off"
-              className={cx(inputClass, "h-[38px] text-[14px]")}
+              className="h-[38px] text-[14px]"
               value={passphrase}
-              onChange={(event) => setPassphrase(event.target.value)}
+              onChange={setPassphrase}
             />
           </Field>
         )}
@@ -1386,13 +1384,12 @@ function UnlockScreen() {
         }}
       >
         <Field label="Passphrase">
-          <input
-            type="password"
+          <SecretInput
             autoFocus
             autoComplete="current-password"
-            className={cx(inputClass, "h-[38px] text-[14px]")}
+            className="h-[38px] text-[14px]"
             value={passphrase}
-            onChange={(event) => setPassphrase(event.target.value)}
+            onChange={setPassphrase}
           />
         </Field>
         <GateError error={error} />

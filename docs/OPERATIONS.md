@@ -163,6 +163,7 @@ waiting out a full period.
 | `purge_sessions` | Daily | Shreds revoked `.session` copies past retention; sidecars kept (**B22**) |
 | `backup` | Daily | Encrypted DB + vault archive, retention applied |
 | `prune_login_history` | Daily | Drops `login_events` rows older than `login_history_days` (default 365). The counters on each person's row — sign-ins, failures, first and last — are kept for ever |
+| `possession_sweep` | Hourly, needs the vault | Makes shared stock ours alone (**D57**): releases the *Waiting* accounts whose `waiting_until` has passed, and queues one `end_other_sessions` task for every sellable account another device is signed in to, once Telegram's day-old rule allows it. Nothing dials in the sweep itself |
 
 Every job writes a row the Dashboard reads, so a silently dead job shows as an ageing
 timestamp rather than an absence.

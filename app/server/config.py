@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     safe_mode: bool = True
     """When true, any destructive Telegram call raises. P0 has none; it stays on."""
 
+    sole_possession_before_handover: bool = True
+    """Sign the other devices out of an account before its number goes to a buyer (**D57**).
+    Initial value only; Site Settings changes it at runtime."""
+
+    offer_shared_accounts: bool = False
+    """When the other devices cannot be signed out (Telegram refuses it from a session under a
+    day old), still hand the number over to a buyer that requires sole possession. Off means
+    the account is parked as *Waiting* until the day is up. Initial value only."""
+
     # --- telegram ----------------------------------------------------------
     seller_api_id: int = 2040
     seller_api_hash: str = "b18441a1ff607e10a989891a5462e627"

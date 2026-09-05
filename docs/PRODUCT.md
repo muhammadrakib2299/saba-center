@@ -248,8 +248,10 @@ Numbered so code and tests can cite them.
 - **B36** **The session that stops a buyer paying is usually not ours.** A resold account carries
   the registrator's login; a buyer that requires sole possession refuses while any other session
   is live. The count is read on the same dial that proves the account signs in, reported before
-  the number is handed over, and **never reset by this app** — after a sale the buyer's own
-  session is one of the "others" (**D46**, **Q10**). **[R]**
+  the number is handed over, and — since **D57** — the other devices are **signed out before the
+  hand-over, from the account's own connection, and never after one**: after a sale the buyer's
+  own session is one of the "others" (**D46**). Telegram allows the reset only from a session a
+  day old; a younger one parks the account as *Waiting* until then. **[R]**
 
 ### Accounting
 

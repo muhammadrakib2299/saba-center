@@ -68,6 +68,17 @@ export function AccountDrawer({
     onError: (error) => toast.error("Couldn't queue verification", problemOf(error)?.detail),
   });
 
+  const endSessions = useMutation({
+    mutationFn: () => api.endOtherSessions(phone),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["account", phone] });
+      queryClient.invalidateQueries({ queryKey: ["account-readiness", phone] });
+      toast.success("Signing the other devices out", "The list is re-read when it is done.");
+    },
+    onError: (error) => toast.error("Couldn't queue it", problemOf(error)?.detail),
+  });
+
   const sellable = data && !["sold", "quarantined"].includes(data.availability);
 
   return (
@@ -149,6 +160,66 @@ export function AccountDrawer({
                 ? `${data.proxy.kind} ${data.proxy.host}:${data.proxy.port}${data.proxy.has_credentials ? " (with credentials)" : ""} · ${data.proxy.health}`
                 : "—"}
             </Row>
+          </Section>
+
+          {/* The devices, not the count. "1 other session" was the whole of what the app could
+              say about the thing a buyer refuses to pay for; the list Telegram returns names
+              the device, the app, the address and the day it signed in — which is how a
+              registrator's leftover is told from a rival buyer. And the button: D57 signs
+              them out before a hand-over, and this is the same act on demand. */}
+          <Section title="Devices" icon={<Icon.Fingerprint size={13} {...ICON} />}>
+            <Row label="Other devices">
+              {data.other_sessions === null ? (
+                <span className="text-faint">not checked — verify to find out</span>
+              ) : data.other_sessions === 0 ? (
+                <span>none at the last check</span>
+              ) : (
+                <span className="text-warn">
+                  {data.other_sessions} signed in at the last check
+                </span>
+              )}
+            </Row>
+            {data.other_sessions_detail.map((device, index) => (
+              <Row key={index} label={index === 0 ? "Which" : ""}>
+                <span className="font-mono text-[11.5px]">
+                  {[device.device, device.app, device.ip, device.country].filter(Boolean).join(" · ")}
+                </span>
+                {device.created_at && (
+                  <span className="ml-2 text-faint">
+                    since <RelativeTime value={device.created_at} />
+                  </span>
+                )}
+              </Row>
+            ))}
+            <Row label="Ours since">
+              <RelativeTime value={data.session_created_at ?? null} />
+            </Row>
+            <Row label="Can sign them out">
+              {data.sessions_endable_at ? (
+                <span>
+                  from {new Date(data.sessions_endable_at).toLocaleString()}
+                  <span className="ml-1 text-faint">— Telegram's one-day rule</span>
+                </span>
+              ) : (
+                "now"
+              )}
+            </Row>
+            {data.waiting_until && (
+              <Row label="Waiting until">{new Date(data.waiting_until).toLocaleString()}</Row>
+            )}
+            {(data.other_sessions ?? 0) > 0 && data.availability !== "sold" && (
+              <div className="mt-2">
+                <Button
+                  size="sm"
+                  onClick={() => endSessions.mutate()}
+                  loading={endSessions.isPending}
+                  disabled={!!data.sessions_endable_at}
+                >
+                  <Icon.LogOut size={12} {...ICON} />
+                  Sign the other devices out
+                </Button>
+              </div>
+            )}
           </Section>
 
           <Section title="Where it came from" icon={<Icon.Upload size={13} {...ICON} />}>

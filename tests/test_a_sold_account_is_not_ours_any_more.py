@@ -15,8 +15,10 @@ login, or an earlier buyer's attempt. `authorizations()` has carried the docstri
 sessions. TG GET refuses to pay while one exists (B7b)"* since P1 and had **no callers**, so the
 one number that decides whether a sale can complete was never read.
 
-It is recorded, never reset: **Q10** asked whether the app may reset an account's other
-authorizations and answered *no*.
+It was recorded and never reset — **Q10** answered *no* — until **D57** (2026-09-05) found
+the safe moment: before the hand-over, from the account's own connection. The count is still
+the fact everything else is built on, and this file keeps that fact honest; what is done with
+it lives in `test_the_account_is_ours_alone_before_it_is_handed_over.py`.
 """
 
 from __future__ import annotations
@@ -99,10 +101,19 @@ async def test_an_unreadable_session_list_never_changes_the_verdict(fake, tmp_pa
 
 @pytest.mark.asyncio
 async def test_readiness_says_a_number_will_be_refused_before_it_is_handed_over(
-    fake, tmp_path
+    fake, tmp_path, monkeypatch
 ) -> None:
     """The whole point of finding out at verification time: the drawer hands the number to the
-    buyer at step 1 and only reaches Telegram at step 2."""
+    buyer at step 1 and only reaches Telegram at step 2.
+
+    With the D57 policy *off* — the pre-2026-09-05 world, where the count was advice and
+    nothing could act on it. The policy's own wording is tested beside the policy."""
+    from app.server import config
+    from app.server.services import app_settings
+
+    monkeypatch.setenv("TGSELL_SOLE_POSSESSION_BEFORE_HANDOVER", "false")
+    config.reset_settings_cache()
+    app_settings.reset_cache()
     _import(tmp_path, SPAIN, others=["Desktop / Telegram / 5.6.7.8"], fake=fake)
     await verification.verify_account(SPAIN)
 

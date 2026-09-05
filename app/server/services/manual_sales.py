@@ -46,7 +46,7 @@ from ..infra.models import (
     Task,
     Transcript,
 )
-from . import audit, inventory, login_codes, safety, settlement
+from . import audit, inventory, login_codes, possession, safety, settlement
 from .buyers import get_buyer
 
 #: What to tell the operator to do, per buyer, in the buyer's own words.
@@ -196,8 +196,62 @@ def start(session: Session, phone: str, buyer_key: str, *, actor: str = "operato
         entity_id=offer.id,
         after={"phone": account.phone, "buyer": buyer.key, "from": previous.value},
     )
+    _queue_possession(session, account, buyer, offer)
 
     return _reservation_state(session, account, offer)
+
+
+def _possession_key(offer_id: int) -> str:
+    return f"possession:offer:{offer_id}"
+
+
+def _queue_possession(session: Session, account, buyer, offer: Offer) -> Task | None:
+    """Sign the other devices out before the operator copies the number (**D57**).
+
+    Queued with the reservation, so by the time the drawer has drawn step 1 the task is
+    usually done. Only when the policy is on, only for a buyer that requires sole possession,
+    only when the last check saw another device, and only when Telegram will allow it — a
+    session under a day old gets the date instead, and the drawer says so.
+    """
+    if not possession.policy_on() or not buyer.requires_sign_out:
+        return None
+    if not (account.other_sessions or 0) or possession.endable_at(account) is not None:
+        return None
+    from ..worker import enqueue
+
+    return enqueue(
+        session,
+        "end_other_sessions",
+        {"phone": account.phone, "reason": f"hand-sale to {buyer.display_name}"},
+        idempotency_key=_possession_key(offer.id),
+        account_id=account.id,
+    )
+
+
+def end_other_sessions_now(session: Session, phone: str, *, actor: str) -> Task:
+    """The drawer's own button, and the row action: one task, this account, now."""
+    from ..worker import enqueue
+
+    account = inventory.get_account(session, phone)
+    if account.availability is Availability.SOLD:
+        raise ConflictError("A sold account is not ours to touch.")
+    reservation = open_reservation(session, account)
+    key = _possession_key(reservation.id) if reservation is not None else None
+    audit.record(
+        session,
+        action="account.sessions_end_requested",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        after={"other_sessions": account.other_sessions},
+    )
+    return enqueue(
+        session,
+        "end_other_sessions",
+        {"phone": account.phone, "reason": "asked for from the drawer"},
+        idempotency_key=key,
+        account_id=account.id,
+    )
 
 
 def note_handed_over(session: Session, phone: str, *, actor: str = "operator") -> dict:
@@ -411,6 +465,7 @@ def _reservation_state(session: Session, account, offer: Offer) -> dict:
     if offer.buyer_id is not None:
         row = session.get(Buyer, offer.buyer_id)
         buyer_key = row.key if row is not None else None
+    task = session.scalar(select(Task).where(Task.idempotency_key == _possession_key(offer.id)))
     return {
         "offer_id": offer.id,
         "phone": account.phone,
@@ -421,6 +476,12 @@ def _reservation_state(session: Session, account, offer: Offer) -> dict:
         "stage_at": offer.stage_at,
         "started_at": offer.queued_at,
         "availability": account.availability.value,
+        # D57 — whether the account is ours alone, and what is being done about it.
+        "other_sessions": account.other_sessions,
+        "sessions_endable_at": possession.endable_at(account),
+        "possession_task_id": task.id if task is not None else None,
+        "possession_task_state": str(task.state) if task is not None else None,
+        "possession": task.result if task is not None and task.result else None,
     }
 
 
@@ -500,6 +561,10 @@ def preview(session: Session, phone: str, buyer_key: str, *, sign_out: bool) -> 
         "sign_out_blockers": sign_out_blockers,
         "twofa_present": bool(account.twofa_present),
         "twofa_password_stored": account.twofa_password_enc is not None,
+        "other_sessions": account.other_sessions,
+        "sessions_endable_at": possession.endable_at(account),
+        "sole_possession_policy": possession.policy_on(),
+        "shared_allowed": possession.shared_allowed(),
         "warnings": warnings,
         "blockers": blockers,
         "confirm_token": token,

@@ -458,6 +458,28 @@ def _check_proxies(payload: dict[str, Any]) -> dict[str, Any]:
         }
 
 
+@handler("end_other_sessions")
+async def _end_other_sessions(payload: dict[str, Any]) -> dict[str, Any]:
+    """Sign the other devices out of one account, from its own connection (**D57**)."""
+    from .services.possession import end_other_sessions_task
+
+    return await end_other_sessions_task(
+        str(payload["phone"]),
+        owner=worker_id(),
+        reason=str(payload.get("reason") or "requested"),
+    )
+
+
+@handler("possession_sweep")
+def _possession_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Hourly: release the Waiting accounts whose day is up, and queue the reset for every
+    shared account Telegram will now allow it on. Nothing dials here."""
+    from .services.possession import sweep
+
+    with session_scope() as session:
+        return sweep(session)
+
+
 @handler("settle_offer")
 async def _settle_offer(payload: dict[str, Any]) -> dict[str, Any]:
     from .services.settlement import settle
@@ -735,7 +757,7 @@ def _backup(_payload: dict[str, Any]) -> dict[str, Any]:
 #: console never opened (it waits for the run to exist), and the screen said nothing at all
 #: for a quarter of an hour. The queue was working exactly as designed; the design had the
 #: wrong idea about which work a person is standing over.
-INTERACTIVE_KINDS = ("read_login_code", "settle_offer", "sell_run")
+INTERACTIVE_KINDS = ("read_login_code", "settle_offer", "sell_run", "end_other_sessions")
 
 
 def claim_one(session: Session, owner: str) -> Task | None:

@@ -717,11 +717,13 @@ it into a live-price screen made a current-price surface read as half a stock re
 - **The window is the one the buyer's own message named, and a blocked sale says so** (2026-09-01).
   Reconciliation writes the buyer's stated wait to the sale — TG GET's *"verified after 3600
   seconds"*, its active-session *"Please wait 24 hours"* — so the countdown reflects the buyer,
-  not a per-buyer default set once at sale time. And a sale the buyer will not verify while our
-  session is live (`blocked_at`) reads **blocked · sign out** in red rather than a countdown: it
-  is pending on *our* sign-out, not the clock, and once its ordinary one-hour window elapsed the
-  old column called it *overdue* and pointed at the buyer instead of the fix. The Sales tile
-  counts *blocked* as its own bucket, apart from *pending* and *overdue*.
+  not a per-buyer default set once at sale time. And a sale the buyer will not verify because
+  a session is live on the number (`blocked_at`) reads **blocked · another device** in red
+  rather than a countdown, with the buyer's retry time in the tooltip. It read *blocked · sign
+  out* until 2026-09-05, and that named the wrong actor: every blocked sale on record was one
+  the app had signed out of seconds after the receipt, and the session the buyer meant was the
+  registrator's (**D57**). The Sales tile counts *blocked* as its own bucket, apart from
+  *pending* and *overdue*.
 - The **Δ** column was removed the same day — a third money column for one subtraction. What
   it signalled stayed: a shortfall paints the **Paid** figure amber, warms the row, and is
   counted by the *Paid under quote* tile, so the fact is on screen three ways.
@@ -1025,10 +1027,11 @@ rows and no new colour.
 and `?tab=backup` all redirect to the first, because those are now *sections* of one page
 rather than tabs of their own.
 
-**Site Settings** is where ten values live that used to need a file edit and a restart: safe
-mode, the login-code hold, the staleness window, the session timeout, the sign-in lockout
-(attempts and minutes), the sign-in history retention, the session-retention window, and both
-backup settings. Two-factor authentication **left this page** on 2026-09-05: it is per person
+**Site Settings** is where twelve values live that used to need a file edit and a restart: safe
+mode, the login-code hold, the staleness window, the two *Selling* switches (sign other devices
+out before a hand-over; hand over a still-shared account anyway — **D57**), the session timeout,
+the sign-in lockout (attempts and minutes), the sign-in history retention, the
+session-retention window, and both backup settings. Two-factor authentication **left this page** on 2026-09-05: it is per person
 now, on My account → Security. Turning a `danger_off` switch off is refused for anyone but an
 owner, and the page says so. Each is written through `PUT /settings/{key}` into the `settings`
 table, and the resolution order is **database override → `.env` → code default** — clearing

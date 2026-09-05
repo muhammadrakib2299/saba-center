@@ -109,6 +109,13 @@ class AccountSummary(BaseModel):
     other_sessions: int | None = None
     """Authorizations besides ours at the last verification — what a buyer refuses to pay for
     (**B7b**). ``None`` is "nobody has looked", which is not the same as ``0``."""
+    session_created_at: Utc | None = None
+    """When our own session on this account was created, as Telegram lists it."""
+    sessions_endable_at: Utc | None = None
+    """When Telegram will let this account's own session sign the other devices out — a day
+    after ours was created. ``None`` is *now, as far as we know* (**D57**)."""
+    waiting_until: Utc | None = None
+    """When a *Waiting* fate ends and the hourly sweep puts the account back."""
     hand_sale_offer_id: int | None = None
     notes: str | None = None
     """The operator's own words about this account.
@@ -206,6 +213,9 @@ class AccountSummary(BaseModel):
             ready=ready,
             blocker=blocker,
             other_sessions=account.other_sessions,
+            session_created_at=account.session_created_at,
+            sessions_endable_at=_endable_at(account),
+            waiting_until=account.waiting_until,
             hand_sale_offer_id=hand_sale_offer_id,
         )
 
@@ -234,6 +244,12 @@ class ProxyOut(BaseModel):
     health: str
 
 
+def _endable_at(account: Any):
+    from ..services.possession import endable_at
+
+    return endable_at(account)
+
+
 class AccountDetail(AccountSummary):
     telegram_user_id: int | None = None
     api_id: int | None = None
@@ -252,6 +268,9 @@ class AccountDetail(AccountSummary):
     # `notes` is inherited from `AccountSummary`, which carries it for the table's Note column.
     vault_path: str
     proxy: ProxyOut | None = None
+    other_sessions_detail: list[dict] = Field(default_factory=list)
+    """The other devices at the last check — device, app, address, country and dates, as the
+    account's own Devices screen would list them. No secret in it."""
     events: list[AccountEventOut] = Field(default_factory=list)
 
 
@@ -356,6 +375,9 @@ class BulkAction(BaseModel):
     disposition, and every one of them is reversed by ``release``."""
     phones: list[str] = Field(min_length=1, max_length=500)
     reason: str | None = None
+    until: Utc | None = None
+    """For ``waiting`` only: when the wait ends. The hourly sweep releases the account then
+    and re-checks it, so the date is acted on rather than remembered (**D57**)."""
 
 
 class ImportRequest(BaseModel):
@@ -795,6 +817,14 @@ class ManualSaleReservationOut(BaseModel):
     stage_at: Utc | None = None
     started_at: Utc | None = None
     availability: str
+    other_sessions: int | None = None
+    sessions_endable_at: Utc | None = None
+    possession_task_id: int | None = None
+    possession_task_state: str | None = None
+    possession: dict | None = None
+    """What the sign-out of the other devices found and did, once the task has run: how many
+    were ended, how many are left, whether the account is alone, or from when Telegram will
+    allow it (``too_young_until``)."""
 
 
 class ManualSaleCancelOut(BaseModel):
@@ -827,6 +857,10 @@ class ManualSalePreviewOut(BaseModel):
     sign_out_blockers: list[str]
     twofa_present: bool
     twofa_password_stored: bool
+    other_sessions: int | None = None
+    sessions_endable_at: Utc | None = None
+    sole_possession_policy: bool = True
+    shared_allowed: bool = False
     warnings: list[str]
     blockers: list[str]
     confirm_token: str | None = None

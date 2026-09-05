@@ -229,10 +229,15 @@ export const api = {
     `${BASE}/accounts/export.csv${qs(params)}`,
   verifyAccount: (phone: string) =>
     request<Task>(`/accounts/${phone}/verify`, { method: "POST" }),
-  bulk: (action: BulkActionKind, phones: string[], reason?: string) =>
+  /** Sign every other device out of the account, from its own connection (D57). Queued: it
+   *  dials Telegram. The task's result says how many were ended, how many are left, and —
+   *  when Telegram refused because our session is under a day old — from when it will allow it. */
+  endOtherSessions: (phone: string) =>
+    request<Task>(`/accounts/${phone}/sessions/end`, { method: "POST" }),
+  bulk: (action: BulkActionKind, phones: string[], reason?: string, until?: string | null) =>
     request<BulkResult>("/accounts/bulk", {
       method: "POST",
-      body: JSON.stringify({ action, phones, reason }),
+      body: JSON.stringify({ action, phones, reason, until: until ?? null }),
     }),
 
   // --- conversation classification -------------------------------------------
@@ -944,7 +949,7 @@ export type TwoFactorStatus = { enrolled: boolean; recovery_codes_left: number |
 export type SiteSetting = {
   key: string;
   kind: "bool" | "int" | "float";
-  section: "safety" | "security" | "backup";
+  section: "safety" | "selling" | "security" | "backup";
   label: string;
   description: string;
   env_var: string;
@@ -1101,6 +1106,13 @@ export type AccountSummary = {
   /** Authorizations besides ours at the last verification — what a buyer refuses to pay for.
    *  `null` is "nobody has looked", which is not the same as `0`. */
   other_sessions: number | null;
+  /** When Telegram will let this account's own session sign the other devices out — a day after
+   *  ours was created. `null` is "now, as far as we know" (D57). */
+  sessions_endable_at: string | null;
+  /** When our own session on this account was created, as Telegram lists it. */
+  session_created_at: string | null;
+  /** When a Waiting fate ends and the hourly sweep puts the account back. */
+  waiting_until: string | null;
   /** The hand-sale holding this account, if one is open. An `offered` account is normally a run
    *  mid-conversation; this distinguishes a sale the operator started and has not finished, so
    *  the row can offer the way back into it. */
@@ -1152,6 +1164,16 @@ export type DialogCounts = {
   total?: number;
 };
 
+/** One other device signed in to an account. No secret in it. */
+export type OtherDevice = {
+  device: string;
+  app: string;
+  ip: string;
+  country?: string;
+  created_at?: string | null;
+  active_at?: string | null;
+};
+
 export type AccountDetail = AccountSummary & {
   telegram_user_id: number | null;
   api_id: number | null;
@@ -1169,6 +1191,8 @@ export type AccountDetail = AccountSummary & {
   notes: string | null;
   vault_path: string;
   proxy: { id: number; kind: string; host: string; port: number; has_credentials: boolean; health: string } | null;
+  /** The other devices at the last check, as the account's own Devices screen would list them. */
+  other_sessions_detail: OtherDevice[];
   events: AccountEvent[];
 };
 
@@ -1242,6 +1266,18 @@ export type ManualSaleReservation = {
   stage_at: string | null;
   started_at: string | null;
   availability: string;
+  /** D57 — whether the account is ours alone, and what is being done about it. */
+  other_sessions: number | null;
+  sessions_endable_at: string | null;
+  possession_task_id: number | null;
+  possession_task_state: string | null;
+  possession: {
+    ended?: number;
+    others_after?: number;
+    alone?: boolean;
+    too_young_until?: string | null;
+    detail?: string;
+  } | null;
 };
 
 export type ManualSalePreview = {
@@ -1266,6 +1302,10 @@ export type ManualSalePreview = {
   sign_out_blockers: string[];
   twofa_present: boolean;
   twofa_password_stored: boolean;
+  other_sessions: number | null;
+  sessions_endable_at: string | null;
+  sole_possession_policy: boolean;
+  shared_allowed: boolean;
   warnings: string[];
   blockers: string[];
   confirm_token: string | null;

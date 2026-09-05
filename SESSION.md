@@ -14119,3 +14119,68 @@ the changed surfaces are covered by the targeted runs that did complete — 203 
 buyer, redaction and timestamp tests, the 8 new ones, and both frontend contracts. What this
 branch has **not** had is a complete run after `7401f27`, and it should get one on a quieter
 machine, or after the browser is closed, before it is pushed. Not claimed here.
+
+## 160 · 2026-09-05 — The account is ours alone before it is handed over
+
+**What the operator saw.** Three TG GET refusals in the connected account's chat history —
+*"Cannot verify the account with number +34631619285, you have an active session you haven't
+logged out from. Please wait 24 hours"* — and the conclusion that the app leaves its own session
+signed in after a sale, so the buyer never pays. The Sales page agreed with them: the Window
+column read **blocked · sign out**, and its tooltip said *your session is still live — sign the
+account out*.
+
+**What the record says.** All three, and every other refusal in fourteen days, were signed out by
+settlement three to eight seconds after the receipt: `offers.signed_out`, an archive manifest, a
+`signed_out` account event. The buyer refused an hour later, at the end of its window. What every
+refused account had, and no paid account had, was **another device** at its last verification:
+
+| buyer | other devices | paid | blocked | still open |
+|---|---|---|---|---|
+| TG GET | 0 | 4 | 0 | 6 |
+| TG GET | 1–3 | 0 | 6 | 11 |
+| TG-Lion | 0 | 4 | 0 | 27 |
+| TG-Lion | 1–14 | 0 | 0 | 12 |
+
+The session is the registrator's. Telegram lets a session end the others only once it is a day
+old (`FRESH_RESET_AUTHORISATION_FORBIDDEN`), which is why the buyer's minutes-old login says
+*wait 24 hours*, and why **D46**'s "count, don't kill" left seventeen TG GET hand-overs in two
+days unpaid: a run never read the count, and nothing could act on it.
+
+**The decision (D57).** Q10 is reversed for the one moment D46 itself named: *before* the
+hand-over, from the account's own connection, never after. `services/possession.py` lists the
+devices, signs the others out (`auth.resetAuthorizations`), lists them again, and hands back
+whether the account is alone. A live run does it between opening the account's client and its
+first message; a hand-sale queues it with the reservation, and the drawer reads back *signed 1
+other device out — this account is yours alone* before step 1. Telegram's day-old rule is
+honoured, not fought: a too-young session parks the account as *Waiting* with the date
+(`accounts.waiting_until`), and the hourly `possession_sweep` releases it and queues the reset,
+so a shared account sells itself the moment it can. Two switches under a new *Selling* section
+on Site Settings: the step (`sole_possession_before_handover`, on) and whether a still-shared
+account may go out anyway (`offer_shared_accounts`, off). Verification now stores the devices
+themselves (`other_sessions_detail`: device, app, address, dates) and our own session's start,
+and a NEEDS_2FA verdict finally sets `twofa_present`, which only the importer ever wrote.
+
+**Words.** Sales and the sold-inventory pill read **blocked · another device** with the buyer's
+retry time; readiness says *they are signed out right before the number is handed over* or
+*this session can sign them out from <date>*; the hand-sale drawer's blocker line stopped saying
+*we cannot close it*. Reconciliation no longer flips `sign_out_required` on an offer that had
+already signed out. Migration `a1d7e5c92b40` (four nullable columns, one index).
+
+**What did not change.** Settlement's sign-out, its order, and its single call site. A dry run
+touches nothing. Nothing here is reachable after a receipt.
+
+### Verified
+
+Twenty-seven tests in `test_the_account_is_ours_alone_before_it_is_handed_over.py` and the
+updated `test_a_sold_account_is_not_ours_any_more.py`: the devices and the start date are
+stored; a live run ends the other sessions on the one connection before the number goes out and
+records `sessions_ended`; a too-young session parks the account with the right date and sends
+nothing; a known wait is skipped at the preview with the date; the shared-hand-over switch is
+written into the transcript; the policy-off path stops at pre-flight; a dry run never touches a
+device; the task reports both outcomes and releases its lease; the sweep releases, queues once,
+and skips the young; parking never lands in the past; the reservation queues the task and is
+idempotent; the route queues and refuses a sold account; the preview and the detail carry the
+facts without a secret; the Waiting fate takes a date; readiness follows the policy; a block
+after our sign-out asks for nothing; the two settings sit in *Selling*. Thirty-one existing
+selling, inventory, reconciliation, worker and settings files pass unchanged; the
+docs-versus-build and client-path contracts are clean; `tsc` and the build are clean.

@@ -131,7 +131,17 @@ GET    /accounts/{phone}         account + last 20 events. *Not* offer history �
                                  buyer a country is worth most to comes from
                                  /accounts/{phone}/readiness, separately
 POST   /accounts/{phone}/verify  → 202 task; also fetches the profile photo and
-                                 counts the account's chats while it is connected
+                                 counts the account's chats while it is connected, and
+                                 records the other devices signed in to it — device,
+                                 app, address, date — beside the count (**D57**)
+POST   /accounts/{phone}/sessions/end
+                                 → 202 task. Signs every other device out of the account
+                                 from its own connection and re-reads the list (**D57**).
+                                 The result says how many were ended, how many are left,
+                                 and — when Telegram refused because our own session is
+                                 under a day old — from when it will allow it
+                                 (`too_young_until`). Before a hand-over only; a sold
+                                 account is 409. Needs `sell.run`
 GET    /accounts/{phone}/photo   the stored profile photo as image/jpeg, no-store.
                                  404 is a real answer and the drawer draws it
 GET    /accounts/{phone}/files   both of the account's own files, read from the vault at
@@ -148,9 +158,11 @@ POST   /accounts/{phone}/reveal/{field}  one stored secret, by name — `api_has
                                  deliberate act, and it writes an audit line.
                                  Never a field on the account detail: a secret
                                  nobody asked for never crosses the wire
-POST   /accounts/bulk            {action, phones[], reason?}. action ∈ verify · refresh_exit ·
-                                 hold · release · quarantine · frozen · banned · dead ·
-                                 deleted · waiting · duplicate.
+POST   /accounts/bulk            {action, phones[], reason?, until?}. action ∈ verify ·
+                                 refresh_exit · hold · release · quarantine · frozen ·
+                                 banned · dead · deleted · waiting · duplicate. `until` is
+                                 for `waiting` only: when the wait ends, and the hourly
+                                 sweep puts the account back on that date (**D57**).
                                  `refresh_exit` gives an unreachable account a fresh kookeey exit
                                  (a new IP in its own country) and re-verifies it — a proved
                                  sign-in turns it sellable on its own. The six fates set an
@@ -807,7 +819,9 @@ in `services/app_settings.DEFINITIONS`: a key with no definition there has no ro
 all, which is why the kookeey pair, `TGSELL_PASSPHRASE` and the seller api hash cannot be read
 or written through this API — `PUT /settings/kookeey_master_password` is a 404, not a
 redaction. Resolution order is **database override → `.env` → the code's default**, so an
-installation nobody has touched still behaves exactly as its file says.
+installation nobody has touched still behaves exactly as its file says. Twelve keys in four
+sections — safety, **selling** (`sole_possession_before_handover`, `offer_shared_accounts`,
+**D57**), security, backup.
 
 ```
 GET    /settings                 every changeable setting: its value now, the `.env` default
@@ -827,6 +841,12 @@ DELETE /settings/{key}           drop the override, so `.env` decides again
 ## 5. Destructive endpoints and the confirmation token
 
 Exactly one endpoint can destroy credentials: `POST /sell/runs` with `dry_run=false`.
+
+One more is destructive for *other people's* sessions and never for ours:
+`POST /accounts/{phone}/sessions/end`, and the same step inside a live run and a hand-sale
+(**D57**). It ends the registrator's login, or an earlier buyer's attempt, from the account's
+own connection — before the number goes out, when no buyer has a session it could touch —
+and it is refused for a sold account. Audited under `account.sessions_ended`.
 
 ```
 preview → confirm_token = HMAC(server_key, {account_id_set_hash, buyer_id, limit, issued_at})

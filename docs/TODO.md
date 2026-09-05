@@ -864,18 +864,18 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       `source = buyer_history`. That is **D24** working, not a bug — read the Sales page once
       afterwards.
 
-- [ ] **Other sessions are counted but nothing can clear them (D46).** `accounts.other_sessions`
-      now records what a buyer refuses to pay for, and the readiness check says so before the
-      number is handed over. What an operator still cannot do from the app is *act* on it —
-      **Q10** answered *no* to resetting an account's other authorizations, and the forensics
-      say why: after a sale the buyer's own session is one of the "others". The open question is
-      whether there is a safe moment **before** the hand-over to offer it, with the buyer's
-      agreement. Until then the count is advice, and the operator's remedy is to sell that number
-      to a buyer that does not check.
+- [x] **Other sessions are counted but nothing can clear them (D46).** Done 2026-09-05
+      (**D57**): the safe moment is *before* the hand-over, from the account's own connection,
+      and both paths take it — a run before its first message, a hand-sale with its
+      reservation. Telegram's day-old rule parks the rest as *Waiting* with the date, and the
+      hourly `possession_sweep` brings them back. Two settings under *Selling*.
 
-- [ ] **A blocked sale has no sign-out action (SESSION §81).** When TG GET answers a hand-sale
-      with *"active session … Please wait 24 hours"*, the Sales row now reads **blocked · sign
-      out** — but there is nowhere on the page to *do* it. The account was marked `sold` by the
+- [x] **A blocked sale has no sign-out action (SESSION §81).** Closed 2026-09-05 as the wrong
+      ask: every blocked sale on record was already signed out (**D57**), and the words *sign
+      out* named the wrong actor. The row now reads **blocked · another device** with the
+      buyer's retry time. When TG GET answers a hand-sale
+      with *"active session … Please wait 24 hours"*, the Sales row used to read **blocked · sign
+      out** — but there was nowhere on the page to *do* it. The account was marked `sold` by the
       hand-sale, so it is not sellable-by-hand, and `settlement.settle` refuses a non-destructive
       verdict (the reconcile set the offer to `blocked`). The clean fix is a **Sign out** action
       on a blocked sale that resumes settlement for that offer through the one-way door — but that

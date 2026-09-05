@@ -927,20 +927,22 @@ function Window({ sale, nowMs }: { sale: SaleRow; nowMs: number }) {
       </span>
     );
 
-  // Blocked takes precedence over the clock. The buyer will not verify while our session is
-  // still live on the number (TG GET's "active session … wait 24 hours"), so a countdown is a
-  // false promise — the money cannot come until the account is signed out. This is the state
-  // the operator most needs to see, and the one the old Window column showed as "overdue".
+  // Blocked takes precedence over the clock. The buyer found a live session on the number
+  // (TG GET's "active session … wait 24 hours") and restarted its clock. That session is not
+  // this app's — the app signs out seconds after the receipt, and the record proves it — it is
+  // another device's, the registrator's as a rule, which the buyer's own login can only end
+  // once it is a day old (D57). This column used to say "sign out", and sent the operator
+  // looking for a sign-out bug that was not there.
   if (sale.blocked_at) {
     const until = sale.verification_deadline_at
-      ? ` The buyer said it would wait until ${new Date(sale.verification_deadline_at).toLocaleString()}.`
-      : "";
+      ? ` It looks again at ${new Date(sale.verification_deadline_at).toLocaleString()}.`
+      : " It looks again after 24 hours.";
     return (
       <span
         className="text-[11.5px] font-semibold text-bad"
-        title={`The buyer will not verify while your session is still live on this number — sign the account out.${until}`}
+        title={`The buyer found another device signed in to this number — not this app, which signed out at the receipt.${until}`}
       >
-        blocked · sign out
+        blocked · another device
       </span>
     );
   }

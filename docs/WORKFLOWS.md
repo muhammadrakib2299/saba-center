@@ -242,7 +242,14 @@ Sequential, one account at a time. Each offer:
    live only: open the ACCOUNT's own connection through its       without messaging
    exit — the login code is read there. A dry run never opens      the buyer:
    it. If the exit will not connect: this account FAILS, the       needs_2fa / dead /
-   next one is offered                                             exit not working
+   next one is offered                                             exit not working /
+                   ▼                                               another device,
+   OURS ALONE (D57): on that same connection, list the devices,    parked as Waiting
+   sign the others out, list again. Only an account that is        until the day is up
+   alone goes on to a buyer that requires it. Telegram refuses
+   the reset from a session under a day old → the account is
+   parked as Waiting with the date; the hourly sweep brings it
+   back. Recorded on the offer (`sessions_ended`)
                    ▼
    run THIS BUYER'S dialogue on the seller client (BUYERS.md §5)
    the number goes over in E.164 — `+` and the digits, the form a person
@@ -353,6 +360,10 @@ It deserves the same treatment.
         ▼
   RESERVED  · Offer(source=manual, verdict=NULL), account → offered      (D45)
         │    no run's pre-flight and no second tab can take the number
+        │    and, when another device is signed in, one `end_other_sessions`
+        │    task is queued with the reservation (D57): the drawer reads back
+        │    "signed N other devices out" before step 1 is reached, or the
+        │    date from which Telegram will allow it
         │
         │  step 1 — copy the number, paste it into the buyer's bot
         │  POST …/manual-sale/handed-over  ← the copy IS the hand-over
@@ -404,9 +415,11 @@ It deserves the same treatment.
    `sellable` on top of that would undo what the operator just recorded.
 
 **What still has to be true before step 1**, and is shown above it: the seven readiness checks —
-credentials → exit → **signs in** → **other sessions** → 2FA → country → buyer. The fourth is the
-one that decides whether the buyer will ever pay (**D46**), and none of them blocks the sale: a
-sale agreed out of band is still worth recording, and recording never dials.
+credentials → exit → **signs in** → **other devices** → 2FA → country → buyer. The fourth is the
+one that decides whether the buyer will ever pay (**D46**), and since **D57** it is *done* rather
+than reported: the reservation signs the other devices out, and the check only stays red while
+Telegram would refuse that (the day after our session was created has not come). None of them
+blocks the sale: a sale agreed out of band is still worth recording, and recording never dials.
 
 ## 5. Pre-flight
 

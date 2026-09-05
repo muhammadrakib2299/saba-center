@@ -432,7 +432,7 @@ app/server/
 │   ├── inventory.py  importing.py  selling.py  buyers.py  pricing.py  price_sync.py
 │   ├── manual_sales.py  settlement.py  verification.py  conversations.py
 │   ├── conversation_export.py  chat_export.py   # files out: metadata rows · one chat, live
-│   ├── readiness.py  proxies.py  proxy_refresh.py  sellers.py  reconciliation.py
+│   ├── readiness.py  possession.py  proxies.py  proxy_refresh.py  sellers.py  reconciliation.py
 │   ├── reporting.py  notifications.py  onboarding.py  safety.py  retention.py
 │   ├── backup.py  auth.py  audit.py  app_settings.py
 │   └── users.py  permissions.py  passwords.py  login_history.py   # people (D55)

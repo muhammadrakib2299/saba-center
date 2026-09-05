@@ -374,12 +374,14 @@ def _apply(
     offer.error_detail = event.detail or None
 
     if event.kind is EventKind.BLOCKED:
-        # The buyer will not verify while our session is live, and it restarts its clock —
-        # "Please wait 24 hours". The sale is not overdue on the buyer's ordinary 1-hour
-        # window; it is pending on *our* sign-out. Record that on the sale so the Sales page
-        # says "blocked — sign out" rather than counting down to a deadline that cannot come.
+        # The buyer found a live session on the number and restarted its clock — "Please wait
+        # 24 hours". Which session is a fact the offer already holds: if `signed_out` is set,
+        # ours went seconds after the receipt and the one the buyer means is another device's
+        # (D46, D57), and the buyer will look again once its own session is a day old. Only an
+        # offer that never signed out is still owed the sign-out.
         report.accounts_blocked.append(event.phone)
-        offer.sign_out_required = True
+        if not offer.signed_out:
+            offer.sign_out_required = True
         if sale is not None and sale.verified_at is None:
             sale.blocked_at = when
             if event.verification_seconds:

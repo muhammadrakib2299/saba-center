@@ -192,7 +192,10 @@ exit. Rows migrated from before the change carry the literal fingerprint `legacy
 | `cost_cents` | INTEGER | **[Q1]** — null until answered; the column exists from day one (**M1**) |
 | `register_time` / `imported_at` / `last_verified_at` | TEXT | |
 | `verify_result` | TEXT | `alive`/`dead`/`unreachable`/`needs_2fa` |
-| `other_sessions` / `other_sessions_at` | INTEGER / TEXT | How many authorizations **besides ours** were live at the last verification, and when that was counted. **This is what a buyer refuses to pay for** — TG GET's *"you have an active session you haven't logged out from"* is about the registrator's login, not ours (**D46**, **B7b**). Read on the same dial as the snapshot, never allowed to change a verdict. `NULL` means nobody has looked, which is a different fact from `0` and is drawn differently. Recorded, never reset: **Q10** |
+| `other_sessions` / `other_sessions_at` | INTEGER / TEXT | How many authorizations **besides ours** were live at the last verification, and when that was counted. **This is what a buyer refuses to pay for** — TG GET's *"you have an active session you haven't logged out from"* is about the registrator's login, not ours (**D46**, **B7b**). Read on the same dial as the snapshot, never allowed to change a verdict. `NULL` means nobody has looked, which is a different fact from `0` and is drawn differently. Acted on since **D57**: the other devices are signed out *before* a hand-over, from the account's own connection, never after one |
+| `other_sessions_detail` | JSON | The other devices themselves — `device`, `app`, `ip`, `country`, `created_at`, `active_at` per entry, as Telegram's own Devices screen lists them. What turns "1 other session" into a registrator's tablet with a date. No secret in it (**D57**) |
+| `session_created_at` | TEXT | When *our* session on this account was created, as Telegram lists it. Telegram lets a session end the others only once it is a day old, so this plus 24 h is when a shared account can be made ours alone (**D57**) |
+| `waiting_until` | TEXT | When a *Waiting* fate ends. Set with the fate — a sessions reset Telegram will allow from then, a cloud-password reset that completes then — and read by the hourly `possession_sweep`, which puts the account back and re-checks it. Indexed; `NULL` on every other row |
 | `held_reason` | TEXT | the `keep/` policy, finally written down (**M7**) |
 | `disposition` | TEXT | CHECK enum, **nullable** — `frozen` \| `banned` \| `dead` \| `deleted` \| `waiting` \| `duplicate`. *Why* an account was set aside by hand: the operator's own verdict on stock that did not sell (TG GET's `frozen by the company`, a session gone dead). Only ever non-null while `availability = quarantined`; `NULL` is the generic *Set aside*. Cleared on release. Distinct from Telegram's refusal at verification, which removes the row (**D41**) |
 | `sold_offer_id` | INTEGER | Which offer sold it. Documented from P3 and **not migrated until 2026-08-26** — settlement and reconciliation both assigned it and SQLAlchemy dropped it on every flush. No FK: a legacy ledger row may name an offer that predates this database |
@@ -398,6 +401,8 @@ pending sales legitimately reads `sold = 0`. What the operator sees is derived f
 `quoted_price_cents` (what the list promised) · `price_cents` (what the buyer confirmed) ·
 `price_source` (`bot_field`/`parsed`/`none`) · `dry_run` · `proxy_id` · `seller_account_id` ·
 `otp_attempts` · `otp_received` · `sign_out_required` · `signed_out` · `handover_ack_at` ·
+`sessions_ended` (how many other devices were signed out right before this hand-over, **D57**;
+`0` is an account that was already alone, `NULL` an offer made before the step existed) ·
 `archive_manifest` (JSON) · `error_code` · `error_detail` · `source` · `reviewed_at` ·
 `queued_at` · `sent_at` · `replied_at` · `settled_at` · `verification_deadline_at`.
 
@@ -727,7 +732,7 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
 
 - Alembic from the first commit; never `create_all` outside tests. `schema.ensure_schema()`
   upgrades to head on every startup — a desktop tool has no separate migrate step — so a new
-  column ships and applies in one boot. Head is **`f2a9c4d7e1b3`** as of 2026-09-05, over **41**
+  column ships and applies in one boot. Head is **`a1d7e5c92b40`** as of 2026-09-05, over **42**
   revisions. The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`) →
   `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →
   `c7d1e93a5b28` (**scrub the login codes that were stored in `tasks.result`**) →
@@ -741,7 +746,9 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
   → `d3f81a6c05b7` (`buyer_messages.reconciled_at` — a mark on the message, replacing a cursor
   that had been left pointing past the end of the table) → `e7b2d4a91c63` (`buyers.short_name`)
   → `f2a9c4d7e1b3` (**people**: `users`, `teams`, `team_members`, `login_events` — additive, and an
-  installation that never creates a user behaves exactly as before, **D55**).
+  installation that never creates a user behaves exactly as before, **D55**) → `a1d7e5c92b40`
+  (`accounts.other_sessions_detail` / `session_created_at` / `waiting_until`, `offers.sessions_ended`
+  — the account is ours alone before it is handed over, **D57**).
 - **One of those cannot be reversed, and says so.** `c7d1e93a5b28` nulls `tasks.result` for every
   historical `read_login_code` row; its `downgrade` is a deliberate no-op, because a migration
   cannot un-forget a secret. The task rows stay, so *that* a code was read on some date survives.

@@ -39,7 +39,7 @@ from ..infra.telegram import (
     get_gateway,
 )
 from ..infra.vault import Vault, atomic_write_bytes
-from . import app_settings, audit, inventory
+from . import app_settings, audit, inventory, possession
 
 log = get_logger("verify")
 
@@ -241,6 +241,7 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
     # transient hang from a real one by looking. Retry once, and only for UNREACHABLE — every
     # other outcome is Telegram's answer and re-asking would just cost a dial.
     other_sessions: int | None = None
+    sessions_seen: list | None = None
     for attempt in range(1 + UNREACHABLE_RETRIES):
         client = None
         try:
@@ -267,11 +268,12 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
                 # verdict, so it gets its own guard: an account is not unreachable because
                 # Telegram would not list its sessions.
                 try:
-                    others = await asyncio.wait_for(client.authorizations(), timeout=timeout)
+                    entries = await asyncio.wait_for(client.sessions(), timeout=timeout)
                 except Exception as exc:  # never a verdict, only a fact
                     log.info("verify.authorizations_unreadable", phone=phone, detail=str(exc)[:120])
                 else:
-                    other_sessions = len(others)
+                    sessions_seen = list(entries)
+                    other_sessions = len([entry for entry in entries if not entry.current])
         except TimeoutError:
             # Same correction as the connect path: this timeout covers `whoami` and
             # `snapshot`, both of which happen *after* the exit has already carried a
@@ -327,6 +329,12 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
 
         liveness, availability = OUTCOME_MAP[result.outcome]
 
+        # Telegram said a cloud password stands on this account, whatever the sidecar said.
+        # Until this line the flag was only ever written by the importer, so the R2 readiness
+        # check stayed green on every account a buyer had already refused for its password.
+        if result.outcome is VerifyOutcome.NEEDS_2FA and not account.twofa_present:
+            account.twofa_present = True
+
         # A held account that proves alive stays held: holding is a decision, not a state
         # the network gets to overrule.
         if availability is Availability.SELLABLE and account.availability is Availability.HELD:
@@ -347,8 +355,9 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         # Only when it was actually read. A failed read leaves the previous count and its
         # timestamp alone, so an unreadable answer never masquerades as "clean now".
         if other_sessions is not None:
-            account.other_sessions = other_sessions
-            account.other_sessions_at = utcnow()
+            # The devices themselves and our own session's start date go with the count, so
+            # the drawer can say who is there and from when they can be signed out (D57).
+            possession.record_sessions(session, account, sessions_seen or [])
             if other_sessions:
                 log.info("verify.other_sessions", phone=phone, count=other_sessions)
 

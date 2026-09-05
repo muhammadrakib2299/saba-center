@@ -123,6 +123,15 @@ JOBS: tuple[Job, ...] = (
         description="Drop sign-in attempts older than the retention window. The totals on "
         "each person's account are kept; only the per-attempt rows go.",
     ),
+    Job(
+        kind="possession_sweep",
+        every=timedelta(hours=1),
+        payload={},
+        needs_vault=True,
+        description="Make shared stock ours alone (D57): release the Waiting accounts whose "
+        "day is up, and sign the other devices out of every sellable account Telegram will "
+        "now allow it on — one task per account, through its own connection.",
+    ),
 )
 
 

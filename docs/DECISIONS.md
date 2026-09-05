@@ -1164,3 +1164,50 @@ word.
 pair of figures beside the all-time one. **Reconsider if:** the app ever sells through several
 accounts at once as a matter of course — then a page's scope may want to be a *team* of accounts
 rather than one, and the picker becomes a multi-select.
+
+### D57 — The account is ours alone before it is handed over, and never after
+
+*2026-09-05, from the forensics on six refused sales. Reverses **Q10** for one moment.*
+
+**The evidence first.** Six TG GET refusals in two days — *"you have an active session you
+haven't logged out from. Please wait 24 hours"* — every one on an account the app had provably
+signed out of within eight seconds of the receipt (`offers.signed_out`, the archive manifest,
+the `signed_out` account event), and every one on an account that carried **another device's**
+session at its last verification. The split over fourteen days is perfect: of the sales made on
+accounts with no other device, nine were paid and none refused; of the sales made on accounts
+with one to fourteen other devices, **none was paid and every refusal was one of them**. The
+operator read *blocked · sign out* on the Sales page and went looking for a sign-out bug. There
+was none; there was a session nobody had ever ended.
+
+**Whose session, and why 24 hours.** A resold account carries the registrator's login and,
+sometimes, an earlier buyer's attempt. Telegram lets a session terminate the others only once it
+has been signed in for a day (`FRESH_RESET_AUTHORISATION_FORBIDDEN`), and the buyer's session is
+minutes old when it checks — so *"wait 24 hours"* is Telegram's rule, relayed. The same rule
+binds us: the stock's own session can end the others only once *it* is a day old.
+
+**The choice.** D46 kept the count and refused the reset, and named the one moment it would be
+safe: *"resetting belongs before the hand-over and never after it."* This decision is that
+moment, built. Before the first message of a run, and when a hand-sale is reserved, the account's
+own connection lists the devices, signs the others out, and lists them again; only an account
+that is alone goes to a buyer that requires it (`services/possession`). When Telegram refuses
+because the session is too new, the account is parked as *Waiting* with the date it stops
+applying, and the hourly `possession_sweep` puts it back and queues the reset — so a shared
+account sells itself the moment it can, and nobody remembers a date. Two settings, on the Site
+Settings page under *Selling*: the step itself (`sole_possession_before_handover`, on), and
+whether a still-shared account may go out anyway (`offer_shared_accounts`, off). The step is
+audited per account (`account.sessions_ended`), the devices are recorded beside the count, and
+the offer says how many it ended (`offers.sessions_ended`).
+
+**What did not change.** Nothing here runs after a receipt. Settlement's own sign-out stays
+exactly where D29 put it, and a reset after the hand-over would end the buyer's login — which
+is the half of Q10 that was right and stays right. A dry run touches nothing. The count is
+still the fact everything else rests on, and it is still read on the same dial as the verdict.
+
+**Words.** The Sales page and the sold-inventory pill now read *blocked · another device* with
+the retry time, because *sign out* named the wrong actor and the operator believed it.
+
+**Cost:** one more round trip on the account's connection before every live hand-over (two
+reads and one reset, a few seconds), and the registrator's leftover session is ended by us
+rather than by the buyer a day later. **Reconsider if:** a buyer is observed paying for a shared
+account — the step would become per-buyer (it already only *stops* for a buyer that requires
+sole possession) — or if Telegram changes the day-old rule.

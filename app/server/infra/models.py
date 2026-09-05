@@ -357,16 +357,31 @@ class Account(Base):
     with that exact docstring (**B7b**) and was called by nothing, so the number that decides
     whether a sale can complete was never once read (**M11**).
 
-    Recorded, never acted on: **Q10** asked whether the app may reset an account's other
-    authorizations and answered *no*. Terminating them after the buyer has signed in would
-    revoke the **buyer's** session, and before the sale it destroys sessions we do not own. So
-    this is reported to the operator and the decision stays theirs.
+    Acted on since **D57**, and only *before* a hand-over: ``services/possession`` ends the
+    other devices' sessions from the account's own connection right before the number goes to
+    a buyer, re-reads the list, and hands over only an account that is ours alone. Never after
+    the receipt — by then the buyer's own login is one of the "others". Telegram refuses the
+    reset from a session under a day old, and that account is parked as *Waiting* until the
+    day is up (``waiting_until``).
 
     ``None`` means nobody has looked — an account verified before this existed — which is a
     different fact from ``0`` and is drawn differently."""
     other_sessions_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     """When that count was taken. It ages: a number clean an hour ago can have been signed
     into since, so the drawer shows the age rather than implying it is live."""
+    other_sessions_detail: Mapped[list | None] = mapped_column(JSON)
+    """The other devices themselves — ``device``, ``app``, ``ip``, ``country``, ``created_at``,
+    ``active_at`` per entry, as Telegram's own Devices screen lists them. What turns "1 other
+    session" into "a Xiaomi in Vietnam signed in the day this was registered", which is the
+    difference between a registrator's leftover and a rival buyer. No secret in it."""
+    session_created_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When *our* session on this account was created, as Telegram lists it. Telegram lets a
+    session end the others only once it is a day old, so ``session_created_at + 24h`` is the
+    moment a shared account can be made ours alone."""
+    waiting_until: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+    """When a *Waiting* fate ends. Set with the fate — a sessions reset that Telegram will
+    allow from this date, a cloud-password reset that completes then — and read by the daily
+    release job, which puts the account back and re-checks it. ``NULL`` on every other row."""
 
     held_reason: Mapped[str | None] = mapped_column(Text)
     disposition: Mapped[AccountDisposition | None] = mapped_column(
@@ -646,6 +661,10 @@ class Offer(Base):
     A buyer that will not credit while our session is live is owed the sign-out from this
     moment, and the receipt is the only proof we have that it is holding the account."""
     signed_out: Mapped[bool] = mapped_column(Boolean, default=False)
+    sessions_ended: Mapped[int | None] = mapped_column(Integer)
+    """How many other devices were signed out of the account right before this hand-over
+    (**D57**). ``0`` is an account that was already ours alone; ``NULL`` is an offer made
+    before the step existed, or one the policy skipped it for."""
     archive_manifest: Mapped[dict | None] = mapped_column(JSON)
 
     error_code: Mapped[str | None] = mapped_column(String(60))

@@ -76,6 +76,11 @@ export function SiteSettingsTab({
         stale={find("verification_stale_days")}
         loading={settings.isLoading}
       />
+      <SellingSection
+        possession={find("sole_possession_before_handover")}
+        shared={find("offer_shared_accounts")}
+        loading={settings.isLoading}
+      />
       <SecuritySection
         ttl={find("session_ttl_minutes")}
         lockAfter={find("login_max_failures")}
@@ -461,6 +466,34 @@ function SafetySection({
           <SettingNumber setting={delay} loading={loading} />
           <Divider />
           <SettingNumber setting={stale} loading={loading} />
+        </div>
+      </Panel>
+    </section>
+  );
+}
+
+/* =================================================================== selling */
+function SellingSection({
+  possession,
+  shared,
+  loading,
+}: {
+  possession: SiteSetting | undefined;
+  shared: SiteSetting | undefined;
+  loading: boolean;
+}) {
+  return (
+    <section>
+      <SectionTitle
+        icon={<Icon.SellByHand size={13} {...ICON} />}
+        title="Selling"
+        hint="what happens to an account in the seconds before its number goes to a buyer"
+      />
+      <Panel rise={1}>
+        <SettingSwitch setting={possession} loading={loading} />
+        <div className="mt-1">
+          <Divider />
+          <SettingSwitch setting={shared} loading={loading} />
         </div>
       </Panel>
     </section>

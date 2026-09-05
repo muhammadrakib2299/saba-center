@@ -61,7 +61,7 @@ PREFIX = "config."
 CACHE_TTL = 2.0
 
 Kind = Literal["bool", "int", "float"]
-Section = Literal["safety", "security", "backup"]
+Section = Literal["safety", "selling", "security", "backup"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,6 +233,33 @@ DEFINITIONS: tuple[Definition, ...] = (
         minimum=1,
         maximum=3650,
         unit="days",
+    ),
+    # ---------------------------------------------------------------- selling
+    Definition(
+        key="sole_possession_before_handover",
+        kind="bool",
+        section="selling",
+        label="Sign other devices out before a hand-over",
+        description=(
+            "Right before a number goes to a buyer, sign every other device out of the account "
+            "from the account's own connection and check it is alone. A buyer that finds "
+            "another device refuses to pay and waits a day (TG GET). Off means shared "
+            "accounts are only reported, never cleared."
+        ),
+        env_var="TGSELL_SOLE_POSSESSION_BEFORE_HANDOVER",
+    ),
+    Definition(
+        key="offer_shared_accounts",
+        kind="bool",
+        section="selling",
+        label="Hand over an account that is still shared",
+        description=(
+            "When the other devices cannot be signed out — Telegram refuses it from a session "
+            "under a day old — still send the number to a buyer that requires sole possession. "
+            "Off parks the account as Waiting until the day is up, which is when the buyer's "
+            "own session could take it anyway."
+        ),
+        env_var="TGSELL_OFFER_SHARED_ACCOUNTS",
     ),
 )
 

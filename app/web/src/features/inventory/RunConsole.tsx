@@ -41,6 +41,7 @@ import {
 const STAGE_LABEL: Record<string, string> = {
   queued: "Queued",
   preflight: "Pre-flight",
+  taking_possession: "Signing other devices out",
   opening: "Opening the chat",
   awaiting_prompt: "Waiting for the prompt",
   submitting_number: "Sending number",

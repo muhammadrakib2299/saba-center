@@ -422,6 +422,7 @@ def get_account(
         # rejects outright — the good failure, caught the moment the field moved up.
         vault_path=account.vault_path,
         proxy=proxy,
+        other_sessions_detail=list(account.other_sessions_detail or []),
         events=[AccountEventOut.model_validate(e) for e in account.events[:20]],
     )
 
@@ -581,6 +582,28 @@ def verify(
         account_id=account.id,
         idempotency_key=None,
     )
+    return TaskOut.model_validate(task)
+
+
+@router.post(
+    "/{phone}/sessions/end",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("sell.run"))],
+)
+def end_other_sessions(
+    phone: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> TaskOut:
+    """Sign every other device out of this account, from its own connection (**D57**).
+
+    Queued, never run inside the request: it dials Telegram. The task's result says how many
+    devices were signed out, how many are left, and — when Telegram refused because our own
+    session is under a day old — from when it will be allowed. Before a hand-over only; a
+    sold account is refused.
+    """
+    task = manual_sales.end_other_sessions_now(session, phone, actor=actor)
     return TaskOut.model_validate(task)
 
 
@@ -991,7 +1014,12 @@ def bulk(
         try:
             account = inventory.get_account(session, phone)
             inventory.set_availability(
-                session, account, target, reason=payload.reason, disposition=fate
+                session,
+                account,
+                target,
+                reason=payload.reason,
+                disposition=fate,
+                until=payload.until if fate is AccountDisposition.WAITING else None,
             )
             changed += 1
         except Exception as exc:  # a bad row must not abort the batch

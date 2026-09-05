@@ -183,7 +183,7 @@ sold; $28.48+$11.24 = $39.72; 10+1+2 = 13 TG-Lion offers; 74+32+1 = 107; 49+56+1
 | **M8** | **Proxy sourcing and rotation** | One provider, one port, for the whole stock (**V4**). |
 | **M9** | **Inventory decay rate** | Accounts get banned over time; nobody measures how fast, so "sell within N days" has no N. The verification sweep produces it almost for free. |
 | **M10** | **Counterparty exposure policy** | No limit on unverified sales outstanding with one buyer — and one buyer publicly threatens rivals (**V9**). |
-| **M11** | **Whether resetting other authorizations is allowed** (`blocked`) | Decides if `blocked` is fixable in-app (**[Q10]**). |
+| **M11** | **Whether resetting other authorizations is allowed** (`blocked`) | Decided 2026-09-05: yes, before the hand-over and never after (**D57**). |
 | **M12** | **Late confirmations** | A bot that confirms after a run ends leaves the sale in the chat and not in the app. |
 | **M13** | **Price history** | Nothing has ever recorded what a buyer paid last week, so a payout cut is invisible until the totals look wrong. |
 
@@ -205,7 +205,7 @@ rather than buried.
 | **Q7** | Import the legacy `2fa/` (113) and `Privious_AC` (451)? | P1 | Import `2fa` as `locked_2fa`; leave `Privious_AC` offline and encrypted (**R6**). |
 | **Q8** | Will the registrator keep writing to its own folders? | P0 | Yes — watch a read-only inbox and copy; never mutate that tree. |
 | **Q9** | Retention for revoked sessions and archives? | P1 | 30 days for revoked sessions; sidecars forever. |
-| **Q10** | May the app reset an account's other authorizations to clear `blocked`? | P2 | No. Reported, not fixed. |
+| **Q10** | May the app reset an account's other authorizations to clear `blocked`? | P2 | Revisited 2026-09-05 (**D57**): **yes, before the hand-over**, from the account's own connection, and never after one. `blocked` itself is not cleared — by then the buyer's login is one of the others. |
 | **Q11** | Do any buyers require profile edits before purchase? | P4 | No. Not built. |
 | **Q12** | One seller account or several? | P0 | **Answered:** several supported; one (`@Mdrakib5561`) in use. |
 | **Q13** | **May we capture the NewOne mini app's network calls once**, to automate it properly? | P3 | Until then NewOne is read-and-assist only (**D20**) — no automated sign-out there. |

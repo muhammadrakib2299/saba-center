@@ -24,13 +24,14 @@ path used to be the one place the suite had to monkeypatch Telethon itself.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from ...services import safety
 from .gateway import (
     AccountCredential,
     AccountSnapshot,
+    Authorization,
     ChatMessage,
     DialogMeta,
     Identity,
@@ -40,6 +41,7 @@ from .gateway import (
     PinnedPeer,
     SafeModeError,
     ServiceChatState,
+    SessionTooYoung,
     VerifyOutcome,
     VerifyResult,
 )
@@ -57,9 +59,15 @@ class FakeAccount:
     service_chat: ServiceChatState = field(default_factory=lambda: ServiceChatState())
     """What the service chat holds when no code is found — the evidence a miss reports."""
     other_authorizations: list[str] = field(default_factory=list)
+    """The other devices, as ``device / app / ip`` labels. ``end_other_sessions()`` empties it."""
     authorizations_raise: str | None = None
     """Make ``authorizations()`` fail. Telegram does refuse this call sometimes, and a fact the
     verifier could not read must never become a verdict about the account."""
+    session_created_at: datetime | None = None
+    """When our own session was created, as Telegram would list it. What the 24-hour rule
+    counts from; ``None`` is a session Telegram gives no date for."""
+    reset_forbidden: bool = False
+    """Refuse ``end_other_sessions()`` the way Telegram refuses a session under a day old."""
     detail: str = ""
     retry_after_s: int | None = None
     photo: bytes | None = None
@@ -209,6 +217,35 @@ class FakeAccountSession:
             raise RuntimeError(self._state.authorizations_raise)
         return list(self._state.other_authorizations)
 
+    async def sessions(self) -> list[Authorization]:
+        self._gateway.calls.append(("sessions", self._credential.phone))
+        if self._state.authorizations_raise:
+            raise RuntimeError(self._state.authorizations_raise)
+        mine = Authorization(
+            device="this app",
+            app="tg-sell",
+            ip="127.0.0.1",
+            created_at=self._state.session_created_at,
+            current=True,
+        )
+        return [mine] + [
+            _authorization_from_label(label) for label in self._state.other_authorizations
+        ]
+
+    async def end_other_sessions(self) -> int:
+        self._gateway.calls.append(("end_other_sessions", self._credential.phone))
+        others = list(self._state.other_authorizations)
+        if not others:
+            return 0
+        if self._state.reset_forbidden:
+            created = self._state.session_created_at
+            raise SessionTooYoung(
+                f"{self._credential.phone}: the session is under a day old",
+                until=created + timedelta(hours=24) if created is not None else None,
+            )
+        self._state.other_authorizations = []
+        return len(others)
+
     async def log_out(self) -> None:
         # The same guard, asked the same question with the same phone, as the real adapter.
         # Settlement checks safe mode too, well before here; this is the second lock on the
@@ -226,6 +263,13 @@ class FakeAccountSession:
 
     async def close(self) -> None:
         self._gateway.calls.append(("close", self._credential.phone))
+
+
+def _authorization_from_label(label: str) -> Authorization:
+    """The fake's sessions are strings of the shape ``device / app / ip``; keep them readable."""
+    parts = [part.strip() for part in label.split("/")]
+    parts += [""] * (3 - len(parts))
+    return Authorization(device=parts[0], app=parts[1], ip=parts[2])
 
 
 def _message_time(message: Message) -> datetime | None:

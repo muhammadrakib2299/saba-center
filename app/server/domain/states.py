@@ -116,6 +116,9 @@ class AccountEventKind(StrEnum):
     OFFERED = "offered"
     SOLD = "sold"
     SIGNED_OUT = "signed_out"
+    SESSIONS_ENDED = "sessions_ended"
+    """The other devices were signed out of the account, from its own connection, right
+    before a hand-over (**D57**). The detail carries how many and which."""
     QUARANTINED = "quarantined"
     RESOLVED = "resolved"
     PURGED = "purged"
@@ -247,6 +250,9 @@ class OfferStage(StrEnum):
     runs an automatic verification timer, TG-Lion a per-country wait."""
     CLASSIFYING = "classifying"
     SIGNING_OUT = "signing_out"
+    TAKING_POSSESSION = "taking_possession"
+    """Signing the other devices out before the number goes to the buyer (**D57**). Sits
+    between pre-flight and the first message; nothing has been handed over yet."""
     """Settlement's one-way door: archive, then the single ``log_out`` (**§6**)."""
     DONE = "done"
     """The run is finished with this account; the verdict and the sale carry it from here."""

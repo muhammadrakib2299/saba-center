@@ -123,6 +123,12 @@ audited, per-account bypass, and it says so below:
 8. **`supports_automated_settlement`** — off for the mini-app buyer, so that path cannot run at
    all in v1 (**D20**).
 9. **Sale written before logout**, then a hash-verified archive, then rollback on failure.
+10a. **Other devices are signed out before a hand-over, never after** (**D57**).
+    `end_other_sessions()` is destructive for the registrator's and any earlier buyer's
+    session and never for our credential; it runs on the account's own connection before
+    the first message of a run, with a hand-sale's reservation, or from the drawer, and is
+    refused for a sold account. Audited per account (`account.sessions_ended`), gated by
+    `sell.run`, and Telegram's own day-old rule is honoured by parking, not by retrying.
 10. **Safe mode** makes `log_out()` raise — except inside a *defuse window* opened for one
     account, for as long as that account is being sold, by a sale the operator confirmed
     (**D48**). There is no `--safe-mode` flag: the baseline is `config.safe_mode` in the

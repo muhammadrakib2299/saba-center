@@ -142,6 +142,17 @@ POST   /accounts/{phone}/sessions/end
                                  under a day old — from when it will allow it
                                  (`too_young_until`). Before a hand-over only; a sold
                                  account is 409. Needs `sell.run`
+POST   /accounts/{phone}/cloud-password/reset
+                                 → 202 task. Asks Telegram to remove the account's cloud
+                                 password from its own signed-in session (**D59**). The first
+                                 answer starts Telegram's seven-day timer and parks the
+                                 account as Waiting · `twofa_reset` with the date; the hourly
+                                 sweep asks again on the day, and Telegram's *ok* puts it
+                                 back sellable and re-verified. 409 for a sold account or one
+                                 with no password. Needs `inventory.write`
+POST   /accounts/{phone}/cloud-password/cancel
+                                 → 202 task. Withdraws a pending reset; the account goes back
+                                 to `locked_2fa`. 409 when nothing is pending
 GET    /accounts/{phone}/photo   the stored profile photo as image/jpeg, no-store.
                                  404 is a real answer and the drawer draws it
 GET    /accounts/{phone}/files   both of the account's own files, read from the vault at

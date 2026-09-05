@@ -1,164 +1,236 @@
-"""Time-based one-time passwords — the second factor after the passphrase.
+"""Clearing a cloud password we do not hold (**D59**).
 
-The threat this actually addresses, stated plainly: someone who has learned the vault
-passphrase but does not hold the operator's phone. On a loopback single-operator app that
-is the whole of it, and it is real — a leaked or shoulder-surfed passphrase no longer opens
-the app on its own.
+Four of the six *Waiting* accounts on the operator's machine were TG GET refusals for a
+password: the buyer signed in with our code and Telegram asked it for the account's cloud
+(two-step) password, which the sidecar said did not exist and which nobody here holds. The
+readiness check for exactly this (**R2**) stayed green, because ``twofa_present`` was only
+ever written by the importer. Verification now asks Telegram (``has_cloud_password``), and
+this module is the way out.
 
-**The secret is sealed with the passphrase-derived key**, so there is no circularity and no
-plaintext factor on disk. Unlocking the vault with the passphrase is what makes the TOTP
-secret *readable*; a live 6-digit code is then still required before the browser is granted a
-session. The passphrase alone gets you a decryptable secret and nothing to do with it.
+Telegram's own procedure, from the account's own signed-in session: ``account.resetPassword``
+starts a seven-day timer (any device that knows the password can decline it meanwhile); asked
+again after the date, it removes the password. The account waits as *Waiting · twofa_reset*
+with the date, the hourly sweep asks again on the day, and only Telegram's *ok* puts it back —
+sellable, and re-verified.
 
-TOTP itself (RFC 6238 over HOTP/RFC 4226) is implemented here on the standard library —
-`hmac`, `hashlib`, `base64` — rather than pulled in as a dependency. It is a short, exactly
-specified algorithm, and `test_twofa.py` checks this implementation against the RFC's own
-published test vectors, which is the only assurance that matters for a security primitive.
-Comparisons are constant-time (`hmac.compare_digest`).
+Never destructive to the credential: the session stays signed in throughout, nothing is
+logged out, and cancelling is one call. What it removes is somebody else's password on an
+account that is ours to sell, which is the same argument as **D57**.
 """
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
-import secrets as pysecrets
-import struct
-import time
-from dataclasses import dataclass
-from urllib.parse import quote
+from datetime import datetime, timedelta
 
-#: RFC 6238 defaults. 6 digits, 30-second step, SHA-1 — what every authenticator app assumes
-#: when a provisioning URI omits them, so we neither send nor rely on the parameters.
-DIGITS = 6
-PERIOD = 30
-_ISSUER = "TG Sell"
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-#: Accept the immediately-adjacent steps as well as the current one, so a code typed as its
-#: window turns over, or a phone clock a few seconds off, still verifies. One step each way is
-#: the usual, conservative tolerance.
-_WINDOW = 1
+from ..domain.errors import ConflictError
+from ..domain.states import AccountDisposition, Availability, TaskState
+from ..infra.db import session_scope, utcnow
+from ..infra.logging import get_logger
+from ..infra.models import Account, Task
+from ..infra.telegram import get_gateway
+from ..infra.telegram.gateway import iso_utc
+from . import audit, inventory
 
-#: How many recovery codes are minted at enrolment, and their alphabet. High-entropy
-#: (~50 bits each), so a plain SHA-256 with a constant-time compare is the right store — there
-#: is nothing to brute-force at that entropy, and argon2 would only slow an honest check.
-RECOVERY_CODES = 10
-_RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no I/O/0/1
-_RECOVERY_GROUPS = (4, 4)  # e.g. "K7QW-3MRT"
+log = get_logger("twofa")
+
+#: What a Waiting row parked here is waiting for (`accounts.waiting_kind`).
+WAITING_KIND = "twofa_reset"
+
+#: Telegram's timer, when it gives no date.
+DEFAULT_WAIT = timedelta(days=7)
 
 
-def generate_secret() -> str:
-    """A fresh base32 TOTP secret, 160 bits — the RFC's recommended SHA-1 key length."""
-    return base64.b32encode(pysecrets.token_bytes(20)).decode("ascii").rstrip("=")
+def queue_reset(session: Session, account: Account, *, reason: str) -> bool:
+    """One open reset task per account. Says whether this call created it."""
+    from ..worker import enqueue
 
-
-def _hotp(secret_b32: str, counter: int) -> str:
-    """One HOTP value (RFC 4226) for an explicit counter."""
-    # Authenticator apps emit uppercase, un-padded base32; be lenient about both on the way in.
-    padded = secret_b32.strip().replace(" ", "").upper()
-    padded += "=" * (-len(padded) % 8)
-    key = base64.b32decode(padded)
-    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
-    offset = digest[-1] & 0x0F
-    code = (struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF) % (10**DIGITS)
-    return str(code).zfill(DIGITS)
-
-
-def totp(secret_b32: str, at: float | None = None) -> str:
-    """The current code, for tests and for confirming enrolment."""
-    now = int(at if at is not None else time.time())
-    return _hotp(secret_b32, now // PERIOD)
-
-
-def verify_totp(secret_b32: str, code: str, at: float | None = None) -> bool:
-    """True when ``code`` is valid for the current step (± one), in constant time."""
-    candidate = (code or "").strip().replace(" ", "")
-    if len(candidate) != DIGITS or not candidate.isdigit():
-        return False
-    now = int(at if at is not None else time.time())
-    step = now // PERIOD
-    ok = False
-    for drift in range(-_WINDOW, _WINDOW + 1):
-        # No early return: check every window every time, so a valid code is not distinguished
-        # from an invalid one by how long the comparison took.
-        ok |= hmac.compare_digest(_hotp(secret_b32, step + drift), candidate)
-    return ok
-
-
-def provisioning_uri(secret_b32: str, *, account: str, issuer: str = _ISSUER) -> str:
-    """The ``otpauth://`` URI an authenticator app scans."""
-    label = quote(f"{issuer}:{account}")
-    params = f"secret={secret_b32}&issuer={quote(issuer)}&digits={DIGITS}&period={PERIOD}"
-    return f"otpauth://totp/{label}?{params}"
-
-
-def qr_svg(uri: str) -> str:
-    """The provisioning URI as an inline SVG string — pure-Python, no network, no raster.
-
-    Returned to the browser and dropped straight into the DOM; the secret never becomes an
-    image file on disk.
-    """
-    import io
-
-    import segno
-
-    # segno writes SVG as bytes; a BytesIO then a utf-8 decode gives the inline string.
-    buffer = io.BytesIO()
-    segno.make(uri, error="m").save(buffer, kind="svg", scale=4, border=2, xmldecl=False)
-    return buffer.getvalue().decode("utf-8")
-
-
-# --- recovery codes --------------------------------------------------------
-def generate_recovery_codes() -> list[str]:
-    """Human-typeable, single-use, high-entropy. Shown once; only hashes are kept."""
-    codes: list[str] = []
-    for _ in range(RECOVERY_CODES):
-        raw = "".join(pysecrets.choice(_RECOVERY_ALPHABET) for _ in range(sum(_RECOVERY_GROUPS)))
-        parts, index = [], 0
-        for size in _RECOVERY_GROUPS:
-            parts.append(raw[index : index + size])
-            index += size
-        codes.append("-".join(parts))
-    return codes
-
-
-def _normalise_recovery(code: str) -> str:
-    return (code or "").strip().upper().replace(" ", "").replace("-", "")
-
-
-def hash_recovery(code: str) -> str:
-    return hashlib.sha256(_normalise_recovery(code).encode("ascii")).hexdigest()
-
-
-def match_recovery(code: str, hashes: list[str]) -> str | None:
-    """The stored hash a code matches, or ``None`` — constant-time against each candidate."""
-    target = hash_recovery(code)
-    for stored in hashes:
-        if hmac.compare_digest(stored, target):
-            return stored
-    return None
-
-
-@dataclass(frozen=True, slots=True)
-class Enrolment:
-    """What a fresh enrolment hands back: the secret to seal, its QR, and the recovery codes.
-
-    The recovery codes are plaintext here and *only* here — the caller shows them once and
-    stores their hashes. Nothing in this object is written to disk by this module.
-    """
-
-    secret: str
-    uri: str
-    svg: str
-    recovery_codes: list[str]
-
-
-def begin_enrolment(account: str) -> Enrolment:
-    secret = generate_secret()
-    uri = provisioning_uri(secret, account=account)
-    return Enrolment(
-        secret=secret,
-        uri=uri,
-        svg=qr_svg(uri),
-        recovery_codes=generate_recovery_codes(),
+    open_task = session.scalar(
+        select(Task).where(
+            Task.kind == "reset_cloud_password",
+            Task.account_id == account.id,
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
     )
+    if open_task is not None:
+        return False
+    enqueue(
+        session,
+        "reset_cloud_password",
+        {"phone": account.phone, "reason": reason},
+        account_id=account.id,
+    )
+    return True
+
+
+def request_reset(session: Session, phone: str, *, actor: str) -> Task:
+    """The drawer's button: ask Telegram to remove the password, now, as a task."""
+    from ..worker import enqueue
+
+    account = inventory.get_account(session, phone)
+    if account.availability is Availability.SOLD:
+        raise ConflictError("A sold account is not ours to touch.")
+    if not account.twofa_present:
+        raise ConflictError("Telegram lists no cloud password on this account.")
+    audit.record(
+        session,
+        action="account.cloud_password_reset_requested",
+        actor=actor,
+        entity_type="account",
+        entity_id=phone,
+        after={"password_stored": account.twofa_password_enc is not None},
+    )
+    return enqueue(
+        session,
+        "reset_cloud_password",
+        {"phone": account.phone, "reason": "asked for from the drawer"},
+        account_id=account.id,
+    )
+
+
+def request_cancel(session: Session, phone: str, *, actor: str) -> Task:
+    from ..worker import enqueue
+
+    account = inventory.get_account(session, phone)
+    if account.waiting_kind != WAITING_KIND:
+        raise ConflictError("No cloud-password reset is pending for this account.")
+    audit.record(
+        session,
+        action="account.cloud_password_reset_cancel_requested",
+        actor=actor,
+        entity_type="account",
+        entity_id=phone,
+    )
+    return enqueue(
+        session,
+        "cancel_cloud_password_reset",
+        {"phone": account.phone},
+        account_id=account.id,
+    )
+
+
+async def _open(phone: str, owner: str):
+    from . import verification
+
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        if account.availability is Availability.SOLD:
+            raise ConflictError("A sold account is not ours to touch.")
+        if not verification._acquire_lease(session, account, owner):
+            raise ConflictError(f"{phone} is already leased by {account.lease_owner}.")
+        credential = verification.build_credential(session, account)
+    return await get_gateway().account_session(credential)
+
+
+def _release(phone: str) -> None:
+    from . import verification
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == phone))
+        if account is not None:
+            verification._release_lease(account)
+
+
+async def reset_task(phone: str, *, owner: str, reason: str) -> dict:
+    """Ask Telegram once. *ok* clears the flag and puts the account back; *wait* parks it."""
+    client = await _open(phone, owner)
+    try:
+        outcome = await client.reset_cloud_password()
+    finally:
+        await client.close()
+        _release(phone)
+
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        if outcome.state == "ok":
+            account.twofa_present = False
+            # A password we held, if any, is gone with the reset.
+            account.twofa_password_enc = None
+            account.updated_at = utcnow()
+            if account.availability in (Availability.QUARANTINED, Availability.LOCKED_2FA):
+                inventory.set_availability(
+                    session,
+                    account,
+                    Availability.SELLABLE,
+                    reason="the cloud password was reset",
+                    actor=owner,
+                )
+            from ..worker import enqueue
+
+            enqueue(
+                session,
+                "verify_account",
+                {"phone": phone},
+                idempotency_key=f"verify:{phone}:{utcnow():%Y%m%d%H%M}",
+                account_id=account.id,
+            )
+            audit.record(
+                session,
+                action="account.cloud_password_reset",
+                actor=owner,
+                entity_type="account",
+                entity_id=phone,
+                after={"reason": reason},
+            )
+            log.info("twofa.reset_done", phone=phone)
+        elif outcome.state == "wait":
+            until = outcome.until or utcnow() + DEFAULT_WAIT
+            park(session, account, until, actor=owner)
+            log.info("twofa.reset_waiting", phone=phone, until=until)
+        else:
+            audit.record(
+                session,
+                action="account.cloud_password_reset_refused",
+                actor=owner,
+                entity_type="account",
+                entity_id=phone,
+                after={"retry_at": iso_utc(outcome.until), "reason": reason},
+            )
+            log.info("twofa.reset_refused", phone=phone, retry_at=outcome.until)
+    return {"phone": phone, "state": outcome.state, "until": iso_utc(outcome.until)}
+
+
+def park(session: Session, account: Account, until: datetime, *, actor: str) -> None:
+    """Waiting · twofa_reset, until the date Telegram named. The sweep asks again then."""
+    inventory.set_availability(
+        session,
+        account,
+        Availability.QUARANTINED,
+        reason=(
+            f"cloud-password reset requested; Telegram completes it at {until:%Y-%m-%d %H:%M} UTC"
+        ),
+        disposition=AccountDisposition.WAITING,
+        actor=actor,
+        until=until,
+        kind=WAITING_KIND,
+    )
+
+
+async def cancel_task(phone: str, *, owner: str) -> dict:
+    client = await _open(phone, owner)
+    try:
+        await client.cancel_cloud_password_reset()
+    finally:
+        await client.close()
+        _release(phone)
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        if account.waiting_kind == WAITING_KIND:
+            # Back to where a password-bearing account belongs: locked, not sellable.
+            inventory.set_availability(
+                session,
+                account,
+                Availability.LOCKED_2FA if account.twofa_present else Availability.SELLABLE,
+                reason="the cloud-password reset was cancelled",
+                actor=owner,
+            )
+        audit.record(
+            session,
+            action="account.cloud_password_reset_cancelled",
+            actor=owner,
+            entity_type="account",
+            entity_id=phone,
+        )
+    return {"phone": phone, "state": "cancelled"}

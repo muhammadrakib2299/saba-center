@@ -53,6 +53,9 @@ RESET_ALLOWED_AFTER = timedelta(hours=24)
 #: rule is a day, so a day from now is the latest it can possibly be allowed.
 DEFAULT_WAIT = timedelta(hours=24)
 
+#: What a Waiting row parked here is waiting for (`accounts.waiting_kind`).
+WAITING_KIND = "sessions"
+
 
 @dataclass(frozen=True, slots=True)
 class Possession:
@@ -251,6 +254,7 @@ def park_until_alone(
         disposition=AccountDisposition.WAITING,
         actor=actor,
         until=when,
+        kind=WAITING_KIND,
     )
     log.info("possession.parked", phone=account.phone, until=when, offer_id=offer_id)
     return when
@@ -348,6 +352,14 @@ def sweep(session: Session, *, now: datetime | None = None) -> dict:
         )
     ).all()
     for account in due:
+        # A cloud-password reset is not over on the day — Telegram has to be asked again, and
+        # only its answer puts the account back. That task releases it (D59).
+        if account.waiting_kind == "twofa_reset":
+            from . import twofa
+
+            if twofa.queue_reset(session, account, reason="the seven days are up"):
+                queued.append(account.phone)
+            continue
         inventory.set_availability(
             session,
             account,

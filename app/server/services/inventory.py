@@ -273,6 +273,7 @@ def set_availability(
     disposition: AccountDisposition | None = None,
     actor: str = "operator",
     until: datetime | None = None,
+    kind: str | None = None,
 ) -> Account:
     """The single place an account changes availability.
 
@@ -300,11 +301,9 @@ def set_availability(
     account.availability = target
     account.held_reason = reason if target is Availability.HELD else None
     account.disposition = disposition if target is Availability.QUARANTINED else None
-    account.waiting_until = (
-        until
-        if target is Availability.QUARANTINED and disposition is AccountDisposition.WAITING
-        else None
-    )
+    waiting = target is Availability.QUARANTINED and disposition is AccountDisposition.WAITING
+    account.waiting_until = until if waiting else None
+    account.waiting_kind = kind if waiting else None
     account.updated_at = utcnow()
 
     kind = {
@@ -320,6 +319,8 @@ def set_availability(
         detail["disposition"] = disposition.value
     if account.waiting_until is not None:
         detail["until"] = account.waiting_until.isoformat()
+    if account.waiting_kind:
+        detail["kind"] = account.waiting_kind
     audit.account_event(
         session,
         account_id=account.id,

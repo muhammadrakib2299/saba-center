@@ -608,6 +608,45 @@ def end_other_sessions(
 
 
 @router.post(
+    "/{phone}/cloud-password/reset",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def reset_cloud_password(
+    phone: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> TaskOut:
+    """Ask Telegram to remove the account's cloud password (**D59**). Queued: it dials.
+
+    The first answer starts Telegram's seven-day timer and parks the account as *Waiting*
+    with the date; the hourly sweep asks again on the day, and Telegram's *ok* puts it back
+    sellable and re-verified. Refused for a sold account, or one with no password.
+    """
+    from ...services import twofa
+
+    return TaskOut.model_validate(twofa.request_reset(session, phone, actor=actor))
+
+
+@router.post(
+    "/{phone}/cloud-password/cancel",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def cancel_cloud_password_reset(
+    phone: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> TaskOut:
+    """Withdraw a pending reset. The account goes back to *locked* (it still has a password)."""
+    from ...services import twofa
+
+    return TaskOut.model_validate(twofa.request_cancel(session, phone, actor=actor))
+
+
+@router.post(
     "/{phone}/login-code",
     response_model=TaskOut,
     status_code=202,

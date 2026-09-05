@@ -116,6 +116,8 @@ class AccountSummary(BaseModel):
     after ours was created. ``None`` is *now, as far as we know* (**D57**)."""
     waiting_until: Utc | None = None
     """When a *Waiting* fate ends and the hourly sweep puts the account back."""
+    waiting_kind: str | None = None
+    """What it waits for: ``sessions`` · ``twofa_reset`` · null for a date the operator typed."""
     hand_sale_offer_id: int | None = None
     notes: str | None = None
     """The operator's own words about this account.
@@ -216,6 +218,7 @@ class AccountSummary(BaseModel):
             session_created_at=account.session_created_at,
             sessions_endable_at=_endable_at(account),
             waiting_until=account.waiting_until,
+            waiting_kind=account.waiting_kind,
             hand_sale_offer_id=hand_sale_offer_id,
         )
 

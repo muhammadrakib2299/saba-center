@@ -1251,3 +1251,39 @@ carry every fact. The matrix opens on the countries we hold stock in, a zero rea
 **Reconsider if:** a screen genuinely waits on a per-offer stage — then `offer.state` joins
 the stream — or if two operators share a server and the polling multiplies, at which point
 the cursor moves server-side and the stream becomes a fan-out of one poll.
+
+### D59 — A cloud password we do not hold is cleared, on Telegram's own seven-day clock
+
+*2026-09-05. The operator asked how the six Waiting accounts could be made sellable.*
+
+**What they were.** Four of the six were TG GET *needs_2fa* verdicts: the buyer signed in
+with our code and Telegram asked it for the account's cloud (two-step) password, which the
+sidecar said did not exist and which nobody here holds. The readiness check for exactly this
+(**R2**) had stayed green on every one of them, because `twofa_present` was only ever written
+by the importer — a buyer's refusal, or Telegram's own `SessionPasswordNeeded`, changed
+nothing on the row. The roadmap listed *a clear-2FA workflow* under "later, when the locked
+accounts are worth unlocking". They are stock; they were worth it the day they arrived.
+
+**Telegram's word.** Verification now asks `account.getPassword` on the same dial as the
+verdict and records `has_password` on the account. A NEEDS_2FA verdict does the same. The
+sidecar's word survives only where Telegram will not say.
+
+**Telegram's procedure, not ours.** From the account's own signed-in session,
+`account.resetPassword` starts a seven-day timer — any device that knows the password can
+decline it meanwhile — and, asked again after the date, removes the password. That is what
+`services/twofa` does, as a task: the first answer parks the account as *Waiting ·
+twofa_reset* with the date; the hourly sweep asks again on the day; only Telegram's *ok*
+clears the flag, forgets any password we held, puts the account back sellable, and queues a
+verification. A refusal (*retry later*) is written down and changes nothing. Cancelling is
+one call and the account goes back to *locked*, because it still has a password. The drawer's
+2FA row is the button, and `accounts.waiting_kind` is what lets the sweep tell this wait from
+the D57 one.
+
+**What it is not.** Never a sign-out, never destructive to the credential — the session stays
+signed in throughout. It removes somebody else's password on an account that is ours to sell,
+which is the same argument as D57, and it happens only when asked, one account at a time,
+under `inventory.write`, audited.
+
+**Cost:** one dial to request, one to complete; a week of waiting per account, which is
+Telegram's price, not ours. **Reconsider if:** Telegram shortens or removes the timer, or a
+recovery email is found on any of this stock — then the email path is the faster one.

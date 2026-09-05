@@ -739,7 +739,8 @@ const WHAT_NOW: Record<string, string> = {
   exit: "Try Fresh exit from the row menu.",
   alive: "Verify it — that alone makes it sellable.",
   credentials: "The pair arrived incomplete. Nothing here can fix it.",
-  twofa: "Check the sidecar under Files for the password.",
+  twofa:
+    "Check the sidecar under Files for the password, or reset it from the account drawer — Telegram removes it after seven days and the account comes back on its own.",
   country: "The number does not resolve to a country, so no price applies.",
   buyer: "No buyer pays for this country today. It may sell tomorrow.",
 };

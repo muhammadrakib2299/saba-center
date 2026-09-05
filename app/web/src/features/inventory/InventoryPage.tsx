@@ -810,7 +810,13 @@ export function InventoryPage() {
           {row.waiting_until ? (
             <span
               className="max-w-[110px] truncate text-[10px] text-faint"
-              title={`Comes back on its own at ${new Date(row.waiting_until).toLocaleString()}`}
+              title={`${
+                row.waiting_kind === "twofa_reset"
+                  ? "The cloud-password reset completes"
+                  : row.waiting_kind === "sessions"
+                    ? "The other devices can be signed out"
+                    : "Comes back on its own"
+              } at ${new Date(row.waiting_until).toLocaleString()}`}
             >
               until {new Date(row.waiting_until).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
             </span>

@@ -32,6 +32,7 @@ from .gateway import (
     LoginOutcome,
     LoginStep,
     Message,
+    PasswordReset,
     PinnedPeer,
     ProxySpec,
     SafeModeError,
@@ -553,6 +554,29 @@ class TelethonAccountSession:
                 until=until,
             ) from exc
         return len(others)
+
+    async def has_cloud_password(self) -> bool | None:
+        from telethon.tl import functions
+
+        result = await self._client(functions.account.GetPasswordRequest())
+        return bool(getattr(result, "has_password", False))
+
+    async def reset_cloud_password(self) -> PasswordReset:
+        from telethon.tl import functions, types
+
+        result = await self._client(functions.account.ResetPasswordRequest())
+        if isinstance(result, types.account.ResetPasswordOk):
+            return PasswordReset("ok")
+        if isinstance(result, types.account.ResetPasswordRequestedWait):
+            return PasswordReset("wait", until=_as_utc(result.until_date))
+        if isinstance(result, types.account.ResetPasswordFailedWait):
+            return PasswordReset("retry", until=_as_utc(result.retry_date))
+        raise TelegramError(f"{self._credential.phone}: unexpected reset answer {result!r}")
+
+    async def cancel_cloud_password_reset(self) -> None:
+        from telethon.tl import functions
+
+        await self._client(functions.account.DeclinePasswordResetRequest())
 
     async def log_out(self) -> None:
         if safety.active(self._credential.phone):

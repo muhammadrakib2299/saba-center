@@ -14237,3 +14237,36 @@ stream says hello, pings in the quiet and stops when the browser leaves; the str
 signed-in person; nothing in a history row is a secret. Eleven price, sales, reporting and
 notification files pass unchanged; the docs-versus-build and client-path contracts are clean;
 `tsc` and the build are clean.
+
+## 162 · 2026-09-05 — A cloud password we do not hold can be cleared
+
+**The six Waiting rows.** Four were TG GET *needs_2fa* verdicts: the buyer signed in with our
+code and Telegram asked it for the account's cloud password, which the sidecar said did not
+exist and which nobody here holds. The readiness check for exactly this (**R2**) had stayed
+green on every one, because `twofa_present` was only ever written by the importer. The other
+two were abandoned hand-sales the reaper had already returned. The roadmap listed *a clear-2FA
+workflow* under "later, when the locked accounts are worth unlocking".
+
+**What was built (D59).** Verification asks Telegram (`account.getPassword`) on the same dial
+as the verdict and records its answer; the sidecar's word survives only where Telegram will not
+say. `services/twofa` is Telegram's own procedure as a task: `account.resetPassword` from the
+account's signed-in session starts a seven-day timer, the account parks as *Waiting ·
+twofa_reset* with the date, the hourly sweep asks again on the day, and only Telegram's *ok*
+clears the flag, forgets any password we held, puts the account back sellable and queues a
+verification. A refusal is written down and changes nothing; cancelling is one call and the
+account goes back to *locked*. `accounts.waiting_kind` (migration `b2e8f6d13c57`) is what lets
+the sweep tell this wait from the D57 one and from a date the operator typed. The drawer's 2FA
+row carries the button and the date; the readiness line and the hand-sale blocker say where the
+way out is. Never a sign-out; the session stays signed in throughout.
+
+### Verified
+
+Seven tests in `test_a_cloud_password_can_be_cleared.py`: verification takes Telegram's word and
+leaves the sidecar's where Telegram is silent; a reset starts the timer, parks the account with
+the date and releases its lease; the sweep asks again on the day, once, and Telegram's *ok* puts
+the account back and re-proves it; a refused reset is written down and changes nothing;
+cancelling puts a locked account back to locked; the routes queue and refuse the wrong states;
+readiness says how to clear it. The nineteen D57 tests pass with the sweep's new branch; the
+docs-versus-build and client-path contracts are clean; `tsc` and the build are clean. Run one
+file at a time today — the machine had three hundred megabytes free and the vault's KDF wants
+sixty-four of them per hash.

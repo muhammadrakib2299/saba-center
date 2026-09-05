@@ -428,6 +428,12 @@ Three deliberate choices in that list:
   different money and carry different risk. Verification fills them because that is the
   only moment the account is legitimately open, and the scan is nearly free once the client
   is connected.
+* **A password we do not hold has a way out** (2026-09-05, **D59**). The drawer's 2FA row
+  reads *set · no password stored* with **Reset the cloud password** beside it: Telegram's own
+  seven-day reset from the account's signed-in session. The row then reads *reset requested ·
+  completes <date>* with **Cancel the reset**, the account sits under Waiting with that date,
+  and it comes back sellable on its own when Telegram says so. The *Devices* section above it
+  (D57) lists the other devices and offers **Sign the other devices out**.
 * **A secret is shown when it is asked for, and not before.** `api_hash` and the 2FA
   password each render as *stored · show*; pressing it is a POST the server audits. The
   account detail carries only whether a secret exists. These are the operator’s own

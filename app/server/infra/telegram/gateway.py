@@ -64,6 +64,19 @@ class SessionTooYoung(AppError):
 
 
 @dataclass(frozen=True, slots=True)
+class PasswordReset:
+    """What ``account.resetPassword`` answered.
+
+    ``ok`` — the cloud password is gone. ``wait`` — Telegram started its timer and the reset
+    completes at ``until``; ask again then. ``retry`` — a reset was declined or is rate-limited
+    and may be asked for again at ``until``.
+    """
+
+    state: str
+    until: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Authorization:
     """One signed-in device on an account, as Telegram lists it.
 
@@ -456,6 +469,21 @@ class AccountSession(Protocol):
         many there were. Telegram refuses it from a session under a day old
         (:class:`SessionTooYoung`). Called before a hand-over and never after one (**D57**):
         after the receipt the buyer's own login is one of the "others"."""
+        ...
+
+    async def has_cloud_password(self) -> bool | None:
+        """Whether a cloud (two-step) password stands on the account — Telegram's own answer,
+        which outranks the sidecar. ``None`` when it would not say."""
+        ...
+
+    async def reset_cloud_password(self) -> PasswordReset:
+        """Ask Telegram to remove the cloud password (``account.resetPassword``). The first
+        call starts a seven-day timer; a call after ``until`` completes it. Never destructive
+        to the credential; the session stays signed in throughout (**D59**)."""
+        ...
+
+    async def cancel_cloud_password_reset(self) -> None:
+        """Withdraw a pending reset (``account.declinePasswordReset``)."""
         ...
 
     async def log_out(self) -> None:

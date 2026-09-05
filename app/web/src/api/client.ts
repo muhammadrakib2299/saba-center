@@ -234,6 +234,12 @@ export const api = {
    *  when Telegram refused because our session is under a day old — from when it will allow it. */
   endOtherSessions: (phone: string) =>
     request<Task>(`/accounts/${phone}/sessions/end`, { method: "POST" }),
+  /** Ask Telegram to remove the account's cloud password (D59). Seven days; the account waits
+   *  and comes back on its own when Telegram says ok. */
+  resetCloudPassword: (phone: string) =>
+    request<Task>(`/accounts/${phone}/cloud-password/reset`, { method: "POST" }),
+  cancelCloudPasswordReset: (phone: string) =>
+    request<Task>(`/accounts/${phone}/cloud-password/cancel`, { method: "POST" }),
   bulk: (action: BulkActionKind, phones: string[], reason?: string, until?: string | null) =>
     request<BulkResult>("/accounts/bulk", {
       method: "POST",
@@ -1121,6 +1127,8 @@ export type AccountSummary = {
   session_created_at: string | null;
   /** When a Waiting fate ends and the hourly sweep puts the account back. */
   waiting_until: string | null;
+  /** What it waits for: `sessions` · `twofa_reset` · null for a date the operator typed. */
+  waiting_kind: string | null;
   /** The hand-sale holding this account, if one is open. An `offered` account is normally a run
    *  mid-conversation; this distinguishes a sale the operator started and has not finished, so
    *  the row can offer the way back into it. */

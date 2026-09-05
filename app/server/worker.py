@@ -470,6 +470,23 @@ async def _end_other_sessions(payload: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+@handler("reset_cloud_password")
+async def _reset_cloud_password(payload: dict[str, Any]) -> dict[str, Any]:
+    """Ask Telegram to remove an account's cloud password, once (**D59**)."""
+    from .services.twofa import reset_task
+
+    return await reset_task(
+        str(payload["phone"]), owner=worker_id(), reason=str(payload.get("reason") or "requested")
+    )
+
+
+@handler("cancel_cloud_password_reset")
+async def _cancel_cloud_password_reset(payload: dict[str, Any]) -> dict[str, Any]:
+    from .services.twofa import cancel_task
+
+    return await cancel_task(str(payload["phone"]), owner=worker_id())
+
+
 @handler("possession_sweep")
 def _possession_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
     """Hourly: release the Waiting accounts whose day is up, and queue the reset for every

@@ -79,6 +79,32 @@ export function AccountDrawer({
     onError: (error) => toast.error("Couldn't queue it", problemOf(error)?.detail),
   });
 
+  const invalidateAccount = () => {
+    queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    queryClient.invalidateQueries({ queryKey: ["account", phone] });
+    queryClient.invalidateQueries({ queryKey: ["account-readiness", phone] });
+    queryClient.invalidateQueries({ queryKey: ["account-stats"] });
+  };
+  const resetPassword = useMutation({
+    mutationFn: () => api.resetCloudPassword(phone),
+    onSuccess: () => {
+      invalidateAccount();
+      toast.success(
+        "Reset requested",
+        "Telegram takes seven days. The account waits, and comes back on its own.",
+      );
+    },
+    onError: (error) => toast.error("Couldn't request it", problemOf(error)?.detail),
+  });
+  const cancelReset = useMutation({
+    mutationFn: () => api.cancelCloudPasswordReset(phone),
+    onSuccess: () => {
+      invalidateAccount();
+      toast.success("Reset cancelled", "The password stays; the account goes back to locked.");
+    },
+    onError: (error) => toast.error("Couldn't cancel it", problemOf(error)?.detail),
+  });
+
   const sellable = data && !["sold", "quarantined"].includes(data.availability);
 
   return (
@@ -140,12 +166,39 @@ export function AccountDrawer({
               {data.dial_code && <span className="ml-2 text-faint">{data.dial_code}</span>}
               {data.country_iso && <span className="ml-1 text-faint">· {data.country_iso.toUpperCase()}</span>}
             </Row>
+            {/* The R2 gap, with its way out. A password we do not hold used to be a dead end
+                — the buyer refuses, the account waits, nobody can do anything — and four of
+                this machine's six Waiting rows were exactly that. Telegram's own reset is
+                seven days from the account's signed-in session (D59). */}
             <Row label="2FA">
-              {data.twofa_present
-                ? data.twofa_password_stored
-                  ? "set · password stored"
-                  : "set · no password stored"
-                : "not set"}
+              {data.waiting_kind === "twofa_reset" ? (
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-warn">
+                    reset requested · completes{" "}
+                    {data.waiting_until ? new Date(data.waiting_until).toLocaleString() : "in 7 days"}
+                  </span>
+                  <Button size="sm" onClick={() => cancelReset.mutate()} loading={cancelReset.isPending}>
+                    Cancel the reset
+                  </Button>
+                </span>
+              ) : data.twofa_present ? (
+                <span className="flex flex-wrap items-center gap-2">
+                  <span>{data.twofa_password_stored ? "set · password stored" : "set · no password stored"}</span>
+                  {!data.twofa_password_stored && data.availability !== "sold" && (
+                    <Button
+                      size="sm"
+                      onClick={() => resetPassword.mutate()}
+                      loading={resetPassword.isPending}
+                      title="Telegram removes the password seven days after it is asked. The account waits as Waiting and comes back sellable on its own."
+                    >
+                      <Icon.Lock size={12} {...ICON} />
+                      Reset the cloud password
+                    </Button>
+                  )}
+                </span>
+              ) : (
+                "not set"
+              )}
             </Row>
           </Section>
 

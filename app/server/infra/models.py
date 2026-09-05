@@ -380,8 +380,13 @@ class Account(Base):
     moment a shared account can be made ours alone."""
     waiting_until: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
     """When a *Waiting* fate ends. Set with the fate — a sessions reset that Telegram will
-    allow from this date, a cloud-password reset that completes then — and read by the daily
-    release job, which puts the account back and re-checks it. ``NULL`` on every other row."""
+    allow from this date, a cloud-password reset that completes then — and read by the hourly
+    sweep, which puts the account back and re-checks it. ``NULL`` on every other row."""
+    waiting_kind: Mapped[str | None] = mapped_column(String(24))
+    """*What* a Waiting account waits for, so the sweep knows what to do on the day:
+    ``sessions`` (Telegram's day-old rule, **D57**) · ``twofa_reset`` (a cloud-password reset
+    that completes on the date, **D59**) · ``NULL`` (a date the operator typed; released and
+    re-verified)."""
 
     held_reason: Mapped[str | None] = mapped_column(Text)
     disposition: Mapped[AccountDisposition | None] = mapped_column(

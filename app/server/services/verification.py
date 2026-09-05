@@ -242,6 +242,7 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
     # other outcome is Telegram's answer and re-asking would just cost a dial.
     other_sessions: int | None = None
     sessions_seen: list | None = None
+    cloud_password: bool | None = None
     for attempt in range(1 + UNREACHABLE_RETRIES):
         client = None
         try:
@@ -274,6 +275,15 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
                 else:
                     sessions_seen = list(entries)
                     other_sessions = len([entry for entry in entries if not entry.current])
+                # And whether a cloud password stands on it — Telegram's own answer, which
+                # outranks the sidecar: four Waiting rows on the operator's machine said
+                # *none* and had been refused by a buyer for the password they carried (D59).
+                try:
+                    cloud_password = await asyncio.wait_for(
+                        client.has_cloud_password(), timeout=timeout
+                    )
+                except Exception as exc:  # a fact, never a verdict
+                    log.info("verify.password_unreadable", phone=phone, detail=str(exc)[:120])
         except TimeoutError:
             # Same correction as the connect path: this timeout covers `whoami` and
             # `snapshot`, both of which happen *after* the exit has already carried a
@@ -360,6 +370,9 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             possession.record_sessions(session, account, sessions_seen or [])
             if other_sessions:
                 log.info("verify.other_sessions", phone=phone, count=other_sessions)
+        if cloud_password is not None and cloud_password != bool(account.twofa_present):
+            account.twofa_present = cloud_password
+            log.info("verify.cloud_password", phone=phone, present=cloud_password)
 
         # D41 — an account Telegram refuses is not inventory. The verdict is recorded first,
         # so the account's own history says why it went, and then the row goes and the pair

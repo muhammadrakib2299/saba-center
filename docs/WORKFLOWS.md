@@ -420,6 +420,9 @@ one that decides whether the buyer will ever pay (**D46**), and since **D57** it
 than reported: the reservation signs the other devices out, and the check only stays red while
 Telegram would refuse that (the day after our session was created has not come). None of them
 blocks the sale: a sale agreed out of band is still worth recording, and recording never dials.
+The fifth — a cloud password we do not hold — has its own way out since **D59**: *Reset the
+cloud password* in the account drawer asks Telegram, the account waits seven days under
+*Waiting · twofa_reset*, and the sweep finishes it.
 
 ## 5. Pre-flight
 

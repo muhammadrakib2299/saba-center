@@ -24,7 +24,7 @@ path used to be the one place the suite had to monkeypatch Telethon itself.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from ...services import safety
@@ -38,6 +38,7 @@ from .gateway import (
     LoginOutcome,
     LoginStep,
     Message,
+    PasswordReset,
     PinnedPeer,
     SafeModeError,
     ServiceChatState,
@@ -68,6 +69,16 @@ class FakeAccount:
     counts from; ``None`` is a session Telegram gives no date for."""
     reset_forbidden: bool = False
     """Refuse ``end_other_sessions()`` the way Telegram refuses a session under a day old."""
+    cloud_password: bool | None = None
+    """Whether a cloud password stands on the account. ``None`` is "not modelled" — the
+    verifier then leaves the sidecar's word alone, as it does when Telegram will not say."""
+    reset_until: datetime | None = None
+    """A reset already requested, and when it completes. ``reset_cloud_password()`` starts
+    one seven days out when there is none, repeats the date while it runs, and completes it
+    once the date has passed."""
+    reset_retry_at: datetime | None = None
+    """Make ``reset_cloud_password()`` answer *retry later*, the way Telegram does after a
+    decline."""
     detail: str = ""
     retry_after_s: int | None = None
     photo: bytes | None = None
@@ -245,6 +256,31 @@ class FakeAccountSession:
             )
         self._state.other_authorizations = []
         return len(others)
+
+    async def has_cloud_password(self) -> bool | None:
+        self._gateway.calls.append(("has_cloud_password", self._credential.phone))
+        return self._state.cloud_password
+
+    async def reset_cloud_password(self) -> PasswordReset:
+        self._gateway.calls.append(("reset_cloud_password", self._credential.phone))
+        state = self._state
+        if state.reset_retry_at is not None:
+            return PasswordReset("retry", until=state.reset_retry_at)
+        if not state.cloud_password:
+            return PasswordReset("ok")
+        now = datetime.now(UTC)
+        if state.reset_until is None:
+            state.reset_until = now + timedelta(days=7)
+            return PasswordReset("wait", until=state.reset_until)
+        if state.reset_until > now:
+            return PasswordReset("wait", until=state.reset_until)
+        state.cloud_password = False
+        state.reset_until = None
+        return PasswordReset("ok")
+
+    async def cancel_cloud_password_reset(self) -> None:
+        self._gateway.calls.append(("cancel_cloud_password_reset", self._credential.phone))
+        self._state.reset_until = None
 
     async def log_out(self) -> None:
         # The same guard, asked the same question with the same phone, as the real adapter.

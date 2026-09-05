@@ -208,7 +208,8 @@ def for_account(
             "twofa",
             "2FA",
             not gap,
-            "a cloud password is set and we do not hold it"
+            "a cloud password is set and we do not hold it — reset it from the drawer; "
+            "Telegram removes it after seven days"
             if gap
             else ("password stored" if account.twofa_present else "none set"),
         )

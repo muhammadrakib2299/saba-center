@@ -1120,6 +1120,30 @@ class SalesSummaryOut(BaseModel):
 
     Without it every total on this page is ambiguous: a zero could mean the buyer paid
     nothing or that it said nothing, and only one of those is a fact about money."""
+    unpriced_verified_count: int = 0
+    """…of which have cleared their verification window. An unpriced sale still *settles* —
+    BOT - STAR confirms without naming a figure — so "verified" and "carries money" are two
+    different questions and the page must not answer one with the other."""
+
+    # --- money by what has actually happened to it ------------------------------------
+    #
+    # `gross_cents` is every sale in the window added up, which was the only figure this
+    # endpoint offered. It answers "what did we agree" and gets read as "what did we get".
+    # Those differ by every sale still inside its verification window — money that is not
+    # ours yet and that a buyer can still refuse. Split at the source, so the page cannot
+    # add them back together by accident.
+    verified_cents: int = 0
+    """Money on sales the buyer has confirmed. This is the figure that is *received*."""
+    verified_count: int = 0
+    pending_cents: int = 0
+    """Money on sales still inside their verification window — agreed, not yet ours."""
+    pending_count: int = 0
+    blocked_cents: int = 0
+    """Money on sales the run could not finish (a frozen account, a refused hand-over)."""
+    blocked_count: int = 0
+    rejected_cents: int = 0
+    """Money on sales the buyer refused outright."""
+    rejected_count: int = 0
     by_source: dict[str, int] = Field(default_factory=dict)
     """How each sale in the window came to be on the books: ``app`` (a run made it),
     ``manual`` (the operator recorded it) or ``buyer_history`` (reconciliation reconstructed

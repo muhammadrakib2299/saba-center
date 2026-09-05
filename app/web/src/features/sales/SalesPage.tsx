@@ -84,7 +84,22 @@ export function SalesPage() {
      hours after the receipt, so three days covers last night and the two before it while
      keeping the table short enough to read every row. A month opens on 82 rows of mostly
      settled history, which is a report rather than a working view. */
-  const [range, setRange] = useState<string>("3");
+  /* Opens on **All**, not three days.
+   *
+   * Three days is the right window for "did last night get paid", and it was chosen for that.
+   * But it is the wrong default for the page that is meant to be the record: on this machine
+   * three days is 79 of 734 sales and $52.30 of $430.14, and nothing on the screen said the
+   * other 655 existed — a range control set to a narrow default reads as an empty ledger, not
+   * as a filtered one. The narrow windows are one click away and now say what they cost. */
+  const [range, setRange] = useState<string>("3650");
+  /* Which slice of the window the table shows.
+   *
+   * Not a Filters panel — that came off this page at the operator's request and stays off.
+   * This is one control for the split the tiles above it now draw: each tile names a
+   * population, and a number you cannot open is a number you have to take on trust. It
+   * filters the rows already loaded, so it is instant and cannot disagree with the tiles —
+   * both describe the same window, and only the tiles ever describe money. */
+  const [show, setShow] = useState<"all" | "verified" | "pending" | "unstated">("all");
   /* Whose sales.
      A deleted account's takings stay on the books — that is the ledger's answer and it is the
      right one — but they are not this account's trading, and totalling the two was how this
@@ -200,7 +215,13 @@ export function SalesPage() {
   );
 
   const all = sales.data?.items ?? [];
-  const rows = all;
+  const rows = useMemo(() => {
+    if (show === "verified") return all.filter((sale) => sale.verified_at);
+    if (show === "pending")
+      return all.filter((sale) => !sale.verified_at && !sale.rejected_at && !sale.blocked_at);
+    if (show === "unstated") return all.filter(unpriced);
+    return all;
+  }, [all, show]);
 
   const daily = useMemo(() => {
     // One bucket per day, capped so the axis stays readable — stated rather than silently
@@ -229,10 +250,9 @@ export function SalesPage() {
     return points;
   }, [all, days]);
 
-  // Sales that carry a figure at all. Everything about the *average* is computed over these
-  // — a sale with no stated price is not a cheap sale, and averaging it in says it was.
-  const priced = useMemo(() => all.filter((sale) => !unpriced(sale)), [all]);
-  const unpricedCount = all.length - priced.length;
+  // `unpriced` still marks the rows in the table (the *paid* column prints "not stated"
+  // rather than $0.00); the counting moved to the summary, which does it over the whole
+  // window instead of the rows this page happens to have loaded.
 
   const shortfalls = useMemo(() => all.filter(delta), [all]);
   // No shortfall and no quote are different facts. Reporting "every sale paid what was
@@ -259,7 +279,6 @@ export function SalesPage() {
   // while our session is live is not waiting on the clock, it is waiting on our sign-out, and
   // counting it as "overdue" (which is what happened once its 1-hour window elapsed) points
   // the operator at the buyer instead of at the fix.
-  const blocked = unverified.filter((sale) => sale.blocked_at).length;
   const onTheClock = unverified.filter((sale) => !sale.blocked_at);
   const pending = onTheClock.filter(
     (sale) => !sale.verification_deadline_at || Date.parse(sale.verification_deadline_at) > nowMs,
@@ -568,7 +587,33 @@ export function SalesPage() {
                 start date read as a calendar boundary the page does not have. `ariaLabel` keeps
                 the group named for a screen reader, which has no pressed segment to look at.
                 Each segment carries the span it means, for a hover. */}
+            {/* The slice, then the window: what these rows are, then over what period. */}
             <span className="ml-auto shrink-0">
+              <Segmented
+                value={show}
+                onChange={(value) => setShow(value as typeof show)}
+                ariaLabel="Show which sales"
+                options={[
+                  { value: "all", label: "All", title: "Every sale in this window" },
+                  {
+                    value: "verified",
+                    label: "Verified",
+                    title: "Sales the buyer has confirmed",
+                  },
+                  {
+                    value: "pending",
+                    label: "Pending",
+                    title: "Agreed, still inside the verification window",
+                  },
+                  {
+                    value: "unstated",
+                    label: "Not stated",
+                    title: "Confirmed sales whose buyer never named an amount",
+                  },
+                ]}
+              />
+            </span>
+            <span className="shrink-0">
               <Segmented
                 value={range}
                 onChange={setRange}
@@ -593,33 +638,64 @@ export function SalesPage() {
           left the table a handful of rows tall and nothing ever overflowed to scroll. */}
       <PageFill>
         <div className="flex flex-col gap-3">
-          <Grid cols={4}>
+          <Grid cols={5}>
             <Stat
               label="Sales"
               value={summary.data?.count ?? 0}
               icon={<Icon.Sales size={13} {...ICON} />}
               loading={summary.isLoading}
+              // The count is every sale on the books in this window, priced or not — an
+              // unpriced sale is a sold account. What is *money* is on the two tiles beside
+              // it, so this one no longer repeats the pending count they own.
               sub={
-                overdue > 0 || blocked > 0
-                  ? [
-                      `${pending} inside the window`,
-                      overdue > 0 ? `${overdue} overdue` : null,
-                      blocked > 0 ? `${blocked} blocked` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : `${pending} still inside the verification window`
+                summary.data
+                  ? `${summary.data.verified_count} confirmed${
+                      summary.data.unpriced_count
+                        ? ` · ${summary.data.unpriced_count} name no amount`
+                        : ""
+                    }`
+                  : undefined
               }
             />
+            {/* Received, and not-yet-received, as two figures rather than one.
+                `net` was the sum of every sale in the window, which answers *what was agreed*
+                and gets read as *what came in* — they differ by every sale still inside its
+                verification window, which is money a buyer can still refuse. One tile cannot
+                say both, so it stopped trying. Adjustments ride with the verified figure
+                because a correction is only ever made against money already counted. */}
             <Stat
-              label="Net"
-              value={summary.data?.net_display ?? "—"}
+              label="Verified"
+              value={money((summary.data?.verified_cents ?? 0) + (summary.data?.adjustments_cents ?? 0))}
               tone="good"
               icon={<Icon.Money size={13} {...ICON} />}
               loading={summary.isLoading}
               sub={
                 summary.data
-                  ? `gross ${money(summary.data.gross_cents)}${summary.data.adjustments_cents !== 0 ? ` · adjustments ${money(summary.data.adjustments_cents)}` : ""}`
+                  ? `${summary.data.verified_count} sale${summary.data.verified_count === 1 ? "" : "s"} the buyer confirmed${
+                      summary.data.adjustments_cents !== 0
+                        ? ` · adjustments ${money(summary.data.adjustments_cents)}`
+                        : ""
+                    }`
+                  : undefined
+              }
+            />
+            <Stat
+              label="Pending"
+              value={money(summary.data?.pending_cents ?? 0)}
+              tone={overdue > 0 ? "warn" : undefined}
+              icon={<Icon.Clock size={13} {...ICON} />}
+              loading={summary.isLoading}
+              sub={
+                summary.data
+                  ? [
+                      `${summary.data.pending_count} still inside the window`,
+                      overdue > 0 ? `${overdue} overdue` : null,
+                      summary.data.blocked_count > 0
+                        ? `${summary.data.blocked_count} blocked (${money(summary.data.blocked_cents)})`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
                   : undefined
               }
             />
@@ -637,25 +713,24 @@ export function SalesPage() {
                     : `every sale paid what was quoted (${quotedCount} compared)`
               }
             />
+            {/* *Average sale* stood here and is gone at the operator's request. It was one
+                number over two populations — real money divided by a count that included every
+                sale whose buyer never named a figure — and the honest version of it needed a
+                footnote longer than the tile. What it was reaching for is on *Verified* and
+                *Not stated*, each said plainly. */}
             <Stat
-              label="Average sale"
-              // Averaged over the sales that *have* a price, not over every row.
-              //
-              // The server's `gross / count` divides real money by a count that includes
-              // sales whose buyer never stated an amount — 140 of them from BOT - STAR on
-              // this machine, which pulled the figure from $0.72 to $0.55 and made a
-              // parser's silence look like a collapse in what accounts are worth.
-              value={money(
-                priced.length
-                  ? Math.round(priced.reduce((sum, sale) => sum + sale.net_cents, 0) / priced.length)
-                  : 0,
-              )}
-              icon={<Icon.Up size={13} {...ICON} />}
+              label="Not stated"
+              value={summary.data?.unpriced_count ?? 0}
+              icon={<Icon.Alert size={13} {...ICON} />}
               loading={summary.isLoading}
               sub={
-                unpricedCount
-                  ? `gross, over ${priced.length} priced · ${unpricedCount} stated no amount`
-                  : "gross, across the whole window"
+                summary.data?.unpriced_count
+                  ? `sales with no amount — real, and not $0${
+                      summary.data.unpriced_verified_count === summary.data.unpriced_count
+                        ? " · all confirmed"
+                        : ` · ${summary.data.unpriced_verified_count} confirmed`
+                    }`
+                  : "every sale in this window names its price"
               }
             />
           </Grid>
@@ -752,7 +827,12 @@ export function SalesPage() {
               getKey={(row) => row.id}
               totals
               searchPlaceholder="Number, buyer or country"
-              title={`${rows.length} sale${rows.length === 1 ? "" : "s"}`}
+              // Names the slice when one is pressed. The tiles above always describe the whole
+              // window, so a table showing 25 rows under a tile reading 734 has to say which
+              // of the two is narrower and why — otherwise it reads as the ledger losing rows.
+              title={`${rows.length} sale${rows.length === 1 ? "" : "s"}${
+                show === "all" ? "" : ` · ${show === "unstated" ? "not stated" : show}`
+              }`}
               loading={sales.isLoading}
               error={sales.error}
               onRetry={() => sales.refetch()}

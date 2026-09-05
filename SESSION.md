@@ -10,7 +10,7 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-09-05, 05:30 local (2026-09-04 23:30Z)
+## Where this stands · 2026-09-05, 06:10 local (2026-09-05 00:10Z)
 
 *Read from `data/app.db` (read-only), not from memory. Replace this block each session
 rather than appending to it; the dated entries below are the history.*
@@ -28,8 +28,8 @@ rather than appending to it; the dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, **three commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, and §140) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
-| **Tests** | **1,183 — 1,178 passed, 5 skipped, 0 failed** across **101 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Branch** | `dev`, **four commits ahead of `origin/dev`** (`e3fe2eb` §138, `b3a1a88` §139, `1fa5796` §140, and §141) and not pushed. `origin/dev` and `origin/main` are level at `602fb50` (PR #12) — everything through §137 is merged. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,202 — 1,197 passed, 5 skipped, 0 failed** across **102 files**. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc --noEmit` and `npm run build` all clean |
 | **Schema head** | `d3f81a6c05b7` in code *and* in the database. **39 migrations** |
 | **CI** | The `server` job runs ~7 min per matrix leg (3.12 and 3.14). It was 23 min until §110 |
@@ -12240,3 +12240,100 @@ one is not only static assets.
 `app/web/src/features/inventory/InventoryPage.tsx` · `app/web/src/api/client.ts` ·
 `tests/test_the_drawer_reads_the_files_themselves.py` (new) · `docs/API.md` ·
 `docs/DATABASE.md` · `docs/DECISIONS.md` · `docs/UI-UX.md` · `README.md` · `SESSION.md`.
+
+---
+
+## 141 · 2026-09-05 — Money that was agreed, read as money that arrived
+
+**Asked:** the Sales page shows `BOT - STAR` / *Not stated* — treat that as real history, not
+broken data. Find where historical sales are actually stored and why they may not all be
+showing. Split verified from pending revenue, count unpriced sales separately, remove
+*Average sale*, and make the same true of `/dashboard`.
+
+### What the investigation found, and did not find
+
+The brief asked me to look for an archive, a legacy schema, soft-deleted rows, a second store,
+a migration that never ran. **None of that exists.** One `sales` table, 734 rows, no
+`deleted_at`, no orphan buyers, no null `buyer_id`, three writers (`settlement`,
+`manual_sales`, `reconciliation`), no file-based ledger anywhere. `BOT - STAR` is a seeded
+buyer row like the other three and its 144 sales are ordinary rows. Nothing had been dropped,
+so nothing needed a compatibility layer — saying so plainly is part of the answer.
+
+What *was* wrong was three things about how those rows are read.
+
+**The window.** `/sales` defaulted to the last thirty days — three lines under a module
+docstring that says *"The date range is always explicit and always displayed: the predecessor
+hid history behind a config date and nobody noticed (**C8**)"*. The page defaulted to **three
+days**, which is **79 of 734 sales and $52.30 of $430.14**. Both now mean all of it, and the
+narrow windows are still one click away.
+
+**The money.** Every total was `SUM(price_cents)` over the window — *what was agreed* — sitting
+under a currency symbol, where it reads as *what came in*. They differ by every sale still
+inside its verification window, which the buyer can still refuse:
+
+| | agreed | received | still owed |
+|---|---:|---:|---:|
+| Sales page, whole book | $430.14 | **$414.94** | $14.50 (+$0.70 blocked) |
+| Dashboard, "Earned today" | $17.00 | **$1.80** | $15.20 |
+
+The dashboard was the worse of the two: a tile saying *Earned today $17.00* against $1.80
+actually confirmed. `/sales/summary` now returns `verified_*`, `pending_*`, `blocked_*` and
+`rejected_*`, and the four **partition the window exactly** — counts and cents both, which is
+the test that keeps money from going missing between them.
+
+**The zero.** 144 sales carry `price_cents = 0` because BOT - STAR confirms on an inline
+button, which is not message text. The table already drew a dash over them; the API underneath
+was still formatting `$0.00`, so the two disagreed about the same rows. `price_display` now
+says **"not stated"**, and the CSV leaves the cell empty the way it already did for an absent
+quote.
+
+### What the page says now
+
+Tiles: **Sales · Verified · Pending · Paid under quote · Not stated**. *Average sale* is gone
+by request — it was one number over two populations, and the honest version needed a footnote
+longer than the tile; what it reached for is on *Verified* and *Not stated*, each said plainly.
+
+`status` and `priced` filters were added to `/sales` so a figure on a tile can be opened as
+rows rather than only described. In the UI that is **one** segmented control — *All · Verified
+· Pending · Not stated* — and **not** the Filters panel, which came off this page at the
+operator's request and stays off.
+
+### What was already right
+
+Worth recording, because the brief assumed otherwise and I nearly wrote it up as broken:
+**pagination has never affected the totals.** The page fetches every page in a loop and the
+tiles come from the summary, both over the whole window — a previous session fixed exactly
+that. `BOT - STAR` was never normalised away, its display name is its own, and its rows were
+always in the table. Criteria 5, 6, 8, 13 and 15 needed no work.
+
+### Verified
+
+Nineteen new tests. The load-bearing ones are the partition (`verified + pending + blocked +
+rejected == count`, and the same for cents) and the pair that makes the two screens agree —
+the dashboard's *money outstanding* is asserted equal to the Sales page's pending + blocked,
+which is one definition in two places and nothing made them agree before.
+
+**1,202 tests across 102 files** (1,197 pass, 5 skipped, 0 failed). `ruff check`,
+`ruff format`, `tsc --noEmit` and `npm run build` all clean. Every figure quoted above was read
+from `data/app.db`, not computed by hand.
+
+Not driven in a browser — no Playwright here and both routes are behind the vault cookie, so
+the endpoints were called in-process against the real ledger and the UI verified from source.
+**The server needs a restart**: the splits, the filters and the default window are all Python.
+
+### Left open
+
+* **`gross_cents` still exists and still means "agreed".** It is what the old tile summed, kept
+  under its own name so nothing that reads it changes meaning. Anything new should ask for
+  `verified_cents`.
+* **The revenue chart and the per-buyer cards are still gross.** They describe the window, not
+  a settlement state, which is defensible — but they are the last two places where one figure
+  spans both.
+
+### Files
+
+`app/server/api/routes/sales.py` · `app/server/api/schemas.py` ·
+`app/server/services/reporting.py` · `app/web/src/features/sales/SalesPage.tsx` ·
+`app/web/src/features/dashboard/DashboardPage.tsx` · `app/web/src/api/client.ts` ·
+`tests/test_the_ledger_is_the_whole_ledger.py` (new) · `docs/API.md` · `docs/UI-UX.md` ·
+`README.md` · `docs/DECISIONS.md` · `docs/TECHNOLOGY.md` · `SESSION.md`.

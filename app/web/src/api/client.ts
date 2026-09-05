@@ -1775,6 +1775,24 @@ export type SalesSummary = {
   /** Sales in the window whose buyer never stated an amount. A zero total is only
    *  meaningful next to this. */
   unpriced_count: number;
+  /** …of which the buyer has confirmed. An unpriced sale still settles, so "verified" and
+   *  "carries money" are two different questions. */
+  unpriced_verified_count: number;
+
+  /* Money by what has actually happened to it. `gross_cents` is all of it added together,
+     which answers *what was agreed* and reads as *what came in*; these do not. */
+  /** Confirmed by the buyer — the money that is actually received. */
+  verified_cents: number;
+  verified_count: number;
+  /** Agreed, still inside its verification window, and still refusable. */
+  pending_cents: number;
+  pending_count: number;
+  /** On sales a run could not finish — a frozen account, a refused hand-over. */
+  blocked_cents: number;
+  blocked_count: number;
+  /** On sales the buyer refused outright. */
+  rejected_cents: number;
+  rejected_count: number;
   /** Sales in the window not traceable to an account this app still holds. */
   elsewhere_count: number;
   /**
@@ -1815,7 +1833,11 @@ export type JobRow = {
 
 export type DashboardOut = {
   sold_today: number;
+  /** Everything sold in the last 24h, whatever has happened to it since — *what was
+   *  agreed*. Beside it, the half the buyer has actually confirmed. */
   earned_today_cents: number;
+  verified_today_cents: number;
+  verified_week_cents: number;
   sold_week: number;
   earned_week_cents: number;
   unreviewed_unknowns: number;

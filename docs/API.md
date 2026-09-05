@@ -408,21 +408,41 @@ one-way door.
 ### Sales and money
 
 ```
-GET    /sales                    ?from=&to=&buyer=&country=&verified=&seller=&page=
+GET    /sales                    ?from=&to=&buyer=&country=&seller=&status=&priced=&page=
                                  each row carries `verification_deadline_at`, `verified_at`
                                  and `blocked_at` — the last set when the buyer will not verify
                                  while our session is live (TG GET's active-session "wait 24
                                  hours"), so the Window reads "blocked — sign out". CSV too.
                                  `seller=here` narrows to the accounts this app still holds; a
                                  deleted account's sales stay on the books by design, and
-                                 without this they read as the current account's trading
+                                 without this they read as the current account's trading.
+                                 `status` ∈ verified · pending · blocked · rejected, and
+                                 `priced` ∈ priced · unstated — the same definitions the
+                                 summary counts with, so a figure on a tile opens as rows.
+                                 An unrecognised value selects everything: a typo in a URL
+                                 must not read as "there are no sales".
+                                 **`price_display` is `"not stated"`, never `"$0.00"`,** for a
+                                 sale whose buyer named no amount
+                                 **Omitting `from` means all of it.** It used to mean the last
+                                 30 days — the **C8** bug this module's own docstring says it
+                                 exists to avoid — so the total silently shrank each day as
+                                 the window slid forward over real history
 GET    /sales/summary            ?from=&to=&seller=  → {count, gross_cents, net_cents,
-                                 quoted_*, adjustments_cents, unpriced_count, elsewhere_count,
-                                 per_buyer[], per_country[]}. Takes the same `seller` filter as
-                                 the list, or the tiles describe a different population from
-                                 the table under them. `elsewhere_count` is what was earned
-                                 through accounts no longer held; `unpriced_count` is the
-                                 sales whose buyer never named an amount (BOT - STAR)
+                                 verified_*, pending_*, blocked_*, rejected_*, quoted_*,
+                                 adjustments_cents, unpriced_count, unpriced_verified_count,
+                                 elsewhere_count, per_buyer[], per_country[]}. Takes the same
+                                 `seller` filter as the list, or the tiles describe a different
+                                 population from the table under them.
+                                 **Money is split by what has happened to it.** `gross_cents`
+                                 is every sale added together — *what was agreed* — and reads
+                                 as *what came in*; the two differ by every sale still inside
+                                 its verification window, which a buyer can still refuse.
+                                 `verified_*` is received, `pending_*` is owed, and the four
+                                 states partition the window exactly (counts and cents both).
+                                 `elsewhere_count` is what was earned through accounts no
+                                 longer held; `unpriced_count` is the sales whose buyer never
+                                 named an amount (BOT - STAR: 144 of them here, all confirmed,
+                                 contributing to no money total at all)
 GET    /sales/{id}/receipt       the raw buyer confirmation, verbatim
                                  Built, and no caller in app/web/src/ — §130
 POST   /sales/{id}/verify        marks the buyer's credit as observed               (B18)
@@ -437,7 +457,11 @@ POST   /sales/{id}/adjust        {delta_cents, reason} — a signed row, never a
                                  verify/unverify only, by request
 GET    /sales/export.csv         ?from=&to=   (no secrets; phones masked by default)
 GET    /reports/reconciliation   sales without a sign-out, sign-outs without a sale
-GET    /reports/dashboard        the tiles: sold today/week, unreviewed, money outstanding
+GET    /reports/dashboard        the tiles: sold today/week, unreviewed, money outstanding.
+                                 `earned_*_cents` is what was **agreed** in the window;
+                                 `verified_*_cents` is what the buyer has **confirmed**. The
+                                 tile leads with the second — on the operator's own database
+                                 the first read $17.00 where $1.80 had been received
 GET    /reports/decay            dead-rate over time, per country                   (M9)
                                  Built, and no caller in app/web/src/ — §130
 GET    /reports/otp              login-code success per country                     (R3)

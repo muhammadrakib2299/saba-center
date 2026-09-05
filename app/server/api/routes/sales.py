@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import case, func, select
+from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Session
 
 from ...domain.errors import NotFoundError
@@ -24,10 +25,73 @@ from ..schemas import Page, SaleAdjustRequest, SaleOut, SalesSummaryOut
 
 router = APIRouter(tags=["sales"])
 
+#: What `price_source` says when the buyer confirmed a sale without ever naming a figure.
+#: BOT - STAR's offer arrives on an inline button, which is not message text, so 144 real
+#: sales on this machine carry no amount. They are sales; they are not zero-pound sales.
+UNSTATED = "unstated"
+
+
+def _verified() -> object:
+    return Sale.verified_at.is_not(None)
+
+
+def _rejected() -> object:
+    return Sale.rejected_at.is_not(None)
+
+
+def _blocked() -> object:
+    return Sale.blocked_at.is_not(None), Sale.rejected_at.is_(None)
+
+
+def _pending() -> object:
+    """Agreed, and none of the three verdicts has landed. Not "unverified": a rejected sale
+    is not pending, and a blocked one is not waiting on anybody."""
+    return (
+        Sale.verified_at.is_(None),
+        Sale.rejected_at.is_(None),
+        Sale.blocked_at.is_(None),
+    )
+
+
+def _status_clause(status: str):
+    """One definition of each state, used by the table filter and by the tiles above it.
+
+    They were never written down twice, because they were never written down once — the page
+    counted `verified_at is not null` in one place and the API summed everything in another,
+    and nothing made them agree.
+    """
+    from sqlalchemy import and_
+
+    if status == "verified":
+        return _verified()
+    if status == "rejected":
+        return _rejected()
+    if status == "blocked":
+        return and_(*_blocked())
+    if status == "pending":
+        return and_(*_pending())
+    # An unrecognised value selects everything rather than nothing: a typo in a URL should
+    # not silently empty the ledger.
+    return sa_true()
+
+
+#: How far back "no `from_` given" reaches. Far enough to mean *all of it*: this table is
+#: the ledger, and a caller that names no window is asking for the history, not for a month
+#: of it. It used to be 30 days — which is the very thing **C8** records as the predecessor's
+#: bug, three lines under a docstring that says the range is always explicit. Nothing on this
+#: machine predates 2026-08, so ten years is "everything" with room to spare.
+_ALL_TIME_DAYS = 3650
+
 
 def _range(from_: str | None, to: str | None) -> tuple[datetime, datetime]:
+    """The window, always explicit — including when the caller did not name one.
+
+    A default that silently truncates is worse than no default: the page still draws a total,
+    the operator still reads it as *the* total, and the number shrinks every day as the window
+    slides forward over their own history. Callers that genuinely want a month say so.
+    """
     end = datetime.fromisoformat(to) if to else utcnow()
-    start = datetime.fromisoformat(from_) if from_ else end - timedelta(days=30)
+    start = datetime.fromisoformat(from_) if from_ else end - timedelta(days=_ALL_TIME_DAYS)
     return start, end
 
 
@@ -38,6 +102,8 @@ def list_sales(
     buyer: str | None = None,
     country: str | None = None,
     seller: str | None = None,
+    status: str | None = None,
+    priced: str | None = None,
     page: int = 1,
     page_size: int = 50,
     session: Session = Depends(db_session),
@@ -52,6 +118,9 @@ def list_sales(
 
     A number that is not connected is not an error: it selects nothing, which is the honest
     answer to "what did this account earn" about an account the app does not hold.
+
+    ``status`` and ``priced`` narrow the same population the summary reports on, so a figure
+    on a tile can be clicked back to the rows behind it rather than only described.
     """
     start, end = _range(from_, to)
     stmt = (
@@ -63,6 +132,12 @@ def list_sales(
         stmt = stmt.where(Buyer.key == buyer)
     if country:
         stmt = stmt.where(Sale.account_country_iso == country.lower())
+    if status:
+        stmt = stmt.where(_status_clause(status))
+    if priced == "priced":
+        stmt = stmt.where(Sale.price_source != UNSTATED)
+    elif priced == "unstated":
+        stmt = stmt.where(Sale.price_source == UNSTATED)
     if seller == "here":
         stmt = stmt.where(reconciliation.earned_here())
     elif seller:
@@ -95,7 +170,16 @@ def list_sales(
                 dial_code=dial_code_for(sale.account_country_iso),
                 buyer=buyer_key,
                 price_cents=sale.price_cents,
-                price_display=format_cents(sale.price_cents),
+                # "not stated", not "$0.00". The row model is the only description of this
+                # sale some consumer will ever see, and a currency-formatted zero asserts the
+                # buyer paid nothing — which is a different claim from "the buyer never said".
+                # The Sales table already drew a dash here; the API was still saying $0.00
+                # underneath it, so the two disagreed about the same 144 rows.
+                price_display=(
+                    "not stated"
+                    if sale.price_source == UNSTATED
+                    else format_cents(sale.price_cents)
+                ),
                 quoted_price_cents=sale.quoted_price_cents,
                 price_source=sale.price_source,
                 sold_at=sale.sold_at,
@@ -135,7 +219,14 @@ def summary(
     elif seller:
         window = (*window, reconciliation.earned_by(seller))
 
-    total_count, gross, quoted, quoted_count, quoted_paid, unpriced_total = session.execute(
+    (
+        total_count,
+        gross,
+        quoted,
+        quoted_count,
+        quoted_paid,
+        unpriced_total,
+    ) = session.execute(
         select(
             func.count(Sale.id),
             func.coalesce(func.sum(Sale.price_cents), 0),
@@ -149,7 +240,7 @@ def summary(
                 func.sum(case((Sale.quoted_price_cents.is_not(None), Sale.price_cents), else_=0)),
                 0,
             ),
-            func.coalesce(func.sum(case((Sale.price_source == "unstated", 1), else_=0)), 0),
+            func.coalesce(func.sum(case((Sale.price_source == UNSTATED, 1), else_=0)), 0),
         ).where(*window)
     ).one()
 
@@ -167,7 +258,7 @@ def summary(
     # figure — its offer is on an inline button, which is not message text — so 140 real
     # sales sum to 0 and read as "earned nothing" beside two buyers that state their amounts.
     # The count is what lets the UI print "not stated" rather than "$0.00".
-    unpriced_sum = func.coalesce(func.sum(case((Sale.price_source == "unstated", 1), else_=0)), 0)
+    unpriced_sum = func.coalesce(func.sum(case((Sale.price_source == UNSTATED, 1), else_=0)), 0)
 
     per_buyer = [
         {
@@ -234,9 +325,43 @@ def summary(
         or 0
     )
 
+    # Money by what has actually happened to it. `gross` answers "what was agreed"; read as
+    # "what came in" it overstates by every sale still inside its verification window — and
+    # that is exactly how a tile labelled with a currency symbol gets read.
+    def _money(*clauses) -> tuple[int, int]:
+        count, cents = session.execute(
+            select(
+                func.count(Sale.id),
+                func.coalesce(func.sum(Sale.price_cents), 0),
+            ).where(*window, *clauses)
+        ).one()
+        return int(count or 0), int(cents or 0)
+
+    verified_count, verified_cents = _money(_verified())
+    pending_count, pending_cents = _money(*_pending())
+    blocked_count, blocked_cents = _money(*_blocked())
+    rejected_count, rejected_cents = _money(_rejected())
+    unpriced_verified = (
+        session.scalar(
+            select(func.count(Sale.id)).where(
+                *window, Sale.price_source == UNSTATED, Sale.verified_at.is_not(None)
+            )
+        )
+        or 0
+    )
+
     return SalesSummaryOut(
         from_=start,
         to=end,
+        verified_cents=verified_cents,
+        verified_count=verified_count,
+        pending_cents=pending_cents,
+        pending_count=pending_count,
+        blocked_cents=blocked_cents,
+        blocked_count=blocked_count,
+        rejected_cents=rejected_cents,
+        rejected_count=rejected_count,
+        unpriced_verified_count=int(unpriced_verified),
         elsewhere_count=int(elsewhere),
         by_source=by_source,
         count=int(total_count or 0),
@@ -309,7 +434,9 @@ def export_csv(
                 sale.account_country_iso or "",
                 buyer_key,
                 sale.quoted_price_cents if sale.quoted_price_cents is not None else "",
-                sale.price_cents,
+                # Empty, the same way an absent quote is empty on the line above. A `0` here
+                # is a figure, and this column has none — `price_source` says which.
+                "" if sale.price_source == UNSTATED else sale.price_cents,
                 sale.price_source,
                 sale.verification_deadline_at.isoformat() if sale.verification_deadline_at else "",
                 sale.verified_at.isoformat() if sale.verified_at else "",

@@ -463,10 +463,26 @@ it into a live-price screen made a current-price surface read as half a stock re
 
 ### 4.5 Sales
 
-- A date range that is **always visible and always applied** (**C8**), defaulting to 30 days
-  with "all time" one click away.
-- Totals: count, gross, promised, adjustments, net. Per-buyer cards with the buyer's **own**
-  balance/pending beside our figure (**B31**).
+- A date range that is **always visible and always applied** (**C8**), **defaulting to all of
+  it** (2026-09-05, §141). It defaulted to three days, which is the right window for *did last
+  night get paid* and the wrong one for the page that is meant to be the record: three days was
+  79 of 734 sales here, and a narrow default reads as an empty ledger rather than a filtered
+  one. The API had the same bug more quietly — omitting `from` meant thirty days, so the total
+  shrank every day as the window slid forward. Both mean everything now.
+- **Money is split by what happened to it, never summed into one figure** (§141). *Verified* is
+  what the buyer confirmed; *Pending* is agreed, still inside its window, and still refusable.
+  A single *Net* tile answered *what was agreed* and was read as *what came in* — on the
+  operator's own books that is $430.14 against $414.94 received, and on the dashboard $17.00
+  against $1.80. Tiles: **Sales · Verified · Pending · Paid under quote · Not stated**.
+- **"Not stated" is a state, not a zero.** BOT - STAR confirms a sale on an inline button,
+  which is not message text, so 144 real confirmed sales here carry no amount. They count as
+  sales and move no money total. *Average sale* stood where *Not stated* now does and was
+  removed by request: it was one number over two populations, and the honest version needed a
+  footnote longer than the tile.
+- **Show: All · Verified · Pending · Not stated** beside the range — one control, not the
+  Filters panel that came off this page by request. Each tile names a population and this is
+  how it opens; it filters rows already loaded, so it cannot disagree with the tiles above.
+- Per-buyer cards with the buyer's **own** balance/pending beside our figure (**B31**).
 - Table: date · phone (masked) · country · buyer · **quoted** · **paid** · verification
   (Verified ✓ / Pending) · **Window** · price source (`bot` / `parsed` — legacy rows visibly
   different, **F4**) · receipt.

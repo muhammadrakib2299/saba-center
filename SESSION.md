@@ -29,11 +29,11 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); seven commits past it — `a54be96` (§166, D62), `0614186` (§167, D63), `05fd939` (§168), `99f083b` (§169, D64), `895ab66` (§170, D65), `3aa83f6` (§172, D67) and §171 (D66) — **committed locally and not pushed**: the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Branch** | `dev`, level with `main`. PR #15 *dev → main* merged at 13:39 local (`f2c559a`) with the eleven commits of §166–§173, the two follow-ups and the CI fix — pushed from 07:07Z when the operator said *push all and keep tracking until deployment*. The local `main` was fetched forward to the merge. Nothing is unpushed except this note's own commit |
 | **Tests** | **1,463 — 1,457 passed, 5 skipped, 1 failed** across **124 files** — §171's own run, in two halves; the one failure was §170's own test, whose expected order was not guaranteed within a second — fixed in the same commit, 27 passed on the re-run. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean (build 10.6 s) |
 | **Schema head** | `f3a8b2c9d4e1` in code; the database is at `e9c4d7f21a58`, because the operator restarted the app at 02:43 local on this working tree before the follow-up existed (§166). The next start applies it. **46 migrations** |
-| **CI** | Green on `f929f61` and `429da6d` (PR #14, 2026-09-05 19:27Z–19:57Z): `secrets`, `server (py3.12)` ~13 min, `server (py3.14)` ~13 min, `web`. §166's own run is recorded in §166. The `server` legs take ~13 min each now, against ~7 in §110–§149 — worth a look at what the suite grew |
+| **CI** | Green on `4654582`: the push run (34019064982, 07:24Z–07:38Z: secrets 7 s, server (py3.12) 14 min, server (py3.14) 13 min, web 30 s) and PR #15's own run (34019067095, the same four legs, green; the first push's run on c5be1d5 was red on py3.12 — §170's clock-tie test, fixed in 4654582). The `server` legs still take ~13 min each — worth a look at what the suite grew |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
 | **The machine** | 8 GB. With Chrome open the suite errors on Argon2id memory and Node cannot allocate a heap (§164); close the browser before the gates |
 

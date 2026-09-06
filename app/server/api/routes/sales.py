@@ -426,6 +426,7 @@ def summary(
 def export_csv(
     from_: str | None = None,
     to: str | None = None,
+    seller: str | None = None,
     reveal: bool = False,
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
@@ -433,7 +434,9 @@ def export_csv(
     """Phones are masked unless the operator explicitly asks otherwise.
 
     Leading =, +, - and @ are escaped: the export carries counterparty-authored text and a
-    spreadsheet would otherwise treat it as a formula.
+    spreadsheet would otherwise treat it as a formula. ``seller`` takes the list's shapes, so
+    the file is the rows on the screen (§175): the page shows the accounts the app holds, and
+    a download that quietly carried a deleted account's sales too would not be the page.
     """
     import csv
     import io
@@ -441,12 +444,18 @@ def export_csv(
     from fastapi.responses import StreamingResponse
 
     start, end = _range(from_, to)
-    rows = session.execute(
+    stmt = (
         select(Sale, Buyer.key)
         .join(Buyer, Buyer.id == Sale.buyer_id)
         .where(Sale.sold_at >= start, Sale.sold_at <= end)
-        .order_by(Sale.sold_at.desc())
-    ).all()
+    )
+    if seller == "here":
+        stmt = stmt.where(reconciliation.earned_here())
+    elif seller == "none":
+        stmt = stmt.where(reconciliation.earned_by_nobody())
+    elif seller:
+        stmt = stmt.where(reconciliation.earned_by(seller))
+    rows = session.execute(stmt.order_by(Sale.sold_at.desc())).all()
 
     def safe(value: object) -> str:
         text = "" if value is None else str(value)

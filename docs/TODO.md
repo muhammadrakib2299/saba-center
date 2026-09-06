@@ -7,7 +7,13 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-06** (SESSION.md §173 — **five sellable rows, and why a run took none**:
+Last updated: **2026-09-06** (SESSION.md §175 — **the page shows the accounts the app holds**:
+*All Accounts* on Sales, the Dashboard and the CSV export mean every account the app holds;
+sales through accounts since deleted stay on the books and off the page. §174 — **a window
+that ended says when**: the Sales
+table's Window column shows the clock a sale was verified or refused at, and since when a
+blocked one is blocked, on every screen that draws a sale. §173 — **five sellable rows, and
+why a run took none**:
 a sellable row another device is signed in to says when Telegram lets it be signed out.
 §171 — **a sale reads the same on every screen**. The
 Sold view, the Sales table and the account drawer draw a sale in one vocabulary — Buyer ·

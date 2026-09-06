@@ -564,7 +564,8 @@ GET    /sales                    ?from=&to=&buyer=&country=&seller=&status=&pric
                                  and `blocked_at` — the last set when the buyer will not verify
                                  while our session is live (TG GET's active-session "wait 24
                                  hours"), so the Window reads "blocked — sign out". CSV too.
-                                 `seller` takes four shapes: omitted (every sale), `here`
+                                 `seller` takes four shapes: omitted (every sale on the
+                                 books — the API's shape; no page uses it since §175), `here`
                                  (through any account this app still holds — a signed-out
                                  one included, since its row and history stay), `none`
                                  (through no account: reconstructed from a deleted account's
@@ -616,7 +617,8 @@ POST   /sales/{id}/unverify      clears it again — the mirror, for one marked 
 POST   /sales/{id}/adjust        {delta_cents, reason} — a signed row, never an edit (B19).
                                  No UI door since 2026-09-01: the Sales actions column is
                                  verify/unverify only, by request
-GET    /sales/export.csv         ?from=&to=   (no secrets; phones masked by default)
+GET    /sales/export.csv         ?from=&to=&seller=   (no secrets; phones masked by default);
+                                 `seller` takes the list's shapes, so the file is the page
 GET    /reports/reconciliation   sales without a sign-out, sign-outs without a sale
 GET    /reports/dashboard        the tiles: sold today/week, unreviewed, money outstanding.
                                  `earned_*_cents` is what was **agreed** in the window;

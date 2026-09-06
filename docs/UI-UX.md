@@ -156,6 +156,8 @@ two days. A standing item leaves when it is fixed, on its page.*
 
 *Answer "is anything wrong, and what is worth doing now" in five seconds.*
 
+- Scoped to the accounts the app holds since §175, like the Sales page: a deleted account's
+  sales are the ledger's, not this screen's.
 - Tiles: **Sellable** (with country spread) · **Sold today** (count + $, promised vs paid) ·
   **Best opportunity** (*"21 TH accounts · TG-Lion pays $0.55 · ≈ $11.55"*) · **Needs
   attention** (unknown transcripts, quarantine, stuck offers).
@@ -720,7 +722,9 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
   a feed of every move a buyer made in the window, newest first, one line each — the buyer,
   the country, the new price stamped ▲ green or ▼ red, the old one struck through, the
   difference, how long ago — under a count per buyer and a bar per day, in a panel of fixed
-  height that scrolls (the page grew with the list, the operator said). A click traces that
+  height that scrolls (the page grew with the list, the operator said; 300 px since §176, down
+  from 440, because the pair took most of the screen and the matrix sat under the fold). A
+  click traces that
   country. Fed by `GET /prices/moves`, refetched the moment the stream says `price.updated`,
   so a move lands here within seconds; the window (24h · 7d · 30d · 90d) is shared with the
   chart beside it. It was drawn first as a monitor strip — a spike per move on a flat line
@@ -801,7 +805,13 @@ it into a live-price screen made a current-price surface read as half a stock re
   by name — *Md. Rakib*, *All Accounts* — **names only since 2026-09-06 (§169)**, at the
   operator's request: the counts, the *connected / signed out* word and the *default* mark came
   off the options, the picker narrowed to fit a name, and the *Not traceable to an account*
-  choice went with them (those sales are inside *All Accounts*). The "Every sale / Sold by
+  choice went with them. ***All Accounts* is every account the app holds** (2026-09-06, §175):
+  it had been the API's omitted shape, every sale on the books, and on the operator's machine
+  that put 779 sales sold through Telegram accounts since deleted from the app — their offers
+  name nobody — under a page that shows one connected account; the operator opened it, saw
+  them, and asked why. Those sales stay on the books and the API still serves them with
+  `seller` omitted or `none`; the page, the Dashboard and the CSV export show the accounts the
+  app holds. The "Every sale / Sold by
   this app" segments are gone since §159: on the operator's machine the signed-out account's
   744 sales still counted as "sold by this app" (its row is still held), the picker was hidden
   (one account connected), and the footer said "64 sold by this app" about `source = app` —
@@ -817,7 +827,11 @@ it into a live-price screen made a current-price surface read as half a stock re
   buyer_history` until §171) · receipt. The same words, cells and tones as Inventory's Sold view
   (**D66**), because they are the same rows read from two directions.
 - **Window** is what the buyer said it would take, counted down: *5.5h left*, amber under an
-  hour, then *overdue 2h* in red. Until it closes a paid figure is a promise, not a balance,
+  hour, then *overdue 2h* in red. **A window that ended says when** (2026-09-06, §174): a
+  verified sale reads the clock it was confirmed at in green with *verified · 17h ago* under
+  it, a refused one the same in red, a blocked one *since 5 Sep 08:15* under its red line —
+  the cell read "—" for both, and the operator asked for the time. The Sold view and the
+  drawer share the cell, so they say it too. Until it closes a paid figure is a promise, not a balance,
   and a sale still pending after it is the one that needs a person. The column had been
   described here as "Pending with countdown" for several revisions while the table drew a
   static pill; it exists as of 2026-08-31.

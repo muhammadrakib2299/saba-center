@@ -156,6 +156,29 @@ def test_the_sales_summary_splits_the_window_by_account(client, data_dir) -> Non
     assert client.get("/api/v1/sales", params={"seller": "here"}).json()["total"] == 2
 
 
+def test_the_export_follows_the_scope(client, data_dir) -> None:
+    """The file is the rows on the screen — a deleted account's sales are not smuggled in."""
+    unlock(client)
+    with session_scope() as session:
+        seed_buyers(session)
+        connect(session, OLD, "old", default=True)
+        connect(session, NEW, "new")
+    with session_scope() as session:
+        _sell_through(session, OLD, CREDITED)
+        _sell_through(session, NEW, SECOND)
+    with session_scope() as session:
+        sellers.delete_account(session, OLD, actor="operator")
+
+    def rows(**params) -> int:
+        text = client.get("/api/v1/sales/export.csv", params=params).text
+        return len([line for line in text.splitlines()[1:] if line.strip()])
+
+    assert rows() == 2, "no scope: the API's shape, everything"
+    assert rows(seller="here") == 1, "the page's shape: the accounts the app holds"
+    assert rows(seller=NEW) == 1
+    assert rows(seller="none") == 1, "the deleted account's sale is still on the books"
+
+
 def test_a_buyer_reports_its_sales_per_account(client, data_dir) -> None:
     unlock(client)
     with session_scope() as session:

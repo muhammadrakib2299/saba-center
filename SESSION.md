@@ -29,11 +29,11 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); seven commits past it — `a54be96` (§166, D62), `0614186` (§167, D63), `05fd939` (§168), `99f083b` (§169, D64), `895ab66` (§170, D65), `3aa83f6` (§172, D67) and §171 (D66) — **committed locally and not pushed**: the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Branch** | `dev`, level with `main`. PR #15 *dev → main* merged at 13:39 local (`f2c559a`) with the eleven commits of §166–§173, the two follow-ups and the CI fix — pushed from 07:07Z when the operator said *push all and keep tracking until deployment*. The local `main` was fetched forward to the merge. Nothing is unpushed except this note's own commit |
 | **Tests** | **1,463 — 1,457 passed, 5 skipped, 1 failed** across **124 files** — §171's own run, in two halves; the one failure was §170's own test, whose expected order was not guaranteed within a second — fixed in the same commit, 27 passed on the re-run. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean (build 10.6 s) |
 | **Schema head** | `f3a8b2c9d4e1` in code; the database is at `e9c4d7f21a58`, because the operator restarted the app at 02:43 local on this working tree before the follow-up existed (§166). The next start applies it. **46 migrations** |
-| **CI** | Green on `f929f61` and `429da6d` (PR #14, 2026-09-05 19:27Z–19:57Z): `secrets`, `server (py3.12)` ~13 min, `server (py3.14)` ~13 min, `web`. §166's own run is recorded in §166. The `server` legs take ~13 min each now, against ~7 in §110–§149 — worth a look at what the suite grew |
+| **CI** | Green on `4654582`: the push run (34019064982, 07:24Z–07:38Z: secrets 7 s, server (py3.12) 14 min, server (py3.14) 13 min, web 30 s) and PR #15's own run (34019067095, the same four legs, green; the first push's run on c5be1d5 was red on py3.12 — §170's clock-tie test, fixed in 4654582). The `server` legs still take ~13 min each — worth a look at what the suite grew |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
 | **The machine** | 8 GB. With Chrome open the suite errors on Argon2id memory and Node cannot allocate a heap (§164); close the browser before the gates |
 
@@ -15012,3 +15012,83 @@ second sale the later time, and Linux listed it first, which is right. Each such
 one clock reading now, and every time the news orders by is tie-broken by the row's id
 (`AuditEvent`, `PriceAlert` joined `Sale`). 19 passed locally across the two notification
 files; the run on this push is the one PR #15 merges on.
+
+## 174 · 2026-09-06 — A window that ended says when
+
+**The operator, at 13:50 local, on `/sales`:** *"lots of accounts verified, rejected — in that
+Window column the row needs the time also, like when rejected, when verified."*
+
+The Window column counted a pending sale down and read "—" once the sale was verified or
+refused: the state was two cells to the left, and the moment it happened was nowhere on the
+row. The shared cell (`components/sale.tsx`, **D66**) now says when a window ended: a verified
+sale shows the clock it was confirmed at in green with *verified · 17h ago* under it, a
+refused one the same in red, and a blocked one keeps its red line with *since 5 Sep 08:15*
+under it — the same two-line shape as *Sold*. The Sales table, Inventory's Sold view and the
+account drawer draw the one cell, so all three say it. The column's tooltip says so.
+
+### Verified
+
+```
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 9.63s
+```
+
+Web only; no Python changed. **Files.** `web/src/components/sale.tsx`,
+`features/sales/SalesPage.tsx`, `features/inventory/InventoryPage.tsx` (the tooltip), `UI-UX.md`,
+`TODO.md`. Committed locally; `main` is at PR #15 and does not have this yet.
+
+## 175 · 2026-09-06 — The page shows the accounts the app holds
+
+**The operator, at 14:05 local:** *"On `/profile` only one account is connected, but on
+`/sales`, when I select All Accounts, extra data shows — why? Only the connected accounts'
+information should show, that's it."*
+
+**Why.** *All Accounts* was the API's omitted scope — every sale on the books. On this machine
+that is 905 sales, and 126 of them went through the one connected account. The other 779 went
+through three Telegram accounts the operator deleted from the app on the 4th and 5th
+(`seller.deleted`, six audit rows); a deleted account's sales stay on the books by design
+(**D56**, `sellers.delete_account` keeps them), but their offers now name nobody, and the
+messages they were reconstructed from went with the accounts — 725 of the 818 chat-read sales
+have no message anywhere. **D56** had already offered them as a fourth choice, *not traceable
+to an account*; §169 dropped that choice at the operator's request and folded them into *All
+Accounts*, which is where they were seen.
+
+**What was built.** *All Accounts* is `here` — every account the app holds — on the Sales page,
+the Dashboard's sold-today and thirty-day figures, and the CSV export, which gained the list's
+`seller` shapes so the file is the page. The orphan sales stay on the books, and the API still
+serves them with `seller` omitted or `none`. On this machine the Sales page now opens on 126
+sales under *All Accounts* and the same 126 under *Md. Rakib*.
+
+### Verified
+
+```
+pytest  tests/test_the_pages_follow_the_connected_account.py (one more: the export)
+        · test_docs_match_the_build.py · test_the_ui_reaches_the_backend.py       16 passed
+ruff check app tests                      All checks passed!
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 8.37s
+```
+
+The whole suite was not re-run for this: one route gained a filter it already had elsewhere,
+and the machine has the browser open. **Files.** `api/routes/sales.py`;
+`features/sales/SalesPage.tsx`, `features/dashboard/DashboardPage.tsx`;
+`tests/test_the_pages_follow_the_connected_account.py`; `API.md`, `UI-UX.md`, `DECISIONS.md`
+(a note under D56), `TODO.md`. Committed locally.
+
+## 176 · 2026-09-06 — The Prices panels take less of the screen
+
+**The operator, in the same message:** *"`/prices` — need to fix the UI layout; both the graph
+and the table take too much height."*
+
+The two panels stood 440 px tall (§172's follow-up), which on the operator's screen was most
+of the viewport, with the matrix — the page's reason — under the fold. Both are 300 px now,
+the feed's day bars 40 px instead of 64, its summary strip tighter, and the matrix 520 px
+instead of 560. Web only.
+
+```
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 8.37s
+```
+
+**Files.** `features/prices/PricePulse.tsx`, `features/prices/PricesPage.tsx`, `UI-UX.md`.
+Committed locally, with §175.

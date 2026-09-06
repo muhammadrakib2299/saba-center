@@ -1165,6 +1165,12 @@ pair of figures beside the all-time one. **Reconsider if:** the app ever sells t
 accounts at once as a matter of course — then a page's scope may want to be a *team* of accounts
 rather than one, and the picker becomes a multi-select.
 
+*Sharpened 2026-09-06 (§175): the page's widest scope is* here *— every account the app holds
+— never the API's omitted shape. The operator deleted three Telegram accounts from the app,
+opened* All Accounts*, and found the 779 sales that had gone through them; "only connected
+accounts' information". Those sales stay on the books; the Sales page, the Dashboard and the
+CSV export no longer show them.*
+
 ### D57 — The account is ours alone before it is handed over, and never after
 
 *2026-09-05, from the forensics on six refused sales. Reverses **Q10** for one moment.*

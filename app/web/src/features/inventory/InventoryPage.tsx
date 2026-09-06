@@ -1092,7 +1092,7 @@ export function InventoryPage() {
       key: "sold_window",
       header: "Window",
       title:
-        "How long the buyer said it would take, and how much of it has gone. Money inside the window is not yours yet; a sale still pending after it has run out is the one to chase.",
+        "How long the buyer said it would take, and how much of it has gone. Money inside the window is not yours yet; a sale still pending after it has run out is the one to chase. A verified or refused sale shows when it ended.",
       width: "124px",
       sortable: true,
       value: (row) => windowSort(saleOf(row)),

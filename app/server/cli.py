@@ -623,7 +623,9 @@ def _open_when_listening(host: str, port: int, timeout: float = 60.0) -> None:
     a race it loses on every cold start. Uvicorn imports FastAPI, SQLAlchemy and Telethon,
     ``lifespan`` then applies any pending migration, reclaims stale leases, runs settlement
     recovery, seeds the buyers and backfills channel handles, and only after all of that is
-    the port bound. The browser arrived seconds earlier and showed *connection refused*.
+    the port bound. **Measured on this laptop: 7.26 s from launch to the port answering** --
+    so the browser sat on *connection refused* for seven seconds, not the one or two the
+    estimate assumed, and that was with the virtualenv already built.
 
     Nothing was broken, which is what made it bad: the app's first impression was an error
     page, and the remedy is to already know to press F5. On the machine `start.bat` was

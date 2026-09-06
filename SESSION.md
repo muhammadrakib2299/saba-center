@@ -15182,7 +15182,14 @@ start "" http://127.0.0.1:8765
 That is a race, and on a cold start it lost every time. Uvicorn imports FastAPI, SQLAlchemy and
 Telethon; `lifespan` then applies any pending migration, reclaims stale leases, runs settlement
 recovery, seeds the buyers and backfills channel handles — and only after all of that is the port
-bound. The browser had been at the address for seconds and showed *connection refused*.
+bound. The browser had been at the address the whole time, showing *connection refused*.
+
+**How long, measured rather than guessed: 7.26 seconds.** An end-to-end run against the real
+`serve --open` — a throwaway harness that replaced `webbrowser.open` inside the server process
+through a `sitecustomize.py` on `PYTHONPATH`, and sampled the port every 50 ms — timed this
+laptop's cold start at **7.26 s from launch to the port answering**. That is how long the old
+`start` sat on an error page: not the second or two the estimate assumed, but seven, every
+time, on a machine that had already built its virtualenv.
 
 Nothing was broken, which is what made it bad: the app's first impression was an error page, and
 the remedy is to already know to press F5. On the machine §177 built `start.bat` for, nobody
@@ -15221,7 +15228,17 @@ pytest  tests/test_the_browser_waits_for_the_port.py                     9 passe
 pytest  (full suite, 1,482 collected)                        exit 0, no failures
 ruff check app tests                                         All checks passed!
 ruff format --check app tests                                220 files already formatted
+
+end-to-end, real `serve --open` on a scratch data dir:
+        port answered after                                  7.26 s
+        browser opened after                                 7.26 s
+        opened while the port was refusing                   false
+        url                                                  http://127.0.0.1:<port>
 ```
+
+The end-to-end harness is not kept: it boots a real uvicorn and costs eight seconds, which the
+suite should not pay on every run for two lines of wiring. The number it produced is the point,
+and it is written down above.
 
 The suite had to build this laptop's `.venv` first — it had none, which is the condition
 §177 exists for, and `start.bat`'s own first-run path is what created it.

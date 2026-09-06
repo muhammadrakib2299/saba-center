@@ -407,6 +407,38 @@ _DEAD_SESSION_MARKERS = (
 )
 
 
+def refresh_seller_dialogs(session: Session, scan_id: int) -> dict | None:
+    """Write a completed scan's counts onto the connected account's card (D63).
+
+    ``seller_accounts.dialogs`` was a snapshot taken on connect — the Chats · Bots · Groups ·
+    Channels · Unread figures — and nothing refreshed it, so a card said *40 unread* about a
+    morning long gone. A scan stores every conversation with its type, its archived flag and
+    its unread count, which is the same vocabulary; the card follows the newest scan.
+    """
+    scan = session.get(ConversationScan, scan_id)
+    if scan is None or scan.seller_account_id is None:
+        return None
+    seller = session.get(SellerAccount, scan.seller_account_id)
+    if seller is None:
+        return None
+    rows = session.scalars(
+        select(AccountConversation).where(AccountConversation.scan_id == scan_id)
+    ).all()
+    kinds: Counter[str] = Counter(str(row.conversation_type) for row in rows)
+    dialogs = {
+        "total": len(rows),
+        "private": kinds.get("person", 0),
+        "bots": kinds.get("bot", 0),
+        "groups": kinds.get("group", 0) + kinds.get("supergroup", 0),
+        "channels": kinds.get("channel", 0),
+        "archived": sum(1 for row in rows if row.is_archived),
+        "unread": sum(int(row.unread_count or 0) for row in rows),
+    }
+    seller.dialogs = dialogs
+    seller.dialogs_at = utcnow()
+    return dialogs
+
+
 def _is_dead_session(exc: Exception) -> bool:
     text = f"{type(exc).__name__} {exc}".lower()
     return any(marker in text for marker in _DEAD_SESSION_MARKERS)

@@ -84,6 +84,10 @@ class BuyerEvent:
     verification_seconds: int | None = None
     detail: str = ""
     raw: str = ""
+    code: str = ""
+    """The six characters TG GET hands back with a spam refusal (``🔓 : TGX0gQ``), verbatim.
+    Kept because it is the one thing the buyer gives us about an account it has just taken and
+    refused; what it unlocks is not documented anywhere the buyer has written (**Q17**)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,10 +246,22 @@ _BOTSTAR_CONFIRMED = re.compile(
     r"congratulations,?\s*(?:the\s+)?number\s*\+?(?P<phone>\d{6,15})\s+confirmed", re.I
 )
 
-#: 📵 | The number +584146015673 🇻🇪 is rejected due to spam!
-_BOTSTAR_SPAM = re.compile(
-    r"number\s*\+?(?P<phone>\d{6,15})[^\n]{0,24}?is\s+rejected\s+due\s+to\s+spam", re.I
+#: 📵 | The number +584146015673 🇻🇪 is rejected due to spam!          (BOT - STAR)
+#: 📵 | Number +447932325217 🇬🇧 rejected due to spam!  🔓 : TGX0gQ      (TG GET)
+#:
+#: Two buyers, one refusal, and the second one was invisible. TG GET drops the "is", and the
+#: pattern demanded it — so seventeen of these on the operator's record carried no event kind
+#: at all, every sale behind them stayed *pending*, and every account stayed *sold*. TG GET
+#: sends it by **editing its own receipt**: the bubble that said "Account received … Price
+#: ( 0.40 )" becomes this one a few seconds to a minute later, after the buyer has signed in
+#: with our code and Telegram has told it the account is spam-limited. The run has usually
+#: signed out and moved on by then, which is why a run now reads back for it (**D62**).
+_SPAM_REFUSAL = re.compile(
+    r"number\s*\+?(?P<phone>\d{6,15})[^\n]{0,24}?(?:is\s+)?rejected\s+due\s+to\s+spam", re.I
 )
+
+#: The code TG GET hands back with a spam refusal. Kept verbatim on the event.
+_UNLOCK_CODE = re.compile(r"🔓\s*[:：]\s*(?P<code>[A-Za-z0-9]{4,16})")
 
 #: ❕ The account cannot be confirmed because the bot session with the number has been
 #: removed +584248888865!
@@ -416,12 +432,16 @@ def parse_event(text: str) -> BuyerEvent | None:
             raw=raw,
         )
 
-    if (m := _BOTSTAR_SPAM.search(raw)) is not None:
+    if (m := _SPAM_REFUSAL.search(raw)) is not None:
+        unlock = _UNLOCK_CODE.search(raw)
+        code = unlock.group("code") if unlock is not None else ""
         return BuyerEvent(
             EventKind.REJECTED,
             normalise_phone(m.group("phone")),
-            detail="refused as spam",
+            price_cents=0,
+            detail="refused as spam" + (f"; 🔓 {code}" if code else ""),
             raw=raw,
+            code=code,
         )
 
     if (m := _BOTSTAR_CONFIRMED.search(raw)) is not None:
@@ -453,6 +473,10 @@ _ID = re.compile(r"(?:account\s+)?id[:\s|]*?(\d{5,})", re.I)
 _VERIFIED_COUNT = re.compile(r"verified\s+accounts?\s*[:\-]?\s*(\d+)", re.I)
 _UNVERIFIED_COUNT = re.compile(r"unverified\s+accounts?\s*[:\-]?\s*(\d+)", re.I)
 _TOTAL_BALANCE = re.compile(r"total\s+balance\s*[:\-]?\s*([\d.,]+\s*\$?)", re.I)
+#: 💵 Your user account in the robot: / 👤ID: 1425822773 / 💰 Your balance: 0$   (BOT - STAR)
+#: Seventy-one of these sat on one account's record unread, and the Buyers card said *not
+#: read* about a buyer that answers every /coin with its books.
+_YOUR_BALANCE = re.compile(r"your\s+balance\s*[:\-]?\s*([\d.,]+\s*\$?)", re.I)
 _BALANCE_SELL = re.compile(r"balance\s+sell\s*\|?\s*([\d.,]+\s*(?:USD|\$)?)", re.I)
 _TOTAL_SELL = re.compile(r"total\s+sell\s*:?\s*\[?\s*(\d+)", re.I)
 _RANK = re.compile(r"rank\s*[:\|]?\s*([A-Za-z0-9]+)", re.I)
@@ -468,7 +492,7 @@ def parse_balance(text: str) -> BuyerBalance | None:
         return None
     raw = text.strip()
 
-    balance = _TOTAL_BALANCE.search(raw) or _BALANCE_SELL.search(raw)
+    balance = _TOTAL_BALANCE.search(raw) or _BALANCE_SELL.search(raw) or _YOUR_BALANCE.search(raw)
     verified = _VERIFIED_COUNT.search(raw)
     total_sell = _TOTAL_SELL.search(raw)
     if balance is None and verified is None and total_sell is None:

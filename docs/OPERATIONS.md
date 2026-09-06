@@ -101,6 +101,16 @@ different problem from a stale number. Then hit its own refresh and check the lo
 disagrees with the buyer's list is an announcement from weeks ago; the command should win
 (**D26**), and its own per-buyer refresh will restore it.
 
+**A run failed at pre-flight with *The key is not registered in the system*.** Telegram's
+`AUTH_KEY_UNREGISTERED`: our session was terminated from another device that holds the number —
+which is what a buyer who was handed the account does, and what TG GET's own login did to
+`+447585086117` four minutes after verification had called it *alive* (§168). Nothing reached
+the buyer, and the console's *Buyer* column says so: *Not contacted*. The run queues a
+verification, and Telegram's own answer — *holds no authorisation* — quarantines the pair
+(**D41**); the hourly possession sweep does the same if it gets there first, as it did that
+night at 21:47Z. Before importing an old folder, expect this: a number the record already knows
+as handed over arrives with *Handed over before* on its note. Read the note before ticking it.
+
 **An account was signed out that should not have been.** It is gone; there is no recovery.
 What remains is forensics, and they exist: `matched_marker_id`, `rules_version`, the
 transcript, the audit event. Fix the marker, run the danger report against the corpus to see
@@ -156,6 +166,8 @@ waiting out a full period.
 | `seller_health` | Every 5 min | A cheap `whoami` per connected account, so a sign-out shows within minutes. The operator's own durable accounts only — never stock |
 | `sync_prices_all` | Every `price_refresh_seconds` (hourly), and before every run | Buyer-bot prices and capacity per buyer, plus a full channel re-read; alerts on drops (at `price_drop_alert_percent`), disappearances, parse failures |
 | `sync_buyer_books` | Hourly, and once on connect | Each connected account's own books at every buyer it has an observed route to — balance, buyer-side account id, verified/unverified counts, rank. Per account, since a buyer keeps separate books for each; the buyer's word, never our ledger (**D24**) |
+| `sync_buyer_history` | Every `buyer_history_seconds` (5 min) | Each connected account's buyer conversations and price-channel posts on record — ninety days on connect, then only what came after the newest stored message (Telegram's own `min_id`, one request per chat that is usually empty). Reconciliation runs after every top-up that stored something, so a credit or a refusal reaches the Sales page within minutes (**D39**, **D63**) |
+| `seller_conversation_rescan` | Hourly | One `dialogs` read per connected account, as its own scan task: the Conversations tab, the chat counts and the unread figures on the profile follow the account rather than the day it was connected (**D63**) |
 | `release_abandoned_sales` | Every 15 min | Gives back accounts reserved by a hand-sale nobody finished. Opening the *Sell by hand* drawer reserves the account (`offered`) so no run and no second tab can take it mid-sale; closing the tab instead of the drawer leaves that reservation behind, and without this the number never returns to stock. Releases only — a reservation that became a sale is never touched, and a fate recorded meanwhile (frozen, banned) is left alone |
 | `check_proxies` | Hourly when idle, before every run | First **retires** every exit no held account dials through, in its own committed transaction; then dials only the exits in service. Health transitions, breaker state. Retirement is not deletion — the row holds a sealed credential and is named by offers — and attaching an account puts one straight back |
 | `reconcile_all` | Every 6 h | Internal integrity **and**, once the seller client reads buyer history (P2), the buyers' own figures both directions (**D24**). A placeholder today — it reports it has nothing to pull rather than pretending |
@@ -163,7 +175,7 @@ waiting out a full period.
 | `purge_sessions` | Daily | Shreds revoked `.session` copies past retention; sidecars kept (**B22**) |
 | `backup` | Daily | Encrypted DB + vault archive, retention applied |
 | `prune_login_history` | Daily | Drops `login_events` rows older than `login_history_days` (default 365). The counters on each person's row — sign-ins, failures, first and last — are kept for ever |
-| `possession_sweep` | Hourly, needs the vault | The Waiting fate's clock (**D57**, **D59**): a *sessions* wait whose day is up is released and its `end_other_sessions` task queued; a *twofa_reset* wait is asked of Telegram again (`reset_cloud_password`) and only its *ok* puts the account back; a wait with no kind is released and re-verified. Also queues one `end_other_sessions` task for every sellable account another device is signed in to, once Telegram's day-old rule allows it. Nothing dials in the sweep itself |
+| `possession_sweep` | Hourly, needs the vault | The Waiting fate's clock (**D57**, **D59**): a *sessions* wait whose day is up is released and its `end_other_sessions` task queued; a *twofa_reset* wait is asked of Telegram again (`reset_cloud_password`) and only its *ok* puts the account back; a wait with no kind is released and re-verified. Also queues one `end_other_sessions` task for every sellable account another device is signed in to, once Telegram's day-old rule allows it. Nothing dials in the sweep itself. A task that finds the session revoked — *the authorization has been invalidated* — queues a verification (**D41**) and stops, rather than dying three times an hour |
 
 Every job writes a row the Dashboard reads, so a silently dead job shows as an ageing
 timestamp rather than an absence.

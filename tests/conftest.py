@@ -45,6 +45,9 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("TGSELL_DATA_DIR", str(target))
     monkeypatch.setenv("TGSELL_PASSPHRASE", TEST_PASSPHRASE)
     monkeypatch.setenv("TGSELL_WORKER_ENABLED", "false")
+    # A live run listens for a late refusal after its last account (D62). Sixty real seconds
+    # per run would be the whole suite's budget; the read-back itself still happens once.
+    monkeypatch.setenv("TGSELL_RUN_LISTEN_SECONDS", "0")
     monkeypatch.delenv("TGSELL_IMPORT_ALLOWED_ROOTS", raising=False)
 
     from app.server import config

@@ -45,6 +45,7 @@ from ..schemas import (
     PriceChangeOut,
     PriceHistoryOut,
     PriceIngestRequest,
+    PriceMoveOut,
     PriceRowOut,
     PriceSyncOut,
     ReconcileInternalOut,
@@ -207,6 +208,20 @@ def price_changes(
 ) -> list[PriceChangeOut]:
     """The last move per buyer × country inside the window, newest first — the ▲ / ▼ marks."""
     return [PriceChangeOut(**row) for row in price_history.changes(session, hours=hours)]
+
+
+@router.get("/prices/moves", response_model=list[PriceMoveOut])
+def price_moves(
+    hours: int = 24 * 7,
+    limit: int = 400,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> list[PriceMoveOut]:
+    """Every move inside the window, newest first, whichever country — the pulse strip."""
+    return [
+        PriceMoveOut(**row, country_name=country_name(row["country_iso"]))
+        for row in price_history.moves(session, hours=hours, limit=limit)
+    ]
 
 
 @router.get("/prices/sparklines", response_model=dict[str, list[int]])
@@ -794,6 +809,7 @@ def live_run(
                 handover_ack=offer.handover_ack_at is not None,
                 sign_out_required=bool(offer.sign_out_required),
                 signed_out=bool(offer.signed_out),
+                contacted=offer.sent_at is not None,
                 detail=offer.error_detail,
                 dry_run=bool(offer.dry_run),
                 sale=(

@@ -36,6 +36,7 @@ import {
   money,
   problemOf,
 } from "../../components/ui";
+import { SourceCell, VerifiedPill, WhenCell, Window, type SaleLike } from "../../components/sale";
 
 export function AccountDrawer({
   phone,
@@ -107,6 +108,31 @@ export function AccountDrawer({
 
   const sellable = data && !["sold", "quarantined"].includes(data.availability);
 
+  /* The sale that ended this account, in the Sales page's own words (D66, §171). The drawer
+     carried nothing about it: the list joined the sale (§147) and the detail never did, so
+     opening a sold row showed a buyer-less, price-less account. A frozen account's drawer
+     says its sale was refused, which is what the *frozen* stamp means (D62). */
+  const buyers = useQuery({
+    queryKey: ["buyers"],
+    queryFn: () => api.buyers(),
+    enabled: !!data?.sold_at,
+  });
+  const soldTo = data?.sold_to
+    ? (buyers.data?.find((buyer) => buyer.key === data.sold_to)?.display_name ?? data.sold_to)
+    : null;
+  const sale: SaleLike | null = data?.sold_at
+    ? {
+        sold_at: data.sold_at,
+        verified_at: data.sold_verified_at,
+        rejected_at: data.sold_rejected_at,
+        blocked_at: data.sold_blocked_at,
+        verification_deadline_at: data.sold_deadline_at,
+        price_cents: data.sold_price_cents ?? 0,
+        quoted_price_cents: data.sold_quoted_cents,
+        unpriced: data.sold_unpriced,
+      }
+    : null;
+
   return (
     <Drawer
       title={<span className="font-mono">+{phone}</span>}
@@ -159,6 +185,45 @@ export function AccountDrawer({
           <IdentityCard account={data} phone={phone} />
 
           <ReadinessSection phone={phone} />
+
+          {sale && (
+            <Section title="Sale" icon={<Icon.Sales size={13} {...ICON} />}>
+              <Row label="Buyer">{soldTo ?? "—"}</Row>
+              <Row label="Quoted">
+                {data.sold_quoted_cents !== null ? (
+                  <span className="font-mono tabular-nums">{money(data.sold_quoted_cents)}</span>
+                ) : (
+                  "—"
+                )}
+              </Row>
+              <Row label="Paid">
+                {data.sold_unpriced ? (
+                  <span title="The buyer confirmed without stating an amount. It is not zero — it is unknown.">
+                    not stated
+                  </span>
+                ) : (
+                  <span className="font-mono tabular-nums">{money(data.sold_price_cents ?? 0)}</span>
+                )}
+              </Row>
+              <Row label="Verified">
+                <span className="inline-flex flex-wrap items-center gap-2">
+                  <VerifiedPill sale={sale} size="sm" />
+                  <Window sale={sale} nowMs={Date.now()} />
+                </span>
+              </Row>
+              <Row label="Source">
+                <SourceCell source={data.sold_source} />
+              </Row>
+              <Row label="Sold">
+                <WhenCell value={data.sold_at as string} />
+              </Row>
+              <Row label="Session">
+                {data.sold_signed_out
+                  ? "signed out — the session file is gone"
+                  : "still signed in — the sale is not finished"}
+              </Row>
+            </Section>
+          )}
 
           <Section title="Account" icon={<Icon.Users size={13} {...ICON} />}>
             <Row label="Country">

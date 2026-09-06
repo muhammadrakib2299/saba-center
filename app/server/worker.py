@@ -566,12 +566,54 @@ async def _seller_conversation_scan(payload: dict[str, Any]) -> dict[str, Any]:
             processed=total,
             updated=total,
         )
+        # The chat counts on the profile card — Chats · Bots · Groups · Channels · Unread —
+        # came from the snapshot taken on connect and never moved; a scan holds the same
+        # facts, fresher (D63).
+        from .services.conversations import refresh_seller_dialogs
+
+        refresh_seller_dialogs(session, scan_id)
     return {
         "scan_id": report["scan_id"],
         "total": report["total"],
         "counts": report["counts"],
         "linked": report.get("linked", {}),
     }
+
+
+@handler("seller_conversation_rescan")
+def _seller_conversation_rescan(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Hourly: queue a conversation scan for every connected, active account that is not
+    already being scanned. Nothing dials here — each scan is its own task (D63)."""
+    from sqlalchemy import or_ as _or
+
+    from .domain.errors import ConflictError
+    from .infra.models import SellerAccount
+    from .services.conversations import create_seller_scan
+
+    queued: list[str] = []
+    with session_scope() as session:
+        rows = session.scalars(
+            select(SellerAccount).where(
+                SellerAccount.authorized.is_(True),
+                SellerAccount.active.is_(True),
+                _or(
+                    SellerAccount.cooldown_until.is_(None),
+                    SellerAccount.cooldown_until <= utcnow(),
+                ),
+            )
+        ).all()
+        for row in rows:
+            try:
+                scan = create_seller_scan(session, row.id)
+            except ConflictError:
+                continue
+            enqueue(
+                session,
+                "seller_conversation_scan",
+                {"scan_id": scan.id, "store_details": False},
+            )
+            queued.append(row.phone)
+    return {"queued": queued}
 
 
 @handler("sync_price_channels")

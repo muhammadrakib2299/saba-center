@@ -112,6 +112,29 @@ attention, in warning amber, and was read as a count of numbers twice — which 
 is. What wants attention is in the bell, which is built to hold it. Detail opens in a **drawer** over the list, so filters
 and scroll position survive.
 
+**The bell carries news; the pages carry states** (2026-09-06, **D65**, §170). The bell used
+to list every standing state — *59 numbers could not become accounts*, *13 tasks gave up*, *6
+replies nobody has read*, *37 sales inside the buyer's window* — rebuilt every minute and
+marked new whenever a count moved. The operator opened it to five permanent worries and *3
+new* every hour, and asked why. Two kinds of item now, told apart by `kind` on the feed:
+
+- **News** — what happened in the last two days, newest first, each with a time and read
+  once: a run finished (*offered · booked · failed*, one click to its console), a buyer
+  refused accounts after the hand-over (the numbers named), a buyer credited money (the sum;
+  a buyer that names no amount *confirmed*), an import finished (taken in · already held ·
+  could not become accounts), numbers Telegram refused (with the reason), a buyer cut a price
+  (louder where we hold stock). This is what the badge counts.
+- **Standing states** — what is in the way: listed under the news, one quiet line each (title
+  · count · chevron, the sentence on hover), and never counted as new, because a count that
+  climbs from 59 to 60 on every import is the same worry with a new number. A *critical* one
+  is the exception: counted, ringed, drawn in full at the top. An *info* state — money inside
+  its window — is the Dashboard's *What is in the way* panel's and not the bell's at all.
+  *Money past the buyer's window* is a new warning state: the one pending sale a person has
+  something to do about, and until now the Sales tile's *overdue* count and nothing more.
+
+The Dashboard panel shows states only. The footer says what the list is: *News from the last
+two days. A standing item leaves when it is fixed, on its page.*
+
 ## 3. Shared components
 
 | Component | Behaviour |
@@ -193,9 +216,27 @@ could not be read. Not derived: *BOT - STAR* → *Bot star* is a rule, but *TG G
 is a preference, so it is a column an operator edits on the Buyers page. `NULL` falls back to
 the display name, so a buyer added later reads correctly without anyone remembering it exists.
 
-On **Sold**, the three columns about stock — *Ready*, *Health*, *Worth* — give way to five
-about the sale: **Buyer · Price · Paid · How · Sold**. They said nothing about a number that
-has already gone, and the row carried no sale facts at all until §147.
+On **Sold**, the three columns about stock — *Ready*, *Health*, *Worth* — give way to seven
+about the sale, in the Sales page's own words and order (**D66**, 2026-09-06, §171): **Buyer ·
+Quoted · Paid · Verified · Window · Source · Sold**. *Verified* is the four-state stamp
+(*verified · pending · blocked · refused*), *Window* the buyer's own clock counted down,
+*Source* reads *run · by hand · buyer's chat*, *Sold* is the day, the clock and how long ago,
+and the number's mark answers *is the money confirmed* rather than repeating the tab. The
+stock columns said nothing about a number that has already gone, and the row carried no sale
+facts at all until §147; until §171 it read *Buyer · Price · Paid · How · Sold*, with *Paid* a
+state (*paid · waiting*) where the Sales page's *Paid* is money and its state *Verified*
+(*verified · pending*), no quote — so a sale paid under quote looked like any other — and no
+window, so a sale past the buyer's clock read *waiting* for ever. **The drawer of a sold
+account has a *Sale* section** with the same seven facts and whether the session is gone; the
+detail never carried the sale before, so opening a sold row showed a buyer-less, price-less
+account. A frozen account's drawer says its sale was refused, which is what *frozen* means.
+
+**A sellable row another device is signed in to says when it can be sold** (2026-09-06, §173):
+*shared · from 23:27* beside the stamp, in local time — Telegram lets a session sign the other
+devices out a day after it began (**D57**), the hourly sweep does it then, and until then a run
+to a buyer that requires sole possession skips the row and says so in the Sell modal. The
+tooltip had said this and the row had not; the operator ticked five sellable rows, a run took
+none, and asked why.
 
 **Note** is two or three words, typed in the table and saved on blur. `PATCH /accounts/{phone}`
 has taken `notes` since P0; what it never had was a place on a *list*, which is exactly when a
@@ -354,7 +395,9 @@ table's summary line — *"N accounts · $X on this page · N ready"* — went w
 already selected and the Ready column beside it said the same things.
 
 The four fate tabs — **Banned · Frozen · Dead · Deleted** — are the operator's own verdict on
-stock that did not sell, and are a different axis from *availability*: each is a `quarantined`
+stock that did not sell (and, since **D62**, the buyer's: a number refused as spam after the
+hand-over lands under **Frozen** by itself, with a dated note in the drawer), and are a different
+axis from *availability*: each is a `quarantined`
 account carrying a `disposition`, so the tab filters on that (**D42**). They land after *Sold*
 and, like every bracketed tab, show only when a bucket holds something. *Set aside* is the
 generic remainder — `quarantined` minus the fated — so an account is never counted under two
@@ -552,7 +595,10 @@ it shows three things:
 - **The account it is on** — country, number, stage, and the elapsed time on that stage, so a
   five-minute wait for a receipt reads as *waiting on the buyer* rather than a hang. Beneath it
   the four dimensions side by side — **Account · Buyer · Verification · Revenue** — because they
-  answer different questions and one status field can only answer one (**D44**).
+  answer different questions and one status field can only answer one (**D44**). *Buyer* reads
+  **Not contacted** for an offer that failed before a message reached the buyer — a dead exit,
+  a session another device had already terminated (§168) — where it used to read *Answered*
+  about a buyer that never heard of the number.
 - **The timeline**, from the transcript the run wrote, offset from the first message. The login
   code is never in it: the hand-over reads *"«login code»"*, and a green line says *code received
   and submitted through the authorized flow* without ever showing the value.
@@ -641,7 +687,11 @@ and **Mark as read** on a reply the classifier could not place (`POST /offers/{i
 scrolls inside itself** — a TG-Lion receipt is six lines and a TG GET one is four, so two
 accounts of that used to push the table and the stop control off the top of the window. When
 an account is settled its panel reads **Signed out · session deleted**, because that deletion
-is the sale; the table column stays one word wide, because it is a column. The
+is the sale; the table column stays one word wide, because it is a column. A number the buyer
+hands back after that — TG GET's *rejected due to spam*, edited over its own receipt — reads
+**Refused** in the column and *Refused — refused as spam; 🔓 …* in the panel, with *Signed out ·
+session deleted* still beside it when that is what happened (**D62**); a connection that never
+completed reads **Failed**, not *Rejected*, because the buyer said nothing. The
 console also says which ticked accounts were never offered and why (held, already offered to this
 buyer, a full country, a dead exit), and why a *failed* run failed.
 
@@ -666,16 +716,44 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
 
 *New screen, and the reason revenue moves.*
 
+- **Price moves** (2026-09-06, **D64** → **D67**, §169 → §172). Above the matrix, on the left:
+  a feed of every move a buyer made in the window, newest first, one line each — the buyer,
+  the country, the new price stamped ▲ green or ▼ red, the old one struck through, the
+  difference, how long ago — under a count per buyer and a bar per day, in a panel of fixed
+  height that scrolls (the page grew with the list, the operator said). A click traces that
+  country. Fed by `GET /prices/moves`, refetched the moment the stream says `price.updated`,
+  so a move lands here within seconds; the window (24h · 7d · 30d · 90d) is shared with the
+  chart beside it. It was drawn first as a monitor strip — a spike per move on a flat line
+  per buyer — and the operator's verdict on three hundred moves a week drawn that way was
+  *"messy, boring, unreadable"*; a feed is the standard shape for a stream of events.
+- **What a country is worth** moved here from the Sales page on 2026-09-06 and is drawn by
+  **lightweight-charts** (TradingView's, **D67**): one stepped line per buyer, the last price
+  labelled on the right-hand scale, an arrow at every move with the new price beside it, a
+  crosshair that names every buyer's price at the hovered moment, wheel-zoom and drag-pan,
+  dates and clock times on the time scale. The theme is read from the CSS variables at mount
+  and again on every theme change, because a canvas cannot inherit them. The country is the
+  one moving most in the window; the four most active are chips, the rest a list, and
+  **clicking a matrix row, or a move in the feed, traces that country**. The sales made there
+  are counted in the footer and left to the Sales page; dotting them on the line was part of
+  what made the old chart unreadable.
+- **No alerts strip.** A *Needs a look* list of unreadable price lines stood here for an
+  afternoon (§170) and went at the operator's request (§172): the two lines on it — NewOne's
+  `+963 | Syrian  0.85$ | 🇸🇾` and BOT - STAR's `[ $0.7 | Quantity: +300000 ]` under its
+  `Saudi Arabia [ 🇸🇦 - +966 ]` header — are read by the parser now, and an alert about a line
+  the parser has since learned retires itself on the next pass that reads it. The bell's
+  quiet *Price lines that could not be read* item is what remains for a shape still unknown.
 - Full buyer × country grid: price, capacity, source, age, **direction** (a ▲ / ▼ beside a
   price that moved in the last day, with from → to and when in the tooltip — built
   2026-09-05, **D58**).
 - Per-country history sparkline — the *Trend* column, thirty daily closes of the best
-  buyer's price — and **click the row for the full chart**: every buyer's line for that
-  country as a step through time, with the sales made there dotted at the price paid.
+  buyer's price — and **click the row to trace it above** (§169).
 - **Opens on the countries we hold stock in**, with *All* one click away; a country nobody
   has priced readably shows *unreadable*, never `$0.00`.
 - **Live.** The page refetches every thirty seconds and the moment the server reads a new
-  price (`GET /events`); a dot in the header says *live*, *reconnecting* or *polling*.
+  price (`GET /events`); a dot in the header says *live*, *reconnecting* or *polling*. Since
+  **D63** the same stream carries the record, the sales that settle, the connected accounts,
+  the inventory rows, the buyers' books and finished syncs, so the profile, Sales, Buyers and
+  Inventory screens refetch the moment the fact lands rather than on their own clocks.
 - Parse failures at the top: raw text, which buyer, which format, and "fix the parser or enter
   it manually".
 - **Quote vs paid** panel: where confirmed sale prices differ from advertised ones beyond
@@ -689,46 +767,55 @@ it into a live-price screen made a current-price surface read as half a stock re
 
 ### 4.5 Sales
 
-- A date range that is **always visible and always applied** (**C8**), **defaulting to all of
-  it** (2026-09-05, §141). It defaulted to three days, which is the right window for *did last
-  night get paid* and the wrong one for the page that is meant to be the record: three days was
-  79 of 734 sales here, and a narrow default reads as an empty ledger rather than a filtered
-  one. The API had the same bug more quietly — omitting `from` meant thirty days, so the total
-  shrank every day as the window slid forward. Both mean everything now.
+- A date range that is **always visible and always applied** (**C8**), **defaulting to three
+  days** — again, since 2026-09-06 (§169), at the operator's request. §141 had moved it to
+  *All* so the page read as the record rather than an empty ledger (three days was 79 of 734
+  sales here); the operator checks this page the morning after a run, and three days is that
+  question. *All* is one click away, at the right of the toolbar, and every window still says
+  what it costs. The API still means everything when `from` is omitted (§141's fix stands).
 - **Money is split by what happened to it, never summed into one figure** (§141). *Verified* is
   what the buyer confirmed; *Pending* is agreed, still inside its window, and still refusable.
   A single *Net* tile answered *what was agreed* and was read as *what came in* — on the
   operator's own books that is $430.14 against $414.94 received, and on the dashboard $17.00
-  against $1.80. Tiles: **Sales · Verified · Pending · Paid under quote · Not stated**.
+  against $1.80. Tiles: **Sales · Verified · Pending · Refused · Paid under quote · Not
+  stated** — *Refused* since **D63**: a sale the buyer handed back is void, not pending, and
+  until **D62** nothing wrote the state it counts.
 - **"Not stated" is a state, not a zero.** BOT - STAR confirms a sale on an inline button,
   which is not message text, so 144 real confirmed sales here carry no amount. They count as
   sales and move no money total. *Average sale* stood where *Not stated* now does and was
   removed by request: it was one number over two populations, and the honest version needed a
   footnote longer than the tile.
-- **Show: All · Verified · Pending · Not stated** beside the range — one control, not the
-  Filters panel that came off this page by request. Each tile names a population and this is
-  how it opens; it filters rows already loaded, so it cannot disagree with the tiles above.
-- **What a country is worth, over time** (2026-09-05, **D58**). Below the revenue chart: each
-  buyer's advertised price for one country as a step line, and every priced sale there as a
-  dot at the price paid — a dot under its line is a buyer paying less than it promised, seen
-  where it happened. The four countries with the most sales in the window are one click
-  each, the rest a list; the range follows the page's, never shorter than a week; the scope
-  follows the account picker.
+- **Show: All · Verified · Pending · Refused · Not stated** on the left, beside the account,
+  with the window alone on the right (2026-09-06, §169, the operator's layout) — one control,
+  not the Filters panel that came off this page by request. It **opens on *All***: §169 opened
+  it on *Not stated* at the operator's request and the table came up blank, because the sales
+  that name no amount are BOT - STAR's, read out of its chat with no account behind them, and
+  the picker's default — the connected account — hides exactly those; the operator asked for
+  it fixed the same morning. Each tile names a population; the control filters rows already
+  loaded, so it cannot disagree with the tiles.
+- **What a country is worth, over time** stood below the revenue chart from **D58** to §169
+  and is on the Prices page now (2026-09-06, **D64**), redrawn as a monitor beside the pulse
+  strip that shows every move.
 - **One scope: the account** (2026-09-05, §159). The toolbar opens on the *connected* account
   — the default if it is connected, else the only one — and offers every account the app holds
-  with its count: *Md. Rakib · connected · default (104)*, *klmpopp · signed out (744)*, *Not
-  traceable to an account (40)*, *Every account (888)*. The counts come from the summary's
-  unfiltered `by_account` and do not move when a choice is made. The "Every sale / Sold by this
-  app" segments are gone: on the operator's machine the signed-out account's 744 sales still
-  counted as "sold by this app" (its row is still held), the picker was hidden (one account
-  connected), and the footer said "64 sold by this app" about `source = app` — three true
-  numbers, two of them under the same words. The words now appear once, in the footer, and
-  mean the source: a run or a hand sale the app made, against *read from a buyer's chat* and
-  *recorded by hand*, scoped like everything else on the page.
+  by name — *Md. Rakib*, *All Accounts* — **names only since 2026-09-06 (§169)**, at the
+  operator's request: the counts, the *connected / signed out* word and the *default* mark came
+  off the options, the picker narrowed to fit a name, and the *Not traceable to an account*
+  choice went with them (those sales are inside *All Accounts*). The "Every sale / Sold by
+  this app" segments are gone since §159: on the operator's machine the signed-out account's
+  744 sales still counted as "sold by this app" (its row is still held), the picker was hidden
+  (one account connected), and the footer said "64 sold by this app" about `source = app` —
+  three true numbers, two of them under the same words. The *N sold by this app · N read from
+  a buyer's chat · N recorded by hand* line that then stood beside the picker was removed in
+  §169 by request; `by_source` is still on the summary for anyone who asks.
 - Per-buyer cards with the buyer's **own** balance/pending beside our figure (**B31**).
-- Table: date · phone (masked) · country · buyer · **quoted** · **paid** · verification
-  (Verified ✓ / Pending) · **Window** · price source (`bot` / `parsed` — legacy rows visibly
-  different, **F4**) · receipt.
+- Table: **Sold** (the day, the clock, how long ago) · number · country · buyer · **quoted** ·
+  **paid** (*not stated* where the buyer named none) · **Verified** (*verified · pending ·
+  blocked · refused* — four states since §171; a blocked sale read *pending* here and
+  *blocked · another device* two cells to the right) · **Window** · **Source** (*run · by hand
+  · buyer's chat*, the operator's words — it printed the column's own `app / manual /
+  buyer_history` until §171) · receipt. The same words, cells and tones as Inventory's Sold view
+  (**D66**), because they are the same rows read from two directions.
 - **Window** is what the buyer said it would take, counted down: *5.5h left*, amber under an
   hour, then *overdue 2h* in red. Until it closes a paid figure is a promise, not a balance,
   and a sale still pending after it is the one that needs a person. The column had been
@@ -779,6 +866,12 @@ it into a live-price screen made a current-price surface read as half a stock re
 
 One card per buyer — three active, one dormant — showing transport, pinned status,
 live-runs status, offerable count, average payout, and price freshness.
+
+**Lately** (2026-09-06, **D63**): what the buyer's bot said in the last twenty-four hours, from
+the record — messages, received, credited, refused — and when it last spoke; beside *Sales*, how
+many of them the buyer refused after the hand-over (**D62**). BOT - STAR's `/coin` balance is read
+now, so its *Their balance* is a figure rather than *not read*. The cards refetch on the live
+stream's `record.updated`, `sale.updated` and `books.updated`.
 
 **Their side of the books** (2026-08-28). Each card also shows the buyer's *own* view of us:
 **Their account** (`#id · rank`) and **Their balance** (`$ · N accounts · unverified · age`),
@@ -928,10 +1021,21 @@ they can be selected and **marked as seen**, one number or every number of one r
 deletes nothing — the files stay in `data/quarantine/` with their verdict, which is what
 separates quarantine from a silent skip (**F1**, **F2**) — it records that a person has looked,
 so a heap of correctly-refused sessions stops being reported as work owed. Without that exit a
-notice counts for ever, and *a notification you cannot act on is a worry with no exit*.
+notice counts for ever, and *a notification you cannot act on is a worry with no exit*. And
+a notice about accounts **names them** — *+447581858715* rather than *1 account(s)* — so it can
+be checked against a row instead of believed: the first four, then *and N more* (**D62**).
 
 Accounts Telegram *refused* (**D41**) have no inventory row at all — their pairs are here, under
 `dead_session` / `banned_account`, with the verdict on them.
+
+**A number the record already knows arrives with that on its note** (§168). The import asks the
+buyer record and the sales about every number it takes in. One that was handed over before — a
+folder of old files re-imported on 2026-09-06 held a number TG GET had refused as spam nine days
+earlier, with the buyer's own device still signed in to it — is still imported, but its row
+carries *Handed over before: TG GET refused it on 2026-08-28 19:28Z (🔓 : …); a sale of $0.40 is
+on the books from 2026-08-28. Imported again 2026-09-06.* in the table's *Notes* column, and an
+`account.sold_before` audit event. Whether such a number is sellable again is the operator's
+call; the note is what lets them make it before ticking the row.
 
 **Not built, and why.** The concept sketch for this screen offered a *drag a .zip or a folder
 here* upload. There is no endpoint for it: `POST /imports` takes a server-side `source_path` and
@@ -1040,6 +1144,17 @@ tab — messages and channel posts, by buyer, searchable, and filterable by what
 (sold · received · refused · frozen · code asked · balance) — and Overview a *Buyer history on
 record* panel summarising it per buyer and per channel. No gradients anywhere; the card grew two
 rows and no new colour.
+
+**The record follows the account** (2026-09-06, **D63**). The top-up is a Site Setting — five
+minutes, was six hours — and the tab says when it last read and how often; the live stream's
+`record.updated` refetches the tab the moment the server stores or re-reads a message, with a
+minute timer underneath for a browser whose stream is down. *Read as* speaks the operator's
+language — *credited · received · refused · frozen · blocked · code asked · password asked* —
+the filter offers every meaning, and the number a message is about opens that row in Inventory.
+The chat list is re-read hourly (the tab says *Scanned 12 min ago · hourly*), and a completed
+scan refreshes the card's Chats · Bots · Groups · Channels · Unread, which had been the day the
+account was connected. Sync history polls every twenty seconds instead of five and hears
+`sync.finished`.
 
 ### 4.9 Settings
 

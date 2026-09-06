@@ -46,7 +46,12 @@ class AccountDisposition(StrEnum):
     FROZEN = "frozen"
     """Refused as frozen — TG GET's ``❄️ … is frozen by the company``, or Telegram's own
     account freeze. It was never handed over, nothing was paid, and it must never be signed
-    out (**buyer_messages.EventKind.FROZEN**)."""
+    out (**buyer_messages.EventKind.FROZEN**).
+
+    Since **D62** it is also where a number the buyer *took and handed back* as spam-limited
+    is filed — ``rejected due to spam!`` edited over the buyer's own receipt. The operator's
+    *Frozen or banned* button already put spam-blocked stock here by hand; the buyer's word
+    now does the same, with a note. That account may already be signed out; the note says."""
     BANNED = "banned"
     """The operator has determined the account is banned, by hand."""
     DEAD = "dead"

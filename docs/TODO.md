@@ -7,7 +7,41 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-06** (SESSION.md §165 — **the TOTP module is back; D59 had written over
+Last updated: **2026-09-06** (SESSION.md §173 — **five sellable rows, and why a run took none**:
+a sellable row another device is signed in to says when Telegram lets it be signed out.
+§171 — **a sale reads the same on every screen**. The
+Sold view, the Sales table and the account drawer draw a sale in one vocabulary — Buyer ·
+Quoted · Paid · Verified · Window · Source · Sold — from one module; the row and the detail
+carry the quote and the buyer's window; the drawer gained a *Sale* section (**D66**). §172 —
+**the price chart is a trading chart, and
+the moves are a feed**. The Prices page draws one country with lightweight-charts and lists
+every move newest first; the parser reads NewOne's name-and-amount column and BOT - STAR's
+one-country-per-post channel; an alert about a line the parser has since learned retires
+itself; the alerts strip is gone (**D67**). §170 — **the bell carries news**. The feed tells
+news (a run finished, a refusal, a credit, an import, numbers Telegram refused, a price cut)
+from standing states; the bell counts the news and the critical states, lists the rest
+quietly, drops *money inside its window*, and gains *money past the window*; the Prices page
+gives the parser's alerts a *Seen* button (**D65**). §169 — **the price line is a monitor**. The Prices
+page gained a pulse strip that beats once per move, one lane per buyer, newest at the right
+edge; the per-country line moved there from Sales and was redrawn on an axis that follows its
+values, every move marked (**D64**). The Sales toolbar opens on *3d* and *Not stated*, the
+account picker is names only with *All Accounts*, and the source line beside it is gone — all
+at the operator's request. §168 — **a number that was never ours**. A re-imported
+number that TG GET had refused nine days earlier answered the run's first request with *The key
+is not registered in the system* — the buyer's own device had ended our session. The run now
+queues a verification on a revoked session so Telegram's answer takes the number out of stock
+(**D41**), the console says *Not contacted*, and the import writes a number's history on its note.
+§167 — **the record is read every five minutes, and
+the screens follow the connected account**. The buyer record is topped up on a Site Setting
+(five minutes, was six hours) with Telegram's own cursor; six live events carry the record,
+settling sales, sellers, accounts, books and syncs to the browser; the chat list is re-read
+hourly; the Sales page has a *Refused* tile and the Buyers card a *Lately* line (**D63**).
+§166 — **a buyer's refusal after the hand-over is read,
+and a spam refusal is a fate**. TG GET edits its receipt into *rejected due to spam!* seconds
+after the sign-out; seventeen of those sat unread on the record. The parser reads it, a run reads
+its chat back after every settlement, the sale is void, the offer reads *Refused*, the account is
+set aside as *frozen* with the buyer's words on it, and notices name their numbers (**D62**).
+§165 — **the TOTP module is back; D59 had written over
 it**. Twenty-one two-factor tests had been failing on `dev` since §162, whose cloud-password
 service was written as `services/twofa.py`, the TOTP module's own name; they are `twofa.py` and
 `cloud_password.py` now and the full suite is clean again. §164 — **the Settings page sets the
@@ -898,6 +932,39 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
       dry run). *The stored copy went with the 2026-09-01 reset; the chat itself is still in
       Telegram, and `sync_buyer_history` pulls ninety days back on connect.*
 
+- [ ] **A support channel is attached to NewOne as a price feed.** `buyer_channels` row 2
+      (peer `4389208643`, the same title as the real price channel, three posts, one of them
+      *"This is a support channel. Join this channel to use the bot"*) is `joined · active` and
+      has never parsed a price. The profile's Buyer history lists it as *prices for NewOne · 3
+      posts*. Detach it on the Buyers page, or mark it inactive; nothing reads a price off it.
+
+- [ ] **The Sales page loads every row of its window into the browser.** Pages of 200 in a
+      loop, so the tiles and charts are computed from all of them (§141's fix). Right at 905
+      rows; at ten thousand the page will take seconds to open. The summary endpoint already
+      carries the tiles' figures — the table could page on the server and the charts read a
+      per-day endpoint.
+
+- [ ] **[Q17] What TG GET's `🔓` code unlocks.** Every spam refusal carries six characters
+      (`🔓 : TGX0gQ`) — seventeen on this record — and none has ever been sent back to the bot or
+      named in its menu. Kept verbatim on the account's note since **D62**; whether it is a cloud
+      password, a release token or a support reference is unknown. Ask the buyer.
+
+- [ ] **Two numbers carry two pending sales each.** A sign-out that failed left its offer
+      waiting; the number was re-offered and the second attempt settled, and each attempt had
+      booked a sale — `447507994891` (2 × $0.40) and `26879265312` ($0.45 verified, $0.60
+      pending). **D62** supersedes the first offers; the phantom sales are a person's call, and
+      settlement should reuse a pending sale for the same number and buyer rather than book
+      another.
+
+- [ ] **Other refusals after the hand-over leave the account `sold`.** *Number verification
+      expired … Number deleted or withdrawn* voids the sale (§101) but files nothing; only a spam
+      refusal is a fate (**D62**). Decide whether *withdrawn* is `dead` or `deleted`.
+
+- [ ] **Three sign-outs failed on 2026-09-05 on the same 45-second connect timeout** as two
+      pre-flight failures — the exit answers, Telegram does not finish the sign-in. Settlement
+      retries nothing and the offer waits for a person. A second attempt inside settlement, or a
+      longer timeout for the door than for a dial, would have finished all three.
+
 - [ ] **[Q15] NewOne's status words, from the record.** *Open*, *Open again*, *Risk control
       active for this country* and *Time 2h* now sit in `buyer_channel_posts.text` under the
       price they qualify. Read them: a country NewOne has closed still shows a price today, and
@@ -1290,8 +1357,21 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
 - [ ] **[Q17] The seven "key not registered" scan failures (2026-08-27).** Accounts that
       answered `whoami` seconds earlier, through the same exit, in the same process. The scan
       now returns terminally on a revoked session instead of retrying three times, so the
-      symptom is cheap — but the cause is still the one unexplained runtime behaviour in the
-      system.
+      symptom is cheap. §168 explained one sighting end to end: the error is Telegram's
+      `AUTH_KEY_UNREGISTERED` — *our session was terminated from another device* — and the
+      device was the buyer's, still signed in to a number that had been handed over nine days
+      earlier and came back in an old folder. The seven are not in the database any more (the
+      tasks were dismissed); the next one should be read against the record first —
+      `buyer_messages.event_phone`, and the row's *other sessions* — before it is called
+      unexplained.
+
+- [ ] **[Q18] Should a re-imported number the record knows as handed over be set aside?** §168
+      writes the history on its note and leaves it in stock. A number a buyer refused as spam —
+      and may still be signed in to — will fail the next run's pre-flight the same way, and one
+      a buyer *credited* is theirs to keep. The choices: import it *frozen* with the note; refuse
+      the pair at import as `sold_before`, beside `dead_session`; or leave it as now and let the
+      note speak. The folder that taught this (`D:\Deepseek\AC files`, 2026-09-06) was old stock:
+      seventeen files, thirteen dead at verification, one handed over before. Ask the operator.
 
 - [~] **The Windows P6 flakes — now three sightings.**
       §135 saw `test_the_sign_out_window_is_renewed_for_the_operation_itself` fail once in a

@@ -20,10 +20,20 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type SaleRow } from "../../api/client";
-import { STATE_WORD, accountName, effectiveDefault } from "../profile/accounts";
+import { accountName, effectiveDefault } from "../profile/accounts";
 import { useToast } from "../../components/toast";
 import { AreaLine, HBars } from "../../components/charts";
-import { PricePanel } from "./PricePanel";
+import {
+  NotStated,
+  SourceCell,
+  VerifiedPill,
+  Window,
+  sourceWord,
+  underQuote,
+  verifiedWord,
+  windowSort,
+  type SaleLike,
+} from "../../components/sale";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
@@ -42,7 +52,6 @@ import {
   PageHeader,
   Panel,
   PhoneCell,
-  Pill,
   RelativeTime,
   Segmented,
   dayLabel,
@@ -79,6 +88,13 @@ const DAY_MS = 86_400_000;
  *  two must not read the same on a page about money. */
 const unpriced = (row: SaleRow) => row.price_source === "unstated";
 
+/** The sale as both screens read it (D66). The net figure is what it earned (B19). */
+const saleLikeOf = (row: SaleRow): SaleLike => ({
+  ...row,
+  price_cents: row.net_cents,
+  unpriced: unpriced(row),
+});
+
 export function SalesPage() {
   useTicker(60_000);
 
@@ -86,14 +102,11 @@ export function SalesPage() {
      hours after the receipt, so three days covers last night and the two before it while
      keeping the table short enough to read every row. A month opens on 82 rows of mostly
      settled history, which is a report rather than a working view. */
-  /* Opens on **All**, not three days.
-   *
-   * Three days is the right window for "did last night get paid", and it was chosen for that.
-   * But it is the wrong default for the page that is meant to be the record: on this machine
-   * three days is 79 of 734 sales and $52.30 of $430.14, and nothing on the screen said the
-   * other 655 existed — a range control set to a narrow default reads as an empty ledger, not
-   * as a filtered one. The narrow windows are one click away and now say what they cost. */
-  const [range, setRange] = useState<string>("3650");
+  /* Opens on **three days** again (2026-09-06, §169, at the operator's request). §141 had
+   * moved it to *All* so the page read as the record rather than an empty ledger; the
+   * operator checks this page the morning after a run, and three days is that question.
+   * *All* is one click away at the right, and every window still says what it costs. */
+  const [range, setRange] = useState<string>("3");
   /* Which slice of the window the table shows.
    *
    * Not a Filters panel — that came off this page at the operator's request and stays off.
@@ -101,7 +114,13 @@ export function SalesPage() {
    * population, and a number you cannot open is a number you have to take on trust. It
    * filters the rows already loaded, so it is instant and cannot disagree with the tiles —
    * both describe the same window, and only the tiles ever describe money. */
-  const [show, setShow] = useState<"all" | "verified" | "pending" | "unstated">("all");
+  /* Opens on *All*. §169 opened it on *Not stated* at the operator's request, and the table
+     came up blank: the sales that name no amount are BOT - STAR's, read out of its chat, and
+     they name no account either — so with the picker on the connected account (its own
+     default) that slice is empty by construction. The operator asked for it fixed. */
+  const [show, setShow] = useState<"all" | "verified" | "pending" | "refused" | "unstated">(
+    "all",
+  );
   /* Whose sales — the one scope this page has (§159).
 
      It had two: an account picker drawn only when more than one account was *connected*, and
@@ -178,25 +197,7 @@ export function SalesPage() {
      window regardless of the scope, so the numbers on the options do not move when one is
      chosen. Accounts with nothing in the window are still offered, at zero. */
   const byAccount = summary.data?.by_account ?? [];
-  const unattributed = byAccount.find((row) => row.phone === null)?.count ?? 0;
-  const everyCount = byAccount.reduce((sum, row) => sum + row.count, 0);
   const quiet = accounts.filter((row) => !byAccount.some((entry) => entry.phone === row.phone));
-  /* What the window is actually made of, in the words the operator asked the question in:
-     "is this still showing the previous account's data?". `elsewhere_count` answers a
-     different question — how many name no account held here — and lumps a sale reconstructed
-     from a deleted account's chat together with one the operator typed in. `source` is a
-     typed column and separates them without inferring anything. */
-  const composition = useMemo(() => {
-    const by = summary.data?.by_source ?? {};
-    const parts: string[] = [];
-    if (by.app) parts.push(`${by.app} sold by this app`);
-    if (by.buyer_history) parts.push(`${by.buyer_history} read from a buyer's chat`);
-    if (by.manual) parts.push(`${by.manual} recorded by hand`);
-    for (const [key, count] of Object.entries(by)) {
-      if (!["app", "buyer_history", "manual"].includes(key)) parts.push(`${count} ${key}`);
-    }
-    return parts.join(" · ");
-  }, [summary.data?.by_source]);
   const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
 
   /** A buyer's own name for its key, falling back to the key while the list is loading or
@@ -211,6 +212,7 @@ export function SalesPage() {
     if (show === "verified") return all.filter((sale) => sale.verified_at);
     if (show === "pending")
       return all.filter((sale) => !sale.verified_at && !sale.rejected_at && !sale.blocked_at);
+    if (show === "refused") return all.filter((sale) => sale.rejected_at);
     if (show === "unstated") return all.filter(unpriced);
     return all;
   }, [all, show]);
@@ -246,7 +248,7 @@ export function SalesPage() {
   // rather than $0.00); the counting moved to the summary, which does it over the whole
   // window instead of the rows this page happens to have loaded.
 
-  const shortfalls = useMemo(() => all.filter(delta), [all]);
+  const shortfalls = useMemo(() => all.filter((row) => underQuote(saleLikeOf(row))), [all]);
   // No shortfall and no quote are different facts. Reporting "every sale paid what was
   // quoted" over a window where nothing carried a quote states a comparison that never
   // happened — and a buyer paying under its own advertised rate would look identical.
@@ -291,7 +293,7 @@ export function SalesPage() {
   const columns: Column<SaleRow>[] = [
     {
       key: "when",
-      header: "Date & time",
+      header: "Sold",
       width: "168px",
       sortable: true,
       value: (row) => row.sold_at,
@@ -407,14 +409,14 @@ export function SalesPage() {
         // text and so is not in the record. Printing $0.00 there claims the sale earned
         // nothing, which is false and is also what would drag the average down.
         unpriced(row) ? (
-          <span
-            className="font-mono text-faint"
-            title="This buyer confirmed the sale without stating an amount, so no price was recorded. It is not zero — it is unknown."
-          >
-            —
-          </span>
+          <NotStated />
         ) : (
-        <span className={cx("font-medium font-mono tabular-nums", delta(row) ? "text-warn" : "text-ink")}>
+        <span
+          className={cx(
+            "font-medium font-mono tabular-nums",
+            underQuote(saleLikeOf(row)) ? "text-warn" : "text-ink",
+          )}
+        >
           {row.adjustment_cents ? (
             <span title={`recorded at ${money(row.price_cents)}, corrected by ${money(row.adjustment_cents)}`}>
               {money(row.net_cents)}
@@ -437,20 +439,10 @@ export function SalesPage() {
       // was counted as unverified by `reporting`, and was chased daily by `notifications`
       // for money that could never arrive. Both of those already excluded rejected sales;
       // the exclusion simply could not fire.
-      value: (row) =>
-        row.verified_at ? "verified" : row.rejected_at ? "refused" : "pending",
-      render: (row) =>
-        row.verified_at ? (
-          <Pill value="verified" kind="plain" tone="good" />
-        ) : row.rejected_at ? (
-          <span
-            title={`The buyer refused this sale on ${new Date(row.rejected_at).toLocaleString()}. Nothing was credited and nothing will be — this is not waiting on anything.`}
-          >
-            <Pill value="refused" kind="plain" tone="bad" />
-          </span>
-        ) : (
-          <Pill value="pending" kind="plain" tone="warn" />
-        ),
+      // Four states, not three: a blocked sale read *pending* here and *blocked · another
+      // device* two cells to the right, and *blocked* on the Sold view (D66, §171).
+      value: (row) => verifiedWord(saleLikeOf(row)),
+      render: (row) => <VerifiedPill sale={saleLikeOf(row)} />,
     },
     {
       key: "window",
@@ -462,18 +454,18 @@ export function SalesPage() {
       width: "124px",
       // Sorts by how much time is left — overdue first, then the most urgent. `verified`
       // sorts last because it no longer has a deadline worth watching.
-      value: (row) =>
-        row.verified_at || !row.verification_deadline_at
-          ? Number.MAX_SAFE_INTEGER
-          : Date.parse(row.verification_deadline_at),
-      render: (row) => <Window sale={row} nowMs={nowMs} />,
+      value: (row) => windowSort(saleLikeOf(row)),
+      render: (row) => <Window sale={saleLikeOf(row)} nowMs={nowMs} />,
     },
     {
       key: "source",
       header: "Source",
-      width: "80px",
-      value: (row) => row.source,
-      render: (row) => <span className="text-[11px] text-faint">{row.source}</span>,
+      // In the operator's words — *run · by hand · buyer's chat* — as the Sold view has always
+      // said them; this cell printed the column's own values (D66, §171).
+      width: "96px",
+      sortable: true,
+      value: (row) => sourceWord(row.source),
+      render: (row) => <SourceCell source={row.source} />,
       hideBelow: "xl",
     },
   ];
@@ -499,16 +491,18 @@ export function SalesPage() {
           <>
             {/* Whose sales, on the left: it decides what the rest of the row is about.
                 Follows the connected account until the operator chooses here. Every account
-                the app holds is offered — a signed-out one included, and said so, because its
-                sales are on the books and this is where "then whose are the rest" is
-                answered — and so are the sales traceable to no account at all. Each choice
-                carries its count, so the question is answered before it is asked. */}
+                the app holds is offered by name — a signed-out one included, because its
+                sales are on the books — and *All Accounts* is everything, the sales traceable
+                to no account among them. Names only, at the operator's request (§169): the
+                counts, the connected/signed-out word and the *default* mark came off the
+                options, and the "N sold by this app · N read from a buyer's chat · N recorded
+                by hand" line that stood beside the picker is gone with them. */}
             {(byAccount.length > 0 || accounts.length > 0) && (
-              <span className="w-[280px] shrink-0">
+              <span className="w-[150px] shrink-0">
                 <select
                   className={selectClass}
                   aria-label="Show sales through"
-                  title="A sale is counted for the account whose offer names it. A signed-out account keeps its rows and its history. A sale reconstructed from a deleted account's chat, or recorded by hand with no observed seller, is traceable to no account and is offered as its own choice."
+                  title="A sale is counted for the account whose offer names it. A signed-out account keeps its rows and its history. All Accounts includes the sales traceable to no account — read from a buyer's chat through an account since disconnected, or recorded by hand."
                   value={account}
                   onChange={(event) => setPickedAccount(event.target.value)}
                 >
@@ -516,36 +510,16 @@ export function SalesPage() {
                     .filter((row) => row.phone !== null)
                     .map((row) => (
                       <option key={row.phone ?? ""} value={row.phone ?? ""}>
-                        {row.label} · {row.authorized ? "connected" : "signed out"}
-                        {row.authorized && row.is_default ? " · default" : ""} ({row.count})
+                        {row.label}
                       </option>
                     ))}
                   {quiet.map((row) => (
                     <option key={row.phone} value={row.phone}>
-                      {accountName(row)} · {STATE_WORD[row.state]} (0)
+                      {accountName(row)}
                     </option>
                   ))}
-                  {unattributed > 0 && (
-                    <option value="none">Not traceable to an account ({unattributed})</option>
-                  )}
-                  <option value="">Every account ({everyCount})</option>
+                  <option value="">All Accounts</option>
                 </select>
-              </span>
-            )}
-            {/* Where the rows came from — `source` is a typed column that knows, and it is the
-                only place the words "sold by this app" appear on the page now: a run or a hand
-                sale the app itself made, as opposed to a sale read back out of a buyer's chat
-                or typed in. Scoped to the account chosen, like every other figure here. */}
-            {composition && (
-              <span
-                className="text-[11px] text-faint"
-                title={
-                  "Sold by this app: a run, or a hand sale made from this app. " +
-                  "Read from a buyer's chat: reconciliation reconstructed it from ninety days of the buyer's own messages, which may have been read through an account since disconnected — it is on the books and stays there. " +
-                  "Recorded by hand: the operator entered it; the app was never in that conversation."
-                }
-              >
-                {composition}
               </span>
             )}
 
@@ -564,8 +538,9 @@ export function SalesPage() {
                 start date read as a calendar boundary the page does not have. `ariaLabel` keeps
                 the group named for a screen reader, which has no pressed segment to look at.
                 Each segment carries the span it means, for a hover. */}
-            {/* The slice, then the window: what these rows are, then over what period. */}
-            <span className="ml-auto shrink-0">
+            {/* The slice beside the account, on the left; the window alone on the right
+                (§169, the operator's layout): what these rows are, then over what period. */}
+            <span className="shrink-0">
               <Segmented
                 value={show}
                 onChange={(value) => setShow(value as typeof show)}
@@ -583,6 +558,11 @@ export function SalesPage() {
                     title: "Agreed, still inside the verification window",
                   },
                   {
+                    value: "refused",
+                    label: "Refused",
+                    title: "Sales the buyer refused after the hand-over — void, not pending",
+                  },
+                  {
                     value: "unstated",
                     label: "Not stated",
                     title: "Confirmed sales whose buyer never named an amount",
@@ -590,7 +570,7 @@ export function SalesPage() {
                 ]}
               />
             </span>
-            <span className="shrink-0">
+            <span className="ml-auto shrink-0">
               <Segmented
                 value={range}
                 onChange={setRange}
@@ -615,7 +595,7 @@ export function SalesPage() {
           left the table a handful of rows tall and nothing ever overflowed to scroll. */}
       <PageFill>
         <div className="flex flex-col gap-3">
-          <Grid cols={5}>
+          <Grid cols={6}>
             <Stat
               label="Sales"
               value={summary.data?.count ?? 0}
@@ -688,6 +668,21 @@ export function SalesPage() {
                   : quotedCount === 0
                     ? "no sale in this window carried a quote to compare"
                     : `every sale paid what was quoted (${quotedCount} compared)`
+              }
+            />
+            {/* A refusal is money that will not come, and until D62 nothing wrote it, so this
+                tile would always have read zero. It is its own bucket: not pending (it is
+                over), not verified (nothing landed), and it must not hide inside either. */}
+            <Stat
+              label="Refused"
+              value={money(summary.data?.rejected_cents ?? 0)}
+              tone={(summary.data?.rejected_count ?? 0) > 0 ? "bad" : undefined}
+              icon={<Icon.Alert size={13} {...ICON} />}
+              loading={summary.isLoading}
+              sub={
+                summary.data?.rejected_count
+                  ? `${summary.data.rejected_count} sale${summary.data.rejected_count === 1 ? "" : "s"} the buyer handed back — void, not pending`
+                  : "no sale in this window was refused"
               }
             />
             {/* *Average sale* stood here and is gone at the operator's request. It was one
@@ -791,10 +786,8 @@ export function SalesPage() {
             </Panel>
           </div>
 
-          {/* The price up-and-down graph the operator asked for: what each buyer advertised
-              for a country over time, and what this ledger was actually paid there, on one
-              axis. Scoped to the same account and range as everything above it. */}
-          <PricePanel countries={summary.data?.per_country ?? []} days={days} seller={seller} />
+          {/* *What a country is worth* stood here from D58 to §169. It is on the Prices page
+              now, at the operator's request, beside the pulse strip that shows every move. */}
 
           {/* A fixed height, ~15 dense rows tall (`DataTable` is `h-full` and scrolls its own
               body, so it needs a bounded parent). In the old fill layout the table took only the
@@ -818,7 +811,9 @@ export function SalesPage() {
               loading={sales.isLoading}
               error={sales.error}
               onRetry={() => sales.refetch()}
-              rowTone={(row) => ((row.blocked_at && !row.verified_at) || delta(row) ? "warn" : undefined)}
+              rowTone={(row) =>
+                (row.blocked_at && !row.verified_at) || underQuote(saleLikeOf(row)) ? "warn" : undefined
+              }
               // The table pins these right and gives them a header. As a column with
               // `pin: "right"` they landed between Verified and Source with a blank
               // heading — that option is declared on Column and does nothing.
@@ -907,145 +902,6 @@ export function SalesPage() {
     </Page>
   );
 }
-
-/** What is left of the window the buyer named, counted down.
- *
- *  `UI-UX.md` has described this column as "Pending with countdown" for several revisions
- *  and the table only ever drew a static pill, so the one fact a pending sale is about —
- *  *how long until this is either money or gone* — was on no screen. TG-Lion says "Country
- *  wait time: 6 hrs" and then either credits the account or marks it deleted; a sale still
- *  pending after that is the one that needs a person.
- *
- *  Re-rendered by the page's 60s ticker, so it stays honest without its own timer. */
-function Window({ sale, nowMs }: { sale: SaleRow; nowMs: number }) {
-  if (sale.verified_at) return <span className="text-[11px] text-faint">—</span>;
-
-  // A refusal ends the window. Counting down to a deadline for money the buyer has already
-  // said is not coming is the same false promise the blocked case below was written to stop,
-  // and it is worse: blocked can still pay once we sign out, refused never will.
-  if (sale.rejected_at)
-    return (
-      <span
-        className="text-[11px] text-faint"
-        title={`Refused on ${new Date(sale.rejected_at).toLocaleString()}. There is no window left to wait out.`}
-      >
-        —
-      </span>
-    );
-
-  // Blocked takes precedence over the clock. The buyer found a live session on the number
-  // (TG GET's "active session … wait 24 hours") and restarted its clock. That session is not
-  // this app's — the app signs out seconds after the receipt, and the record proves it — it is
-  // another device's, the registrator's as a rule, which the buyer's own login can only end
-  // once it is a day old (D57). This column used to say "sign out", and sent the operator
-  // looking for a sign-out bug that was not there.
-  if (sale.blocked_at) {
-    const until = sale.verification_deadline_at
-      ? ` It looks again at ${new Date(sale.verification_deadline_at).toLocaleString()}.`
-      : " It looks again after 24 hours.";
-    return (
-      <span
-        className="text-[11.5px] font-semibold text-bad"
-        title={`The buyer found another device signed in to this number — not this app, which signed out at the receipt.${until}`}
-      >
-        blocked · another device
-      </span>
-    );
-  }
-
-  if (!sale.verification_deadline_at)
-    return (
-      <span className="text-[11px] text-faint" title="This buyer named no window.">
-        no window
-      </span>
-    );
-
-  const deadline = Date.parse(sale.verification_deadline_at);
-  const left = deadline - nowMs;
-  const stamp = new Date(sale.verification_deadline_at).toLocaleString();
-
-  /* How much of the buyer's *own* window has gone. This is the fact the column could not say
-     before: "overdue 7h" against TG-Lion's eighteen hours and against TG GET's one hour are
-     different situations, and both printed the same six characters. The bar is measured from
-     `sold_at`, so it is the buyer's promise on its own scale rather than a fixed one. */
-  const opened = Date.parse(sale.sold_at);
-  const total = deadline - opened;
-  const elapsed = total > 0 ? Math.min(1, Math.max(0, (nowMs - opened) / total)) : 1;
-
-  if (left <= 0)
-    return (
-      <span
-        className="flex flex-col gap-[3px]"
-        title={`The window closed at ${stamp} — ${duration(-left)} ago. Ask the buyer, or reconcile.`}
-      >
-        <span className="text-[11.5px] font-semibold leading-none text-bad">
-          overdue {duration(-left)}
-        </span>
-        <Bar fraction={1} tone="bad" />
-      </span>
-    );
-
-  const urgent = left < 3_600_000;
-  return (
-    <span className="flex flex-col gap-[3px]" title={`The buyer's window closes at ${stamp}.`}>
-      <span
-        className={cx(
-          "font-mono text-[11.5px] leading-none tabular-nums",
-          urgent ? "text-warn" : "text-muted",
-        )}
-      >
-        {duration(left)} left
-      </span>
-      <Bar fraction={elapsed} tone={urgent ? "warn" : "neutral"} />
-    </span>
-  );
-}
-
-/** How far through the buyer's window this sale is. Three pixels; the number above it is the
- *  fact, this is the proportion. */
-function Bar({ fraction, tone }: { fraction: number; tone: "neutral" | "warn" | "bad" }) {
-  return (
-    <span className="block h-[3px] w-full overflow-hidden rounded-full bg-sunken" aria-hidden>
-      <span
-        className={cx(
-          "block h-full rounded-full",
-          tone === "bad" ? "bg-bad" : tone === "warn" ? "bg-warn" : "bg-line-strong",
-        )}
-        style={{ width: `${Math.round(fraction * 100)}%` }}
-      />
-    </span>
-  );
-}
-
-/** A duration in the units people read clocks in: `48m`, `6h 48m`, `2d 4h`.
- *
- *  This used to render tenths of an hour — `6.8h`, `1.2h`, `13.5h` — which is a unit nobody
- *  keeps time in: working out that 6.8h is a bit before seven o'clock is arithmetic the column
- *  was asking the operator to do while they were chasing money. Two units, largest first, and
- *  the second is dropped when it is zero. */
-function duration(ms: number): string {
-  const minutes = Math.max(1, Math.round(ms / 60_000));
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) {
-    const rest = minutes % 60;
-    return rest ? `${hours}h ${rest}m` : `${hours}h`;
-  }
-  const days = Math.floor(hours / 24);
-  const rest = hours % 24;
-  return rest ? `${days}d ${rest}h` : `${days}d`;
-}
-
-/** True when the buyer credited less than it quoted. */
-/** Did this sale actually land under what the buyer quoted? Judged on the net (B19). */
-function delta(sale: SaleRow): boolean {
-  return (
-    sale.quoted_price_cents !== null &&
-    sale.quoted_price_cents > 0 &&
-    sale.net_cents < sale.quoted_price_cents
-  );
-}
-
 
 /**
  * Paste a buyer's own messages in and make the books agree with them.

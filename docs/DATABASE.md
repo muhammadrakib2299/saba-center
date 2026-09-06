@@ -198,7 +198,7 @@ exit. Rows migrated from before the change carry the literal fingerprint `legacy
 | `waiting_until` | TEXT | When a *Waiting* fate ends. Set with the fate — a sessions reset Telegram will allow from then, a cloud-password reset that completes then — and read by the hourly `possession_sweep`, which puts the account back and re-checks it. Indexed; `NULL` on every other row |
 | `waiting_kind` | TEXT | *What* it waits for, so the sweep knows what to do on the day: `sessions` (release, sign the other devices out — **D57**) · `twofa_reset` (ask Telegram again; only its *ok* puts the account back — **D59**) · `NULL` (a date the operator typed; release and re-verify) |
 | `held_reason` | TEXT | the `keep/` policy, finally written down (**M7**) |
-| `disposition` | TEXT | CHECK enum, **nullable** — `frozen` \| `banned` \| `dead` \| `deleted` \| `waiting` \| `duplicate`. *Why* an account was set aside by hand: the operator's own verdict on stock that did not sell (TG GET's `frozen by the company`, a session gone dead). Only ever non-null while `availability = quarantined`; `NULL` is the generic *Set aside*. Cleared on release. Distinct from Telegram's refusal at verification, which removes the row (**D41**) |
+| `disposition` | TEXT | **nullable**, validated in Python (no CHECK) — `frozen` \| `banned` \| `dead` \| `deleted` \| `waiting` \| `duplicate`. *Why* an account was set aside by hand: the operator's own verdict on stock that did not sell (TG GET's `frozen by the company`, a session gone dead). Only ever non-null while `availability = quarantined`; `NULL` is the generic *Set aside*. Cleared on release. Since **D62** also the buyer's verdict: a number refused as spam *after* the hand-over is filed as `frozen` with a dated note — the one way a `sold` row leaves `sold`. Distinct from Telegram's refusal at verification, which removes the row (**D41**) |
 | `sold_offer_id` | INTEGER | Which offer sold it. Documented from P3 and **not migrated until 2026-08-26** — settlement and reconciliation both assigned it and SQLAlchemy dropped it on every flush. No FK: a legacy ledger row may name an offer that predates this database |
 | `notes` | TEXT | |
 | `lease_owner` / `lease_until` | TEXT | one client per account (**B23**, **I6**) |
@@ -724,7 +724,7 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
 
 - Alembic from the first commit; never `create_all` outside tests. `schema.ensure_schema()`
   upgrades to head on every startup — a desktop tool has no separate migrate step — so a new
-  column ships and applies in one boot. Head is **`c3f9a7e25d18`** as of 2026-09-05, over **44**
+  column ships and applies in one boot. Head is **`f3a8b2c9d4e1`** as of 2026-09-06, over **46**
   revisions. The chain since 2026-08-31: `f4b9c2e7a1d8` (`accounts.disposition`) →
   `a3e8d1c6f204` (`sales.blocked_at`) → `b6c4f9e207a1` (`offers.stage` / `stage_at`) →
   `c7d1e93a5b28` (**scrub the login codes that were stored in `tasks.result`**) →
@@ -742,7 +742,11 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
   (`accounts.other_sessions_detail` / `session_created_at` / `waiting_until`, `offers.sessions_ended`
   — the account is ours alone before it is handed over, **D57**) → `b2e8f6d13c57`
   (`accounts.waiting_kind` — a Waiting fate knows what it waits for, **D59**) → `c3f9a7e25d18`
-  (`users.team`; the `teams` and `team_members` tables go — a team is a label, **D60**).
+  (`users.team`; the `teams` and `team_members` tables go — a team is a label, **D60**) →
+  `e9c4d7f21a58` (no schema change: TG GET's spam marker, the buyer record re-read with today's
+  parser, and superseded settlement attempts aborted — a refusal after the hand-over is read,
+  **D62**) → `f3a8b2c9d4e1` (an attempt the previous revision had superseded by nothing is
+  reopened — its `EXISTS` ran over an aggregate; the operator's app had already applied it).
 - **One of those cannot be reversed, and says so.** `c7d1e93a5b28` nulls `tasks.result` for every
   historical `read_login_code` row; its `downgrade` is a deliberate no-op, because a migration
   cannot un-forget a secret. The task rows stay, so *that* a code was read on some date survives.

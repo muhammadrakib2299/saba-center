@@ -9,6 +9,10 @@ kept as fixtures in ``tests/fixtures/prices/``:
     +7 | 🇷🇺 | Russia | 1.4$     TG-Lion  channel post — the amount is last
     62 | 🇮🇩 | Indonesia | 0.20$  TG-Lion  channel post — same shape, dial code with no ``+``
     +964 | Iraq | 2.00$ | 🇮🇶     NewOne   channel post — the *flag* is last
+    +963 | Syrian  0.85$ | 🇸🇾    NewOne   the name and the amount share a column (§172)
+    Saudi Arabia [ 🇸🇦 - +966 ] Open now.
+    [ $0.7 | Quantity: +300000 ]  BOT - STAR's channel since 2026-09-04: one country per post,
+                                  the country on one line and the price two lines down (§172)
 
 The two channel shapes are the same idea with the columns swapped, so the pipe format is
 read by *finding* the dial code and the amount among the fields rather than by counting
@@ -99,6 +103,33 @@ _CHANNEL_AMOUNT = re.compile(r"^(?P<amount>[\d.,]+)\s*\$$")
 #: ``$`` stays ambiguous with the dial code — TG-Lion prints ``62 | 🇮🇩 | Indonesia`` — and is not.
 _CHANNEL_BARE_AMOUNT = re.compile(r"^(?P<amount>\d{1,4}[.,]\d{1,2})$")
 
+#: ``Syrian  0.85$`` — NewOne prints the country's name and the amount in one column now
+#: and then (Syria, 2026-09-05), where every other line gives the amount a column of its own.
+#: The amount is still unmistakable at the end of a field of letters; the name stays prose.
+_CHANNEL_NAME_AMOUNT = re.compile(r"^(?P<name>[A-Za-z][A-Za-z .'\-]*?)\s+(?P<amount>[\d.,]+)\s*\$$")
+
+#: ``Saudi Arabia [ 🇸🇦 - +966 ] Open now.`` — the first line of BOT - STAR's channel post since
+#: 2026-09-04, one country per post. The flag and the dial are the two facts; the name and
+#: the *Open now* are prose. Matched on the raw line, because the flag is what carries the
+#: country and ``_strip_flags`` would take it away.
+_BOTSTAR_HEADER = re.compile(
+    r"^(?P<name>[A-Za-z][^\[\]]*?)\s*\[\s*(?P<flag>[\U0001f1e6-\U0001f1ff]{2})\s*[–\-—]\s*"
+    r"\+(?P<dial>\d{1,4})\s*\]"
+)
+
+#: ``[ $0.7 | Quantity: +300000 ]`` — the price line of that same post, two lines below the
+#: header, with no country of its own. On its own it is unreadable, and was reported so; read
+#: under the header above it, it is the price.
+_BOTSTAR_BRACKET_PRICE = re.compile(
+    r"^\[\s*\$\s*(?P<amount>[\d.,]+)\s*(?:\|\s*(?P<tail>[^\]]*))?\]"
+)
+
+#: ``-Quantity: +500  - Code: DO - time 3600`` — the line under a BOT - STAR channel price in
+#: the older post shape. It names the quantity the price line did not, and the ISO letters
+#: it belongs to, which is how it is kept from being attached to the wrong country.
+_QUANTITY_LINE = re.compile(r"^[\s–\-—]*quantity\s*[:=]?\s*\+?(?P<qty>\d{1,7})\b", re.I)
+_QUANTITY_CODE = re.compile(r"\bcode\s*[:=]?\s*(?P<iso>[A-Za-z]{2})\b", re.I)
+
 _FULL = re.compile(r"(?:→|->)\s*full\b", re.I)
 
 #: How many accounts a buyer still wants. A list that publishes a quantity is telling you
@@ -111,7 +142,7 @@ _QTY = re.compile(
     r"\bx\s*(?P<x>\d{1,6})\b"
     r"|\((?P<paren>\d{1,6})\s*(?:pcs|pc|qty|acc\w*)?\)"
     r"|\b(?P<n>\d{1,6})\s*(?:pcs|pc|qty|accounts?|acc)\b"
-    r"|\b(?:qty|quantity|need|needed|want|limit|stock|left)\s*[:=]?\s*(?P<kw>\d{1,6})\b"
+    r"|\b(?:qty|quantity|need|needed|want|limit|stock|left)\s*[:=]?\s*\+?(?P<kw>\d{1,7})\b"
     r")",
     re.I,
 )
@@ -154,7 +185,9 @@ def _quantity(text: str, *, after: str = "") -> int | None:
         value = match.group(group)
         if value is not None:
             number = int(value)
-            return number if 0 <= number <= 100_000 else None
+            # BOT - STAR publishes ``Quantity: +300000``; a million is still a quantity, ten
+            # million is a typo or a phone number.
+            return number if 0 <= number <= 1_000_000 else None
     return None
 
 
@@ -326,6 +359,11 @@ def _parse_pipe_line(raw: str, capacity: Capacity) -> PriceQuote | None:
             amount is None and (m := _CHANNEL_BARE_AMOUNT.match(cleaned)) is not None
         ):
             amount = m.group("amount")
+        elif amount is None and (m := _CHANNEL_NAME_AMOUNT.match(cleaned)) is not None:
+            # ``Syrian  0.85$``: the amount at the end of a field of letters; the letters
+            # stay prose, where the quantity may be hiding.
+            amount = m.group("amount")
+            rest.append(m.group("name"))
         else:
             rest.append(cleaned)
 
@@ -356,16 +394,76 @@ _LOOKS_LIKE_PRICE = re.compile(r"\+\d{1,4}.*[\d.,]+\s*\$|\$\s*[\d.,]+")
 _NO_DIAL = re.compile(r"\+0(?!\d)")
 
 
+def _botstar_header(line: str) -> tuple[str, str, str] | None:
+    """``Saudi Arabia [ 🇸🇦 - +966 ] Open now.`` → ``(iso, dial, raw)``, or nothing."""
+    raw = line.strip()
+    m = _BOTSTAR_HEADER.match(raw)
+    if m is None:
+        return None
+    iso = iso_from_flag(m.group("flag"))
+    if iso is None:
+        return None
+    code = _agreed_dial(m.group("dial"), iso)
+    if code is None:
+        return None
+    return iso, code, raw
+
+
 def parse_price_list(text: str) -> PriceListResult:
+    """Every price in a message, and every line that looked like one and was not read.
+
+    Line by line, with two lines of memory (§172). BOT - STAR's channel prints one country per
+    post and splits it across lines — the country on one, ``[ $0.7 | Quantity: +300000 ]`` two
+    below — so a header with no price is held until its price line arrives; and the older
+    post shape puts the quantity on the line *after* the price, so a ``-Quantity:`` line is
+    attached to the quote above it when its ``Code:`` agrees. Everything else is as before:
+    a line that parses is a quote, a line that looked like a price and did not is reported.
+    """
     quotes: dict[str, PriceQuote] = {}
     unparsed: list[str] = []
+    pending: tuple[str, str, str] | None = None
+    last_iso: str | None = None
 
     for line in text.splitlines():
         quote = parse_line(line)
         if quote is not None:
             quotes[quote.country_iso] = quote
+            last_iso, pending = quote.country_iso, None
+            continue
+        if (header := _botstar_header(line)) is not None:
+            pending = header
             continue
         stripped = _strip_flags(line)
+        if pending is not None and (m := _BOTSTAR_BRACKET_PRICE.match(stripped.strip())):
+            iso, code, head = pending
+            cents = to_cents(f"${m.group('amount')}")
+            if cents is not None:
+                qty = _quantity(m.group("tail") or "")
+                quotes[iso] = PriceQuote(
+                    iso,
+                    code,
+                    cents,
+                    Capacity.FULL if qty == 0 else Capacity.UNKNOWN,
+                    qty,
+                    f"{head} · {line.strip()}",
+                )
+                last_iso, pending = iso, None
+                continue
+        if last_iso is not None and (q := _QUANTITY_LINE.match(stripped)) is not None:
+            code_match = _QUANTITY_CODE.search(stripped)
+            if code_match is None or code_match.group("iso").lower() == last_iso:
+                qty = int(q.group("qty"))
+                if qty <= 1_000_000 and last_iso in quotes:
+                    old = quotes[last_iso]
+                    quotes[last_iso] = PriceQuote(
+                        old.country_iso,
+                        old.dial_code,
+                        old.price_cents,
+                        Capacity.FULL if qty == 0 else old.capacity,
+                        qty,
+                        old.raw,
+                    )
+                continue
         if _NO_DIAL.search(stripped):
             continue
         if _LOOKS_LIKE_PRICE.search(stripped):

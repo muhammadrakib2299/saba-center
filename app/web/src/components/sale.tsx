@@ -1,0 +1,264 @@
+/**
+ * A sale, in one vocabulary (D66).
+ *
+ * The Sales table and Inventory's Sold view are the same rows read from two directions, and
+ * until §171 they used different words for the same facts: *Paid* was a state on one screen
+ * and money on the other; a confirmed sale was *paid* here and *verified* there, a waiting one
+ * *waiting* and *pending*; a source was *run · by hand · buyer's chat* on one and
+ * `app · manual · buyer_history` — the database's own words — on the other; and a blocked
+ * sale was *blocked* on one and *pending* on the other with *blocked · another device* two
+ * cells to the right. Everything both screens say about a sale now comes from here.
+ *
+ * The words: **Quoted** and **Paid** are money; **Verified** is the state — *verified ·
+ * pending · blocked · refused*; *not stated* is a price the buyer never named; **Window** is
+ * the buyer's own clock, counted down; **Source** is *run · by hand · buyer's chat*; **Sold**
+ * is when — the day, the clock and how long ago, because two sales twenty hours apart both
+ * read "1d ago".
+ */
+
+import { Pill, RelativeTime, cx, dayLabel, timeLabel } from "./ui";
+
+/** The facts about a sale both screens carry, whatever row they sit on. */
+export type SaleLike = {
+  sold_at: string;
+  verified_at: string | null;
+  rejected_at: string | null;
+  blocked_at: string | null;
+  verification_deadline_at: string | null;
+  /** What the sale earned — net of corrections where the row knows them. */
+  price_cents: number;
+  quoted_price_cents: number | null;
+  /** The buyer confirmed without naming a figure: a zero that means *unknown*, not *nothing*. */
+  unpriced: boolean;
+};
+
+export type VerifiedWord = "verified" | "refused" | "blocked" | "pending";
+
+/** Four states, because the fact has four. */
+export function verifiedWord(sale: SaleLike): VerifiedWord {
+  if (sale.verified_at) return "verified";
+  if (sale.rejected_at) return "refused";
+  if (sale.blocked_at) return "blocked";
+  return "pending";
+}
+
+const VERIFIED_TONE: Record<VerifiedWord, "good" | "bad" | "warn"> = {
+  verified: "good",
+  refused: "bad",
+  blocked: "bad",
+  pending: "warn",
+};
+
+function verifiedTitle(sale: SaleLike): string | undefined {
+  switch (verifiedWord(sale)) {
+    case "verified":
+      return `The buyer confirmed the money on ${new Date(sale.verified_at as string).toLocaleString()}.`;
+    case "refused":
+      return `The buyer refused this sale on ${new Date(sale.rejected_at as string).toLocaleString()}. Nothing was credited and nothing will be — this is not waiting on anything.`;
+    case "blocked":
+      return "The buyer found another device signed in to this number — not this app, which signed out at the receipt. It looks again after 24 hours.";
+    default:
+      return "Agreed, and still inside the buyer's verification window. Until the buyer confirms, a price is a promise.";
+  }
+}
+
+/** The state, as the same stamp on every screen. */
+export function VerifiedPill({ sale, size = "md" }: { sale: SaleLike; size?: "sm" | "md" }) {
+  const word = verifiedWord(sale);
+  return (
+    <span title={verifiedTitle(sale)}>
+      <Pill value={word} kind="plain" size={size} tone={VERIFIED_TONE[word]} />
+    </span>
+  );
+}
+
+/** Sorts a Window column by how much time is left — overdue first, then the most urgent.
+ *  A verified sale sorts last: it no longer has a deadline worth watching. */
+export function windowSort(sale: SaleLike): number {
+  return sale.verified_at || !sale.verification_deadline_at
+    ? Number.MAX_SAFE_INTEGER
+    : Date.parse(sale.verification_deadline_at);
+}
+
+/** How a sale got onto the books, in the operator's words rather than the column's. */
+export const SOURCE_WORD: Record<string, string> = {
+  app: "run",
+  manual: "by hand",
+  buyer_history: "buyer's chat",
+};
+
+const SOURCE_TITLE: Record<string, string> = {
+  app: "A run, or a hand sale made from this app.",
+  manual: "Recorded by hand; the app was never in that conversation.",
+  buyer_history:
+    "Reconciliation read it back out of the buyer's own chat — it is on the books and stays there.",
+};
+
+export function sourceWord(source: string | null | undefined): string {
+  return source ? (SOURCE_WORD[source] ?? source) : "";
+}
+
+export function SourceCell({ source }: { source: string | null | undefined }) {
+  if (!source) return <span className="text-faint">—</span>;
+  return (
+    <span className="text-[11.5px] text-muted" title={SOURCE_TITLE[source] ?? source}>
+      {sourceWord(source)}
+    </span>
+  );
+}
+
+/** Did the buyer credit less than it quoted? A price never named is not a shortfall. */
+export function underQuote(sale: SaleLike): boolean {
+  return (
+    !sale.unpriced &&
+    sale.quoted_price_cents !== null &&
+    sale.quoted_price_cents > 0 &&
+    sale.price_cents < sale.quoted_price_cents
+  );
+}
+
+/** "Nothing was said" is not "nothing was paid". */
+export function NotStated() {
+  return (
+    <span
+      className="font-mono text-faint"
+      title="The buyer confirmed the sale without stating an amount, so no price was recorded. It is not zero — it is unknown."
+    >
+      not stated
+    </span>
+  );
+}
+
+/** When: the day, the clock, and how long ago. "16h ago" alone is what the eye reads when
+ *  scanning for the newest and useless for anything else — two sales twenty hours apart both
+ *  read "1d ago", and a row cannot be matched against the buyer's own chat without a clock. */
+export function WhenCell({ value }: { value: string }) {
+  return (
+    <span className="flex flex-col leading-tight" title={new Date(value).toLocaleString()}>
+      <span className="text-ink">{dayLabel(value)}</span>
+      <span className="text-[10.5px] text-faint">
+        <span className="font-mono tabular-nums">{timeLabel(value)}</span>
+        {" · "}
+        <RelativeTime value={value} />
+      </span>
+    </span>
+  );
+}
+
+/** What is left of the window the buyer named, counted down.
+ *
+ *  TG-Lion says "Country wait time: 6 hrs" and then either credits the account or marks it
+ *  deleted; a sale still pending after that is the one that needs a person. Re-rendered by the
+ *  page's ticker, so it stays honest without its own timer. */
+export function Window({ sale, nowMs }: { sale: SaleLike; nowMs: number }) {
+  if (sale.verified_at) return <span className="text-[11px] text-faint">—</span>;
+
+  // A refusal ends the window. Counting down to a deadline for money the buyer has already
+  // said is not coming is a false promise, and worse than the blocked case: blocked can still
+  // pay once the other device is gone, refused never will.
+  if (sale.rejected_at)
+    return (
+      <span
+        className="text-[11px] text-faint"
+        title={`Refused on ${new Date(sale.rejected_at).toLocaleString()}. There is no window left to wait out.`}
+      >
+        —
+      </span>
+    );
+
+  // Blocked takes precedence over the clock. The buyer found a live session on the number
+  // (TG GET's "active session … wait 24 hours") and restarted its clock. That session is not
+  // this app's — the app signs out seconds after the receipt, and the record proves it — it is
+  // another device's, the registrator's as a rule, which the buyer's own login can only end
+  // once it is a day old (D57).
+  if (sale.blocked_at) {
+    const until = sale.verification_deadline_at
+      ? ` It looks again at ${new Date(sale.verification_deadline_at).toLocaleString()}.`
+      : " It looks again after 24 hours.";
+    return (
+      <span
+        className="text-[11.5px] font-semibold text-bad"
+        title={`The buyer found another device signed in to this number — not this app, which signed out at the receipt.${until}`}
+      >
+        blocked · another device
+      </span>
+    );
+  }
+
+  if (!sale.verification_deadline_at)
+    return (
+      <span className="text-[11px] text-faint" title="This buyer named no window.">
+        no window
+      </span>
+    );
+
+  const deadline = Date.parse(sale.verification_deadline_at);
+  const left = deadline - nowMs;
+  const stamp = new Date(sale.verification_deadline_at).toLocaleString();
+
+  // How much of the buyer's *own* window has gone: "overdue 7h" against TG-Lion's eighteen
+  // hours and against TG GET's one hour are different situations. Measured from `sold_at`,
+  // so it is the buyer's promise on its own scale rather than a fixed one.
+  const opened = Date.parse(sale.sold_at);
+  const total = deadline - opened;
+  const elapsed = total > 0 ? Math.min(1, Math.max(0, (nowMs - opened) / total)) : 1;
+
+  if (left <= 0)
+    return (
+      <span
+        className="flex flex-col gap-[3px]"
+        title={`The window closed at ${stamp} — ${duration(-left)} ago. Ask the buyer, or reconcile.`}
+      >
+        <span className="text-[11.5px] font-semibold leading-none text-bad">
+          overdue {duration(-left)}
+        </span>
+        <Bar fraction={1} tone="bad" />
+      </span>
+    );
+
+  const urgent = left < 3_600_000;
+  return (
+    <span className="flex flex-col gap-[3px]" title={`The buyer's window closes at ${stamp}.`}>
+      <span
+        className={cx(
+          "font-mono text-[11.5px] leading-none tabular-nums",
+          urgent ? "text-warn" : "text-muted",
+        )}
+      >
+        {duration(left)} left
+      </span>
+      <Bar fraction={elapsed} tone={urgent ? "warn" : "neutral"} />
+    </span>
+  );
+}
+
+/** How far through the buyer's window this sale is. Three pixels; the number above it is the
+ *  fact, this is the proportion. */
+function Bar({ fraction, tone }: { fraction: number; tone: "neutral" | "warn" | "bad" }) {
+  return (
+    <span className="block h-[3px] w-full overflow-hidden rounded-full bg-sunken" aria-hidden>
+      <span
+        className={cx(
+          "block h-full rounded-full",
+          tone === "bad" ? "bg-bad" : tone === "warn" ? "bg-warn" : "bg-line-strong",
+        )}
+        style={{ width: `${Math.round(fraction * 100)}%` }}
+      />
+    </span>
+  );
+}
+
+/** A duration in the units people read clocks in: `48m`, `6h 48m`, `2d 4h`. Two units,
+ *  largest first, and the second is dropped when it is zero. */
+export function duration(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) {
+    const rest = minutes % 60;
+    return rest ? `${hours}h ${rest}m` : `${hours}h`;
+  }
+  const days = Math.floor(hours / 24);
+  const rest = hours % 24;
+  return rest ? `${days}d ${rest}h` : `${days}d`;
+}

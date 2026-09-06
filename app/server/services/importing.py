@@ -1354,7 +1354,70 @@ class Importer:
                 "twofa_present": sidecar.twofa_present,
             },
         )
+        self._note_prior_handover(session, account)
         return account
+
+    def _note_prior_handover(self, session: Session, account: Account) -> None:
+        """A number the record already knows was handed over arrives with that on its note.
+
+        Batch 8 (2026-09-06): a folder of seventeen old files, thirteen dead, and the one that
+        still answered had been handed to TG GET nine days earlier and refused as spam — the
+        buyer's device was still on it, and it terminated our session four minutes after we
+        verified it. The import had no idea, because nothing in it looked at the record, and
+        the number sat in *Sellable* as fresh stock. The record — the buyers' own messages,
+        and the sales — is asked now, and what it knows goes on the row's note and into the
+        audit trail. The row is still imported: whether such a number is sellable again is
+        the operator's call, and the note is what lets them make it.
+        """
+        from ..infra.models import Buyer, BuyerMessage, Sale
+
+        last = session.execute(
+            select(BuyerMessage, Buyer)
+            .join(Buyer, Buyer.id == BuyerMessage.buyer_id)
+            .where(
+                BuyerMessage.event_phone == account.phone,
+                BuyerMessage.outgoing.is_(False),
+                BuyerMessage.event_kind.in_(["received", "sold", "rejected", "blocked", "frozen"]),
+            )
+            .order_by(BuyerMessage.sent_at.desc())
+            .limit(1)
+        ).first()
+        sale = session.scalar(
+            select(Sale).where(Sale.account_phone == account.phone).order_by(Sale.sold_at.desc())
+        )
+        if last is None and sale is None:
+            return
+        parts: list[str] = []
+        if last is not None:
+            message, buyer = last
+            when = f"{message.sent_at:%Y-%m-%d %H:%M}Z" if message.sent_at else "an unknown date"
+            meaning = {
+                "received": "took it",
+                "sold": "credited it",
+                "rejected": "refused it",
+                "blocked": "would not verify it",
+                "frozen": "refused it as frozen",
+            }.get(str(message.event_kind), str(message.event_kind))
+            tail = ""
+            if message.event_kind == "rejected" and message.text:
+                lines = [line.strip() for line in message.text.splitlines() if line.strip()]
+                tail = f" ({lines[-1][:60]})" if lines else ""
+            parts.append(f"{buyer.display_name} {meaning} on {when}{tail}")
+        if sale is not None:
+            parts.append(
+                f"a sale of ${sale.price_cents / 100:.2f} is on the books from {sale.sold_at:%Y-%m-%d}"
+            )
+        note = "Handed over before: " + "; ".join(parts) + f". Imported again {utcnow():%Y-%m-%d}."
+        account.notes = note
+        audit.record(
+            session,
+            action="account.sold_before",
+            actor="importer",
+            entity_type="account",
+            entity_id=account.phone,
+            after={"note": note},
+        )
+        log.warning("import.sold_before", phone=f"{account.phone[:5]}…{account.phone[-3:]}")
 
     def _upsert_proxy(self, session: Session, proxy: ProxyValue | None) -> int | None:
         if proxy is None:

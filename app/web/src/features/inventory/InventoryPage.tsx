@@ -60,6 +60,18 @@ import {
   useTicker,
   type FilterChip,
 } from "../../components/ui";
+import {
+  NotStated,
+  SourceCell,
+  VerifiedPill,
+  WhenCell,
+  Window,
+  sourceWord,
+  underQuote,
+  verifiedWord,
+  windowSort,
+  type SaleLike,
+} from "../../components/sale";
 import { AccountDrawer } from "./AccountDrawer";
 import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
 import { LIVE_RUN_STATES, RunConsole } from "./RunConsole";
@@ -67,6 +79,27 @@ import { LIVE_RUN_STATES, RunConsole } from "./RunConsole";
 import { SellSelectionModal } from "./SellSelection";
 
 const LIVENESS = ["alive", "unknown", "dead", "banned"];
+
+/** The sale on a sold row, as both screens read it (D66). */
+function saleOf(row: AccountSummary): SaleLike {
+  return {
+    sold_at: row.sold_at ?? "",
+    verified_at: row.sold_verified_at,
+    rejected_at: row.sold_rejected_at,
+    blocked_at: row.sold_blocked_at,
+    verification_deadline_at: row.sold_deadline_at,
+    price_cents: row.sold_price_cents ?? 0,
+    quoted_price_cents: row.sold_quoted_cents,
+    unpriced: row.sold_unpriced,
+  };
+}
+
+/** On the Sold view the number's mark answers the Sales page's question — is the money
+ *  confirmed — rather than repeating the tab the row was found under. */
+function soldTone(row: AccountSummary): "good" | "bad" | "warn" | "info" {
+  if (!row.sold_at) return "info";
+  return row.sold_verified_at ? "good" : row.sold_rejected_at ? "bad" : "warn";
+}
 /** The fates a hand-sale that did not sell can record. Each is a `quarantined` account with
  *  a `disposition`, so its tab filters on `disposition`, not `availability`. */
 const FATES = ["banned", "frozen", "dead", "deleted", "waiting", "duplicate"] as const;
@@ -462,6 +495,8 @@ export function InventoryPage() {
    *  anything about a number that has already gone, and on this tab all three were still
    *  drawn — three columns of "—" where the buyer, the price and the money should have been. */
   const viewingSold = activeAvailability.length === 1 && activeAvailability[0] === "sold";
+  // The Window column counts the buyer's clock down; the page's ticker re-renders it.
+  const nowMs = Date.now();
   const activeDisposition = params.getAll("disposition");
   const undispositioned = params.get("undispositioned") === "true";
   const readyOnly = params.get("ready") === "true";
@@ -724,7 +759,7 @@ export function InventoryPage() {
               : row.availability === "quarantined"
                 ? "bad"
                 : row.availability === "sold"
-                  ? "info"
+                  ? soldTone(row)
                   : row.availability === "held" || row.availability === "locked_2fa"
                     ? "warn"
                     : "neutral"
@@ -819,6 +854,22 @@ export function InventoryPage() {
               } at ${new Date(row.waiting_until).toLocaleString()}`}
             >
               until {new Date(row.waiting_until).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+            </span>
+          ) : row.availability === "sellable" && row.sessions_endable_at ? (
+            /* Sellable, but not to a buyer that requires sole possession until Telegram lets
+               this session sign the other device out — a day after the session began. The
+               tooltip said so and the row did not; the operator ticked five sellable rows,
+               a run took none, and asked why (§173). The hourly sweep signs the device out
+               at this time and the row becomes ready on its own. */
+            <span
+              className="max-w-[130px] truncate text-[10px] text-faint"
+              title={`Another device is signed in. Telegram lets this session sign it out from ${new Date(row.sessions_endable_at).toLocaleString()} — a day after the session began. The hourly sweep does it then and the row becomes ready; until then a run to a buyer that requires sole possession skips it.`}
+            >
+              shared · from{" "}
+              {new Date(row.sessions_endable_at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+              {new Date(row.sessions_endable_at).toDateString() !== new Date().toDateString()
+                ? ` ${new Date(row.sessions_endable_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`
+                : ""}
             </span>
           ) : (
             row.held_reason && <span className="max-w-[110px] truncate text-[10px] text-faint">{row.held_reason}</span>
@@ -962,28 +1013,49 @@ export function InventoryPage() {
     render: (row) => <NoteCell phone={row.phone} note={row.notes} />,
   };
 
-  /* The sale that ended the account, for the Sold tab only. Everything here comes off the
-     `sales` row the API now joins; nothing is inferred, and an account with no sale row simply
-     draws nothing. */
+  /* The sale that ended the account, for the Sold tab only — in the Sales page's own words
+     and order (D66, §171): Buyer · Quoted · Paid · Verified · Window · Source · Sold. It read
+     Buyer · Price · Paid · How · Sold, with *Paid* a state (paid / waiting / blocked / refused)
+     where the Sales page's *Paid* is money and its state is *Verified* (verified / pending /
+     blocked / refused); it had no quote, so a sale paid under quote looked like any other, and
+     no window, so a sale past the buyer's clock read *waiting* for ever. Everything here comes
+     off the `sales` row the API joins; nothing is inferred, and an account with no sale row
+     simply draws nothing. */
   const soldColumns: Column<AccountSummary>[] = [
     {
       key: "sold_to",
       header: "Buyer",
-      width: "140px",
+      width: "116px",
       sortable: true,
       filter: "select",
-      value: (row) => row.sold_to ?? "",
+      value: (row) => (row.sold_to ? buyerName(row.sold_to) : ""),
       render: (row) =>
         row.sold_to ? (
-          <span className="text-ink">{buyerName(row.sold_to)}</span>
+          <span className="text-muted">{buyerName(row.sold_to)}</span>
+        ) : (
+          <span className="text-faint">—</span>
+        ),
+    },
+    {
+      key: "sold_quoted",
+      header: "Quoted",
+      title: "What the buyer advertised when the sale was made.",
+      width: "82px",
+      align: "right",
+      sortable: true,
+      value: (row) => row.sold_quoted_cents ?? 0,
+      total: (shown) => money(shown.reduce((sum, row) => sum + (row.sold_quoted_cents ?? 0), 0)),
+      render: (row) =>
+        row.sold_quoted_cents !== null ? (
+          <span className="font-mono tabular-nums text-muted">{money(row.sold_quoted_cents)}</span>
         ) : (
           <span className="text-faint">—</span>
         ),
     },
     {
       key: "sold_price",
-      header: "Price",
-      width: "104px",
+      header: "Paid",
+      width: "82px",
       align: "right",
       sortable: true,
       value: (row) => row.sold_price_cents ?? 0,
@@ -991,76 +1063,60 @@ export function InventoryPage() {
         money(shown.reduce((sum, row) => sum + (row.sold_unpriced ? 0 : (row.sold_price_cents ?? 0)), 0)),
       render: (row) =>
         // "Nothing was said" is not "nothing was paid" — the same distinction the Sales page
-        // draws, in the same words, because it is the same 144 rows underneath.
+        // draws, in the same words, because it is the same rows underneath. Amber when the
+        // buyer credited less than it quoted, as the Sales page paints it.
         row.sold_unpriced ? (
-          <span className="font-mono text-faint" title="The buyer confirmed without naming a price">
-            not stated
-          </span>
+          <NotStated />
         ) : (
-          <span className="font-mono font-medium tabular-nums text-good">
+          <span
+            className={cx(
+              "font-medium font-mono tabular-nums",
+              underQuote(saleOf(row)) ? "text-warn" : "text-ink",
+            )}
+          >
             {money(row.sold_price_cents ?? 0)}
           </span>
         ),
     },
     {
       key: "sold_paid",
-      header: "Paid",
+      header: "Verified",
       title: "Has the buyer confirmed the money? Until it does, a price is a promise.",
-      width: "128px",
-      value: (row) =>
-        row.sold_verified_at ? "paid" : row.sold_rejected_at ? "refused" : row.sold_blocked_at ? "blocked" : "waiting",
+      width: "96px",
+      sortable: true,
+      filter: "select",
+      value: (row) => verifiedWord(saleOf(row)),
+      render: (row) => <VerifiedPill sale={saleOf(row)} size="sm" />,
+    },
+    {
+      key: "sold_window",
+      header: "Window",
+      title:
+        "How long the buyer said it would take, and how much of it has gone. Money inside the window is not yours yet; a sale still pending after it has run out is the one to chase.",
+      width: "124px",
+      sortable: true,
+      value: (row) => windowSort(saleOf(row)),
       render: (row) =>
-        row.sold_verified_at ? (
-          <Pill value="paid" kind="plain" size="sm" tone="good" />
-        ) : row.sold_rejected_at ? (
-          <Pill value="refused" kind="plain" size="sm" tone="bad" />
-        ) : row.sold_blocked_at ? (
-          <Pill
-            value="blocked"
-            kind="plain"
-            size="sm"
-            tone="bad"
-            title="The buyer found another device signed in to this number — not this app, which signed out at the receipt. It looks again after 24 hours."
-          />
-        ) : (
-          <Pill value="waiting" kind="plain" size="sm" tone="warn" />
-        ),
+        row.sold_at ? <Window sale={saleOf(row)} nowMs={nowMs} /> : <span className="text-faint">—</span>,
     },
     {
       key: "sold_how",
-      header: "How",
+      header: "Source",
       title: "Which path put this on the books.",
       width: "96px",
       sortable: true,
       filter: "select",
-      value: (row) => row.sold_source ?? "",
-      render: (row) =>
-        row.sold_source ? (
-          <span className="text-[11.5px] text-muted">
-            {row.sold_source === "app"
-              ? "run"
-              : row.sold_source === "manual"
-                ? "by hand"
-                : "buyer's chat"}
-          </span>
-        ) : (
-          <span className="text-faint">—</span>
-        ),
+      value: (row) => sourceWord(row.sold_source),
+      render: (row) => <SourceCell source={row.sold_source} />,
     },
     {
       key: "sold_when",
       header: "Sold",
-      width: "116px",
+      width: "168px",
       sortable: true,
       value: (row) => row.sold_at ?? "",
       render: (row) =>
-        row.sold_at ? (
-          <span className="text-muted">
-            <RelativeTime value={row.sold_at} />
-          </span>
-        ) : (
-          <span className="text-faint">—</span>
-        ),
+        row.sold_at ? <WhenCell value={row.sold_at} /> : <span className="text-faint">—</span>,
     },
   ];
 

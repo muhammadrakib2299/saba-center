@@ -1203,6 +1203,7 @@ async def run_offers(
         )
 
     outcome = RunOutcome(run_id=run_id, buyer_key=buyer_key, dry_run=dry_run)
+    run_started = utcnow()
     peer = PinnedPeer(peer_id=peer_id, handle=handle)
     gateway = get_gateway()
     # The connected account's session lives under vault/sellers/<phone>.session — the same
@@ -1279,6 +1280,21 @@ async def run_offers(
                     safety.relock(phone)
 
             outcome.offers.append(result)
+            # After the door, ask the buyer's chat whether it has handed anything back. TG
+            # GET's spam refusal arrives as an *edit* of its receipt, seconds to a minute
+            # after the sign-out — when the run used to be looking at the next number, and
+            # nothing was listening (**D62**).
+            if not dry_run:
+                await _read_back(
+                    seller_client,
+                    peer,
+                    buyer_id=buyer_id,
+                    seller_account_id=seller_account_id,
+                    run_id=run_id,
+                    since=run_started,
+                    outcome=outcome,
+                    actor=actor,
+                )
             # Publish the tally now, not at the end.
             #
             # Every counter on the run row — `offered`, `sold`, `duplicate`, `failed`,
@@ -1321,6 +1337,19 @@ async def run_offers(
                 outcome.stop_reason = "stopped_by_operator"
                 log.info("run.stopped", run_id=run_id, done=len(outcome.offers))
                 break
+        # The last account has nobody after it whose turn would read its refusal back, so
+        # the run stays on the chat a little longer before it ends (**D62**).
+        if not dry_run and seller_client is not None and _awaiting_the_buyers_word(outcome):
+            await _listen_after_the_last(
+                seller_client,
+                peer,
+                buyer_id=buyer_id,
+                seller_account_id=seller_account_id,
+                run_id=run_id,
+                since=run_started,
+                outcome=outcome,
+                actor=actor,
+            )
     except Exception as exc:
         outcome.stop_reason = "error"
         failure = str(exc)[:300] or exc.__class__.__name__
@@ -1443,6 +1472,92 @@ def _publish_progress(run_id: int, outcome) -> None:
         log.info("run.progress_write_failed", run_id=run_id, error=str(exc))
 
 
+#: Seconds between read-backs while a run listens after its last account (**D62**). One
+#: history read of one bot chat each; the window itself is `run_listen_seconds`.
+LATE_VERDICT_POLL_SECONDS = 10
+
+
+async def _read_back(
+    seller_client,
+    peer: PinnedPeer,
+    *,
+    buyer_id: int,
+    seller_account_id: int | None,
+    run_id: int,
+    since,
+    outcome: RunOutcome,
+    actor: str,
+) -> bool:
+    """Read the buyer's chat back and carry any refusal into the run's own tally (**D62**).
+
+    The offer rows are changed by `refusals.apply`, on the record; what is done here is the
+    run's in-memory outcome, which is what the counters are published from and what the
+    ending writes. Returns whether anything changed.
+    """
+    from . import refusals
+
+    refused = set(
+        await refusals.read_back(
+            seller_client,
+            peer,
+            buyer_id=buyer_id,
+            seller_account_id=seller_account_id,
+            run_id=run_id,
+            since=since,
+            actor=actor,
+        )
+    )
+    changed = False
+    for offer in outcome.offers:
+        if offer.phone in refused and offer.verdict is not Verdict.REJECTED:
+            offer.verdict = Verdict.REJECTED
+            offer.price_cents = 0
+            offer.detail = "refused by the buyer after the hand-over"
+            changed = True
+    if changed:
+        _publish_progress(run_id, outcome)
+    return changed
+
+
+def _awaiting_the_buyers_word(outcome: RunOutcome) -> bool:
+    """Any account handed over whose verdict is still the buyer's to give."""
+    return any(o.handover_ack and o.verdict is Verdict.UNKNOWN for o in outcome.offers)
+
+
+async def _listen_after_the_last(
+    seller_client,
+    peer: PinnedPeer,
+    *,
+    buyer_id: int,
+    seller_account_id: int | None,
+    run_id: int,
+    since,
+    outcome: RunOutcome,
+    actor: str,
+) -> None:
+    """Stay on the chat after the last account: read back now, then every few seconds until
+    the listening window closes, the operator asks for a stop, or nothing is left to hear."""
+    listen_for = max(0, int(get_settings().run_listen_seconds))
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + listen_for
+    kwargs = {
+        "buyer_id": buyer_id,
+        "seller_account_id": seller_account_id,
+        "run_id": run_id,
+        "since": since,
+        "outcome": outcome,
+        "actor": actor,
+    }
+    await _read_back(seller_client, peer, **kwargs)
+    while (
+        loop.time() < deadline
+        and _awaiting_the_buyers_word(outcome)
+        and not _stop_requested(run_id)
+    ):
+        await asyncio.sleep(min(LATE_VERDICT_POLL_SECONDS, max(0.0, deadline - loop.time())))
+        await _read_back(seller_client, peer, **kwargs)
+
+
 def _stop_requested(run_id: int) -> bool:
     """Read the stop flag in its own transaction — the run's own session is long gone."""
     with session_scope() as session:
@@ -1556,6 +1671,22 @@ def _upsert_transcript(
     row.messages = list(messages)
     if raw_reply is not None:
         row.raw_reply = raw_reply
+
+
+def _verify_after_revoked(phone: str) -> None:
+    """Queue the verification that turns a revoked session into a fact (D41), once an hour."""
+    from ..worker import enqueue
+
+    with session_scope() as session:
+        account = get_account(session, phone)
+        enqueue(
+            session,
+            "verify_account",
+            {"phone": phone},
+            idempotency_key=f"verify:{phone}:{utcnow():%Y%m%d%H}",
+            account_id=account.id,
+        )
+    log.warning("offer.session_revoked", phone=phone)
 
 
 def _offer_failed_before_contact(
@@ -1889,6 +2020,26 @@ async def _offer_one(
             except Exception as exc:
                 with contextlib.suppress(Exception):
                     await account_client.close()
+                if possession.session_revoked(exc):
+                    # The very first thing the run asked the account was refused: its key is
+                    # no longer registered at Telegram, which is what a session terminated
+                    # from another device answers on its next connection. Seen 2026-09-06 on
+                    # a number handed to TG GET nine days earlier and refused as spam — the
+                    # buyer's device was still on it and ended our session four minutes after
+                    # verification. Not ours to sell, and not a row to leave in *Sellable* for
+                    # the next run to trip over: verification is queued, and Telegram's own
+                    # answer takes the number out of inventory (D41).
+                    _verify_after_revoked(phone)
+                    return _offer_failed_before_contact(
+                        offer_id,
+                        phone,
+                        "the account's session is no longer registered at Telegram — another "
+                        "device that holds this number terminated ours "
+                        f"({str(exc)[:160] or exc.__class__.__name__}). Verification is "
+                        "queued; if Telegram confirms, the number leaves inventory",
+                        actor=actor,
+                        run_id=run_id,
+                    )
                 return _offer_failed_before_contact(
                     offer_id,
                     phone,
@@ -1937,6 +2088,11 @@ async def _offer_one(
     try:
         reply = await interpreter.run(dialogue, phone)
     except Exception as exc:
+        from .possession import session_revoked
+
+        if session_revoked(exc):
+            # The same fact, met while reading the login code: the account is gone from us.
+            _verify_after_revoked(phone)
         return _offer_failed_mid_dialogue(
             offer_id,
             phone,
@@ -2005,7 +2161,12 @@ async def _offer_one(
         # those are the same event only if we sign out first, and for TG-Lion the credit is
         # eighteen hours away. Recording the acknowledgement is what lets settlement happen
         # without a `sold` verdict; it is the buyer's own message, not a marker's opinion.
-        owed_sign_out = handover is not None and requires_sign_out
+        # A refusal *after* the acknowledgement: the buyer had the number and handed it back
+        # — TG GET's "rejected due to spam!" edited over its own receipt (**D62**). Nothing is
+        # owed on a refusal; signing out would destroy an account the buyer has already
+        # declined, so the door stays shut and the account is set aside instead.
+        refused_after_ack = handover is not None and result.verdict is Verdict.REJECTED
+        owed_sign_out = handover is not None and requires_sign_out and not refused_after_ack
         if owed_sign_out:
             offer.handover_ack_at = utcnow()
 
@@ -2043,6 +2204,22 @@ async def _offer_one(
                 if result.verdict is Verdict.NEEDS_2FA
                 else Availability.SELLABLE
             )
+
+        if refused_after_ack and not dry_run:
+            from . import refusals
+
+            refusal = parse_event(reply)
+            if refusal is not None and refusal.kind is EventKind.REJECTED:
+                refusals.apply(
+                    session,
+                    buyer_name=buyer_display,
+                    offer=offer,
+                    event=refusal,
+                    sale=None,
+                    actor=actor,
+                    when=utcnow(),
+                    handed_over=True,
+                )
 
         if result.verdict is Verdict.COUNTRY_FULL and account.country_iso:
             existing = session.get(CountryCapacity, (buyer_id, account.country_iso))

@@ -125,6 +125,48 @@ def test_changes_report_the_last_move_per_key(seeded) -> None:
     ] == [("tglion", "es", 100, 70, "down")]
 
 
+def test_moves_report_every_move_newest_first(seeded) -> None:
+    """`changes` keeps one move per key; the pulse strip wants all of them (§169)."""
+    _ingest(SPAIN_100)
+    _ingest(GERMANY_150)
+    _ingest(SPAIN_70)
+    _ingest(SPAIN_70)
+    _ingest(SPAIN_100)
+    with session_scope() as session:
+        beats = price_history.moves(session, hours=24)
+    assert [
+        (m["buyer"], m["country_iso"], m["from_cents"], m["to_cents"], m["direction"])
+        for m in beats
+    ] == [
+        ("tglion", "es", 70, 100, "up"),
+        ("tglion", "es", 100, 70, "down"),
+    ], "two moves for Spain, none for Germany, newest first; equal reads are not beats"
+    assert beats[0]["display_name"] and beats[0]["source"] == "command"
+    with session_scope() as session:
+        assert len(price_history.moves(session, hours=24, limit=1)) == 1
+
+
+def test_a_move_in_the_windows_first_hour_is_read_against_the_row_before_it(seeded) -> None:
+    now = utcnow()
+    with session_scope() as session:
+        buyer = buyers_service.get_buyer(session, "tglion")
+        for hours_ago, cents in ((30, 100), (2, 70)):
+            session.add(
+                BuyerPriceHistory(
+                    buyer_id=buyer.id,
+                    country_iso="es",
+                    price_cents=cents,
+                    source="channel",
+                    seen_at=now - timedelta(hours=hours_ago),
+                )
+            )
+        session.flush()
+        beats = price_history.moves(session, hours=24)
+    assert [(m["from_cents"], m["to_cents"]) for m in beats] == [(100, 70)], (
+        "the day-old row is what the move is measured from, though it is outside the window"
+    )
+
+
 def test_sparklines_carry_the_close_forward(seeded) -> None:
     now = utcnow()
     with session_scope() as session:
@@ -170,6 +212,27 @@ def test_the_changes_and_sparklines_routes(seeded, client) -> None:
 
 
 # ----------------------------------------------------------------- the pulse
+
+
+def test_the_moves_route(seeded, client) -> None:
+    _ingest(SPAIN_100)
+    _ingest(SPAIN_70)
+    _unlock(client)
+    response = client.get("/api/v1/prices/moves?hours=24&limit=10")
+    assert response.status_code == 200, response.text
+    (beat,) = response.json()
+    assert beat["country_name"] == "Spain" and beat["direction"] == "down"
+    assert set(beat) == {
+        "buyer",
+        "display_name",
+        "country_iso",
+        "country_name",
+        "from_cents",
+        "to_cents",
+        "at",
+        "direction",
+        "source",
+    }
 
 
 def test_the_live_cursor_forwards_only_what_moved(seeded) -> None:

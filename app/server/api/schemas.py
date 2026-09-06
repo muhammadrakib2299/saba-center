@@ -138,6 +138,12 @@ class AccountSummary(BaseModel):
     """The buyer's key. `null` on an account that has not been sold."""
     sold_price_cents: int | None = None
     """What the buyer paid. `0` with `sold_unpriced` is a buyer that named no figure."""
+    sold_quoted_cents: int | None = None
+    """What the buyer advertised when the sale was made — the other half of the money (D66).
+    A row that shows what was paid without what was promised cannot show a shortfall."""
+    sold_deadline_at: Utc | None = None
+    """The end of the window the buyer named. The Sold view counts it down the way the Sales
+    page does; until §171 a sale past its window read *waiting* here for ever."""
     sold_unpriced: bool = False
     """The buyer confirmed without stating an amount — `price_source = "unstated"`. A zero
     that means *unknown*, not *nothing*, and the two must never be drawn the same."""
@@ -182,6 +188,8 @@ class AccountSummary(BaseModel):
             sold_at=getattr(sale, "sold_at", None),
             sold_to=getattr(sale, "buyer_key", None),
             sold_price_cents=getattr(sale, "price_cents", None),
+            sold_quoted_cents=getattr(sale, "quoted_price_cents", None),
+            sold_deadline_at=getattr(sale, "verification_deadline_at", None),
             sold_unpriced=getattr(sale, "price_source", None) == "unstated",
             sold_source=getattr(sale, "source", None),
             sold_verified_at=getattr(sale, "verified_at", None),
@@ -1053,6 +1061,18 @@ class BuyerOut(BaseModel):
     best_price_cents: int | None = None
     prices_observed_at: Utc | None = None
     channels: list[BuyerChannelOut] = []
+    refused_count: int = 0
+    """Sales this buyer refused after the hand-over (``rejected_at``) — counted in
+    ``sales_count``, void in money terms (**D62**)."""
+    refused_cents: int = 0
+    lately_messages: int = 0
+    """What the buyer's bot said in the last twenty-four hours, across every connected
+    account: how many messages, and how many of them were a receipt, a credit or a refusal —
+    the day's trade with this buyer, from the record (**D63**)."""
+    lately_received: int = 0
+    lately_sold: int = 0
+    lately_refused: int = 0
+    last_message_at: Utc | None = None
     """The buyer's price feeds. The picker uses these to show a followed channel as already
     attached rather than offering to attach it again."""
 
@@ -1202,6 +1222,10 @@ class LiveOfferOut(BaseModel):
     """The buyer named this number back to us — it is holding the account (**D29**)."""
     sign_out_required: bool = False
     signed_out: bool = False
+    contacted: bool = False
+    """Whether a message ever reached the buyer about this account. An offer that failed at
+    pre-flight — a dead exit, a revoked session — has a verdict and no conversation, and the
+    console used to read it as *Buyer: Answered*."""
     detail: str | None = None
     dry_run: bool = False
     sale: LiveSaleOut | None = None
@@ -1429,6 +1453,20 @@ class PriceChangeOut(BaseModel):
     to_cents: int
     at: Utc
     direction: str
+
+
+class PriceMoveOut(BaseModel):
+    """One beat of the pulse strip: a buyer moved a country's price (§169)."""
+
+    buyer: str
+    display_name: str
+    country_iso: str
+    country_name: str | None = None
+    from_cents: int
+    to_cents: int
+    at: Utc
+    direction: str
+    source: str
 
 
 class PriceRowOut(BaseModel):
@@ -2003,6 +2041,8 @@ class SellerHistoryOut(BaseModel):
 
     phone: str
     days: int
+    every_seconds: int = 21600
+    """How often the record is topped up — the ``buyer_history_seconds`` setting (**D63**)."""
     synced_at: Utc | None = None
     messages: int = 0
     posts: int = 0
@@ -2064,6 +2104,8 @@ class NoticeOut(BaseModel):
     """The screen that can act on it."""
     at: Utc | None = None
     count: int = 0
+    kind: str = "state"
+    """``state`` — standing until fixed; ``event`` — news with a time (D65)."""
 
 
 # --------------------------------------------------------------------------

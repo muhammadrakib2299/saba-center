@@ -23,7 +23,7 @@ path used to be the one place the suite had to monkeypatch Telethon itself.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -181,6 +181,14 @@ class FakeChat:
     message_buttons: dict[str, tuple[str, ...]] = field(default_factory=dict)
     messages: list[ChatMessage] = field(default_factory=list)
     """What `read` returns for this chat. Empty falls back to `history`, as plain text."""
+    edits: dict[str, str] = field(default_factory=dict)
+    """A reply that the bot later *edits*: ``{original text: new text}``. The edit lands the
+    next time the chat is read through `history`, on the bubble that carried the original —
+    one id, a new text — which is how TG GET's spam refusal reaches a run that has already
+    signed out and moved on (D62)."""
+    edits_after: int = 0
+    """How many `history` reads pass unchanged before the edits land — so a test can put the
+    edit *between* two read-backs, which is where it lands in practice."""
 
 
 class FakeAccountSession:
@@ -386,9 +394,23 @@ class FakeSellerSession:
         return rows[:limit]
 
     async def history(
-        self, peer: PinnedPeer, limit: int = 100, since: datetime | None = None
+        self,
+        peer: PinnedPeer,
+        limit: int = 100,
+        since: datetime | None = None,
+        after_id: int | None = None,
     ) -> list[Message]:
-        messages = list(self._gateway.chat(peer.peer_id).history)
+        self._gateway.seller_calls.append(("history", self._phone, after_id))
+        chat = self._gateway.chat(peer.peer_id)
+        if chat.edits and chat.edits_after > 0:
+            chat.edits_after -= 1
+        elif chat.edits:
+            for index, message in enumerate(chat.history):
+                if not message.outgoing and message.text in chat.edits:
+                    chat.history[index] = replace(message, text=chat.edits.pop(message.text))
+        messages = list(chat.history)
+        if after_id:
+            messages = [m for m in messages if int(m.id) > int(after_id)]
         if since is not None:
             # An unstamped message is kept: the bound is a floor on age, not a demand for
             # a timestamp, and most scripted chats do not bother with one.

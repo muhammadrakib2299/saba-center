@@ -306,6 +306,22 @@ DEFINITIONS: tuple[Definition, ...] = (
         maximum=90,
         unit="%",
     ),
+    Definition(
+        key="buyer_history_seconds",
+        kind="int",
+        section="prices",
+        label="Read the buyers' chats every",
+        description=(
+            "How often each connected account's buyer conversations are brought up to date — "
+            "the receipts, credits and refusals that verify a sale or hand an account back. "
+            "Was six hours; a credit the buyer sent five minutes ago is on the Sales page "
+            "within five more, and the Buyer history tab follows."
+        ),
+        env_var="TGSELL_BUYER_HISTORY_SECONDS",
+        minimum=60,
+        maximum=21600,
+        unit="seconds",
+    ),
 )
 
 BY_KEY: dict[str, Definition] = {d.key: d for d in DEFINITIONS}

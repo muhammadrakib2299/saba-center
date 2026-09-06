@@ -434,7 +434,7 @@ app/server/
 │   ├── readiness.py  possession.py  proxies.py  proxy_refresh.py  sellers.py  reconciliation.py
 │   ├── reporting.py  notifications.py  onboarding.py  safety.py  retention.py
 │   ├── backup.py  auth.py  audit.py  app_settings.py
-│   ├── twofa.py  cloud_password.py   # a person's TOTP · an account's Telegram password (D59)
+│   ├── twofa.py  cloud_password.py  refusals.py   # TOTP · Telegram password (D59) · a refusal after the hand-over (D62)
 │   └── users.py  permissions.py  passwords.py  login_history.py   # people (D55)
 ├── domain/                  # PURE — no I/O, no session, no Telethon
 │   ├── classifier.py        # markers → verdict, fixed kind order (B10)

@@ -373,11 +373,17 @@ export const api = {
   buyers: (activeOnly = false) => request<BuyerSummary[]>(`/buyers${qs({ active_only: activeOnly })}`),
   prices: (buyer?: string) => request<PriceRow[]>(`/prices${qs({ buyer })}`),
   priceAlerts: () => request<PriceAlert[]>("/prices/alerts"),
+  /** The alert has been looked at; it leaves the Prices page and the feed (§170). */
+  acknowledgeAlert: (id: number) =>
+    request<{ alert_id: number }>(`/prices/alerts/${id}/ack`, { method: "POST" }),
   /** One country, every buyer, as a step through time — plus the sales made there (D58). */
   priceHistory: (country: string, days: number, seller?: string, buyer?: string) =>
     request<PriceHistory>(`/prices/history${qs({ country, days, seller, buyer })}`),
   /** The last move per buyer × country inside the window, newest first. */
   priceChanges: (hours = 24) => request<PriceChange[]>(`/prices/changes${qs({ hours })}`),
+  /** Every move inside the window, newest first, whichever country — the pulse strip (§169). */
+  priceMoves: (hours = 168, limit = 400) =>
+    request<PriceMove[]>(`/prices/moves${qs({ hours, limit })}`),
   /** Daily closes per `buyer:country`, oldest first, for a line in a cell. */
   priceSparklines: (days = 30) =>
     request<Record<string, number[]>>(`/prices/sparklines${qs({ days })}`),
@@ -1124,6 +1130,10 @@ export type AccountSummary = {
   /** The buyer's key. */
   sold_to: string | null;
   sold_price_cents: number | null;
+  /** What the buyer advertised at the time — the other half of the money (D66). */
+  sold_quoted_cents: number | null;
+  /** The end of the window the buyer named; the Sold view counts it down like Sales does. */
+  sold_deadline_at: string | null;
   /** The buyer confirmed without naming a figure. A zero that means *unknown*, not *nothing*. */
   sold_unpriced: boolean;
   /** `app` (a run), `manual` (by hand), `buyer_history` (read back from the buyer's chat). */
@@ -1643,6 +1653,16 @@ export type BuyerSummary = {
   sales_by_account: BuyerSalesByAccount[];
   /** Connected accounts proven to reach this buyer. Empty means no scan has proved a route. */
   sources: BuyerSource[];
+  /** Sales this buyer refused after the hand-over — counted in `sales_count`, void in money
+   *  terms (D62). */
+  refused_count: number;
+  refused_cents: number;
+  /** The last twenty-four hours of this buyer's bot, from the record (D63). */
+  lately_messages: number;
+  lately_received: number;
+  lately_sold: number;
+  lately_refused: number;
+  last_message_at: string | null;
   price_countries: number;
   best_price_cents: number | null;
   prices_observed_at: string | null;
@@ -1748,6 +1768,19 @@ export type PriceHistory = {
   series: PriceSeries[];
   /** What we were actually paid there in the window — dots on the same axis. */
   sales: SalePoint[];
+};
+
+/** One beat of the pulse strip: a buyer moved a country's price (§169). */
+export type PriceMove = {
+  buyer: string;
+  display_name: string;
+  country_iso: string;
+  country_name: string | null;
+  from_cents: number;
+  to_cents: number;
+  at: string;
+  direction: "up" | "down";
+  source: string;
 };
 
 export type PriceChange = {
@@ -1873,6 +1906,8 @@ export type BuyerChannelPostRow = {
 export type SellerHistory = {
   phone: string;
   days: number;
+  /** How often the record is topped up — the `buyer_history_seconds` setting (D63). */
+  every_seconds: number;
   synced_at: string | null;
   messages: number;
   posts: number;
@@ -2069,6 +2104,8 @@ export type LiveOffer = {
   handover_ack: boolean;
   sign_out_required: boolean;
   signed_out: boolean;
+  /** Whether a message ever reached the buyer about this account. */
+  contacted: boolean;
   detail: string | null;
   dry_run: boolean;
   sale: LiveSale | null;
@@ -2359,6 +2396,10 @@ export type Notice = {
   to: string;
   at: string | null;
   count: number;
+  /** The numbers a notice about accounts is about; also written into `detail`. */
+  phones: string[];
+  /** `state` — standing until fixed, the page's to fix; `event` — news with a time (D65). */
+  kind: "state" | "event";
 };
 
 /** One append-only record of a change. */

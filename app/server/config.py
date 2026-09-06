@@ -75,12 +75,23 @@ class Settings(BaseSettings):
     """A payout falling by more than this in one update raises an alert worth a glance before
     a run. Initial value only; Site Settings changes it at runtime."""
 
+    buyer_history_seconds: int = 300
+    """How often each connected account's buyer conversations are brought up to date — the
+    receipts, credits and refusals that verify a sale or hand an account back (**D63**). Was
+    six hours. Initial value only; Site Settings changes it at runtime."""
+
     telegram_fake: bool = False
     """Development only. Route every Telegram call to the in-memory fake, so the UI can be
     exercised end to end against a throwaway data directory. Reported by /health."""
 
     login_code_wait_seconds: int = 120
     """How long the manual-sale login-code reader listens before giving up."""
+
+    run_listen_seconds: int = 60
+    """After its last account, a live run keeps reading the buyer's chat this long for a
+    refusal that arrives as an edit of the receipt — TG GET's ``rejected due to spam!``
+    (**D62**). ``0`` turns the wait off; the read-back after every account and the six-hourly
+    record pass remain."""
 
     login_code_recent_seconds: int = 300
     """How old a code already in the service chat may be and still be offered.

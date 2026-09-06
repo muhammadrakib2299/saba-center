@@ -29,7 +29,7 @@ and whether an account is destroyed.
 | Price command | `/list` → *Sell* \| *Buy* — **not `/start`** | `/cap` | its channel only | via its channel |
 | Price format | `[🇺🇿]+998–UZ: 0.40$` — **flags are bracketed** | `🇽🇰XK +383 → $1` | `+964 \| Iraq \| 2.00$ \| 🇮🇶` — **flag last** | — |
 | Capacity | **`→ Full` inline in the price list** | not published | unknown | — |
-| Balance | `/settings` → `Balance sell \| 14.90 USD` | `/account` → `Total balance: 16.93$` | app: Balance / Pending / Income | — |
+| Balance | `/settings` → `Balance sell \| 14.90 USD` | `/account` → `Total balance: 16.93$` | app: Balance / Pending / Income | `/coin` → `💰 Your balance: 0$` (read since **D63**) |
 | Tier | **VIP1** | — | Level 0 | — |
 | Channel | [@TGLion_API](https://t.me/TGLion_API) · peer `2335370166` (210K) | — | *NewOne Receiver News* · peer `3962208686` (22.6K) | `t.me/+WvuURnelU2kzM2Rk` |
 | Status | **active**, live runs on | **active**, live runs on | **active**, live runs on — read-and-assist only (**D20**) | **active** since §100, live runs on. Its protocol was read off 1,673 real messages and installed by migration `a7f3c81e40d2` |
@@ -289,6 +289,24 @@ failed to verify it, and owes nothing — the same shape as TG-Lion's `Freeze �
 short form matched no pattern at all until 2026-08-25, so it read as `unknown`, and the only
 way an operator learned of it was noticing a `Congratulations` that never came. It is now
 parsed as a **rejection** and has its own marker.
+
+or — **after** the receipt, on the same bubble — the refusal that took longest to read:
+
+```
+📵 | Number +447932325217 🇬🇧 rejected due to spam!
+
+🔓 : TGX0gQ
+```
+
+**This arrives as an edit.** The bubble that said *Account received … Price ( 0.40 )* becomes
+this one a few seconds to a minute later, once the buyer has signed in with our code and Telegram
+has told it the account is spam-limited. By then a run has read the receipt, signed the account
+out and moved on (**D29**), and the record's parser wanted the word *is* — BOT - STAR's wording —
+so seventeen of these on the operator's laptop carried no event kind at all. Since **D62** both
+wordings are read, a run reads its chat back after every settlement, the sale is voided and the
+account is set aside as *frozen* with the code on its note. **What the `🔓` code unlocks is not
+written anywhere the buyer has written**: it has never been sent back to the bot on this record,
+and the bot's menu has no command that takes one (**Q17**).
 
 Three things follow, and they matter more than anything else in this document.
 

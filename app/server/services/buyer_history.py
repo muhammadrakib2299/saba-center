@@ -60,6 +60,11 @@ HISTORY_POST_LIMIT = 3000
 #: that landed while the previous read was in flight is never missed.
 INCREMENTAL_OVERLAP = timedelta(minutes=30)
 INCREMENTAL_LIMIT = 500
+#: A top-up asks Telegram only for what came after a message already on record — its own
+#: ``min_id`` cursor — less this many, so the last few stored bubbles are read again and an
+#: edit among them (a receipt turned into a refusal, **D62**) is seen. One request every five
+#: minutes per chat, instead of five pages of a chat the record already holds (**D63**).
+EDIT_LOOKBACK = 50
 #: Prices read off a channel post carry this source in ``buyer_price_history``: they are
 #: stamped with the post's own date, unlike the pass-time ``channel`` rows the price table
 #: writes.
@@ -136,27 +141,43 @@ def store_buyer_messages(
     messages: list[Message],
     floor: datetime | None = None,
 ) -> int:
-    """Keep the messages of one buyer chat. Returns how many were new.
+    """Keep the messages of one buyer chat. Returns how many were new — or newly worded.
 
     Idempotent on ``(seller, peer, message id)``; a message older than ``floor`` is left out.
     An unstamped message (the in-memory fake sends those) is dated now rather than dropped.
+
+    **An edit is new information.** TG GET refuses a number by *editing* its own receipt into
+    "rejected due to spam!" seconds to a minute after we signed out (**D62**), and a run's
+    first read-back can land in between — storing the receipt, and then skipping the same id
+    for ever. A stored bubble whose words have changed is therefore re-read: the text, what it
+    means, and ``reconciled_at`` cleared so the record pass applies the new meaning. The
+    original wording is not kept; the bubble the buyer shows is the bubble on record.
     """
     if not messages:
         return 0
     ids = [int(m.id) for m in messages]
-    already = set(
-        session.scalars(
-            select(BuyerMessage.message_id).where(
+    existing = {
+        row.message_id: row
+        for row in session.scalars(
+            select(BuyerMessage).where(
                 BuyerMessage.seller_account_id == seller_id,
                 BuyerMessage.peer_id == peer_id,
                 BuyerMessage.message_id.in_(ids),
             )
         )
-    )
+    }
+    already = set(existing)
     stored = 0
     now = utcnow()
     for message in messages:
         if int(message.id) in already:
+            row = existing.get(int(message.id))
+            text = (message.text or "")[:4000]
+            if row is not None and not message.outgoing and text and text != (row.text or ""):
+                row.text = text
+                row.event_kind, row.event_phone, row.price_cents = _annotate(text)
+                row.reconciled_at = None
+                stored += 1
             continue
         when = message_time(message) or now
         if floor is not None and when < floor:
@@ -201,18 +222,54 @@ def store_channel_posts(
     if not messages:
         return 0, 0
     ids = [int(m.id) for m in messages]
-    already = set(
-        session.scalars(
-            select(BuyerChannelPost.message_id).where(
+    existing = {
+        row.message_id: row
+        for row in session.scalars(
+            select(BuyerChannelPost).where(
                 BuyerChannelPost.channel_id == channel.id,
                 BuyerChannelPost.message_id.in_(ids),
             )
         )
-    )
+    }
+    already = set(existing)
     posts = prices = 0
     now = utcnow()
     for message in messages:
         if int(message.id) in already:
+            # A post edited in place — a price corrected on the same bubble — is re-read the
+            # same way an edited bot message is (D62): new words, new quotes, new history rows
+            # under the moment the edit was seen.
+            row = existing.get(int(message.id))
+            text = (message.text or "")[:4000]
+            if row is None or not text or text == (row.text or ""):
+                continue
+            quotes = parse_price_list(text).quotes
+            row.text = text
+            row.quotes = [
+                {
+                    "country_iso": q.country_iso,
+                    "dial_code": q.dial_code,
+                    "price_cents": q.price_cents,
+                    "capacity": q.capacity.value,
+                    "qty_wanted": q.qty_wanted,
+                }
+                for q in quotes
+            ]
+            row.quote_count = len(quotes)
+            for quote in quotes:
+                session.add(
+                    BuyerPriceHistory(
+                        buyer_id=channel.buyer_id,
+                        country_iso=quote.country_iso,
+                        price_cents=quote.price_cents,
+                        capacity=quote.capacity.value,
+                        qty_wanted=quote.qty_wanted,
+                        source=POST_PRICE_SOURCE,
+                        seen_at=now,
+                    )
+                )
+                prices += 1
+            posts += 1
             continue
         when = message_time(message) or now
         if floor is not None and when < floor:
@@ -309,6 +366,31 @@ def _last_post_at(session: Session, channel_id: int) -> datetime | None:
             BuyerChannelPost.channel_id == channel_id
         )
     )
+
+
+def _last_message_id(session: Session, seller_id: int, peer_id: int) -> int | None:
+    value = session.scalar(
+        select(func.max(BuyerMessage.message_id)).where(
+            BuyerMessage.seller_account_id == seller_id, BuyerMessage.peer_id == peer_id
+        )
+    )
+    return int(value) if value is not None else None
+
+
+def _last_post_id(session: Session, channel_id: int) -> int | None:
+    value = session.scalar(
+        select(func.max(BuyerChannelPost.message_id)).where(
+            BuyerChannelPost.channel_id == channel_id
+        )
+    )
+    return int(value) if value is not None else None
+
+
+def _after(last_id: int | None) -> int | None:
+    """Where a top-up starts: a little before the newest stored message, or nowhere."""
+    if last_id is None:
+        return None
+    return max(0, last_id - EDIT_LOOKBACK) or None
 
 
 def _as_messages(rows, peer_id: int) -> list[Message]:
@@ -441,9 +523,13 @@ async def sync_seller_history(
                     since, limit = _window(
                         floor, _last_message_at(session, seller_id, peer_id), HISTORY_MESSAGE_LIMIT
                     )
+                    after_id = _after(_last_message_id(session, seller_id, peer_id))
                 try:
                     messages = await client.history(
-                        PinnedPeer(peer_id=peer_id, kind="bot"), limit=limit, since=since
+                        PinnedPeer(peer_id=peer_id, kind="bot"),
+                        limit=limit,
+                        since=since,
+                        after_id=after_id,
                     )
                 except Exception as exc:  # one chat failing must not lose the others
                     report.errors.append(f"{key}: {exc}")
@@ -487,9 +573,13 @@ async def sync_seller_history(
                     since, limit = _window(
                         floor, _last_post_at(session, channel_id), HISTORY_POST_LIMIT
                     )
+                    after_id = _after(_last_post_id(session, channel_id))
                 try:
                     messages = await client.history(
-                        PinnedPeer(peer_id=peer_id, kind="channel"), limit=limit, since=since
+                        PinnedPeer(peer_id=peer_id, kind="channel"),
+                        limit=limit,
+                        since=since,
+                        after_id=after_id,
                     )
                 except Exception as exc:
                     report.errors.append(f"{key} channel {title or peer_id}: {exc}")
@@ -644,9 +734,12 @@ def summary(session: Session, seller: SellerAccount) -> dict:
             }
         )
 
+    from . import app_settings
+
     return {
         "phone": seller.phone,
         "days": int(get_settings().buyer_history_days),
+        "every_seconds": int(app_settings.value("buyer_history_seconds")),
         "synced_at": seller.history_synced_at,
         "messages": sum(b["messages"] for b in buyers_out),
         "posts": sum(c["posts"] for c in channels_out),

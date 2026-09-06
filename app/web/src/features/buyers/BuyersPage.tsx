@@ -368,6 +368,14 @@ function BuyerCard({
           )}
             </>
           )}
+          {buyer.refused_count > 0 && (
+            <span
+              className="ml-1.5 text-[11px] text-bad"
+              title={`${buyer.refused_count} of the sales on the books were refused by this buyer after the hand-over, ${money(buyer.refused_cents)} that will not come (D62). They are counted above and void in money terms.`}
+            >
+              · {buyer.refused_count} refused
+            </span>
+          )}
         </Row>
         <Row label="Offers">
           {mine ? (
@@ -417,6 +425,25 @@ function BuyerCard({
             </>
           ) : (
             <span className="text-faint">none read yet</span>
+          )}
+        </Row>
+        {/* The day's trade with this buyer, from the record (D63): what its bot said in the
+            last twenty-four hours, to any connected account, and when it last spoke. A card
+            that showed all-time totals and an hour-old balance said nothing about *today* —
+            nine refusals in one run were on no card at all. */}
+        <Row label="Lately">
+          {buyer.last_message_at ? (
+            <span>
+              {buyer.lately_messages} message{buyer.lately_messages === 1 ? "" : "s"} in 24 h
+              {buyer.lately_received > 0 && <span className="ml-1 text-info">· {buyer.lately_received} received</span>}
+              {buyer.lately_sold > 0 && <span className="ml-1 text-good">· {buyer.lately_sold} credited</span>}
+              {buyer.lately_refused > 0 && <span className="ml-1 text-bad">· {buyer.lately_refused} refused</span>}
+              <span className="ml-1 text-[10.5px] text-faint">
+                · last <RelativeTime value={buyer.last_message_at} />
+              </span>
+            </span>
+          ) : (
+            <span className="text-faint">nothing on record</span>
           )}
         </Row>
         <Row label="Their account">

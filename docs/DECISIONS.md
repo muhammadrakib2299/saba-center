@@ -1336,3 +1336,227 @@ the one move the page will not offer.
 **Cost:** one settings read per scheduler pass; one `settings` row rewritten every twenty
 seconds. **Reconsider if:** the worker moves to its own process on another machine — the
 heartbeat then needs the shared database, which it already uses.
+
+### D62 — A buyer's refusal after the hand-over is read, and a spam refusal is a fate
+
+*2026-09-06. The operator watched a run say "Signed out" nine times for numbers TG GET had
+refused.*
+
+**What the buyer actually does.** TG GET takes the number, asks for the login code, signs in,
+answers *"Account received … Price ( 0.40 )"* — and then, seconds to a minute later, **edits
+that bubble** into `📵 | Number +… rejected due to spam! 🔓 : TGX0gQ`. The run reads the
+receipt, signs the account out (**D29**) and moves on; the edit lands on a message nobody is
+watching. On the record it then parsed as nothing: the one spam pattern was BOT - STAR's, with
+the word *is* in it. Seventeen such refusals sat on this laptop with no event kind, every sale
+behind them *pending*, every account *sold*.
+
+**Read it wherever it arrives.** One pattern for both wordings, with the `🔓` code kept on the
+event. A marker for TG GET, so a refusal that lands inside the dialogue is a verdict. And the run
+**reads the chat back** after every settlement, and again for a minute after its last account
+(`run_listen_seconds`), storing what it finds on the record and applying it through the same
+record pass the six-hourly job runs — so the console row turns to *Refused* while the operator is
+still looking, and a refusal that arrives later is caught by the next pass.
+
+**What a refusal after the hand-over means**, in one place (`app/server/services/refusals.py`):
+the sale is void (`rejected_at`); the offer closes on the buyer's word — a sign-out that had
+failed is *not* retried, because the retry would destroy an account the buyer has already
+declined, and settlement refuses a `rejected` verdict outright; and the account is set aside as
+**frozen** with a dated note saying who refused it, whether our session was already gone, and the
+buyer's code. *Frozen* rather than a new word, because the operator's own *Frozen or banned*
+button already files spam-blocked stock there.
+
+**Nothing is owed on a refusal.** `sold` was terminal and settlement owned it; a refusal after
+the hand-over is the one other door out of it, opened only by the buyer's own message.
+
+**Cost:** one history read of one bot chat per settled account, plus up to a minute at the end
+of a run; one row per new message on `buyer_messages`. **Reconsider if:** a buyer refuses hours
+after the receipt rather than seconds — then the record pass is the reader and the run's
+listening is decoration; or if what the `🔓` code unlocks turns out to be worth acting on
+(**Q17**).
+
+### D63 — The record is read every five minutes, and the screens follow the connected account
+
+*2026-09-06. The operator asked for the profile's Buyer history to be read every five minutes,
+for prices that move as the channels do, and for every connected page to be faster and truer.*
+
+**What was slow.** The buyer record — everything a buyer's bot has said to a connected account,
+which is what verifies a sale, voids a refused one (**D62**) and fills the Buyer history tab —
+was topped up every six hours. A credit the buyer sent at 10:05 reached the Sales page at 16:00.
+The tab never refetched on its own; the Sales page never heard a sale settle; a connected
+account's chat counts were the day it was connected; BOT - STAR's balance read *not read*
+because its wording was unknown. Prices were already live (**D58**); nothing else was.
+
+**The top-up is a setting** — `buyer_history_seconds`, five minutes, under *Prices and the
+buyers* — and it is cheap enough to be one: a top-up now asks Telegram only for what came after
+the newest stored message (its own `min_id` cursor, less fifty so an edited receipt is seen),
+which is one request per chat that comes back empty most of the time, where the old read paged
+five hundred messages the record already held. Reconciliation follows every top-up that stored
+something, as before.
+
+**The screens follow the fact, not a clock.** The live stream carries six more events —
+`record.updated`, `sale.updated`, `seller.updated`, `account.updated`, `books.updated`,
+`sync.finished` — each a fact the worker writes on its own schedule, and each screen refetches
+on it: the Buyer history tab and the profile card, the Sales page and its tiles, the Buyers
+cards, the Inventory table, the sync history. A sale's state is *compared*, never clocked,
+because the record pass stamps a sale with the buyer's own message time, which can be hours
+before the stream opened. The timers stay underneath as the fallback.
+
+**The chat list is re-read hourly**, and a completed scan writes the card's counts. **BOT -
+STAR's balance parses.** The Sales page gains a *Refused* tile and filter (D62 made the state
+real and nothing showed it); the Buyers card a *Lately* line — the day's trade, from the record
+— and the refusals beside its sales.
+
+**Cost:** one history request per buyer chat per five minutes per connected account, one
+`dialogs` read per account per hour, and seven cheap queries every two seconds per open browser
+tab. **Reconsider if:** Telegram answers a top-up with a flood wait — the setting's floor is
+sixty seconds and its default five minutes for that reason.
+
+### D64 — The price line is a monitor: every move beats, and the axis follows the values
+
+*2026-09-06. The operator, of the price chart on the Sales page: "totally confusing, not
+understandable, looks poor — modernise it; show the pricing up and down history, the bots'
+prices up and down, like the heart monitor in a hospital, live updating." And: move it off
+the Sales page onto Prices.*
+
+**What was wrong with it.** **D58**'s step chart drew one country's price per buyer from
+zero. A price lives between $0.40 and $0.55, so on an axis from $0 the moves flattened into a
+line and the operator read *nothing happened*. And one country rarely moves — Venezuela, the
+top seller here, moved twice in thirty days — so a per-country chart is a flatline most days,
+while across the matrix the buyers moved **two hundred and twenty prices in a week** and no
+screen drew one of them. The chart answered "what is Venezuela worth" and was asked "what
+are the bots doing".
+
+**The choice.** Two shapes on the Prices page, the screen where the routing decision is
+made, one window between them (24h · 7d · 30d · 90d):
+
+- **The pulse strip** — one lane per active buyer, a flat line that beats once per move: a
+  spike up in green for a rise, down in red for a cut, its height the size of the move, the
+  newest at the right edge where *now* is, and a head that pulses while the feed is live. A
+  buyer that has not moved all week is a flatline, which is the true reading. Fed by a new
+  `GET /prices/moves` — *every* move in the window, where `/prices/changes` keeps one per
+  key for the ▲ beside a cell — and refetched the moment the stream says `price.updated`.
+- **The trace** — the per-country line, kept, on an axis that follows its values with round
+  ticks, every move marked ▲ or ▼ where it happened, a live head at *now*, the sales dotted
+  at the price paid. The country is the one moving most in the window; a matrix row click
+  traces it, and the modal the row used to open is gone.
+
+Hand-drawn SVG like every chart here, flat fills, the theme through CSS variables, and a real
+reading on hover — the buyer, the country, from → to and when.
+
+**Cost:** one more endpoint, walking up to a window of a twenty-thousand-row table once a
+minute per open tab and once per price event; both shapes re-render on every `price.updated`.
+**Reconsider if:** the history table passes a few hundred thousand rows — then the walk
+moves into SQL (`LAG` over buyer × country) behind an index on `seen_at`.
+
+*Superseded the same day by **D67**: the pulse strip and the hand-drawn trace lasted one
+look. The endpoint, the window and the per-buyer colour stayed.*
+
+### D65 — The bell carries news; the pages carry states
+
+*2026-09-06. The operator, of the bell: "always showing notifications — why? Think about how
+user-friendly and important things to add, and remove the unnecessary, disturbing things."*
+
+**What it was.** One feed of standing states, rebuilt every minute: *59 numbers could not
+become accounts*, *13 tasks gave up*, *6 replies nobody has read*, *4 price lines unreadable*,
+*37 sales worth $23.45 inside the buyer's window*. Every one true, every one already on the
+page that fixes it, and every one marked *new* again whenever its count moved — so the bell
+read *3 new* every hour about the same five worries, and two of them (the price alerts, the
+money inside its window) had no exit at all: nothing in the app acknowledged an alert, and a
+sale inside its window is a wait, not a task. Meanwhile the things a person opens a bell for
+— a run finished, a buyer refused two accounts, TG-LioN credited $3.40, an import took in
+fourteen, fifty-six numbers left inventory — were nowhere in it.
+
+**The choice.** Two kinds of item, told apart by `kind` on the feed:
+
+- **News** (`event`) — read out of tables that already carry the time: `sell_runs.ended_at`,
+  `sales.verified_at` / `rejected_at`, `imports.finished_at`, the audit row a Telegram refusal
+  wrote, `price_alerts.created_at`. No table of its own, nothing invented. Two days deep,
+  thirty at most, newest first; the key is the fact's own identity (`run:34`,
+  `refused:tg_get2`, `import:8`), so reading it once is reading it, and a per-buyer item
+  whose count grows comes back — which is what a growing thing wants.
+- **States** (`state`) — as before, standing until fixed. The bell lists the warning-or-worse
+  ones under the news, one quiet line each, and never counts them as new; a *critical* state
+  is counted, ringed and drawn in full, because a door left open is news every time you look.
+  An *info* state is the Dashboard's. One state was missing and is added: *money past the
+  buyer's window* — the pending sale a person has something to do about.
+
+The price alerts get their exit: a *Needs a look* strip on the Prices page with a *Seen*
+button on `POST /prices/alerts/{id}/ack`, a route that had existed since §130 with no caller.
+
+**Cost:** six more small queries per feed (a minute apart, per open tab), and a bell that can
+be empty — which is the point. **Reconsider if:** a buyer's credits arrive one sale at a time
+all day, so that *TG-LioN credited $x* comes back unread every few minutes; then the credit
+item should be keyed by the hour it was read in rather than by its count.
+
+### D66 — A sale reads the same on every screen
+
+*2026-09-06. The operator, of `/inventory?availability=sold` and `/sales`: "explore and analyze
+both pages, check the tables, find the gaps and bugs, and use similar words."*
+
+**What was wrong.** The Sold view and the Sales table are the same rows read from two
+directions, and they had drifted into two vocabularies. *Paid* was a state on one screen
+(*paid · waiting · blocked · refused*) and money on the other, whose state was *Verified*
+(*verified · pending · refused*); a blocked sale read *blocked* here, *pending* there with
+*blocked · another device* two cells to the right; the source read *run · by hand · buyer's
+chat* on one and `app · manual · buyer_history` — the database's own words — on the other; the
+Sold view had no quote, so a sale paid under quote looked like any other, and no window, so a
+sale past the buyer's clock read *waiting* for ever; its *Sold* column was "1d ago" where the
+Sales page gives the day and the clock; and the account drawer carried nothing about the sale
+at all, because the list joined it (§147) and the detail never did.
+
+**The choice.** One module, `components/sale.tsx`, owns every word both screens say about a
+sale — *Quoted* and *Paid* are money, *Verified* is the four-state stamp, *not stated* is a
+price never named, *Window* is the buyer's clock, *Source* is *run · by hand · buyer's chat*,
+*Sold* is the day, the clock and how long ago — and both tables, and the drawer's new *Sale*
+section, are drawn from it in the same order: **Buyer · Quoted · Paid · Verified · Window ·
+Source · Sold**. The account row and the account detail carry the quote and the deadline; the
+detail carries the sale for any state, so a frozen account's drawer says its sale was refused.
+The Sales page keeps what is only its own — adjustments, the receipt drawer, the tiles.
+
+**Cost:** two fields on every account row, and the Sold view is wider — eleven columns, with
+the table's own column picker for anyone who wants fewer. **Reconsider if:** a third screen
+starts drawing sales (the profile's Buyer history, the Dashboard) — it must draw from the same
+module, or the drift starts again.
+
+### D67 — The price chart is a trading chart, and the moves are a feed
+
+*2026-09-06, an hour after **D64**. The operator, with the Prices page open: "both the graph
+and the chart — I can't understand them, messy and boring and unreadable. Use a modern,
+dynamic standard." And of the alerts strip: "don't show this as a section; update the
+pricing table automatically."*
+
+**What was wrong with D64.** The pulse strip drew a QRS spike per move on a flat line per
+buyer. At three hundred and nineteen moves in seven days on four lines it was a smear; the
+metaphor was the operator's, the drawing was mine, and the drawing did not survive contact
+with the data. The trace was hand-drawn SVG with nine-and-a-half-pixel labels, dotted
+gridlines both ways, arrows at every move, sales dots on top, and a live head — everything at
+once, and none of it the way a person has seen a price drawn before.
+
+**The choice.**
+
+- **The moves are a feed**, not a chart: newest first, one line each, the new price stamped
+  in its colour, the old one struck through, the difference, the time — with a count per
+  buyer and a bar per day above it. A stream of events is a list; that is the standard, and
+  it scales to a thousand moves where a strip scales to thirty.
+- **The country chart is a trading chart**, drawn by TradingView's *lightweight-charts* —
+  the first charting library in this app, against `charts.tsx`'s "no charting library" (which
+  still holds for every other chart). A price over time has a standard drawing: a price
+  scale on the right with the last value labelled, a time scale with dates and clock times, a
+  crosshair that names every line's value, zoom and pan, and a step per move. Hand-drawing
+  that well is a library's worth of work, and the operator asked for the standard, not for
+  ours. The library paints a canvas, so the theme is read from the CSS variables at mount
+  and again on every theme change; flat fills only; prices formatted by the app's own
+  `money`. Sales are counted in the footer and left to the Sales page.
+- **The alerts strip goes, and the parser learns.** Both lines on it were real shapes the
+  parser did not know — NewOne printing the name and the amount in one column, and BOT -
+  STAR's new one-country-per-post channel with the price two lines under the country. They
+  are read now, and an alert about a line the parser has since learned retires itself on the
+  next pass that reads it, because the channel pass re-reads the same posts every minute.
+  A *delisted* alert retires when the country is listed again. The bell keeps its quiet
+  *Price lines that could not be read* item for a shape still unknown; that is a developer's
+  line to add, not an operator's button to press.
+
+**Cost:** one dependency (~45 kB gzipped, MIT), one component that is imperative where the
+rest of the app is declarative, and a theme that has to be re-read by hand. **Reconsider
+if:** a second interactive chart is wanted that is not a price — then Recharts, and this
+one may move to it.

@@ -14,6 +14,17 @@ Two rules:
 Read state lives in the browser, not here: which of these the operator has already glanced
 at is a per-person, per-machine convenience, not a fact about the business worth storing in
 an append-only database.
+
+Two kinds of item since **D65** (§170), told apart by ``kind``:
+
+* A **state** is standing: *fifty-nine numbers could not become accounts*, *thirteen tasks
+  gave up*. It is true until somebody fixes it and it belongs on the page that fixes it; the
+  bell lists the warning-or-worse ones quietly and never counts them as new, because a count
+  that climbs from 59 to 60 on every import is the same worry with a new number, not news.
+  An ``info`` state — money inside its window — is the Dashboard's, not the bell's.
+* An **event** is news: *a run finished*, *TG GET refused two accounts*, *TG-LioN credited
+  $3.40*, *an import took in fourteen*. It has a time, it is listed for two days, and reading
+  it once is reading it. This is what the operator opens the bell for.
 """
 
 from __future__ import annotations
@@ -24,19 +35,23 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ..domain.states import Availability, Liveness, OfferState, Verdict
+from ..domain.states import Availability, Liveness, OfferState, RunState, Verdict
 from ..infra.db import utcnow
 from ..infra.models import (
     Account,
+    AuditEvent,
     Buyer,
     BuyerCountryPrice,
+    ImportRun,
     Offer,
     PriceAlert,
     Proxy,
     Sale,
     SellerAccount,
+    SellRun,
     Task,
 )
+from .price_history import UNSTATED
 from .proxies import IN_SERVICE
 from .reconciliation import RECONSTRUCTED
 
@@ -46,6 +61,12 @@ SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
 #: How old the scheduler's heartbeat may be before the worker is reported quiet. The tick
 #: is twenty seconds; five minutes is fifteen missed ticks, not a slow one.
 WORKER_SILENT_AFTER = timedelta(minutes=5)
+
+#: How far back the news reaches. Two days covers "what happened while I slept" and a
+#: weekend; older than that it is the Activity log's, not the bell's.
+NEWS_WINDOW = timedelta(hours=48)
+#: The most news one feed carries, newest first.
+NEWS_LIMIT = 30
 
 
 @dataclass
@@ -60,6 +81,11 @@ class Notice:
     at: datetime | None = None
     count: int = 0
     meta: dict = field(default_factory=dict)
+    phones: list[str] = field(default_factory=list)
+    """The numbers a notice about accounts is about, so it can be checked against a row rather
+    than believed. Also written into `detail`, which is what the bell and the Dashboard show."""
+    kind: str = "state"
+    """``state`` — standing until fixed; ``event`` — news with a time (D65)."""
 
     def as_dict(self) -> dict:
         return {
@@ -70,7 +96,26 @@ class Notice:
             "to": self.to,
             "at": self.at,
             "count": self.count,
+            "phones": list(self.phones),
+            "kind": self.kind,
         }
+
+
+def _unique(phones) -> list[str]:
+    """Each number once, in the order given — three offers on one number are one account."""
+    seen: list[str] = []
+    for phone in phones:
+        if phone and phone not in seen:
+            seen.append(phone)
+    return seen
+
+
+def _named(phones: list[str], limit: int = 4) -> str:
+    """The numbers themselves. *"2 account(s) are being held"* sent the operator to a page to
+    find out which two; the notice now says, and the page is for acting on them."""
+    shown = [f"+{p}" for p in phones[:limit]]
+    rest = len(phones) - len(shown)
+    return ", ".join(shown) + (f" and {rest} more" if rest > 0 else "")
 
 
 def collect(session: Session) -> list[dict]:
@@ -107,42 +152,65 @@ def collect(session: Session) -> list[dict]:
     # A **verified** sale is not either. Whatever became of the session, the money landed —
     # so the harm this notice names, *"will not pay until our session is gone"*, did not
     # happen. Its mirror image, a sign-out with no sale at all, is the next notice down.
-    signed_in = session.scalar(
-        select(func.count(Offer.id)).where(
+    #
+    # Nor a **refusal**. A buyer that took the number and handed it back — "rejected due to
+    # spam!" — is not waiting for our sign-out: the sale is void and the account is set aside
+    # (**D62**). Nor an attempt a later offer finished: a sign-out that failed once and was
+    # then re-offered and settled is superseded, not still owed — and until D62 that row was
+    # this notice's second permanent alarm.
+    still_held = session.scalars(
+        select(Offer.account_phone)
+        .where(
             Offer.signed_out.is_(False),
             Offer.dry_run.is_(False),
             Offer.sign_out_required.is_(True),
             Offer.source != RECONSTRUCTED,
+            Offer.state != OfferState.ABORTED,
+            or_(Offer.verdict.is_(None), Offer.verdict != Verdict.REJECTED),
             ~select(Sale.id)
             .where(Sale.offer_id == Offer.id, Sale.verified_at.is_not(None))
             .exists(),
+            ~select(Account.id)
+            .where(
+                Account.phone == Offer.account_phone,
+                Account.sold_offer_id.is_not(None),
+                Account.sold_offer_id != Offer.id,
+            )
+            .exists(),
             or_(Offer.handover_ack_at.is_not(None), Offer.verdict == Verdict.SOLD),
         )
-    )
-    if signed_in:
+        .order_by(Offer.id.desc())
+    ).all()
+    still_held = _unique(still_held)
+    if still_held:
         out.append(
             Notice(
                 key="sold_not_signed_out",
                 severity="critical",
                 title="Handed over, but still signed in",
                 detail=(
-                    f"{signed_in} account(s) are being held by a buyer that will not pay "
-                    "until our session is gone. Settle them, or the sale never lands."
+                    f"{len(still_held)} account(s) are being held by a buyer that will not "
+                    f"pay until our session is gone — {_named(still_held)}. Settle them, or "
+                    "the sale never lands."
                 ),
                 to="/sell",
-                count=signed_in,
+                count=len(still_held),
+                phones=list(still_held),
             )
         )
 
     # Dangerous: a credential was destroyed and there is no sale row to show for it. The
     # test is the *sale*, not the verdict — that is what `reconcile_internal` has always
     # checked, and the two used to disagree.
-    orphan_signouts = session.scalar(
-        select(func.count(Offer.id)).where(
+    orphan_signouts = session.scalars(
+        select(Offer.account_phone)
+        .where(
             Offer.signed_out.is_(True),
             ~select(Sale.id).where(Sale.offer_id == Offer.id).exists(),
         )
-    )
+        .order_by(Offer.id.desc())
+    ).all()
+    orphan_signouts = _unique(orphan_signouts)
     if orphan_signouts:
         out.append(
             Notice(
@@ -150,11 +218,13 @@ def collect(session: Session) -> list[dict]:
                 severity="critical",
                 title="Signed out without a sale",
                 detail=(
-                    f"{orphan_signouts} account(s) were destroyed and no sale was recorded "
-                    "against them. This should always be zero."
+                    f"{len(orphan_signouts)} account(s) were destroyed and no sale was "
+                    f"recorded against them — {_named(orphan_signouts)}. This should always "
+                    "be zero."
                 ),
                 to="/sell",
-                count=orphan_signouts,
+                count=len(orphan_signouts),
+                phones=list(orphan_signouts),
             )
         )
 
@@ -182,32 +252,67 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
+    # Past the window with no credit: the buyer's own clock ran out and nothing landed. Until
+    # §170 this was the Sales tile's *overdue* count and nothing in the feed — the one pending
+    # state that is a person's to act on, not a wait.
+    overdue = session.execute(
+        select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
+            Sale.verified_at.is_(None),
+            Sale.rejected_at.is_(None),
+            Sale.blocked_at.is_(None),
+            Sale.verification_deadline_at.is_not(None),
+            Sale.verification_deadline_at <= now,
+        )
+    ).one()
+    if overdue[0]:
+        out.append(
+            Notice(
+                key="sales_overdue",
+                severity="warning",
+                title="Money past the buyer's window",
+                detail=(
+                    f"{overdue[0]} sale(s) worth ${overdue[1] / 100:.2f} are past the window the "
+                    "buyer named and no credit came. Ask the buyer, or mark them refused."
+                ),
+                to="/sales",
+                count=int(overdue[0]),
+            )
+        )
+
     # -- work waiting on a person -------------------------------------------
-    needs_attention = session.scalar(
-        select(func.count(Offer.id)).where(Offer.state == OfferState.NEEDS_ATTENTION)
-    )
+    needs_attention = session.scalars(
+        select(Offer.account_phone)
+        .where(Offer.state == OfferState.NEEDS_ATTENTION)
+        .order_by(Offer.id.desc())
+    ).all()
     if needs_attention:
         out.append(
             Notice(
                 key="offers_need_attention",
                 severity="warning",
                 title="Offers flagged during a run",
-                detail=f"{needs_attention} offer(s) stopped and asked for a human.",
+                detail=(
+                    f"{len(needs_attention)} offer(s) stopped and asked for a human: "
+                    f"{_named(_unique(needs_attention))}."
+                ),
                 to="/sell",
-                count=needs_attention,
+                count=len(needs_attention),
+                phones=_unique(needs_attention),
             )
         )
 
     # An `unknown` verdict on an offer the buyer *acknowledged* is not an unread reply —
     # under D29 that is what a completed hand-over looks like, and the receipt was read
     # perfectly well. Counting those trained the operator to ignore this number.
-    unknown_replies = session.scalar(
-        select(func.count(Offer.id)).where(
+    unknown_replies = session.scalars(
+        select(Offer.account_phone)
+        .where(
             Offer.verdict == Verdict.UNKNOWN,
             Offer.reviewed_at.is_(None),
             Offer.handover_ack_at.is_(None),
         )
-    )
+        .order_by(Offer.id.desc())
+    ).all()
     if unknown_replies:
         out.append(
             Notice(
@@ -215,11 +320,13 @@ def collect(session: Session) -> list[dict]:
                 severity="warning",
                 title="Replies nobody has read",
                 detail=(
-                    f"{unknown_replies} reply(ies) matched no known phrase. Each one sold "
-                    "nothing and taught the classifier nothing."
+                    f"{len(unknown_replies)} reply(ies) matched no known phrase — "
+                    f"{_named(_unique(unknown_replies))}. Each one sold nothing and taught "
+                    "the classifier nothing."
                 ),
                 to="/sell",
-                count=unknown_replies,
+                count=len(unknown_replies),
+                phones=_unique(unknown_replies),
             )
         )
 
@@ -454,6 +561,15 @@ def collect(session: Session) -> list[dict]:
         )
     )
     if dead_tasks:
+        # The number each task was about, where it was about one: a sweep that keeps
+        # failing on the same two accounts reads as "13 tasks" without them.
+        task_phones: list[str] = []
+        for task in dead_tasks:
+            phone = str((task.payload or {}).get("phone") or "")
+            if phone and phone not in task_phones:
+                task_phones.append(phone)
+        latest = dead_tasks[0]
+        latest_phone = str((latest.payload or {}).get("phone") or "")
         out.append(
             Notice(
                 key="dead_tasks",
@@ -461,11 +577,15 @@ def collect(session: Session) -> list[dict]:
                 title="Background work gave up",
                 detail=(
                     f"{len(dead_tasks)} task(s) failed past their retries. "
-                    f"Latest: {dead_tasks[0].kind}."
+                    f"Latest: {latest.kind}"
+                    + (f" for +{latest_phone}" if latest_phone else "")
+                    + "."
+                    + (f" Accounts: {_named(task_phones)}." if task_phones else "")
                 ),
                 to="/settings",
-                at=dead_tasks[0].updated_at,
+                at=latest.updated_at,
                 count=len(dead_tasks),
+                phones=task_phones,
             )
         )
 
@@ -517,4 +637,261 @@ def collect(session: Session) -> list[dict]:
         )
 
     out.sort(key=lambda n: (SEVERITY_ORDER.get(n.severity, 9), -(n.count or 0)))
-    return [notice.as_dict() for notice in out]
+    return [notice.as_dict() for notice in out] + [
+        notice.as_dict() for notice in news(session, now)
+    ]
+
+
+# ------------------------------------------------------------------------- the news
+
+
+def _money(cents: int | None) -> str:
+    return f"${(cents or 0) / 100:.2f}"
+
+
+def _folder(path: str) -> str:
+    """The last part of a source path — the delivery's name, not the operator's disk."""
+    return path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] or path
+
+
+def news(session: Session, now: datetime | None = None) -> list[Notice]:
+    """What happened in the last two days, newest first (D65).
+
+    Every item is read out of a table that already carries the time — a run's ``ended_at``, a
+    sale's ``verified_at`` or ``rejected_at``, an import's ``finished_at``, the audit row a
+    Telegram refusal wrote, a price alert's ``created_at`` — so this invents nothing and needs
+    no table of its own. The key is the fact's own identity, so reading it once is reading
+    it; a per-buyer item whose count grows comes back, which is what a growing thing wants.
+    """
+    now = now or utcnow()
+    since = now - NEWS_WINDOW
+    out: list[Notice] = []
+    buyers = {row.id: row for row in session.scalars(select(Buyer))}
+
+    # -- runs: what each one offered and actually booked ------------------------------
+    runs = session.scalars(
+        select(SellRun)
+        .where(
+            SellRun.dry_run.is_(False),
+            SellRun.ended_at.is_not(None),
+            SellRun.ended_at >= since,
+        )
+        .order_by(SellRun.ended_at.desc())
+        .limit(NEWS_LIMIT)
+    ).all()
+    booked: dict[int, tuple[int, int]] = {}
+    if runs:
+        for run_id, count, cents in session.execute(
+            select(
+                Offer.run_id,
+                func.count(Sale.id),
+                func.coalesce(func.sum(Sale.price_cents), 0),
+            )
+            .join(Sale, Sale.offer_id == Offer.id)
+            .where(Offer.run_id.in_([run.id for run in runs]))
+            .group_by(Offer.run_id)
+        ).all():
+            booked[int(run_id)] = (int(count), int(cents))
+    for run in runs:
+        buyer = buyers.get(run.buyer_id)
+        name = buyer.display_name if buyer else "a buyer"
+        count, cents = booked.get(run.id, (0, 0))
+        parts = [
+            f"{run.offered} offered",
+            f"{count} booked" + (f" ({_money(cents)})" if cents else ""),
+        ]
+        if run.failed:
+            parts.append(f"{run.failed} failed")
+        if run.unknown:
+            parts.append(f"{run.unknown} unread")
+        if run.duplicate:
+            parts.append(f"{run.duplicate} duplicate")
+        stop = {"manual": "stopped by hand", "error": "stopped on an error"}.get(
+            run.stop_reason or ""
+        )
+        if stop:
+            parts.append(stop)
+        failed = run.state == RunState.FAILED
+        out.append(
+            Notice(
+                key=f"run:{run.id}",
+                severity="warning" if failed or run.failed else "info",
+                title=f"Run #{run.id} to {name} {'failed' if failed else 'finished'}",
+                detail=" · ".join(parts) + ".",
+                to=f"/inventory?run={run.id}",
+                at=run.ended_at,
+                count=int(run.offered or 0),
+                kind="event",
+            )
+        )
+
+    # -- imports ------------------------------------------------------------------------
+    for delivery in session.scalars(
+        select(ImportRun)
+        .where(ImportRun.finished_at.is_not(None), ImportRun.finished_at >= since)
+        .order_by(ImportRun.finished_at.desc())
+        .limit(NEWS_LIMIT)
+    ):
+        parts = [f"{delivery.imported} imported"]
+        if delivery.duplicates_skipped:
+            parts.append(f"{delivery.duplicates_skipped} already held")
+        if delivery.quarantined:
+            parts.append(f"{delivery.quarantined} could not become accounts")
+        detail = (
+            f"{_folder(delivery.source_path)}: {delivery.found_pairs} pair(s) — "
+            + ", ".join(parts)
+            + "."
+        )
+        if delivery.error:
+            detail += f" Failed: {delivery.error[:120]}"
+        out.append(
+            Notice(
+                key=f"import:{delivery.id}",
+                severity="warning" if delivery.quarantined or delivery.error else "info",
+                title=f"Import finished — {delivery.imported} taken in",
+                detail=detail,
+                to="/imports",
+                at=delivery.finished_at,
+                count=int(delivery.imported or 0),
+                kind="event",
+            )
+        )
+
+    # -- refusals and credits, one item per buyer ---------------------------------------
+    refused: dict[int, list[Sale]] = {}
+    for sale in session.scalars(
+        select(Sale)
+        .where(Sale.rejected_at.is_not(None), Sale.rejected_at >= since)
+        # Newest first; two refusals in the same second read in the order they were booked.
+        .order_by(Sale.rejected_at.desc(), Sale.id.asc())
+    ):
+        refused.setdefault(sale.buyer_id, []).append(sale)
+    for buyer_id, sales in refused.items():
+        buyer = buyers.get(buyer_id)
+        name = buyer.display_name if buyer else "A buyer"
+        phones = _unique(sale.account_phone for sale in sales)
+        out.append(
+            Notice(
+                key=f"refused:{buyer.key if buyer else buyer_id}",
+                severity="warning",
+                title=f"{name} refused {len(sales)} account(s) after the hand-over",
+                detail=f"{_named(phones)} — the sale is void and the account is set aside.",
+                to="/sales",
+                at=sales[0].rejected_at,
+                count=len(sales),
+                phones=phones,
+                kind="event",
+            )
+        )
+
+    credited: dict[int, list[Sale]] = {}
+    for sale in session.scalars(
+        select(Sale)
+        .where(Sale.verified_at.is_not(None), Sale.verified_at >= since)
+        .order_by(Sale.verified_at.desc(), Sale.id.asc())
+    ):
+        credited.setdefault(sale.buyer_id, []).append(sale)
+    for buyer_id, sales in credited.items():
+        buyer = buyers.get(buyer_id)
+        name = buyer.display_name if buyer else "A buyer"
+        cents = sum(sale.price_cents for sale in sales if sale.price_source != UNSTATED)
+        unpriced = sum(1 for sale in sales if sale.price_source == UNSTATED)
+        if cents:
+            title = f"{name} credited {_money(cents)}"
+            detail = f"{len(sales)} sale(s) verified" + (
+                f", {unpriced} of them with no amount named." if unpriced else "."
+            )
+        else:
+            title = f"{name} confirmed {len(sales)} sale(s)"
+            detail = (
+                "No amount named — this buyer confirms on a button; they read *Not stated* "
+                "on the Sales page."
+            )
+        out.append(
+            Notice(
+                key=f"credited:{buyer.key if buyer else buyer_id}",
+                severity="info",
+                title=title,
+                detail=detail,
+                to="/sales",
+                at=sales[0].verified_at,
+                count=len(sales),
+                kind="event",
+            )
+        )
+
+    # -- numbers Telegram refused (D41) ---------------------------------------------------
+    gone = session.scalars(
+        select(AuditEvent)
+        .where(AuditEvent.action == "account.rejected", AuditEvent.at >= since)
+        .order_by(AuditEvent.at.desc(), AuditEvent.id.asc())
+        .limit(200)
+    ).all()
+    if gone:
+        phones = _unique(str(row.entity_id or "") for row in gone)
+        reasons: dict[str, int] = {}
+        for row in gone:
+            reason = str((row.after or {}).get("reason") or "refused")
+            reasons[reason] = reasons.get(reason, 0) + 1
+        words = {"dead_session": "no authorisation", "banned_account": "banned"}
+        said = ", ".join(
+            f"{count} {words.get(reason, reason.replace('_', ' '))}"
+            for reason, count in reasons.items()
+        )
+        out.append(
+            Notice(
+                key="left_inventory",
+                severity="warning",
+                title=f"{len(phones)} number(s) left inventory — Telegram refused them",
+                detail=(
+                    f"{_named(phones)}: {said}. The pairs are in quarantine with the verdict "
+                    "on them."
+                ),
+                to="/imports",
+                at=gone[0].at,
+                count=len(phones),
+                phones=phones,
+                kind="event",
+            )
+        )
+
+    # -- price cuts, weighed by whether we hold stock there ---------------------------------
+    from ..domain.phones import country_name
+
+    stock: dict[str, int] = {
+        str(iso): int(count)
+        for iso, count in session.execute(
+            select(Account.country_iso, func.count(Account.id))
+            .where(Account.deleted_at.is_(None), Account.availability == Availability.SELLABLE)
+            .group_by(Account.country_iso)
+        ).all()
+        if iso
+    }
+    for alert in session.scalars(
+        select(PriceAlert)
+        .where(PriceAlert.code == "price_drop", PriceAlert.created_at >= since)
+        .order_by(PriceAlert.created_at.desc(), PriceAlert.id.desc())
+        .limit(NEWS_LIMIT)
+    ):
+        buyer = buyers.get(alert.buyer_id)
+        iso = (alert.country_iso or "").lower()
+        held = stock.get(iso, 0)
+        out.append(
+            Notice(
+                key=f"price_drop:{alert.id}",
+                severity="warning" if held else "info",
+                title=(
+                    f"{buyer.display_name if buyer else 'A buyer'} cut "
+                    f"{country_name(iso) or iso.upper()} {_money(alert.from_cents)} → "
+                    f"{_money(alert.to_cents)}"
+                ),
+                detail=f"{held} sellable there." if held else "No stock there.",
+                to="/prices",
+                at=alert.created_at,
+                count=1,
+                kind="event",
+            )
+        )
+
+    out.sort(key=lambda n: n.at or since, reverse=True)
+    return out[:NEWS_LIMIT]

@@ -7,7 +7,9 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-06** (SESSION.md §171 — **a sale reads the same on every screen**. The
+Last updated: **2026-09-06** (SESSION.md §173 — **five sellable rows, and why a run took none**:
+a sellable row another device is signed in to says when Telegram lets it be signed out.
+§171 — **a sale reads the same on every screen**. The
 Sold view, the Sales table and the account drawer draw a sale in one vocabulary — Buyer ·
 Quoted · Paid · Verified · Window · Source · Sold — from one module; the row and the detail
 carry the quote and the buyer's window; the drawer gained a *Sale* section (**D66**). §172 —

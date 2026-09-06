@@ -231,6 +231,13 @@ account has a *Sale* section** with the same seven facts and whether the session
 detail never carried the sale before, so opening a sold row showed a buyer-less, price-less
 account. A frozen account's drawer says its sale was refused, which is what *frozen* means.
 
+**A sellable row another device is signed in to says when it can be sold** (2026-09-06, §173):
+*shared · from 23:27* beside the stamp, in local time — Telegram lets a session sign the other
+devices out a day after it began (**D57**), the hourly sweep does it then, and until then a run
+to a buyer that requires sole possession skips the row and says so in the Sell modal. The
+tooltip had said this and the row had not; the operator ticked five sellable rows, a run took
+none, and asked why.
+
 **Note** is two or three words, typed in the table and saved on blur. `PATCH /accounts/{phone}`
 has taken `notes` since P0; what it never had was a place on a *list*, which is exactly when a
 note is worth writing.

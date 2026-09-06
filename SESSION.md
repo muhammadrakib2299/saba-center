@@ -14960,3 +14960,48 @@ npm run build                             ✓ built in 7.75s
 Sold view and the Sales table now *say* the same things about them, but the second sale row is
 a person's call. The Sold view is eleven columns wide; the table's own column picker is the
 answer for a narrow screen. Committed locally, not pushed, as asked.
+
+## 173 · 2026-09-06 — Five sellable rows, and why a run took none of them
+
+**The operator, at 07:15 local, on `/inventory?availability=sellable`:** *"showing accounts are
+sellable but I can't run selling automation for all of these numbers — fix it, I want to run
+the selling automation for those numbers too."*
+
+**What the five rows are.** Read off the live database, read-only:
+
+| Number | Country | Why a run skips it |
+|---|---|---|
+| 33624169115 | FR | another device signed in (a Galaxy in Asnières); our session began 17:27Z on the 5th — Telegram lets it sign the other out from **17:27Z** today |
+| 447943758155 | GB | another device (Telegram Desktop, Leigh-on-Sea); from **17:45Z** |
+| 447848221895 | GB | another device (an iPhone in Birmingham); from **17:54Z** |
+| 6797142210 | FJ | another device (a "Checker" on a PC in Frankfurt, active yesterday); from **18:29Z** |
+| 38970559893 | MK | alone, verified, priced by **nobody** — no active buyer lists North Macedonia |
+
+Every buyer that runs live here — TG-LioN, TG GET, BOT - STAR — requires sole possession
+(**D57**): a buyer that finds another device refuses to verify and waits a day, and every
+blocked sale on the books was exactly that. The run signs the other device out at pre-flight,
+but Telegram refuses that from a session under twenty-four hours old
+(`FRESH_RESET_AUTHORISATION_FORBIDDEN`), so `selling.eligible` skips the four with *another
+device is signed in; this session can sign it out from … UTC*, and the Sell modal lists them
+under *N of the ticked will not go*. Nothing is broken; the four become sellable tonight, on
+their own — the hourly possession sweep queues the sign-out the moment Telegram allows it
+(**D57**, **D59**) — and the fifth needs a buyer that pays for MK.
+
+**What was built.** The row says it now: a sellable row another device is signed in to reads
+*shared · from 23:27* beside its stamp, in local time, with the reason on hover. The tooltip
+on the stamp had said this and the row had not, which is how five rows read as ready when a
+run could take none.
+
+**The lever that exists, not pulled.** Site Settings → Selling → *Hand over an account that is
+still shared* sends the number anyway. Off here, and left off: the other device on each of
+these is the registrator's, which is the device TG GET finds and blocks on for a day.
+
+### Verified
+
+```
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 8.62s
+```
+
+Web only; no Python changed. **Files.** `features/inventory/InventoryPage.tsx`, `UI-UX.md`.
+Pushed to `dev` behind PR #15.

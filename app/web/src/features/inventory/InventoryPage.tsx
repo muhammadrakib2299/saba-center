@@ -855,6 +855,22 @@ export function InventoryPage() {
             >
               until {new Date(row.waiting_until).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
             </span>
+          ) : row.availability === "sellable" && row.sessions_endable_at ? (
+            /* Sellable, but not to a buyer that requires sole possession until Telegram lets
+               this session sign the other device out — a day after the session began. The
+               tooltip said so and the row did not; the operator ticked five sellable rows,
+               a run took none, and asked why (§173). The hourly sweep signs the device out
+               at this time and the row becomes ready on its own. */
+            <span
+              className="max-w-[130px] truncate text-[10px] text-faint"
+              title={`Another device is signed in. Telegram lets this session sign it out from ${new Date(row.sessions_endable_at).toLocaleString()} — a day after the session began. The hourly sweep does it then and the row becomes ready; until then a run to a buyer that requires sole possession skips it.`}
+            >
+              shared · from{" "}
+              {new Date(row.sessions_endable_at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+              {new Date(row.sessions_endable_at).toDateString() !== new Date().toDateString()
+                ? ` ${new Date(row.sessions_endable_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`
+                : ""}
+            </span>
           ) : (
             row.held_reason && <span className="max-w-[110px] truncate text-[10px] text-faint">{row.held_reason}</span>
           )}

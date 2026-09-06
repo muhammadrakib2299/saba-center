@@ -15249,3 +15249,76 @@ The suite had to build this laptop's `.venv` first — it had none, which is the
 **Not changed.** The line `serve` prints on startup still names the bind host rather than the
 visitable one. With `allow_remote` off — the default — they are the same string, and changing
 what the CLI prints is a separate decision from when the browser opens.
+
+## 179 · 2026-09-07 — The gate that could not be bought, and the one that could be written
+
+**The operator:** *"add required status checks to main branch protection"* — after §178's merge
+went in ahead of CI.
+
+**What happened first.** PR #17 was merged with `gh pr merge --auto`, chosen because `--auto`
+reads as *merge when the checks pass*. It is not that. Auto-merge defers to a branch's
+**required** status checks, and this repository has none — so there was nothing to wait for and
+it merged on the spot, while `server (py3.12)` and `server (py3.14)` were still `pending`. Both
+passed fourteen minutes later, and all three runs for that commit are green. That was luck, not
+a gate: had 3.14 failed, `main` would have been broken by a shortcut.
+
+**Why the asked-for fix is not available.** Branch protection *and* rulesets both answer the
+same 403:
+
+```
+Upgrade to GitHub Pro or make this repository public to enable this feature.
+```
+
+Not permissions — the token holds `repo` and the account has `admin: true`. It is the plan: a
+private repository owned by a user account on Free gets neither.
+
+**And the other half of that message is a trap.** Making the repository public would enable
+protection for nothing, and publish a live credential. `3de426f` ("workable logics") added
+`.env` carrying `TGSELL_KOOKEEY_MASTER_PASSWORD`; it is an ancestor of **both** `main` and
+`dev`; and the value in that commit is byte-identical to the one in the working `.env` today —
+twelve characters, same SHA-256. It was never rotated. `scan_secrets.py` stays green because it
+reads *tracked* files, and history is not tracked. The operator is rotating it at kookeey;
+**every sidecar credential is invalidated by that, so `proxy-refresh` follows.**
+
+**What was built.** `scripts/merge_when_green.py`: the gate that can exist on this plan. It
+polls `gh pr checks` until every check has reported and merges only if all of them passed,
+re-reading the PR after the wait because fourteen minutes is long enough for someone to have
+pushed or closed it.
+
+The rule it exists for is one line — **a check that has not passed is not a check that
+passed.** A failure refuses. An unrecognised state refuses, because the safe default for
+something GitHub invents next year is *not green* rather than *ignore it*. A PR with no checks
+at all refuses, because that is precisely the shape of the original bug: a silence read as
+permission. `SUCCESS`, `NEUTRAL` and `SKIPPED` pass, so a path filter that skips `web` cannot
+hold a merge open for ever.
+
+It also relearned §65 the hard way on its first run: printing PR #17's own title crashed with
+`UnicodeEncodeError` on `→`, because a Windows console is cp1252 — the identical failure
+`cli.py::_speak_utf8` was written for, when `verify` died on an arrow after committing its
+verdict. The lesson travels even though the import does not; this file stays standard-library
+only, so it carries its own three-line copy.
+
+### Verified
+
+```
+pytest  tests/test_a_merge_waits_for_green.py                           18 passed
+        control: the exact four-check shape that merged PR #17 reads as NOT green
+        · four failure conclusions  · a state GitHub has not invented yet
+        · five ways of saying not-finished  · no verdict at all  · no checks at all
+        · SUCCESS/NEUTRAL/SKIPPED pass      · a refusal names the check
+
+live, against this repository:
+        merge_when_green.py 17     "this PR is merged", nothing done   exit 0
+        merge_when_green.py 9999   could not find it                   exit 2
+        the arrow in #17's title   printed, not a traceback
+
+ruff check scripts tests app                                 All checks passed!
+ruff format --check                                          226 files already formatted
+```
+
+**Files.** `scripts/merge_when_green.py` (new), `tests/test_a_merge_waits_for_green.py` (new),
+`README.md` (a *Merging to `main`* section, and `scripts/` in the layout).
+
+**Still open.** Real server-side enforcement needs GitHub Pro; until then the gate is a client
+convention and nothing stops a bare `gh pr merge`. Making the repository public is not the
+alternative — see above.

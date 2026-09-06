@@ -403,6 +403,27 @@ cd app/web && npm run build                           # rebuild the UI
 The database and the vault live in `data/`, which is gitignored — one committed `.session`
 file would publish a live account.
 
+### Merging to `main`
+
+```bash
+python scripts/merge_when_green.py        # the PR for the current branch
+python scripts/merge_when_green.py 17     # by number, or --dry-run to just see the verdict
+```
+
+Use this rather than `gh pr merge --auto`. Auto-merge only defers to a branch's **required**
+status checks, and this repository is private on a free plan — branch protection and rulesets
+are both refused with *"Upgrade to GitHub Pro or make this repository public"*, so there is
+nothing for it to require. `--auto` therefore merges immediately, which is how PR #17 reached
+`main` while `server (py3.12)` and `server (py3.14)` were still running.
+
+The script polls until every check has reported and merges only if all of them passed. **A
+check that has not passed is not a check that passed**: a failure, an unrecognised state, a PR
+with no checks at all — each refuses, because the bug it exists for was a silence being read as
+permission.
+
+Making the repository public would enable real branch protection, and **must not be done**:
+`3de426f` is an ancestor of both branches and carries the live kookeey security pass.
+
 ## Repository layout
 
 ```
@@ -418,6 +439,7 @@ file would publish a live account.
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)
+├── scripts/                  # secret scan, merge gate, benchmarks, the demo instance
 ├── start.bat  run.cmd  requirements.txt  alembic.ini  ruff.toml  pytest.ini
 ├── SESSION.md                # the running build log, newest section last
 └── README.md

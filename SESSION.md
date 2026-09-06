@@ -15092,3 +15092,77 @@ npm run build                             ✓ built in 8.37s
 
 **Files.** `features/prices/PricePulse.tsx`, `features/prices/PricesPage.tsx`, `UI-UX.md`.
 Committed locally, with §175.
+
+## 177 · 2026-09-07 — The front door, and the merge that had not been made
+
+**The operator:** *"check the merged that i did all are perfectly all merged success from dev to
+main. also check start.bat is fully updated?? if i zip the project and give of my friend to run
+this project on this devices then it when he will click start.bat then the system automatically
+download and install all packeage dependecny for this project and run locally?"*
+
+Three questions, and the answer to each was not the expected one.
+
+**The merges were fine; the last one had not happened.** Thirteen merge commits on `main`, and
+the arithmetic closes exactly: `dev` 257 commits, `main` 267, of which 254 are shared and 13 are
+the merges themselves. `git cherry origin/main origin/dev` named three commits and no others, so
+nothing was lost or half-merged across PRs #1–#15. Those three — §174, §175, §176 — were sitting
+in **PR #16, open since the 6th at 10:36 UTC**, `MERGEABLE`/`CLEAN`, all eight checks green, and
+simply never merged. `main` was serving a Sales page two features old. Merged now: `8336c30`,
+and `origin/main..origin/dev` is empty for the first time in this log.
+
+**`start.bat` did not exist.** Not in the tree, not on any branch, and not in any commit in the
+history — `git log --all --diff-filter=A -- '*.bat'` returns nothing. The only two occurrences of
+the name anywhere are prose: `infra/logging.py` line 68 and one line of this file, both phrased
+*"run.cmd, start.bat or otherwise"* to mean *any launcher*. The launcher is `run.cmd`, and it is
+current: `preflight deps` and `preflight ui` are both wired in, which is §53's and §101's work.
+
+**What `run.cmd` cannot do is start on a machine without the toolchain**, which is precisely the
+machine in the question. It calls a bare `python -m venv`, and where Python is absent that meets
+Windows' App Execution Alias — the stub that prints *"Python was not found"* and offers the
+Microsoft Store. Nothing creates `.venv\Scripts\python.exe`, so the pip install, both preflight
+calls and finally `serve` all fail on a path that is not there; `run.cmd` catches the last of
+them and prints the one explanation it holds for a failing `serve`: *another instance is already
+running*. That is certainly wrong, and it is the only thing the person reads before the window
+closes.
+
+**What was built.** `start.bat`, the front door. It proves Python by running Python rather than
+by finding it — `where` locates the Store stub perfectly happily — tries `python`, `py` and
+`python3` in that order and takes the first that is 3.12 or newer, discards any answer carrying a
+non-digit so the stub's advert on stdout cannot be compared as a version, and names the version
+it did find when that version is too old. Node is a hard stop only when `dist/` has never been
+built, which is every fresh copy, and a warning when a build already exists — preflight owns the
+staleness question, not this file. It then creates the virtualenv with the interpreter it just
+proved, installs the requirements, and hands off to `run.cmd`, which keeps every decision it
+already owns. A Python newer than 3.14 is warned about, not refused.
+
+Two things were found by testing rather than by reading. `NoDefaultCurrentDirectoryInExePath=1`
+is set on this workstation, which turns off cmd's search of the current directory: `call run.cmd`
+resolved to nothing and the app never started. It is called by full path now. And the Store stub
+writing its advert to **stdout** rather than stderr is what the digit filter is for — without it
+the version comparison is handed a sentence.
+
+### Verified
+
+Nine branches, each in a scratch directory against fake interpreters, so every message was read
+as the person would read it:
+
+```
+happy path, venv present            Python 3.12.10 · Node v24.16.0 · handoff reached   exit 0
+no Python, no Node on PATH          the python.org message, no cascade                 exit 1
+Store stub, advert on stdout        rejected as not-a-Python, not compared             exit 1
+Python 3.11.9                       "3.11.9 is installed, and this app needs 3.12"     exit 1
+Python OK, no Node, no dist/        hard stop, names what it costs                     exit 1
+Python OK, no Node, dist/ present   warning, continues                                 exit 0
+first run, no venv                  real venv + pip, then handoff                      exit 0
+Python 3.15.0                       soft warning, continues                            exit 0
+pip install fails                   caught and explained                               exit 1
+
+test_docs_match_the_build.py  the two document checks, run verbatim          2 passed
+scripts/scan_secrets.py --tracked                                            clean
+```
+
+The suite was not otherwise re-run: no Python changed, and this laptop has no `.venv` — which is
+itself the condition `start.bat` exists for.
+
+**Files.** `start.bat` (new), `README.md` (a *"machine that has never run it"* section, and the
+layout block). `main` now has PR #16; this section is committed locally on `dev`.

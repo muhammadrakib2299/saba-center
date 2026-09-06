@@ -346,6 +346,27 @@ opens it. On first run you choose a passphrase — it encrypts every stored secr
 no recovery, so write it down — and create your owner account, which is what you sign in with
 from then on. Restarting applies any pending database migrations at startup.
 
+### On a machine that has never run it
+
+```bat
+start.bat
+```
+
+`run.cmd` assumes Python and Node are already installed, because on the machines it was
+written for they always were. `start.bat` is the front door for the machines where they are
+not: it checks both before anything else runs, names what is missing and where to get it, and
+only then hands off to `run.cmd`. Without it, a missing Python means `python -m venv` meets
+Windows' App Execution Alias, nothing creates the virtualenv, and the last failure in the
+cascade is the one the person reads — `run.cmd` saying *another instance is already running*,
+which is the one explanation that is certainly wrong.
+
+It requires **Python 3.12 or newer** (3.12 and 3.14 are what CI verifies) and **Node.js**, and
+it installs neither — it links to both. Everything after that is automatic: the virtualenv, the
+pinned packages, the UI build, the `data/` directory and the schema. No `.env` is needed; every
+value in `.env.example` is commented out and the code has a default for each one.
+
+Use `run.cmd` day to day; `start.bat` costs about a second and is equally safe as a habit.
+
 From a fresh clone:
 
 ```bash
@@ -395,7 +416,7 @@ file would publish a live account.
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)
-├── run.cmd  requirements.txt  alembic.ini  ruff.toml  pytest.ini
+├── start.bat  run.cmd  requirements.txt  alembic.ini  ruff.toml  pytest.ini
 ├── SESSION.md                # the running build log, newest section last
 └── README.md
 ```

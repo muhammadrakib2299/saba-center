@@ -138,6 +138,12 @@ class AccountSummary(BaseModel):
     """The buyer's key. `null` on an account that has not been sold."""
     sold_price_cents: int | None = None
     """What the buyer paid. `0` with `sold_unpriced` is a buyer that named no figure."""
+    sold_quoted_cents: int | None = None
+    """What the buyer advertised when the sale was made — the other half of the money (D66).
+    A row that shows what was paid without what was promised cannot show a shortfall."""
+    sold_deadline_at: Utc | None = None
+    """The end of the window the buyer named. The Sold view counts it down the way the Sales
+    page does; until §171 a sale past its window read *waiting* here for ever."""
     sold_unpriced: bool = False
     """The buyer confirmed without stating an amount — `price_source = "unstated"`. A zero
     that means *unknown*, not *nothing*, and the two must never be drawn the same."""
@@ -182,6 +188,8 @@ class AccountSummary(BaseModel):
             sold_at=getattr(sale, "sold_at", None),
             sold_to=getattr(sale, "buyer_key", None),
             sold_price_cents=getattr(sale, "price_cents", None),
+            sold_quoted_cents=getattr(sale, "quoted_price_cents", None),
+            sold_deadline_at=getattr(sale, "verification_deadline_at", None),
             sold_unpriced=getattr(sale, "price_source", None) == "unstated",
             sold_source=getattr(sale, "source", None),
             sold_verified_at=getattr(sale, "verified_at", None),

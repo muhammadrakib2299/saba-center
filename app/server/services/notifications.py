@@ -762,7 +762,8 @@ def news(session: Session, now: datetime | None = None) -> list[Notice]:
     for sale in session.scalars(
         select(Sale)
         .where(Sale.rejected_at.is_not(None), Sale.rejected_at >= since)
-        .order_by(Sale.rejected_at.desc())
+        # Newest first; two refusals in the same second read in the order they were booked.
+        .order_by(Sale.rejected_at.desc(), Sale.id.asc())
     ):
         refused.setdefault(sale.buyer_id, []).append(sale)
     for buyer_id, sales in refused.items():
@@ -787,7 +788,7 @@ def news(session: Session, now: datetime | None = None) -> list[Notice]:
     for sale in session.scalars(
         select(Sale)
         .where(Sale.verified_at.is_not(None), Sale.verified_at >= since)
-        .order_by(Sale.verified_at.desc())
+        .order_by(Sale.verified_at.desc(), Sale.id.asc())
     ):
         credited.setdefault(sale.buyer_id, []).append(sale)
     for buyer_id, sales in credited.items():

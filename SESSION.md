@@ -29,8 +29,8 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); six commits past it — `a54be96` (§166, D62), `0614186` (§167, D63), `05fd939` (§168), `99f083b` (§169, D64), `895ab66` (§170, D65) and §172 (D67) — **committed locally and not pushed**: the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
-| **Tests** | **1,468 — 1,462 passed, 5 skipped, 0 failed** across **123 files** — §172's own full run, one static failure fixed in the same commit; the re-run is §171's. The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); seven commits past it — `a54be96` (§166, D62), `0614186` (§167, D63), `05fd939` (§168), `99f083b` (§169, D64), `895ab66` (§170, D65), `3aa83f6` (§172, D67) and §171 (D66) — **committed locally and not pushed**: the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,463 — 1,457 passed, 5 skipped, 1 failed** across **124 files** — §171's own run, in two halves; the one failure was §170's own test, whose expected order was not guaranteed within a second — fixed in the same commit, 27 passed on the re-run. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean (build 10.6 s) |
 | **Schema head** | `f3a8b2c9d4e1` in code; the database is at `e9c4d7f21a58`, because the operator restarted the app at 02:43 local on this working tree before the follow-up existed (§166). The next start applies it. **46 migrations** |
 | **CI** | Green on `f929f61` and `429da6d` (PR #14, 2026-09-05 19:27Z–19:57Z): `secrets`, `server (py3.12)` ~13 min, `server (py3.14)` ~13 min, `web`. §166's own run is recorded in §166. The `server` legs take ~13 min each now, against ~7 in §110–§149 — worth a look at what the suite grew |
@@ -14876,3 +14876,75 @@ npm run build                             ✓ built in 7.99s
 **Left open.** The two open alerts on this machine retire on the first channel pass after the
 restart the operator owes, when the parser reads their lines. Committed locally, not pushed,
 as asked.
+
+## 171 · 2026-09-06 — A sale reads the same on every screen
+
+**The operator, at 05:40 local:** *"`/inventory?availability=sold` and `/sales` — explore and
+analyse both pages, check the tables, find the gaps and bugs, and use similar words."*
+
+**What the two tables said.** They are the same rows read from two directions — here, 71 sold
+accounts against 905 sales, 817 of them read out of the buyers' chats for numbers that were
+never in this inventory — and they had drifted into two vocabularies:
+
+| The fact | Sold view said | Sales table said |
+|---|---|---|
+| the state | **Paid**: *paid · waiting · blocked · refused* | **Verified**: *verified · pending · refused* (a blocked sale read *pending*, and *blocked · another device* two cells right) |
+| the money | **Price** | **Quoted** and **Paid** |
+| the source | **How**: *run · by hand · buyer's chat* | **Source**: `app · manual · buyer_history` — the column's own values |
+| when | *1d ago* | the day, the clock, how long ago |
+| the number's mark | *sold* (info) on every row | the money's state |
+| the buyer's window | nothing — *waiting* for ever | counted down, *overdue 6h 48m* |
+
+And the account drawer carried nothing about the sale at all: the list joined it (§147) and
+the detail never did, so opening a sold row showed a buyer-less, price-less account. The data
+underneath agreed — every sold account has exactly one current sale row, none is refused (the
+fourteen refused are *frozen*, as **D62** made them), none has an offer still signed in — but
+three numbers carry two sale rows each (`TODO.md`, since §166): the Sold view shows the later
+one, the Sales table both.
+
+**What was built (D66).**
+
+- `components/sale.tsx` owns every word both screens say about a sale — *Quoted* and *Paid*
+  are money, *Verified* is the four-state stamp, *not stated* a price never named, *Window*
+  the buyer's clock, *Source* is *run · by hand · buyer's chat*, *Sold* is the day, the clock
+  and how long ago — and both tables draw from it in one order: **Buyer · Quoted · Paid ·
+  Verified · Window · Source · Sold**. The Sales page's Window, bar, duration and shortfall
+  helpers moved there; its *Verified* stamp gained *blocked*; its *Source* speaks; *Date &
+  time* is *Sold*; an unpriced *Paid* reads *not stated* on both.
+- The account row and the detail carry `sold_quoted_cents` and `sold_deadline_at`; the detail
+  carries the sale for any state, so a frozen account's drawer says its sale was refused.
+- The drawer has a **Sale** section — the seven facts, and whether the session is gone.
+- On the Sold view the number's mark answers *is the money confirmed*, *Paid* is amber under
+  the quote, and a sale past the buyer's window reads *overdue*.
+
+**Also in this commit.** §170's own test of the refusal news assumed two sales refused in the
+same second would list in the order they were booked; nothing guaranteed it, and the run below
+caught it. The news orders refusals and credits by time, then by the sale's id.
+
+### Verified
+
+```
+pytest  tests/test_the_sold_tab_and_the_sales_table_read_the_same.py               4 passed
+pytest  accounts · the sold row · the blocked sale · D62 · docs                     44 passed
+pytest -q  (the whole suite, 124 files)   1,463 — 1,457 passed, 5 skipped, 1 failed — run as
+                                          two halves of the file list, because the machine
+                                          killed a whole-suite pass at 67% with 1.4 GB free and
+                                          the browser open. Over §172 and §171 together. The
+                                          failure: §170's own ordering test, above; fixed, and
+                                          the three notification files re-run: 27 passed
+ruff check app tests                      All checks passed!
+ruff format --check app tests             219 files already formatted
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 7.75s
+```
+
+**Files.** `api/schemas.py`, `api/routes/accounts.py`, `services/notifications.py` (the order);
+`web/src/components/sale.tsx` (new), `web/src/api/client.ts`, `features/sales/SalesPage.tsx`,
+`features/inventory/InventoryPage.tsx`, `features/inventory/AccountDrawer.tsx`;
+`tests/test_the_sold_tab_and_the_sales_table_read_the_same.py` (new); and `DECISIONS.md`
+(D66), `UI-UX.md`, `TODO.md`, `README.md`.
+
+**Left open.** The three double-booked numbers are still the `TODO.md` item from §166 — the
+Sold view and the Sales table now *say* the same things about them, but the second sale row is
+a person's call. The Sold view is eleven columns wide; the table's own column picker is the
+answer for a narrow screen. Committed locally, not pushed, as asked.

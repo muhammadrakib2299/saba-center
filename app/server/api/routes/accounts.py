@@ -58,13 +58,15 @@ from ..schemas import (
 router = APIRouter(prefix="/accounts", tags=["inventory"])
 
 
-def _sales_for(session: Session, accounts: list) -> dict[str, Any]:
+def _sales_for(session: Session, accounts: list, *, any_state: bool = False) -> dict[str, Any]:
     """The most recent sale for each of these accounts, keyed by phone.
 
     Only the accounts on this page, and only one query for all of them. An account that was
-    never sold is simply absent, which is what the row model reads as "no sale".
+    never sold is simply absent, which is what the row model reads as "no sale". The list asks
+    for `sold` rows only — the Sold view is the one that draws the sale; the detail asks with
+    ``any_state`` so a frozen account's drawer can say *TG GET refused this sale* (D62, §171).
     """
-    phones = [a.phone for a in accounts if str(a.availability) == "sold"]
+    phones = [a.phone for a in accounts if any_state or str(a.availability) == "sold"]
     if not phones:
         return {}
     # `Offer.signed_out` rides along because a sale whose credential is still live is the one
@@ -384,11 +386,14 @@ def get_account(
     cutoff: datetime = stale_before()  # type: ignore[assignment]
     row = session.get(Proxy, account.proxy_id) if account.proxy_id else None
     held = manual_sales.open_reservation(session, account)
+    # The drawer never carried the sale: the list joined it (§147) and the detail did not, so
+    # opening a sold row showed a buyer-less, price-less account (§171).
     base = AccountSummary.from_account(
         account,
         stale_before=cutoff,
         proxy_health=row.health if row is not None else None,
         hand_sale_offer_id=held.id if held is not None else None,
+        sale=_sales_for(session, [account], any_state=True).get(account.phone),
     )
     proxy = (
         ProxyOut(

@@ -216,9 +216,20 @@ could not be read. Not derived: *BOT - STAR* → *Bot star* is a rule, but *TG G
 is a preference, so it is a column an operator edits on the Buyers page. `NULL` falls back to
 the display name, so a buyer added later reads correctly without anyone remembering it exists.
 
-On **Sold**, the three columns about stock — *Ready*, *Health*, *Worth* — give way to five
-about the sale: **Buyer · Price · Paid · How · Sold**. They said nothing about a number that
-has already gone, and the row carried no sale facts at all until §147.
+On **Sold**, the three columns about stock — *Ready*, *Health*, *Worth* — give way to seven
+about the sale, in the Sales page's own words and order (**D66**, 2026-09-06, §171): **Buyer ·
+Quoted · Paid · Verified · Window · Source · Sold**. *Verified* is the four-state stamp
+(*verified · pending · blocked · refused*), *Window* the buyer's own clock counted down,
+*Source* reads *run · by hand · buyer's chat*, *Sold* is the day, the clock and how long ago,
+and the number's mark answers *is the money confirmed* rather than repeating the tab. The
+stock columns said nothing about a number that has already gone, and the row carried no sale
+facts at all until §147; until §171 it read *Buyer · Price · Paid · How · Sold*, with *Paid* a
+state (*paid · waiting*) where the Sales page's *Paid* is money and its state *Verified*
+(*verified · pending*), no quote — so a sale paid under quote looked like any other — and no
+window, so a sale past the buyer's clock read *waiting* for ever. **The drawer of a sold
+account has a *Sale* section** with the same seven facts and whether the session is gone; the
+detail never carried the sale before, so opening a sold row showed a buyer-less, price-less
+account. A frozen account's drawer says its sale was refused, which is what *frozen* means.
 
 **Note** is two or three words, typed in the table and saved on blur. `PATCH /accounts/{phone}`
 has taken `notes` since P0; what it never had was a place on a *list*, which is exactly when a
@@ -788,9 +799,13 @@ it into a live-price screen made a current-price surface read as half a stock re
   a buyer's chat · N recorded by hand* line that then stood beside the picker was removed in
   §169 by request; `by_source` is still on the summary for anyone who asks.
 - Per-buyer cards with the buyer's **own** balance/pending beside our figure (**B31**).
-- Table: date · phone (masked) · country · buyer · **quoted** · **paid** · verification
-  (Verified ✓ / Pending) · **Window** · price source (`bot` / `parsed` — legacy rows visibly
-  different, **F4**) · receipt.
+- Table: **Sold** (the day, the clock, how long ago) · number · country · buyer · **quoted** ·
+  **paid** (*not stated* where the buyer named none) · **Verified** (*verified · pending ·
+  blocked · refused* — four states since §171; a blocked sale read *pending* here and
+  *blocked · another device* two cells to the right) · **Window** · **Source** (*run · by hand
+  · buyer's chat*, the operator's words — it printed the column's own `app / manual /
+  buyer_history` until §171) · receipt. The same words, cells and tones as Inventory's Sold view
+  (**D66**), because they are the same rows read from two directions.
 - **Window** is what the buyer said it would take, counted down: *5.5h left*, amber under an
   hour, then *overdue 2h* in red. Until it closes a paid figure is a promise, not a balance,
   and a sale still pending after it is the one that needs a person. The column had been

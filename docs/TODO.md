@@ -7,7 +7,11 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-06** (SESSION.md §172 — **the price chart is a trading chart, and
+Last updated: **2026-09-06** (SESSION.md §171 — **a sale reads the same on every screen**. The
+Sold view, the Sales table and the account drawer draw a sale in one vocabulary — Buyer ·
+Quoted · Paid · Verified · Window · Source · Sold — from one module; the row and the detail
+carry the quote and the buyer's window; the drawer gained a *Sale* section (**D66**). §172 —
+**the price chart is a trading chart, and
 the moves are a feed**. The Prices page draws one country with lightweight-charts and lists
 every move newest first; the parser reads NewOne's name-and-amount column and BOT - STAR's
 one-country-per-post channel; an alert about a line the parser has since learned retires

@@ -1488,6 +1488,36 @@ be empty — which is the point. **Reconsider if:** a buyer's credits arrive one
 all day, so that *TG-LioN credited $x* comes back unread every few minutes; then the credit
 item should be keyed by the hour it was read in rather than by its count.
 
+### D66 — A sale reads the same on every screen
+
+*2026-09-06. The operator, of `/inventory?availability=sold` and `/sales`: "explore and analyze
+both pages, check the tables, find the gaps and bugs, and use similar words."*
+
+**What was wrong.** The Sold view and the Sales table are the same rows read from two
+directions, and they had drifted into two vocabularies. *Paid* was a state on one screen
+(*paid · waiting · blocked · refused*) and money on the other, whose state was *Verified*
+(*verified · pending · refused*); a blocked sale read *blocked* here, *pending* there with
+*blocked · another device* two cells to the right; the source read *run · by hand · buyer's
+chat* on one and `app · manual · buyer_history` — the database's own words — on the other; the
+Sold view had no quote, so a sale paid under quote looked like any other, and no window, so a
+sale past the buyer's clock read *waiting* for ever; its *Sold* column was "1d ago" where the
+Sales page gives the day and the clock; and the account drawer carried nothing about the sale
+at all, because the list joined it (§147) and the detail never did.
+
+**The choice.** One module, `components/sale.tsx`, owns every word both screens say about a
+sale — *Quoted* and *Paid* are money, *Verified* is the four-state stamp, *not stated* is a
+price never named, *Window* is the buyer's clock, *Source* is *run · by hand · buyer's chat*,
+*Sold* is the day, the clock and how long ago — and both tables, and the drawer's new *Sale*
+section, are drawn from it in the same order: **Buyer · Quoted · Paid · Verified · Window ·
+Source · Sold**. The account row and the account detail carry the quote and the deadline; the
+detail carries the sale for any state, so a frozen account's drawer says its sale was refused.
+The Sales page keeps what is only its own — adjustments, the receipt drawer, the tiles.
+
+**Cost:** two fields on every account row, and the Sold view is wider — eleven columns, with
+the table's own column picker for anyone who wants fewer. **Reconsider if:** a third screen
+starts drawing sales (the profile's Buyer history, the Dashboard) — it must draw from the same
+module, or the drift starts again.
+
 ### D67 — The price chart is a trading chart, and the moves are a feed
 
 *2026-09-06, an hour after **D64**. The operator, with the Prices page open: "both the graph

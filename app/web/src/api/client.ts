@@ -1130,6 +1130,10 @@ export type AccountSummary = {
   /** The buyer's key. */
   sold_to: string | null;
   sold_price_cents: number | null;
+  /** What the buyer advertised at the time — the other half of the money (D66). */
+  sold_quoted_cents: number | null;
+  /** The end of the window the buyer named; the Sold view counts it down like Sales does. */
+  sold_deadline_at: string | null;
   /** The buyer confirmed without naming a figure. A zero that means *unknown*, not *nothing*. */
   sold_unpriced: boolean;
   /** `app` (a run), `manual` (by hand), `buyer_history` (read back from the buyer's chat). */

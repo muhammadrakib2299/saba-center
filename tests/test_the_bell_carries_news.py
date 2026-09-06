@@ -109,13 +109,16 @@ def test_a_finished_run_is_news_and_a_rehearsal_is_not(data_dir) -> None:
 def test_a_refusal_after_the_hand_over_is_news_per_buyer_and_names_the_numbers(data_dir) -> None:
     with session_scope() as session:
         buyer = _buyer(session, "tg_get2", "TG GET")
+        # One clock reading for both: two `utcnow()` calls a microsecond apart made CI's
+        # Linux list the later one first, which is right — newest first, then by id.
+        refused_at = utcnow() - timedelta(hours=3)
         for phone in ("447000000001", "447000000002"):
             session.add(
                 Sale(
                     buyer_id=buyer.id,
                     account_phone=phone,
                     price_cents=40,
-                    rejected_at=utcnow() - timedelta(hours=3),
+                    rejected_at=refused_at,
                 )
             )
         session.flush()
@@ -132,13 +135,14 @@ def test_money_that_landed_is_news_and_a_buyer_that_names_no_amount_reads_confir
     with session_scope() as session:
         lion = _buyer(session, "tglion", "TG-LioN")
         star = _buyer(session, "star", "BOT - STAR")
+        credited_at = utcnow() - timedelta(hours=2)
         for cents in (40, 45, 60):
             session.add(
                 Sale(
                     buyer_id=lion.id,
                     account_phone=f"9980000000{cents}",
                     price_cents=cents,
-                    verified_at=utcnow() - timedelta(hours=2),
+                    verified_at=credited_at,
                 )
             )
         session.add(
@@ -195,6 +199,7 @@ def test_an_import_is_news_and_a_quarantine_makes_it_worth_a_look(data_dir) -> N
 
 def test_numbers_telegram_refused_are_news_with_the_reason(data_dir) -> None:
     with session_scope() as session:
+        refused_at = utcnow() - timedelta(hours=1)
         for phone, reason in (
             ("447000000001", "dead_session"),
             ("447000000002", "dead_session"),
@@ -202,7 +207,7 @@ def test_numbers_telegram_refused_are_news_with_the_reason(data_dir) -> None:
         ):
             session.add(
                 AuditEvent(
-                    at=utcnow() - timedelta(hours=1),
+                    at=refused_at,
                     actor="worker",
                     action="account.rejected",
                     entity_type="account",

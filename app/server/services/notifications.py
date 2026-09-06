@@ -824,7 +824,7 @@ def news(session: Session, now: datetime | None = None) -> list[Notice]:
     gone = session.scalars(
         select(AuditEvent)
         .where(AuditEvent.action == "account.rejected", AuditEvent.at >= since)
-        .order_by(AuditEvent.at.desc())
+        .order_by(AuditEvent.at.desc(), AuditEvent.id.asc())
         .limit(200)
     ).all()
     if gone:
@@ -870,7 +870,7 @@ def news(session: Session, now: datetime | None = None) -> list[Notice]:
     for alert in session.scalars(
         select(PriceAlert)
         .where(PriceAlert.code == "price_drop", PriceAlert.created_at >= since)
-        .order_by(PriceAlert.created_at.desc())
+        .order_by(PriceAlert.created_at.desc(), PriceAlert.id.desc())
         .limit(NEWS_LIMIT)
     ):
         buyer = buyers.get(alert.buyer_id)

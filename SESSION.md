@@ -15005,3 +15005,10 @@ npm run build                             ✓ built in 8.62s
 
 Web only; no Python changed. **Files.** `features/inventory/InventoryPage.tsx`, `UI-UX.md`.
 Pushed to `dev` behind PR #15.
+
+**CI, 07:22Z.** The push run on `c5be1d5` went red on `server (py3.12)` and green on 3.14:
+§170's own test of the refusal news again — two `utcnow()` calls a microsecond apart gave the
+second sale the later time, and Linux listed it first, which is right. Each such test takes
+one clock reading now, and every time the news orders by is tie-broken by the row's id
+(`AuditEvent`, `PriceAlert` joined `Sale`). 19 passed locally across the two notification
+files; the run on this push is the one PR #15 merges on.

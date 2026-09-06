@@ -712,7 +712,8 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
 - **Price moves** (2026-09-06, **D64** → **D67**, §169 → §172). Above the matrix, on the left:
   a feed of every move a buyer made in the window, newest first, one line each — the buyer,
   the country, the new price stamped ▲ green or ▼ red, the old one struck through, the
-  difference, how long ago — under a count per buyer and a bar per day. A click traces that
+  difference, how long ago — under a count per buyer and a bar per day, in a panel of fixed
+  height that scrolls (the page grew with the list, the operator said). A click traces that
   country. Fed by `GET /prices/moves`, refetched the moment the stream says `price.updated`,
   so a move lands here within seconds; the window (24h · 7d · 30d · 90d) is shared with the
   chart beside it. It was drawn first as a monitor strip — a spike per move on a flat line

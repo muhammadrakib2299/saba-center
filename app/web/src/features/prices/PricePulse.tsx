@@ -210,6 +210,8 @@ export function PricePulse({
 
   return (
     <div ref={anchor} className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      {/* A fixed height for both, at the operator's request: the feed grew with its list and
+          the page with it. The feed scrolls inside its own body; the chart fills its own. */}
       <Panel
         title="Price moves"
         icon={<Icon.Up size={13} {...ICON} />}
@@ -217,6 +219,7 @@ export function PricePulse({
         rise={1}
         fill
         scroll
+        className="h-[440px]"
         bodyClassName="p-0"
         loading={moves.isLoading || buyers.isLoading}
         busy={moves.isFetching}
@@ -338,6 +341,9 @@ export function PricePulse({
         icon={<Icon.Prices size={13} {...ICON} />}
         hint="each buyer's price as a stepped line, an arrow at every move — hover for the values, scroll to zoom, drag to pan"
         rise={2}
+        fill
+        className="h-[440px]"
+        bodyClassName="p-2"
         loading={history.isLoading && iso !== null}
         busy={history.isFetching}
         error={history.error}
@@ -430,7 +436,6 @@ export function PricePulse({
             series={series}
             from={Math.min(from, Date.parse(history.data.since))}
             to={now}
-            height={320}
             fitKey={`${iso}:${window}`}
           />
         ) : null}

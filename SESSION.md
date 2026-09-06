@@ -14877,6 +14877,12 @@ npm run build                             ✓ built in 7.99s
 restart the operator owes, when the parser reads their lines. Committed locally, not pushed,
 as asked.
 
+**Follow-up, 06:50 local.** *"The page is looking so long — set a height and add a scroll bar
+in this table."* The feed grew with its list of six hundred moves and the page with it. Both
+panels stand 440 px now: the feed scrolls inside its own body, the chart fills its own
+(`PriceChart` fills its container when given no height). Web only — `tsc -b --noEmit` clean,
+`npm run build` ✓ built in 8.85s; no Python changed, so no suite. Committed locally.
+
 ## 171 · 2026-09-06 — A sale reads the same on every screen
 
 **The operator, at 05:40 local:** *"`/inventory?availability=sold` and `/sales` — explore and

@@ -164,7 +164,7 @@ export function PriceChart({
   series,
   from,
   to,
-  height = 320,
+  height,
   fitKey,
   className,
 }: {
@@ -172,6 +172,7 @@ export function PriceChart({
   /** The window, epoch milliseconds. The chart fits to it when `fitKey` changes. */
   from: number;
   to: number;
+  /** A fixed height; without one the chart fills its container, which must have a height. */
   height?: number;
   /** Change this to refit the view — a new country, a new window. A refetch leaves the view alone. */
   fitKey: string;
@@ -305,7 +306,7 @@ export function PriceChart({
   }, [fitKey]);
 
   return (
-    <div className={cx("relative w-full", className)} style={{ height }}>
+    <div className={cx("relative w-full", !height && "h-full", className)} style={height ? { height } : undefined}>
       <div ref={host} className="absolute inset-0" />
       {tip && (
         <div

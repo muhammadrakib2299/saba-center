@@ -18,7 +18,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > minute), hourly from the bots** — and **ninety days of every buyer's bot conversation and
 > channel posts are kept per connected account**, topped up every five minutes, with every
 > screen following the record live. The engine is
-> exercised by **1,463 tests (1,458 pass, 5 skipped)** across 124 files against an in-memory
+> exercised by **1,519 tests (1,514 pass, 5 skipped)** across 126 files against an in-memory
 > Telegram.
 >
 > **What made the automated path work** (§115–§117). The run was reading the login code with a
@@ -189,7 +189,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
 | Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 1,359 (1,354 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 1,519 (1,514 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
@@ -396,7 +396,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 1,359 tests
+.venv/Scripts/python.exe -m pytest                    # 1,519 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 
@@ -446,7 +446,7 @@ Making the repository public would enable real branch protection, and **must not
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, users, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 1,359 tests, incl. acceptance against the real folders
+├── tests/                    # 1,519 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)

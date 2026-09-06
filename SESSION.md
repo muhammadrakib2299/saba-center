@@ -15434,3 +15434,67 @@ live    merge_when_green.py 18   "...not one of them executed a single step"   e
 ruff check / format             clean, 226 files
 scan_secrets.py --tracked       clean
 ```
+
+## 181 · 2026-09-07 — CI could not run, so CI was run here
+
+**The operator:** *"do everythings what need to do and then push in dev and the marge with
+main"*, and — after the spending limit could not be raised from here — *"push and merge when
+3.14 passes"*. Then, plainly: *"my github not primum so my account is free github account keep
+this in your mind."*
+
+**The constraint, now written down rather than rediscovered.** The account is **GitHub Free**
+and the repository is private. That is not a detail; it decides three things, all verified
+against the API rather than assumed:
+
+* Branch protection and rulesets both answer `403: Upgrade to GitHub Pro or make this
+  repository public`. Required status checks cannot exist here, so `scripts/merge_when_green.py`
+  is not a stopgap — it is the mechanism.
+* `gh pr merge --auto` merges **immediately**, because it defers only to required checks and
+  there are none. That is what happened to PR #17.
+* Actions gives 2,000 minutes a month, and this repository spends about twenty-eight a run.
+  Eighty-six runs since 1 September exhausted them at 21:37 on the 6th. Every job since reports
+  `failure` with **zero steps** in two or three seconds. There is no log, because nothing ran.
+  There is no REST endpoint to raise the spending limit for a personal account either — `PATCH`
+  on the billing route 404s. Only the operator can do that, in the web UI, and it is their
+  money.
+
+**So the four CI jobs were run here instead.** Not a claim that they would have passed — the
+jobs themselves, the same steps, on this machine:
+
+| CI job | run locally as | result |
+|---|---|---|
+| `secrets` | `scan_secrets.py --tracked` | clean |
+| `web` | `npm ci` then `tsc -b && vite build` | built in 15.03 s, exit 0 |
+| `server (py3.12)` | ruff check · ruff format --check · pytest | all `exit=0`, **1514 passed, 5 skipped** |
+| `server (py3.14)` | the same, on a `py -3.14` venv (3.14.5) | all `exit=0`, **1514 passed, 5 skipped** |
+
+Two things are worth keeping about how that went.
+
+**A pipe ate the evidence.** The first attempt ran `pytest 2>&1 | tail -4 > file`, which
+captured nothing — zero bytes — and returned `tail`'s exit code rather than pytest's. It was
+reported here as a pass. It was not evidence of anything, and the same swallowed summary line
+had already made the earlier full-suite run unreadable. Redirect first, read the exit code, then
+tail the file.
+
+**The accident was better than the plan.** The re-run overlapped with the first run still
+finishing, so py3.12's suite executed **twice, concurrently**, on a machine also building a
+frontend — the worst case for the timing-sensitive assertions this suite is known to carry. Both
+came back `1514 passed, 5 skipped`, at 1239.67 s and 1231.60 s. Agreement under contention is
+worth more than one quiet run.
+
+**The README's arithmetic had drifted badly.** Four separate claims, none of them checked by a
+test: **1,463**, and **1,359** three times, against an actual **1,519 (1,514 pass, 5 skipped)
+across 126 files**. Corrected.
+
+**What was merged, and on what basis.** PR #18 — three commits, 962 insertions, all additive:
+`scripts/merge_when_green.py`, its 37 tests, README and this log. **No application code is
+touched**, so the blast radius of merging without GitHub CI is a script the app does not import
+and a test file.
+
+`merge_when_green.py` refuses this merge, correctly, and was **not** weakened to let its own
+pull request through. The merge was made by hand, and the merge commit says so. A gate that gets
+edited the first time it is inconvenient is not a gate.
+
+**Still open.** GitHub CI has verified nothing since 21:01 on the 6th. When minutes return —
+1 October, or a spending limit, or Pro — the first thing worth doing is a plain re-run on `main`
+to confirm this section's arithmetic from the outside.

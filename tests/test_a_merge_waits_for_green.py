@@ -15,6 +15,7 @@ the rule for a state nobody anticipated is the whole point.
 from __future__ import annotations
 
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -25,13 +26,29 @@ sys.path.insert(0, str(REPO / "scripts"))
 import merge_when_green  # noqa: E402
 
 
-def _check(name: str, *, state: str | None = None, conclusion: str | None = None) -> dict:
-    """One row as `gh pr checks --json name,state,conclusion,link` reports it."""
+def _check(
+    name: str,
+    *,
+    state: str | None = None,
+    conclusion: str | None = None,
+    bucket: str | None = None,
+    seconds: float | None = None,
+) -> dict:
+    """One row as `gh pr checks --json name,state,bucket,startedAt,completedAt,link` returns it.
+
+    `conclusion` is accepted and mapped onto `state` on purpose: the field does not exist in
+    `gh pr checks`, and asking for it is what broke the first real run. Keeping the keyword
+    here documents the mistake without reintroducing it into the payload.
+    """
     row: dict = {"name": name, "link": f"https://example.invalid/{name}"}
-    if state is not None:
-        row["state"] = state
-    if conclusion is not None:
-        row["conclusion"] = conclusion
+    if state is not None or conclusion is not None:
+        row["state"] = state if state is not None else conclusion
+    if bucket is not None:
+        row["bucket"] = bucket
+    if seconds is not None:
+        start = datetime(2026, 9, 6, 21, 38, 11, tzinfo=UTC)
+        row["startedAt"] = start.isoformat().replace("+00:00", "Z")
+        row["completedAt"] = (start + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
     return row
 
 
@@ -128,3 +145,117 @@ def test_a_refusal_names_the_check_and_its_verdict() -> None:
         "server (py3.14) (failure)"
     )
     assert merge_when_green.describe(_check("web", state="IN_PROGRESS")) == "web (in_progress)"
+
+
+# --- a tooling error is not a verdict ------------------------------------------------------
+
+
+def test_an_unknown_json_field_is_an_error_and_never_an_empty_result(monkeypatch) -> None:
+    """The bug that made this section necessary.
+
+    The first real run asked `gh pr checks` for a `conclusion` field, which it does not have.
+    `gh` exited non-zero saying so, the caller read that as *no checks*, and PR #18 was refused
+    with "no checks were reported" while four checks sat there failing. A tooling error that
+    impersonates a verdict is worse than a crash.
+    """
+    monkeypatch.setattr(
+        merge_when_green.Gh,
+        "run",
+        classmethod(lambda cls, args: (1, "", 'Unknown JSON field: "conclusion"')),
+    )
+    with pytest.raises(merge_when_green.GhError, match="Unknown JSON field"):
+        merge_when_green.Gh.checks(18)
+
+
+def test_only_ghs_no_checks_exit_means_no_checks(monkeypatch) -> None:
+    """Exit 8 is the one answer allowed to mean *this PR has none*."""
+    monkeypatch.setattr(
+        merge_when_green.Gh,
+        "run",
+        classmethod(
+            lambda cls, args: (merge_when_green.GH_NO_CHECKS_EXIT, "", "no checks reported")
+        ),
+    )
+    assert merge_when_green.Gh.checks(18) is None
+
+
+def test_an_empty_list_is_treated_as_no_checks_not_as_all_green(monkeypatch) -> None:
+    monkeypatch.setattr(merge_when_green.Gh, "run", classmethod(lambda cls, args: (0, "[]", "")))
+    assert merge_when_green.Gh.checks(18) is None
+
+
+# --- the infrastructure is not the code ----------------------------------------------------
+
+
+def test_the_real_shape_of_exhausted_actions_minutes_is_not_reported_as_a_test_failure() -> None:
+    """PR #18's actual payload: four checks, every one FAILURE in 2-3 seconds.
+
+    The jobs reported `failure` with zero steps and no log, because none of them ran -- the
+    account's Actions minutes were gone. Calling that "your tests failed" and pointing at a
+    log that does not exist costs an hour on the wrong question.
+    """
+    checks = [
+        _check("secrets", state="FAILURE", bucket="fail", seconds=3),
+        _check("server (py3.12)", state="FAILURE", bucket="fail", seconds=3),
+        _check("server (py3.14)", state="FAILURE", bucket="fail", seconds=2),
+        _check("web", state="FAILURE", bucket="fail", seconds=3),
+    ]
+    _passed, _pending, failed = merge_when_green.classify(checks)
+
+    assert len(failed) == 4
+    assert merge_when_green.looks_like_nothing_ran(checks, failed)
+
+
+def test_one_quick_failure_beside_a_long_job_is_an_ordinary_failure() -> None:
+    """`secrets` legitimately fails in eight seconds when it finds something."""
+    checks = [
+        _check("secrets", state="FAILURE", bucket="fail", seconds=8),
+        _check("server (py3.12)", state="SUCCESS", bucket="pass", seconds=800),
+    ]
+    _passed, _pending, failed = merge_when_green.classify(checks)
+
+    assert not merge_when_green.looks_like_nothing_ran(checks, failed)
+
+
+def test_every_check_failing_slowly_is_a_real_failure() -> None:
+    """Four genuine failures after real work is bad code, not bad billing."""
+    checks = [
+        _check("server (py3.12)", state="FAILURE", bucket="fail", seconds=760),
+        _check("server (py3.14)", state="FAILURE", bucket="fail", seconds=800),
+    ]
+    _passed, _pending, failed = merge_when_green.classify(checks)
+
+    assert not merge_when_green.looks_like_nothing_ran(checks, failed)
+
+
+def test_without_timings_it_will_not_guess_infrastructure() -> None:
+    """No `startedAt`/`completedAt` means no claim -- report it as an ordinary failure."""
+    checks = [_check("secrets", state="FAILURE", bucket="fail")]
+    _passed, _pending, failed = merge_when_green.classify(checks)
+
+    assert not merge_when_green.looks_like_nothing_ran(checks, failed)
+
+
+# --- gh's own bucket is preferred to the raw state ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("bucket", "where"),
+    [
+        ("pass", "passed"),
+        ("skipping", "passed"),
+        ("pending", "pending"),
+        ("fail", "failed"),
+        ("cancel", "failed"),
+    ],
+)
+def test_the_bucket_decides_when_it_is_there(bucket: str, where: str) -> None:
+    passed, pending, failed = merge_when_green.classify([_check("web", bucket=bucket)])
+    got = {"passed": passed, "pending": pending, "failed": failed}
+    assert len(got[where]) == 1, f"bucket {bucket!r} should be {where}"
+
+
+def test_a_duration_is_shown_so_a_two_second_failure_is_visible() -> None:
+    """The 2s is the whole tell that nothing ran; it belongs in the line a person reads."""
+    line = merge_when_green.describe(_check("server (py3.14)", state="FAILURE", seconds=2))
+    assert line == "server (py3.14) (failure, 2s)"

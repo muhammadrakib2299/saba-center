@@ -15322,3 +15322,70 @@ ruff format --check                                          226 files already f
 **Still open.** Real server-side enforcement needs GitHub Pro; until then the gate is a client
 convention and nothing stops a bare `gh pr merge`. Making the repository public is not the
 alternative — see above.
+
+## 180 · 2026-09-07 — What the gate found on its first use, including about itself
+
+**The operator:** *"push and merge it with the new script"* — so §179's gate was pointed at its
+own pull request, PR #18.
+
+It refused, which was the right verb and the wrong reason:
+
+```
+Refusing to merge: no checks were reported for this PR.
+```
+
+**That was false.** Four checks had reported; every one of them had failed. The script had asked
+`gh pr checks` for a `conclusion` field, which it does not have — the fields are `bucket`,
+`state`, `startedAt`, `completedAt`, `name`, `link`, `description`, `event`, `workflow`. `gh`
+exited non-zero with *Unknown JSON field*, and `Gh.json` turned every non-zero exit into `None`,
+which the caller read as *no checks*. A tooling error wearing a verdict's clothes.
+
+The rule it exists for saved it — a silence refuses, so a broken query could only ever be too
+cautious. That is luck a second time, and the same kind: the safe default absorbed the bug
+instead of the bug being found. What made it visible was using the thing for real.
+
+**Why CI was red at all, which is not this repository's fault.** Every job failed in two or
+three seconds with **zero steps** and no log. `.github/` is untouched by §179's commit and
+`ci.yml` has not changed since `6d3a296`. Eighty-six runs have executed since 1 September at
+roughly twenty-eight billable minutes each — about **1,949 of the Free plan's 2,000 Actions
+minutes for a private repository**. The runs stopped starting at 21:37, forty minutes after the
+last green one. Nothing ran; there was nothing to read.
+
+**What was fixed.**
+
+* **`gh` failing and a PR having no checks are now two different things.** `Gh.checks` returns
+  `None` only for `gh`'s exit 8, the one answer that means *this PR has none*; everything else
+  raises `GhError` and stops the script loudly. Exit codes say which: `1` refused, `2` no such
+  PR, `3` the checks never ran, `4` `gh` itself failed.
+* **The infrastructure is told from the code.** Every check failing inside twenty seconds is not
+  a test result, so it is named as billing or a runner rather than sending somebody to a log
+  that does not exist. *Every* check, and only with timings present: `secrets` legitimately
+  fails in eight seconds when it finds something, and one fast failure beside a fourteen-minute
+  job is an ordinary failure.
+* **A grace period for checks to appear.** A PR opened seconds ago has none because GitHub has
+  not registered the workflows yet. That is *not yet*, not *never*, and is now waited out for
+  four minutes before it counts as a silence.
+* `gh`'s own `bucket` is preferred to the raw state, with `state` as the fallback.
+
+### Verified
+
+```
+pytest  tests/test_a_merge_waits_for_green.py                          31 passed
+        the unknown-field error raises rather than reading as empty
+        · only exit 8 means no checks   · an empty list is not all-green
+        · PR #18's real payload (4 x FAILURE in 2-3s) reads as nothing-ran
+        · one fast failure beside a long job does not   · nor four slow ones
+        · no timings means no claim     · bucket decides when present
+
+live    merge_when_green.py 18    "All 8 checks failed within seconds, so none of
+                                   them ran ... check billing"            exit 3
+```
+
+The live run is the point: the same command that yesterday said *no checks were reported* now
+names all eight, gives each one's duration, and sends the reader to billing instead of Actions.
+
+**Files.** `scripts/merge_when_green.py`, `tests/test_a_merge_waits_for_green.py`, `README.md`.
+
+**Still open.** PR #18 cannot be verified until Actions minutes reset on 1 October, or the
+spending limit is raised, or the account moves to Pro — which would also restore the branch
+protection §179 could not buy, and make this script unnecessary. `main` is unaffected and green.

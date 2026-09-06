@@ -421,6 +421,17 @@ check that has not passed is not a check that passed**: a failure, an unrecognis
 with no checks at all — each refuses, because the bug it exists for was a silence being read as
 permission.
 
+**A silence must also not be manufactured.** Its first real run refused PR #18 saying *"no
+checks were reported"* while four checks sat there failing: it had asked `gh` for a
+`conclusion` field that `gh pr checks` does not have, and read that error as *no checks*. `gh`
+failing and a PR genuinely having no checks are now different things, and the exit code says
+which — `1` refused, `2` no such PR, `3` the checks never ran, `4` `gh` itself failed.
+
+It also tells infrastructure from code. Every check failing in two or three seconds is not a
+test result — it is exhausted Actions minutes or an unprovisionable runner, the jobs report
+`failure` with zero steps and there is no log to read. That gets said, rather than sending you
+to a log that does not exist.
+
 Making the repository public would enable real branch protection, and **must not be done**:
 `3de426f` is an ancestor of both branches and carries the live kookeey security pass.
 

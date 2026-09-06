@@ -12,12 +12,27 @@ hold it. It happened to pass; that was luck, not a gate.
 So this is the gate, on the client, where this repository can actually have one:
 
     python scripts/merge_when_green.py            # the PR for the current branch
-    python scripts/merge_when_green.py 17         # a PR by number
+    python scripts/merge_when_green.py 18         # a PR by number
     python scripts/merge_when_green.py --dry-run  # report the verdict, merge nothing
 
-**No check is not a pass.** A run that has not been created yet, a workflow that never fired, a
-PR with no checks at all -- each of those is a silence, and the whole failure above was a
-silence being read as permission. Every one of them refuses.
+**No check is not a pass.** A check still running, a workflow that never fired, a PR with no
+checks at all -- each of those is a silence, and the failure above was a silence being read as
+permission. Every one of them refuses.
+
+**And a silence must not be manufactured.** The first real use of this script refused PR #18
+saying *"no checks were reported"*, which was false: four checks had reported, all of them
+failing. It had asked `gh` for a `conclusion` field that `gh pr checks` does not have, `gh`
+exited non-zero complaining about the unknown field, and the caller read that as *no checks*.
+A tooling error that impersonates a verdict is worse than a crash, so `gh` failing and a PR
+genuinely having no checks are now two different things, and only the second is a silence.
+
+Exit codes, because a caller should be able to tell these apart:
+
+    0  merged, or nothing to do (already merged)
+    1  refused -- something has not passed
+    2  the pull request could not be found
+    3  the checks failed without running at all (see `looks_like_nothing_ran`)
+    4  `gh` itself failed -- a tooling problem, never a verdict
 
 Standard library only, and `gh`, which is the one thing already needed to open the PR.
 """
@@ -30,6 +45,157 @@ import json
 import subprocess
 import sys
 import time
+from datetime import datetime
+
+#: Fields `gh pr checks --json` actually has. Asking for anything else makes `gh` exit non-zero
+#: with "Unknown JSON field", which is how this script once reported four failing checks as none.
+CHECK_FIELDS = "name,state,bucket,startedAt,completedAt,link"
+
+#: How often to ask. GitHub's own UI polls at about this rate, and this repository's suite takes
+#: fourteen minutes -- a tighter loop would only spend rate limit to learn the same thing.
+POLL_SECONDS = 20
+
+#: Long enough for the slowest job here (`server (py3.14)`, ~14 min) plus a queue, short enough
+#: that a workflow which will never start does not hold a terminal all afternoon.
+DEFAULT_TIMEOUT_MINUTES = 45
+
+#: A pull request opened seconds ago genuinely has no checks yet -- GitHub has not registered the
+#: workflows. That is *not yet*, not *never*, so it is waited out before it is treated as a
+#: silence. Past this, a PR with no checks is a PR nothing is going to verify.
+CHECKS_APPEAR_GRACE_SECONDS = 240
+
+#: `gh pr checks` exits with this when a PR genuinely has no checks. Any *other* non-zero exit is
+#: a tooling problem and must not be confused with it.
+GH_NO_CHECKS_EXIT = 8
+
+#: Under this many seconds, a job did not do any work. Every check failing this fast means none
+#: of them ran -- exhausted Actions minutes, a spending limit, an unprovisionable runner. This
+#: repository's quickest real job (`secrets`) takes 7-9 s and `web` about 30 s.
+NOTHING_RAN_SECONDS = 20
+
+#: `gh`'s own normalisation of a check's outcome, which is steadier than the raw state.
+BUCKET_PASSED = {"pass", "skipping"}
+BUCKET_PENDING = {"pending"}
+
+#: Raw states, used when a bucket is missing. Anything not listed counts against the merge: the
+#: safe default for something GitHub invents next year is *not green*, not *ignore it*.
+STATE_PASSED = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+STATE_PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED"}
+
+
+class GhError(RuntimeError):
+    """`gh` failed. A tooling problem, and never to be reported as a check's verdict."""
+
+
+class Gh:
+    @staticmethod
+    def run(args: list[str]) -> tuple[int, str, str]:
+        proc = subprocess.run(
+            ["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace"
+        )
+        return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+
+    @classmethod
+    def json(cls, args: list[str]) -> object:
+        code, out, err = cls.run(args)
+        if code != 0:
+            raise GhError(err or out or f"gh exited {code}")
+        try:
+            return json.loads(out)
+        except json.JSONDecodeError as exc:
+            raise GhError(f"gh returned something that is not JSON: {out[:200]}") from exc
+
+    @classmethod
+    def checks(cls, number: int) -> list[dict] | None:
+        """Every check on the PR, or ``None`` when it genuinely has none.
+
+        ``None`` means *this PR has no checks*, which only `gh`'s exit 8 is allowed to say.
+        Everything else raises, so a broken query can never masquerade as an empty one.
+        """
+        code, out, err = cls.run(["pr", "checks", str(number), "--json", CHECK_FIELDS])
+        if code == GH_NO_CHECKS_EXIT or "no checks reported" in (err + out).lower():
+            return None
+        if code != 0:
+            raise GhError(err or out or f"gh pr checks exited {code}")
+        try:
+            data = json.loads(out)
+        except json.JSONDecodeError as exc:
+            raise GhError(f"gh pr checks returned non-JSON: {out[:200]}") from exc
+        if not isinstance(data, list):
+            raise GhError(f"gh pr checks returned {type(data).__name__}, not a list")
+        return data or None
+
+
+def classify(checks: list[dict]) -> tuple[list[dict], list[dict], list[dict]]:
+    """`(passed, pending, failed)` -- every check placed, none left implicit."""
+    passed: list[dict] = []
+    pending: list[dict] = []
+    failed: list[dict] = []
+    for check in checks:
+        bucket = (check.get("bucket") or "").lower()
+        state = (check.get("state") or "").upper()
+        if bucket in BUCKET_PASSED or (not bucket and state in STATE_PASSED):
+            passed.append(check)
+        elif bucket in BUCKET_PENDING or (not bucket and (state in STATE_PENDING or not state)):
+            pending.append(check)
+        else:
+            failed.append(check)
+    return passed, pending, failed
+
+
+def duration_seconds(check: dict) -> float | None:
+    """How long the check took, or ``None`` when it did not say."""
+    started, completed = check.get("startedAt"), check.get("completedAt")
+    if not started or not completed:
+        return None
+    try:
+        first = datetime.fromisoformat(str(started).replace("Z", "+00:00"))
+        last = datetime.fromisoformat(str(completed).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (last - first).total_seconds()
+
+
+def looks_like_nothing_ran(checks: list[dict], failed: list[dict]) -> bool:
+    """True when the failure is the infrastructure, not the code.
+
+    Every check failing within a couple of seconds is not a test result. It is the shape of
+    exhausted Actions minutes, a spending limit, or a runner that could not be provisioned --
+    the jobs report `failure` with zero steps and there is no log to read. Telling somebody
+    their tests broke, and sending them to a log that does not exist, wastes the hour they
+    would otherwise spend on the actual cause.
+
+    Every check, not merely most: one fast failure beside a job that ran for fourteen minutes
+    is an ordinary failure, and `secrets` legitimately fails in eight seconds when it finds
+    something.
+    """
+    if not failed or len(failed) != len(checks):
+        return False
+    durations = [duration_seconds(c) for c in failed]
+    if any(d is None for d in durations):
+        return False
+    return all(d < NOTHING_RAN_SECONDS for d in durations)
+
+
+def describe(check: dict) -> str:
+    name = check.get("name") or "?"
+    verdict = (check.get("state") or check.get("bucket") or "no state").lower()
+    seconds = duration_seconds(check)
+    took = f", {seconds:.0f}s" if seconds is not None else ""
+    return f"{name} ({verdict}{took})"
+
+
+def resolve_pr(explicit: str | None) -> tuple[int, dict] | None:
+    args = ["pr", "view", "--json", "number,state,mergeable,mergeStateStatus,title,headRefName"]
+    if explicit:
+        args.insert(2, explicit)
+    try:
+        data = Gh.json(args)
+    except GhError:
+        return None
+    if not isinstance(data, dict) or "number" not in data:
+        return None
+    return int(data["number"]), data
 
 
 def _speak_utf8() -> None:
@@ -41,81 +207,34 @@ def _speak_utf8() -> None:
     **traceback**, before a single check has been read.
 
     `app/server/cli.py::_speak_utf8` exists for exactly this, and for exactly this reason --
-    `verify` once died on a `→` after it had already committed its verdict to the
+    `verify` once died on a `\\u2192` after it had already committed its verdict to the
     database. The lesson travels; the import does not, because this file stays standard
-    library only. `errors="replace"` keeps a stubborn terminal to a `?` rather than a stack
-    trace.
+    library only.
     """
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(Exception):  # a redirected or exotic stream may not support it
             stream.reconfigure(encoding="utf-8", errors="replace")
 
 
-#: How often to ask. GitHub's own UI polls at about this rate, and this repository's suite takes
-#: fourteen minutes -- a tighter loop would only spend rate limit to learn the same thing.
-POLL_SECONDS = 20
-
-#: Long enough for the slowest job here (`server (py3.14)`, ~14 min) plus a queue, short enough
-#: that a workflow which will never start does not hold a terminal all afternoon.
-DEFAULT_TIMEOUT_MINUTES = 45
-
-#: What `gh pr checks --json` reports. Anything not in PASSED or PENDING is a failure, listed
-#: rather than guessed at, so a new state GitHub invents is treated as bad news and not ignored.
-PASSED = {"SUCCESS", "NEUTRAL", "SKIPPED"}
-PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED"}
-
-
-class Gh:
-    """`gh` with the errors turned into something a caller can act on."""
-
-    @staticmethod
-    def run(args: list[str]) -> tuple[int, str, str]:
-        proc = subprocess.run(
-            ["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace"
+def _report_failure(checks: list[dict], failed: list[dict]) -> int:
+    if looks_like_nothing_ran(checks, failed):
+        print(f"\nAll {len(failed)} checks failed within seconds, so none of them ran.")
+        for check in failed:
+            print(f"  ! {describe(check)}")
+        print(
+            "\n  This is the infrastructure, not the code -- there will be no log to read.\n"
+            "  Usually exhausted Actions minutes, a spending limit, or a runner that could\n"
+            "  not be provisioned. Check billing before touching the branch.\n"
+            "  Nothing was merged."
         )
-        return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+        return 3
 
-    @classmethod
-    def json(cls, args: list[str]) -> object | None:
-        code, out, _ = cls.run(args)
-        if code != 0 or not out:
-            return None
-        try:
-            return json.loads(out)
-        except json.JSONDecodeError:
-            return None
-
-
-def resolve_pr(explicit: str | None) -> tuple[int, dict] | None:
-    """The PR to act on, and what GitHub currently thinks of it."""
-    args = ["pr", "view", "--json", "number,state,mergeable,mergeStateStatus,title,headRefName"]
-    if explicit:
-        args.insert(2, explicit)
-    data = Gh.json(args)
-    if not isinstance(data, dict) or "number" not in data:
-        return None
-    return int(data["number"]), data
-
-
-def classify(checks: list[dict]) -> tuple[list[dict], list[dict], list[dict]]:
-    """`(passed, pending, failed)` -- every check placed, none left implicit."""
-    passed, pending, failed = [], [], []
-    for check in checks:
-        # A completed check reports `conclusion`; one still running reports only `state`.
-        verdict = (check.get("conclusion") or check.get("state") or "").upper()
-        if verdict in PASSED:
-            passed.append(check)
-        elif verdict in PENDING or not verdict:
-            pending.append(check)
-        else:
-            failed.append(check)
-    return passed, pending, failed
-
-
-def describe(check: dict) -> str:
-    name = check.get("name") or check.get("context") or "?"
-    verdict = (check.get("conclusion") or check.get("state") or "no state").lower()
-    return f"{name} ({verdict})"
+    print(f"\nRefusing to merge: {len(failed)} check(s) failed.")
+    for check in failed:
+        print(f"  x {describe(check)}")
+        if check.get("link"):
+            print(f"      {check['link']}")
+    return 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -146,14 +265,29 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\nNothing to do: this PR is {str(pr.get('state')).lower()}.")
         return 0 if pr.get("state") == "MERGED" else 1
 
-    deadline = time.monotonic() + args.timeout * 60
+    started = time.monotonic()
+    deadline = started + args.timeout * 60
+
     while True:
-        checks = Gh.json(["pr", "checks", str(number), "--json", "name,state,conclusion,link"])
-        if not isinstance(checks, list):
-            # `gh pr checks` exits non-zero when a PR has no checks at all, which lands here.
-            # That is the silence this script exists to refuse.
+        try:
+            checks = Gh.checks(number)
+        except GhError as exc:
+            # Never a verdict. This is the class of bug that reported four failing checks as
+            # none, so it stops loudly rather than deciding anything.
+            print(f"\n`gh` failed, so nothing is known about the checks:\n  {exc}")
+            print("Nothing was merged.")
+            return 4
+
+        if checks is None:
+            waited = time.monotonic() - started
+            if waited < CHECKS_APPEAR_GRACE_SECONDS:
+                left = int(CHECKS_APPEAR_GRACE_SECONDS - waited)
+                print(f"  no checks registered yet - waiting up to {left}s more for them")
+                time.sleep(min(POLL_SECONDS, left + 1))
+                continue
             print(
-                "\nRefusing to merge: no checks were reported for this PR.\n"
+                f"\nRefusing to merge: no checks appeared in "
+                f"{CHECKS_APPEAR_GRACE_SECONDS // 60} minutes.\n"
                 "  A PR with no checks is not a PR that passed. If CI genuinely does not run\n"
                 "  for this branch, merge it by hand and say so."
             )
@@ -162,12 +296,7 @@ def main(argv: list[str] | None = None) -> int:
         passed, pending, failed = classify(checks)
 
         if failed:
-            print(f"\nRefusing to merge: {len(failed)} check(s) failed.")
-            for check in failed:
-                print(f"  x {describe(check)}")
-                if check.get("link"):
-                    print(f"      {check['link']}")
-            return 1
+            return _report_failure(checks, failed)
 
         if not pending:
             if not passed:
@@ -196,7 +325,11 @@ def main(argv: list[str] | None = None) -> int:
 
     # Re-read rather than trusting the view from before the wait: fourteen minutes is long
     # enough for someone else to have pushed, closed it, or introduced a conflict.
-    fresh = Gh.json(["pr", "view", str(number), "--json", "state,mergeable"])
+    try:
+        fresh = Gh.json(["pr", "view", str(number), "--json", "state,mergeable"])
+    except GhError as exc:
+        print(f"\nCould not re-check the PR before merging:\n  {exc}\nNothing was merged.")
+        return 4
     if not isinstance(fresh, dict) or fresh.get("state") != "OPEN":
         print(f"\nPR #{number} is no longer open. Nothing was merged.")
         return 1

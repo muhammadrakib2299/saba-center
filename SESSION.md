@@ -15036,3 +15036,59 @@ npm run build                             ✓ built in 9.63s
 Web only; no Python changed. **Files.** `web/src/components/sale.tsx`,
 `features/sales/SalesPage.tsx`, `features/inventory/InventoryPage.tsx` (the tooltip), `UI-UX.md`,
 `TODO.md`. Committed locally; `main` is at PR #15 and does not have this yet.
+
+## 175 · 2026-09-06 — The page shows the accounts the app holds
+
+**The operator, at 14:05 local:** *"On `/profile` only one account is connected, but on
+`/sales`, when I select All Accounts, extra data shows — why? Only the connected accounts'
+information should show, that's it."*
+
+**Why.** *All Accounts* was the API's omitted scope — every sale on the books. On this machine
+that is 905 sales, and 126 of them went through the one connected account. The other 779 went
+through three Telegram accounts the operator deleted from the app on the 4th and 5th
+(`seller.deleted`, six audit rows); a deleted account's sales stay on the books by design
+(**D56**, `sellers.delete_account` keeps them), but their offers now name nobody, and the
+messages they were reconstructed from went with the accounts — 725 of the 818 chat-read sales
+have no message anywhere. **D56** had already offered them as a fourth choice, *not traceable
+to an account*; §169 dropped that choice at the operator's request and folded them into *All
+Accounts*, which is where they were seen.
+
+**What was built.** *All Accounts* is `here` — every account the app holds — on the Sales page,
+the Dashboard's sold-today and thirty-day figures, and the CSV export, which gained the list's
+`seller` shapes so the file is the page. The orphan sales stay on the books, and the API still
+serves them with `seller` omitted or `none`. On this machine the Sales page now opens on 126
+sales under *All Accounts* and the same 126 under *Md. Rakib*.
+
+### Verified
+
+```
+pytest  tests/test_the_pages_follow_the_connected_account.py (one more: the export)
+        · test_docs_match_the_build.py · test_the_ui_reaches_the_backend.py       16 passed
+ruff check app tests                      All checks passed!
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 8.37s
+```
+
+The whole suite was not re-run for this: one route gained a filter it already had elsewhere,
+and the machine has the browser open. **Files.** `api/routes/sales.py`;
+`features/sales/SalesPage.tsx`, `features/dashboard/DashboardPage.tsx`;
+`tests/test_the_pages_follow_the_connected_account.py`; `API.md`, `UI-UX.md`, `DECISIONS.md`
+(a note under D56), `TODO.md`. Committed locally.
+
+## 176 · 2026-09-06 — The Prices panels take less of the screen
+
+**The operator, in the same message:** *"`/prices` — need to fix the UI layout; both the graph
+and the table take too much height."*
+
+The two panels stood 440 px tall (§172's follow-up), which on the operator's screen was most
+of the viewport, with the matrix — the page's reason — under the fold. Both are 300 px now,
+the feed's day bars 40 px instead of 64, its summary strip tighter, and the matrix 520 px
+instead of 560. Web only.
+
+```
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 8.37s
+```
+
+**Files.** `features/prices/PricePulse.tsx`, `features/prices/PricesPage.tsx`, `UI-UX.md`.
+Committed locally, with §175.

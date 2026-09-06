@@ -409,7 +409,7 @@ export function PricesPage() {
               />
             }
             bodyClassName="p-0"
-            className="h-[560px] shrink-0"
+            className="h-[520px] shrink-0"
             rise={3}
             busy={prices.isFetching}
             tourId="prices-matrix"

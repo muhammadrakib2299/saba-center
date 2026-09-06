@@ -93,7 +93,9 @@ export function DashboardPage() {
   const since = useMemo(() => new Date(Date.now() - 13 * DAY_MS).toISOString(), []);
   const recentSales = useQuery({
     queryKey: ["sales", "recent-14d"],
-    queryFn: () => api.sales({ from_: since, page_size: 200 }),
+    // The accounts the app holds, like the Sales page (§175): a deleted account's sales are
+    // the ledger's, not this screen's.
+    queryFn: () => api.sales({ from_: since, page_size: 200, seller: "here" }),
   });
   // The thirty days are asked for, not inherited.
   //
@@ -105,7 +107,7 @@ export function DashboardPage() {
   const thirtyDays = useMemo(() => new Date(Date.now() - 30 * DAY_MS).toISOString(), []);
   const summary = useQuery({
     queryKey: ["sales-summary", "30d"],
-    queryFn: () => api.salesSummary({ from_: thirtyDays }),
+    queryFn: () => api.salesSummary({ from_: thirtyDays, seller: "here" }),
   });
   const runs = useQuery({ queryKey: ["runs"], queryFn: api.runs, refetchInterval: 30_000 });
 

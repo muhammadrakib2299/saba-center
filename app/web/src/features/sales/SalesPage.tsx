@@ -138,7 +138,13 @@ export function SalesPage() {
   const accounts = sellers.data ?? [];
   const followed = effectiveDefault(accounts);
   const account = pickedAccount ?? followed?.phone ?? "";
-  const seller = account || undefined;
+  /* "All Accounts" is every account the app holds — `here` — never the API's omitted shape.
+     Omitted meant *every sale on the books*, and on this machine that is 905 against the 126
+     sold through the one connected account: the other 779 went through Telegram accounts
+     the operator has since deleted from the app, and their offers name nobody. The operator
+     opened *All Accounts*, saw them, and asked why (§175): only the accounts this app holds
+     belong on this page. The API still serves the rest with `seller` omitted or `none`. */
+  const seller = account || "here";
   const [reconciling, setReconciling] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -481,7 +487,11 @@ export function SalesPage() {
               <Icon.Refresh size={12} {...ICON} />
               Reconcile
             </Button>
-            <Button onClick={() => window.open(`/api/v1/sales/export.csv?from_=${from}`, "_blank")}>
+            <Button
+              onClick={() =>
+                window.open(`/api/v1/sales/export.csv?from_=${from}&seller=${seller}`, "_blank")
+              }
+            >
               <Icon.Download size={12} {...ICON} />
               Export CSV
             </Button>
@@ -502,7 +512,7 @@ export function SalesPage() {
                 <select
                   className={selectClass}
                   aria-label="Show sales through"
-                  title="A sale is counted for the account whose offer names it. A signed-out account keeps its rows and its history. All Accounts includes the sales traceable to no account — read from a buyer's chat through an account since disconnected, or recorded by hand."
+                  title="A sale is counted for the account whose offer names it. A signed-out account keeps its rows and its history. All Accounts is every account this app holds; sales through accounts since deleted from the app are off this page."
                   value={account}
                   onChange={(event) => setPickedAccount(event.target.value)}
                 >

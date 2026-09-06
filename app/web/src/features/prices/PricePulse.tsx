@@ -211,7 +211,9 @@ export function PricePulse({
   return (
     <div ref={anchor} className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       {/* A fixed height for both, at the operator's request: the feed grew with its list and
-          the page with it. The feed scrolls inside its own body; the chart fills its own. */}
+          the page with it. The feed scrolls inside its own body; the chart fills its own.
+          300px, down from 440: on the operator's screen the pair took most of the viewport
+          and the matrix — the page's reason — sat under the fold (§176). */}
       <Panel
         title="Price moves"
         icon={<Icon.Up size={13} {...ICON} />}
@@ -219,7 +221,7 @@ export function PricePulse({
         rise={1}
         fill
         scroll
-        className="h-[440px]"
+        className="h-[300px]"
         bodyClassName="p-0"
         loading={moves.isLoading || buyers.isLoading}
         busy={moves.isFetching}
@@ -254,7 +256,7 @@ export function PricePulse({
           )
         }
       >
-        <div className="sticky top-0 z-[1] border-b border-line bg-surface px-3 pb-2 pt-2.5">
+        <div className="sticky top-0 z-[1] border-b border-line bg-surface px-3 pb-1.5 pt-2">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
             <span>
               <strong className="font-mono tabular-nums text-ink">{list.length}</strong>{" "}
@@ -281,7 +283,7 @@ export function PricePulse({
           </div>
           {list.length > 0 && (
             <div className="mt-2">
-              <Bars data={histogram} height={64} format={(n) => `${n}`} emptyLabel="No moves" />
+              <Bars data={histogram} height={40} format={(n) => `${n}`} emptyLabel="No moves" />
             </div>
           )}
         </div>
@@ -342,7 +344,7 @@ export function PricePulse({
         hint="each buyer's price as a stepped line, an arrow at every move — hover for the values, scroll to zoom, drag to pan"
         rise={2}
         fill
-        className="h-[440px]"
+        className="h-[300px]"
         bodyClassName="p-2"
         loading={history.isLoading && iso !== null}
         busy={history.isFetching}

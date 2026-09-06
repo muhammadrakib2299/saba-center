@@ -1448,6 +1448,9 @@ minute per open tab and once per price event; both shapes re-render on every `pr
 **Reconsider if:** the history table passes a few hundred thousand rows — then the walk
 moves into SQL (`LAG` over buyer × country) behind an index on `seen_at`.
 
+*Superseded the same day by **D67**: the pulse strip and the hand-drawn trace lasted one
+look. The endpoint, the window and the per-buyer colour stayed.*
+
 ### D65 — The bell carries news; the pages carry states
 
 *2026-09-06. The operator, of the bell: "always showing notifications — why? Think about how
@@ -1484,3 +1487,46 @@ button on `POST /prices/alerts/{id}/ack`, a route that had existed since §130 w
 be empty — which is the point. **Reconsider if:** a buyer's credits arrive one sale at a time
 all day, so that *TG-LioN credited $x* comes back unread every few minutes; then the credit
 item should be keyed by the hour it was read in rather than by its count.
+
+### D67 — The price chart is a trading chart, and the moves are a feed
+
+*2026-09-06, an hour after **D64**. The operator, with the Prices page open: "both the graph
+and the chart — I can't understand them, messy and boring and unreadable. Use a modern,
+dynamic standard." And of the alerts strip: "don't show this as a section; update the
+pricing table automatically."*
+
+**What was wrong with D64.** The pulse strip drew a QRS spike per move on a flat line per
+buyer. At three hundred and nineteen moves in seven days on four lines it was a smear; the
+metaphor was the operator's, the drawing was mine, and the drawing did not survive contact
+with the data. The trace was hand-drawn SVG with nine-and-a-half-pixel labels, dotted
+gridlines both ways, arrows at every move, sales dots on top, and a live head — everything at
+once, and none of it the way a person has seen a price drawn before.
+
+**The choice.**
+
+- **The moves are a feed**, not a chart: newest first, one line each, the new price stamped
+  in its colour, the old one struck through, the difference, the time — with a count per
+  buyer and a bar per day above it. A stream of events is a list; that is the standard, and
+  it scales to a thousand moves where a strip scales to thirty.
+- **The country chart is a trading chart**, drawn by TradingView's *lightweight-charts* —
+  the first charting library in this app, against `charts.tsx`'s "no charting library" (which
+  still holds for every other chart). A price over time has a standard drawing: a price
+  scale on the right with the last value labelled, a time scale with dates and clock times, a
+  crosshair that names every line's value, zoom and pan, and a step per move. Hand-drawing
+  that well is a library's worth of work, and the operator asked for the standard, not for
+  ours. The library paints a canvas, so the theme is read from the CSS variables at mount
+  and again on every theme change; flat fills only; prices formatted by the app's own
+  `money`. Sales are counted in the footer and left to the Sales page.
+- **The alerts strip goes, and the parser learns.** Both lines on it were real shapes the
+  parser did not know — NewOne printing the name and the amount in one column, and BOT -
+  STAR's new one-country-per-post channel with the price two lines under the country. They
+  are read now, and an alert about a line the parser has since learned retires itself on the
+  next pass that reads it, because the channel pass re-reads the same posts every minute.
+  A *delisted* alert retires when the country is listed again. The bell keeps its quiet
+  *Price lines that could not be read* item for a shape still unknown; that is a developer's
+  line to add, not an operator's button to press.
+
+**Cost:** one dependency (~45 kB gzipped, MIT), one component that is imperative where the
+rest of the app is declarative, and a theme that has to be re-read by hand. **Reconsider
+if:** a second interactive chart is wanted that is not a price — then Recharts, and this
+one may move to it.

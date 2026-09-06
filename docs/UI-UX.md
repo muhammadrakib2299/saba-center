@@ -698,27 +698,31 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
 
 *New screen, and the reason revenue moves.*
 
-- **Price pulse** (2026-09-06, **D64**, §169). Above the matrix: one lane per active buyer
-  that beats once per move — a spike up in green for a rise, down in red for a cut, its
-  height the size of the move — newest at the right edge, where *now* is and a head pulses
-  while the feed is live. A buyer that has not moved all week is a flatline, which is the
-  true reading. Two hundred moves a week across sixty countries on the operator's machine,
-  and until now no screen drew one of them. Fed by `GET /prices/moves`, refetched the moment
-  the stream says `price.updated`; the window (24h · 7d · 30d · 90d) is shared with the
-  trace below it. Hover a beat for the buyer, the country, from → to and when.
-- **What a country is worth** moved here from the Sales page the same day, at the operator's
-  request, and was redrawn as a monitor: the axis follows the values instead of starting at
-  zero (a price that lives between $0.40 and $0.55 flattened into one line and read as
-  *nothing happened*), every move is marked ▲ or ▼ where it happened, a live head sits at
-  *now*, and the sales made there are dotted at the price paid, hollow while pending. The
-  country is the one moving most in the window; the four most active are chips, the rest a
-  list, and **clicking a matrix row traces that country** — the modal the row used to open
-  is gone, and so is the from-zero step chart it drew.
-- **Needs a look** (2026-09-06, §170), above the pulse and only when there is something: the
-  parser's alerts — a line that looked like a price and was not read, a country a buyer
-  delisted — one row each with a **Seen** button. That button is the exit the bell's *Price
-  lines that could not be read* never had: `POST /prices/alerts/{id}/ack` existed since §130
-  and nothing in the app called it, so the notice counted for ever.
+- **Price moves** (2026-09-06, **D64** → **D67**, §169 → §172). Above the matrix, on the left:
+  a feed of every move a buyer made in the window, newest first, one line each — the buyer,
+  the country, the new price stamped ▲ green or ▼ red, the old one struck through, the
+  difference, how long ago — under a count per buyer and a bar per day. A click traces that
+  country. Fed by `GET /prices/moves`, refetched the moment the stream says `price.updated`,
+  so a move lands here within seconds; the window (24h · 7d · 30d · 90d) is shared with the
+  chart beside it. It was drawn first as a monitor strip — a spike per move on a flat line
+  per buyer — and the operator's verdict on three hundred moves a week drawn that way was
+  *"messy, boring, unreadable"*; a feed is the standard shape for a stream of events.
+- **What a country is worth** moved here from the Sales page on 2026-09-06 and is drawn by
+  **lightweight-charts** (TradingView's, **D67**): one stepped line per buyer, the last price
+  labelled on the right-hand scale, an arrow at every move with the new price beside it, a
+  crosshair that names every buyer's price at the hovered moment, wheel-zoom and drag-pan,
+  dates and clock times on the time scale. The theme is read from the CSS variables at mount
+  and again on every theme change, because a canvas cannot inherit them. The country is the
+  one moving most in the window; the four most active are chips, the rest a list, and
+  **clicking a matrix row, or a move in the feed, traces that country**. The sales made there
+  are counted in the footer and left to the Sales page; dotting them on the line was part of
+  what made the old chart unreadable.
+- **No alerts strip.** A *Needs a look* list of unreadable price lines stood here for an
+  afternoon (§170) and went at the operator's request (§172): the two lines on it — NewOne's
+  `+963 | Syrian  0.85$ | 🇸🇾` and BOT - STAR's `[ $0.7 | Quantity: +300000 ]` under its
+  `Saudi Arabia [ 🇸🇦 - +966 ]` header — are read by the parser now, and an alert about a line
+  the parser has since learned retires itself on the next pass that reads it. The bell's
+  quiet *Price lines that could not be read* item is what remains for a shape still unknown.
 - Full buyer × country grid: price, capacity, source, age, **direction** (a ▲ / ▼ beside a
   price that moved in the last day, with from → to and when in the tooltip — built
   2026-09-05, **D58**).

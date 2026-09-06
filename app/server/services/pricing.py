@@ -88,6 +88,13 @@ def ingest_price_list(
     for quote in result.quotes:
         _upsert(session, buyer, quote, source, report)
 
+    # An unreadable line the parser has since learned is no longer a fact about the feed.
+    # The channel pass re-reads the same posts every minute, so the line that raised the
+    # alert comes through again; when it does and is no longer reported unreadable, the
+    # alert retires itself (§172) — the operator used to have to press *Seen* on each one.
+    if result.quotes:
+        _retire_learned(session, buyer, text, result.unparsed)
+
     if full_list and result.quotes:
         _sweep_delisted(session, buyer, {q.country_iso for q in result.quotes}, report)
 
@@ -146,6 +153,26 @@ def ingest_price_list(
     return report
 
 
+def _retire_learned(session: Session, buyer: Buyer, text: str, unparsed: list[str]) -> int:
+    """Acknowledge the open *unreadable* alerts whose line this pass read after all."""
+    now = utcnow()
+    retired = 0
+    for alert in session.scalars(
+        select(PriceAlert).where(
+            PriceAlert.buyer_id == buyer.id,
+            PriceAlert.code == "parse_failed",
+            PriceAlert.acknowledged_at.is_(None),
+        )
+    ):
+        line = (alert.detail or "").strip()
+        if line and line in text and line not in unparsed:
+            alert.acknowledged_at = now
+            retired += 1
+    if retired:
+        log.info("prices.alerts_retired", buyer=buyer.key, retired=retired)
+    return retired
+
+
 def _sweep_delisted(
     session: Session, buyer: Buyer, listed: set[str], report: PriceSyncReport
 ) -> None:
@@ -164,6 +191,16 @@ def _sweep_delisted(
             if row.delisted_at is not None:
                 row.delisted_at = None
                 report.relisted.append(row.country_iso)
+                # The country is back; the alert that said it had gone is answered (§172).
+                for alert in session.scalars(
+                    select(PriceAlert).where(
+                        PriceAlert.buyer_id == buyer.id,
+                        PriceAlert.code == "delisted",
+                        PriceAlert.acknowledged_at.is_(None),
+                        PriceAlert.detail.like(f"{row.country_iso.upper()} is no longer%"),
+                    )
+                ):
+                    alert.acknowledged_at = now
         elif row.delisted_at is None:
             row.delisted_at = now
             report.delisted.append(row.country_iso)

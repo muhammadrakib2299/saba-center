@@ -37,8 +37,6 @@ import {
   PageFill,
   PageHeader,
   Panel,
-  Pill,
-  RelativeTime,
   Segmented,
   cx,
   inputClass,
@@ -47,13 +45,6 @@ import {
   useTicker,
 } from "../../components/ui";
 import { LiveDot, PricePulse } from "./PricePulse";
-
-/** The parser's codes, in the operator's words. */
-const ALERT_WORD: Record<string, string> = {
-  parse_failed: "unreadable",
-  delisted: "delisted",
-  price_drop: "price cut",
-};
 
 type MatrixRow = {
   iso: string;
@@ -106,23 +97,6 @@ export function PricesPage() {
     refetchInterval: 300_000,
   });
   const live = useLiveState();
-  /* The alerts the parser and the channel pass write — a line that looked like a price and
-     was not understood, a country a buyer delisted. `POST /prices/alerts/{id}/ack` existed
-     since §130 and nothing in the app called it, so the bell's "Price lines that could not
-     be read" had no exit and counted for ever (§170). */
-  const alerts = useQuery({
-    queryKey: ["price-alerts"],
-    queryFn: api.priceAlerts,
-    refetchInterval: 120_000,
-  });
-  const ack = useMutation({
-    mutationFn: (id: number) => api.acknowledgeAlert(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["price-alerts"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications"] });
-    },
-    onError: (error) => toast.error("Could not mark that", problemOf(error)?.detail),
-  });
   /* The matrix opens on the countries we hold stock in — the question it is opened with —
      and offers the whole list one click away. With no stock at all there is nothing to
      narrow to, and it shows everything. */
@@ -385,8 +359,11 @@ export function PricesPage() {
         }
       />
 
-      {/* Natural flow, like Sales: the pulse and the trace above, the matrix at a fixed
-          height that scrolls its own body, and the page scrolling to reach it. */}
+      {/* Natural flow, like Sales: the moves feed and the chart above, the matrix at a fixed
+          height that scrolls its own body, and the page scrolling to reach it. The *Needs a
+          look* strip that stood here for an afternoon (§170) is gone at the operator's request:
+          the parser reads the lines it listed, and an alert about a line the parser has since
+          learned retires itself on the next pass (§172). */}
       <PageFill>
         <div className="flex flex-col gap-3">
           {!connected && !sellers.isLoading && (
@@ -400,57 +377,6 @@ export function PricesPage() {
                 and the refresh button work. Until one is connected they can only be pasted in
                 by hand.
               </p>
-            </Panel>
-          )}
-
-          {(alerts.data?.length ?? 0) > 0 && (
-            <Panel
-              title="Needs a look"
-              icon={<Icon.Alert size={13} {...ICON} />}
-              hint="a line that looked like a price and was not read, or a country a buyer delisted — the old price was kept"
-              rise={1}
-              bodyClassName="p-0"
-            >
-              <ul>
-                {(alerts.data ?? []).map((alert) => (
-                  <li
-                    key={alert.id}
-                    className="flex items-center gap-3 border-b border-line px-3 py-1.5 text-[12px] last:border-0"
-                  >
-                    <span className="w-[110px] shrink-0 truncate font-medium text-ink">
-                      {buyers.data?.find((buyer) => buyer.key === alert.buyer)?.display_name ??
-                        alert.buyer}
-                    </span>
-                    <span className="w-[110px] shrink-0 truncate text-muted">
-                      {alert.country ? countryName(alert.country) : "—"}
-                    </span>
-                    <Pill
-                      value={ALERT_WORD[alert.code] ?? alert.code}
-                      kind="plain"
-                      size="sm"
-                      tone={alert.code === "price_drop" ? "bad" : "warn"}
-                    />
-                    <span
-                      className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted"
-                      title={alert.detail}
-                    >
-                      {alert.detail}
-                    </span>
-                    <span className="shrink-0 text-[11px] text-faint">
-                      <RelativeTime value={alert.created_at} />
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      loading={ack.isPending && ack.variables === alert.id}
-                      onClick={() => ack.mutate(alert.id)}
-                      title="Looked at — take it off the list"
-                    >
-                      Seen
-                    </Button>
-                  </li>
-                ))}
-              </ul>
             </Panel>
           )}
 

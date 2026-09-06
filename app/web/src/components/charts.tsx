@@ -1,8 +1,9 @@
 /**
  * Charts, drawn by hand in SVG.
  *
- * No charting library: a handful of shapes cover everything this app shows (the monitor —
- * the pulse strip and the price trace — is in `trace.tsx`), and every one of them
+ * No charting library here: a handful of shapes cover everything this app shows, and every one
+ * of them (the one exception is the price chart, `PriceChart.tsx`, drawn by lightweight-charts —
+ * D67)
  * inherits the theme through CSS variables — which a canvas-based library would not, so it
  * would need its own palette kept in step with this one.
  *

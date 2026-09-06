@@ -18,7 +18,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > minute), hourly from the bots** — and **ninety days of every buyer's bot conversation and
 > channel posts are kept per connected account**, topped up every five minutes, with every
 > screen following the record live. The engine is
-> exercised by **1,459 tests (1,454 pass, 5 skipped)** across 122 files against an in-memory
+> exercised by **1,468 tests (1,463 pass, 5 skipped)** across 123 files against an in-memory
 > Telegram.
 >
 > **What made the automated path work** (§115–§117). The run was reading the login code with a

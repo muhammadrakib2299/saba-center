@@ -29,8 +29,8 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); five commits past it — `a54be96` (§166, D62), `0614186` (§167, D63), `05fd939` (§168), §169 (D64) and §170 (D65) — **committed locally and not pushed**: the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
-| **Tests** | **1,459 — 1,454 passed, 5 skipped, 0 failed** across **122 files** — §170's own full run. The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Branch** | `dev`. PR #14 *dev → main* merged at 01:57 local (`23a49ea`); six commits past it — `a54be96` (§166, D62), `0614186` (§167, D63), `05fd939` (§168), `99f083b` (§169, D64), `895ab66` (§170, D65) and §172 (D67) — **committed locally and not pushed**: the operator asked, at 03:20 local, for local commits only until they say otherwise. The **local** `main` is stale at `62e568a` (PR #3) and has never been fetched forward |
+| **Tests** | **1,468 — 1,462 passed, 5 skipped, 0 failed** across **123 files** — §172's own full run, one static failure fixed in the same commit; the re-run is §171's. The 5 skips are the acceptance tests, whose real folders are not on this machine |
 | **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean (build 10.6 s) |
 | **Schema head** | `f3a8b2c9d4e1` in code; the database is at `e9c4d7f21a58`, because the operator restarted the app at 02:43 local on this working tree before the follow-up existed (§166). The next start applies it. **46 migrations** |
 | **CI** | Green on `f929f61` and `429da6d` (PR #14, 2026-09-05 19:27Z–19:57Z): `secrets`, `server (py3.12)` ~13 min, `server (py3.14)` ~13 min, `web`. §166's own run is recorded in §166. The `server` legs take ~13 min each now, against ~7 in §110–§149 — worth a look at what the suite grew |
@@ -14807,3 +14807,72 @@ npm run build                             ✓ built in 12.13s
 **Left open.** The read-set in the browser keeps its old stamps, so a state the operator had
 already read stays read; the news is all new the first time the bell opens after the restart
 the operator owes. Committed locally, not pushed, as asked.
+
+## 172 · 2026-09-06 — The price chart is a trading chart, and the moves are a feed
+
+**The operator, at 06:10 local, with `/prices` open on §169's panels:** *"both section graph
+and chart I can't understand, looking so messy and boring and unreadable. Use modern dynamic
+standard."* And of the *Needs a look* strip under them, listing `[ $0.7 | Quantity: +300000 ]`
+and `+963 | Syrian  0.85$ | 🇸🇾`: *"don't need to show this as section, update automatically
+the pricing table."*
+
+**What was wrong.** The pulse strip drew a spike per move on a flat line per buyer; at 319
+moves in seven days on four lines it was a smear. The trace was hand-drawn SVG with tiny
+labels, dotted grid both ways, arrows, sales dots and a pulsing head all at once. Neither was
+the way a person has seen a price drawn before. And the two unreadable lines were two real
+shapes the parser did not know: NewOne printing the country's name and the amount in one
+column, and BOT - STAR's channel, since 2026-09-04, printing one country per post with the
+price two lines under the country — `Saudi Arabia [ 🇸🇦 - +966 ] Open now.` then
+`[ $0.7 | Quantity: +300000 ]`.
+
+**What was built (D67).**
+
+- **Price moves**: a feed, newest first — buyer · country · the new price stamped ▲ green or
+  ▼ red · the old price struck through · the difference · how long ago — under a count per
+  buyer (▲n ▼m) and a bar per day (per hour inside two days, per week beyond a month). A
+  click traces the country. Same data, same window, same live refetch as §169.
+- **What a country is worth**: drawn by **lightweight-charts** (TradingView's, 5.2.1) —
+  `components/PriceChart.tsx`: one stepped line per buyer, the last price labelled on the
+  right-hand scale, an arrow with the new price at every move, a crosshair tooltip that names
+  every buyer's price at the hovered moment, wheel-zoom, drag-pan, dates and clock times. The
+  theme is read from the CSS variables at mount and re-read on every `data-theme` or system
+  change; between moves the line is carried forward on each grid step so the crosshair has a
+  value on any day. The sales are counted in the footer and left to the Sales page.
+  `components/trace.tsx` (§169) is deleted.
+- **The parser** reads `Syrian  0.85$` as a name and an amount in one column, and reads
+  BOT - STAR's post with two lines of memory: a header with a flag and a dial is held until
+  its `[ $… | Quantity: … ]` line, and a `-Quantity: … - Code: XX` line under the older post
+  shape is attached to the price above it when the code agrees. `+300000` is a quantity (the
+  bound was a hundred thousand).
+- **Alerts retire themselves**: an open *unreadable* alert whose line comes through a later
+  pass and is read is acknowledged by that pass; a *delisted* alert is acknowledged when the
+  country is listed again. The *Needs a look* strip (§170) is gone; the bell keeps its quiet
+  item for a shape still unknown.
+
+### Verified
+
+```
+pytest  tests/test_two_more_price_shapes_and_alerts_that_retire_themselves.py     9 passed
+pytest  the parsers · pricing · the poll · BOT - STAR · prices history · docs     149 passed
+pytest -q  (the whole suite, 123 files)   1,468 — 1,462 passed, 5 skipped, 1 failed —
+                                          the static check that no screen calls `api.<x>(` for a
+                                          method client.ts lacks: PriceChart.tsx had named the
+                                          chart handle `api`. Renamed; that file passes; the
+                                          whole suite is re-run over §172 and §171 together and
+                                          recorded in §171
+ruff check app tests                      All checks passed!
+ruff format --check app tests             218 files already formatted
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 7.99s
+```
+
+**Files.** `domain/price_parsers.py`, `services/pricing.py`; `web/package.json`,
+`web/package-lock.json` (lightweight-charts), `web/src/components/PriceChart.tsx` (new),
+`web/src/components/trace.tsx` (deleted), `web/src/components/charts.tsx`,
+`features/prices/PricePulse.tsx` (rewritten), `features/prices/PricesPage.tsx`;
+`tests/test_two_more_price_shapes_and_alerts_that_retire_themselves.py` (new); and
+`DECISIONS.md` (D67, a note under D64), `TECHNOLOGY.md`, `UI-UX.md`, `TODO.md`, `README.md`.
+
+**Left open.** The two open alerts on this machine retire on the first channel pass after the
+restart the operator owes, when the parser reads their lines. Committed locally, not pushed,
+as asked.

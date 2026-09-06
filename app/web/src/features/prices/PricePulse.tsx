@@ -1,42 +1,39 @@
 /**
- * Price pulse — the buyers' moves as they land, and what one country is worth (D64, §169).
+ * Price moves, and what one country is worth (D64, D67, §169, §172).
  *
- * The operator's words: *"show the pricing up and down history, bots pricing up/down — like
- * in the hospital, the heart, live updating."* Two panels, one window:
+ * The operator's first words were *"the bots' prices up and down, like the heart monitor in a
+ * hospital, live updating"*; the strip that tried to be one — a spike per move on a flat line
+ * — was, in their second words, *"messy, boring, unreadable"*. Three hundred moves a week on
+ * four lines is a smear. What reads is the standard pair:
  *
- * * **Price pulse** — a strip with one lane per active buyer that beats once per move, the
- *   newest at the right edge where *now* is. Two hundred moves a week across sixty countries
- *   on the operator's machine, and until now no screen drew one of them. Fed by
- *   `GET /prices/moves`, refetched the moment the stream says `price.updated`.
- * * **What a country is worth** — the step line per buyer that stood on the Sales page since
- *   **D58**, moved here by request and redrawn on an axis that follows the values: every
- *   move marked ▲ or ▼, a live head at *now*, and the sales made there dotted at the price
- *   paid. The country is the one moving most in the window, the four most active are one
- *   click each, the rest are a list, and a click on a matrix row traces that country.
+ * * **Price moves** — a feed: the newest move at the top, one line each — buyer, country, the
+ *   new price stamped ▲ green or ▼ red, the old one struck through, the difference, how long
+ *   ago — with a count per buyer and a bar per day above it. A click traces that country.
+ *   Fed by `GET /prices/moves`, refetched the moment the stream says `price.updated`, so a
+ *   move lands here within seconds.
+ * * **What a country is worth** — a trading chart (`PriceChart`, lightweight-charts): one
+ *   stepped line per buyer, the last price labelled on the scale, an arrow at every move,
+ *   a crosshair that names every buyer's price at the hovered moment, zoom and pan. The
+ *   country is the one moving most in the window; the four most active are chips, the rest a
+ *   list, and a click on a matrix row or on a move traces that country.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { api } from "../../api/client";
+import { api, type PriceMove } from "../../api/client";
 import type { LiveState } from "../../api/live";
-import { SERIES } from "../../components/charts";
+import { Bars, SERIES } from "../../components/charts";
 import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import {
-  Pulse,
-  Trace,
-  type Beat,
-  type Lane,
-  type TraceDot,
-  type TraceSeries,
-} from "../../components/trace";
+import { PriceChart, type ChartSeries } from "../../components/PriceChart";
 import {
   EmptyState,
   Flag,
   Panel,
   Pill,
+  RelativeTime,
   Segmented,
   SkeletonChart,
   cx,
@@ -76,19 +73,39 @@ export function LiveDot({ state }: { state: LiveState }) {
 }
 
 function ago(t: number, now: number): string {
-  const seconds = Math.max(0, Math.round((now - t) / 1000));
-  if (seconds < 60) return `${seconds}s ago`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)}m ago`;
-  if (seconds < 86400) return `${Math.round(seconds / 3600)}h ago`;
-  return `${Math.round(seconds / 86400)}d ago`;
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)}m ago`;
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+  return `${Math.round(s / 86400)}d ago`;
 }
 
-function whenLabel(at: string): string {
-  return new Date(at).toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
+/** Moves per bucket — an hour inside two days, a day inside a month, a week beyond. */
+function buckets(moves: PriceMove[], from: number, to: number) {
+  const span = to - from;
+  const size = span <= 48 * 3_600_000 ? 3_600_000 : span <= 31 * 86_400_000 ? 86_400_000 : 7 * 86_400_000;
+  const count = Math.max(1, Math.ceil(span / size));
+  const rows = Array.from({ length: count }, (_, index) => ({
+    start: from + index * size,
+    up: 0,
+    down: 0,
+  }));
+  for (const move of moves) {
+    const index = Math.floor((Date.parse(move.at) - from) / size);
+    if (index < 0 || index >= count) continue;
+    if (move.direction === "up") rows[index].up += 1;
+    else rows[index].down += 1;
+  }
+  return rows.map((row) => {
+    const label =
+      size === 3_600_000
+        ? new Date(row.start).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+        : new Date(row.start).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    return {
+      label,
+      value: row.up + row.down,
+      hint: `${label}: ${row.up + row.down} move(s) · ▲ ${row.up} · ▼ ${row.down}`,
+    };
   });
 }
 
@@ -105,7 +122,6 @@ export function PricePulse({
   onCountry: (iso: string) => void;
   live: LiveState;
 }) {
-  // *Now* is the right edge of both charts; it has to move even when nothing else does.
   useTicker(30_000);
   const [window, setWindow] = useState<Window>("168");
   const hours = Number(window);
@@ -122,7 +138,7 @@ export function PricePulse({
     refetchInterval: 60_000,
   });
 
-  const lanes = useMemo<Lane[]>(
+  const lanes = useMemo(
     () =>
       (buyers.data ?? [])
         .filter((buyer) => buyer.active)
@@ -134,30 +150,25 @@ export function PricePulse({
     [buyers.data],
   );
   const laneColor = useMemo(() => new Map(lanes.map((lane) => [lane.key, lane.color])), [lanes]);
-
-  const beats = useMemo<Beat[]>(
-    () =>
-      (moves.data ?? []).map((move) => ({
-        lane: move.buyer,
-        t: Date.parse(move.at),
-        from: move.from_cents,
-        to: move.to_cents,
-        label: `${move.display_name} · ${move.country_name ?? move.country_iso.toUpperCase()}`,
-        hint: `${whenLabel(move.at)} · ${move.source}`,
-      })),
-    [moves.data],
+  const list = useMemo(
+    () => (moves.data ?? []).filter((move) => Date.parse(move.at) >= from),
+    [moves.data, from],
   );
+  const ups = list.filter((move) => move.direction === "up").length;
+  const perBuyer = lanes.map((lane) => ({
+    ...lane,
+    up: list.filter((move) => move.buyer === lane.key && move.direction === "up").length,
+    down: list.filter((move) => move.buyer === lane.key && move.direction === "down").length,
+  }));
 
   /* Which country: the one chosen, else the one moving most in the window, else the one we
      hold the most stock in. The four most active are chips; a chosen country that is not
      among them takes the fourth chip so the pressed state is always visible. */
   const moveCount = useMemo(() => {
     const map = new Map<string, number>();
-    for (const move of moves.data ?? []) {
-      map.set(move.country_iso, (map.get(move.country_iso) ?? 0) + 1);
-    }
+    for (const move of list) map.set(move.country_iso, (map.get(move.country_iso) ?? 0) + 1);
     return map;
-  }, [moves.data]);
+  }, [list]);
   const ranked = useMemo(
     () =>
       [...countries].sort(
@@ -182,59 +193,36 @@ export function PricePulse({
     queryFn: () => api.priceHistory(iso as string, days),
     enabled: iso !== null,
   });
-  const series = useMemo<TraceSeries[]>(
+  const series = useMemo<ChartSeries[]>(
     () =>
-      (history.data?.series ?? []).map((row) => ({
+      (history.data?.series ?? []).map((row, index) => ({
         key: row.buyer,
         label: row.display_name,
-        color: laneColor.get(row.buyer),
+        color: laneColor.get(row.buyer) ?? SERIES[(lanes.length + index) % SERIES.length],
         points: row.points.map((point) => ({ t: Date.parse(point.at), value: point.price_cents })),
       })),
-    [history.data, laneColor],
-  );
-  const dots = useMemo<TraceDot[]>(
-    () =>
-      (history.data?.sales ?? []).map((sale) => ({
-        t: Date.parse(sale.at),
-        value: sale.price_cents,
-        series: sale.buyer,
-        label: `${money(sale.price_cents)} paid`,
-        hint: [
-          history.data?.series.find((row) => row.buyer === sale.buyer)?.display_name ?? sale.buyer,
-          sale.quoted_price_cents !== null && sale.quoted_price_cents !== sale.price_cents
-            ? `quoted ${money(sale.quoted_price_cents)}`
-            : null,
-          sale.verified ? "verified" : "pending",
-          new Date(sale.at).toLocaleString(),
-        ]
-          .filter(Boolean)
-          .join(" · "),
-        hollow: !sale.verified,
-      })),
-    [history.data],
+    [history.data, laneColor, lanes.length],
   );
 
-  const newest = beats[0];
-  const biggest = beats.reduce<Beat | null>(
-    (best, beat) =>
-      !best || Math.abs(beat.to - beat.from) > Math.abs(best.to - best.from) ? beat : best,
-    null,
-  );
+  const newest = list[0];
   const windowLabel = WINDOWS.find((entry) => entry.value === window)?.label ?? window;
-  const isLive = live === "live";
+  const histogram = useMemo(() => buckets(list, from, now), [list, from, now]);
 
   return (
-    <div ref={anchor} className="flex flex-col gap-3">
+    <div ref={anchor} className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <Panel
-        title="Price pulse"
+        title="Price moves"
         icon={<Icon.Up size={13} {...ICON} />}
-        hint="every move a buyer made, as it lands — a rise beats up in green, a cut down in red"
+        hint="every move a buyer made, newest first — click one to trace its country"
         rise={1}
+        fill
+        scroll
+        bodyClassName="p-0"
         loading={moves.isLoading || buyers.isLoading}
         busy={moves.isFetching}
         error={moves.error}
         onRetry={() => moves.refetch()}
-        skeleton={<SkeletonChart height={106} />}
+        skeleton={<SkeletonChart height={200} />}
         actions={
           <span className="flex items-center gap-2">
             <LiveDot state={live} />
@@ -252,47 +240,109 @@ export function PricePulse({
           </span>
         }
         footer={
-          <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          newest ? (
             <span>
-              <strong className="font-mono tabular-nums text-ink">{beats.length}</strong> move
-              {beats.length === 1 ? "" : "s"} in {windowLabel}
+              newest <span className="text-ink">{newest.display_name}</span> ·{" "}
+              {newest.country_name ?? newest.country_iso.toUpperCase()}{" "}
+              <MoveWord move={newest} /> <span className="text-faint">{ago(Date.parse(newest.at), now)}</span>
             </span>
-            {newest && (
-              <span>
-                newest{" "}
-                <span className="text-ink">{newest.label}</span>{" "}
-                <Move beat={newest} /> <span className="text-faint">{ago(newest.t, now)}</span>
-              </span>
-            )}
-            {biggest && biggest !== newest && (
-              <span>
-                biggest <span className="text-ink">{biggest.label}</span> <Move beat={biggest} />{" "}
-                <span className="text-faint">{ago(biggest.t, now)}</span>
-              </span>
-            )}
-            {beats.length === 0 && moves.data && (
-              <span className="text-faint">no buyer moved a price in this window — every lane is flat</span>
-            )}
-          </span>
+          ) : (
+            <span className="text-faint">No buyer moved a price in this window.</span>
+          )
         }
       >
-        {lanes.length === 0 ? (
-          <EmptyState title="No active buyer" hint="Activate a buyer on the Buyers page." compact />
+        <div className="sticky top-0 z-[1] border-b border-line bg-surface px-3 pb-2 pt-2.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+            <span>
+              <strong className="font-mono tabular-nums text-ink">{list.length}</strong>{" "}
+              <span className="text-muted">
+                move{list.length === 1 ? "" : "s"} in {windowLabel}
+              </span>
+            </span>
+            <span className="font-mono tabular-nums">
+              <span className="text-good">▲ {ups}</span>{" "}
+              <span className="text-bad">▼ {list.length - ups}</span>
+            </span>
+            {perBuyer.map((lane) => (
+              <span
+                key={lane.key}
+                className="inline-flex items-center gap-1 rounded-[5px] border border-line px-1.5 py-[1px] text-[11px]"
+                title={`${lane.label}: ${lane.up} rise(s), ${lane.down} cut(s) in ${windowLabel}`}
+              >
+                <span className="h-[7px] w-[7px] rounded-full" style={{ background: lane.color }} />
+                <span className="text-muted">{lane.label}</span>
+                <span className="font-mono tabular-nums text-good">▲{lane.up}</span>
+                <span className="font-mono tabular-nums text-bad">▼{lane.down}</span>
+              </span>
+            ))}
+          </div>
+          {list.length > 0 && (
+            <div className="mt-2">
+              <Bars data={histogram} height={64} format={(n) => `${n}`} emptyLabel="No moves" />
+            </div>
+          )}
+        </div>
+
+        {list.length === 0 ? (
+          <EmptyState
+            title="Nothing moved"
+            hint="Every buyer's price held for the whole window. A wider window is one click away."
+            compact
+          />
         ) : (
-          <Pulse lanes={lanes} beats={beats} from={from} to={now} live={isLive} format={money} />
+          <ul>
+            {list.map((move) => {
+              const up = move.direction === "up";
+              const delta = move.to_cents - move.from_cents;
+              return (
+                <li key={`${move.buyer}:${move.country_iso}:${move.at}:${move.to_cents}`} className="rise">
+                  <button
+                    type="button"
+                    onClick={() => onCountry(move.country_iso)}
+                    title={`Trace ${move.country_name ?? move.country_iso.toUpperCase()} — read from the ${move.source} at ${new Date(move.at).toLocaleString()}`}
+                    className={cx(
+                      "press flex w-full items-center gap-2 border-b border-line px-3 py-1.5 text-left text-[12px] hover:bg-sunken last:border-0",
+                      iso === move.country_iso && "bg-sunken",
+                    )}
+                  >
+                    <span
+                      className="h-[8px] w-[8px] shrink-0 rounded-full"
+                      style={{ background: laneColor.get(move.buyer) ?? "var(--c-neutral)" }}
+                    />
+                    <span className="w-[88px] shrink-0 truncate text-muted">{move.display_name}</span>
+                    <Flag iso={move.country_iso} />
+                    <span className="min-w-0 flex-1 truncate text-ink">
+                      {move.country_name ?? move.country_iso.toUpperCase()}
+                    </span>
+                    <Pill value={`${up ? "▲" : "▼"} ${money(move.to_cents)}`} kind="plain" size="sm" tone={up ? "good" : "bad"} />
+                    <span className="font-mono text-[11px] tabular-nums text-faint line-through">
+                      {money(move.from_cents)}
+                    </span>
+                    <span className={cx("w-[52px] shrink-0 text-right font-mono text-[11px] tabular-nums", up ? "text-good" : "text-bad")}>
+                      {up ? "+" : "−"}
+                      {money(Math.abs(delta))}
+                    </span>
+                    <span className="w-[54px] shrink-0 text-right text-[10.5px] text-faint">
+                      <RelativeTime value={move.at} />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </Panel>
 
       <Panel
         title={iso ? `What ${countryName(iso)} is worth` : "What a country is worth"}
         icon={<Icon.Prices size={13} {...ICON} />}
-        hint="each buyer's price as a line, every move marked, live at the right edge — dots are sales, at the price paid"
+        hint="each buyer's price as a stepped line, an arrow at every move — hover for the values, scroll to zoom, drag to pan"
         rise={2}
         loading={history.isLoading && iso !== null}
         busy={history.isFetching}
         error={history.error}
         onRetry={() => history.refetch()}
-        skeleton={<SkeletonChart height={170} />}
+        skeleton={<SkeletonChart height={320} />}
         actions={
           chips.length > 0 && (
             <span className="flex items-center gap-2">
@@ -347,15 +397,8 @@ export function PricePulse({
                   </span>
                   {row.change_cents ? (
                     <span
-                      className={cx(
-                        "font-mono tabular-nums",
-                        row.change_cents > 0 ? "text-good" : "text-bad",
-                      )}
-                      title={
-                        row.changed_at
-                          ? `last moved ${new Date(row.changed_at).toLocaleString()}`
-                          : undefined
-                      }
+                      className={cx("font-mono tabular-nums", row.change_cents > 0 ? "text-good" : "text-bad")}
+                      title={row.changed_at ? `last moved ${new Date(row.changed_at).toLocaleString()}` : undefined}
                     >
                       {row.change_cents > 0 ? "▲" : "▼"} {money(Math.abs(row.change_cents))}
                       {row.changed_at ? ` · ${ago(Date.parse(row.changed_at), now)}` : ""}
@@ -365,9 +408,9 @@ export function PricePulse({
                   )}
                 </span>
               ))}
-              {dots.length > 0 && (
+              {(history.data.sales.length ?? 0) > 0 && (
                 <span className="text-faint">
-                  {dots.length} sale{dots.length === 1 ? "" : "s"} dotted · hollow is still pending
+                  {history.data.sales.length} sale{history.data.sales.length === 1 ? "" : "s"} made here in {windowLabel} — the Sales page has them
                 </span>
               )}
             </span>
@@ -383,14 +426,12 @@ export function PricePulse({
             compact
           />
         ) : history.data ? (
-          <Trace
+          <PriceChart
             series={series}
-            dots={dots}
-            height={170}
-            format={money}
             from={Math.min(from, Date.parse(history.data.since))}
             to={now}
-            live={isLive}
+            height={320}
+            fitKey={`${iso}:${window}`}
           />
         ) : null}
       </Panel>
@@ -398,16 +439,15 @@ export function PricePulse({
   );
 }
 
-/** A move as words: from → to, coloured by direction. */
-function Move({ beat }: { beat: Beat }) {
-  const up = beat.to > beat.from;
+/** A move as words: the arrow and the new price in its colour, the old price beside it. */
+function MoveWord({ move }: { move: PriceMove }) {
+  const up = move.direction === "up";
   return (
     <span className="font-mono tabular-nums">
-      <span className="text-muted">{money(beat.from)}</span>
-      <span className="mx-0.5 text-faint">→</span>
       <span className={cx("font-semibold", up ? "text-good" : "text-bad")}>
-        {up ? "▲" : "▼"} {money(beat.to)}
-      </span>
+        {up ? "▲" : "▼"} {money(move.to_cents)}
+      </span>{" "}
+      <span className="text-faint line-through">{money(move.from_cents)}</span>
     </span>
   );
 }

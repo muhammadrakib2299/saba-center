@@ -14,7 +14,11 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
+import socket
 import sys
+import threading
+import time
+import webbrowser
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -603,6 +607,61 @@ def cmd_users(args: argparse.Namespace) -> int:
     return 2
 
 
+def browser_target(host: str) -> str:
+    """The address a browser can actually visit for a server listening on ``host``.
+
+    ``0.0.0.0`` is a bind address meaning *every interface*; it is not somewhere a browser can
+    go, and Chrome resolves it to something unhelpful rather than refusing outright.
+    """
+    return "127.0.0.1" if host in {"", "0.0.0.0", "::"} else host
+
+
+def _open_when_listening(host: str, port: int, timeout: float = 60.0) -> None:
+    """Open the UI in a browser, but only once the port actually answers.
+
+    ``run.cmd`` used to do this itself, on the line *before* the one that starts the server --
+    a race it loses on every cold start. Uvicorn imports FastAPI, SQLAlchemy and Telethon,
+    ``lifespan`` then applies any pending migration, reclaims stale leases, runs settlement
+    recovery, seeds the buyers and backfills channel handles, and only after all of that is
+    the port bound. **Measured on this laptop: 7.26 s from launch to the port answering** --
+    so the browser sat on *connection refused* for seven seconds, not the one or two the
+    estimate assumed, and that was with the virtualenv already built.
+
+    Nothing was broken, which is what made it bad: the app's first impression was an error
+    page, and the remedy is to already know to press F5. On the machine `start.bat` was
+    written for, nobody knows that.
+
+    Only the server can know when it is ready, so the wait lives here. The launcher has
+    nothing to test but the clock, and a `timeout /t 5` would be both slower than the fast
+    case and still wrong on the slow one.
+
+    A thread, not a second process: *one process, one port, one log* is the design
+    (**ARCHITECTURE §1**) and ``_single_instance`` exists to enforce it. Daemon, so a server
+    that stops before it ever binds is not held open by a thread still counting.
+    """
+    target = browser_target(host)
+    url = f"http://{target}:{port}"
+
+    def wait_then_open() -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                # A completed TCP connect is uvicorn listening. Nothing is sent: an HTTP probe
+                # would need a route to agree on, and the socket is the thing being waited for.
+                with socket.create_connection((target, port), timeout=1.0):
+                    pass
+            except OSError:
+                time.sleep(0.25)
+                continue
+            webbrowser.open(url)
+            return
+        # A start this slow has something else wrong with it, and a browser that never opened
+        # is otherwise indistinguishable from one the operator closed. Say which happened.
+        print(f"\nThe server has not answered in {timeout:.0f}s. Open {url} by hand.\n")
+
+    threading.Thread(target=wait_then_open, name="tgsell-open-browser", daemon=True).start()
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -610,6 +669,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     host = settings.host if not settings.allow_remote else args.host
     with _single_instance(settings):
         print(f"http://{host}:{settings.port}")
+        if args.open:
+            _open_when_listening(host, settings.port)
         uvicorn.run("app.server.main:app", host=host, port=settings.port, reload=args.reload)
     return 0
 
@@ -716,6 +777,12 @@ def main(argv: list[str] | None = None) -> int:
     p_serve = sub.add_parser("serve", help="run the app")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--reload", action="store_true")
+    # Off by default: `serve` on its own stays a server and does nothing to the desktop, which
+    # is what the suite, a remote shell and `--reload` all want. The launchers pass it, because
+    # wanting a browser is the launcher's intent -- only the timing had to move in here.
+    p_serve.add_argument(
+        "--open", action="store_true", help="open the UI in a browser once the port answers"
+    )
     p_serve.set_defaults(func=cmd_serve)
 
     args = parser.parse_args(argv)

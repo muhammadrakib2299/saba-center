@@ -15249,3 +15249,252 @@ The suite had to build this laptop's `.venv` first — it had none, which is the
 **Not changed.** The line `serve` prints on startup still names the bind host rather than the
 visitable one. With `allow_remote` off — the default — they are the same string, and changing
 what the CLI prints is a separate decision from when the browser opens.
+
+## 179 · 2026-09-07 — The gate that could not be bought, and the one that could be written
+
+**The operator:** *"add required status checks to main branch protection"* — after §178's merge
+went in ahead of CI.
+
+**What happened first.** PR #17 was merged with `gh pr merge --auto`, chosen because `--auto`
+reads as *merge when the checks pass*. It is not that. Auto-merge defers to a branch's
+**required** status checks, and this repository has none — so there was nothing to wait for and
+it merged on the spot, while `server (py3.12)` and `server (py3.14)` were still `pending`. Both
+passed fourteen minutes later, and all three runs for that commit are green. That was luck, not
+a gate: had 3.14 failed, `main` would have been broken by a shortcut.
+
+**Why the asked-for fix is not available.** Branch protection *and* rulesets both answer the
+same 403:
+
+```
+Upgrade to GitHub Pro or make this repository public to enable this feature.
+```
+
+Not permissions — the token holds `repo` and the account has `admin: true`. It is the plan: a
+private repository owned by a user account on Free gets neither.
+
+**And the other half of that message is a trap.** Making the repository public would enable
+protection for nothing, and publish a live credential. `3de426f` ("workable logics") added
+`.env` carrying `TGSELL_KOOKEEY_MASTER_PASSWORD`; it is an ancestor of **both** `main` and
+`dev`; and the value in that commit is byte-identical to the one in the working `.env` today —
+twelve characters, same SHA-256. It was never rotated. `scan_secrets.py` stays green because it
+reads *tracked* files, and history is not tracked. The operator is rotating it at kookeey;
+**every sidecar credential is invalidated by that, so `proxy-refresh` follows.**
+
+**What was built.** `scripts/merge_when_green.py`: the gate that can exist on this plan. It
+polls `gh pr checks` until every check has reported and merges only if all of them passed,
+re-reading the PR after the wait because fourteen minutes is long enough for someone to have
+pushed or closed it.
+
+The rule it exists for is one line — **a check that has not passed is not a check that
+passed.** A failure refuses. An unrecognised state refuses, because the safe default for
+something GitHub invents next year is *not green* rather than *ignore it*. A PR with no checks
+at all refuses, because that is precisely the shape of the original bug: a silence read as
+permission. `SUCCESS`, `NEUTRAL` and `SKIPPED` pass, so a path filter that skips `web` cannot
+hold a merge open for ever.
+
+It also relearned §65 the hard way on its first run: printing PR #17's own title crashed with
+`UnicodeEncodeError` on `→`, because a Windows console is cp1252 — the identical failure
+`cli.py::_speak_utf8` was written for, when `verify` died on an arrow after committing its
+verdict. The lesson travels even though the import does not; this file stays standard-library
+only, so it carries its own three-line copy.
+
+### Verified
+
+```
+pytest  tests/test_a_merge_waits_for_green.py                           18 passed
+        control: the exact four-check shape that merged PR #17 reads as NOT green
+        · four failure conclusions  · a state GitHub has not invented yet
+        · five ways of saying not-finished  · no verdict at all  · no checks at all
+        · SUCCESS/NEUTRAL/SKIPPED pass      · a refusal names the check
+
+live, against this repository:
+        merge_when_green.py 17     "this PR is merged", nothing done   exit 0
+        merge_when_green.py 9999   could not find it                   exit 2
+        the arrow in #17's title   printed, not a traceback
+
+ruff check scripts tests app                                 All checks passed!
+ruff format --check                                          226 files already formatted
+```
+
+**Files.** `scripts/merge_when_green.py` (new), `tests/test_a_merge_waits_for_green.py` (new),
+`README.md` (a *Merging to `main`* section, and `scripts/` in the layout).
+
+**Still open.** Real server-side enforcement needs GitHub Pro; until then the gate is a client
+convention and nothing stops a bare `gh pr merge`. Making the repository public is not the
+alternative — see above.
+
+## 180 · 2026-09-07 — What the gate found on its first use, including about itself
+
+**The operator:** *"push and merge it with the new script"* — so §179's gate was pointed at its
+own pull request, PR #18.
+
+It refused, which was the right verb and the wrong reason:
+
+```
+Refusing to merge: no checks were reported for this PR.
+```
+
+**That was false.** Four checks had reported; every one of them had failed. The script had asked
+`gh pr checks` for a `conclusion` field, which it does not have — the fields are `bucket`,
+`state`, `startedAt`, `completedAt`, `name`, `link`, `description`, `event`, `workflow`. `gh`
+exited non-zero with *Unknown JSON field*, and `Gh.json` turned every non-zero exit into `None`,
+which the caller read as *no checks*. A tooling error wearing a verdict's clothes.
+
+The rule it exists for saved it — a silence refuses, so a broken query could only ever be too
+cautious. That is luck a second time, and the same kind: the safe default absorbed the bug
+instead of the bug being found. What made it visible was using the thing for real.
+
+**Why CI was red at all, which is not this repository's fault.** Every job failed in two or
+three seconds with **zero steps** and no log. `.github/` is untouched by §179's commit and
+`ci.yml` has not changed since `6d3a296`. Eighty-six runs have executed since 1 September at
+roughly twenty-eight billable minutes each — about **1,949 of the Free plan's 2,000 Actions
+minutes for a private repository**. The runs stopped starting at 21:37, forty minutes after the
+last green one. Nothing ran; there was nothing to read.
+
+**What was fixed.**
+
+* **`gh` failing and a PR having no checks are now two different things.** `Gh.checks` returns
+  `None` only for `gh`'s exit 8, the one answer that means *this PR has none*; everything else
+  raises `GhError` and stops the script loudly. Exit codes say which: `1` refused, `2` no such
+  PR, `3` the checks never ran, `4` `gh` itself failed.
+* **The infrastructure is told from the code.** Every check failing inside twenty seconds is not
+  a test result, so it is named as billing or a runner rather than sending somebody to a log
+  that does not exist. *Every* check, and only with timings present: `secrets` legitimately
+  fails in eight seconds when it finds something, and one fast failure beside a fourteen-minute
+  job is an ordinary failure.
+* **A grace period for checks to appear.** A PR opened seconds ago has none because GitHub has
+  not registered the workflows yet. That is *not yet*, not *never*, and is now waited out for
+  four minutes before it counts as a silence.
+* `gh`'s own `bucket` is preferred to the raw state, with `state` as the fallback.
+
+### Verified
+
+```
+pytest  tests/test_a_merge_waits_for_green.py                          31 passed
+        the unknown-field error raises rather than reading as empty
+        · only exit 8 means no checks   · an empty list is not all-green
+        · PR #18's real payload (4 x FAILURE in 2-3s) reads as nothing-ran
+        · one fast failure beside a long job does not   · nor four slow ones
+        · no timings means no claim     · bucket decides when present
+
+live    merge_when_green.py 18    "All 8 checks failed within seconds, so none of
+                                   them ran ... check billing"            exit 3
+```
+
+The live run is the point: the same command that yesterday said *no checks were reported* now
+names all eight, gives each one's duration, and sends the reader to billing instead of Actions.
+
+**Files.** `scripts/merge_when_green.py`, `tests/test_a_merge_waits_for_green.py`, `README.md`.
+
+**Still open.** PR #18 cannot be verified until Actions minutes reset on 1 October, or the
+spending limit is raised, or the account moves to Pro — which would also restore the branch
+protection §179 could not buy, and make this script unnecessary. `main` is unaffected and green.
+
+### §180 follow-up, same evening — duration was a guess; the step count is the fact
+
+Pushing the fix and running the gate again turned up a third miss in it, in the half that had
+just been written.
+
+The second attempt's `server (py3.14)` took **39 seconds** to fail, over the twenty-second
+threshold, so `looks_like_nothing_ran` declined to call it infrastructure and the script printed
+an ordinary failure with a link to the log. There is no log. The Actions jobs endpoint reports
+that job as `steps: 0` — it had not run either, it had merely taken longer to give up.
+
+The threshold was never the right instrument. **A job that executed no steps did not run**, and
+that is a fact rather than an inference from how long it took to admit it. `gh pr checks` does
+not carry step counts, but its `link` does: every check points at
+`.../actions/runs/<run id>/job/<job id>`, so `job_step_counts` takes the distinct run ids —
+one request each, two for this repository — and asks. Step counts decide when they are
+available for every failed check; the duration test survives only as the fallback for when the
+API cannot answer, and its threshold moved to sixty seconds.
+
+The message follows the evidence now, because *"failed within seconds"* was untrue of the very
+job that prompted the change, and a diagnosis nobody can check is not a diagnosis:
+
+```
+All 8 checks failed and not one of them executed a single step, so none of them ran.
+```
+
+Three misses in this script, all found by running it rather than by reading it — the field it
+asked for, the silence it manufactured, and now the guess it preferred to the evidence. Each was
+caught because the rule holds either way: everything that is not a pass refuses, so every bug so
+far could only make it too cautious.
+
+### Verified
+
+```
+pytest  tests/test_a_merge_waits_for_green.py                          37 passed
+        the 39 s job with steps: 0 reads as nothing-ran
+        · a 3 s failure that DID run steps does not
+        · partial step evidence falls back to duration rather than half-deciding
+        · two checks from one run are one API call
+        · a failed API call answers None instead of guessing
+
+live    merge_when_green.py 18   "...not one of them executed a single step"   exit 3
+ruff check / format             clean, 226 files
+scan_secrets.py --tracked       clean
+```
+
+## 181 · 2026-09-07 — CI could not run, so CI was run here
+
+**The operator:** *"do everythings what need to do and then push in dev and the marge with
+main"*, and — after the spending limit could not be raised from here — *"push and merge when
+3.14 passes"*. Then, plainly: *"my github not primum so my account is free github account keep
+this in your mind."*
+
+**The constraint, now written down rather than rediscovered.** The account is **GitHub Free**
+and the repository is private. That is not a detail; it decides three things, all verified
+against the API rather than assumed:
+
+* Branch protection and rulesets both answer `403: Upgrade to GitHub Pro or make this
+  repository public`. Required status checks cannot exist here, so `scripts/merge_when_green.py`
+  is not a stopgap — it is the mechanism.
+* `gh pr merge --auto` merges **immediately**, because it defers only to required checks and
+  there are none. That is what happened to PR #17.
+* Actions gives 2,000 minutes a month, and this repository spends about twenty-eight a run.
+  Eighty-six runs since 1 September exhausted them at 21:37 on the 6th. Every job since reports
+  `failure` with **zero steps** in two or three seconds. There is no log, because nothing ran.
+  There is no REST endpoint to raise the spending limit for a personal account either — `PATCH`
+  on the billing route 404s. Only the operator can do that, in the web UI, and it is their
+  money.
+
+**So the four CI jobs were run here instead.** Not a claim that they would have passed — the
+jobs themselves, the same steps, on this machine:
+
+| CI job | run locally as | result |
+|---|---|---|
+| `secrets` | `scan_secrets.py --tracked` | clean |
+| `web` | `npm ci` then `tsc -b && vite build` | built in 15.03 s, exit 0 |
+| `server (py3.12)` | ruff check · ruff format --check · pytest | all `exit=0`, **1514 passed, 5 skipped** |
+| `server (py3.14)` | the same, on a `py -3.14` venv (3.14.5) | all `exit=0`, **1514 passed, 5 skipped** |
+
+Two things are worth keeping about how that went.
+
+**A pipe ate the evidence.** The first attempt ran `pytest 2>&1 | tail -4 > file`, which
+captured nothing — zero bytes — and returned `tail`'s exit code rather than pytest's. It was
+reported here as a pass. It was not evidence of anything, and the same swallowed summary line
+had already made the earlier full-suite run unreadable. Redirect first, read the exit code, then
+tail the file.
+
+**The accident was better than the plan.** The re-run overlapped with the first run still
+finishing, so py3.12's suite executed **twice, concurrently**, on a machine also building a
+frontend — the worst case for the timing-sensitive assertions this suite is known to carry. Both
+came back `1514 passed, 5 skipped`, at 1239.67 s and 1231.60 s. Agreement under contention is
+worth more than one quiet run.
+
+**The README's arithmetic had drifted badly.** Four separate claims, none of them checked by a
+test: **1,463**, and **1,359** three times, against an actual **1,519 (1,514 pass, 5 skipped)
+across 126 files**. Corrected.
+
+**What was merged, and on what basis.** PR #18 — three commits, 962 insertions, all additive:
+`scripts/merge_when_green.py`, its 37 tests, README and this log. **No application code is
+touched**, so the blast radius of merging without GitHub CI is a script the app does not import
+and a test file.
+
+`merge_when_green.py` refuses this merge, correctly, and was **not** weakened to let its own
+pull request through. The merge was made by hand, and the merge commit says so. A gate that gets
+edited the first time it is inconvenient is not a gate.
+
+**Still open.** GitHub CI has verified nothing since 21:01 on the 6th. When minutes return —
+1 October, or a spending limit, or Pro — the first thing worth doing is a plain re-run on `main`
+to confirm this section's arithmetic from the outside.

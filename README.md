@@ -18,7 +18,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > minute), hourly from the bots** — and **ninety days of every buyer's bot conversation and
 > channel posts are kept per connected account**, topped up every five minutes, with every
 > screen following the record live. The engine is
-> exercised by **1,463 tests (1,458 pass, 5 skipped)** across 124 files against an in-memory
+> exercised by **1,519 tests (1,514 pass, 5 skipped)** across 126 files against an in-memory
 > Telegram.
 >
 > **What made the automated path work** (§115–§117). The run was reading the login code with a
@@ -189,7 +189,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet vault | Every secret sealed by the operator's passphrase. |
 | 2FA / QR | **segno** (QR), TOTP | Passphrase-sealed second factor. |
 | Background work | In-process **durable task queue** + timestamp scheduler | Survives restart; a dead job shows as an ageing timestamp, not an absence. |
-| Tests | **pytest** — 1,359 (1,354 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
+| Tests | **pytest** — 1,519 (1,514 pass, 5 skipped) | The whole engine against an in-memory Telegram. |
 
 **Frontend**
 
@@ -396,12 +396,44 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # 1,359 tests
+.venv/Scripts/python.exe -m pytest                    # 1,519 tests
 cd app/web && npm run build                           # rebuild the UI
 ```
 
 The database and the vault live in `data/`, which is gitignored — one committed `.session`
 file would publish a live account.
+
+### Merging to `main`
+
+```bash
+python scripts/merge_when_green.py        # the PR for the current branch
+python scripts/merge_when_green.py 17     # by number, or --dry-run to just see the verdict
+```
+
+Use this rather than `gh pr merge --auto`. Auto-merge only defers to a branch's **required**
+status checks, and this repository is private on a free plan — branch protection and rulesets
+are both refused with *"Upgrade to GitHub Pro or make this repository public"*, so there is
+nothing for it to require. `--auto` therefore merges immediately, which is how PR #17 reached
+`main` while `server (py3.12)` and `server (py3.14)` were still running.
+
+The script polls until every check has reported and merges only if all of them passed. **A
+check that has not passed is not a check that passed**: a failure, an unrecognised state, a PR
+with no checks at all — each refuses, because the bug it exists for was a silence being read as
+permission.
+
+**A silence must also not be manufactured.** Its first real run refused PR #18 saying *"no
+checks were reported"* while four checks sat there failing: it had asked `gh` for a
+`conclusion` field that `gh pr checks` does not have, and read that error as *no checks*. `gh`
+failing and a PR genuinely having no checks are now different things, and the exit code says
+which — `1` refused, `2` no such PR, `3` the checks never ran, `4` `gh` itself failed.
+
+It also tells infrastructure from code. Every check failing in two or three seconds is not a
+test result — it is exhausted Actions minutes or an unprovisionable runner, the jobs report
+`failure` with zero steps and there is no log to read. That gets said, rather than sending you
+to a log that does not exist.
+
+Making the repository public would enable real branch protection, and **must not be done**:
+`3de426f` is an ancestor of both branches and carries the live kookeey security pass.
 
 ## Repository layout
 
@@ -414,10 +446,11 @@ file would publish a live account.
 │   │   ├── services/         # importing, inventory, price_sync, reconciliation, auth, users, audit
 │   │   └── migrations/       # alembic (run at startup)
 │   └── web/                  # React + TypeScript + Tailwind (builds to dist/)
-├── tests/                    # 1,359 tests, incl. acceptance against the real folders
+├── tests/                    # 1,519 tests, incl. acceptance against the real folders
 ├── docs/                     # the 15 documents above
 │   └── audit/2026-08-23/     # frozen audit of the predecessor
 ├── data/                     # runtime: app.db, vault, quarantine, logs (gitignored)
+├── scripts/                  # secret scan, merge gate, benchmarks, the demo instance
 ├── start.bat  run.cmd  requirements.txt  alembic.ini  ruff.toml  pytest.ini
 ├── SESSION.md                # the running build log, newest section last
 └── README.md

@@ -22,8 +22,13 @@ REM because the test was "does dist\index.html exist". A 14-commit-old UI is not
 .venv\Scripts\python.exe -m app.server.preflight ui
 if errorlevel 1 call :build_ui
 
-start "" http://127.0.0.1:8765
-.venv\Scripts\python.exe -m app.server.cli serve
+REM The browser is opened by `serve` itself, once the port answers, not from here. This
+REM used to be a `start` on the line above the server, which is a race it lost on every
+REM cold start: uvicorn imports Telethon, migrates, recovers and seeds before it binds, so
+REM the browser reached the address seconds early and showed connection refused. Only the
+REM server knows when it is ready; a fixed wait here would be slower when it is fast and
+REM still wrong when it is slow.
+.venv\Scripts\python.exe -m app.server.cli serve --open
 REM If serve exits with an error -- most often "another instance is already running", which
 REM would otherwise close this window before the message can be read -- keep it open.
 if errorlevel 1 (

@@ -342,9 +342,11 @@ run.cmd
 ```
 
 That creates the virtual environment if needed, starts the app on `http://127.0.0.1:8765` and
-opens it. On first run you choose a passphrase — it encrypts every stored secret and there is
-no recovery, so write it down — and create your owner account, which is what you sign in with
-from then on. Restarting applies any pending database migrations at startup.
+opens it **once the port answers** — a cold start migrates, recovers and seeds before it binds,
+and the browser used to arrive seconds early and show *connection refused*. On first run you
+choose a passphrase — it encrypts every stored secret and there is no recovery, so write it
+down — and create your owner account, which is what you sign in with from then on. Restarting
+applies any pending database migrations at startup.
 
 ### On a machine that has never run it
 
@@ -390,7 +392,7 @@ python -m app.server.cli serve
 Or by hand:
 
 ```bash
-.venv/Scripts/python.exe -m app.server.cli serve      # the app
+.venv/Scripts/python.exe -m app.server.cli serve      # the app (add --open for a browser)
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check

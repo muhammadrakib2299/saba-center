@@ -15166,3 +15166,69 @@ itself the condition `start.bat` exists for.
 
 **Files.** `start.bat` (new), `README.md` (a *"machine that has never run it"* section, and the
 layout block). `main` now has PR #16; this section is committed locally on `dev`.
+
+## 178 · 2026-09-07 — The browser waits for the port
+
+**The operator:** *"fix the browser opening before the server is ready"* — the last item left
+open at the end of §177.
+
+**Why.** `run.cmd` opened the UI on the line *before* the one that starts the server:
+
+```bat
+start "" http://127.0.0.1:8765
+.venv\Scripts\python.exe -m app.server.cli serve
+```
+
+That is a race, and on a cold start it lost every time. Uvicorn imports FastAPI, SQLAlchemy and
+Telethon; `lifespan` then applies any pending migration, reclaims stale leases, runs settlement
+recovery, seeds the buyers and backfills channel handles — and only after all of that is the port
+bound. The browser had been at the address for seconds and showed *connection refused*.
+
+Nothing was broken, which is what made it bad: the app's first impression was an error page, and
+the remedy is to already know to press F5. On the machine §177 built `start.bat` for, nobody
+knows that.
+
+**What was built.** The wait moved into `serve`, because the server is the only thing that can
+know the answer — a `timeout /t 5` in the launcher would be slower than the fast case and still
+wrong on the slow one. `_open_when_listening` polls the port from a daemon thread and opens the
+browser on the first completed TCP connect; nothing is sent, because an HTTP probe would need a
+route to agree on and the socket is the thing being waited for. A thread rather than a second
+process: *one process, one port, one log* is the design and `_single_instance` enforces it.
+
+`browser_target` is separate and pure because it is its own small bug: `0.0.0.0` is where a
+server listens, not somewhere a browser can go, and Chrome resolves it to something unhelpful
+rather than refusing outright. A real address set with `allow_remote` is left alone.
+
+The flag is **off by default**. `serve` on its own stays a server and does nothing to the
+desktop, which is what the suite, a remote shell and `--reload` all want; `run.cmd` passes
+`--open`, because wanting a browser is the launcher's intent. Only the *timing* had to move.
+
+A start that never answers prints where to go by hand after sixty seconds rather than going
+quiet — a browser that never opened is otherwise indistinguishable from one that was closed.
+
+### Verified
+
+The four things that have to stay true, and a mutation to prove the tests are worth having:
+the old behaviour was reintroduced (open immediately, as `run.cmd` did) and **three of the nine
+failed**, so they catch the bug rather than merely passing beside it.
+
+```
+pytest  tests/test_the_browser_waits_for_the_port.py                     9 passed
+        · not opened while the port refuses  · opened once it answers
+        · a bind address is not always somewhere to visit (5 cases)
+        · a server that never answers says so  · --open is off by default
+
+pytest  (full suite, 1,482 collected)                        exit 0, no failures
+ruff check app tests                                         All checks passed!
+ruff format --check app tests                                220 files already formatted
+```
+
+The suite had to build this laptop's `.venv` first — it had none, which is the condition
+§177 exists for, and `start.bat`'s own first-run path is what created it.
+
+**Files.** `app/server/cli.py` (`browser_target`, `_open_when_listening`, the `--open` flag),
+`run.cmd`, `tests/test_the_browser_waits_for_the_port.py` (new), `README.md`.
+
+**Not changed.** The line `serve` prints on startup still names the bind host rather than the
+visitable one. With `allow_remote` off — the default — they are the same string, and changing
+what the CLI prints is a separate decision from when the browser opens.

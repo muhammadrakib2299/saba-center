@@ -780,10 +780,12 @@ it into a live-price screen made a current-price surface read as half a stock re
   footnote longer than the tile.
 - **Show: All · Verified · Pending · Refused · Not stated** on the left, beside the account,
   with the window alone on the right (2026-09-06, §169, the operator's layout) — one control,
-  not the Filters panel that came off this page by request. It **opens on *Not stated***, the
-  operator's choice: the sales the buyer confirmed without naming an amount are the ones a
-  person still has something to do about; *All* is the first segment. Each tile names a
-  population; the control filters rows already loaded, so it cannot disagree with the tiles.
+  not the Filters panel that came off this page by request. It **opens on *All***: §169 opened
+  it on *Not stated* at the operator's request and the table came up blank, because the sales
+  that name no amount are BOT - STAR's, read out of its chat with no account behind them, and
+  the picker's default — the connected account — hides exactly those; the operator asked for
+  it fixed the same morning. Each tile names a population; the control filters rows already
+  loaded, so it cannot disagree with the tiles.
 - **What a country is worth, over time** stood below the revenue chart from **D58** to §169
   and is on the Prices page now (2026-09-06, **D64**), redrawn as a monitor beside the pulse
   strip that shows every move.

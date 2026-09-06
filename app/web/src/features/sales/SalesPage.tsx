@@ -114,11 +114,12 @@ export function SalesPage() {
    * population, and a number you cannot open is a number you have to take on trust. It
    * filters the rows already loaded, so it is instant and cannot disagree with the tiles —
    * both describe the same window, and only the tiles ever describe money. */
-  /* Opens on *Not stated* (2026-09-06, §169, the operator's choice): the sales the buyer
-     confirmed without naming an amount are the ones a person still has something to do about.
-     *All* is the first segment, one click to the left. */
+  /* Opens on *All*. §169 opened it on *Not stated* at the operator's request, and the table
+     came up blank: the sales that name no amount are BOT - STAR's, read out of its chat, and
+     they name no account either — so with the picker on the connected account (its own
+     default) that slice is empty by construction. The operator asked for it fixed. */
   const [show, setShow] = useState<"all" | "verified" | "pending" | "refused" | "unstated">(
-    "unstated",
+    "all",
   );
   /* Whose sales — the one scope this page has (§159).
 

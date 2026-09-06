@@ -14730,6 +14730,12 @@ them — `/prices/changes` keeps one move per key for the ▲ beside a cell. The
 On this machine *Not stated · 3d* opens on 4 of the last 190 sales, all BOT - STAR's; *All*
 is the first segment.
 
+**Follow-up, 07:05 local.** *"The table is blank, there is no data showing — why? Fix it."*
+Because the two defaults cancel: the *Not stated* sales are BOT - STAR's, reconstructed from
+its chat with no account behind them, and the picker opens on the connected account, which
+hides exactly those. The page opens on *All* now (still 3d). Web only — `tsc` and the build
+clean. Committed locally.
+
 ### Verified
 
 ```

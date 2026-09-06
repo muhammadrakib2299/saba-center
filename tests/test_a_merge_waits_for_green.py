@@ -259,3 +259,82 @@ def test_a_duration_is_shown_so_a_two_second_failure_is_visible() -> None:
     """The 2s is the whole tell that nothing ran; it belongs in the line a person reads."""
     line = merge_when_green.describe(_check("server (py3.14)", state="FAILURE", seconds=2))
     assert line == "server (py3.14) (failure, 2s)"
+
+
+# --- step counts are the fact; duration was only ever a guess --------------------------------
+
+
+def test_a_slow_job_with_no_steps_still_never_ran() -> None:
+    """The case duration got wrong.
+
+    On the second attempt one `server (py3.14)` took 39 s to fail — over the old 20 s
+    threshold — so the script called it an ordinary failure and offered a link to a log. The
+    Actions API said `steps: 0`: it had not run either, it just took longer to give up.
+    """
+    checks = [
+        _check("secrets", state="FAILURE", bucket="fail", seconds=3),
+        _check("server (py3.12)", state="FAILURE", bucket="fail", seconds=3),
+        _check("server (py3.14)", state="FAILURE", bucket="fail", seconds=39),
+        _check("web", state="FAILURE", bucket="fail", seconds=3),
+    ]
+    _passed, _pending, failed = merge_when_green.classify(checks)
+    steps = {"secrets": 0, "server (py3.12)": 0, "server (py3.14)": 0, "web": 0}
+
+    assert merge_when_green.looks_like_nothing_ran(checks, failed, steps)
+
+
+def test_steps_outrank_a_fast_duration() -> None:
+    """A job that failed in three seconds *having run steps* is a real, fast failure."""
+    checks = [
+        _check("secrets", state="FAILURE", bucket="fail", seconds=3),
+        _check("web", state="FAILURE", bucket="fail", seconds=3),
+    ]
+    _passed, _pending, failed = merge_when_green.classify(checks)
+
+    assert not merge_when_green.looks_like_nothing_ran(checks, failed, {"secrets": 6, "web": 5})
+
+
+def test_partial_step_evidence_falls_back_to_duration() -> None:
+    """A name missing from the map means the API did not cover it; do not decide on half."""
+    checks = [
+        _check("secrets", state="FAILURE", bucket="fail", seconds=3),
+        _check("web", state="FAILURE", bucket="fail", seconds=3),
+    ]
+    _passed, _pending, failed = merge_when_green.classify(checks)
+
+    # Only one name known -> fall through to duration, which says nothing ran.
+    assert merge_when_green.looks_like_nothing_ran(checks, failed, {"secrets": 0})
+
+
+def test_job_step_counts_reads_each_run_once(monkeypatch) -> None:
+    """Two checks from one run are one API call, not two."""
+    calls: list[list[str]] = []
+
+    def fake_json(cls, args):
+        calls.append(args)
+        return {"jobs": [{"name": "secrets", "steps": []}, {"name": "web", "steps": [{}, {}]}]}
+
+    monkeypatch.setattr(merge_when_green.Gh, "json", classmethod(fake_json))
+    checks = [
+        {"name": "secrets", "link": "https://x/actions/runs/34062127568/job/1"},
+        {"name": "web", "link": "https://x/actions/runs/34062127568/job/2"},
+    ]
+
+    assert merge_when_green.job_step_counts(checks) == {"secrets": 0, "web": 2}
+    assert len(calls) == 1
+
+
+def test_job_step_counts_gives_up_rather_than_half_answering(monkeypatch) -> None:
+    """A failed API call returns None, so the caller falls back instead of deciding on partials."""
+    monkeypatch.setattr(
+        merge_when_green.Gh,
+        "json",
+        classmethod(lambda cls, args: (_ for _ in ()).throw(merge_when_green.GhError("nope"))),
+    )
+    checks = [{"name": "secrets", "link": "https://x/actions/runs/1/job/1"}]
+
+    assert merge_when_green.job_step_counts(checks) is None
+
+
+def test_a_check_with_no_link_yields_no_step_evidence() -> None:
+    assert merge_when_green.job_step_counts([{"name": "secrets"}]) is None

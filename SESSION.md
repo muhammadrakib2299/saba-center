@@ -15389,3 +15389,48 @@ names all eight, gives each one's duration, and sends the reader to billing inst
 **Still open.** PR #18 cannot be verified until Actions minutes reset on 1 October, or the
 spending limit is raised, or the account moves to Pro — which would also restore the branch
 protection §179 could not buy, and make this script unnecessary. `main` is unaffected and green.
+
+### §180 follow-up, same evening — duration was a guess; the step count is the fact
+
+Pushing the fix and running the gate again turned up a third miss in it, in the half that had
+just been written.
+
+The second attempt's `server (py3.14)` took **39 seconds** to fail, over the twenty-second
+threshold, so `looks_like_nothing_ran` declined to call it infrastructure and the script printed
+an ordinary failure with a link to the log. There is no log. The Actions jobs endpoint reports
+that job as `steps: 0` — it had not run either, it had merely taken longer to give up.
+
+The threshold was never the right instrument. **A job that executed no steps did not run**, and
+that is a fact rather than an inference from how long it took to admit it. `gh pr checks` does
+not carry step counts, but its `link` does: every check points at
+`.../actions/runs/<run id>/job/<job id>`, so `job_step_counts` takes the distinct run ids —
+one request each, two for this repository — and asks. Step counts decide when they are
+available for every failed check; the duration test survives only as the fallback for when the
+API cannot answer, and its threshold moved to sixty seconds.
+
+The message follows the evidence now, because *"failed within seconds"* was untrue of the very
+job that prompted the change, and a diagnosis nobody can check is not a diagnosis:
+
+```
+All 8 checks failed and not one of them executed a single step, so none of them ran.
+```
+
+Three misses in this script, all found by running it rather than by reading it — the field it
+asked for, the silence it manufactured, and now the guess it preferred to the evidence. Each was
+caught because the rule holds either way: everything that is not a pass refuses, so every bug so
+far could only make it too cautious.
+
+### Verified
+
+```
+pytest  tests/test_a_merge_waits_for_green.py                          37 passed
+        the 39 s job with steps: 0 reads as nothing-ran
+        · a 3 s failure that DID run steps does not
+        · partial step evidence falls back to duration rather than half-deciding
+        · two checks from one run are one API call
+        · a failed API call answers None instead of guessing
+
+live    merge_when_green.py 18   "...not one of them executed a single step"   exit 3
+ruff check / format             clean, 226 files
+scan_secrets.py --tracked       clean
+```

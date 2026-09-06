@@ -42,6 +42,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import re
 import subprocess
 import sys
 import time
@@ -68,10 +69,11 @@ CHECKS_APPEAR_GRACE_SECONDS = 240
 #: a tooling problem and must not be confused with it.
 GH_NO_CHECKS_EXIT = 8
 
-#: Under this many seconds, a job did not do any work. Every check failing this fast means none
-#: of them ran -- exhausted Actions minutes, a spending limit, an unprovisionable runner. This
-#: repository's quickest real job (`secrets`) takes 7-9 s and `web` about 30 s.
-NOTHING_RAN_SECONDS = 20
+#: Fallback only. A job that never executed usually gives up in a couple of seconds, but not
+#: always -- one `server (py3.14)` took 39 s to fail with zero steps, which this threshold called
+#: an ordinary failure and sent the reader to a log that does not exist. Duration is a guess;
+#: `job_step_counts` gets the fact, and this is what is left when the API cannot answer.
+NOTHING_RAN_SECONDS = 60
 
 #: `gh`'s own normalisation of a check's outcome, which is steadier than the raw state.
 BUCKET_PASSED = {"pass", "skipping"}
@@ -156,7 +158,40 @@ def duration_seconds(check: dict) -> float | None:
     return (last - first).total_seconds()
 
 
-def looks_like_nothing_ran(checks: list[dict], failed: list[dict]) -> bool:
+def job_step_counts(checks: list[dict]) -> dict[str, int] | None:
+    """How many steps each job actually executed, by job name, or ``None`` if it cannot be read.
+
+    A job that ran no steps never started -- that is a fact, where a duration is a guess.
+    `gh pr checks` does not carry it, but its `link` does: every check links to
+    `.../actions/runs/<run id>/job/<job id>`, and the run's jobs endpoint reports each job's
+    steps. One request per distinct run, so two for a repository like this one.
+    """
+    run_ids = {
+        match.group(1)
+        for check in checks
+        if (match := re.search(r"/actions/runs/(\d+)", str(check.get("link") or "")))
+    }
+    if not run_ids:
+        return None
+
+    counts: dict[str, int] = {}
+    for run_id in run_ids:
+        try:
+            data = Gh.json(["api", f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs"])
+        except GhError:
+            return None  # partial evidence is not evidence
+        if not isinstance(data, dict):
+            return None
+        for job in data.get("jobs", []):
+            name = job.get("name")
+            if name:
+                counts[name] = len(job.get("steps") or [])
+    return counts or None
+
+
+def looks_like_nothing_ran(
+    checks: list[dict], failed: list[dict], steps: dict[str, int] | None = None
+) -> bool:
     """True when the failure is the infrastructure, not the code.
 
     Every check failing within a couple of seconds is not a test result. It is the shape of
@@ -171,6 +206,14 @@ def looks_like_nothing_ran(checks: list[dict], failed: list[dict]) -> bool:
     """
     if not failed or len(failed) != len(checks):
         return False
+
+    # The fact first. A job reporting zero steps did not execute, whatever it took to say so.
+    if steps:
+        known = [steps.get(str(c.get("name"))) for c in failed]
+        if all(count is not None for count in known):
+            return all(count == 0 for count in known)
+
+    # Only a guess, for when the API could not answer.
     durations = [duration_seconds(c) for c in failed]
     if any(d is None for d in durations):
         return False
@@ -217,8 +260,19 @@ def _speak_utf8() -> None:
 
 
 def _report_failure(checks: list[dict], failed: list[dict]) -> int:
-    if looks_like_nothing_ran(checks, failed):
-        print(f"\nAll {len(failed)} checks failed within seconds, so none of them ran.")
+    # Only asked for when everything failed, which is the only shape that could be infrastructure
+    # -- no point spending two API calls on an ordinary red build.
+    steps = job_step_counts(checks) if len(failed) == len(checks) else None
+    if looks_like_nothing_ran(checks, failed, steps):
+        # Say which evidence was used. "Failed within seconds" is untrue of the 39 s job
+        # that prompted reading step counts at all, and a diagnosis nobody can check is
+        # not a diagnosis.
+        why = (
+            "not one of them executed a single step"
+            if steps
+            else "every one gave up in under a minute"
+        )
+        print(f"\nAll {len(failed)} checks failed and {why}, so none of them ran.")
         for check in failed:
             print(f"  ! {describe(check)}")
         print(

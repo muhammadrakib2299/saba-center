@@ -15012,3 +15012,27 @@ second sale the later time, and Linux listed it first, which is right. Each such
 one clock reading now, and every time the news orders by is tie-broken by the row's id
 (`AuditEvent`, `PriceAlert` joined `Sale`). 19 passed locally across the two notification
 files; the run on this push is the one PR #15 merges on.
+
+## 174 · 2026-09-06 — A window that ended says when
+
+**The operator, at 13:50 local, on `/sales`:** *"lots of accounts verified, rejected — in that
+Window column the row needs the time also, like when rejected, when verified."*
+
+The Window column counted a pending sale down and read "—" once the sale was verified or
+refused: the state was two cells to the left, and the moment it happened was nowhere on the
+row. The shared cell (`components/sale.tsx`, **D66**) now says when a window ended: a verified
+sale shows the clock it was confirmed at in green with *verified · 17h ago* under it, a
+refused one the same in red, and a blocked one keeps its red line with *since 5 Sep 08:15*
+under it — the same two-line shape as *Sold*. The Sales table, Inventory's Sold view and the
+account drawer draw the one cell, so all three say it. The column's tooltip says so.
+
+### Verified
+
+```
+tsc -b --noEmit                           clean
+npm run build                             ✓ built in 9.63s
+```
+
+Web only; no Python changed. **Files.** `web/src/components/sale.tsx`,
+`features/sales/SalesPage.tsx`, `features/inventory/InventoryPage.tsx` (the tooltip), `UI-UX.md`,
+`TODO.md`. Committed locally; `main` is at PR #15 and does not have this yet.

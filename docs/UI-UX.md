@@ -817,7 +817,11 @@ it into a live-price screen made a current-price surface read as half a stock re
   buyer_history` until §171) · receipt. The same words, cells and tones as Inventory's Sold view
   (**D66**), because they are the same rows read from two directions.
 - **Window** is what the buyer said it would take, counted down: *5.5h left*, amber under an
-  hour, then *overdue 2h* in red. Until it closes a paid figure is a promise, not a balance,
+  hour, then *overdue 2h* in red. **A window that ended says when** (2026-09-06, §174): a
+  verified sale reads the clock it was confirmed at in green with *verified · 17h ago* under
+  it, a refused one the same in red, a blocked one *since 5 Sep 08:15* under its red line —
+  the cell read "—" for both, and the operator asked for the time. The Sold view and the
+  drawer share the cell, so they say it too. Until it closes a paid figure is a promise, not a balance,
   and a sale still pending after it is the one that needs a person. The column had been
   described here as "Pending with countdown" for several revisions while the table drew a
   static pill; it exists as of 2026-08-31.

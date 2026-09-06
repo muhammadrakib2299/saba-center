@@ -448,7 +448,7 @@ export function SalesPage() {
       key: "window",
       header: "Window",
       title:
-        "How long the buyer said it would take, and how much of it has gone. Money inside the window is not yours yet; a sale still pending after it has run out is the one to chase.",
+        "How long the buyer said it would take, and how much of it has gone. Money inside the window is not yours yet; a sale still pending after it has run out is the one to chase. A verified or refused sale shows when it ended.",
       // 124px: `overdue 6h 48m` is the longest thing this cell says, and the bar under it wants
       // the full width to be readable as a proportion.
       width: "124px",

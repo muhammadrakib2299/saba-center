@@ -151,19 +151,29 @@ export function WhenCell({ value }: { value: string }) {
  *  deleted; a sale still pending after that is the one that needs a person. Re-rendered by the
  *  page's ticker, so it stays honest without its own timer. */
 export function Window({ sale, nowMs }: { sale: SaleLike; nowMs: number }) {
-  if (sale.verified_at) return <span className="text-[11px] text-faint">—</span>;
+  // A window that has ended says when, and how (§174). It read "—" for a verified or a
+  // refused sale, and the operator asked for the time: "when rejected, when verified".
+  if (sale.verified_at)
+    return (
+      <Ended
+        at={sale.verified_at}
+        word="verified"
+        tone="text-good"
+        title={`The buyer confirmed the money at ${new Date(sale.verified_at).toLocaleString()}.`}
+      />
+    );
 
   // A refusal ends the window. Counting down to a deadline for money the buyer has already
   // said is not coming is a false promise, and worse than the blocked case: blocked can still
   // pay once the other device is gone, refused never will.
   if (sale.rejected_at)
     return (
-      <span
-        className="text-[11px] text-faint"
+      <Ended
+        at={sale.rejected_at}
+        word="refused"
+        tone="text-bad"
         title={`Refused on ${new Date(sale.rejected_at).toLocaleString()}. There is no window left to wait out.`}
-      >
-        —
-      </span>
+      />
     );
 
   // Blocked takes precedence over the clock. The buyer found a live session on the number
@@ -177,10 +187,13 @@ export function Window({ sale, nowMs }: { sale: SaleLike; nowMs: number }) {
       : " It looks again after 24 hours.";
     return (
       <span
-        className="text-[11.5px] font-semibold text-bad"
+        className="flex flex-col leading-tight"
         title={`The buyer found another device signed in to this number — not this app, which signed out at the receipt.${until}`}
       >
-        blocked · another device
+        <span className="text-[11.5px] font-semibold leading-none text-bad">blocked · another device</span>
+        <span className="text-[10.5px] text-faint">
+          since {dayLabel(sale.blocked_at)} {timeLabel(sale.blocked_at)}
+        </span>
       </span>
     );
   }
@@ -228,6 +241,21 @@ export function Window({ sale, nowMs }: { sale: SaleLike; nowMs: number }) {
         {duration(left)} left
       </span>
       <Bar fraction={elapsed} tone={urgent ? "warn" : "neutral"} />
+    </span>
+  );
+}
+
+/** A window that ended: the clock it ended at, in the state's colour, and the word with how
+ *  long ago underneath — the same two-line shape as *Sold*, so the eye reads both the same way. */
+function Ended({ at, word, tone, title }: { at: string; word: string; tone: string; title: string }) {
+  return (
+    <span className="flex flex-col leading-tight" title={title}>
+      <span className={cx("font-mono text-[11.5px] leading-none tabular-nums", tone)}>
+        {dayLabel(at)} {timeLabel(at)}
+      </span>
+      <span className="text-[10.5px] text-faint">
+        {word} · <RelativeTime value={at} />
+      </span>
     </span>
   );
 }

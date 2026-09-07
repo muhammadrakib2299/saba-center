@@ -183,8 +183,49 @@ has 2FA · stale · import · search.
 parameter would show a subset of a subset that no control on screen describes.
 
 Columns: select · # · **Registered & imported** (both in one cell) · **Number** (in full, with
-copy) · **Country** (flag + name + dial · ISO, marked when `ambiguous` — **R4**, with copy) ·
-Status · Ready · Health · **Worth** · **Note** · actions.
+copy, the flag as its mark and the country under it) · Status · Ready · Health · **Worth** ·
+**Note** · actions.
+
+**Number and Country are one cell** (2026-09-07, §185, at the operator's request). They were
+two columns and 420px between them for one answer — *which number is this* — and a number is
+only ever read together with its country, which decides what it is worth and which buyer takes
+it. The flag says the second half in eighteen pixels where a column said it in two hundred.
+
+    🇺🇿  +998 901234502
+        Uzbekistan · #1
+
+**The number is printed with its dial code spaced off** — `+998 901234502` — which turns a
+fifteen-digit string into two things a person can check at a glance rather than one they have
+to count. *Printed*, not stored: the copy control puts `+998901234502` on the clipboard,
+because the next place it goes is a buyer's chat and a space there is a wrong number.
+
+Under it, the country and **the import it arrived in**. The dial code stood there and is in the
+number now, where it is not said twice; its place went to the batch, which is the one fact
+about a row this table could not otherwise answer — *which delivery was this* — asked whenever
+a whole batch turns out to be bad. The `#N` came off the *Registered & imported* cell with the
+move: that column can be hidden and the operator's own screen has it hidden, while **Number** is
+required and always drawn. One fact, in the place it is always visible.
+
+**The country copies like the number does**, with the same control, hidden until the row is
+hovered. It is the other value that gets typed into a buyer's chat by hand.
+
+The **holder's name** went with the merge. It is the name on a Telegram profile, chosen by
+nobody here, and it is not how a number is identified, matched against a buyer's chat, or sold
+— it simply took the line under every number in the table. It is still in the row's drawer and
+still searchable: `?q=` looks at it server-side.
+
+The country **filter** survived the merge because a column can now name the key its filter is
+stored under (`filterKey`). Without it the filter would be written under `phone` while the page
+reads it back under `country`, and choosing a country would have done nothing at all.
+
+**Nothing is ticked on arrival** (2026-09-07, §185). The page used to tick every *ready* row as
+it loaded, so opening `?availability=sellable` put a selection bar over the table reading
+*19 selected · ready to sell* before anyone had touched anything. The reasoning was that the
+rows the server calls ready are the answer to the question the page is opened with — but a
+selection is the operator's statement about what they are about to act on, and a page that makes
+it for them means every visit begins by undoing it. Ticking nineteen rows is one click on the
+header checkbox; unticking nineteen you did not ask for is a decision you have to notice you
+need to make.
 
 **Registered & imported carries both halves of a date** (2026-09-05, §153), one line each
 since §182:
@@ -236,12 +277,18 @@ been taken in, dialled and refused, and the only place they appeared was the Imp
 *Dead & broken* list, which showed **files** — a `.session` row and a `.json` row per number,
 under a filename, with no country.
 
-They are a tab here now, one row per number: **Number · Country · Telegram said · Note ·
-Refused · From import · Files kept**. The country is joined back from the import's own line
-for that number, the only place it survives the deleted row. The **Note** is the one
-`reject_account` writes at the moment of refusal — *"Telegram answered dead: the key is not
-registered in the system"* — which has been in the database since D41 and on no screen until
-now.
+They are a tab here now, one row per number: **Number** (in full, with the country and the
+import under it) **· Telegram said · Note · Refused · Files kept**. The country is joined back
+from the import's own line for that number, the only place it survives the deleted row. The
+**Note** is the one `reject_account` writes at the moment of refusal — *"Telegram answered
+dead: the key is not registered in the system"* — which has been in the database since D41 and
+on no screen until now; it **wraps** rather than clipping, because the words that say *why* are
+at the end of it.
+
+A row opens a **drawer** with the whole of it: the note unclipped, the delivery folder it
+arrived in, and both quarantined files with the path to each and a control to copy it. That
+last part is the point — a rejection destroys nothing, and the drawer is where that stops being
+a claim in a footer and becomes two paths you can paste into a shell.
 
 Deliberately **not** merged into the *Dead* tab beside it. Both are dead numbers, but a fate is
 the operator's judgement and can be undone; a refusal is Telegram's and cannot, and the row
@@ -815,6 +862,22 @@ name.
   solid slab in a column headed *Trend*. A block is not a trend; a price that did not move is
   now one flat line with no fill. (The Dashboard's revenue sparkline keeps the zero floor, where
   a day that earned nothing should read as nothing.)
+- **One buyer's whole list, as they published it** (2026-09-07, §185). The matrix answers
+  *what is this country worth, and to whom* — a country per row, a buyer per column. It is a
+  poor way to answer the other question: *what does this one buyer pay, across everything*, and
+  *what did it actually say*. Reading a buyer off a column means scrolling 235 rows past four
+  others to collect twenty numbers that sit together in the source.
+
+  **Click a buyer's name in the freshness strip** and their list opens in a drawer: sorted by
+  price, country or when it was read, searchable across the country *or the buyer's own line*,
+  with **the raw line beside every price** — `[FK]+500–FK: 8$`, `62 | 🇮🇩 | Indonesia | 0.20$`,
+  `-Croatia: 🇭🇷 - $0.80 - +385`. Five formats, four rulebooks, and the parser's reading of each
+  sitting next to the text it read: the pair worth seeing when a price looks wrong. The ▲▼ move
+  rides on the price, and a full country is struck through with a count at the top.
+
+  **No endpoint was added.** `GET /prices` already carries `raw_line`, `capacity`, `qty_wanted`,
+  `source` and `observed_at` for every buyer × country row — the data was on the wire and the
+  view was missing.
 - **Best names the buyer** (§182), not the row in the database. It printed `row.bestBuyer`
   straight, so the cell read `tg_get2` two columns along from a heading that reads *TG GET*.
 - **No totals row.** *Country* was the only column that defined one and what it defined was the

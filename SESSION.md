@@ -15869,3 +15869,124 @@ above, `docs/UI-UX.md` §4.2 and §4.7, `docs/API.md`.
 Neither table has one to show: `Sale` and `Buyer` carry no note column, so that is a migration,
 two endpoints and two fields rather than a screen change, and it is in `docs/TODO.md` rather
 than half-built here.
+
+## 185 · 2026-09-07 — One cell for one answer, and a buyer's list as they published it
+
+**The operator**, in four messages while the work was running: *"combine Number and Country
+column keep one — and also beside of show the import ID, and remove column"*; *"right now Note
+column full text not showing fix it … and there is sidedrawer to view the full information"*;
+*"after going this page instantly showing this sell bar in bottom don't need select
+automatically all sebale number — remove this featurs"*; and *"read this check how many we are
+builted and how many api need to built … because i want see the bot buyers pricelist and also
+the priceing up down things."*
+
+### The API audit, because it was asked as a question
+
+**169 operations across 151 paths.** `docs/API.md §7b` lists what is specified and absent; every
+row was checked against the live spec rather than believed, and **one was stale**:
+`GET /prices/history` has been built since **D67** and the price chart uses it. Twelve are
+genuinely missing — `POST /buyers`, the dialogue routes, `GET`/`POST /buyers/{key}/channels`,
+`PATCH /buyers/{key}/prices/{iso}`, `POST /offers/{id}/record`, the run pause/resume/retarget
+trio, and the two static detail reads.
+
+**None of them was needed for what the operator asked for.** `GET /prices` already returns
+`raw_line` — the buyer's own published text — beside `capacity`, `qty_wanted`, `source` and
+`observed_at` for every buyer × country row. The data was on the wire and the *view* was
+missing; adding an endpoint would have been ceremony.
+
+### A buyer's list, in their own words
+
+Click a buyer's name in the freshness strip. The matrix answers *what is this country worth and
+to whom*, which is the routing decision and what the page is for; it is a poor way to answer
+*what does this one buyer pay, across everything* — that means scrolling 235 rows past four
+other buyers to collect twenty numbers that sit together in the source.
+
+So: that column on its own, sorted by price, country or when it was read, searchable across the
+country **or the buyer's own line**, with the raw line under every price. `[FK]+500–FK: 8$`,
+`[AE]+971–AE: 1.8$`, `[OM]+968–OM: 1.2$ → Full`. Five formats across four buyers, and the
+parser's reading of each sitting next to the text it read — which is the pair worth seeing when
+a price looks wrong. The ▲▼ move rides on the price; a full country is struck through, with a
+line at the top counting them, because a published price a buyer is not taking stock at is not
+a price you can sell at.
+
+### Inventory: one cell for one answer
+
+Number and Country were two columns and 420px between them for one question — *which number is
+this*. A number is only ever read together with its country, which decides what it is worth and
+which buyer takes it, so they were always one fact laid out as two. The flag says the second
+half in eighteen pixels where a column said it in two hundred.
+
+```
+🇺🇿  +998 901234502
+    Uzbekistan · #1
+```
+
+* **The number carries its dial code, spaced.** Fifteen digits become two things you can check
+  at a glance rather than one you have to count. *Printed*, not stored — the copy control puts
+  `+998901234502` on the clipboard, because the next place it goes is a buyer's chat and a space
+  there is a wrong number.
+* **The holder's name went**, at the operator's request. It is a Telegram profile name, chosen
+  by nobody here, and it is not how a number is identified, matched against a chat, or sold. It
+  is still in the drawer and still searchable — `?q=` looks at it server-side.
+* **The import took its place.** *Which delivery was this* is the question asked whenever a whole
+  batch turns out to be bad, and this table could not answer it. The `#N` came off the
+  *Registered & imported* cell with the move: that column can be hidden and the operator's own
+  screen has it hidden, while **Number** is required and always drawn.
+* **The country copies like the number does** — same control, hidden until the row is hovered.
+
+The country **filter** survived the merge because a column can now name the key its filter is
+stored under. `Column.filterKey` defaults to `column.key`; without it the filter would have been
+written under `phone` while the page read it back under `country`, and choosing a country would
+have done nothing at all.
+
+### Nothing is ticked on arrival
+
+The page ticked every *ready* row as it loaded, so `?availability=sellable` opened with a
+selection bar reading **19 selected · ready to sell** before anyone had touched anything. The
+reasoning was that the rows the server calls ready are the answer to the question the page is
+opened with. The operator's answer is better: a selection is *their* statement about what they
+are about to act on, and a page that makes it for them means every visit begins by undoing it.
+Ticking nineteen rows is one click on the header checkbox; unticking nineteen you did not ask
+for is a decision you have to notice you need to make.
+
+Nothing tested the ticking — the docstring of `test_inventory_ticks_what_can_be_sold.py`
+described it and the tests hold the server-side answer it was drawn from. That docstring now
+says what happened rather than describing a behaviour the file never asserted.
+
+### The refused table, refined
+
+Number and country in one cell here too, with the import beside them and the *From import*
+column gone; the number **in full**; and the note **wrapping** instead of clipping, because the
+words that say *why* are at the end of it. A row opens a **drawer** with the whole of it: the
+note unclipped, the delivery folder, and both quarantined files with the path to each and a
+control to copy it. That last part is the point — a rejection destroys nothing, and this is
+where that stops being a claim in a footer and becomes two paths you can paste into a shell.
+
+`refused_numbers` grew the three fields that made the drawer possible: the number in full, the
+artefacts with their stored paths, and the delivery folder.
+
+### Verified
+
+```
+pytest                                     1,525 passed · 5 skipped · 0 failed (1,530)
+ruff check / format                        clean · 222 files
+tsc -b · npm run build                     exit 0
+
+live:
+        ?availability=sellable   0 ticked rows, no selection bar
+        the cell                 "+998 901234502" / "Uzbekistan · #1"
+        ?country=pl              still narrows to 2 rows — the filter survived the merge
+        a buyer's list           184 countries, each with the line it was parsed from
+
+11 screens x 1600/1270/1024, light and dark, plus the three deep links:
+42 loads, no console errors, no page errors, no sideways overflow.
+```
+
+**Files.** `components/table.tsx` (`filterKey`), `components/ui.tsx` (`spacedNumber`, `PhoneCell`
+takes a dial code), `features/inventory/{InventoryPage,RefusedTable}.tsx`,
+`features/prices/{BuyerPriceList.tsx (new),PricesPage}.tsx`, `services/importing.py`,
+`api/schemas.py`, the refused tests, `docs/UI-UX.md` §4.2 and §4.4.
+
+**Still open.** The Note column on **Sales** and **Buyers** — neither table has one to show, so
+it is a migration rather than a screen change, and it is in `docs/TODO.md`. And the twelve API
+gaps above, none of which anything on screen is waiting for.

@@ -1,0 +1,229 @@
+/**
+ * One buyer's whole published price list, as they published it.
+ *
+ * The matrix answers *what is this country worth, and to whom* — a country per row, a buyer
+ * per column, the best price marked. That is the routing decision and it is what the page is
+ * for. It is a poor way to answer the other question an operator has about a buyer: **what
+ * does this one pay, across everything**, and *what did it actually say*.
+ *
+ * Reading a buyer's list off a column means scrolling 235 rows past four other buyers to
+ * collect twenty numbers that are next to each other in the source. So this is that column,
+ * on its own, ordered by what it pays, with the buyer's **own line** beside every price —
+ * `[🇦🇪]+971–AE: 1.8$`, `62 | 🇮🇩 | Indonesia | 0.20$`, `-Croatia: 🇭🇷 - $0.80 - +385`. Five
+ * formats, four rulebooks, and the parser's reading of each one sitting next to the text it
+ * read. That is the pair worth seeing when a price looks wrong.
+ *
+ * No endpoint was added for it. `GET /prices` already carries `raw_line`, `capacity`,
+ * `qty_wanted`, `source` and `observed_at` for every buyer × country row — the data was on
+ * the wire and the view was missing.
+ */
+
+import { useMemo, useState } from "react";
+
+import type { BuyerSummary, PriceRow } from "../../api/client";
+import { countryName } from "../../components/countries";
+import { Flag } from "../../components/flag";
+import * as Icon from "../../components/icons";
+import { ICON } from "../../components/icons";
+import {
+  Age,
+  Drawer,
+  EmptyState,
+  Pill,
+  RelativeTime,
+  Segmented,
+  cx,
+  inputClass,
+  money,
+} from "../../components/ui";
+
+type Sort = "price" | "country" | "read";
+
+export function BuyerPriceList({
+  buyer,
+  rows,
+  changes,
+  onClose,
+}: {
+  buyer: BuyerSummary;
+  /** Every price row the page already holds; this narrows them to one buyer. */
+  rows: PriceRow[];
+  /** The last move per country for this buyer, so a price that shifted says so. */
+  changes: Map<string, { from_cents: number; to_cents: number; direction: string; at: string }>;
+  onClose: () => void;
+}) {
+  const [sort, setSort] = useState<Sort>("price");
+  const [query, setQuery] = useState("");
+
+  const mine = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return rows
+      .filter((row) => row.buyer === buyer.key)
+      .filter(
+        (row) =>
+          !needle ||
+          row.country_iso.toLowerCase().includes(needle) ||
+          countryName(row.country_iso).toLowerCase().includes(needle) ||
+          (row.raw_line ?? "").toLowerCase().includes(needle),
+      )
+      .sort((a, b) =>
+        sort === "price"
+          ? b.price_cents - a.price_cents
+          : sort === "country"
+            ? countryName(a.country_iso).localeCompare(countryName(b.country_iso))
+            : Date.parse(b.observed_at) - Date.parse(a.observed_at),
+      );
+  }, [rows, buyer.key, query, sort]);
+
+  /* What the list is worth knowing at a glance: how many countries, the top price, and how
+     many of them this buyer has stopped taking. A full country is still a published price
+     and is not a price you can sell at. */
+  const full = mine.filter((row) => row.capacity === "full").length;
+  const top = mine.reduce((best, row) => Math.max(best, row.price_cents), 0);
+  const newest = mine.reduce((latest, row) => Math.max(latest, Date.parse(row.observed_at)), 0);
+
+  return (
+    <Drawer
+      title={buyer.display_name}
+      subtitle={
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-mono text-[11px]">{buyer.bot_handle || buyer.key}</span>
+          <span className="text-faint">·</span>
+          <span>
+            {mine.length} {mine.length === 1 ? "country" : "countries"}
+          </span>
+          {top > 0 && (
+            <>
+              <span className="text-faint">·</span>
+              <span>
+                up to <span className="font-mono text-ink">{money(top)}</span>
+              </span>
+            </>
+          )}
+          {newest > 0 && (
+            <>
+              <span className="text-faint">·</span>
+              <Age seconds={Math.round((Date.now() - newest) / 1000)} />
+            </>
+          )}
+        </span>
+      }
+      onClose={onClose}
+      width="max-w-2xl"
+    >
+      <div className="flex h-full min-h-0 flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Country, code, or the buyer's own line"
+            aria-label="Search this price list"
+            className={cx(inputClass, "h-[28px] min-w-0 flex-1 text-[12px]")}
+          />
+          <Segmented
+            size="sm"
+            ariaLabel="Order"
+            value={sort}
+            onChange={setSort}
+            options={[
+              { value: "price", label: "Price", title: "Highest first — what this buyer pays most for" },
+              { value: "country", label: "Country", title: "Alphabetical" },
+              { value: "read", label: "Read", title: "Most recently read first" },
+            ]}
+          />
+        </div>
+
+        {full > 0 && (
+          <p className="rounded-[6px] border border-warn-soft bg-warn-soft px-2.5 py-1.5 text-[11.5px] text-warn">
+            {full} of these {full === 1 ? "is" : "are"} full — a published price this buyer is not
+            taking stock at today. They are crossed out below and take no part in routing.
+          </p>
+        )}
+
+        {mine.length === 0 ? (
+          <EmptyState
+            title={query ? "Nothing in this list matches" : "No prices read from this buyer"}
+            hint={
+              query
+                ? "Clear the search."
+                : "Refresh it from the strip at the top of the page, or paste a list it published somewhere the app cannot reach."
+            }
+            icon={<Icon.Prices size={16} {...ICON} />}
+            compact
+          />
+        ) : (
+          <ul className="scroll-area min-h-0 flex-1 rounded-[6px] border border-line">
+            {mine.map((row) => {
+              const move = changes.get(row.country_iso);
+              const isFull = row.capacity === "full";
+              return (
+                <li
+                  key={row.country_iso}
+                  className="flex items-start gap-2.5 border-b border-line px-2.5 py-1.5 last:border-0"
+                >
+                  <Flag iso={row.country_iso} size={18} className="mt-[3px]" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <span className="text-[12.5px] text-ink">{countryName(row.country_iso)}</span>
+                      <span className="font-mono text-[10.5px] text-faint">
+                        {row.dial_code ?? ""} · {row.country_iso.toUpperCase()}
+                      </span>
+                      {row.qty_wanted !== null && row.qty_wanted !== undefined && (
+                        <span className="text-[10.5px] text-faint" title="How many it still wants">
+                          ×{row.qty_wanted}
+                        </span>
+                      )}
+                    </span>
+                    {/* The buyer's own line, under the reading of it. This is the pair worth
+                        seeing when a price looks wrong: five formats across four buyers, and
+                        the parser's answer beside the text it answered from. */}
+                    {row.raw_line && (
+                      <span className="mt-0.5 block break-all font-mono text-[10.5px] leading-snug text-faint">
+                        {row.raw_line}
+                      </span>
+                    )}
+                  </span>
+                  <span className="flex shrink-0 flex-col items-end gap-0.5">
+                    <span className="flex items-baseline gap-1.5">
+                      {move && (
+                        <span
+                          className={cx(
+                            "font-mono text-[10.5px] tabular-nums",
+                            move.direction === "up" ? "text-good" : "text-bad",
+                          )}
+                          title={`was ${money(move.from_cents)} · moved ${new Date(move.at).toLocaleString()}`}
+                        >
+                          {move.direction === "up" ? "▲" : "▼"}
+                          {money(Math.abs(move.to_cents - move.from_cents))}
+                        </span>
+                      )}
+                      <span
+                        className={cx(
+                          "font-mono text-[13px] font-semibold tabular-nums",
+                          isFull ? "text-faint line-through" : "text-ink",
+                        )}
+                      >
+                        {money(row.price_cents)}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-1 text-[10px] text-faint">
+                      {isFull && <Pill value="full" kind="plain" size="sm" tone="warn" />}
+                      <span title={`Read from the ${row.source}`}>{row.source}</span>
+                      <RelativeTime value={row.observed_at} />
+                    </span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <p className="shrink-0 text-[11px] leading-relaxed text-faint">
+          Read through your own Telegram account — bots hourly, price channels every 60 seconds.
+          A price that failed to parse never overwrites a good one, so a line the app could not
+          read leaves the last price it could standing (<strong>B29</strong>).
+        </p>
+      </div>
+    </Drawer>
+  );
+}

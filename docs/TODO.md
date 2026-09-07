@@ -7,7 +7,10 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-07** (SESSION.md §184 — **dead stock is a number, not two
+Last updated: **2026-09-07** (SESSION.md §185 — **one cell for one answer**: Number and
+Country merged on Inventory with the import beside them, the number spaced by its dial code,
+nothing ticked on arrival, and a buyer's whole published price list — with the raw line each
+price was parsed from — one click from the freshness strip. §184 — **dead stock is a number, not two
 filenames**: the numbers Telegram refused have a screen at last, on Inventory under *Refused*,
 one row each with the country and the verdict; the Imports page's *Dead & broken* tab is gone
 and the report's per-file table carries the later verdict. §183 — **what the Imports page shows that the code
@@ -347,6 +350,17 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 ---
 
 ## 🟠 Left open by the UI pass (SESSION §182)
+
+- [ ] **Twelve API routes are specified and absent** (audited 2026-09-07, §185, against the
+      live spec rather than the document). `POST /buyers` and `PUT /buyers/{key}/dialogue` —
+      adding or re-scripting a buyer is a migration, not a form; `POST
+      /buyers/{key}/dialogue/dry`; `GET`/`POST /buyers/{key}/channels` — a price feed is
+      attached by migration; `PATCH /buyers/{key}/prices/{iso}` — the `manual` price source
+      exists in the schema and cannot be entered; `POST /offers/{id}/record`; `POST
+      /sell/runs/{id}/pause`/`resume`/`retarget` — only `stop` exists; `GET /sell/runs/{id}`
+      and `GET /offers/{id}`. Nothing on screen is waiting for any of them. `GET
+      /prices/history` was listed with these and has been built since **D67**; that row is
+      corrected in `docs/API.md`.
 
 - [ ] **A note on a sale and on a buyer.** The operator asked for a *Note* column on every
       table (§184). Inventory has one, the refused rows carry the one written at the rejection,

@@ -982,16 +982,32 @@ export function Kbd({ children, className }: { children: ReactNode; className?: 
  * for ten seconds; the copy control always copies the full number, because that is the
  * only thing anyone copies a phone number for.
  */
+/** `+998 901234502` — the dial code, a space, and the rest. Falls back to the plain `+number`
+ *  when there is no dial code or it does not match the number it was given. */
+function spacedNumber(phone: string, dial?: string | null): string {
+  const code = (dial ?? "").replace(/\D/g, "");
+  if (!code || !phone.startsWith(code)) return `+${phone}`;
+  return `+${code} ${phone.slice(code.length)}`;
+}
+
 export function PhoneCell({
   phone,
   masked,
   copy = true,
   reveal: forceReveal,
+  dial,
 }: {
   phone: string;
   masked: string;
   copy?: boolean;
   reveal?: boolean;
+  /** The country's dial code, e.g. `+998`. Given one, the number is *printed* with a space
+   *  after it — `+998 901234502` — which is how a fifteen-digit string becomes two things a
+   *  person can check at a glance rather than one they have to count.
+   *
+   *  Printed, not stored: what the copy control puts on the clipboard has no space in it,
+   *  because the next place it goes is a buyer's chat and a space there is a wrong number. */
+  dial?: string | null;
 }) {
   const [revealed, setRevealed] = useState(false);
   useEffect(() => {
@@ -1015,7 +1031,7 @@ export function PhoneCell({
         title={forceReveal ? undefined : revealed ? "Hide" : "Reveal for 10 seconds"}
         className="press font-mono text-[12px] tabular-nums text-ink hover:text-accent"
       >
-        {shown ? `+${phone}` : masked}
+        {shown ? spacedNumber(phone, dial) : masked}
       </button>
       {copy && (
         <span className="opacity-0 transition-opacity group-hover:opacity-100">

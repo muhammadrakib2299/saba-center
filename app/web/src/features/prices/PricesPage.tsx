@@ -52,6 +52,7 @@ import {
   problemOf,
   useTicker,
 } from "../../components/ui";
+import { BuyerPriceList } from "./BuyerPriceList";
 import { LiveDot, PricePulse } from "./PricePulse";
 
 type MatrixRow = {
@@ -77,6 +78,9 @@ export function PricesPage() {
   const toast = useToast();
 
   const [pasting, setPasting] = useState<string | null>(null);
+  /** Whose list is open. The matrix answers "what is this country worth"; this answers "what
+   *  does this buyer pay", which is the same data read the other way round. */
+  const [listing, setListing] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const [query, setQuery] = useState("");
@@ -382,6 +386,7 @@ export function PricesPage() {
                     setResult(null);
                     setPasting(buyer.key);
                   }}
+                  onOpen={() => setListing(buyer.key)}
                 />
               ))}
             </span>
@@ -520,6 +525,21 @@ export function PricesPage() {
         />
       </PageFill>
 
+      {listing && (
+        <BuyerPriceList
+          buyer={active.find((b) => b.key === listing) ?? (buyers.data ?? []).find((b) => b.key === listing)!}
+          rows={prices.data ?? []}
+          changes={
+            new Map(
+              (changes.data ?? [])
+                .filter((move) => move.buyer === listing)
+                .map((move) => [move.country_iso, move]),
+            )
+          }
+          onClose={() => setListing(null)}
+        />
+      )}
+
       {pasting && (
         <Modal
           width="lg"
@@ -593,6 +613,7 @@ function BuyerChip({
   refreshing,
   onRefresh,
   onPaste,
+  onOpen,
 }: {
   buyer: BuyerSummary;
   newest: number | null;
@@ -600,13 +621,25 @@ function BuyerChip({
   refreshing: boolean;
   onRefresh: () => void;
   onPaste: () => void;
+  /** Open this buyer's whole published list. */
+  onOpen: () => void;
 }) {
   const age = newest ? Math.round((Date.now() - newest) / 1000) : null;
   const hasCommand = !!buyer.commands?.prices;
 
   return (
     <span className="inline-flex items-center gap-1 rounded-[6px] border border-line-strong bg-surface py-[2px] pl-2 pr-[2px] text-[11.5px]">
-      <span className="font-medium text-ink">{buyer.display_name}</span>
+      {/* The name is the way in. It was a label on a chip whose only controls were *ask
+          again* and *paste* — and the chip is where the operator already looks to find out
+          how fresh a buyer is, so it is where they would look to find out what it pays. */}
+      <button
+        type="button"
+        onClick={onOpen}
+        title={`What ${buyer.display_name} pays, everywhere`}
+        className="press rounded px-0.5 font-medium text-ink hover:text-accent"
+      >
+        {buyer.display_name}
+      </button>
       <Age seconds={age} />
       <button
         type="button"

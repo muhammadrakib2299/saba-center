@@ -660,10 +660,39 @@ def refused_numbers(
             if text and phone not in detail:
                 detail[phone] = text
 
+    # The artefacts themselves, so the drawer can say *where* each half is without a second
+    # request. Nothing is destroyed by a rejection and this is the sentence that proves it.
+    files: dict[str, list[dict[str, str]]] = {}
+    if wanted:
+        for phone, filename, stored in session.execute(
+            select(QuarantineItem.phone, QuarantineItem.filename, QuarantineItem.stored_path)
+            .where(
+                QuarantineItem.phone.in_(wanted),
+                QuarantineItem.reason.in_(reasons),
+                QuarantineItem.resolved_at.is_(None),
+            )
+            .order_by(QuarantineItem.filename)
+        ).all():
+            files.setdefault(phone, []).append({"filename": filename, "stored_path": stored})
+
+    # The delivery it arrived in. The id alone is a number to look up somewhere else; the
+    # folder is what an operator recognises.
+    paths: dict[int, str] = {}
+    import_ids = [r.import_id for r in page if r.import_id]
+    if import_ids:
+        paths = dict(
+            session.execute(
+                select(ImportRun.id, ImportRun.source_path).where(ImportRun.id.in_(import_ids))
+            ).all()  # type: ignore[arg-type]
+        )
+
     return {
         "total": total,
         "items": [
             {
+                # In full. This table lives on Inventory, where every other screen prints the
+                # whole number — a masked one cannot be searched for, copied, or matched
+                # against a delivery folder, which is most of what it is here for.
                 "phone": row.phone,
                 "phone_masked": phones.mask(row.phone) if row.phone else None,
                 "country_iso": country.get(row.phone or ""),
@@ -671,8 +700,9 @@ def refused_numbers(
                 "note": row.note,
                 "detail": detail.get(row.phone or ""),
                 "refused_at": row.refused_at,
-                "files": int(row.files),
+                "files": files.get(row.phone or "", []),
                 "import_id": row.import_id,
+                "import_path": paths.get(row.import_id) if row.import_id else None,
             }
             for row in page
         ],

@@ -635,6 +635,14 @@ class QuarantineOut(BaseModel):
     import_id: int | None
 
 
+class QuarantinedFileOut(BaseModel):
+    """One artefact held for a refused number, and where it is. Nothing is destroyed by a
+    rejection, and this is the sentence that proves it."""
+
+    filename: str
+    stored_path: str
+
+
 class RefusedNumberOut(BaseModel):
     """A number Telegram refused: dead stock, with no account row behind it (**D41**).
 
@@ -643,7 +651,11 @@ class RefusedNumberOut(BaseModel):
     so every number appeared twice.
     """
 
+    phone: str | None
+    """In full. This is Inventory, where every other screen prints the whole number — a masked
+    one cannot be searched for, copied, or matched against a delivery folder."""
     phone_masked: str | None
+    """Still here for anywhere that must not print the whole thing."""
     country_iso: str | None
     reason: str
     """`dead_session` or `banned_account`. The two differ commercially: a revoked session may
@@ -653,9 +665,11 @@ class RefusedNumberOut(BaseModel):
     detail: str | None
     """What the import recorded for this number, where it recorded anything."""
     refused_at: Utc
-    files: int
-    """Artefacts kept in quarantine for it — two for a whole pair."""
+    files: list[QuarantinedFileOut]
+    """The artefacts still held — two for a whole pair, with the path to each."""
     import_id: int | None
+    import_path: str | None
+    """The delivery folder it arrived in. The id alone is a number to look up somewhere else."""
 
 
 class RefusedNumbersOut(BaseModel):

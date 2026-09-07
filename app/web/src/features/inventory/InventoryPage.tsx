@@ -37,9 +37,10 @@ import {
   Banner,
   Button,
   ConfirmDialog,
-  CountryCell,
+  CopyButton,
   Dropdown,
   EmptyState,
+  Flag,
   IconButton,
   IdentityCell,
   MenuDivider,
@@ -190,13 +191,6 @@ export function InventoryPage() {
   useEffect(() => {
     setSelected(new Set());
   }, [viewKey]);
-  /** The view the ticks below were seeded for, so a view is seeded once and never again —
-   *  an operator who unticks a row must not have it ticked back by the next 20-second poll. */
-  const seededFor = useRef<string | null>(null);
-  useEffect(() => {
-    seededFor.current = null;
-  }, [viewKey]);
-
   const query: AccountQuery = useMemo(
     () => ({
       availability: params.getAll("availability"),
@@ -551,20 +545,15 @@ export function InventoryPage() {
    *  which is the rule the run itself uses — not a second copy of it in the browser. */
   const canSell = (stats.data?.sellers_ready ?? 0) > 0;
 
-  useEffect(() => {
-    // Only from data that belongs to *this* view: `placeholderData` keeps the previous page's
-    // rows on screen while the next one loads, and seeding from those ticks phones the
-    // operator is not looking at.
-    if (accounts.isPlaceholderData || !accounts.data) return;
-    if (seededFor.current === viewKey) return;
-    seededFor.current = viewKey;
-    // Nothing connected means nothing can be sold, whatever the rows say. Ticking them would
-    // be the page asserting something it is about to refuse.
-    if (!canSell) return;
-    const ready = rows.filter((row) => row.ready).map((row) => row.phone);
-    if (ready.length) setSelected(new Set(ready));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accounts.data, accounts.isPlaceholderData, viewKey, canSell]);
+  /* Nothing is ticked on arrival (2026-09-07, at the operator's instruction).
+     The page used to tick every ready row as it loaded, so opening
+     `?availability=sellable` put a selection bar over the table reading *19 selected · ready
+     to sell* before anyone had touched anything. The reasoning was that the rows the server
+     calls ready are the answer to the question the page is opened with — but a selection is
+     the operator's statement about what they are about to act on, and a page that makes it
+     for them means every visit begins by undoing it. Selecting nineteen rows is one click on
+     the header checkbox; unselecting nineteen you did not ask for is a decision you have to
+     notice you need to make. */
 
   const hasFilters = [...params.keys()].some((key) => !["page", "sort", "size"].includes(key));
   const mix = stats.data?.by_availability ?? {};
@@ -754,19 +743,36 @@ export function InventoryPage() {
     },
     {
       key: "phone",
+      /* The number and its country in one cell.
+         They were two columns and 420px between them, for one answer: *which number is this*.
+         A number is only ever read together with its country — the country decides what it is
+         worth and which buyer takes it — so they were always one fact laid out as two, and the
+         flag says the second half in eighteen pixels where a column said it in two hundred.
+
+         The **holder's name** went with the merge, at the operator's request. It is the name
+         on the Telegram profile, it is not chosen by anybody here, and it is not how a number
+         is identified, matched against a buyer's chat, or sold. It is still on the row's drawer
+         and still searchable — `?q=` looks at it server-side — it simply stopped taking the
+         line under every number in the table. */
       header: "Number",
-      // Wide enough for the longest number there can be — `+` and 15 digits at 12px mono —
-      // beside the 26px status mark and the copy control, so nothing here ever ends in an
-      // ellipsis. Part of the width the 2FA column gave up.
-      width: "212px",
+      width: "252px",
       pin: true,
       required: true,
       sortable: true,
       serverSort: true,
+      filter: "multi",
+      filterLabel: "Country",
+      // The API takes `?country=`, so the rows that arrive are already narrowed.
+      serverFilter: true,
+      filterKey: "country",
+      options: countryOptions,
+      filterValue: (row) => (row.country_iso ? [row.country_iso] : []),
       value: (row) => row.phone,
       render: (row) => (
         <IdentityCell
-          mark={<Icon.Phone size={12} {...ICON} />}
+          /* The flag is the mark. It was a generic phone glyph tinted by availability — the
+             same icon on every row, saying what the Status column says two cells along. */
+          mark={<Flag iso={row.country_iso} size={20} />}
           tone={
             row.availability === "sellable"
               ? "good"
@@ -786,38 +792,43 @@ export function InventoryPage() {
              for, and `+3469…8320` cannot be matched against anything. Nothing secret moved:
              **I7** covers passwords, `api_hash` and auth keys, and a phone number is none of
              those. The Sales table has read the same way since §136. */
-          primary={<PhoneCell phone={row.phone} masked={row.phone_masked} reveal />}
-          secondary={
-            [row.first_name, row.last_name].filter(Boolean).join(" ") ||
-            (row.username ? `@${row.username}` : "no name")
+          primary={
+            <PhoneCell phone={row.phone} masked={row.phone_masked} dial={row.dial_code} reveal />
           }
-        />
-      ),
-    },
-    {
-      key: "country",
-      header: "Country",
-      // The other half of the 2FA column's width. The copy control is hidden until hover but
-      // still holds its 24px, so this is +32px for the button and its gap and +8 on top —
-      // the country name reads with slightly more room than it had, not less.
-      width: "208px",
-      sortable: true,
-      serverSort: true,
-      filter: "multi",
-      // The API takes `?country=`, so the rows that arrive are already narrowed.
-      serverFilter: true,
-      options: countryOptions,
-      value: (row) => row.country_iso ?? "",
-      render: (row) => (
-        // `copy` gives this cell the number's own control — hidden until hover, same button,
-        // same confirmation — because the country is the other value that gets typed into a
-        // buyer's chat by hand.
-        <CountryCell
-          iso={row.country_iso}
-          name={row.country_name}
-          dial={row.dial_code}
-          source={row.country_source}
-          copy
+          /* The country, and which delivery it came in on.
+             The dial code stood here and is now in the number above it, where it belongs and
+             where it is not said twice. Its place went to the import, which is the one fact
+             about a row that this table could not otherwise answer: *which batch was this*,
+             the question asked whenever a whole delivery turns out to be bad. The country
+             copies like the number does — it is the other value typed into a buyer's chat by
+             hand — with the same control, hidden until the row is hovered. */
+          secondary={
+            row.country_iso ? (
+              <span className="group/c inline-flex items-center gap-1">
+                <span
+                  title={row.country_source ? `country from ${row.country_source}` : undefined}
+                >
+                  {row.country_name ?? countryName(row.country_iso)}
+                </span>
+                {row.import_id ? (
+                  <span className="font-mono" title={`Taken in by import #${row.import_id}`}>
+                    · #{row.import_id}
+                  </span>
+                ) : null}
+                <span className="opacity-0 transition-opacity group-hover/c:opacity-100">
+                  <CopyButton
+                    value={row.country_name ?? countryName(row.country_iso)}
+                    label="Copy the country"
+                  />
+                </span>
+              </span>
+            ) : (
+              <span title="No reliable country — excluded from country-targeted runs (R4)">
+                no country
+                {row.import_id ? <span className="font-mono"> · #{row.import_id}</span> : null}
+              </span>
+            )
+          }
         />
       ),
     },
@@ -2044,6 +2055,9 @@ function StampLine({
      hover, where the exact moment is the only thing being asked. */
   return (
     <span
+      /* No `#N` here any more. The import moved into the **Number** cell (§185), which is a
+         required column and therefore always on screen, while this one can be hidden — and
+         the operator's own screen has it hidden. One fact, the place it is always visible. */
       className="flex items-baseline gap-1 whitespace-nowrap leading-[1.35]"
       title={`${label === "reg" ? "Registered" : "Imported"} ${stampDate(at)} at ${stampTime(at)}${batch ? ` · import #${batch}` : ""}`}
     >
@@ -2051,7 +2065,6 @@ function StampLine({
       <span className="text-[11px] tabular-nums text-muted">{stampDate(at)}</span>
       <span className="text-[10.5px] text-faint">
         <RelativeTime value={at} />
-        {batch ? <span> #{batch}</span> : null}
       </span>
     </span>
   );

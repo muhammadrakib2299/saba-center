@@ -71,7 +71,26 @@ def test_two_files_are_one_number(data_dir) -> None:
 
     assert out["total"] == 1, "one number, though two files were quarantined for it"
     (row,) = out["items"]
-    assert row["files"] == 2, "and it still says both halves are held"
+    assert [f["filename"] for f in row["files"]] == [
+        "447700900001.json",
+        "447700900001.session",
+    ], "and it still names both halves, with the path to each"
+    assert all(f["stored_path"] for f in row["files"])
+    assert row["phone"] == "447700900001", "in full: this table lives on Inventory"
+
+
+def test_the_delivery_folder_rides_along(data_dir) -> None:
+    """The import id alone is a number to look up somewhere else. The folder is what an
+    operator recognises, and the drawer says it without a second request."""
+    import_id = _refusal(
+        "447700900008", QuarantineReason.DEAD_SESSION, country="gb", note="Telegram answered dead"
+    )
+
+    with session_scope() as session:
+        (row,) = refused_numbers(session)["items"]
+
+    assert row["import_id"] == import_id
+    assert row["import_path"] == "D:/deliveries/447700900008"
 
 
 def test_the_country_survives_the_deleted_row(data_dir) -> None:

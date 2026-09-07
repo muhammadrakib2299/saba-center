@@ -1610,14 +1610,18 @@ export type ImportReport = {
  *  number — rejection files a quarantine row per artefact, so the Imports page counted each
  *  number twice. */
 export type RefusedNumber = {
+  /** In full: this table lives on Inventory, where every screen prints the whole number. */
+  phone: string | null;
   phone_masked: string | null;
   country_iso: string | null;
   reason: string;
   note: string | null;
   detail: string | null;
   refused_at: string;
-  files: number;
+  /** The artefacts still held, with the path to each. Nothing is destroyed by a rejection. */
+  files: { filename: string; stored_path: string }[];
   import_id: number | null;
+  import_path: string | null;
 };
 
 export type QuarantineItem = {

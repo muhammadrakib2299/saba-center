@@ -93,6 +93,13 @@ export type Column<T> = {
   sortable?: boolean;
   /** `text` — a box · `select` — one of · `multi` — any of (comma-joined in the filter map). */
   filter?: "text" | "select" | "multi";
+  /** The key this column's filter is stored under, when it is not the column's own.
+   *
+   *  A column can carry a filter about something other than the value it prints: Inventory's
+   *  **Number** cell holds the number *and* its country, and the country is what the server
+   *  narrows on (`?country=`). Without this the filter would be written under `phone` while
+   *  the page reads it back under `country`, so choosing a country would do nothing at all. */
+  filterKey?: string;
   /** This column's filter is turned into a **request** by the parent; do not also apply it here.
    *
    *  Without it, `onFiltersChange` was all-or-nothing: providing the callback told the table
@@ -458,7 +465,7 @@ export function DataTable<T>({
       out = out.filter((row) =>
         columns.every((column) => {
           if (serverFiltered && column.serverFilter) return true;
-          const term = filters[column.key];
+          const term = filters[filterKeyOf(column)];
           if (!term || !column.value) return true;
           if (column.filterValue) {
             const values = column.filterValue(row);
@@ -784,7 +791,7 @@ export function DataTable<T>({
                   const canSort = !!(column.sortable && (column.value || column.sortValue));
                   const canFilter = !!(column.filter && column.value);
                   const hasMenu = canSort || canFilter || !column.required;
-                  const filtered = !!filters[column.key];
+                  const filtered = !!filters[filterKeyOf(column)];
                   return (
                     <th
                       key={column.key}
@@ -893,9 +900,9 @@ export function DataTable<T>({
                       >
                         <HeaderMenu
                           column={column}
-                          filterValue={filters[column.key] ?? ""}
+                          filterValue={filters[filterKeyOf(column)] ?? ""}
                           options={optionsFor.get(column.key) ?? []}
-                          onFilter={(value) => setFilters({ ...filters, [column.key]: value })}
+                          onFilter={(value) => setFilters({ ...filters, [filterKeyOf(column)]: value })}
                           onHide={() => {
                             setPrefs({ ...prefs, hidden: [...prefs.hidden, column.key] });
                             setMenuKey(null);
@@ -1121,6 +1128,11 @@ export function DataTable<T>({
   );
 }
 
+/** Where a column's filter is stored. Its own key unless it says otherwise. */
+function filterKeyOf<T>(column: Column<T>): string {
+  return column.filterKey ?? column.key;
+}
+
 function headerText(header: ReactNode): string | undefined {
   return typeof header === "string" || typeof header === "number" ? String(header) : undefined;
 }
@@ -1263,7 +1275,7 @@ function FiltersPanel<T>({
   onChange: (next: Record<string, string>) => void;
   onClose: () => void;
 }) {
-  const active = columns.filter((column) => filters[column.key]).length;
+  const active = columns.filter((column) => filters[filterKeyOf(column)]).length;
   return (
     <div className="flex flex-col">
       <div className="flex items-center justify-between border-b border-line px-3 py-2">
@@ -1284,11 +1296,11 @@ function FiltersPanel<T>({
           <div key={column.key}>
             <p className="mb-1 flex items-center justify-between text-[11.5px] font-medium text-muted">
               <span>{column.filterLabel ?? column.header}</span>
-              {filters[column.key] && (
+              {filters[filterKeyOf(column)] && (
                 <button
                   type="button"
                   className="text-[11px] text-accent hover:underline"
-                  onClick={() => onChange({ ...filters, [column.key]: "" })}
+                  onClick={() => onChange({ ...filters, [filterKeyOf(column)]: "" })}
                 >
                   clear
                 </button>
@@ -1296,9 +1308,9 @@ function FiltersPanel<T>({
             </p>
             <FilterControl
               column={column}
-              value={filters[column.key] ?? ""}
+              value={filters[filterKeyOf(column)] ?? ""}
               options={optionsFor.get(column.key) ?? []}
-              onChange={(value) => onChange({ ...filters, [column.key]: value })}
+              onChange={(value) => onChange({ ...filters, [filterKeyOf(column)]: value })}
               autoFocus={index === 0 && column.filter === "text"}
             />
           </div>

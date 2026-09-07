@@ -3,8 +3,12 @@
 Four things the operator asked for on `/inventory?availability=sellable`, each of which had
 the same shape: the app already knew the answer and the screen made the operator work it out.
 
-* **The eligible accounts are ticked on arrival.** `readiness.evaluate` has answered "can this
-  be sold right now" per row since P7 and the operator still ticked them by hand.
+* **Every row says whether it can be sold right now.** `readiness.evaluate` has answered that
+  per row since P7 and the operator was working it out by hand. (The page also *ticked* the
+  ready rows on arrival until 2026-09-07, when the operator asked for that to stop: a
+  selection is their statement about what they are about to act on, and a page that makes it
+  for them means every visit begins by undoing it. Nothing here ever tested the ticking — the
+  server-side answer it was drawn from is what these tests hold.)
 * **A blocker has the same name everywhere.** Two screens translated the same seven check keys
   and each kept its own map, so `other_sessions` — added to the Imports one in §119 after a
   report read *"3 other_sessions"* — never reached Inventory, where it renders in a table

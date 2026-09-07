@@ -17,15 +17,16 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 Three things about moving machines, in the order they will bite:
 
-1. **The two commits of this session are on the desktop and have NOT been pushed.**
-   `dev` is **2 commits ahead of `origin/dev`**: `a70a30d` (§186, security) and `ded67f7`
-   (§187, the worker). Push them from the desktop before it is switched off —
+1. **This session's commits are on the desktop and have NOT been pushed.** §186 went to
+   `origin/dev` this morning; **§187 (the worker fix) and §188 (this write-up) did not**.
+   Ask the desktop what it is holding, and send it:
 
    ```
+   git log --oneline origin/dev..dev        # what the laptop cannot see yet
    git push origin dev
    ```
 
-   — or the laptop cannot see any of tonight's work, and the two machines will diverge.
+   Without that push the laptop cannot see tonight's work, and the two machines diverge.
 2. **The database does not travel with git.** `data/` is gitignored. Every count in
    SESSION.md's *Where this stands* block is the desktop's: 226 accounts, 899 sales, 208 dead
    exits. **The laptop's numbers will be different, and neither reading is wrong.** Re-read
@@ -42,8 +43,8 @@ Three things about moving machines, in the order they will bite:
 |---|---|
 | **Doing** | nothing — stopped at the operator's word, at a clean point |
 | **Next** | `docs/TODO.md` → **The build sequence** → **Phase 1**, BOT - STAR |
-| **Last saved** | 2026-09-07 22:15 (+06) |
-| **Branch** | `dev`, clean tree, **2 commits ahead of `origin/dev`** |
+| **Last saved** | 2026-09-07 22:20 (+06) |
+| **Branch** | `dev`, clean tree, **ahead of `origin/dev` and unpushed** — see the box above |
 | **Tests** | **1,539 passed · 5 skipped · 0 failed** (1,544), run in full at 21:34 |
 
 ---

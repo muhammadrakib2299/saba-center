@@ -7,7 +7,10 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-07** (SESSION.md §183 — **what the Imports page shows that the code
+Last updated: **2026-09-07** (SESSION.md §184 — **dead stock is a number, not two
+filenames**: the numbers Telegram refused have a screen at last, on Inventory under *Refused*,
+one row each with the country and the verdict; the Imports page's *Dead & broken* tab is gone
+and the report's per-file table carries the later verdict. §183 — **what the Imports page shows that the code
 does not do**: an audit of every element on that screen against its backend. Almost everything
 is backed; the exception that cost something was a column the window was too narrow for, which
 kept its tick in *View*, was left out of the "N hidden" count, and could not be recovered.
@@ -344,6 +347,13 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 ---
 
 ## 🟠 Left open by the UI pass (SESSION §182)
+
+- [ ] **A note on a sale and on a buyer.** The operator asked for a *Note* column on every
+      table (§184). Inventory has one, the refused rows carry the one written at the rejection,
+      and the import report's per-file table now shows it — but `sales` and `buyers` have no
+      note column at all, so those two are a migration, an endpoint each and a field each
+      rather than a screen change. A sale's note is the one an operator writes when a buyer
+      pays under the quote; a buyer's is the standing one about how it settles.
 
 - [ ] **The copy pass is one page in, not finished.** The operator asked for *simple English,
       short text, but meaningful* across the app. §182 did it on the Activity log (61 actions in

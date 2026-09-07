@@ -635,6 +635,34 @@ class QuarantineOut(BaseModel):
     import_id: int | None
 
 
+class RefusedNumberOut(BaseModel):
+    """A number Telegram refused: dead stock, with no account row behind it (**D41**).
+
+    One per **number**, not per file. Rejection writes a quarantine row for the `.session`
+    and another for the `.json`, and the only screen that ever showed these listed the rows —
+    so every number appeared twice.
+    """
+
+    phone_masked: str | None
+    country_iso: str | None
+    reason: str
+    """`dead_session` or `banned_account`. The two differ commercially: a revoked session may
+    sit on a perfectly good number, a ban does not."""
+    note: str | None
+    """Written at the moment of rejection, in Telegram's own words."""
+    detail: str | None
+    """What the import recorded for this number, where it recorded anything."""
+    refused_at: Utc
+    files: int
+    """Artefacts kept in quarantine for it — two for a whole pair."""
+    import_id: int | None
+
+
+class RefusedNumbersOut(BaseModel):
+    total: int
+    items: list[RefusedNumberOut]
+
+
 class ConversationScanRequest(BaseModel):
     """Start a conversation-classification scan over one account.
 

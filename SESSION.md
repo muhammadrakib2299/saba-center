@@ -15764,3 +15764,108 @@ media-query classes removed, `ViewMenu` told about width), `api/client.ts`,
 
 **Still open.** The six items §182 left in `docs/TODO.md` are untouched by this — chiefly the
 copy pass, which is two pages in of eleven.
+
+## 184 · 2026-09-07 — Dead stock is a number, not two filenames
+
+**The operator:** *"when accounts are imported that time the dead number are need inventory
+page in dead table with all the details"*, *"right now showing all dead numbers … in this page
+Dead & Broken tab page don't need this page remove this page"*, and — of the report dialog —
+*"there think about more informative and importance also from modal remove this two Download
+report (.csv) / Dead & broken."*
+
+### What was actually wrong
+
+**D41** takes custody of every readable pair and then lets Telegram decide. A session it
+refuses is not inventory: the pair goes to ``data/quarantine/`` with the verdict on it and the
+account row is removed. That decision is right and stays — a revoked session is not stock, and
+counting it as stock is what made 31 of 50 accounts on the operator's laptop a lie.
+
+What it left was a **population with no screen**, which `docs/TODO.md` had named and nobody had
+closed. On the operator's own machine thirty-eight numbers had been taken in, dialled and
+refused, and the only place they appeared was the Imports page's *Dead & broken* list — which
+showed **files**. Rejection writes one quarantine row per artefact, so every number was there
+**twice**, under a filename, with no country and nothing to sort by. Measured on the demo
+before the change: **6 rows for 3 numbers**.
+
+Two things turned out to exist already and to be on no screen:
+
+* **The note the operator asked us to write is already written.** `inventory.py` has recorded
+  `note="Telegram answered dead: <its own words>"` on every rejection since D41. It has been in
+  the database the whole time. What was missing was a column.
+* **The country is not on the quarantine row at all.** `QuarantineOut` returns
+  `id · reason · phone_masked · filename · note · created_at · resolved_at · import_id` and
+  never a country — which is the genuine backend gap, and why the old list could not show one.
+  It survives the deleted account in exactly one place: the import's own line for that number.
+
+### Inventory gains a Refused tab
+
+`GET /accounts/refused` — declared **above** `/accounts/{phone}`, which otherwise matched it and
+answered *"No account with the number refused."*, a 404 that reads as empty data. It groups the
+quarantine record by phone, keeps only the two reasons that are about a *number*, and joins the
+country back from `ImportItem`.
+
+One row each: **Number · Country · Telegram said · Note · Refused · From import · Files kept**.
+*Files kept* is two for a whole pair, and it is worth a column because it answers *is anything
+recoverable* — nothing is destroyed, and one file rather than two says the delivery was already
+half a pair when it arrived.
+
+It is deliberately **not** merged into the *Dead* tab beside it. Both are dead numbers, but a
+fate is the operator's judgement and can be undone; a refusal is Telegram's and cannot, and the
+row has no session left to verify or sell. Two tables, one tab bar, so leaving is where entering
+was.
+
+### The Imports page loses a tab, and the report gains the truth
+
+*Dead & broken* held two unrelated populations under one word. The numbers are on Inventory now.
+What was left is genuinely about **files** — an orphan, an unreadable sidecar, a collision — and
+a file belongs to the import that could not read it, so it is in that import's own report under
+**Broken**, where the folder it came from is named at the top of the dialog. `/quarantine` grew
+`?import_id=` and `?files_only=` to serve exactly that.
+
+And the per-file table now carries the **later** verdict. Its own comment admitted the problem:
+*"a session Telegram refuses is quarantined minutes later by the health scan and never changes
+its line here"* — so a number Telegram threw out still read **taken in · imported**, and a
+sentence above the table patched over it. A refused row says so itself now, with Telegram's own
+words in a **Note** column, and it leaves the *Taken in* group for a **Refused** one. The four
+groups sum to *All*, which they did not before: `All 48 = Taken in 45 + Already held 0 +
+Broken 0 + Refused 3`.
+
+Two buttons came off the footer. *Download report (.csv)* exported the rows the table below
+already draws — a spreadsheet is not how anybody reads twelve lines — and *Dead & broken*
+pointed at a tab that no longer exists, a few centimetres above the group that holds what it
+was for.
+
+### Verified
+
+```
+pytest                                     1,514 passed · 5 skipped · 0 failed (1,519)
+        + tests/test_a_refused_number_is_a_number_not_two_files.py   7 passed
+ruff check / format                        clean · 222 files
+scan_secrets.py --tracked                  clean
+tsc -b · npm run build                     exit 0
+
+live:
+        /accounts/refused        3 numbers, from 6 quarantine rows, each with its country,
+                                 its verdict and the note written at the rejection
+        Inventory                a Refused tab, badge 3, beside Frozen and Dead
+        Imports                  one list; the Dead & broken tab is gone
+        report modal             All 48 = 45 + 0 + 0 + 3, and the footer is two buttons
+
+11 screens x 1600/1270/1024, light and dark: 36 loads, no console errors,
+no page errors, no sideways overflow.
+```
+
+The new tests pin the shape rather than the wording: two files are one number; the country
+survives the deleted row; the note is carried; a broken file is not a refused number; a resolved
+refusal leaves the list; and the endpoint is not swallowed by `/accounts/{phone}`.
+
+**Files.** `services/importing.py` (`refused_numbers`, `REFUSED_REASONS`),
+`api/routes/accounts.py`, `api/routes/imports.py`, `api/schemas.py`,
+`features/inventory/RefusedTable.tsx` (new), `features/inventory/InventoryPage.tsx`,
+`features/imports/{ImportsPage,ImportWizard,ImportReportModal}.tsx`, `api/client.ts`, the test
+above, `docs/UI-UX.md` §4.2 and §4.7, `docs/API.md`.
+
+**Still open.** The operator also asked for a **Note** column on **Sales** and **Buyers**.
+Neither table has one to show: `Sale` and `Buyer` carry no note column, so that is a migration,
+two endpoints and two fields rather than a screen change, and it is in `docs/TODO.md` rather
+than half-built here.

@@ -27,6 +27,7 @@ from ...infra.models import (
 )
 from ...services import audit
 from ...services.importing import (
+    REFUSED_REASONS,
     preview,
     resolve_quarantine,
     scan_status,
@@ -404,12 +405,25 @@ def import_report_csv(
 def list_quarantine(
     reason: str | None = None,
     include_resolved: bool = False,
+    import_id: int | None = None,
+    files_only: bool = False,
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> list[QuarantineOut]:
+    """Quarantined artefacts.
+
+    ``import_id`` narrows to one delivery, and ``files_only`` drops the two reasons that are
+    about a *number* rather than a file — a refused session and a banned account, which are
+    the same population :func:`refused_numbers` serves to Inventory. Together they answer the
+    one question an import report asks: what arrived in this folder that could not be read.
+    """
     stmt = select(QuarantineItem).order_by(QuarantineItem.created_at.desc())
     if reason:
         stmt = stmt.where(QuarantineItem.reason == reason)
+    if import_id is not None:
+        stmt = stmt.where(QuarantineItem.import_id == import_id)
+    if files_only:
+        stmt = stmt.where(QuarantineItem.reason.not_in(list(REFUSED_REASONS)))
     if not include_resolved:
         stmt = stmt.where(QuarantineItem.resolved_at.is_(None))
 

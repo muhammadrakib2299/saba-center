@@ -74,6 +74,7 @@ import {
 } from "../../components/sale";
 import { AccountDrawer } from "./AccountDrawer";
 import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
+import { RefusedTable } from "./RefusedTable";
 import { LIVE_RUN_STATES, RunConsole } from "./RunConsole";
 
 import { SellSelectionModal } from "./SellSelection";
@@ -510,8 +511,12 @@ export function InventoryPage() {
     next.delete("disposition");
     next.delete("undispositioned");
     next.delete("ready");
+    next.delete("refused");
     next.delete("page");
-    if (value === "ready") next.set("ready", "true");
+    /* *Refused* is not an availability and cannot be one: **D41** deleted the row, so there
+       is nothing left to carry a state. It is its own view over the quarantine record. */
+    if (value === "refused") next.set("refused", "true");
+    else if (value === "ready") next.set("ready", "true");
     else if ((FATES as readonly string[]).includes(value)) next.append("disposition", value);
     else if (value === "quarantined") {
       // *Set aside* is generic quarantine only — the fated ones (frozen/banned/dead/deleted)
@@ -530,6 +535,15 @@ export function InventoryPage() {
      Ticking is **not** a decision. Nothing on the selection bar acts without a further click,
      and the one action that matters — Sell — still goes through the buyer's live-runs switch,
      a server-issued token over this exact set, and the buyer's name typed out (D48). */
+  /* How many numbers Telegram refused — the badge on the *Refused* tab. Cheap and separate:
+     these have no account row, so no `/accounts` query can ever count them (D41). */
+  const refusedCount = useQuery({
+    queryKey: ["refused-count"],
+    queryFn: () => api.refusedNumbers({ limit: 1 }),
+    select: (data) => data.total,
+  });
+  const showRefused = params.get("refused") === "true";
+
   const readyRows = rows.filter((row) => row.ready);
   /** Can anything actually carry an offer? Readiness asks seven questions about the account
    *  and none about the app, so with nothing connected every sellable account still reads *ready*
@@ -1139,6 +1153,89 @@ export function InventoryPage() {
   const canSellByHand = (row: AccountSummary) =>
     !NOT_SELLABLE_BY_HAND.includes(row.availability) || row.hand_sale_offer_id !== null;
 
+  /* The state tabs. Hoisted out of the table's props because two tables render them
+     now: the accounts, and the numbers Telegram refused — which have no account row to
+     be a column of, and would otherwise lose the bar that got them there. */
+  const quickTabs = {
+            value: showRefused
+              ? "refused"
+              : readyOnly
+              ? "ready"
+              : activeDisposition.length === 1
+                ? activeDisposition[0]
+                : undispositioned
+                  ? "quarantined"
+                  : activeAvailability.length === 1
+                    ? activeAvailability[0]
+                    : activeAvailability.length || activeDisposition.length
+                      ? "multi"
+                      : "",
+            onChange: (value: string) => setStateFilter(value),
+            options: [
+              { value: "", label: "All", count: stats.data?.total },
+              // One tab, not two. `Ready` and `Sellable` are different questions — a
+              // sellable account with a dead exit is sellable and not ready, which is
+              // exactly what this machine showed at 2 sellable / 0 ready earlier on
+              // 2026-08-31 — but they answer the same *set* almost all the time, and two
+              // tabs showing the same fifteen rows read as a mistake. The distinction
+              // lives where it is actionable instead: the **Ready** column names each
+              // row's blocker, and the header counts "N ready to sell". `?ready=true`
+              // still works as a link and still shows a removable chip.
+              { value: "sellable", label: "Sellable", count: mix.sellable ?? 0 },
+              // Not a standing category. Imports are meant to produce accounts that sign
+              // in, so in the ordinary case this is empty and the tab is not there.
+              //
+              // It cannot be removed outright, because under D41 this is also where an
+              // account waits when Telegram could not be *reached* — a refusal removes the
+              // row, but a network failure never does. With every exit rejecting on
+              // 2026-08-31 all seven accounts sat here, and with no tab the operator would
+              // have imported seven and seen "Sellable 0 · Ready 0" with nothing on screen
+              // holding them. So it appears only when something is actually waiting, under
+              // the name D41 and the import report both use.
+              ...((mix.unverified ?? 0) > 0
+                ? [{ value: "unverified", label: "Unverified", count: mix.unverified ?? 0 }]
+                : []),
+              ...((mix.locked_2fa ?? 0) > 0
+                ? [{ value: "locked_2fa", label: "2FA", count: mix.locked_2fa ?? 0 }]
+                : []),
+              // Held is reachable only from a tab now that the Status column's duplicate
+              // filter is gone (§71 removed the standing Held tab and leaned on that filter;
+              // this brings it back conditionally — present only when an account is held).
+              ...((mix.held ?? 0) > 0
+                ? [{ value: "held", label: "Held", count: mix.held ?? 0 }]
+                : []),
+              ...((mix.offered ?? 0) > 0
+                ? [{ value: "offered", label: "Offered", count: mix.offered ?? 0 }]
+                : []),
+              { value: "sold", label: "Sold", count: mix.sold ?? 0 },
+              // The fate of stock that did not sell — the operator's own verdict, set from
+              // the sell-by-hand drawer or a row action when a number could not be sold.
+              // Each is a `quarantined` account carrying a `disposition`, so the tab filters
+              // on that. Conditional like the niche states above: a bucket with nothing in
+              // it is not a tab (§71). Ordered after Sold, as asked.
+              ...FATES.flatMap((fate) =>
+                (dispo[fate] ?? 0) > 0
+                  ? [{ value: fate, label: FATE_LABEL[fate], count: dispo[fate] }]
+                  : [],
+              ),
+              // Since D41 an account Telegram refused has no row at all — its pair is in
+              // `data/quarantine/` instead. What is left here is what an operator set aside
+              // by hand *without* a stated fate; the fated ones are counted under their own
+              // tabs above, so this is the generic remainder.
+              ...(setAsideGeneric > 0
+                ? [{ value: "quarantined", label: "Set aside", count: setAsideGeneric }]
+                : []),
+              /* The numbers Telegram refused. Not an availability — D41 removed their
+                 rows — and deliberately not merged into the fate tabs beside it: those are
+                 the operator's own verdict and can be undone, this one is Telegram's and
+                 cannot. Shown only when there are any. */
+              ...((refusedCount.data ?? 0) > 0
+                ? [{ value: "refused", label: "Refused", count: refusedCount.data }]
+                : []),
+              ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
+            ],
+  };
+
   return (
     <Page>
       <PageHeader
@@ -1269,6 +1366,16 @@ export function InventoryPage() {
           utilities win. */}
       <PageFill flush>
         <Panel fill bodyClassName="p-0" className="rounded-none border-0 shadow-none">
+          {/* Two tables, one tab bar. A refused number has no account row to be a column of
+              (D41), so it cannot be a filter over this table — it is its own view, and it
+              carries the same tabs so the way back is where it was. */}
+          {showRefused ? (
+            <RefusedTable
+              quick={quickTabs}
+              search={params.get("q") ?? ""}
+              onSearch={(value) => patch("q", value || null)}
+            />
+          ) : (
           <DataTable
             id="inventory"
             tourId="inventory-table"
@@ -1298,76 +1405,7 @@ export function InventoryPage() {
                `Held` has no tab (removed on the operator's instruction, 2026-08-31). Holding
                is still an action in each row's menu, and `held` is still one of the Status
                column filter's options, so a held account is found there rather than here. */
-            quick={{
-              value: readyOnly
-                ? "ready"
-                : activeDisposition.length === 1
-                  ? activeDisposition[0]
-                  : undispositioned
-                    ? "quarantined"
-                    : activeAvailability.length === 1
-                      ? activeAvailability[0]
-                      : activeAvailability.length || activeDisposition.length
-                        ? "multi"
-                        : "",
-              onChange: (value) => setStateFilter(value),
-              options: [
-                { value: "", label: "All", count: stats.data?.total },
-                // One tab, not two. `Ready` and `Sellable` are different questions — a
-                // sellable account with a dead exit is sellable and not ready, which is
-                // exactly what this machine showed at 2 sellable / 0 ready earlier on
-                // 2026-08-31 — but they answer the same *set* almost all the time, and two
-                // tabs showing the same fifteen rows read as a mistake. The distinction
-                // lives where it is actionable instead: the **Ready** column names each
-                // row's blocker, and the header counts "N ready to sell". `?ready=true`
-                // still works as a link and still shows a removable chip.
-                { value: "sellable", label: "Sellable", count: mix.sellable ?? 0 },
-                // Not a standing category. Imports are meant to produce accounts that sign
-                // in, so in the ordinary case this is empty and the tab is not there.
-                //
-                // It cannot be removed outright, because under D41 this is also where an
-                // account waits when Telegram could not be *reached* — a refusal removes the
-                // row, but a network failure never does. With every exit rejecting on
-                // 2026-08-31 all seven accounts sat here, and with no tab the operator would
-                // have imported seven and seen "Sellable 0 · Ready 0" with nothing on screen
-                // holding them. So it appears only when something is actually waiting, under
-                // the name D41 and the import report both use.
-                ...((mix.unverified ?? 0) > 0
-                  ? [{ value: "unverified", label: "Unverified", count: mix.unverified ?? 0 }]
-                  : []),
-                ...((mix.locked_2fa ?? 0) > 0
-                  ? [{ value: "locked_2fa", label: "2FA", count: mix.locked_2fa ?? 0 }]
-                  : []),
-                // Held is reachable only from a tab now that the Status column's duplicate
-                // filter is gone (§71 removed the standing Held tab and leaned on that filter;
-                // this brings it back conditionally — present only when an account is held).
-                ...((mix.held ?? 0) > 0
-                  ? [{ value: "held", label: "Held", count: mix.held ?? 0 }]
-                  : []),
-                ...((mix.offered ?? 0) > 0
-                  ? [{ value: "offered", label: "Offered", count: mix.offered ?? 0 }]
-                  : []),
-                { value: "sold", label: "Sold", count: mix.sold ?? 0 },
-                // The fate of stock that did not sell — the operator's own verdict, set from
-                // the sell-by-hand drawer or a row action when a number could not be sold.
-                // Each is a `quarantined` account carrying a `disposition`, so the tab filters
-                // on that. Conditional like the niche states above: a bucket with nothing in
-                // it is not a tab (§71). Ordered after Sold, as asked.
-                ...FATES.flatMap((fate) =>
-                  (dispo[fate] ?? 0) > 0
-                    ? [{ value: fate, label: FATE_LABEL[fate], count: dispo[fate] }]
-                    : [],
-                ),
-                // Since D41 an account Telegram refused has no row at all — its pair is in
-                // `data/quarantine/` instead. What is left here is what an operator set aside
-                // by hand *without* a stated fate; the fated ones are counted under their own
-                // tabs above, so this is the generic remainder.
-                ...(setAsideGeneric > 0
-                  ? [{ value: "quarantined", label: "Set aside", count: setAsideGeneric }]
-                  : []),
-                ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
-              ],
-            }}
+            quick={quickTabs}
             extraChips={extraChips}
             onClearAll={() => setParams(new URLSearchParams(), { replace: true })}
             /* What the ticks have in common, beside the count that states them. The page
@@ -1763,6 +1801,7 @@ export function InventoryPage() {
               </div>
             }
           />
+          )}
         </Panel>
       </PageFill>
 

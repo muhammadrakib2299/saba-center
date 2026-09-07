@@ -228,6 +228,25 @@ column owns the blocker, and the clock it turns on is on that pill's own hover.
 
 Together: **83px a row → 51px**, and fifteen rows visible where seven were.
 
+**Refused — the numbers Telegram threw out** (2026-09-07, §184). **D41** removes the account
+row when Telegram refuses a session and keeps the pair in `data/quarantine/` with the verdict
+on it. That is right for every total this page reports — a revoked session is not stock — and
+it left a population with **no screen**: on the operator's own machine thirty-eight numbers had
+been taken in, dialled and refused, and the only place they appeared was the Imports page's
+*Dead & broken* list, which showed **files** — a `.session` row and a `.json` row per number,
+under a filename, with no country.
+
+They are a tab here now, one row per number: **Number · Country · Telegram said · Note ·
+Refused · From import · Files kept**. The country is joined back from the import's own line
+for that number, the only place it survives the deleted row. The **Note** is the one
+`reject_account` writes at the moment of refusal — *"Telegram answered dead: the key is not
+registered in the system"* — which has been in the database since D41 and on no screen until
+now.
+
+Deliberately **not** merged into the *Dead* tab beside it. Both are dead numbers, but a fate is
+the operator's judgement and can be undone; a refusal is Telegram's and cannot, and the row
+has no session left to verify or sell. The tab bar is shared, so leaving is where entering was.
+
 The names are **short names** (`buyers.short_name`), because `TG-LioN | API` truncates to
 `TG-LioN | A…` in this cell — the one place a buyer is read most often was the one place it
 could not be read. Not derived: *BOT - STAR* → *Bot star* is a rule, but *TG GET* → *Tg_gete*
@@ -985,8 +1004,16 @@ price channels, and the legacy ledger it was migrated from.
 ├── Header      (empty on the left; safe mode · help · bell on the right)
 ├── Take delivery — a five-step rail, one panel, the step body swapped underneath it
 │      Folder → Pre-scan → Review → Import → Health scan
-└── Tabs        History · Dead & broken        (the table has a floor of ~12 rows)
+└── History     (one list; the table has a floor of ~12 rows)
 ```
+
+**There is no *Dead & broken* tab** (2026-09-07, §184). It stood beside History and held two
+unrelated populations under one word. Most of it was **numbers** Telegram refused, shown as
+*files* — two rows per number, under a filename, with no country — and those are stock, or
+were: they are on **Inventory → Refused** now, one row each, with the verdict Telegram gave.
+What was left is genuinely about files: an orphan, an unreadable sidecar, a collision. A file
+belongs to the import that could not read it, so it is in that import's own report under
+**Broken**, where the folder it came from is named at the top of the dialog.
 
 **No stat tiles, and no header summary.** §1.1 is *density over decoration*: a tile row costs
 ninety pixels of the table to repeat one sentence, and a subtitle under the title reads as a
@@ -1049,11 +1076,21 @@ says so; a cancellation says *Cancelled*, not *failed*.
 asked for it and it deserves to be read rather than noticed. Same verdict headline, the four
 counts (*Taken in · Admitted · Refused by Telegram · Already held*), the countries taken in, the
 same health-scan panel, and the per-file list. Counts always reconcile
-(`found = imported + duplicates + quarantined`). The per-file list is labelled **as it arrived**:
-it records what the *copy* did, and a session Telegram refuses is quarantined minutes later by
-the health scan and never changes its line there — which is why it once showed *Quarantined 0*
-beneath a tile reading *Refused 57*. Both were right about different moments; only one of them
-said which moment it meant.
+(`found = imported + duplicates + quarantined`).
+
+**The per-file list carries the later verdict** (2026-09-07, §184). It records what the *copy*
+did, and a session Telegram refuses is quarantined minutes later by the health scan — so a
+number Telegram threw out still read **taken in · imported** there, and a sentence above the
+table patched over it: *"2 of these were refused afterwards — see Dead & broken."* A row that
+was refused says so itself now: a **refused** stamp, Telegram's own words in the **Note**
+column, and a **Refused** group beside *Taken in*, whose count it leaves. The four groups sum
+to *All*, which they did not before. The prose that pointed at a tab now points at
+**Inventory → Refused**, where the number lives.
+
+Two buttons came off the footer with it. *Download report (.csv)* exported the rows the table
+below already draws, and a spreadsheet is not how anyone reads twelve lines; *Dead & broken*
+opened a tab that no longer exists, a few centimetres above the **Broken** group that holds
+what it was for.
 
 **History.** One row per delivery, and its job is a single question: *did I gain stock?* The
 answer is a bar with every part named under it — *13 admitted · 34 dead · 1 cleared · of 48* —

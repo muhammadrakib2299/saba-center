@@ -318,6 +318,10 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  /** The numbers Telegram refused. Dead stock, as numbers rather than as filenames. */
+  refusedNumbers: (params: { import_id?: number; q?: string; limit?: number } = {}) =>
+    request<{ total: number; items: RefusedNumber[] }>(`/accounts/refused${qs(params)}`),
+
   // --- imports ---------------------------------------------------------------
   /** What an import would do, without copying a byte. `check_proxies` is the one choice:
    *  false makes it purely local, with no dial out to each exit.
@@ -1600,6 +1604,20 @@ export type ImportReport = {
   status: string;
   /** Sanitized fatal-failure message, when status is "failed". */
   error: string | null;
+};
+
+/** A number Telegram refused: dead stock with no account row behind it (D41). One per
+ *  number — rejection files a quarantine row per artefact, so the Imports page counted each
+ *  number twice. */
+export type RefusedNumber = {
+  phone_masked: string | null;
+  country_iso: string | null;
+  reason: string;
+  note: string | null;
+  detail: string | null;
+  refused_at: string;
+  files: number;
+  import_id: number | null;
 };
 
 export type QuarantineItem = {

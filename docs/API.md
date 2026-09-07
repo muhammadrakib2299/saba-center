@@ -399,7 +399,24 @@ GET    /imports/active           unfinished runs, newest first (≤5), each with
                                  crashed process abandoned. This is the refresh-recovery
                                  hook: the page reads it on mount and resumes polling
                                  instead of depending on transient browser state
-GET    /quarantine               ?reason=          what was skipped and why   (F1, F2)
+GET    /accounts/refused         ?import_id= ?q= ?limit= ?offset=
+                                 -> {total, items[{phone_masked, country_iso, reason,
+                                     note, detail, refused_at, files, import_id}]}
+                                 The numbers Telegram refused: dead stock, which D41 leaves
+                                 with no account row at all. **One row per number** — a
+                                 rejection files one quarantine row per artefact, a .session
+                                 and a .json, so the only screen that ever showed these
+                                 counted every number twice. The country is joined back from
+                                 the import's own line for that number, the one place it
+                                 survives the deleted row; the note is what `reject_account`
+                                 wrote at the moment of refusal, in Telegram's own words.
+                                 Declared **above** `/accounts/{phone}`, which would
+                                 otherwise match it and answer "No account with the number
+                                 refused." (2026-09-07, §184)
+GET    /quarantine               ?reason= ?import_id= ?files_only=
+                                                   what was skipped and why   (F1, F2)
+                                 `files_only` drops the two reasons that are about a number
+                                 rather than a file — those are `/accounts/refused`.
 POST   /quarantine/resolve       {ids | reason} -> mark open items as seen. NOTHING IS
                                  DELETED: the files stay in data/quarantine/ with the verdict
                                  Telegram gave, which is what separates quarantine from a

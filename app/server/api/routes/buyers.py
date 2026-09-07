@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from ...domain.money import format_cents
@@ -214,10 +214,17 @@ def _sales_by_account(session: Session, buyer) -> list[BuyerSalesByAccountOut]:
 
 
 def _to_out(session: Session, buyer) -> BuyerOut:
+    # Counted, but not banked. A refused sale is still a sale on the books -- it happened, and
+    # the card has always said so -- while the money went back, so it must not be added up.
+    # Those are two different facts about one row and the card shows both: the count includes
+    # it, the revenue does not, and `refused_count`/`refused_cents` below name it outright.
     sales = session.execute(
-        select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
-            Sale.buyer_id == buyer.id
-        )
+        select(
+            func.count(Sale.id),
+            func.coalesce(
+                func.sum(case((Sale.rejected_at.is_(None), Sale.price_cents), else_=0)), 0
+            ),
+        ).where(Sale.buyer_id == buyer.id)
     ).one()
     # The same two numbers again, for the accounts this app still holds.
     #
@@ -226,9 +233,12 @@ def _to_out(session: Session, buyer) -> BuyerOut:
     # longer is. Showing 263 sales beside the buyer's own "31 accts" and calling both "Sales"
     # is how a page ends up lying with two true numbers.
     here = session.execute(
-        select(func.count(Sale.id), func.coalesce(func.sum(Sale.price_cents), 0)).where(
-            Sale.buyer_id == buyer.id, reconciliation.earned_here()
-        )
+        select(
+            func.count(Sale.id),
+            func.coalesce(
+                func.sum(case((Sale.rejected_at.is_(None), Sale.price_cents), else_=0)), 0
+            ),
+        ).where(Sale.buyer_id == buyer.id, reconciliation.earned_here())
     ).one()
     offers = session.scalar(select(func.count(Offer.id)).where(Offer.buyer_id == buyer.id)) or 0
     offers_here = (

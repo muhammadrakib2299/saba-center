@@ -115,6 +115,12 @@ def dashboard(session: Session) -> dict:
 
     # Sold, and of that what the buyer has actually confirmed.
     #
+    # A refused sale is excluded from both, and from the count beside them. `rejected_at` is
+    # written the moment a buyer takes an account back (D62), and these sums read it now --
+    # they used to filter on `sold_at` alone, so *Earned today* and `sold_today` carried money
+    # that had already been given back. `/sales/summary` has always excluded them, which is
+    # precisely why the tile and the page it links to disagreed.
+    #
     # `earned_*` sums every sale in the window whatever has happened to it since, which is
     # *what was agreed*. On a tile called "Earned today" that reads as money in hand, and the
     # difference is every sale still inside its verification window — refusable, and at this
@@ -127,7 +133,7 @@ def dashboard(session: Session) -> dict:
             func.coalesce(
                 func.sum(case((Sale.verified_at.is_not(None), Sale.price_cents), else_=0)), 0
             ),
-        ).where(Sale.sold_at >= day_ago)
+        ).where(Sale.sold_at >= day_ago, Sale.rejected_at.is_(None))
     ).one()
     earned_today = int(earned_today or 0) + _adjustments_since(session, day_ago)
     verified_today = int(verified_today or 0) + _adjustments_since(session, day_ago)
@@ -138,7 +144,7 @@ def dashboard(session: Session) -> dict:
             func.coalesce(
                 func.sum(case((Sale.verified_at.is_not(None), Sale.price_cents), else_=0)), 0
             ),
-        ).where(Sale.sold_at >= week_ago)
+        ).where(Sale.sold_at >= week_ago, Sale.rejected_at.is_(None))
     ).one()
     earned_week = int(earned_week or 0) + _adjustments_since(session, week_ago)
     verified_week = int(verified_week or 0) + _adjustments_since(session, week_ago)

@@ -7,7 +7,7 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-08, 00:10 local**. **Start at *The build sequence* below** — the
+Last updated: **2026-09-08, 02:35 local**. **Start at *The build sequence* below** — the
 seven phases in the order they should be done. (SESSION.md §188 — **BOT - STAR, read but not
 changed**: `/cap` stopped answering on 10 August, not today; its channel is fine; its 144 sales
 read $0.00 because the price is on an inline button the record does not keep. §187 — **a serial task waits its turn**:
@@ -420,6 +420,8 @@ why `seller_health`, `sync_buyer_history` and `seller_conversations` kept workin
 
 ### Phase 1 — BOT - STAR: the price is on the button, and the list is on the channel
 
+> **Done 2026-09-08** — SESSION §191. Migration `a7c3e5b91d24` adds `buyer_messages.buttons`; the parser, the record, reconciliation and the hourly run all carry them. 1.5 needed no bespoke UI for the material part (*never priced* and the *Not stated* filter are both derived), and its one card sentence is batched with Phase 5 so the browser closes for `npm run build` once.
+
 *Asked by the operator on 2026-09-07: "for get price update for this BOT - STAR @STTAR1_BOT —
 every hour we sent this bot /cap for price list, today saw this not working … how to show the
 data of this bot [on /sales] … every number sold to that each number sold price".*
@@ -445,7 +447,7 @@ and `history()` returns them — and `store_buyer_messages` **drops them**, beca
 `buyer_messages` has no column to put them in. The money was on the wire and the record threw
 it away.
 
-- [ ] **1.1 The price on the button reaches the record.**
+- [x] **1.1 The price on the button reaches the record.**
       - migration: `buyer_messages.buttons` (JSON, nullable), revising `f3a8b2c9d4e1`
       - `models.BuyerMessage.buttons`
       - `buyer_history.store_buyer_messages`: store `message.buttons`; on a re-read, fill in
@@ -459,7 +461,7 @@ it away.
         `row.buttons`
       - tests: a receipt whose button carries the offer produces a RECEIVED event with that
         price; a stored row that gains buttons on a re-read is re-annotated
-- [ ] **1.2 A confirmed sale with no stated amount is booked at the buyer's own quote.**
+- [x] **1.2 A confirmed sale with no stated amount is booked at the buyer's own quote.**
       The SOLD branch of `_apply` books `price_cents = 0, price_source = "unstated"` when the
       credit names no figure. Where the offer holds a quote **captured from that buyer's own
       receipt for that number**, book that instead, as `price_source = "button"` — a new and
@@ -471,7 +473,7 @@ it away.
       - tests: a receipt-and-confirmation pair books the sale at the button's price with
         `price_source = "button"`; a confirmation with no quote anywhere still books
         `unstated`, never a zero that reads as *nothing*
-- [ ] **1.3 A bot that stopped answering is not a failed sync every hour.**
+- [x] **1.3 A bot that stopped answering is not a failed sync every hour.**
       `_ask` puts *no reply* into `report.errors`, and any error marks the whole run FAILED
       even when three other buyers updated. For a buyer whose prices are arriving from an
       active channel, *no reply to the price command* is a **skip** with a plain sentence and
@@ -479,11 +481,11 @@ it away.
       itself the moment the bot answers again, the way `parse_failed` already does.
       - tests: a buyer with a live channel whose bot says nothing leaves the run COMPLETED and
         raises exactly one alert across three passes; a buyer with **no** channel still fails
-- [ ] **1.4 Re-read one chat in full** (only if 1.2 leaves too much on the table).
+- [x] **1.4 Re-read one chat in full** (only if 1.2 leaves too much on the table).
       A `seller_history_sync` variant that ignores `min_id` for one peer and pages the whole
       ninety-day window, so historical receipts gain their buttons and their sales gain their
       prices. One full read per buyer; worth it once.
-- [ ] **1.5 Say it on the screens.** On `/sales`, BOT - STAR's rows stop reading `—` and carry
+- [x] **1.5 Say it on the screens.** On `/sales`, BOT - STAR's rows stop reading `—` and carry
       the button's figure; the *Not stated* filter and the Buyers card's *never priced* become
       accurate on their own. On `/buyers`, the BOT - STAR card should say where its prices come
       from (its channel) and that its bot has not answered since 10 August.
@@ -492,23 +494,29 @@ it away.
 
 ### Phase 2 — the money the ledger reports wrongly
 
-- [ ] **2.1** Exclude `rejected_at` sales from `reporting.dashboard` and
+> **Done 2026-09-08** — SESSION §192. Migration `b8d4f6a20c37` makes `(buyer_id, account_phone)` unique on `sales`, rehearsed against the operator's own 904 sales first: **0 duplicate groups**, so it applies with no repair step.
+
+- [x] **2.1** Exclude `rejected_at` sales from `reporting.dashboard` and
       `BuyerOut.revenue_cents`. *Small.* (Detail in the audit section below.)
-- [ ] **2.2** `refusals.apply` may only rewrite the offer while its sale is unverified; mirror
+- [x] **2.2** `refusals.apply` may only rewrite the offer while its sale is unverified; mirror
       the guard in `selling._read_back`. *Small.*
-- [ ] **2.3** Time-aware reconciliation: choose the offer and the sale by proximity to the
+- [x] **2.3** Time-aware reconciliation: choose the offer and the sale by proximity to the
       message's own timestamp, refuse to mark SOLD an account imported *after* it, and add a
       unique index on `(buyer_id, account_phone)` with a guard in settlement and in manual
       sales. *Medium — a migration, and a rehearsal on a copy of the database first.*
 
 ### Phase 3 — prices that do not lie
 
-- [ ] **3.1** Make **D26** real: never let an older observation overwrite a newer one, keep the
+> **Done 2026-09-08** — all three. Migration `c1a7e3f95b62` gives a channel somewhere to record why it could not be read and when to try again.
+>
+> **3.1 and 3.2** — SESSION §192. The floor on 3.2's guard was found by the suite: the first version broke three delisting tests, because a buyer publishing two countries and dropping one is ordinary trading. It applies to lists of ten or more only.
+
+- [x] **3.1** Make **D26** real: never let an older observation overwrite a newer one, keep the
       bot's list authoritative inside its refresh window, and dedup open `price_drop` alerts
       per buyer and country. *Medium.*
-- [ ] **3.2** `_ask` collects every message the bot sends in a short quiet period, and refuses
+- [x] **3.2** `_ask` collects every message the bot sends in a short quiet period, and refuses
       `full_list` when a reply is much shorter than the last one. *Small.*
-- [ ] **3.3** Per-channel back-off and a notice for a private or unreachable channel; map
+- [x] **3.3** Per-channel back-off and a notice for a private or unreachable channel; map
       `ChannelPrivateError` in `history()` as `read()` already does; a failed channel is a
       partial result, not a failed run. *Medium.*
 
@@ -582,6 +590,14 @@ the source; where a claim needed a live buyer to prove, it says so.*
 - [ ] **A refusal rewrites the offer even after the money landed.** `refusals.apply` sets
       `verdict = REJECTED` and `price_cents = 0` unconditionally; only the *sale* is guarded by
       `verified_at is None`. Mirror the guard in `selling._read_back`. **Small.**
+
+- [ ] **A duplicate refusal names no number, so it is read and dropped.** BOT - STAR answers a
+      number it already holds with `⚠️ ⚠️ Error, the number is already registered.` — which
+      `parse_event` reads as `duplicate` and which carries **no phone**, because the number is
+      only in the *preceding outgoing message*. `_apply` skips any event with no phone, so every
+      one of these is parsed and thrown away. Resolve the phone from the last outgoing message
+      in the same chat. Found 2026-09-08 against the operator's own chat export (SESSION §191).
+      *Small.*
 
 **Prices**
 

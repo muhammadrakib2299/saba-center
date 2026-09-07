@@ -16,9 +16,7 @@ An earlier checkpoint said this work sat unpushed on *the office desktop, DESKTO
 **That was wrong.** `hostname` is **DESKTOP-IPQ2GLC** at
 `D:\SB Projects\Master TG-Sell\TG_Sell_Automation`; the path that note named does not exist
 here; `git reflog` shows §186–§188 were authored in this working copy; and `.venv/pyvenv.cfg`
-records the venv as created at this path. `git fetch` confirms **`dev` == `origin/dev` ==
-`e2cd8d4`** — nothing to push, nothing to pull. `dev` is **4 commits ahead of `main`**; that
-merge is still owed. Full reasoning in `SESSION.md` §189.
+records the venv as created at this path. Full reasoning in `SESSION.md` §189.
 
 ---
 
@@ -26,73 +24,79 @@ merge is still owed. Full reasoning in `SESSION.md` §189.
 
 | | |
 |---|---|
-| **Doing** | `[~]` **Phase 1.1** — Phase 0 is committed and green |
-| **Next** | `docs/TODO.md` → **The build sequence** → **Phase 1.1**, BOT - STAR's button price |
-| **Last saved** | 2026-09-08 00:45 (+06) |
-| **Branch** | `dev`, level with `origin/dev`, 4 ahead of `main` |
-| **App** | **stopped** for the gate; restart with `run.cmd` |
-
-### The gate, as it stands
-
-```
-price_sync in the live app       10 of 10 COMPLETED  ← was 50 consecutive FAILED
-tests/test_a_session_path_…      4 passed (all four fail on the old code)
-neighbours (66 tests)            passed
-ruff check / format --check      clean, 224 files
-scan_secrets.py --tracked        clean
-pytest -q (full 1,548)           1,543 passed · 5 skipped · 0 failed — GREEN
-```
+| **Doing** | `[~]` **Phases 1–3 complete**, full gate running before their commit |
+| **Next** | **Phase 4 + 6** (backend, tests already written), then the frontend batch, then Phase 7 |
+| **Last saved** | 2026-09-08 03:00 (+06) |
+| **Branch** | `dev`, 4 commits ahead of `main` plus tonight's; **nothing pushed yet** |
+| **App** | **stopped** — start it with `run.cmd` whenever you want it |
 
 ---
 
-## Phase 0 — what it was, in one paragraph
+## The build sequence — 12 of 26 steps done
 
-`data/` is git-ignored and is carried between machines by hand, and it brought an absolute path
-with it. `seller_accounts.session_path` held
-`D:\Projects\SB Pro\…\vault\sellers\8801351643115.session` — the *other* machine's path — and
-three call sites in `app/server/services/price_sync.py` trusted that column while everything
-else in the codebase derives the path. So `seller_health`, `sync_buyer_history` and
-`seller_conversations` kept completing while **every** `price_sync` failed
-`unable to open database file`, fifty times in one evening. It went ahead of Phase 1 because
-Phase 1 *is* price sync: step 1.3 is *"a bot that stopped answering is not a failed sync every
-hour"*, which cannot be verified while every sync already fails for another reason.
+| Phase | | |
+|---|---|---|
+| **0** | 0.1 ✅ committed (`4dc929a`) | 0.2 open — cosmetic |
+| **1** | ✅ all five — BOT - STAR's button price reaches the record and the books | §191 |
+| **2** | ✅ all three — the ledger stops counting money it gave back | §192 |
+| **3** | ✅ all three — prices stop flipping; a dead channel backs off | §192 |
+| **4** | 4.1 (in part — see below), 4.2 | tests written |
+| **5** | six frontend steps | located |
+| **6** | 6.1 | tests written |
+| **7** | 7.1–7.4 | |
 
-The suite could not have caught it: `FakeGateway.seller_session` drops its `session_path`
-argument and every test seeds the column with `"ignored-by-the-fake.session"`. The new tests
-subclass the fake to record the path it is actually asked for.
+Also committed tonight, outside the sequence: **§190**, the kookeey probe fix (`0b2ad3f`), and
+`scripts/rekey_vault.py` (`7665d9b`).
+
+### Migrations added tonight
+
+`a7c3e5b91d24` buttons · `b8d4f6a20c37` one sale per number per buyer · `c1a7e3f95b62` channel
+back-off. The chain is linear: **48 migrations, one root, one head, no forks.**
 
 ---
 
-## Done this session (2026-09-07 23:45 → 2026-09-08)
+## Two decisions worth knowing before you read the code
 
-- [x] **Measured the machine** and corrected the handover (above, and `SESSION.md` §189).
-- [x] **Restored `.github/workflows/ci.yml` and `.githooks/pre-commit`** — deleted in the
-      working tree and uncommitted, while `core.hooksPath` still pointed at `.githooks`, so the
-      pre-commit gate was silently off.
-- [x] **Phase 0.1, test first.** Four tests, all four failing on the old code, including a NULL
-      column degrading to `Path("")` — the working directory.
-- [x] **Phase 0.1, the fix.** Nine lines: `sync_all`, `sync_buyer_books` and `sync_one` derive
-      with `seller_session_path(phone)`; three now-unused `from pathlib import Path` came out.
-- [x] **Confirmed in production.** Restarted on the fix: 10 of 10 `price_sync` COMPLETED.
-- [x] **Records written.** `SESSION.md` §189 and its *Where this stands* block, `docs/TODO.md`
-      (Phase 0 added — the sequence is **eight phases** now), and this file.
+**4.1 is being delivered in half, on purpose.** The plan asks for *one long-lived Telethon
+client per connected account*. `worker._run` calls `asyncio.run(func(payload))` — **a new event
+loop per task, closed when the task ends** — and a Telethon client belongs to the loop that made
+it. Keeping one alive across tasks means first moving the worker onto a single persistent loop:
+a much larger change, in the component §187 has just stabilised. What ships is the half that
+removes the *hazard* — a per-account lock, so of the eleven call sites that open a seller
+session no two can hold one `.session` file at once. The remaining churn is a cost, not a
+corruption risk.
 
-## Open, and why
+**6.1 is not just a delete.** `buyer_price_history` takes a row per country per pass, but that
+history is what the Prices chart draws and what **B19** requires stay truthful — "only on a
+change" alone leaves a chart unable to tell *unchanged* from *unobserved*. So: a row on
+movement, plus a **daily heartbeat** row per country.
 
-- [ ] **Phase 0.2 — `accounts.vault_path` carries the same stale path** on all 226 rows.
-      **Cosmetic**: its only readers are the account-detail response and the importer that
-      writes it; every real file access derives through `vault.session_path(phone)`.
-- [!] **`scripts/rekey_vault.py` is untracked.** The vault passphrase was lost at 23:11 and
-      re-keyed at 23:23; the tool that did it is not in git. It names no secret.
-- [!] **The kookeey identity in `.env` is the pre-rotation one** — 208 of 222 exits answer
-      `auth_failed`. This, not the code, is what blocks selling. **Phase 1 does not need it.**
-- [ ] **Phase 1** — five steps, starting at 1.1: the `buyer_messages.buttons` JSON column and
-      its migration. This is what turns BOT - STAR's 144 sales from $0.00 into real money.
+---
+
+## Open, and needing you
+
+- [!] **The kookeey exits are unproven, not broken.** `.env` is correct — the security name is
+      byte-identical across all 226 sidecars. 211 of those sidecars carry the
+      `KOOKEEY_AUTHPWD-…` *template* rather than a password, and §190 stopped the probe dialling
+      it raw. Whether they now authenticate needs a real dial with the vault unlocked, which is
+      your passphrase. **If the 208 flip to `reachable` on the next sweep, they were fine all
+      along.**
+- [!] **`unreachable` never meant dead.** `twofa_present` is 0 and `disposition` NULL on all 226
+      rows — the app has never recorded a 2FA, banned or frozen verdict, because it never got
+      through to ask. Most of the 187 are expected back as sold or banned, as the operator said;
+      the point is that the app can finally sort them.
+- [!] **Purge the two leaked strings from git history** — `git filter-repo` then a force-push,
+      after which every machine re-clones. Destructive to shared history; yours to run.
+- [ ] **A duplicate refusal names no number.** `⚠️ ⚠️ Error, the number is already registered.`
+      parses as `duplicate` with no phone — it is only in the preceding outgoing message — so
+      `_apply` drops it. Filed in `docs/TODO.md`.
 
 ## The machine bites
 
-8 GB. **One suite at a time, and not beside the app** — two pytest runs alongside the server
-took it down at 23:55. Close Chrome before `npm run build` (§164).
+8 GB. **One suite at a time, and not beside the app.** Close Chrome before `npm run build`
+(§164). Windows Defender scans every temp database the suite creates, which is why a full gate
+takes ~25 minutes here rather than the documented ~9; an exclusion for the pytest temp directory
+would fix that.
 
 ## If you are resuming after another power cut
 

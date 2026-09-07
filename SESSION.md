@@ -16293,3 +16293,233 @@ the pre-commit gate was silently off. Both restored.
 * **The server died at 23:55** under two pytest runs beside it on 8 GB. No data lost — WAL, and
   a backup at 23:34 — but one suite at a time on this machine.
 * **Phase 0.2**, and all of Phase 1.
+
+---
+
+## 190 · 2026-09-08 — The probe dialled a placeholder, and blamed the credential
+
+**Asked**, as a correction rather than a task. Told that the kookeey identity in `.env` was
+what blocked selling, the operator pushed back: *"listen is that normal things because of i
+tell you one things already imported all numbers are not valid, don't sellable … because of i
+already sold lots of number from import and also their have banned, frozen 2FA procted numbers
+if thetre 14 number live maybe that's true"*. They were right to push, and the reason turned
+out to be better than either reading.
+
+### `.env` was never wrong
+
+| | |
+|---|---|
+| Security **name** in `.env` vs all 226 sidecars | **byte-identical** (`devid 8851089` + the same 9 characters) |
+| The 222 proxy rows in service | already carry that current name in `username` |
+| Sidecars carrying the literal `KOOKEEY_AUTHPWD-<iso>-<session>` **template** | **211** |
+| Sidecars carrying a real password | **15** |
+| Exits reading `reachable` | **14** |
+
+15 against 14 is the whole distribution. `build_credential` has resolved that template at dial
+time since 2026-08-27 and has its own tests (`tests/test_proxy_resolve_dialtime.py`).
+`_as_value` — the **probe** — did not: it handed `proxy.username` and `decrypt_password(proxy)`
+straight to the dialler, so the hourly sweep dialled a placeholder, was rejected by SOCKS5, and
+wrote `auth_failed` onto exits the application itself would have reached.
+
+**A probe that dials something the application never dials is not a test of anything.**
+
+And the cost was not a wrong number on a screen. `_apply` trips the breaker on `auth_failed`,
+and the standing notice it raises is the *"the security identity in `.env` is stale"* line that
+has been in these documents all week — sending the operator to rotate a credential that was
+correct throughout. It also left 187 numbers unprovable, which is what **`unreachable` has
+always meant on every screen: not dead, never asked.**
+
+**The operator's own reading stands.** Even with every exit working, most of those 187 are
+expected back as sold, banned, frozen or 2FA-locked. This installation has never recorded one
+of those verdicts — `twofa_present` is 0 and `disposition` NULL on all 226 rows — not because
+none exist but because nothing ever got through to ask. What changes is that the app can sort
+them, instead of showing one undifferentiated *unknown*.
+
+**Files.** `app/server/services/proxies.py` (both halves resolved in `_as_value`), and
+`tests/test_the_probe_dials_what_the_account_dials.py` — five tests, three of which fail on the
+old code, one of them stating the property directly: whatever the account would dial with, the
+probe dials with.
+
+**Left open.** That the exits *authenticate* is still unproven — it needs a real dial with the
+vault unlocked, which is the operator's passphrase. If the 208 flip to `reachable` on the next
+sweep, they were fine all along.
+
+---
+
+## 191 · 2026-09-08 — The price on the button reaches the record, and the books
+
+**Asked:** *"ok what next go and built"* — the build sequence, Phase 1, which SESSION §188 had
+written up and deliberately not implemented.
+
+**What was wrong.** BOT - STAR never puts an amount in message text. Its receipt names the
+number and the *button underneath* names the money; its credit, hours later, names no figure at
+all. The gateway has always read button labels — `telethon_gateway` fills `Message.buttons` from
+`reply_markup` — and `store_buyer_messages` dropped them, because `buyer_messages` had a `text`
+column and nowhere to put a button. The one place this buyer ever states a price was the one
+thing the record did not keep, and all 144 of its sales read `price_source = "unstated"`, $0.00.
+
+**Confirmed against the operator's own chat export**, pasted mid-session. Six of six real
+shapes parse: the receipt (`received`, and no price — because a *text* export drops the button
+too, which is the bug seen from the outside), `🎉 Congratulations, number … confirmed` (`sold`),
+the session-removed refusal (`rejected`, with its phone), `- Enter the code sent to the number …`
+(`code_requested`), and the `/coin` balance block (840c).
+
+**And the record settles the `/cap` question.** 91 asks; **one** answered — 2026-08-10
+13:58:34Z, the numbered list — and **90 silent**, from 2026-08-11 to 2026-09-07. It did not stop
+today, and it did not stop because of anything done here.
+
+**The five steps.**
+
+* **1.1 — the buttons reach the record.** Migration `a7c3e5b91d24` adds
+  `buyer_messages.buttons` (JSON, nullable). `NULL` and `[]` are deliberately different facts:
+  null is *stored before this column existed, never looked at*, empty is *looked at, and there
+  were none*. `store_buyer_messages` uses that difference to fill in and re-annotate **only**
+  the rows a re-read genuinely adds something to — so the five-minute top-up does not clear
+  `reconciled_at` on every pass and send the whole record round again. `parse_event` takes the
+  buttons; `_annotate`, `_as_messages` and reconciliation's `Dated` carry them through.
+* **1.2 — a credit with no figure is booked at the buyer's own quote.** Where the buyer quoted
+  *this number* on its own receipt and its credit names nothing, that quote is the price, as
+  `price_source = "button"`. Never from the price list: a quote published today is not what was
+  paid three weeks ago. A credit that does name a figure still wins.
+* **1.3 — a silent bot is not a failed run.** `_ask` put *no reply* into `report.errors`, and
+  one error marks the whole run FAILED — so three runs a day went red for a buyer whose prices
+  were current, beside three buyers that had just updated. With a live channel it is a **skip**
+  with one deduped `no_reply` alert that retires itself the moment the bot speaks; with no
+  channel it still fails, because then the silence really does mean no prices.
+* **1.4 — one chat re-read in full.** `sync_seller_history(rescan=<buyer>)` ignores the `min_id`
+  cursor for one peer. The top-up already re-reads the newest fifty bubbles, so a *recent*
+  receipt fills its own buttons in unaided — the test had to be deepened past that window to
+  fail at all, which is itself the finding: only the older ones need this, and all 144 of
+  BOT - STAR's are older.
+* **1.5 — the screens.** Nothing bespoke was needed for the material part: *never priced* is
+  conditional on `revenue_cents == 0` and the *Not stated* filter keys off
+  `price_source == "unstated"`, so both become accurate the moment the data is right, and
+  `price_source` is not rendered as a word anywhere (the Source column is `sales.source`), so
+  no unmapped value can print raw the way `paste` does. The one bespoke sentence — BOT - STAR's
+  card naming its channel as the source — is batched with Phase 5's frontend work so the
+  browser is closed for `npm run build` once rather than twice.
+
+**Files.** `app/server/migrations/versions/a7c3e5b91d24_the_price_is_on_the_button.py`,
+`app/server/infra/models.py`, `app/server/domain/buyer_messages.py`,
+`app/server/services/buyer_history.py`, `app/server/services/reconciliation.py`,
+`app/server/services/price_sync.py`, and three new test files.
+
+**Left open.**
+
+* **A duplicate refusal carries no phone.** `⚠️ ⚠️ Error, the number is already registered.`
+  parses as `duplicate` and names no number — it is only in the *preceding outgoing message* —
+  and `_apply` skips any event with no phone, so every one of them is read and dropped.
+  Resolving it from the last outgoing message is the natural answer, and it is a new item.
+* **The 144 rows already on record** fill in as their receipts come back: the recent ones by
+  themselves, the rest on a `rescan`. Nothing here runs that automatically; it is one
+  deliberate read per buyer.
+
+---
+
+## 192 · 2026-09-08 — The ledger stops counting money it gave back, and a price stops flipping
+
+**Asked:** *"do eveyrthings anythings whats you need to complete"* — the build sequence,
+straight through. This is Phase 2 and the first two thirds of Phase 3.
+
+### Phase 2 — the money the ledger reports wrongly
+
+* **2.1 — a refused sale is not money.** `reporting.dashboard` summed `Sale.price_cents`
+  filtered on `sold_at` alone, and `BuyerOut.revenue_cents` did the same, so *Earned today*,
+  *Earned this week*, `sold_today` and every buyer card carried sales the buyer had already
+  taken back. `/sales/summary` has always excluded them — which is precisely why the tile and
+  the page it links to disagreed, and a dashboard that contradicts the page beneath it is worse
+  than one that is merely wrong.
+
+  **The two screens draw the line in different places, and the suite is what said so.** The
+  first cut excluded refused sales from the buyer card's *count* as well as its revenue, and
+  broke `test_the_buyers_card_knows_what_the_buyer_said_lately`, whose assertion had the
+  decision written on it: *"a refused sale is still a sale on the books"*. It is — it happened,
+  and the card has always counted it — but the money went back. So the card counts it and does
+  not bank it, with `refused_count` naming it outright beside the total; while the dashboard's
+  *Earned* and `sold_today` are a claim about **today's trading**, where a voided sale belongs
+  in neither. One row, two true readings, and a test that stopped the wrong one being
+  generalised across both.
+* **2.2 — a refusal does not rewrite a paid offer.** `refusals.apply` set
+  `verdict = REJECTED` and `price_cents = 0` *unconditionally*. The sale beside it was guarded
+  by `verified_at is None`, with the reason written on it — *"a credit already read is a fact,
+  and a later refusal does not unmake it"* — and the offer had no guard at all. So a late
+  refusal on a paid sale zeroed one half of a transaction and left the other half with its
+  money, permanently disagreeing, with nothing on any screen able to say which was right. The
+  offer now carries the same guard as the sale.
+* **2.3 — reconciliation knows what time it is.** `_find_offer` took the *newest* offer for a
+  `(buyer, phone)` pair and `_find_sale` the first — with no ordering at all, so "first" meant
+  whatever SQLite handed back. Both now choose by **proximity to the message's own timestamp**,
+  because the record is read backwards: `sync_seller_history` pages ninety days on the first
+  read of a chat, so the day a buyer is connected the app ingests three months of history in one
+  pass, every message arriving *now* and describing *then*.
+
+  Two consequences closed with it. A *Congrats* older than the account it names no longer sells
+  it — a number Telegram refuses leaves the inventory and comes back on the next import
+  (**D41**), so one phone is several accounts over time and a ninety-day-old credit is about a
+  copy that has already gone. And migration `b8d4f6a20c37` makes
+  `(buyer_id, account_phone)` unique on `sales`, which `_find_sale` had always assumed and
+  nothing enforced; two rows for one pair let a credit finalise the older while the newer stayed
+  *pending* for ever.
+
+  **Rehearsed against the operator's own database before it was written**, as the plan asked:
+  904 sales, **0 duplicate groups**, so it applies with no repair step. A database that did
+  carry duplicates fails the migration rather than silently keeping one — choosing which of two
+  sales to destroy is not a migration's decision.
+
+### Phase 3 — prices that do not lie
+
+* **3.1 — a price stops flipping twice an hour.** `_upsert` overwrote whatever was there
+  regardless of source or age, and the hourly pass replays a seven-day channel window *before*
+  it asks the bot, so any country where the two disagreed oscillated: two `buyer_price_history`
+  rows an hour that looked like real moves, and a fresh `price_drop` alert every time with no
+  dedup at all. **D26** described behaviour the code did not have. It does now: an observation
+  older than the one on record never wins; the bot's own list outranks a channel inside its
+  refresh window, because a direct answer outranks a headline; and that authority **expires**,
+  so a stale list gives way to a fresh post — which is exactly BOT - STAR, silent since 10
+  August while its channel keeps 59 countries current. One open `price_drop` per buyer and
+  country closes §131's finding of **972 alert rows in thirty-four minutes**.
+* **3.2 — a short answer is not a withdrawal.** `_ask` ingests the bot's reply with
+  `full_list=True` and `_sweep_delisted` marks every country absent from it as delisted — the
+  right reading of a complete answer and a catastrophic reading of an incomplete one. TG-Lion's
+  list measures 3,843 UTF-16 units against Telegram's 4,096 cap on one message: about thirteen
+  more countries and it splits, at which point half the buyer's countries are delisted every
+  hour and relisted the next. The sweep is refused when a reply carries under 60% of what the
+  buyer was publishing, with one deduped `short_list` alert so a *real* withdrawal is not hidden
+  by the guard.
+
+  **The floor on that guard was found by the suite, not by reading.** The first version broke
+  three delisting tests in `test_p2_pricing_routing.py`: a buyer publishing two countries and
+  dropping one is ordinary trading, and guarding it would hide the very withdrawal the sweep
+  exists to notice. The guard now applies only to lists of ten or more — a list short enough to
+  sit well inside Telegram's cap cannot have been truncated by it. The asymmetry is worth
+  naming: delisting wrongly is recovered on the next whole answer, while *failing* to delist
+  keeps the app offering stock a buyer has stopped taking, which costs a run.
+
+**Files.** `app/server/services/reporting.py`, `app/server/api/routes/buyers.py`,
+`app/server/services/refusals.py`, `app/server/services/reconciliation.py`,
+`app/server/infra/models.py`, `app/server/services/pricing.py`, migration
+`b8d4f6a20c37_one_number_one_sale_per_buyer.py`, and three new test files.
+
+**On the commits.** These went in as three, split along clean file boundaries rather than one
+per phase. `reconciliation.py` carries nine hunks with Phase 1 and Phase 2 genuinely
+interleaved, and `models.py` carries a column from each; separating them would have meant
+hand-editing production code purely for the shape of the history. The lesson for the next run
+is the ordering, not the split: **gate and commit a phase before starting the next one.**
+
+* **3.3 — one dead channel is a partial result, not a failed run.** Three faults on one path.
+  `ChannelPrivateError` was mapped in `read()` and **not** in `history()`, so the price path
+  raised Telethon's own class and the one sentence an operator can act on — *this account no
+  longer has access* — never reached a screen. The whole run went FAILED although the other
+  channel had just parsed a price, which is §188's dishonesty from a different direction. And
+  there was nowhere to record the failure, so a channel the account has been removed from was
+  dialled again sixty seconds later, for ever — and when the entity is not cached that path
+  calls `get_dialogs(500)`, the very request that earns flood waits.
+
+  Migration `c1a7e3f95b62` adds `buyer_channels.last_error` and `retry_after_at`. A refused read
+  is now a **skip** carrying the reason, written onto the channel so a screen can say *why* a
+  feed is quiet, and backed off an hour. Both columns clear on the first successful read, so a
+  channel that recovers retires its own notice — the same self-retiring shape as `parse_failed`
+  and `no_reply`. The wait is set only by a real attempt, so a pass that skipped the channel
+  does not extend it.
+
+**Left open.** Nothing in Phase 3.

@@ -33,7 +33,14 @@ from ..domain.errors import ConflictError
 from ..domain.states import SellerRole, SyncRunStatus
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
-from ..infra.models import AccountConversation, Buyer, BuyerChannel, SellerAccount, SyncRun
+from ..infra.models import (
+    AccountConversation,
+    Buyer,
+    BuyerChannel,
+    PriceAlert,
+    SellerAccount,
+    SyncRun,
+)
 from ..infra.telegram import Message, PinnedPeer, VerifyOutcome, get_gateway
 from . import app_settings, pricing, sync_runs
 from .sellers import seller_session_path
@@ -396,6 +403,8 @@ def _price_targets(session: Session) -> list[dict]:
                         # read without joining it — but only by name, because a bare id needs
                         # an access hash the account only has after seeing the channel.
                         "handle": c.invite_or_handle or "",
+                        # When it is worth dialling again, after a read it refused.
+                        "retry_after_at": c.retry_after_at,
                     }
                     for c in channels
                     if c.channel_peer_id
@@ -442,8 +451,11 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
 
     text = "\n".join(m.text for m in list_replies if m.text)
     if not text.strip():
-        report.errors.append(f"{target['key']}: no reply to {command}")
+        _no_reply(target, command, report)
         return
+
+    # It answered. Anything we said about its silence is history.
+    _retire_no_reply(target["key"])
 
     # A price *command* returns the buyer's whole list, so a country's absence from it
     # means they have stopped buying — worth recording. A channel post or a paste is not
@@ -462,6 +474,114 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
         )
         return
     report.asked.append(target["key"])
+
+
+def _no_reply(target: dict, command: str, report: SyncReport) -> None:
+    """A bot that says nothing is only a failure when nothing else is speaking for it.
+
+    BOT - STAR stopped answering ``/cap`` on 2026-08-10 and was asked ninety more times with no
+    reply at all. Nothing was lost — its price channel carried 59 countries current to the hour
+    the whole time — but every pass put the silence in ``report.errors``, and one error marks
+    the whole run FAILED. Three runs a day went red for a buyer whose prices were fine, beside
+    three buyers that had just updated. A run that cries wolf is one nobody reads, and the next
+    real outage goes unread with it (SESSION §188).
+
+    So: with a live channel it is a **skip**, said plainly, with one deduped alert that retires
+    itself the moment the bot speaks. With no channel it is still an error, because then the
+    silence really does mean no prices.
+    """
+    if not target.get("channels"):
+        report.errors.append(f"{target['key']}: no reply to {command}")
+        return
+    report.skipped.append(
+        f"{target['key']}: no reply to {command} — its price channel is carrying the prices"
+    )
+    _raise_no_reply(target["key"], command)
+
+
+def _raise_no_reply(buyer_key: str, command: str) -> None:
+    """One open alert per buyer, not one per pass — the discipline ``parse_failed`` uses."""
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == buyer_key))
+        if buyer is None:  # pragma: no cover - deleted mid-pass
+            return
+        already = session.scalar(
+            select(PriceAlert.id).where(
+                PriceAlert.buyer_id == buyer.id,
+                PriceAlert.code == "no_reply",
+                PriceAlert.acknowledged_at.is_(None),
+            )
+        )
+        if already is None:
+            session.add(
+                PriceAlert(
+                    buyer_id=buyer.id,
+                    code="no_reply",
+                    detail=(
+                        f"{buyer.display_name} has not answered {command}; its prices are "
+                        f"coming from its channel"
+                    ),
+                )
+            )
+
+
+def _retire_no_reply(buyer_key: str) -> None:
+    """Acknowledge the open silence alert, now that the bot has answered."""
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == buyer_key))
+        if buyer is None:  # pragma: no cover - deleted mid-pass
+            return
+        retired = 0
+        for alert in session.scalars(
+            select(PriceAlert).where(
+                PriceAlert.buyer_id == buyer.id,
+                PriceAlert.code == "no_reply",
+                PriceAlert.acknowledged_at.is_(None),
+            )
+        ):
+            alert.acknowledged_at = utcnow()
+            retired += 1
+        if retired:
+            log.info("prices.no_reply_retired", buyer=buyer_key, retired=retired)
+
+
+#: How long a channel that refused a read is left alone. Long enough that a removed channel
+#: costs one request an hour instead of sixty, short enough that being re-added is noticed the
+#: same morning.
+CHANNEL_BACKOFF = timedelta(hours=1)
+
+
+def _channel_in_backoff(channel: dict, target: dict, report: SyncReport) -> bool:
+    """Whether this channel is still waiting out a failure, and should not be dialled."""
+    until = channel.get("retry_after_at")
+    if until is None or until <= utcnow():
+        return False
+    report.skipped.append(
+        f"{target['key']} channel {channel['title'] or channel['peer_id']}: "
+        f"waiting until {until:%H:%M} before trying again"
+    )
+    return True
+
+
+def _channel_failed(channel: dict, target: dict, exc: Exception, report: SyncReport) -> None:
+    """One unreachable channel is a partial result, not a failed run.
+
+    The other buyers updated. Marking the whole pass FAILED because one feed is gone is the
+    same dishonesty as §188's silent bot from a different direction -- and a run that cries
+    wolf is one nobody reads. It is recorded as a skip, written onto the channel so a screen
+    can say why, and backed off so the request is not repeated every sixty seconds against
+    something that will never answer.
+    """
+    label = channel["title"] or channel["peer_id"]
+    detail = str(exc)[:300]
+    report.skipped.append(f"{target['key']} channel {label}: {detail}")
+    log.warning("price_sync.channel_unreadable", buyer=target["key"], channel=label, error=detail)
+    with session_scope() as session:
+        row = session.get(BuyerChannel, channel["id"])
+        if row is not None:
+            row.last_error = detail
+            # Not restarted by a pass that never dialled: only a real attempt sets the clock.
+            row.retry_after_at = utcnow() + CHANNEL_BACKOFF
 
 
 async def _ask_balance(
@@ -533,6 +653,9 @@ async def _listen(
     incremental: bool = False,
     seller_id: int | None = None,
 ) -> None:
+    if _channel_in_backoff(channel, target, report):
+        return
+
     # `kind` matters: without it Telethon reads a bare id as a *user* and a channel read fails
     # against a cold entity cache. The column is literally `channel_peer_id`, so we always knew.
     peer = PinnedPeer(peer_id=channel["peer_id"], handle=channel.get("handle", ""), kind="channel")
@@ -548,7 +671,7 @@ async def _listen(
     try:
         messages = await client.history(peer, limit=limit, since=since)
     except Exception as exc:
-        report.errors.append(f"{target['key']} channel {channel['title']}: {exc}")
+        _channel_failed(channel, target, exc, report)
         return
 
     # Every post read is also kept, post by post with its real date — the channel's record,
@@ -585,6 +708,9 @@ async def _listen(
         if row is not None:
             row.last_parsed_at = utcnow()
             row.last_post_at = utcnow()
+            # It answered. The notice about it retires itself, like `parse_failed` before it.
+            row.last_error = None
+            row.retry_after_at = None
 
 
 def _ingest(

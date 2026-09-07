@@ -11,6 +11,7 @@ job, and it uses operator-editable markers on top of these facts.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -275,7 +276,27 @@ _BOTSTAR_SESSION_GONE = re.compile(
 )
 
 
-def parse_event(text: str) -> BuyerEvent | None:
+#: BOT - STAR's offer, and the only place that buyer ever names one: the label of the inline
+#: button under its receipt - ``[ You will get 0.32$ ]``. Deliberately narrow. The same markup
+#: carries *Cancel*, *Help* and a balance button, and reading money off any label that happens
+#: to contain a currency mark would book a buyer's running total as the price of one number.
+_BUTTON_OFFER = re.compile(r"you\s+will\s+(?:get|receive)\b(?P<amount>[^\n]{0,24})", re.I)
+
+
+def button_price_cents(buttons: Sequence[str] | None) -> int | None:
+    """The offer a buyer states on an inline button, or ``None``.
+
+    ``to_cents`` requires a currency mark, so a label carrying a bare number - *Send 5* - is
+    not money and does not become a price. "No price" and "free" stay different facts.
+    """
+    for label in buttons or ():
+        match = _BUTTON_OFFER.search(str(label))
+        if match is not None and (cents := to_cents(match.group("amount"))) is not None:
+            return cents
+    return None
+
+
+def parse_event(text: str, buttons: Sequence[str] | None = ()) -> BuyerEvent | None:
     """Read one buyer message. Returns ``None`` when it says nothing about an account.
 
     Order matters here for the same reason it matters in the classifier: a *blocked*
@@ -453,9 +474,14 @@ def parse_event(text: str) -> BuyerEvent | None:
         )
 
     if (m := _BOTSTAR_RECEIVED.search(raw)) is not None:
+        # The amount is never in the text. It is the label of the button underneath, and this
+        # is the only moment this buyer ever states what one number is worth - its credit,
+        # hours later, names no figure at all. A quote, not a credit: the RECEIVED branch puts
+        # it on ``offer.quoted_price_cents``.
         return BuyerEvent(
             EventKind.RECEIVED,
             normalise_phone(m.group("phone")),
+            price_cents=button_price_cents(buttons),
             detail="acknowledged; pays once our session is gone and the button is pressed",
             raw=raw,
         )

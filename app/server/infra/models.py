@@ -706,6 +706,13 @@ class Sale(Base):
 
     __tablename__ = "sales"
 
+    __table_args__ = (
+        Index("uq_sales_buyer_account_phone", "buyer_id", "account_phone", unique=True),
+    )
+    """One number, one sale, per buyer. ``_find_sale`` always assumed this and nothing
+    enforced it; two rows for one pair left a credit finalising the older and the newer
+    pending for ever (migration ``b8d4f6a20c37``)."""
+
     id: Mapped[int] = mapped_column(primary_key=True)
     offer_id: Mapped[int | None] = mapped_column(
         ForeignKey("offers.id", ondelete="SET NULL"), unique=True
@@ -862,6 +869,15 @@ class BuyerChannel(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_post_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     last_parsed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    """Why the last read failed, in the app's own words. Kept so a screen can say *why* a feed
+    is quiet rather than merely that it is."""
+    retry_after_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When this channel is worth dialling again. A channel the account has been removed from
+    raised the same error every sixty seconds with nothing to back off against -- and when the
+    entity is not cached that path calls ``get_dialogs(500)``, which is how flood waits are
+    earned. Both columns clear on the first successful read, so a recovered channel retires its
+    own notice."""
 
 
 # --------------------------------------------------------------------------
@@ -896,6 +912,14 @@ class BuyerMessage(Base):
     sent_at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
     outgoing: Mapped[bool] = mapped_column(Boolean, default=False)
     text: Mapped[str] = mapped_column(Text, default="")
+    buttons: Mapped[list | None] = mapped_column(JSON)
+    """The inline-button labels this message carried, in the order they were drawn.
+
+    BOT - STAR states its offer nowhere else: the receipt names the number and the *button*
+    names the money (``You will get 0.32$``). ``NULL`` and ``[]`` are different facts here —
+    null is *stored before this column existed, never looked at*, and empty is *looked at, and
+    it carried none*. ``store_buyer_messages`` uses that difference to re-annotate only the
+    rows a re-read genuinely adds something to."""
     event_kind: Mapped[str | None] = mapped_column(String(24))
     """What the message *is*, read by ``domain/buyer_messages.parse_event`` at storage time:
     ``sold`` · ``received`` · ``rejected`` · ``blocked`` · ``frozen`` · ``full`` ·

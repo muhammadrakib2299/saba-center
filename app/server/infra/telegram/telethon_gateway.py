@@ -752,10 +752,18 @@ class TelethonSellerSession:
     ) -> list[Message]:
         # `min_id` is Telegram's own cursor: the server returns only what is newer than it, so
         # a top-up that has everything on record costs one request that comes back empty.
+        from telethon import errors
+
         kwargs: dict = {"limit": limit}
         if after_id:
             kwargs["min_id"] = int(after_id)
-        messages = await self._fetch(peer, **kwargs)
+        try:
+            messages = await self._fetch(peer, **kwargs)
+        except (errors.ChannelPrivateError, errors.ChatForbiddenError) as exc:
+            # `read()` has always said this in the app's own words; the price path raised
+            # Telethon's own class instead, so the one sentence an operator can act on --
+            # "this account no longer has access" -- never reached a screen.
+            raise TelegramError("This account no longer has access to that chat.") from exc
         out = [_to_message(m, peer.peer_id, outgoing=bool(m.out)) for m in reversed(messages)]
         if since is not None:
             # Bound by time rather than by count: a channel posting sixty times a day is read

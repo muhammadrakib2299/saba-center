@@ -38,6 +38,14 @@ export const SERIES = [
 export type Point = {
   label: string;
   value: number;
+  /** The stable key behind the label, when the two differ.
+   *
+   *  A slice is drawn by its `label` and acted on by what it *is*. While those were the
+   *  same string, every caller had to print the database's own word — which is how the
+   *  Dashboard's donut came to say "Quarantined" about accounts the rest of the app calls
+   *  *set aside*. Give the point a name to show and an id to click, and neither has to
+   *  compromise. */
+  id?: string;
   hint?: string;
   /** What to print instead of `format(value)`.
    *
@@ -363,12 +371,17 @@ export function HBars({
           className="group flex items-center gap-2"
           title={point.hint ?? `${point.label}: ${format(point.value)}`}
         >
+          {/* A flex row, so a leading flag is separated from the label.
+              Both used to sit inline in one `truncate` span with nothing between them, and
+              JSX puts no space between adjacent expressions — so the flag's right edge met
+              the first letter, and its `ring-1` (a shadow, which takes no layout) painted
+              over it. The country chart read "🇵🇱PL" with the P under the flag. */}
           <span
-            className="shrink-0 truncate text-[11.5px] text-muted"
+            className="flex shrink-0 items-center gap-1.5 text-[11.5px] text-muted"
             style={{ width: labelWidth }}
           >
             {leading?.(point)}
-            {point.label}
+            <span className="min-w-0 truncate">{point.label}</span>
           </span>
           <div className="h-[13px] min-w-0 flex-1 overflow-hidden rounded-[3px] bg-sunken">
             <div
@@ -507,33 +520,52 @@ export function Sparkline({
   height = 26,
   color = "var(--c-accent)",
   fill = "var(--c-accent-soft)",
+  baseline = "zero",
 }: {
   values: number[];
   height?: number;
   color?: string;
   fill?: string;
+  /**
+   * What the bottom of the box means.
+   *
+   * `zero` — the floor is nothing, so the height of the line is the size of the quantity.
+   * Right for money: a day that earned nothing should read as nothing.
+   *
+   * `range` — the floor is the series' own low, so the shape of the line is the shape of
+   * the change. Right for a price, which never goes to zero: against a zero floor thirty
+   * flat closes at $1.70 drew the line hard against the ceiling and filled everything under
+   * it, so eleven of seventeen countries in the Prices matrix showed an identical solid
+   * slab in a column headed *Trend*. A block is not a trend; it is the absence of one, and
+   * that case is now drawn as what it is — one flat line, no fill.
+   */
+  baseline?: "zero" | "range";
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
-  const max = Math.max(1, ...values);
-  const min = Math.min(0, ...values);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const flat = baseline === "range" && high === low;
+  const max = baseline === "range" ? high : Math.max(1, ...values);
+  const min = baseline === "range" ? low : Math.min(0, ...values);
   const span = max - min || 1;
 
   const points = values.map((value, index) => {
     const x = values.length === 1 ? width : (index / (values.length - 1)) * width;
-    const y = height - ((value - min) / span) * (height - 3) - 1.5;
+    const y = flat ? height / 2 : height - ((value - min) / span) * (height - 3) - 1.5;
     return [x, y] as const;
   });
 
   const line = smooth(points);
-  const area = points.length
-    ? `${line} L${points[points.length - 1][0]},${height} L${points[0][0]},${height} Z`
-    : "";
+  const area =
+    points.length && !flat
+      ? `${line} L${points[points.length - 1][0]},${height} L${points[0][0]},${height} Z`
+      : "";
 
   return (
     <div ref={ref} className="w-full" style={{ height }}>
       {width > 0 && points.length > 1 && (
         <svg width={width} height={height} aria-hidden="true">
-          <path d={area} fill={fill} />
+          {area && <path d={area} fill={fill} />}
           <path
             className="draw"
             d={line}

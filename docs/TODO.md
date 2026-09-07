@@ -7,7 +7,10 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-06** (SESSION.md §175 — **the page shows the accounts the app holds**:
+Last updated: **2026-09-07** (SESSION.md §182 — **the screens read in the operator's words**:
+the Prices page reordered so the matrix leads, the Inventory row halved in height, the Activity
+log written in English rather than in audit codes, and eight defects found by looking at the
+running app. §175 — **the page shows the accounts the app holds**:
 *All Accounts* on Sales, the Dashboard and the CSV export mean every account the app holds;
 sales through accounts since deleted stay on the books and off the page. §174 — **a window
 that ended says when**: the Sales
@@ -333,6 +336,41 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 > | **The laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
 > | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | **Read from the database on 2026-09-03**, not written from memory. **31 accounts** — 17 sold, 7 quarantined by a hand-recorded fate (5 *dead*, 2 *frozen*), 3 sellable, 3 unverified, 1 locked by 2FA — and **0 ready to sell**: all three sellable accounts are blocked on `alive`, from a dial that failed at 09:47–10:07 while their exits dialled reachable at 14:50. Live stock is 🇫🇯 3 · 🇸🇿 4 · 🇧🇷 4 · 🇬🇧 1 · 🇻🇪 2. **9 imports** — all seven `Active` batches plus `Two` — offered 209 pairs and admitted 31; **179 numbers (358 files) sit in quarantine**, refused by Telegram. **659 sales, $374.54**, of which **16 were sold by this app** on 2026-09-02; 827 offers stay unattributed by design. Two sellers were connected (`+8801611345818` *Md. Rakib* `@Mdrakib5561`, `+8801338141680` *Adip Mahmud* `@Apdm1`) and **both were disconnected at 15:03 on 2026-09-02**, so prices are going stale and the bell reads *No Telegram account is connected*. `config.safe_mode` is **`false`** in `settings`. Source pairs: `D:\projects\SB Pro\Telegram Accounts\Active\` — **209 `.session` files** across seven batches, which the importer cannot read as one folder (see below) | `e4b7a2c19f36` — at head, 36 revisions |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
+
+---
+
+## 🟠 Left open by the UI pass (SESSION §182)
+
+- [ ] **The copy pass is one page in, not finished.** The operator asked for *simple English,
+      short text, but meaningful* across the app. §182 did it on the Activity log (61 actions in
+      words, the worker's lease as *this app*) and on the Inventory row. What is still written
+      in the app's older, longer voice: the Buyers cards, the import wizard, the run console,
+      the readiness sentences, the settings rows. The Activity log is the model to hold them to.
+- [ ] **The Buyers cards truncate their descriptions with no way to read the rest.** *"Reads the
+      number, acknowledges it, and pays only once our session is gone: 'To confirm the account,
+      please l…"* — the sentence that says how a buyer settles, cut mid-word, with no hover and
+      no expander.
+- [ ] **Two tables are wider than the window at 1270px**, so their last column renders half-cut
+      under the pinned Actions column: Sales (`Window`) and the Inventory **Sold** tab (`Source`,
+      `Sold`, `Note` — 1,759px of columns in 1,369). Which columns give way is the operator's
+      call; the options are per-column breakpoints, or narrowing `Country` (208px) and `Number`
+      (212px), which buys back ~150px without losing a column.
+- [ ] **The worker writes its lease id as the audit actor.** `worker.worker_id()` —
+      `DESKTOP-IPQ2GLC:16368`, a hostname and a pid — is passed as `owner=` to the services,
+      which write it to `audit.actor`. §182 translates it for display (*this app*), which is the
+      right place for a display concern, but the row itself would read better with `worker` in
+      the actor and the lease in the payload. `audit.py`'s own docstring already says background
+      work sets `scheduler`, `worker`, `system`.
+- [ ] **A chart of one flat line spends a whole panel on a ±7¢ band.** With only hours of
+      `buyer_price_history` for a country, `fitContent()` fits to that span and lightweight-charts
+      auto-scales the axis around a single value — which is what the operator's *What Iraq is
+      worth* looked like. Verified not to be a rendering fault: seeded with five days it draws
+      three correct stepped lines. Worth a floor on the visible range, or a word when there is
+      too little history to plot.
+- [ ] **The arrow labels on the price chart read ambiguously.** An arrow sits at the step it
+      annotates and carries the *new* price, so at a glance it reads as labelling the plateau
+      below it. Putting the **change** on the arrow rather than the new price would say what an
+      arrow is for.
 
 ---
 

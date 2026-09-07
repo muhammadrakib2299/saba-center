@@ -306,7 +306,7 @@ function PeopleTab() {
             />
           }
           footer={
-            <Pagination page={page} pages={pages} total={total} pageSize={PAGE_SIZE} onPage={setPage} unit="person" />
+            <Pagination page={page} pages={pages} total={total} pageSize={PAGE_SIZE} onPage={setPage} unit="person" units="people" />
           }
         />
       </Panel>

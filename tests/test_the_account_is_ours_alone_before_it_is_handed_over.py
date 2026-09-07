@@ -475,7 +475,11 @@ def test_readiness_says_what_will_happen_not_what_we_cannot_do(selling_world, mo
             c for c in readiness.for_account(session, account).checks if c.key == "other_sessions"
         )
     assert check.ok is False
-    assert "can sign them out from" in check.detail
+    assert "can sign it out from" in check.detail
+    # One device is one device. This read "1 other session(s) ... sign them out", which is a
+    # plural nobody writes by hand and a pronoun that disagrees with the count in front of it.
+    assert "session(s)" not in check.detail
+    assert "1 other device signed in" in check.detail
 
     _setting(monkeypatch, "TGSELL_OFFER_SHARED_ACCOUNTS", "true")
     with session_scope() as session:

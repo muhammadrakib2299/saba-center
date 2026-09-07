@@ -554,7 +554,11 @@ function HistorySummaryPanel({
   return (
     <Panel
       title="Buyer history on record"
-      hint={data && !empty ? `${data.messages.toLocaleString()} messages · ${data.posts.toLocaleString()} posts` : undefined}
+      hint={
+        data && !empty
+          ? `${data.messages.toLocaleString()} ${data.messages === 1 ? "message" : "messages"} · ${data.posts.toLocaleString()} ${data.posts === 1 ? "post" : "posts"}`
+          : undefined
+      }
       icon={<Icon.History size={13} {...ICON} />}
       rise={4}
       busy={history.isFetching}
@@ -593,7 +597,7 @@ function HistorySummaryPanel({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12.5px] font-medium text-ink">{buyer.display_name}</p>
                 <p className="truncate text-[11px] text-faint">
-                  {buyer.messages.toLocaleString()} messages
+                  {buyer.messages.toLocaleString()} {buyer.messages === 1 ? "message" : "messages"}
                   {buyer.oldest_at && (
                     <>
                       {" · since "}
@@ -615,7 +619,8 @@ function HistorySummaryPanel({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12.5px] font-medium text-ink">{channel.title || channel.buyer_name}</p>
                 <p className="truncate text-[11px] text-faint">
-                  prices for {channel.buyer_name} · {channel.posts.toLocaleString()} posts
+                  prices for {channel.buyer_name} · {channel.posts.toLocaleString()}{" "}
+                  {channel.posts === 1 ? "post" : "posts"}
                   {channel.newest_at && (
                     <>
                       {" · last "}

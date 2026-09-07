@@ -180,23 +180,27 @@ def for_account(
         from . import possession
 
         endable = possession.endable_at(account, now=now)
+        # "1 other session(s)" is a plural nobody writes by hand. One device or several is a
+        # difference the reader can see, and the parenthesis makes them do the work instead.
+        device = "device" if others == 1 else "devices"
+        it = "it" if others == 1 else "them"
         if possession.policy_on() and endable is None:
             sessions_ok = True
             sessions_detail = (
-                f"{others} other session(s) at the last check — they are signed out right "
-                "before the number is handed over"
+                f"{others} other {device} signed in — signed out right before the number "
+                "is handed over"
             )
         elif possession.policy_on():
             sessions_ok = possession.shared_allowed()
             sessions_detail = (
-                f"{others} other session(s) — this session can sign them out from "
+                f"{others} other {device} signed in — this session can sign {it} out from "
                 f"{endable:%d %b %H:%M} UTC"
                 + ("; handed over shared until then (setting)" if sessions_ok else "")
             )
         else:
             sessions_ok = possession.shared_allowed()
             sessions_detail = (
-                f"{others} other session(s) were live at the last check — a buyer that "
+                f"{others} other {device} signed in at the last check — a buyer that "
                 "requires sole possession will refuse to verify this number"
             )
     report.checks.append(Check("other_sessions", "Other sessions", sessions_ok, sessions_detail))

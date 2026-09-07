@@ -186,22 +186,23 @@ Columns: select · # · **Registered & imported** (both in one cell) · **Number
 copy) · **Country** (flag + name + dial · ISO, marked when `ambiguous` — **R4**, with copy) ·
 Status · Ready · Health · **Worth** · **Note** · actions.
 
-**Registered & imported carries both halves of a date** (2026-09-05, §153), stacked (§154):
+**Registered & imported carries both halves of a date** (2026-09-05, §153), one line each
+since §182:
 
-    REG 05 Sep 2026        IMP 05 Sep 2026
-        12:30 · 2h ago         02:30 · 4h ago #4
+    REG 05 Sep 2026  2h ago
+    IMP 05 Sep 2026  4h ago #4
 
 It had only the clock, which is the wrong half to keep alone: *2h ago* cannot be matched against
 a delivery folder, a line in a buyer's chat or another screen, and an absolute stamp alone makes
-the reader do the arithmetic this table exists to save them. The date leads because it is the
-one you compare; the time and the age sit under it in fainter type, for the glance that only
-wants freshness. `#4` is the import the account arrived in, so a whole batch traces back to its
-folder.
+the reader do the arithmetic this table exists to save them. `#4` is the import the account
+arrived in, so a whole batch traces back to its folder.
 
-On one line this needed **240px** of a table with no spare width. Stacked it is the **150px**
-the column always had — the same two facts, in a quarter of the room.
+**The clock to the minute went to the hover** (§182). It had a line of its own under each date,
+so two stamps became **four lines**, and four lines set the height of every row in the table.
+The date and the age are the two an operator scans a list for; `12:30` is the one you ask about
+a single account, which is what a tooltip is. The column is still the **150px** it always was.
 
-**Worth says three things** (2026-09-05, §152), where it used to say one price and one name:
+**Worth is the price and who pays it**, on one line (§182):
 
 * **The price**, at the best live offer for that country.
 * **Who pays it — all of them.** Buyers tie: three pay $1.00 for Germany, and naming whichever
@@ -209,8 +210,23 @@ the column always had — the same two facts, in a quarter of the room.
   Worse, filtering by *best buyer* hid the row from the two who would pay exactly the same. Ties
   are drawn together with a `=`, and the filter matches **any** of them (`filterValue`, a column
   may match on several values now).
-* **The next best**, underneath. One number cannot answer *what is this country still worth if
-  that buyer fills up*, and that question had nowhere to be asked.
+* **The next best is on the hover.** It had a third line of its own — `then $0.90 TG_Lion` —
+  from §152 to §182. *What is this country still worth if that buyer fills up* is a real
+  question and it is not worth a third of the table: three lines in one cell set every row in
+  the table to **83px**, so fourteen accounts showed seven. On the hover it sits beside the tie
+  and the exact figures, where that question is actually asked.
+
+**Health is one line** (§182): the liveness stamp, the exit as a coloured dot, and when it was
+last proved. The exit had a line to itself reading `● exit ok` — five characters and a colour
+given a whole row of height, when the dot alone already carries the answer (green, amber, red,
+grey) and the word is on its hover.
+
+**Status stopped repeating the Ready column** (§182). A sellable account with another device on
+it drew a second line under its stamp reading `shared · from 12:24 AM Se…` — the same fact as
+the *ANOTHER DEVICE* pill one cell to the right, in a 130px box that truncated it mid-month. One
+column owns the blocker, and the clock it turns on is on that pill's own hover.
+
+Together: **83px a row → 51px**, and fifteen rows visible where seven were.
 
 The names are **short names** (`buyers.short_name`), because `TG-LioN | API` truncates to
 `TG-LioN | A…` in this cell — the one place a buyer is read most often was the one place it
@@ -718,13 +734,32 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
 
 *New screen, and the reason revenue moves.*
 
-- **Price moves** (2026-09-06, **D64** → **D67**, §169 → §172). Above the matrix, on the left:
+**The order of the page is the order of the questions** (§182). How fresh are these prices (the
+strip in the header), **what is each country worth and to whom** (the matrix, which fills the
+window and scrolls in place), and then why — what moved, and what one country has done (the pair
+below, at a fixed height). The window does not scroll, which is what every other screen in this
+app already does.
+
+It ran the other way until §182: the feed and the chart came first at 2/5 and 3/5 of the width,
+the matrix sat under them at a fixed 520px, and the page scrolled to reach it. On the operator's
+own 1270px window that put a repeating feed and a chart of one flat line in **1,340 pixels above
+a three-row answer table** — the page's reason was the part you had to scroll for. Nothing was
+removed: both live sections are still here, at the same eye level as the table. Below `xl` the
+pair stacks full-width rather than splitting, because a 330px feed has no room for a country
+name.
+
+- **Price moves** (2026-09-06, **D64** → **D67**, §169 → §172). Below the matrix, on the left:
   a feed of every move a buyer made in the window, newest first, one line each — the buyer,
   the country, the new price stamped ▲ green or ▼ red, the old one struck through, the
   difference, how long ago — under a count per buyer and a bar per day, in a panel of fixed
   height that scrolls (the page grew with the list, the operator said; 300 px since §176, down
-  from 440, because the pair took most of the screen and the matrix sat under the fold). A
-  click traces that
+  from 440, because the pair took most of the screen and the matrix sat under the fold). **The
+  country leads the row and the buyer is its coloured dot** (§182): the buyer held the widest
+  fixed slot on the left, truncated to `NewOne Rece…`, and on a real week's feed it is the
+  *least* varying thing in the list — thirty-eight consecutive rows opened with the same clipped
+  string while the country read `U.S. Virgi…`, `The Dem…`, `Madagas…`. When the panel narrows
+  the buyer's name goes first and the struck-out old price second; the country never gives up a
+  pixel. A click traces that
   country. Fed by `GET /prices/moves`, refetched the moment the stream says `price.updated`,
   so a move lands here within seconds; the window (24h · 7d · 30d · 90d) is shared with the
   chart beside it. It was drawn first as a monitor strip — a spike per move on a flat line
@@ -736,8 +771,13 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
   crosshair that names every buyer's price at the hovered moment, wheel-zoom and drag-pan,
   dates and clock times on the time scale. The theme is read from the CSS variables at mount
   and again on every theme change, because a canvas cannot inherit them. The country is the
-  one moving most in the window; the four most active are chips, the rest a list, and
-  **clicking a matrix row, or a move in the feed, traces that country**. The sales made there
+  one moving most in the window; the **two** most active are chips, the rest a list behind
+  *More…*, and **clicking a matrix row, or a move in the feed, traces that country**. Four chips
+  and a full-width select were sized for a panel holding three fifths of the page; this one
+  holds half, and on a 1270px window they left the panel's title **no width at all** (§182). Its
+  hint went with them: the header had 38 pixels of the 543 it needed, so it rendered as the word
+  *each* and an ellipsis — and the footer below already names every buyer, its price and its
+  move. The sales made there
   are counted in the footer and left to the Sales page; dotting them on the line was part of
   what made the old chart unreadable.
 - **No alerts strip.** A *Needs a look* list of unreadable price lines stood here for an
@@ -750,7 +790,18 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
   price that moved in the last day, with from → to and when in the tooltip — built
   2026-09-05, **D58**).
 - Per-country history sparkline — the *Trend* column, thirty daily closes of the best
-  buyer's price — and **click the row to trace it above** (§169).
+  buyer's price — and **click the row to trace it above** (§169). It **scales to its own range**
+  (§182): against a floor of zero, thirty flat closes at $1.70 drew the line hard against the
+  ceiling and filled everything under it, so eleven of seventeen countries showed an identical
+  solid slab in a column headed *Trend*. A block is not a trend; a price that did not move is
+  now one flat line with no fill. (The Dashboard's revenue sparkline keeps the zero floor, where
+  a day that earned nothing should read as nothing.)
+- **Best names the buyer** (§182), not the row in the database. It printed `row.bestBuyer`
+  straight, so the cell read `tg_get2` two columns along from a heading that reads *TG GET*.
+- **No totals row.** *Country* was the only column that defined one and what it defined was the
+  word "Total", so the table ruled a double line under eleven empty cells (§182). Prices do not
+  add; the one true aggregate — how much of this matrix is reachable today — is in the footer,
+  where it always was.
 - **Opens on the countries we hold stock in**, with *All* one click away; a country nobody
   has priced readably shows *unreadable*, never `$0.00`.
 - **Live.** The page refetches every thirty seconds and the moment the server reads a new
@@ -771,6 +822,19 @@ it into a live-price screen made a current-price surface read as half a stock re
 
 ### 4.5 Sales
 
+- **By buyer, and by country** is tall enough for what it draws (§182). It was pinned to the
+  164px of the revenue chart beside it while holding up to four buyers, a rule and six
+  countries — about 243 — so on the operator's own books it clipped: a scrollbar down the side
+  and the country half cut through the middle of a row, which reads as a rendering fault rather
+  than as a list that continues. Both panels are one 244px band now, and the chart took the
+  extra height rather than leaving it empty. Its two halves also share **one label gutter**, so
+  a bar in the top half and a bar in the bottom start at the same x — they had 78 and 62, and
+  no comparison across the hairline between them was honest.
+- **The account picker carries the number and the count** (§182): `Rakib · main · 88017…678 ·
+  126`. It printed the label alone, and a label is the account's own Telegram profile name,
+  which its owner is free to set to anything — on the operator's books one of them rendered as
+  two dots, so the control saying whose ledger you are reading said nothing at all. The masked
+  number is the one name an account cannot fail to have.
 - A date range that is **always visible and always applied** (**C8**), **defaulting to three
   days** — again, since 2026-09-06 (§169), at the operator's request. §141 had moved it to
   *All* so the page read as the record rather than an empty ledger (three days was 79 of 734
@@ -1270,6 +1334,38 @@ across name, email, address and browser, and a result segment with *Failed* one 
 needed — a team carries no permission of its own — and the operator made one team and could
 not say what it was for. A team is a label on the person now: a field on the Users drawer and
 the *Add person* dialog, a column, a `?team=` filter. `/teams` redirects to Users.
+
+### 4.12 Activity log
+
+The append-only record, server-paged and server-filtered, with a row opening on the payload
+verbatim. **It is read in the operator's words, not the database's** (2026-09-07, §182) — the
+audit row keeps every original string, and each of these has the raw value on the cell's hover,
+in the column filter, and in the drawer.
+
+| Column | What it shows |
+|---|---|
+| **When** | `06:19:42`, and the day in front of it when the row is not from today. |
+| **Action** | The event in words — *Prices read*, *Other devices signed out*, *Sold by hand*. |
+| **Entity** · **Subject** | What it was about. A buyer by its name, a row by `#id`, a number in full. |
+| **Actor** | The person, or *this app*, or *on a timer*. |
+| **Run** | Drawn only when a row on the page belongs to a run. |
+| **Detail** | The payload, empty keys dropped and the rest named as the operator names them. |
+
+Each of those replaced something that did not work on the operator's own log:
+
+* **`27m ago` on every row.** A burst of work writes twenty-five rows inside one minute, so
+  twenty-five rows read the same and none could be ordered or matched against anything off this
+  screen. The clock to the second does both, in less room; *how long ago* is on the hover.
+* **`DESKTOP-IPQ2GLC:16368` on 35 of 50 rows**, wrapped onto a second line. That is the
+  worker's **lease** — a hostname and a process id, the string that stops two workers claiming
+  one task — handed on as the actor. The lease is still on the row and in the drawer, where
+  *which worker* is a question asked about twice a year.
+* **`ACCOUNT.VERIFY UNREACHABLE`** — the database's name, shouted, with a dot in some codes and
+  a space in others. 61 actions carry words; anything unmapped still reads as words rather than
+  as a column name.
+* **`liveness: alive · availability: sellable · detail:`** — ending on a key with nothing after
+  it. A key with no value says less than no key at all.
+* **A `Run` column that was an em dash fifty times.**
 
 ## 5. Forms
 

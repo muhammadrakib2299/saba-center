@@ -15498,3 +15498,160 @@ edited the first time it is inconvenient is not a gate.
 **Still open.** GitHub CI has verified nothing since 21:01 on the 6th. When minutes return —
 1 October, or a spending limit, or Pro — the first thing worth doing is a plain re-run on `main`
 to confirm this section's arithmetic from the outside.
+
+## 182 · 2026-09-07 — The screens read in the operator's words
+
+**The operator:** *"explore the full projects, read all md files … try to find out gaps, bugs,
+errors"*, then — pointing at a screenshot of their own Prices page — *"think about the whole
+page, think about the table, think about boths live priceing section … how nicely showing the
+live pricing workflows"*, and later the sentence that decided the rest of the day: *"i tell user
+simple english words and user short type text so that look bater, but must it will be meaning
+texts."*
+
+Fourteen screenshots of the running app, on their machine, with their stock. Every defect below
+was found by looking at one — not by reading the source, which is why none of them had been
+found before.
+
+### Eight defects, and what each one actually was
+
+**The selection bar was off-centre by half its own width, on every screen.** `.slide-up`'s
+keyframes hold `transform: translate(-50%, 0)` under `animation-fill-mode: both`, while
+`-translate-x-1/2` writes Tailwind v4's **standalone `translate` property**. Two different
+properties, both applied, so the shift is −100%. The computed style says it plainly:
+`translate: -50%` *and* `transform: matrix(1,0,0,1,-213.789,0)`. At 1600px it merely looks
+wrong; at 820px it slides under the rail and clips the count, so *"22 selected"* reads *"2
+selected"*. One user, one keyframe.
+
+**Panel titles truncated before their hints did.** The `<h2>` and the hint were both
+`truncate` with equal flex-shrink, and flexbox shares a deficit in proportion to width — so the
+long hint took most of it and the short title still lost half of itself. The Prices page read
+**"Price ..."** and **"Wh..."**. A near-zero shrink factor says: compress the hint to nothing
+first, then start on the name of the panel. It is a ratio, not an amount, so a title with no
+hint beside it still truncates rather than overflowing.
+
+**The Dashboard's five figures sat on three baselines.** The tiles are `<button>`s, and a
+button centres its content vertically however its display is set — so the two carrying one
+sub-line sat twenty pixels below the three carrying a breakdown. Measured label tops: 511, 531,
+496, 531, 511. An explicit flex column is the one display in which a button lays its children
+out normally. All five at **496** after.
+
+**A flag touching its label**, measured gap **0px**, with the flag's `ring-1` — a shadow, which
+takes no layout — painting over the first letter. And the two stacked charts in that panel used
+`labelWidth` 78 and 62, so their bars began sixteen pixels apart across a hairline that invites
+exactly that comparison.
+
+**`1 countries hold stock with no usable price`**, in a repository whose own `plural()` helper
+carries the comment *"Three headers read '1 countries' before this existed."* Also `1 messages`,
+`1 posts`, and a Users page reading *0 people* in one corner and *0–0 of 0 persons* in the other
+— `Pagination` appended an `s`, which is not how English makes *people*.
+
+**One state, three names.** The same two accounts were stamped `SET ASIDE` on Inventory and
+printed **"Quarantined"** by the Dashboard's donut, because the donut prints the raw enum and
+bypasses `AVAILABILITY_LABEL`; meanwhile Imports uses "quarantine" for unreadable *files*, which
+are not accounts. Same split for `locked_2fa`: *Locked 2fa* against the *2FA* tab beside it.
+
+**A sidecar's numbers read as dates.** `asMoment` converted **any** positive number, while the
+comment beside it claimed *"every timestamp in this stock is ten digits"* and the code checked
+nothing of the sort. On a newly registered account the drawer read `api_id 4 · 01/01/1970,
+06:00:04` and `perf_cat 2 · 01/01/1970, 06:00:02`. Ten digits would not have saved it either — a
+Telegram `user_id` is ten digits, and `8933293811` came out as **31/01/2253**. A number cannot
+say whether it is a clock; its key can, and the registrator names every one of them.
+
+**A deadline for an act with no subject.** The account drawer drew *"Can sign them out — from
+9/8/2026, 6:04:02 AM"* directly under a line reading *"Other devices — none at the last check"*.
+And in the machine's own US format, in a drawer whose next section says `07/09/2026`.
+
+### The Prices page: the order of the page is the order of the questions
+
+The screenshot is the argument. On a 1270×2112 window, the moves feed and the price chart held
+**1,340 pixels** — a column of thirty-eight rows all opening with the same clipped
+`NewOne Rece…`, beside a chart of one flat line auto-scaled to a fourteen-cent band — above a
+matrix showing **three rows**, with 27% of the page empty below it. The page's reason was the
+part you had to scroll for.
+
+Three bands now, in the order the questions are asked: how fresh (the header strip), **what is
+each country worth and to whom** (the matrix, filling the window and scrolling in place), then
+why (the pair below at a fixed 300px). The window does not scroll, which is what every other
+screen in this app already does. Both live sections stayed, at the same eye level as the table.
+Below `xl` the pair stacks full-width, because a 330px feed has no room for a country name.
+
+Inside it: `Best` names the buyer instead of printing `tg_get2` two columns from a heading that
+reads *TG GET*; the totals row went, because *Country* was the only column defining one and what
+it defined was the word "Total" over eleven blanks, and prices do not add; the feed's rows are
+led by the country with the buyer as its coloured dot; the chart lost two of its four country
+chips and the hint that only ever rendered *"each…"* — 38 pixels of the 543 it needed, in a
+header so full that at 1270px the title had **no width at all**.
+
+And the *Trend* sparkline. Against a floor of zero, thirty flat closes at $1.70 pin the line to
+the ceiling and fill everything beneath it, so **eleven of seventeen countries showed an
+identical solid slab in a column headed *Trend***. It scales to its own range now, and a price
+that did not move is one flat line with no fill. The Dashboard's revenue sparkline keeps the
+zero floor, where a day that earned nothing should read as nothing.
+
+### The Inventory row: 83px → 51px
+
+Three cells stacked lines. **Worth** was three — the price, the buyer, and `then $0.90 TG_Lion`
+— and three lines in one cell set the height of *every* row, so fourteen accounts showed seven.
+**Health** was two, the second being `● exit ok`: five characters and a colour given a whole
+row of height, when the dot alone already carries the answer. **Registered & imported** was four
+lines for two dates. And **Status** drew `shared · from 12:24 AM Se…`, truncated mid-month —
+the same fact as the *ANOTHER DEVICE* pill one cell to the right.
+
+The runner-up, the clock to the minute, and the word "exit" are all on hovers now, where the
+question each answers is actually asked. **Fifteen rows visible where seven were.**
+
+### The Activity log, in English
+
+`DESKTOP-IPQ2GLC:16368` filled **35 of 50 rows**, wrapped onto a second line. That is
+`worker.worker_id()` — the *lease*, the string that stops two workers claiming one task — handed
+on as the audit actor. It reads *this app* now; the lease stays on the row and in the drawer,
+where *which worker* is a question asked about twice a year.
+
+Every row said `27m ago`, and a burst writes twenty-five rows inside one minute, so
+twenty-five read the same and none could be ordered. `06:19:42` does both, in less room.
+`ACCOUNT.VERIFY UNREACHABLE` — the database's name, shouted, with a dot in some codes and a
+space in others — became one of 61 actions in words. `liveness: alive · availability: sellable ·
+detail:` ended on a key with nothing after it. And `Run` was an em dash fifty times; it appears
+only when a row on the page belongs to a run.
+
+### Verified
+
+```
+pytest                                     1,514 passed · 5 skipped · 0 failed (1,519)
+ruff check app/ tests/ scripts/            All checks passed!
+ruff format --check                        221 files already formatted
+scan_secrets.py --tracked                  clean
+tsc -b                                     exit 0
+npm run build                              exit 0
+
+the running app, 11 screens x 1600/1270/1024, light and dark:
+        no console errors, no page errors, no clipped headings, no sideways overflow
+
+measured, before -> after:
+        selection bar centre      687 vs parent 900   ->  901 = 901
+        dashboard caption tops    511/531/496/531/511 ->  496 x5
+        flag-to-label gap         0px                 ->  6px, bars aligned at one x
+        inventory row height      83px, 7 visible     ->  51px, 15 visible
+        asMoment, real sidecar    api_id 4 -> 01/01/1970, user_id -> 31/01/2253
+                                  -> both plain; register_time still 07/09/2026, 06:04:08
+```
+
+One test asserted the old wording — *"can sign them out from"* — and was updated to assert the
+grammar instead: `1 other session(s)` is now `1 other device signed in … can sign it out from`,
+and the test fails if the parenthesised plural comes back.
+
+**Files.** `styles.css`, `components/ui.tsx`, `components/charts.tsx`, `components/table.tsx`,
+`features/prices/{PricesPage,PricePulse}.tsx`,
+`features/inventory/{InventoryPage,AccountDrawer,ManualSell}.tsx`,
+`features/activity/ActivityPage.tsx`, `features/sales/SalesPage.tsx`,
+`features/dashboard/DashboardPage.tsx`, `features/profile/AccountDetailPage.tsx`,
+`features/people/UsersPage.tsx`, `services/readiness.py`, the test above, `docs/UI-UX.md`
+(§4.2, §4.4, §4.5, and a new §4.12 for the Activity log), `docs/TODO.md`.
+
+**Still open.** The copy pass is one page in, not finished — the Buyers cards, the import
+wizard, the run console and the settings rows are still in the app's older, longer voice, and
+the Activity log is the model to hold them to. Two tables are wider than a 1270px window, so
+their last column renders half-cut under the pinned Actions column; which columns give way is
+the operator's call. The worker still *writes* its lease as the actor — §182 translates it for
+display, which is the right place for a display concern, but the row would read better with
+`worker` in the actor and the lease in the payload. All six are in `docs/TODO.md`.

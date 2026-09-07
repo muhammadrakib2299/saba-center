@@ -855,22 +855,6 @@ export function InventoryPage() {
             >
               until {new Date(row.waiting_until).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
             </span>
-          ) : row.availability === "sellable" && row.sessions_endable_at ? (
-            /* Sellable, but not to a buyer that requires sole possession until Telegram lets
-               this session sign the other device out — a day after the session began. The
-               tooltip said so and the row did not; the operator ticked five sellable rows,
-               a run took none, and asked why (§173). The hourly sweep signs the device out
-               at this time and the row becomes ready on its own. */
-            <span
-              className="max-w-[130px] truncate text-[10px] text-faint"
-              title={`Another device is signed in. Telegram lets this session sign it out from ${new Date(row.sessions_endable_at).toLocaleString()} — a day after the session began. The hourly sweep does it then and the row becomes ready; until then a run to a buyer that requires sole possession skips it.`}
-            >
-              shared · from{" "}
-              {new Date(row.sessions_endable_at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
-              {new Date(row.sessions_endable_at).toDateString() !== new Date().toDateString()
-                ? ` ${new Date(row.sessions_endable_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`
-                : ""}
-            </span>
           ) : (
             row.held_reason && <span className="max-w-[110px] truncate text-[10px] text-faint">{row.held_reason}</span>
           )}
@@ -893,9 +877,21 @@ export function InventoryPage() {
              seven identical amber pills conveyed nothing. */
           /* Short in the pill, the whole sentence on hover: a 132px column at 9.5px takes
              about twenty characters, and "someone else is still signed in" is not twenty. */
+          /* This column owns the blocker, so it is the one that says when it lifts.
+             *Status* used to carry a second line reading `shared · from 12:24 AM Se…` — the
+             same fact as the *ANOTHER DEVICE* pill one cell to the right, in a 130px box that
+             truncated it mid-month. One column, one statement, and the clock it turns on is
+             on this pill's own hover. */
           <Pill
             value={row.blocker ? BLOCKER_LABEL[row.blocker] ?? row.blocker : "blocked"}
-            title={row.blocker ? BLOCKER_SENTENCE[row.blocker] ?? row.blocker : undefined}
+            title={[
+              row.blocker ? BLOCKER_SENTENCE[row.blocker] ?? row.blocker : undefined,
+              row.sessions_endable_at
+                ? `Telegram lets this session sign the other device out from ${new Date(row.sessions_endable_at).toLocaleString()} — a day after that session began. The hourly sweep does it then and this row becomes ready on its own.`
+                : undefined,
+            ]
+              .filter(Boolean)
+              .join("\n") || undefined}
             kind="plain"
             size="sm"
             tone="warn"
@@ -958,8 +954,25 @@ export function InventoryPage() {
            answer at all. */
         const tie = entry.tied.length > 1;
         const next = entry.runnerUp;
+        /* One line. The price and who pays it.
+           It was three: the money, the winner, and a third reading `then $0.90 TG_Lion` —
+           the runner-up. Three lines in one cell set the height of *every* row in the table
+           to eighty-three pixels, so fourteen accounts showed seven, and the operator scrolled
+           a page that had room for all of them. The runner-up is worth knowing and is not
+           worth a third of the table: it is on the hover, with the tie and the exact figures,
+           where the question "and if that buyer fills up?" is actually asked. */
         return (
-          <span className="inline-flex flex-col items-end leading-tight">
+          <span
+            className="flex items-baseline justify-end gap-1.5 leading-tight"
+            title={[
+              tie
+                ? `${entry.tied.length} buyers pay ${money(entry.cents)} here: ${entry.tied.map((offer) => offer.name).join(", ")}`
+                : `${entry.name} pays ${money(entry.cents)}`,
+              next ? `Next best: ${next.name} pays ${money(next.cents)}` : null,
+            ]
+              .filter(Boolean)
+              .join("\n")}
+          >
             <span
               className={cx(
                 "font-mono tabular-nums",
@@ -968,28 +981,10 @@ export function InventoryPage() {
             >
               {money(entry.cents)}
             </span>
-            <span
-              className="max-w-[142px] truncate text-[10.5px] text-faint"
-              title={
-                tie
-                  ? `${entry.tied.length} buyers pay ${money(entry.cents)} here: ${entry.tied
-                      .map((offer) => offer.name)
-                      .join(", ")}`
-                  : entry.name
-              }
-            >
+            <span className="min-w-0 truncate text-[10.5px] text-faint">
               {entry.tied.map((offer) => offer.name).join(" · ")}
               {tie && <span className="ml-1 text-accent">=</span>}
             </span>
-            {next && (
-              <span
-                className="max-w-[142px] truncate text-[10px] text-faint/80"
-                title={`Next best: ${next.name} pays ${money(next.cents)}`}
-              >
-                then <span className="font-mono tabular-nums">{money(next.cents)}</span>{" "}
-                {next.name}
-              </span>
-            )}
           </span>
         );
       },
@@ -2002,19 +1997,22 @@ function StampLine({
       </span>
     );
   }
-  /* Stacked, not strung out. On one line this needed 240px of a table with no spare width;
-     the date over the time is the same two facts in the 150px the column always had. The
-     date leads because it is what you match against a delivery folder or a buyer's chat;
-     the clock and the age sit under it, quieter, for the glance that only wants freshness. */
+  /* One line per stamp, not two.
+     It was the date over the clock-and-age — so two stamps became four lines, and four lines
+     set the height of every row in the table. The date and the age are the two the operator
+     reads: one matches a delivery folder or a buyer's chat, the other answers "is this
+     fresh". The clock to the minute is the one nobody scans a list for, so it moved to the
+     hover, where the exact moment is the only thing being asked. */
   return (
-    <span className="flex flex-col whitespace-nowrap leading-[1.35]">
-      <span className="text-[11px] text-muted">
-        <span className="mr-1 text-[9.5px] uppercase tracking-[0.04em] text-faint">{label}</span>
-        <span className="tabular-nums">{stampDate(at)}</span>
-      </span>
+    <span
+      className="flex items-baseline gap-1 whitespace-nowrap leading-[1.35]"
+      title={`${label === "reg" ? "Registered" : "Imported"} ${stampDate(at)} at ${stampTime(at)}${batch ? ` · import #${batch}` : ""}`}
+    >
+      <span className="text-[9.5px] uppercase tracking-[0.04em] text-faint">{label}</span>
+      <span className="text-[11px] tabular-nums text-muted">{stampDate(at)}</span>
       <span className="text-[10.5px] text-faint">
-        <span className="tabular-nums">{stampTime(at)}</span> · <RelativeTime value={at} />
-        {batch ? <span title={`Import #${batch}`}> #{batch}</span> : null}
+        <RelativeTime value={at} />
+        {batch ? <span> #{batch}</span> : null}
       </span>
     </span>
   );
@@ -2048,28 +2046,31 @@ function stampTime(value: string): string {
 function HealthCell({ row }: { row: AccountSummary }) {
   const proxy = row.proxy_health;
   const proxyTone = proxy === "ok" ? "bg-good" : proxy === "dead" ? "bg-bad" : proxy === "degraded" ? "bg-warn" : "bg-line-strong";
+  /* One line: the state, when it was proved, and the exit as a dot.
+     It was two, and the second was `● exit ok` — five characters and a colour, given a line
+     of its own in every row of the table. The dot already carries the whole answer (green,
+     amber, red, grey) and the word is on the hover, so the exit rides beside the rest
+     instead of underneath it. */
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex items-center gap-1.5">
       <Pill value={row.liveness} kind="liveness" size="sm" />
-      <span className="inline-flex flex-col leading-tight">
-        <span className="text-[11.5px] text-muted">
-          {row.verify_result === "unreachable" ? (
-            <span className="text-warn">unreachable</span>
-          ) : row.last_verified_at ? (
-            <>
-              proved <RelativeTime value={row.last_verified_at} />
-              {row.is_stale && (
-                <span className="ml-1.5 rounded bg-warn-soft px-1 py-px text-[9.5px] font-semibold text-warn">stale</span>
-              )}
-            </>
-          ) : (
-            "never proved"
-          )}
-        </span>
-        <span className="flex items-center gap-1 text-[10.5px] text-faint">
-          <span className={cx("h-[6px] w-[6px] rounded-full", proxyTone)} />
-          {proxy ? `exit ${proxy}` : "no exit"}
-        </span>
+      <span
+        className={cx("h-[6px] w-[6px] shrink-0 rounded-full", proxyTone)}
+        title={proxy ? `Its exit is ${proxy}` : "No exit attached"}
+      />
+      <span className="truncate text-[11.5px] text-muted">
+        {row.verify_result === "unreachable" ? (
+          <span className="text-warn">unreachable</span>
+        ) : row.last_verified_at ? (
+          <>
+            proved <RelativeTime value={row.last_verified_at} />
+            {row.is_stale && (
+              <span className="ml-1.5 rounded bg-warn-soft px-1 py-px text-[9.5px] font-semibold text-warn">stale</span>
+            )}
+          </>
+        ) : (
+          "never proved"
+        )}
       </span>
     </span>
   );

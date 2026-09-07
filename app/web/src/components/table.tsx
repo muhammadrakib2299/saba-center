@@ -1441,19 +1441,21 @@ export function PageRange({
   total,
   pageSize,
   unit = "row",
+  units,
 }: {
   page: number;
   total: number;
   pageSize?: number;
   unit?: string;
+  /** The plural, where adding an `s` does not make one. */
+  units?: string;
 }) {
   const first = total === 0 ? 0 : (page - 1) * (pageSize ?? 0) + 1;
   const last = pageSize ? Math.min(page * pageSize, total) : total;
   return (
     <span className="tabular-nums">
       {pageSize && total > (pageSize ?? 0) ? `${first.toLocaleString()}–${last.toLocaleString()} of ` : ""}
-      {total.toLocaleString()} {unit}
-      {total === 1 ? "" : "s"}
+      {total.toLocaleString()} {total === 1 ? unit : (units ?? `${unit}s`)}
     </span>
   );
 }
@@ -1466,6 +1468,7 @@ export function Pagination({
   pageSize,
   onPageSize,
   unit = "row",
+  units,
 }: {
   page: number;
   pages: number;
@@ -1474,6 +1477,9 @@ export function Pagination({
   pageSize?: number;
   onPageSize?: (next: number) => void;
   unit?: string;
+  /** The plural, where adding an `s` does not make one. The Users page footer read
+   *  "0–0 of 0 persons" beside its own header saying "0 people". */
+  units?: string;
 }) {
   const first = total === 0 ? 0 : (page - 1) * (pageSize ?? 0) + 1;
   const last = pageSize ? Math.min(page * pageSize, total) : total;
@@ -1485,8 +1491,7 @@ export function Pagination({
             much is left, which "page 2 of 25" does not. */}
         <span>
           {pageSize ? `${first.toLocaleString()}–${last.toLocaleString()} of ` : ""}
-          {total.toLocaleString()} {unit}
-          {total === 1 ? "" : "s"}
+          {total.toLocaleString()} {total === 1 ? unit : (units ?? `${unit}s`)}
         </span>
 
         {onPageSize && pageSize && (

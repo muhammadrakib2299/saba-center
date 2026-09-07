@@ -80,6 +80,15 @@ const RANGES = [
 
 const DAY_MS = 86_400_000;
 
+/** One label gutter for both halves of *By buyer, and by country*.
+ *
+ *  They are two charts in one panel, divided by a hairline, and that invites the eye to
+ *  compare a bar in the top half against a bar in the bottom one. They had 78 and 62, so
+ *  the two sets of bars began sixteen pixels apart and no comparison across the rule was
+ *  honest. One number, and the widest label of either half decides it — the country half
+ *  needs room for a flag and the word *Unknown*, the buyer half for "NewOne Receiver". */
+const RANK_LABEL_WIDTH = 92;
+
 /** A sale whose buyer confirmed it without naming an amount.
  *
  *  BOT - STAR's credit is "🎉 Congratulations, number +… confirmed" and nothing else — the
@@ -508,7 +517,14 @@ export function SalesPage() {
                 options, and the "N sold by this app · N read from a buyer's chat · N recorded
                 by hand" line that stood beside the picker is gone with them. */}
             {(byAccount.length > 0 || accounts.length > 0) && (
-              <span className="w-[150px] shrink-0">
+              /* The number is part of the name.
+                 An option printed `label` alone, and a label comes from the account's own
+                 Telegram profile — which the person who owns it is free to set to anything.
+                 On the operator's books one of them renders as two dots, so the control that
+                 says which account's ledger you are reading said nothing at all. The masked
+                 number is the one name an account cannot fail to have, and the count is what
+                 the picker is being asked about, so both ride along. */
+              <span className="w-[190px] shrink-0">
                 <select
                   className={selectClass}
                   aria-label="Show sales through"
@@ -520,7 +536,7 @@ export function SalesPage() {
                     .filter((row) => row.phone !== null)
                     .map((row) => (
                       <option key={row.phone ?? ""} value={row.phone ?? ""}>
-                        {row.label}
+                        {row.label} · {row.phone_masked} · {row.count}
                       </option>
                     ))}
                   {quiet.map((row) => (
@@ -727,8 +743,11 @@ export function SalesPage() {
               error={sales.error}
               onRetry={() => sales.refetch()}
               skeleton={<SkeletonChart height={100} />}
+              className="h-[244px]"
+              fill
+              bodyClassName="p-3"
             >
-              <AreaLine data={daily} height={102} format={(cents) => money(cents)} />
+              <AreaLine data={daily} height={178} format={(cents) => money(cents)} />
             </Panel>
 
             <Panel
@@ -739,7 +758,15 @@ export function SalesPage() {
               error={summary.error}
               onRetry={() => summary.refetch()}
               bodyClassName="scroll-area p-3"
-              className="max-h-[164px]"
+              /* Tall enough for what it draws.
+                 164px was the height of the revenue chart beside it, and this panel holds up
+                 to four buyers, a rule and six countries — about 243. So on the operator's own
+                 books it clipped: a scrollbar down the side and the country half cut through
+                 the middle of a row, which reads as a rendering fault rather than as a list
+                 that continues. Both panels are one band now, and the chart took the extra
+                 height rather than leaving it empty. */
+              className="h-[244px]"
+              fill
             >
               {(summary.data?.per_buyer.length ?? 0) === 0 ? (
                 <EmptyState title="Nothing sold in this range" compact />
@@ -764,7 +791,7 @@ export function SalesPage() {
                             : `${row.sales} sale(s) · ${money(row.gross_cents)}`,
                     }))}
                     format={(cents) => money(cents)}
-                    labelWidth={78}
+                    labelWidth={RANK_LABEL_WIDTH}
                   />
                   <div className="border-t border-line pt-2">
                     <HBars
@@ -788,7 +815,7 @@ export function SalesPage() {
                       leading={(point) => (
                         <Flag iso={point.label === "Unknown" ? null : point.label} />
                       )}
-                      labelWidth={62}
+                      labelWidth={RANK_LABEL_WIDTH}
                     />
                   </div>
                 </div>

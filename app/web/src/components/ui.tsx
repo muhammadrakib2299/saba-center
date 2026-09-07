@@ -254,7 +254,22 @@ export function Panel({
         <div className="flex h-[38px] shrink-0 items-center justify-between gap-3 border-b border-line px-3">
           <div className="flex min-w-0 items-center gap-2">
             {icon && <span className="shrink-0 text-faint">{icon}</span>}
-            {title && <h2 className="truncate text-[13px] font-semibold text-ink">{title}</h2>}
+            {/* The heading gives way *last*.
+                Both this and the hint are `truncate`, so both shrink — and flexbox shares
+                the deficit in proportion to width, which means the long hint took most of
+                it and the short title still lost half of itself. The Prices page read
+                "Price ..." and "Wh...". A near-zero shrink factor says: compress the hint
+                to nothing first, and only then start on the name of the panel. It is a
+                ratio, not an amount — a title with no hint beside it is still the only
+                thing that can give, so it still truncates rather than overflowing. */}
+            {title && (
+              <h2
+                className="shrink-[0.001] truncate text-[13px] font-semibold text-ink"
+                title={typeof title === "string" ? title : undefined}
+              >
+                {title}
+              </h2>
+            )}
             {state.busy && !state.loading && (
               <Icon.Spinner
                 size={11}
@@ -263,7 +278,14 @@ export function Panel({
                 aria-label="Refreshing"
               />
             )}
-            {hint && <span className="truncate text-[11px] text-faint">{hint}</span>}
+            {hint && (
+              <span
+                className="min-w-0 truncate text-[11px] text-faint"
+                title={typeof hint === "string" ? hint : undefined}
+              >
+                {hint}
+              </span>
+            )}
           </div>
           {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
         </div>
@@ -506,7 +528,14 @@ export function Stat({
     </>
   );
 
-  const base = "panel rise px-3.5 py-3 text-left";
+  /* `flex flex-col`, so the content starts at the top.
+     A row of tiles is read down its captions and across its figures, and that only works
+     if they share a line. These are `<button>`s, and a button centres its content
+     vertically however its display is set — so the two tiles carrying one sub-line sat
+     twenty pixels below the three carrying a breakdown, and the five figures in the
+     Dashboard's headline row were on three different baselines. An explicit flex column
+     is the one display in which a button lays its children out normally. */
+  const base = "panel rise flex flex-col px-3.5 py-3 text-left";
   return onClick ? (
     <button
       type="button"
@@ -861,7 +890,26 @@ export const AVAILABILITY_TONE: Record<string, Tone> = {
  *  Telegram refused has no row at all and lives only in that table, so a tab reading
  *  "Quarantined" on Inventory and another on Imports meant two different things. The wire
  *  value is unchanged; only the word a person reads is. */
+/**
+ * What an availability state is *called*, everywhere it is shown.
+ *
+ * The enum is the database's word; these are the operator's. Only `quarantined` was
+ * mapped, and only the stamp read the map — so the Dashboard's donut, which prints the
+ * raw key, called the same two accounts "Quarantined" while Inventory stamped them
+ * `SET ASIDE` and the Imports page used the word "quarantine" for unreadable *files*,
+ * which are not accounts at all. `locked_2fa` had the same split: "Locked 2fa" on the
+ * donut against the "2FA" tab beside it.
+ *
+ * Every state is listed, including the ones whose word happens to match the key, so the
+ * next screen that needs a name has one place to ask.
+ */
 export const AVAILABILITY_LABEL: Record<string, string> = {
+  sellable: "sellable",
+  unverified: "unverified",
+  held: "held",
+  locked_2fa: "2FA",
+  offered: "offered",
+  sold: "sold",
   quarantined: "set aside",
 };
 

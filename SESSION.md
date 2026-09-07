@@ -15498,3 +15498,495 @@ edited the first time it is inconvenient is not a gate.
 **Still open.** GitHub CI has verified nothing since 21:01 on the 6th. When minutes return —
 1 October, or a spending limit, or Pro — the first thing worth doing is a plain re-run on `main`
 to confirm this section's arithmetic from the outside.
+
+## 182 · 2026-09-07 — The screens read in the operator's words
+
+**The operator:** *"explore the full projects, read all md files … try to find out gaps, bugs,
+errors"*, then — pointing at a screenshot of their own Prices page — *"think about the whole
+page, think about the table, think about boths live priceing section … how nicely showing the
+live pricing workflows"*, and later the sentence that decided the rest of the day: *"i tell user
+simple english words and user short type text so that look bater, but must it will be meaning
+texts."*
+
+Fourteen screenshots of the running app, on their machine, with their stock. Every defect below
+was found by looking at one — not by reading the source, which is why none of them had been
+found before.
+
+### Eight defects, and what each one actually was
+
+**The selection bar was off-centre by half its own width, on every screen.** `.slide-up`'s
+keyframes hold `transform: translate(-50%, 0)` under `animation-fill-mode: both`, while
+`-translate-x-1/2` writes Tailwind v4's **standalone `translate` property**. Two different
+properties, both applied, so the shift is −100%. The computed style says it plainly:
+`translate: -50%` *and* `transform: matrix(1,0,0,1,-213.789,0)`. At 1600px it merely looks
+wrong; at 820px it slides under the rail and clips the count, so *"22 selected"* reads *"2
+selected"*. One user, one keyframe.
+
+**Panel titles truncated before their hints did.** The `<h2>` and the hint were both
+`truncate` with equal flex-shrink, and flexbox shares a deficit in proportion to width — so the
+long hint took most of it and the short title still lost half of itself. The Prices page read
+**"Price ..."** and **"Wh..."**. A near-zero shrink factor says: compress the hint to nothing
+first, then start on the name of the panel. It is a ratio, not an amount, so a title with no
+hint beside it still truncates rather than overflowing.
+
+**The Dashboard's five figures sat on three baselines.** The tiles are `<button>`s, and a
+button centres its content vertically however its display is set — so the two carrying one
+sub-line sat twenty pixels below the three carrying a breakdown. Measured label tops: 511, 531,
+496, 531, 511. An explicit flex column is the one display in which a button lays its children
+out normally. All five at **496** after.
+
+**A flag touching its label**, measured gap **0px**, with the flag's `ring-1` — a shadow, which
+takes no layout — painting over the first letter. And the two stacked charts in that panel used
+`labelWidth` 78 and 62, so their bars began sixteen pixels apart across a hairline that invites
+exactly that comparison.
+
+**`1 countries hold stock with no usable price`**, in a repository whose own `plural()` helper
+carries the comment *"Three headers read '1 countries' before this existed."* Also `1 messages`,
+`1 posts`, and a Users page reading *0 people* in one corner and *0–0 of 0 persons* in the other
+— `Pagination` appended an `s`, which is not how English makes *people*.
+
+**One state, three names.** The same two accounts were stamped `SET ASIDE` on Inventory and
+printed **"Quarantined"** by the Dashboard's donut, because the donut prints the raw enum and
+bypasses `AVAILABILITY_LABEL`; meanwhile Imports uses "quarantine" for unreadable *files*, which
+are not accounts. Same split for `locked_2fa`: *Locked 2fa* against the *2FA* tab beside it.
+
+**A sidecar's numbers read as dates.** `asMoment` converted **any** positive number, while the
+comment beside it claimed *"every timestamp in this stock is ten digits"* and the code checked
+nothing of the sort. On a newly registered account the drawer read `api_id 4 · 01/01/1970,
+06:00:04` and `perf_cat 2 · 01/01/1970, 06:00:02`. Ten digits would not have saved it either — a
+Telegram `user_id` is ten digits, and `8933293811` came out as **31/01/2253**. A number cannot
+say whether it is a clock; its key can, and the registrator names every one of them.
+
+**A deadline for an act with no subject.** The account drawer drew *"Can sign them out — from
+9/8/2026, 6:04:02 AM"* directly under a line reading *"Other devices — none at the last check"*.
+And in the machine's own US format, in a drawer whose next section says `07/09/2026`.
+
+### The Prices page: the order of the page is the order of the questions
+
+The screenshot is the argument. On a 1270×2112 window, the moves feed and the price chart held
+**1,340 pixels** — a column of thirty-eight rows all opening with the same clipped
+`NewOne Rece…`, beside a chart of one flat line auto-scaled to a fourteen-cent band — above a
+matrix showing **three rows**, with 27% of the page empty below it. The page's reason was the
+part you had to scroll for.
+
+Three bands now, in the order the questions are asked: how fresh (the header strip), **what is
+each country worth and to whom** (the matrix, filling the window and scrolling in place), then
+why (the pair below at a fixed 300px). The window does not scroll, which is what every other
+screen in this app already does. Both live sections stayed, at the same eye level as the table.
+Below `xl` the pair stacks full-width, because a 330px feed has no room for a country name.
+
+Inside it: `Best` names the buyer instead of printing `tg_get2` two columns from a heading that
+reads *TG GET*; the totals row went, because *Country* was the only column defining one and what
+it defined was the word "Total" over eleven blanks, and prices do not add; the feed's rows are
+led by the country with the buyer as its coloured dot; the chart lost two of its four country
+chips and the hint that only ever rendered *"each…"* — 38 pixels of the 543 it needed, in a
+header so full that at 1270px the title had **no width at all**.
+
+And the *Trend* sparkline. Against a floor of zero, thirty flat closes at $1.70 pin the line to
+the ceiling and fill everything beneath it, so **eleven of seventeen countries showed an
+identical solid slab in a column headed *Trend***. It scales to its own range now, and a price
+that did not move is one flat line with no fill. The Dashboard's revenue sparkline keeps the
+zero floor, where a day that earned nothing should read as nothing.
+
+### The Inventory row: 83px → 51px
+
+Three cells stacked lines. **Worth** was three — the price, the buyer, and `then $0.90 TG_Lion`
+— and three lines in one cell set the height of *every* row, so fourteen accounts showed seven.
+**Health** was two, the second being `● exit ok`: five characters and a colour given a whole
+row of height, when the dot alone already carries the answer. **Registered & imported** was four
+lines for two dates. And **Status** drew `shared · from 12:24 AM Se…`, truncated mid-month —
+the same fact as the *ANOTHER DEVICE* pill one cell to the right.
+
+The runner-up, the clock to the minute, and the word "exit" are all on hovers now, where the
+question each answers is actually asked. **Fifteen rows visible where seven were.**
+
+### The Activity log, in English
+
+`DESKTOP-IPQ2GLC:16368` filled **35 of 50 rows**, wrapped onto a second line. That is
+`worker.worker_id()` — the *lease*, the string that stops two workers claiming one task — handed
+on as the audit actor. It reads *this app* now; the lease stays on the row and in the drawer,
+where *which worker* is a question asked about twice a year.
+
+Every row said `27m ago`, and a burst writes twenty-five rows inside one minute, so
+twenty-five read the same and none could be ordered. `06:19:42` does both, in less room.
+`ACCOUNT.VERIFY UNREACHABLE` — the database's name, shouted, with a dot in some codes and a
+space in others — became one of 61 actions in words. `liveness: alive · availability: sellable ·
+detail:` ended on a key with nothing after it. And `Run` was an em dash fifty times; it appears
+only when a row on the page belongs to a run.
+
+### Verified
+
+```
+pytest                                     1,514 passed · 5 skipped · 0 failed (1,519)
+ruff check app/ tests/ scripts/            All checks passed!
+ruff format --check                        221 files already formatted
+scan_secrets.py --tracked                  clean
+tsc -b                                     exit 0
+npm run build                              exit 0
+
+the running app, 11 screens x 1600/1270/1024, light and dark:
+        no console errors, no page errors, no clipped headings, no sideways overflow
+
+measured, before -> after:
+        selection bar centre      687 vs parent 900   ->  901 = 901
+        dashboard caption tops    511/531/496/531/511 ->  496 x5
+        flag-to-label gap         0px                 ->  6px, bars aligned at one x
+        inventory row height      83px, 7 visible     ->  51px, 15 visible
+        asMoment, real sidecar    api_id 4 -> 01/01/1970, user_id -> 31/01/2253
+                                  -> both plain; register_time still 07/09/2026, 06:04:08
+```
+
+One test asserted the old wording — *"can sign them out from"* — and was updated to assert the
+grammar instead: `1 other session(s)` is now `1 other device signed in … can sign it out from`,
+and the test fails if the parenthesised plural comes back.
+
+**Files.** `styles.css`, `components/ui.tsx`, `components/charts.tsx`, `components/table.tsx`,
+`features/prices/{PricesPage,PricePulse}.tsx`,
+`features/inventory/{InventoryPage,AccountDrawer,ManualSell}.tsx`,
+`features/activity/ActivityPage.tsx`, `features/sales/SalesPage.tsx`,
+`features/dashboard/DashboardPage.tsx`, `features/profile/AccountDetailPage.tsx`,
+`features/people/UsersPage.tsx`, `services/readiness.py`, the test above, `docs/UI-UX.md`
+(§4.2, §4.4, §4.5, and a new §4.12 for the Activity log), `docs/TODO.md`.
+
+**Still open.** The copy pass is one page in, not finished — the Buyers cards, the import
+wizard, the run console and the settings rows are still in the app's older, longer voice, and
+the Activity log is the model to hold them to. Two tables are wider than a 1270px window, so
+their last column renders half-cut under the pinned Actions column; which columns give way is
+the operator's call. The worker still *writes* its lease as the actor — §182 translates it for
+display, which is the right place for a display concern, but the row would read better with
+`worker` in the actor and the lease in the payload. All six are in `docs/TODO.md`.
+
+## 183 · 2026-09-07 — What the Imports page shows that the code does not do
+
+**The operator:** *"review the UI and then go for backend explores and analyze … deeply think
+whats the things show in UI, but backend don't any for logic code or functions methods"* —
+pointing at two screenshots of `/imports`, the page and the report modal.
+
+**The answer, first: almost nothing.** Every one of the fourteen API calls that feature makes
+has a route, and every number in the report modal is computed on the server from recorded
+facts rather than assembled in the browser. *Refused by Telegram* is counted from quarantined
+phones by verdict, because **D41** leaves those accounts with no row at all; the seven-part
+health legend is five real `VerifyOutcome` members plus `retrying` and `pending` synthesised
+from live task state; progress is read from the tasks rather than from `verify_result`, with a
+comment recording that reading it from the accounts made *Scan again* jump to 100% showing
+yesterday's verdicts. This is the best-backed screen in the app, and the audit is worth
+recording as much for that as for the four exceptions.
+
+### The one that cost something: a column you could not see and could not get back
+
+`hideBelow` drops a column through a CSS media query. `isHidden()` — which drives both the
+*"N hidden"* chip and the tick beside each column in the **View** menu — knew nothing about it,
+so a dropped column stayed in the array, kept its tick, and could not be recovered, because a
+stored preference cannot override a media query.
+
+Measured on the operator's own 1270px window, and it reproduces their screenshot exactly:
+
+```
+defined in code   8 columns
+in the DOM        7   Already held filtered out (defaultHidden)
+on screen         6   Taken in present but offsetParent === null
+the chip said     "View · 1 hidden"
+```
+
+*Taken in* is the denominator of that whole page — 6 admitted and 1 dead **of 7** — and it was
+absent from the screen, absent from the count, ticked in the menu as though it were there, and
+unreachable. Clicking its tick could only remove it further.
+
+Visibility is decided in TypeScript now instead of in CSS, so all three reasons a column can be
+missing answer in one place. The chip counts what is actually missing (**2 hidden** at that
+width). A column the window is too narrow for is drawn without a tick and marked **too narrow**
+— a different answer from *you hid it*, and the only one the operator could not have guessed.
+And clicking it shows it anyway: asking for a column at a width its author would have dropped it
+at is a choice the operator is allowed to make, and the table scrolls, which is what a table
+that does not fit is supposed to do.
+
+This was never an Imports bug. Every table in the app uses `hideBelow` — Inventory drops
+*Health* below `lg` and *Worth* below `md`, Sales and the Activity log the same.
+
+### Two fields that travelled the whole way and changed nothing
+
+**`scan_conversations` on `POST /imports/preview`.** Typed on the request, sent by the client,
+and documented as *"the intent to scan after import; carried through to the start request if
+unchanged."* Neither half was true: `preview_import` never read it, `preview()` has no such
+parameter, and the start route turns the scan on for every import — so there was no intent to
+carry and nothing to carry it to. Removed from the schema and from `api.importPreview`.
+
+**`source_kind` on `GET /imports`.** Specified as `folder`/`zip`/`inbox`; written exactly once,
+as the literal `"folder"`, by the only code that creates a run; rendered by no screen. It gave
+every client a constant to carry. Off the API and off the TypeScript type. The column stays —
+it is cheap, and the day an import comes from something other than a folder it is where that
+fact belongs.
+
+### One I got wrong, and the correction is the point
+
+I reported that the *"verification was skipped"* callout in `HealthScan` was dead UI, on the
+grounds that `POST /imports` hardcodes `verify_after: True` — so `run.verify_after` is always
+true and `verification_skipped` can never be. That is true of the **route** and false of the
+**app**: `cli.py:185` runs `Importer().run(..., verify_after=False, check_proxies=False)`, and
+`python -m app.server.cli import <path>` is documented in the README as a supported way to
+work. Import from the CLI, open that run's report here, and this branch is the only thing that
+would explain an empty scan — with *Scan again* as the way out of it.
+
+So it is not deleted. It is commented, because reading the API alone makes it look unreachable
+and that is exactly how correct code gets removed by someone tidying up.
+
+### Not gaps, though they look like ones
+
+`operator_note` renders in history and no UI sends one — `useImportRun.ts:160` says so
+deliberately: the folder path identifies a delivery, the endpoint still accepts a note, and a
+row carrying one still renders it. `verify_after` / `check_proxies` / `scan_conversations` on
+the **start** request are accepted and ignored, documented as such on both sides, because the
+three switches only ever invited someone to skip the checks that catch a dead exit or a revoked
+session.
+
+### Verified
+
+```
+pytest                                     1,514 passed · 5 skipped · 0 failed (1,519)
+        imports + api + table suites first: 110 passed
+ruff check / format                        clean · 221 files
+tsc -b · npm run build                     exit 0
+
+live, at the operator's own 1270px width:
+        before   6 columns on screen, chip "View · 1 hidden"
+        menu     Taken in ticked, and clicking it could only remove it
+        after    chip "View · 2 hidden"; Taken in listed unticked, marked "too narrow"
+                 clicking it -> 7 columns on screen, chip "View · 1 hidden"
+
+11 screens x 1600/1270/1024/390, light and dark: 44 loads, no console errors,
+no page errors, no sideways overflow.
+```
+
+**Files.** `components/table.tsx` (`isHidden` breakpoint-aware, `isNarrowFor`, the `HIDE`
+media-query classes removed, `ViewMenu` told about width), `api/client.ts`,
+`api/schemas.py`, `features/imports/HealthScan.tsx`, `docs/UI-UX.md` §6, `docs/API.md`,
+`docs/DATABASE.md`.
+
+**Still open.** The six items §182 left in `docs/TODO.md` are untouched by this — chiefly the
+copy pass, which is two pages in of eleven.
+
+## 184 · 2026-09-07 — Dead stock is a number, not two filenames
+
+**The operator:** *"when accounts are imported that time the dead number are need inventory
+page in dead table with all the details"*, *"right now showing all dead numbers … in this page
+Dead & Broken tab page don't need this page remove this page"*, and — of the report dialog —
+*"there think about more informative and importance also from modal remove this two Download
+report (.csv) / Dead & broken."*
+
+### What was actually wrong
+
+**D41** takes custody of every readable pair and then lets Telegram decide. A session it
+refuses is not inventory: the pair goes to ``data/quarantine/`` with the verdict on it and the
+account row is removed. That decision is right and stays — a revoked session is not stock, and
+counting it as stock is what made 31 of 50 accounts on the operator's laptop a lie.
+
+What it left was a **population with no screen**, which `docs/TODO.md` had named and nobody had
+closed. On the operator's own machine thirty-eight numbers had been taken in, dialled and
+refused, and the only place they appeared was the Imports page's *Dead & broken* list — which
+showed **files**. Rejection writes one quarantine row per artefact, so every number was there
+**twice**, under a filename, with no country and nothing to sort by. Measured on the demo
+before the change: **6 rows for 3 numbers**.
+
+Two things turned out to exist already and to be on no screen:
+
+* **The note the operator asked us to write is already written.** `inventory.py` has recorded
+  `note="Telegram answered dead: <its own words>"` on every rejection since D41. It has been in
+  the database the whole time. What was missing was a column.
+* **The country is not on the quarantine row at all.** `QuarantineOut` returns
+  `id · reason · phone_masked · filename · note · created_at · resolved_at · import_id` and
+  never a country — which is the genuine backend gap, and why the old list could not show one.
+  It survives the deleted account in exactly one place: the import's own line for that number.
+
+### Inventory gains a Refused tab
+
+`GET /accounts/refused` — declared **above** `/accounts/{phone}`, which otherwise matched it and
+answered *"No account with the number refused."*, a 404 that reads as empty data. It groups the
+quarantine record by phone, keeps only the two reasons that are about a *number*, and joins the
+country back from `ImportItem`.
+
+One row each: **Number · Country · Telegram said · Note · Refused · From import · Files kept**.
+*Files kept* is two for a whole pair, and it is worth a column because it answers *is anything
+recoverable* — nothing is destroyed, and one file rather than two says the delivery was already
+half a pair when it arrived.
+
+It is deliberately **not** merged into the *Dead* tab beside it. Both are dead numbers, but a
+fate is the operator's judgement and can be undone; a refusal is Telegram's and cannot, and the
+row has no session left to verify or sell. Two tables, one tab bar, so leaving is where entering
+was.
+
+### The Imports page loses a tab, and the report gains the truth
+
+*Dead & broken* held two unrelated populations under one word. The numbers are on Inventory now.
+What was left is genuinely about **files** — an orphan, an unreadable sidecar, a collision — and
+a file belongs to the import that could not read it, so it is in that import's own report under
+**Broken**, where the folder it came from is named at the top of the dialog. `/quarantine` grew
+`?import_id=` and `?files_only=` to serve exactly that.
+
+And the per-file table now carries the **later** verdict. Its own comment admitted the problem:
+*"a session Telegram refuses is quarantined minutes later by the health scan and never changes
+its line here"* — so a number Telegram threw out still read **taken in · imported**, and a
+sentence above the table patched over it. A refused row says so itself now, with Telegram's own
+words in a **Note** column, and it leaves the *Taken in* group for a **Refused** one. The four
+groups sum to *All*, which they did not before: `All 48 = Taken in 45 + Already held 0 +
+Broken 0 + Refused 3`.
+
+Two buttons came off the footer. *Download report (.csv)* exported the rows the table below
+already draws — a spreadsheet is not how anybody reads twelve lines — and *Dead & broken*
+pointed at a tab that no longer exists, a few centimetres above the group that holds what it
+was for.
+
+### Verified
+
+```
+pytest                                     1,514 passed · 5 skipped · 0 failed (1,519)
+        + tests/test_a_refused_number_is_a_number_not_two_files.py   7 passed
+ruff check / format                        clean · 222 files
+scan_secrets.py --tracked                  clean
+tsc -b · npm run build                     exit 0
+
+live:
+        /accounts/refused        3 numbers, from 6 quarantine rows, each with its country,
+                                 its verdict and the note written at the rejection
+        Inventory                a Refused tab, badge 3, beside Frozen and Dead
+        Imports                  one list; the Dead & broken tab is gone
+        report modal             All 48 = 45 + 0 + 0 + 3, and the footer is two buttons
+
+11 screens x 1600/1270/1024, light and dark: 36 loads, no console errors,
+no page errors, no sideways overflow.
+```
+
+The new tests pin the shape rather than the wording: two files are one number; the country
+survives the deleted row; the note is carried; a broken file is not a refused number; a resolved
+refusal leaves the list; and the endpoint is not swallowed by `/accounts/{phone}`.
+
+**Files.** `services/importing.py` (`refused_numbers`, `REFUSED_REASONS`),
+`api/routes/accounts.py`, `api/routes/imports.py`, `api/schemas.py`,
+`features/inventory/RefusedTable.tsx` (new), `features/inventory/InventoryPage.tsx`,
+`features/imports/{ImportsPage,ImportWizard,ImportReportModal}.tsx`, `api/client.ts`, the test
+above, `docs/UI-UX.md` §4.2 and §4.7, `docs/API.md`.
+
+**Still open.** The operator also asked for a **Note** column on **Sales** and **Buyers**.
+Neither table has one to show: `Sale` and `Buyer` carry no note column, so that is a migration,
+two endpoints and two fields rather than a screen change, and it is in `docs/TODO.md` rather
+than half-built here.
+
+## 185 · 2026-09-07 — One cell for one answer, and a buyer's list as they published it
+
+**The operator**, in four messages while the work was running: *"combine Number and Country
+column keep one — and also beside of show the import ID, and remove column"*; *"right now Note
+column full text not showing fix it … and there is sidedrawer to view the full information"*;
+*"after going this page instantly showing this sell bar in bottom don't need select
+automatically all sebale number — remove this featurs"*; and *"read this check how many we are
+builted and how many api need to built … because i want see the bot buyers pricelist and also
+the priceing up down things."*
+
+### The API audit, because it was asked as a question
+
+**169 operations across 151 paths.** `docs/API.md §7b` lists what is specified and absent; every
+row was checked against the live spec rather than believed, and **one was stale**:
+`GET /prices/history` has been built since **D67** and the price chart uses it. Twelve are
+genuinely missing — `POST /buyers`, the dialogue routes, `GET`/`POST /buyers/{key}/channels`,
+`PATCH /buyers/{key}/prices/{iso}`, `POST /offers/{id}/record`, the run pause/resume/retarget
+trio, and the two static detail reads.
+
+**None of them was needed for what the operator asked for.** `GET /prices` already returns
+`raw_line` — the buyer's own published text — beside `capacity`, `qty_wanted`, `source` and
+`observed_at` for every buyer × country row. The data was on the wire and the *view* was
+missing; adding an endpoint would have been ceremony.
+
+### A buyer's list, in their own words
+
+Click a buyer's name in the freshness strip. The matrix answers *what is this country worth and
+to whom*, which is the routing decision and what the page is for; it is a poor way to answer
+*what does this one buyer pay, across everything* — that means scrolling 235 rows past four
+other buyers to collect twenty numbers that sit together in the source.
+
+So: that column on its own, sorted by price, country or when it was read, searchable across the
+country **or the buyer's own line**, with the raw line under every price. `[FK]+500–FK: 8$`,
+`[AE]+971–AE: 1.8$`, `[OM]+968–OM: 1.2$ → Full`. Five formats across four buyers, and the
+parser's reading of each sitting next to the text it read — which is the pair worth seeing when
+a price looks wrong. The ▲▼ move rides on the price; a full country is struck through, with a
+line at the top counting them, because a published price a buyer is not taking stock at is not
+a price you can sell at.
+
+### Inventory: one cell for one answer
+
+Number and Country were two columns and 420px between them for one question — *which number is
+this*. A number is only ever read together with its country, which decides what it is worth and
+which buyer takes it, so they were always one fact laid out as two. The flag says the second
+half in eighteen pixels where a column said it in two hundred.
+
+```
+🇺🇿  +998 901234502
+    Uzbekistan · #1
+```
+
+* **The number carries its dial code, spaced.** Fifteen digits become two things you can check
+  at a glance rather than one you have to count. *Printed*, not stored — the copy control puts
+  `+998901234502` on the clipboard, because the next place it goes is a buyer's chat and a space
+  there is a wrong number.
+* **The holder's name went**, at the operator's request. It is a Telegram profile name, chosen
+  by nobody here, and it is not how a number is identified, matched against a chat, or sold. It
+  is still in the drawer and still searchable — `?q=` looks at it server-side.
+* **The import took its place.** *Which delivery was this* is the question asked whenever a whole
+  batch turns out to be bad, and this table could not answer it. The `#N` came off the
+  *Registered & imported* cell with the move: that column can be hidden and the operator's own
+  screen has it hidden, while **Number** is required and always drawn.
+* **The country copies like the number does** — same control, hidden until the row is hovered.
+
+The country **filter** survived the merge because a column can now name the key its filter is
+stored under. `Column.filterKey` defaults to `column.key`; without it the filter would have been
+written under `phone` while the page read it back under `country`, and choosing a country would
+have done nothing at all.
+
+### Nothing is ticked on arrival
+
+The page ticked every *ready* row as it loaded, so `?availability=sellable` opened with a
+selection bar reading **19 selected · ready to sell** before anyone had touched anything. The
+reasoning was that the rows the server calls ready are the answer to the question the page is
+opened with. The operator's answer is better: a selection is *their* statement about what they
+are about to act on, and a page that makes it for them means every visit begins by undoing it.
+Ticking nineteen rows is one click on the header checkbox; unticking nineteen you did not ask
+for is a decision you have to notice you need to make.
+
+Nothing tested the ticking — the docstring of `test_inventory_ticks_what_can_be_sold.py`
+described it and the tests hold the server-side answer it was drawn from. That docstring now
+says what happened rather than describing a behaviour the file never asserted.
+
+### The refused table, refined
+
+Number and country in one cell here too, with the import beside them and the *From import*
+column gone; the number **in full**; and the note **wrapping** instead of clipping, because the
+words that say *why* are at the end of it. A row opens a **drawer** with the whole of it: the
+note unclipped, the delivery folder, and both quarantined files with the path to each and a
+control to copy it. That last part is the point — a rejection destroys nothing, and this is
+where that stops being a claim in a footer and becomes two paths you can paste into a shell.
+
+`refused_numbers` grew the three fields that made the drawer possible: the number in full, the
+artefacts with their stored paths, and the delivery folder.
+
+### Verified
+
+```
+pytest                                     1,525 passed · 5 skipped · 0 failed (1,530)
+ruff check / format                        clean · 222 files
+tsc -b · npm run build                     exit 0
+
+live:
+        ?availability=sellable   0 ticked rows, no selection bar
+        the cell                 "+998 901234502" / "Uzbekistan · #1"
+        ?country=pl              still narrows to 2 rows — the filter survived the merge
+        a buyer's list           184 countries, each with the line it was parsed from
+
+11 screens x 1600/1270/1024, light and dark, plus the three deep links:
+42 loads, no console errors, no page errors, no sideways overflow.
+```
+
+**Files.** `components/table.tsx` (`filterKey`), `components/ui.tsx` (`spacedNumber`, `PhoneCell`
+takes a dial code), `features/inventory/{InventoryPage,RefusedTable}.tsx`,
+`features/prices/{BuyerPriceList.tsx (new),PricesPage}.tsx`, `services/importing.py`,
+`api/schemas.py`, the refused tests, `docs/UI-UX.md` §4.2 and §4.4.
+
+**Still open.** The Note column on **Sales** and **Buyers** — neither table has one to show, so
+it is a migration rather than a screen change, and it is in `docs/TODO.md`. And the twelve API
+gaps above, none of which anything on screen is waiting for.

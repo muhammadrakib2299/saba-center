@@ -17,7 +17,7 @@
  */
 
 import { useMemo, useState } from "react";
-import type { UseQueryResult } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 
 import { api, type ImportReport, type ImportScan } from "../../api/client";
 import { countryName } from "../../components/countries";
@@ -31,7 +31,6 @@ import {
   Pill,
   Segmented,
   cx,
-  downloadFile,
 } from "../../components/ui";
 import { HealthScan } from "./HealthScan";
 import { OUTCOME_LABEL, OUTCOME_TONE, Tile, elapsed, verdictOf } from "./vocabulary";
@@ -43,7 +42,7 @@ export function ImportReportModal({
   onRescan,
   rescanPending,
   onOpenAccounts,
-  onOpenQuarantine,
+  onOpenRefused,
 }: {
   report: ImportReport;
   /** The health scan for *this* import. Polled by the caller so one query serves both the
@@ -53,10 +52,23 @@ export function ImportReportModal({
   onRescan: () => void;
   rescanPending: boolean;
   onOpenAccounts: () => void;
-  onOpenQuarantine: () => void;
+  onOpenRefused: () => void;
 }) {
-  const [view, setView] = useState<"all" | "imported" | "duplicate" | "quarantined">("all");
+  const [view, setView] = useState<"all" | "imported" | "duplicate" | "quarantined" | "refused">("all");
   const data = scan.data;
+  /* What Telegram said *afterwards*.
+     The rows below are written while the folder is being read, and the health scan refuses a
+     session minutes later — so a number Telegram threw out still read "taken in · imported"
+     here, and the page patched over it with a sentence pointing at another tab. The verdict
+     is a query away, scoped to this import, and a row that was refused should say so itself. */
+  const refused = useQuery({
+    queryKey: ["refused", "import", report.import_id],
+    queryFn: () => api.refusedNumbers({ import_id: report.import_id, limit: 1000 }),
+  });
+  const refusedBy = useMemo(
+    () => new Map((refused.data?.items ?? []).map((row) => [row.phone_masked ?? "", row])),
+    [refused.data],
+  );
   const verdict = verdictOf(report, data);
   /** Accounts this import created that still have no verdict — queued, leased, or left
    *  without one by a task that gave up. */
@@ -64,14 +76,17 @@ export function ImportReportModal({
 
   const items = useMemo(
     () =>
-      report.items.filter((item) =>
-        view === "all"
-          ? true
-          : view === "imported"
-            ? item.outcome === "imported" || item.outcome === "resolved"
-            : item.outcome === view,
-      ),
-    [report.items, view],
+      report.items.filter((item) => {
+        const wasRefused = refusedBy.has(item.phone_masked);
+        if (view === "all") return true;
+        if (view === "refused") return wasRefused;
+        // A number Telegram threw out is not "taken in" any more, whatever the copy recorded
+        // at the time, so it leaves that group rather than sitting in it wearing a green pill.
+        if (view === "imported")
+          return (item.outcome === "imported" || item.outcome === "resolved") && !wasRefused;
+        return item.outcome === view;
+      }),
+    [report.items, view, refusedBy],
   );
 
   const tone = {
@@ -96,31 +111,14 @@ export function ImportReportModal({
       }
       icon={<Icon.Imports size={16} {...ICON} />}
       onClose={onClose}
+      /* Two buttons came off this bar (§184).
+         *Download report (.csv)* exported the same rows the table below already draws, and a
+         spreadsheet is not how anybody reads twelve lines. *Dead & broken* opened a tab that
+         no longer exists: refused numbers are on Inventory and broken files are in this
+         dialog, under **Broken**, a few centimetres below the button that used to point away
+         from them. What is left is the two that go somewhere new. */
       footer={
         <>
-          <Button
-            variant="ghost"
-            onClick={() =>
-              /* An anchor, not a new tab: the report is a download, and `window.open` left a
-                 blank window behind every time. */
-              downloadFile(api.importReportCsvUrl(report.import_id, report.quarantined > 0))
-            }
-          >
-            <Icon.Export size={12} {...ICON} />
-            {report.quarantined > 0 ? "Download errors (.csv)" : "Download report (.csv)"}
-          </Button>
-          {(data?.rejected ?? 0) + report.quarantined > 0 && (
-            <Button
-              variant="ghost"
-              onClick={() => {
-                onClose();
-                onOpenQuarantine();
-              }}
-            >
-              <Icon.Alert size={12} {...ICON} />
-              Dead &amp; broken
-            </Button>
-          )}
           {(data?.admitted ?? report.imported) > 0 && (
             <Button
               onClick={() => {
@@ -256,21 +254,22 @@ export function ImportReportModal({
               quarantined minutes later by the health scan and never changes its line here —
               which is why this used to show "Quarantined 0" beneath a tile reading 57. */}
           <p className="mt-0.5 text-[11px] text-muted">
-            What the copy did.
+            Every artefact in the folder, what the copy did with it, and what Telegram said
+            when it was dialled.
             {(data?.rejected ?? 0) > 0 && (
               <>
                 {" "}
-                {data?.rejected} of these {data?.rejected === 1 ? "was" : "were"} refused by Telegram{" "}
-                <em>afterwards</em> — see{" "}
+                {data?.rejected} {data?.rejected === 1 ? "was" : "were"} refused{" "}
+                <em>afterwards</em> — marked below, and on{" "}
                 <button
                   type="button"
                   className="text-accent hover:underline"
                   onClick={() => {
                     onClose();
-                    onOpenQuarantine();
+                    onOpenRefused();
                   }}
                 >
-                  Dead &amp; broken
+                  Inventory → Refused
                 </button>
                 .
               </>
@@ -283,9 +282,19 @@ export function ImportReportModal({
           onChange={setView}
           options={[
             { value: "all", label: "All", count: report.items.length },
-            { value: "imported", label: "Taken in", count: report.imported },
+            {
+              value: "imported",
+              label: "Taken in",
+              /* Minus the ones Telegram threw out afterwards, so the badge agrees with the
+                 list it opens. `report.imported` is what the *copy* did and never changes;
+                 the group is what is still standing. */
+              count: Math.max(0, report.imported - refusedBy.size),
+            },
             { value: "duplicate", label: "Already held", count: report.duplicates_skipped },
             { value: "quarantined", label: "Broken", count: report.quarantined },
+            ...(refusedBy.size > 0
+              ? [{ value: "refused" as const, label: "Refused", count: refusedBy.size }]
+              : []),
           ]}
         />
       </div>
@@ -301,7 +310,7 @@ export function ImportReportModal({
               <tr>
                 <th className="border-b border-line px-3 py-1.5 text-left">Number</th>
                 <th className="w-[124px] border-b border-line px-3 py-1.5 text-left">Outcome</th>
-                <th className="border-b border-line px-3 py-1.5 text-left">Detail</th>
+                <th className="border-b border-line px-3 py-1.5 text-left">Note</th>
                 <th className="w-[150px] border-b border-line px-3 py-1.5 text-left">Country</th>
               </tr>
             </thead>
@@ -310,14 +319,27 @@ export function ImportReportModal({
                 <tr key={index} className="row-hover border-b border-line last:border-0">
                   <td className="px-3 py-1 font-mono text-[11px]">{item.phone_masked}</td>
                   <td className="px-3 py-1">
-                    <Pill
-                      size="sm"
-                      kind="plain"
-                      value={OUTCOME_LABEL[item.outcome] ?? item.outcome}
-                      tone={OUTCOME_TONE[item.outcome] ?? "neutral"}
-                    />
+                    {refusedBy.get(item.phone_masked) ? (
+                      <Pill
+                        size="sm"
+                        kind="plain"
+                        value="refused"
+                        tone="bad"
+                        title="Taken in by the copy, then refused by Telegram when it was dialled."
+                      />
+                    ) : (
+                      <Pill
+                        size="sm"
+                        kind="plain"
+                        value={OUTCOME_LABEL[item.outcome] ?? item.outcome}
+                        tone={OUTCOME_TONE[item.outcome] ?? "neutral"}
+                      />
+                    )}
                   </td>
-                  <td className="px-3 py-1 text-[11px] text-muted">{item.detail}</td>
+                  {/* Telegram's own words where it refused; the import's line otherwise. */}
+                  <td className="px-3 py-1 text-[11px] text-muted">
+                    {refusedBy.get(item.phone_masked)?.note ?? item.detail}
+                  </td>
                   <td className="px-3 py-1 text-[11px] text-muted">
                     {item.country_iso ? (
                       <span className="inline-flex items-center gap-1.5">

@@ -25,6 +25,7 @@ import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import {
+  AVAILABILITY_LABEL,
   Age,
   Button,
   EmptyState,
@@ -39,6 +40,7 @@ import {
   Stat,
   cx,
   money,
+  plural,
   useTicker,
 } from "../../components/ui";
 import {
@@ -115,11 +117,13 @@ export function DashboardPage() {
 
   const daily = useMemo(() => byDay(recentSales.data?.items ?? []), [recentSales.data]);
 
+  /* The slices carry the app's own words, not the enum's. `id` stays the state, because
+     that is what the colour and the link to Inventory are chosen by. */
   const availability = useMemo(() => {
     const source = stats.data?.by_availability ?? {};
     return ["sellable", "unverified", "held", "locked_2fa", "offered", "sold", "quarantined"]
       .filter((key) => (source[key] ?? 0) > 0)
-      .map((key) => ({ label: key, value: source[key] }));
+      .map((key) => ({ id: key, label: AVAILABILITY_LABEL[key] ?? key, value: source[key] }));
   }, [stats.data]);
 
   const topCountries = useMemo(
@@ -267,7 +271,9 @@ export function DashboardPage() {
                 loading={overview.isLoading}
                 sub={
                   unpriced.length
-                    ? `${unpriced.length} countries hold stock with no usable price`
+                    ? `${plural(unpriced.length, "country", "countries")} ${
+                        unpriced.length === 1 ? "holds" : "hold"
+                      } stock with no usable price`
                     : "every country with stock is priced"
                 }
                 onClick={() => navigate("/prices")}
@@ -421,8 +427,8 @@ export function DashboardPage() {
                     data={availability}
                     centerValue={stats.data?.total ?? 0}
                     centerLabel="accounts"
-                    colorFor={(point) => AVAILABILITY_COLOR[point.label] ?? "var(--c-neutral)"}
-                    onSlice={(point) => navigate(`/inventory?availability=${point.label}`)}
+                    colorFor={(point) => AVAILABILITY_COLOR[point.id ?? point.label] ?? "var(--c-neutral)"}
+                    onSlice={(point) => navigate(`/inventory?availability=${point.id ?? point.label}`)}
                   />
                 )}
               </Panel>

@@ -183,25 +183,67 @@ has 2FA · stale · import · search.
 parameter would show a subset of a subset that no control on screen describes.
 
 Columns: select · # · **Registered & imported** (both in one cell) · **Number** (in full, with
-copy) · **Country** (flag + name + dial · ISO, marked when `ambiguous` — **R4**, with copy) ·
-Status · Ready · Health · **Worth** · **Note** · actions.
+copy, the flag as its mark and the country under it) · Status · Ready · Health · **Worth** ·
+**Note** · actions.
 
-**Registered & imported carries both halves of a date** (2026-09-05, §153), stacked (§154):
+**Number and Country are one cell** (2026-09-07, §185, at the operator's request). They were
+two columns and 420px between them for one answer — *which number is this* — and a number is
+only ever read together with its country, which decides what it is worth and which buyer takes
+it. The flag says the second half in eighteen pixels where a column said it in two hundred.
 
-    REG 05 Sep 2026        IMP 05 Sep 2026
-        12:30 · 2h ago         02:30 · 4h ago #4
+    🇺🇿  +998 901234502
+        Uzbekistan · #1
+
+**The number is printed with its dial code spaced off** — `+998 901234502` — which turns a
+fifteen-digit string into two things a person can check at a glance rather than one they have
+to count. *Printed*, not stored: the copy control puts `+998901234502` on the clipboard,
+because the next place it goes is a buyer's chat and a space there is a wrong number.
+
+Under it, the country and **the import it arrived in**. The dial code stood there and is in the
+number now, where it is not said twice; its place went to the batch, which is the one fact
+about a row this table could not otherwise answer — *which delivery was this* — asked whenever
+a whole batch turns out to be bad. The `#N` came off the *Registered & imported* cell with the
+move: that column can be hidden and the operator's own screen has it hidden, while **Number** is
+required and always drawn. One fact, in the place it is always visible.
+
+**The country copies like the number does**, with the same control, hidden until the row is
+hovered. It is the other value that gets typed into a buyer's chat by hand.
+
+The **holder's name** went with the merge. It is the name on a Telegram profile, chosen by
+nobody here, and it is not how a number is identified, matched against a buyer's chat, or sold
+— it simply took the line under every number in the table. It is still in the row's drawer and
+still searchable: `?q=` looks at it server-side.
+
+The country **filter** survived the merge because a column can now name the key its filter is
+stored under (`filterKey`). Without it the filter would be written under `phone` while the page
+reads it back under `country`, and choosing a country would have done nothing at all.
+
+**Nothing is ticked on arrival** (2026-09-07, §185). The page used to tick every *ready* row as
+it loaded, so opening `?availability=sellable` put a selection bar over the table reading
+*19 selected · ready to sell* before anyone had touched anything. The reasoning was that the
+rows the server calls ready are the answer to the question the page is opened with — but a
+selection is the operator's statement about what they are about to act on, and a page that makes
+it for them means every visit begins by undoing it. Ticking nineteen rows is one click on the
+header checkbox; unticking nineteen you did not ask for is a decision you have to notice you
+need to make.
+
+**Registered & imported carries both halves of a date** (2026-09-05, §153), one line each
+since §182:
+
+    REG 05 Sep 2026  2h ago
+    IMP 05 Sep 2026  4h ago #4
 
 It had only the clock, which is the wrong half to keep alone: *2h ago* cannot be matched against
 a delivery folder, a line in a buyer's chat or another screen, and an absolute stamp alone makes
-the reader do the arithmetic this table exists to save them. The date leads because it is the
-one you compare; the time and the age sit under it in fainter type, for the glance that only
-wants freshness. `#4` is the import the account arrived in, so a whole batch traces back to its
-folder.
+the reader do the arithmetic this table exists to save them. `#4` is the import the account
+arrived in, so a whole batch traces back to its folder.
 
-On one line this needed **240px** of a table with no spare width. Stacked it is the **150px**
-the column always had — the same two facts, in a quarter of the room.
+**The clock to the minute went to the hover** (§182). It had a line of its own under each date,
+so two stamps became **four lines**, and four lines set the height of every row in the table.
+The date and the age are the two an operator scans a list for; `12:30` is the one you ask about
+a single account, which is what a tooltip is. The column is still the **150px** it always was.
 
-**Worth says three things** (2026-09-05, §152), where it used to say one price and one name:
+**Worth is the price and who pays it**, on one line (§182):
 
 * **The price**, at the best live offer for that country.
 * **Who pays it — all of them.** Buyers tie: three pay $1.00 for Germany, and naming whichever
@@ -209,8 +251,48 @@ the column always had — the same two facts, in a quarter of the room.
   Worse, filtering by *best buyer* hid the row from the two who would pay exactly the same. Ties
   are drawn together with a `=`, and the filter matches **any** of them (`filterValue`, a column
   may match on several values now).
-* **The next best**, underneath. One number cannot answer *what is this country still worth if
-  that buyer fills up*, and that question had nowhere to be asked.
+* **The next best is on the hover.** It had a third line of its own — `then $0.90 TG_Lion` —
+  from §152 to §182. *What is this country still worth if that buyer fills up* is a real
+  question and it is not worth a third of the table: three lines in one cell set every row in
+  the table to **83px**, so fourteen accounts showed seven. On the hover it sits beside the tie
+  and the exact figures, where that question is actually asked.
+
+**Health is one line** (§182): the liveness stamp, the exit as a coloured dot, and when it was
+last proved. The exit had a line to itself reading `● exit ok` — five characters and a colour
+given a whole row of height, when the dot alone already carries the answer (green, amber, red,
+grey) and the word is on its hover.
+
+**Status stopped repeating the Ready column** (§182). A sellable account with another device on
+it drew a second line under its stamp reading `shared · from 12:24 AM Se…` — the same fact as
+the *ANOTHER DEVICE* pill one cell to the right, in a 130px box that truncated it mid-month. One
+column owns the blocker, and the clock it turns on is on that pill's own hover.
+
+Together: **83px a row → 51px**, and fifteen rows visible where seven were.
+
+**Refused — the numbers Telegram threw out** (2026-09-07, §184). **D41** removes the account
+row when Telegram refuses a session and keeps the pair in `data/quarantine/` with the verdict
+on it. That is right for every total this page reports — a revoked session is not stock — and
+it left a population with **no screen**: on the operator's own machine thirty-eight numbers had
+been taken in, dialled and refused, and the only place they appeared was the Imports page's
+*Dead & broken* list, which showed **files** — a `.session` row and a `.json` row per number,
+under a filename, with no country.
+
+They are a tab here now, one row per number: **Number** (in full, with the country and the
+import under it) **· Telegram said · Note · Refused · Files kept**. The country is joined back
+from the import's own line for that number, the only place it survives the deleted row. The
+**Note** is the one `reject_account` writes at the moment of refusal — *"Telegram answered
+dead: the key is not registered in the system"* — which has been in the database since D41 and
+on no screen until now; it **wraps** rather than clipping, because the words that say *why* are
+at the end of it.
+
+A row opens a **drawer** with the whole of it: the note unclipped, the delivery folder it
+arrived in, and both quarantined files with the path to each and a control to copy it. That
+last part is the point — a rejection destroys nothing, and the drawer is where that stops being
+a claim in a footer and becomes two paths you can paste into a shell.
+
+Deliberately **not** merged into the *Dead* tab beside it. Both are dead numbers, but a fate is
+the operator's judgement and can be undone; a refusal is Telegram's and cannot, and the row
+has no session left to verify or sell. The tab bar is shared, so leaving is where entering was.
 
 The names are **short names** (`buyers.short_name`), because `TG-LioN | API` truncates to
 `TG-LioN | A…` in this cell — the one place a buyer is read most often was the one place it
@@ -718,13 +800,32 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
 
 *New screen, and the reason revenue moves.*
 
-- **Price moves** (2026-09-06, **D64** → **D67**, §169 → §172). Above the matrix, on the left:
+**The order of the page is the order of the questions** (§182). How fresh are these prices (the
+strip in the header), **what is each country worth and to whom** (the matrix, which fills the
+window and scrolls in place), and then why — what moved, and what one country has done (the pair
+below, at a fixed height). The window does not scroll, which is what every other screen in this
+app already does.
+
+It ran the other way until §182: the feed and the chart came first at 2/5 and 3/5 of the width,
+the matrix sat under them at a fixed 520px, and the page scrolled to reach it. On the operator's
+own 1270px window that put a repeating feed and a chart of one flat line in **1,340 pixels above
+a three-row answer table** — the page's reason was the part you had to scroll for. Nothing was
+removed: both live sections are still here, at the same eye level as the table. Below `xl` the
+pair stacks full-width rather than splitting, because a 330px feed has no room for a country
+name.
+
+- **Price moves** (2026-09-06, **D64** → **D67**, §169 → §172). Below the matrix, on the left:
   a feed of every move a buyer made in the window, newest first, one line each — the buyer,
   the country, the new price stamped ▲ green or ▼ red, the old one struck through, the
   difference, how long ago — under a count per buyer and a bar per day, in a panel of fixed
   height that scrolls (the page grew with the list, the operator said; 300 px since §176, down
-  from 440, because the pair took most of the screen and the matrix sat under the fold). A
-  click traces that
+  from 440, because the pair took most of the screen and the matrix sat under the fold). **The
+  country leads the row and the buyer is its coloured dot** (§182): the buyer held the widest
+  fixed slot on the left, truncated to `NewOne Rece…`, and on a real week's feed it is the
+  *least* varying thing in the list — thirty-eight consecutive rows opened with the same clipped
+  string while the country read `U.S. Virgi…`, `The Dem…`, `Madagas…`. When the panel narrows
+  the buyer's name goes first and the struck-out old price second; the country never gives up a
+  pixel. A click traces that
   country. Fed by `GET /prices/moves`, refetched the moment the stream says `price.updated`,
   so a move lands here within seconds; the window (24h · 7d · 30d · 90d) is shared with the
   chart beside it. It was drawn first as a monitor strip — a spike per move on a flat line
@@ -736,8 +837,13 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
   crosshair that names every buyer's price at the hovered moment, wheel-zoom and drag-pan,
   dates and clock times on the time scale. The theme is read from the CSS variables at mount
   and again on every theme change, because a canvas cannot inherit them. The country is the
-  one moving most in the window; the four most active are chips, the rest a list, and
-  **clicking a matrix row, or a move in the feed, traces that country**. The sales made there
+  one moving most in the window; the **two** most active are chips, the rest a list behind
+  *More…*, and **clicking a matrix row, or a move in the feed, traces that country**. Four chips
+  and a full-width select were sized for a panel holding three fifths of the page; this one
+  holds half, and on a 1270px window they left the panel's title **no width at all** (§182). Its
+  hint went with them: the header had 38 pixels of the 543 it needed, so it rendered as the word
+  *each* and an ellipsis — and the footer below already names every buyer, its price and its
+  move. The sales made there
   are counted in the footer and left to the Sales page; dotting them on the line was part of
   what made the old chart unreadable.
 - **No alerts strip.** A *Needs a look* list of unreadable price lines stood here for an
@@ -750,7 +856,34 @@ rather than a conversation — *"Sell these 6 accounts in the NewOne app at $0.4
   price that moved in the last day, with from → to and when in the tooltip — built
   2026-09-05, **D58**).
 - Per-country history sparkline — the *Trend* column, thirty daily closes of the best
-  buyer's price — and **click the row to trace it above** (§169).
+  buyer's price — and **click the row to trace it above** (§169). It **scales to its own range**
+  (§182): against a floor of zero, thirty flat closes at $1.70 drew the line hard against the
+  ceiling and filled everything under it, so eleven of seventeen countries showed an identical
+  solid slab in a column headed *Trend*. A block is not a trend; a price that did not move is
+  now one flat line with no fill. (The Dashboard's revenue sparkline keeps the zero floor, where
+  a day that earned nothing should read as nothing.)
+- **One buyer's whole list, as they published it** (2026-09-07, §185). The matrix answers
+  *what is this country worth, and to whom* — a country per row, a buyer per column. It is a
+  poor way to answer the other question: *what does this one buyer pay, across everything*, and
+  *what did it actually say*. Reading a buyer off a column means scrolling 235 rows past four
+  others to collect twenty numbers that sit together in the source.
+
+  **Click a buyer's name in the freshness strip** and their list opens in a drawer: sorted by
+  price, country or when it was read, searchable across the country *or the buyer's own line*,
+  with **the raw line beside every price** — `[FK]+500–FK: 8$`, `62 | 🇮🇩 | Indonesia | 0.20$`,
+  `-Croatia: 🇭🇷 - $0.80 - +385`. Five formats, four rulebooks, and the parser's reading of each
+  sitting next to the text it read: the pair worth seeing when a price looks wrong. The ▲▼ move
+  rides on the price, and a full country is struck through with a count at the top.
+
+  **No endpoint was added.** `GET /prices` already carries `raw_line`, `capacity`, `qty_wanted`,
+  `source` and `observed_at` for every buyer × country row — the data was on the wire and the
+  view was missing.
+- **Best names the buyer** (§182), not the row in the database. It printed `row.bestBuyer`
+  straight, so the cell read `tg_get2` two columns along from a heading that reads *TG GET*.
+- **No totals row.** *Country* was the only column that defined one and what it defined was the
+  word "Total", so the table ruled a double line under eleven empty cells (§182). Prices do not
+  add; the one true aggregate — how much of this matrix is reachable today — is in the footer,
+  where it always was.
 - **Opens on the countries we hold stock in**, with *All* one click away; a country nobody
   has priced readably shows *unreadable*, never `$0.00`.
 - **Live.** The page refetches every thirty seconds and the moment the server reads a new
@@ -771,6 +904,19 @@ it into a live-price screen made a current-price surface read as half a stock re
 
 ### 4.5 Sales
 
+- **By buyer, and by country** is tall enough for what it draws (§182). It was pinned to the
+  164px of the revenue chart beside it while holding up to four buyers, a rule and six
+  countries — about 243 — so on the operator's own books it clipped: a scrollbar down the side
+  and the country half cut through the middle of a row, which reads as a rendering fault rather
+  than as a list that continues. Both panels are one 244px band now, and the chart took the
+  extra height rather than leaving it empty. Its two halves also share **one label gutter**, so
+  a bar in the top half and a bar in the bottom start at the same x — they had 78 and 62, and
+  no comparison across the hairline between them was honest.
+- **The account picker carries the number and the count** (§182): `Rakib · main · 88017…678 ·
+  126`. It printed the label alone, and a label is the account's own Telegram profile name,
+  which its owner is free to set to anything — on the operator's books one of them rendered as
+  two dots, so the control saying whose ledger you are reading said nothing at all. The masked
+  number is the one name an account cannot fail to have.
 - A date range that is **always visible and always applied** (**C8**), **defaulting to three
   days** — again, since 2026-09-06 (§169), at the operator's request. §141 had moved it to
   *All* so the page read as the record rather than an empty ledger (three days was 79 of 734
@@ -921,8 +1067,16 @@ price channels, and the legacy ledger it was migrated from.
 ├── Header      (empty on the left; safe mode · help · bell on the right)
 ├── Take delivery — a five-step rail, one panel, the step body swapped underneath it
 │      Folder → Pre-scan → Review → Import → Health scan
-└── Tabs        History · Dead & broken        (the table has a floor of ~12 rows)
+└── History     (one list; the table has a floor of ~12 rows)
 ```
+
+**There is no *Dead & broken* tab** (2026-09-07, §184). It stood beside History and held two
+unrelated populations under one word. Most of it was **numbers** Telegram refused, shown as
+*files* — two rows per number, under a filename, with no country — and those are stock, or
+were: they are on **Inventory → Refused** now, one row each, with the verdict Telegram gave.
+What was left is genuinely about files: an orphan, an unreadable sidecar, a collision. A file
+belongs to the import that could not read it, so it is in that import's own report under
+**Broken**, where the folder it came from is named at the top of the dialog.
 
 **No stat tiles, and no header summary.** §1.1 is *density over decoration*: a tile row costs
 ninety pixels of the table to repeat one sentence, and a subtitle under the title reads as a
@@ -985,11 +1139,21 @@ says so; a cancellation says *Cancelled*, not *failed*.
 asked for it and it deserves to be read rather than noticed. Same verdict headline, the four
 counts (*Taken in · Admitted · Refused by Telegram · Already held*), the countries taken in, the
 same health-scan panel, and the per-file list. Counts always reconcile
-(`found = imported + duplicates + quarantined`). The per-file list is labelled **as it arrived**:
-it records what the *copy* did, and a session Telegram refuses is quarantined minutes later by
-the health scan and never changes its line there — which is why it once showed *Quarantined 0*
-beneath a tile reading *Refused 57*. Both were right about different moments; only one of them
-said which moment it meant.
+(`found = imported + duplicates + quarantined`).
+
+**The per-file list carries the later verdict** (2026-09-07, §184). It records what the *copy*
+did, and a session Telegram refuses is quarantined minutes later by the health scan — so a
+number Telegram threw out still read **taken in · imported** there, and a sentence above the
+table patched over it: *"2 of these were refused afterwards — see Dead & broken."* A row that
+was refused says so itself now: a **refused** stamp, Telegram's own words in the **Note**
+column, and a **Refused** group beside *Taken in*, whose count it leaves. The four groups sum
+to *All*, which they did not before. The prose that pointed at a tab now points at
+**Inventory → Refused**, where the number lives.
+
+Two buttons came off the footer with it. *Download report (.csv)* exported the rows the table
+below already draws, and a spreadsheet is not how anyone reads twelve lines; *Dead & broken*
+opened a tab that no longer exists, a few centimetres above the **Broken** group that holds
+what it was for.
 
 **History.** One row per delivery, and its job is a single question: *did I gain stock?* The
 answer is a bar with every part named under it — *13 admitted · 34 dead · 1 cleared · of 48* —
@@ -1271,6 +1435,38 @@ needed — a team carries no permission of its own — and the operator made one
 not say what it was for. A team is a label on the person now: a field on the Users drawer and
 the *Add person* dialog, a column, a `?team=` filter. `/teams` redirects to Users.
 
+### 4.12 Activity log
+
+The append-only record, server-paged and server-filtered, with a row opening on the payload
+verbatim. **It is read in the operator's words, not the database's** (2026-09-07, §182) — the
+audit row keeps every original string, and each of these has the raw value on the cell's hover,
+in the column filter, and in the drawer.
+
+| Column | What it shows |
+|---|---|
+| **When** | `06:19:42`, and the day in front of it when the row is not from today. |
+| **Action** | The event in words — *Prices read*, *Other devices signed out*, *Sold by hand*. |
+| **Entity** · **Subject** | What it was about. A buyer by its name, a row by `#id`, a number in full. |
+| **Actor** | The person, or *this app*, or *on a timer*. |
+| **Run** | Drawn only when a row on the page belongs to a run. |
+| **Detail** | The payload, empty keys dropped and the rest named as the operator names them. |
+
+Each of those replaced something that did not work on the operator's own log:
+
+* **`27m ago` on every row.** A burst of work writes twenty-five rows inside one minute, so
+  twenty-five rows read the same and none could be ordered or matched against anything off this
+  screen. The clock to the second does both, in less room; *how long ago* is on the hover.
+* **`DESKTOP-IPQ2GLC:16368` on 35 of 50 rows**, wrapped onto a second line. That is the
+  worker's **lease** — a hostname and a process id, the string that stops two workers claiming
+  one task — handed on as the actor. The lease is still on the row and in the drawer, where
+  *which worker* is a question asked about twice a year.
+* **`ACCOUNT.VERIFY UNREACHABLE`** — the database's name, shouted, with a dot in some codes and
+  a space in others. 61 actions carry words; anything unmapped still reads as words rather than
+  as a column name.
+* **`liveness: alive · availability: sellable · detail:`** — ending on a key with nothing after
+  it. A key with no value says less than no key at all.
+* **A `Run` column that was an em dash fifty times.**
+
 ## 5. Forms
 
 **Every password and passphrase field carries an eye** (`SecretInput`, 2026-09-05, §157) —
@@ -1297,6 +1493,24 @@ sets, no column builder. Multi-select persists across pages. Row click opens the
 explicit actions live in a right-aligned menu so nothing fires on a mis-click. Below 1100px
 tables collapse to stacked cards with the primary three fields — this is a workstation tool
 and it is honest about that.
+
+**A column can be off the screen for three reasons, and *View* names all three** (2026-09-07,
+§183). The operator hid it; the column is `defaultHidden` and they have not asked for it; or
+the window is narrower than its `hideBelow` tier.
+
+Only the first two used to count. `hideBelow` drops a column through a CSS media query, so it
+stayed in the array and kept its **tick** in the View menu while not being drawn — and a
+preference cannot override a media query, so there was no way back to it. On the operator's
+own 1270px window the Imports history defined eight columns, drew six, and the chip read
+*"1 hidden"*: *Taken in* — the denominator of that page — was absent from the screen, absent
+from the count, ticked as though present, and unreachable.
+
+Visibility is decided in TypeScript now rather than in CSS, so all three reasons answer in one
+place. The chip counts what is actually missing; a column the window is too narrow for is drawn
+without a tick and marked **too narrow**; and clicking it shows it anyway, because asking for a
+column at a width its author would have dropped it at is a choice the operator is allowed to
+make. The table scrolls to accommodate it, which is the ordinary behaviour of a table that does
+not fit.
 
 ## 7. State catalogue
 

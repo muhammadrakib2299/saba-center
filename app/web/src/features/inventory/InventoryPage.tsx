@@ -37,9 +37,10 @@ import {
   Banner,
   Button,
   ConfirmDialog,
-  CountryCell,
+  CopyButton,
   Dropdown,
   EmptyState,
+  Flag,
   IconButton,
   IdentityCell,
   MenuDivider,
@@ -74,6 +75,7 @@ import {
 } from "../../components/sale";
 import { AccountDrawer } from "./AccountDrawer";
 import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
+import { RefusedTable } from "./RefusedTable";
 import { LIVE_RUN_STATES, RunConsole } from "./RunConsole";
 
 import { SellSelectionModal } from "./SellSelection";
@@ -189,13 +191,6 @@ export function InventoryPage() {
   useEffect(() => {
     setSelected(new Set());
   }, [viewKey]);
-  /** The view the ticks below were seeded for, so a view is seeded once and never again —
-   *  an operator who unticks a row must not have it ticked back by the next 20-second poll. */
-  const seededFor = useRef<string | null>(null);
-  useEffect(() => {
-    seededFor.current = null;
-  }, [viewKey]);
-
   const query: AccountQuery = useMemo(
     () => ({
       availability: params.getAll("availability"),
@@ -510,8 +505,12 @@ export function InventoryPage() {
     next.delete("disposition");
     next.delete("undispositioned");
     next.delete("ready");
+    next.delete("refused");
     next.delete("page");
-    if (value === "ready") next.set("ready", "true");
+    /* *Refused* is not an availability and cannot be one: **D41** deleted the row, so there
+       is nothing left to carry a state. It is its own view over the quarantine record. */
+    if (value === "refused") next.set("refused", "true");
+    else if (value === "ready") next.set("ready", "true");
     else if ((FATES as readonly string[]).includes(value)) next.append("disposition", value);
     else if (value === "quarantined") {
       // *Set aside* is generic quarantine only — the fated ones (frozen/banned/dead/deleted)
@@ -530,6 +529,15 @@ export function InventoryPage() {
      Ticking is **not** a decision. Nothing on the selection bar acts without a further click,
      and the one action that matters — Sell — still goes through the buyer's live-runs switch,
      a server-issued token over this exact set, and the buyer's name typed out (D48). */
+  /* How many numbers Telegram refused — the badge on the *Refused* tab. Cheap and separate:
+     these have no account row, so no `/accounts` query can ever count them (D41). */
+  const refusedCount = useQuery({
+    queryKey: ["refused-count"],
+    queryFn: () => api.refusedNumbers({ limit: 1 }),
+    select: (data) => data.total,
+  });
+  const showRefused = params.get("refused") === "true";
+
   const readyRows = rows.filter((row) => row.ready);
   /** Can anything actually carry an offer? Readiness asks seven questions about the account
    *  and none about the app, so with nothing connected every sellable account still reads *ready*
@@ -537,20 +545,15 @@ export function InventoryPage() {
    *  which is the rule the run itself uses — not a second copy of it in the browser. */
   const canSell = (stats.data?.sellers_ready ?? 0) > 0;
 
-  useEffect(() => {
-    // Only from data that belongs to *this* view: `placeholderData` keeps the previous page's
-    // rows on screen while the next one loads, and seeding from those ticks phones the
-    // operator is not looking at.
-    if (accounts.isPlaceholderData || !accounts.data) return;
-    if (seededFor.current === viewKey) return;
-    seededFor.current = viewKey;
-    // Nothing connected means nothing can be sold, whatever the rows say. Ticking them would
-    // be the page asserting something it is about to refuse.
-    if (!canSell) return;
-    const ready = rows.filter((row) => row.ready).map((row) => row.phone);
-    if (ready.length) setSelected(new Set(ready));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accounts.data, accounts.isPlaceholderData, viewKey, canSell]);
+  /* Nothing is ticked on arrival (2026-09-07, at the operator's instruction).
+     The page used to tick every ready row as it loaded, so opening
+     `?availability=sellable` put a selection bar over the table reading *19 selected · ready
+     to sell* before anyone had touched anything. The reasoning was that the rows the server
+     calls ready are the answer to the question the page is opened with — but a selection is
+     the operator's statement about what they are about to act on, and a page that makes it
+     for them means every visit begins by undoing it. Selecting nineteen rows is one click on
+     the header checkbox; unselecting nineteen you did not ask for is a decision you have to
+     notice you need to make. */
 
   const hasFilters = [...params.keys()].some((key) => !["page", "sort", "size"].includes(key));
   const mix = stats.data?.by_availability ?? {};
@@ -740,19 +743,36 @@ export function InventoryPage() {
     },
     {
       key: "phone",
+      /* The number and its country in one cell.
+         They were two columns and 420px between them, for one answer: *which number is this*.
+         A number is only ever read together with its country — the country decides what it is
+         worth and which buyer takes it — so they were always one fact laid out as two, and the
+         flag says the second half in eighteen pixels where a column said it in two hundred.
+
+         The **holder's name** went with the merge, at the operator's request. It is the name
+         on the Telegram profile, it is not chosen by anybody here, and it is not how a number
+         is identified, matched against a buyer's chat, or sold. It is still on the row's drawer
+         and still searchable — `?q=` looks at it server-side — it simply stopped taking the
+         line under every number in the table. */
       header: "Number",
-      // Wide enough for the longest number there can be — `+` and 15 digits at 12px mono —
-      // beside the 26px status mark and the copy control, so nothing here ever ends in an
-      // ellipsis. Part of the width the 2FA column gave up.
-      width: "212px",
+      width: "252px",
       pin: true,
       required: true,
       sortable: true,
       serverSort: true,
+      filter: "multi",
+      filterLabel: "Country",
+      // The API takes `?country=`, so the rows that arrive are already narrowed.
+      serverFilter: true,
+      filterKey: "country",
+      options: countryOptions,
+      filterValue: (row) => (row.country_iso ? [row.country_iso] : []),
       value: (row) => row.phone,
       render: (row) => (
         <IdentityCell
-          mark={<Icon.Phone size={12} {...ICON} />}
+          /* The flag is the mark. It was a generic phone glyph tinted by availability — the
+             same icon on every row, saying what the Status column says two cells along. */
+          mark={<Flag iso={row.country_iso} size={20} />}
           tone={
             row.availability === "sellable"
               ? "good"
@@ -772,38 +792,43 @@ export function InventoryPage() {
              for, and `+3469…8320` cannot be matched against anything. Nothing secret moved:
              **I7** covers passwords, `api_hash` and auth keys, and a phone number is none of
              those. The Sales table has read the same way since §136. */
-          primary={<PhoneCell phone={row.phone} masked={row.phone_masked} reveal />}
-          secondary={
-            [row.first_name, row.last_name].filter(Boolean).join(" ") ||
-            (row.username ? `@${row.username}` : "no name")
+          primary={
+            <PhoneCell phone={row.phone} masked={row.phone_masked} dial={row.dial_code} reveal />
           }
-        />
-      ),
-    },
-    {
-      key: "country",
-      header: "Country",
-      // The other half of the 2FA column's width. The copy control is hidden until hover but
-      // still holds its 24px, so this is +32px for the button and its gap and +8 on top —
-      // the country name reads with slightly more room than it had, not less.
-      width: "208px",
-      sortable: true,
-      serverSort: true,
-      filter: "multi",
-      // The API takes `?country=`, so the rows that arrive are already narrowed.
-      serverFilter: true,
-      options: countryOptions,
-      value: (row) => row.country_iso ?? "",
-      render: (row) => (
-        // `copy` gives this cell the number's own control — hidden until hover, same button,
-        // same confirmation — because the country is the other value that gets typed into a
-        // buyer's chat by hand.
-        <CountryCell
-          iso={row.country_iso}
-          name={row.country_name}
-          dial={row.dial_code}
-          source={row.country_source}
-          copy
+          /* The country, and which delivery it came in on.
+             The dial code stood here and is now in the number above it, where it belongs and
+             where it is not said twice. Its place went to the import, which is the one fact
+             about a row that this table could not otherwise answer: *which batch was this*,
+             the question asked whenever a whole delivery turns out to be bad. The country
+             copies like the number does — it is the other value typed into a buyer's chat by
+             hand — with the same control, hidden until the row is hovered. */
+          secondary={
+            row.country_iso ? (
+              <span className="group/c inline-flex items-center gap-1">
+                <span
+                  title={row.country_source ? `country from ${row.country_source}` : undefined}
+                >
+                  {row.country_name ?? countryName(row.country_iso)}
+                </span>
+                {row.import_id ? (
+                  <span className="font-mono" title={`Taken in by import #${row.import_id}`}>
+                    · #{row.import_id}
+                  </span>
+                ) : null}
+                <span className="opacity-0 transition-opacity group-hover/c:opacity-100">
+                  <CopyButton
+                    value={row.country_name ?? countryName(row.country_iso)}
+                    label="Copy the country"
+                  />
+                </span>
+              </span>
+            ) : (
+              <span title="No reliable country — excluded from country-targeted runs (R4)">
+                no country
+                {row.import_id ? <span className="font-mono"> · #{row.import_id}</span> : null}
+              </span>
+            )
+          }
         />
       ),
     },
@@ -855,22 +880,6 @@ export function InventoryPage() {
             >
               until {new Date(row.waiting_until).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
             </span>
-          ) : row.availability === "sellable" && row.sessions_endable_at ? (
-            /* Sellable, but not to a buyer that requires sole possession until Telegram lets
-               this session sign the other device out — a day after the session began. The
-               tooltip said so and the row did not; the operator ticked five sellable rows,
-               a run took none, and asked why (§173). The hourly sweep signs the device out
-               at this time and the row becomes ready on its own. */
-            <span
-              className="max-w-[130px] truncate text-[10px] text-faint"
-              title={`Another device is signed in. Telegram lets this session sign it out from ${new Date(row.sessions_endable_at).toLocaleString()} — a day after the session began. The hourly sweep does it then and the row becomes ready; until then a run to a buyer that requires sole possession skips it.`}
-            >
-              shared · from{" "}
-              {new Date(row.sessions_endable_at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
-              {new Date(row.sessions_endable_at).toDateString() !== new Date().toDateString()
-                ? ` ${new Date(row.sessions_endable_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`
-                : ""}
-            </span>
           ) : (
             row.held_reason && <span className="max-w-[110px] truncate text-[10px] text-faint">{row.held_reason}</span>
           )}
@@ -893,9 +902,21 @@ export function InventoryPage() {
              seven identical amber pills conveyed nothing. */
           /* Short in the pill, the whole sentence on hover: a 132px column at 9.5px takes
              about twenty characters, and "someone else is still signed in" is not twenty. */
+          /* This column owns the blocker, so it is the one that says when it lifts.
+             *Status* used to carry a second line reading `shared · from 12:24 AM Se…` — the
+             same fact as the *ANOTHER DEVICE* pill one cell to the right, in a 130px box that
+             truncated it mid-month. One column, one statement, and the clock it turns on is
+             on this pill's own hover. */
           <Pill
             value={row.blocker ? BLOCKER_LABEL[row.blocker] ?? row.blocker : "blocked"}
-            title={row.blocker ? BLOCKER_SENTENCE[row.blocker] ?? row.blocker : undefined}
+            title={[
+              row.blocker ? BLOCKER_SENTENCE[row.blocker] ?? row.blocker : undefined,
+              row.sessions_endable_at
+                ? `Telegram lets this session sign the other device out from ${new Date(row.sessions_endable_at).toLocaleString()} — a day after that session began. The hourly sweep does it then and this row becomes ready on its own.`
+                : undefined,
+            ]
+              .filter(Boolean)
+              .join("\n") || undefined}
             kind="plain"
             size="sm"
             tone="warn"
@@ -958,8 +979,25 @@ export function InventoryPage() {
            answer at all. */
         const tie = entry.tied.length > 1;
         const next = entry.runnerUp;
+        /* One line. The price and who pays it.
+           It was three: the money, the winner, and a third reading `then $0.90 TG_Lion` —
+           the runner-up. Three lines in one cell set the height of *every* row in the table
+           to eighty-three pixels, so fourteen accounts showed seven, and the operator scrolled
+           a page that had room for all of them. The runner-up is worth knowing and is not
+           worth a third of the table: it is on the hover, with the tie and the exact figures,
+           where the question "and if that buyer fills up?" is actually asked. */
         return (
-          <span className="inline-flex flex-col items-end leading-tight">
+          <span
+            className="flex items-baseline justify-end gap-1.5 leading-tight"
+            title={[
+              tie
+                ? `${entry.tied.length} buyers pay ${money(entry.cents)} here: ${entry.tied.map((offer) => offer.name).join(", ")}`
+                : `${entry.name} pays ${money(entry.cents)}`,
+              next ? `Next best: ${next.name} pays ${money(next.cents)}` : null,
+            ]
+              .filter(Boolean)
+              .join("\n")}
+          >
             <span
               className={cx(
                 "font-mono tabular-nums",
@@ -968,28 +1006,10 @@ export function InventoryPage() {
             >
               {money(entry.cents)}
             </span>
-            <span
-              className="max-w-[142px] truncate text-[10.5px] text-faint"
-              title={
-                tie
-                  ? `${entry.tied.length} buyers pay ${money(entry.cents)} here: ${entry.tied
-                      .map((offer) => offer.name)
-                      .join(", ")}`
-                  : entry.name
-              }
-            >
+            <span className="min-w-0 truncate text-[10.5px] text-faint">
               {entry.tied.map((offer) => offer.name).join(" · ")}
               {tie && <span className="ml-1 text-accent">=</span>}
             </span>
-            {next && (
-              <span
-                className="max-w-[142px] truncate text-[10px] text-faint/80"
-                title={`Next best: ${next.name} pays ${money(next.cents)}`}
-              >
-                then <span className="font-mono tabular-nums">{money(next.cents)}</span>{" "}
-                {next.name}
-              </span>
-            )}
           </span>
         );
       },
@@ -1144,6 +1164,89 @@ export function InventoryPage() {
   const canSellByHand = (row: AccountSummary) =>
     !NOT_SELLABLE_BY_HAND.includes(row.availability) || row.hand_sale_offer_id !== null;
 
+  /* The state tabs. Hoisted out of the table's props because two tables render them
+     now: the accounts, and the numbers Telegram refused — which have no account row to
+     be a column of, and would otherwise lose the bar that got them there. */
+  const quickTabs = {
+            value: showRefused
+              ? "refused"
+              : readyOnly
+              ? "ready"
+              : activeDisposition.length === 1
+                ? activeDisposition[0]
+                : undispositioned
+                  ? "quarantined"
+                  : activeAvailability.length === 1
+                    ? activeAvailability[0]
+                    : activeAvailability.length || activeDisposition.length
+                      ? "multi"
+                      : "",
+            onChange: (value: string) => setStateFilter(value),
+            options: [
+              { value: "", label: "All", count: stats.data?.total },
+              // One tab, not two. `Ready` and `Sellable` are different questions — a
+              // sellable account with a dead exit is sellable and not ready, which is
+              // exactly what this machine showed at 2 sellable / 0 ready earlier on
+              // 2026-08-31 — but they answer the same *set* almost all the time, and two
+              // tabs showing the same fifteen rows read as a mistake. The distinction
+              // lives where it is actionable instead: the **Ready** column names each
+              // row's blocker, and the header counts "N ready to sell". `?ready=true`
+              // still works as a link and still shows a removable chip.
+              { value: "sellable", label: "Sellable", count: mix.sellable ?? 0 },
+              // Not a standing category. Imports are meant to produce accounts that sign
+              // in, so in the ordinary case this is empty and the tab is not there.
+              //
+              // It cannot be removed outright, because under D41 this is also where an
+              // account waits when Telegram could not be *reached* — a refusal removes the
+              // row, but a network failure never does. With every exit rejecting on
+              // 2026-08-31 all seven accounts sat here, and with no tab the operator would
+              // have imported seven and seen "Sellable 0 · Ready 0" with nothing on screen
+              // holding them. So it appears only when something is actually waiting, under
+              // the name D41 and the import report both use.
+              ...((mix.unverified ?? 0) > 0
+                ? [{ value: "unverified", label: "Unverified", count: mix.unverified ?? 0 }]
+                : []),
+              ...((mix.locked_2fa ?? 0) > 0
+                ? [{ value: "locked_2fa", label: "2FA", count: mix.locked_2fa ?? 0 }]
+                : []),
+              // Held is reachable only from a tab now that the Status column's duplicate
+              // filter is gone (§71 removed the standing Held tab and leaned on that filter;
+              // this brings it back conditionally — present only when an account is held).
+              ...((mix.held ?? 0) > 0
+                ? [{ value: "held", label: "Held", count: mix.held ?? 0 }]
+                : []),
+              ...((mix.offered ?? 0) > 0
+                ? [{ value: "offered", label: "Offered", count: mix.offered ?? 0 }]
+                : []),
+              { value: "sold", label: "Sold", count: mix.sold ?? 0 },
+              // The fate of stock that did not sell — the operator's own verdict, set from
+              // the sell-by-hand drawer or a row action when a number could not be sold.
+              // Each is a `quarantined` account carrying a `disposition`, so the tab filters
+              // on that. Conditional like the niche states above: a bucket with nothing in
+              // it is not a tab (§71). Ordered after Sold, as asked.
+              ...FATES.flatMap((fate) =>
+                (dispo[fate] ?? 0) > 0
+                  ? [{ value: fate, label: FATE_LABEL[fate], count: dispo[fate] }]
+                  : [],
+              ),
+              // Since D41 an account Telegram refused has no row at all — its pair is in
+              // `data/quarantine/` instead. What is left here is what an operator set aside
+              // by hand *without* a stated fate; the fated ones are counted under their own
+              // tabs above, so this is the generic remainder.
+              ...(setAsideGeneric > 0
+                ? [{ value: "quarantined", label: "Set aside", count: setAsideGeneric }]
+                : []),
+              /* The numbers Telegram refused. Not an availability — D41 removed their
+                 rows — and deliberately not merged into the fate tabs beside it: those are
+                 the operator's own verdict and can be undone, this one is Telegram's and
+                 cannot. Shown only when there are any. */
+              ...((refusedCount.data ?? 0) > 0
+                ? [{ value: "refused", label: "Refused", count: refusedCount.data }]
+                : []),
+              ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
+            ],
+  };
+
   return (
     <Page>
       <PageHeader
@@ -1274,6 +1377,16 @@ export function InventoryPage() {
           utilities win. */}
       <PageFill flush>
         <Panel fill bodyClassName="p-0" className="rounded-none border-0 shadow-none">
+          {/* Two tables, one tab bar. A refused number has no account row to be a column of
+              (D41), so it cannot be a filter over this table — it is its own view, and it
+              carries the same tabs so the way back is where it was. */}
+          {showRefused ? (
+            <RefusedTable
+              quick={quickTabs}
+              search={params.get("q") ?? ""}
+              onSearch={(value) => patch("q", value || null)}
+            />
+          ) : (
           <DataTable
             id="inventory"
             tourId="inventory-table"
@@ -1303,76 +1416,7 @@ export function InventoryPage() {
                `Held` has no tab (removed on the operator's instruction, 2026-08-31). Holding
                is still an action in each row's menu, and `held` is still one of the Status
                column filter's options, so a held account is found there rather than here. */
-            quick={{
-              value: readyOnly
-                ? "ready"
-                : activeDisposition.length === 1
-                  ? activeDisposition[0]
-                  : undispositioned
-                    ? "quarantined"
-                    : activeAvailability.length === 1
-                      ? activeAvailability[0]
-                      : activeAvailability.length || activeDisposition.length
-                        ? "multi"
-                        : "",
-              onChange: (value) => setStateFilter(value),
-              options: [
-                { value: "", label: "All", count: stats.data?.total },
-                // One tab, not two. `Ready` and `Sellable` are different questions — a
-                // sellable account with a dead exit is sellable and not ready, which is
-                // exactly what this machine showed at 2 sellable / 0 ready earlier on
-                // 2026-08-31 — but they answer the same *set* almost all the time, and two
-                // tabs showing the same fifteen rows read as a mistake. The distinction
-                // lives where it is actionable instead: the **Ready** column names each
-                // row's blocker, and the header counts "N ready to sell". `?ready=true`
-                // still works as a link and still shows a removable chip.
-                { value: "sellable", label: "Sellable", count: mix.sellable ?? 0 },
-                // Not a standing category. Imports are meant to produce accounts that sign
-                // in, so in the ordinary case this is empty and the tab is not there.
-                //
-                // It cannot be removed outright, because under D41 this is also where an
-                // account waits when Telegram could not be *reached* — a refusal removes the
-                // row, but a network failure never does. With every exit rejecting on
-                // 2026-08-31 all seven accounts sat here, and with no tab the operator would
-                // have imported seven and seen "Sellable 0 · Ready 0" with nothing on screen
-                // holding them. So it appears only when something is actually waiting, under
-                // the name D41 and the import report both use.
-                ...((mix.unverified ?? 0) > 0
-                  ? [{ value: "unverified", label: "Unverified", count: mix.unverified ?? 0 }]
-                  : []),
-                ...((mix.locked_2fa ?? 0) > 0
-                  ? [{ value: "locked_2fa", label: "2FA", count: mix.locked_2fa ?? 0 }]
-                  : []),
-                // Held is reachable only from a tab now that the Status column's duplicate
-                // filter is gone (§71 removed the standing Held tab and leaned on that filter;
-                // this brings it back conditionally — present only when an account is held).
-                ...((mix.held ?? 0) > 0
-                  ? [{ value: "held", label: "Held", count: mix.held ?? 0 }]
-                  : []),
-                ...((mix.offered ?? 0) > 0
-                  ? [{ value: "offered", label: "Offered", count: mix.offered ?? 0 }]
-                  : []),
-                { value: "sold", label: "Sold", count: mix.sold ?? 0 },
-                // The fate of stock that did not sell — the operator's own verdict, set from
-                // the sell-by-hand drawer or a row action when a number could not be sold.
-                // Each is a `quarantined` account carrying a `disposition`, so the tab filters
-                // on that. Conditional like the niche states above: a bucket with nothing in
-                // it is not a tab (§71). Ordered after Sold, as asked.
-                ...FATES.flatMap((fate) =>
-                  (dispo[fate] ?? 0) > 0
-                    ? [{ value: fate, label: FATE_LABEL[fate], count: dispo[fate] }]
-                    : [],
-                ),
-                // Since D41 an account Telegram refused has no row at all — its pair is in
-                // `data/quarantine/` instead. What is left here is what an operator set aside
-                // by hand *without* a stated fate; the fated ones are counted under their own
-                // tabs above, so this is the generic remainder.
-                ...(setAsideGeneric > 0
-                  ? [{ value: "quarantined", label: "Set aside", count: setAsideGeneric }]
-                  : []),
-                ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
-              ],
-            }}
+            quick={quickTabs}
             extraChips={extraChips}
             onClearAll={() => setParams(new URLSearchParams(), { replace: true })}
             /* What the ticks have in common, beside the count that states them. The page
@@ -1768,6 +1812,7 @@ export function InventoryPage() {
               </div>
             }
           />
+          )}
         </Panel>
       </PageFill>
 
@@ -2002,19 +2047,24 @@ function StampLine({
       </span>
     );
   }
-  /* Stacked, not strung out. On one line this needed 240px of a table with no spare width;
-     the date over the time is the same two facts in the 150px the column always had. The
-     date leads because it is what you match against a delivery folder or a buyer's chat;
-     the clock and the age sit under it, quieter, for the glance that only wants freshness. */
+  /* One line per stamp, not two.
+     It was the date over the clock-and-age — so two stamps became four lines, and four lines
+     set the height of every row in the table. The date and the age are the two the operator
+     reads: one matches a delivery folder or a buyer's chat, the other answers "is this
+     fresh". The clock to the minute is the one nobody scans a list for, so it moved to the
+     hover, where the exact moment is the only thing being asked. */
   return (
-    <span className="flex flex-col whitespace-nowrap leading-[1.35]">
-      <span className="text-[11px] text-muted">
-        <span className="mr-1 text-[9.5px] uppercase tracking-[0.04em] text-faint">{label}</span>
-        <span className="tabular-nums">{stampDate(at)}</span>
-      </span>
+    <span
+      /* No `#N` here any more. The import moved into the **Number** cell (§185), which is a
+         required column and therefore always on screen, while this one can be hidden — and
+         the operator's own screen has it hidden. One fact, the place it is always visible. */
+      className="flex items-baseline gap-1 whitespace-nowrap leading-[1.35]"
+      title={`${label === "reg" ? "Registered" : "Imported"} ${stampDate(at)} at ${stampTime(at)}${batch ? ` · import #${batch}` : ""}`}
+    >
+      <span className="text-[9.5px] uppercase tracking-[0.04em] text-faint">{label}</span>
+      <span className="text-[11px] tabular-nums text-muted">{stampDate(at)}</span>
       <span className="text-[10.5px] text-faint">
-        <span className="tabular-nums">{stampTime(at)}</span> · <RelativeTime value={at} />
-        {batch ? <span title={`Import #${batch}`}> #{batch}</span> : null}
+        <RelativeTime value={at} />
       </span>
     </span>
   );
@@ -2048,28 +2098,31 @@ function stampTime(value: string): string {
 function HealthCell({ row }: { row: AccountSummary }) {
   const proxy = row.proxy_health;
   const proxyTone = proxy === "ok" ? "bg-good" : proxy === "dead" ? "bg-bad" : proxy === "degraded" ? "bg-warn" : "bg-line-strong";
+  /* One line: the state, when it was proved, and the exit as a dot.
+     It was two, and the second was `● exit ok` — five characters and a colour, given a line
+     of its own in every row of the table. The dot already carries the whole answer (green,
+     amber, red, grey) and the word is on the hover, so the exit rides beside the rest
+     instead of underneath it. */
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex items-center gap-1.5">
       <Pill value={row.liveness} kind="liveness" size="sm" />
-      <span className="inline-flex flex-col leading-tight">
-        <span className="text-[11.5px] text-muted">
-          {row.verify_result === "unreachable" ? (
-            <span className="text-warn">unreachable</span>
-          ) : row.last_verified_at ? (
-            <>
-              proved <RelativeTime value={row.last_verified_at} />
-              {row.is_stale && (
-                <span className="ml-1.5 rounded bg-warn-soft px-1 py-px text-[9.5px] font-semibold text-warn">stale</span>
-              )}
-            </>
-          ) : (
-            "never proved"
-          )}
-        </span>
-        <span className="flex items-center gap-1 text-[10.5px] text-faint">
-          <span className={cx("h-[6px] w-[6px] rounded-full", proxyTone)} />
-          {proxy ? `exit ${proxy}` : "no exit"}
-        </span>
+      <span
+        className={cx("h-[6px] w-[6px] shrink-0 rounded-full", proxyTone)}
+        title={proxy ? `Its exit is ${proxy}` : "No exit attached"}
+      />
+      <span className="truncate text-[11.5px] text-muted">
+        {row.verify_result === "unreachable" ? (
+          <span className="text-warn">unreachable</span>
+        ) : row.last_verified_at ? (
+          <>
+            proved <RelativeTime value={row.last_verified_at} />
+            {row.is_stale && (
+              <span className="ml-1.5 rounded bg-warn-soft px-1 py-px text-[9.5px] font-semibold text-warn">stale</span>
+            )}
+          </>
+        ) : (
+          "never proved"
+        )}
       </span>
     </span>
   );

@@ -74,9 +74,15 @@ task_state    : pending | leased | done | failed | dead
 
 *Provenance for every account · rules: B1, B2*
 
-`id` · `source_path` · `source_kind` (`folder`/`zip`/`inbox`) · `started_at` · `finished_at` ·
+`id` · `source_path` · `source_kind` · `started_at` · `finished_at` ·
 `found_pairs` · `imported` · `duplicates_skipped` · `quarantined` · `orphans_resolved` ·
 `operator_note` · `error` · `verify_after` · `check_proxies`.
+
+`source_kind` was specified as `folder`/`zip`/`inbox` and is written exactly once, as the
+literal `"folder"`, by the only code that creates a run — a zip and an inbox were never built.
+It stopped being published on `/imports` on 2026-09-07 (§183), where it gave every client a
+constant to carry that no screen has ever drawn. The column stays: it is cheap, and the day an
+import comes from something other than a folder it is where that fact belongs.
 
 Counts must reconcile: `found = imported + duplicates_skipped + quarantined`. This table is
 what answers "where did this account come from, and what else arrived with it" — the question

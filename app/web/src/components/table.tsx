@@ -93,6 +93,13 @@ export type Column<T> = {
   sortable?: boolean;
   /** `text` — a box · `select` — one of · `multi` — any of (comma-joined in the filter map). */
   filter?: "text" | "select" | "multi";
+  /** The key this column's filter is stored under, when it is not the column's own.
+   *
+   *  A column can carry a filter about something other than the value it prints: Inventory's
+   *  **Number** cell holds the number *and* its country, and the country is what the server
+   *  narrows on (`?country=`). Without this the filter would be written under `phone` while
+   *  the page reads it back under `country`, so choosing a country would do nothing at all. */
+  filterKey?: string;
   /** This column's filter is turned into a **request** by the parent; do not also apply it here.
    *
    *  Without it, `onFiltersChange` was all-or-nothing: providing the callback told the table
@@ -144,13 +151,6 @@ export type QuickFilter = {
   onChange: (next: string) => void;
   options: { value: string; label: ReactNode; count?: number; title?: string }[];
 };
-
-const HIDE = {
-  sm: "hidden sm:table-cell",
-  md: "hidden md:table-cell",
-  lg: "hidden lg:table-cell",
-  xl: "hidden xl:table-cell",
-} as const;
 
 /** Tailwind's defaults, in the one place this file needs them as numbers. */
 const BREAKPOINT = { sm: 640, md: 768, lg: 1024, xl: 1280 } as const;
@@ -377,14 +377,42 @@ export function DataTable<T>({
     onFiltersChange ? onFiltersChange(next) : setOwnFilters(next);
   const setSearch = (next: string) => (onSearchChange ? onSearchChange(next) : setOwnSearch(next));
 
+  /* Which tiers the window is wide enough for. Declared here, not beside the width sum
+     below, because whether a column is *on screen* is the same question the View menu asks
+     and the same question the width sum asks. */
+  const shownTiers = useShownTiers();
+
+  /** Off screen because the window is narrow, and the operator has not overridden it. */
+  const isNarrowFor = useCallback(
+    (column: Column<T>) =>
+      !!column.hideBelow && !shownTiers.has(column.hideBelow) && !prefs.shown.includes(column.key),
+    [shownTiers, prefs.shown],
+  );
+
+  /**
+   * Is this column off the screen — for any reason.
+   *
+   * `hideBelow` used to be invisible to this. It drops a column through a CSS media query,
+   * so the column stayed in the array and kept its tick in the View menu while not being
+   * drawn at all: on the operator's 1270px window the Imports history defined eight columns,
+   * drew six, and the chip said *"1 hidden"* — counting only the `defaultHidden` one. *Taken
+   * in*, the denominator of that whole page, was absent from the screen, absent from the
+   * count, ticked in the menu as though it were there, and unreachable, because a preference
+   * cannot override a media query.
+   *
+   * All three reasons answer here now, so the count is the truth and the menu can say which
+   * one applies. An explicit `shown` beats both defaults — asking for a column at a width its
+   * author would have dropped it at is a choice the operator is allowed to make.
+   */
   const isHidden = useCallback(
     (column: Column<T>) => {
       if (column.required) return false;
       if (prefs.hidden.includes(column.key)) return true;
-      if (column.defaultHidden && !prefs.shown.includes(column.key)) return true;
-      return false;
+      if (prefs.shown.includes(column.key)) return false;
+      if (column.defaultHidden) return true;
+      return isNarrowFor(column);
     },
-    [prefs.hidden, prefs.shown],
+    [prefs.hidden, prefs.shown, isNarrowFor],
   );
 
   const visibleColumns = useMemo(() => columns.filter((column) => !isHidden(column)), [columns, isHidden]);
@@ -437,7 +465,7 @@ export function DataTable<T>({
       out = out.filter((row) =>
         columns.every((column) => {
           if (serverFiltered && column.serverFilter) return true;
-          const term = filters[column.key];
+          const term = filters[filterKeyOf(column)];
           if (!term || !column.value) return true;
           if (column.filterValue) {
             const values = column.filterValue(row);
@@ -512,7 +540,6 @@ export function DataTable<T>({
   }
   const lastLeftPinned = leftPinned[leftPinned.length - 1]?.key;
   const hasRight = hasActions;
-  const shownTiers = useShownTiers();
   /** When a column takes the slack, the spacer must give it up rather than compete. */
   const hasGrow = visibleColumns.some((column) => column.grow);
   const spacer = hasGrow ? "w-0" : "w-full";
@@ -528,9 +555,8 @@ export function DataTable<T>({
     (selectable ? CHECK_W : 0) +
     (numbers ? NUMBER_W : 0) +
     (hasActions ? px(actionsWidth, 112) : 0) +
-    visibleColumns
-      .filter((column) => !column.hideBelow || shownTiers.has(column.hideBelow))
-      .reduce((total, column) => total + px(column.width, 140), 0);
+    // No second filter: `visibleColumns` already drops what the window is too narrow for.
+    visibleColumns.reduce((total, column) => total + px(column.width, 140), 0);
   const tableMinWidth = minWidth ?? `${columnsNeed}px`;
 
   const pinClass = (column: Column<T>, isHeader: boolean, background: string) => {
@@ -616,7 +642,14 @@ export function DataTable<T>({
   // away, a table with nothing else on the left would otherwise keep a 44px empty strip.
   const controlsInline = controls && !controlsPortal;
   const viewMenu = controls ? (
-    <ViewMenu columns={columns} prefs={prefs} isHidden={isHidden} onPrefs={setPrefs} numbersAvailable />
+    <ViewMenu
+      columns={columns}
+      prefs={prefs}
+      isHidden={isHidden}
+      isNarrowFor={isNarrowFor}
+      onPrefs={setPrefs}
+      numbersAvailable
+    />
   ) : null;
   const hasToolbar =
     searchable ||
@@ -758,7 +791,7 @@ export function DataTable<T>({
                   const canSort = !!(column.sortable && (column.value || column.sortValue));
                   const canFilter = !!(column.filter && column.value);
                   const hasMenu = canSort || canFilter || !column.required;
-                  const filtered = !!filters[column.key];
+                  const filtered = !!filters[filterKeyOf(column)];
                   return (
                     <th
                       key={column.key}
@@ -775,7 +808,6 @@ export function DataTable<T>({
                       className={cx(
                         "h-[38px] border-b border-line bg-surface px-3 py-0 font-semibold",
                         ALIGN[column.align ?? "left"],
-                        column.hideBelow && HIDE[column.hideBelow],
                         pinClass(column, true, "bg-surface"),
                         leftOffsets.has(column.key) && "z-[6]",
                       )}
@@ -868,9 +900,9 @@ export function DataTable<T>({
                       >
                         <HeaderMenu
                           column={column}
-                          filterValue={filters[column.key] ?? ""}
+                          filterValue={filters[filterKeyOf(column)] ?? ""}
                           options={optionsFor.get(column.key) ?? []}
-                          onFilter={(value) => setFilters({ ...filters, [column.key]: value })}
+                          onFilter={(value) => setFilters({ ...filters, [filterKeyOf(column)]: value })}
                           onHide={() => {
                             setPrefs({ ...prefs, hidden: [...prefs.hidden, column.key] });
                             setMenuKey(null);
@@ -979,8 +1011,7 @@ export function DataTable<T>({
                           pad,
                           "align-middle text-[12.5px]",
                           ALIGN[column.align ?? "left"],
-                          column.hideBelow && HIDE[column.hideBelow],
-                          column.ellipsis && "max-w-0 truncate",
+                            column.ellipsis && "max-w-0 truncate",
                           pinClass(column, false, background),
                         )}
                       >
@@ -1034,7 +1065,6 @@ export function DataTable<T>({
                         pad,
                         "border-t-[3px] border-double border-line-strong bg-sunken text-[12px] font-semibold text-ink",
                         ALIGN[column.align ?? "left"],
-                        column.hideBelow && HIDE[column.hideBelow],
                         leftOffsets.has(column.key) && "sticky z-[5]",
                       )}
                     >
@@ -1096,6 +1126,11 @@ export function DataTable<T>({
       )}
     </div>
   );
+}
+
+/** Where a column's filter is stored. Its own key unless it says otherwise. */
+function filterKeyOf<T>(column: Column<T>): string {
+  return column.filterKey ?? column.key;
 }
 
 function headerText(header: ReactNode): string | undefined {
@@ -1240,7 +1275,7 @@ function FiltersPanel<T>({
   onChange: (next: Record<string, string>) => void;
   onClose: () => void;
 }) {
-  const active = columns.filter((column) => filters[column.key]).length;
+  const active = columns.filter((column) => filters[filterKeyOf(column)]).length;
   return (
     <div className="flex flex-col">
       <div className="flex items-center justify-between border-b border-line px-3 py-2">
@@ -1261,11 +1296,11 @@ function FiltersPanel<T>({
           <div key={column.key}>
             <p className="mb-1 flex items-center justify-between text-[11.5px] font-medium text-muted">
               <span>{column.filterLabel ?? column.header}</span>
-              {filters[column.key] && (
+              {filters[filterKeyOf(column)] && (
                 <button
                   type="button"
                   className="text-[11px] text-accent hover:underline"
-                  onClick={() => onChange({ ...filters, [column.key]: "" })}
+                  onClick={() => onChange({ ...filters, [filterKeyOf(column)]: "" })}
                 >
                   clear
                 </button>
@@ -1273,9 +1308,9 @@ function FiltersPanel<T>({
             </p>
             <FilterControl
               column={column}
-              value={filters[column.key] ?? ""}
+              value={filters[filterKeyOf(column)] ?? ""}
               options={optionsFor.get(column.key) ?? []}
-              onChange={(value) => onChange({ ...filters, [column.key]: value })}
+              onChange={(value) => onChange({ ...filters, [filterKeyOf(column)]: value })}
               autoFocus={index === 0 && column.filter === "text"}
             />
           </div>
@@ -1295,12 +1330,16 @@ function ViewMenu<T>({
   columns,
   prefs,
   isHidden,
+  isNarrowFor,
   onPrefs,
   numbersAvailable,
 }: {
   columns: Column<T>[];
   prefs: Prefs;
   isHidden: (column: Column<T>) => boolean;
+  /** Off screen because the window is narrow — a different answer from "you hid it", and the
+   *  only one the operator cannot guess from a missing tick. */
+  isNarrowFor: (column: Column<T>) => boolean;
   onPrefs: (next: Prefs) => void;
   numbersAvailable?: boolean;
 }) {
@@ -1350,6 +1389,7 @@ function ViewMenu<T>({
           <div className="scroll-area max-h-64 pb-1">
             {columns.map((column) => {
               const shown = !isHidden(column);
+              const narrow = isNarrowFor(column);
               return (
                 <MenuItem
                   key={column.key}
@@ -1360,6 +1400,20 @@ function ViewMenu<T>({
                     ) : (
                       <span className="inline-block w-3" />
                     )
+                  }
+                  /* Say which kind of absent it is. A column the window is too narrow for
+                     looked identical to one the operator had put away, and the difference is
+                     the whole of what they need: one they chose, the other happened to them.
+                     Clicking it asks for it anyway, and that ask outranks the width. */
+                  right={
+                    narrow ? (
+                      <span className="text-[10.5px] text-faint">too narrow</span>
+                    ) : undefined
+                  }
+                  title={
+                    narrow
+                      ? "This window is too narrow for it. Click to show it anyway — the table will scroll."
+                      : undefined
                   }
                   onClick={() => {
                     if (column.required) return;
@@ -1373,7 +1427,10 @@ function ViewMenu<T>({
                       onPrefs({
                         ...prefs,
                         hidden: prefs.hidden.filter((key) => key !== column.key),
-                        shown: column.defaultHidden ? [...prefs.shown, column.key] : prefs.shown,
+                        shown:
+                          column.defaultHidden || narrow
+                            ? [...prefs.shown, column.key]
+                            : prefs.shown,
                       });
                     }
                   }}
@@ -1441,19 +1498,21 @@ export function PageRange({
   total,
   pageSize,
   unit = "row",
+  units,
 }: {
   page: number;
   total: number;
   pageSize?: number;
   unit?: string;
+  /** The plural, where adding an `s` does not make one. */
+  units?: string;
 }) {
   const first = total === 0 ? 0 : (page - 1) * (pageSize ?? 0) + 1;
   const last = pageSize ? Math.min(page * pageSize, total) : total;
   return (
     <span className="tabular-nums">
       {pageSize && total > (pageSize ?? 0) ? `${first.toLocaleString()}–${last.toLocaleString()} of ` : ""}
-      {total.toLocaleString()} {unit}
-      {total === 1 ? "" : "s"}
+      {total.toLocaleString()} {total === 1 ? unit : (units ?? `${unit}s`)}
     </span>
   );
 }
@@ -1466,6 +1525,7 @@ export function Pagination({
   pageSize,
   onPageSize,
   unit = "row",
+  units,
 }: {
   page: number;
   pages: number;
@@ -1474,6 +1534,9 @@ export function Pagination({
   pageSize?: number;
   onPageSize?: (next: number) => void;
   unit?: string;
+  /** The plural, where adding an `s` does not make one. The Users page footer read
+   *  "0–0 of 0 persons" beside its own header saying "0 people". */
+  units?: string;
 }) {
   const first = total === 0 ? 0 : (page - 1) * (pageSize ?? 0) + 1;
   const last = pageSize ? Math.min(page * pageSize, total) : total;
@@ -1485,8 +1548,7 @@ export function Pagination({
             much is left, which "page 2 of 25" does not. */}
         <span>
           {pageSize ? `${first.toLocaleString()}–${last.toLocaleString()} of ` : ""}
-          {total.toLocaleString()} {unit}
-          {total === 1 ? "" : "s"}
+          {total.toLocaleString()} {total === 1 ? unit : (units ?? `${unit}s`)}
         </span>
 
         {onPageSize && pageSize && (

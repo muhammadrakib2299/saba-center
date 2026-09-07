@@ -33,8 +33,10 @@ import {
   RelativeTime,
   SkeletonText,
   cx,
+  dayLabel,
   money,
   problemOf,
+  timeLabel,
 } from "../../components/ui";
 import { SourceCell, VerifiedPill, WhenCell, Window, type SaleLike } from "../../components/sale";
 
@@ -312,18 +314,30 @@ export function AccountDrawer({
             <Row label="Ours since">
               <RelativeTime value={data.session_created_at ?? null} />
             </Row>
-            <Row label="Can sign them out">
-              {data.sessions_endable_at ? (
-                <span>
-                  from {new Date(data.sessions_endable_at).toLocaleString()}
-                  <span className="ml-1 text-faint">— Telegram's one-day rule</span>
-                </span>
-              ) : (
-                "now"
-              )}
-            </Row>
+            {/* Only when there is something to sign out.
+                This drew "Can sign them out — from 9/8/2026, 6:04:02 AM" on an account whose
+                line directly above said *none at the last check*: a deadline for an act that
+                has no subject. It is worth reading when a device is actually there and the
+                answer is *not yet*; the rest of the time it is a rule, not a fact about this
+                account. `dayLabel`/`timeLabel`, so it reads the way every other date in this
+                app does — `toLocaleString` gave this one row the machine's own format,
+                `9/8/2026`, in a drawer whose next section says `07/09/2026`. */}
+            {(data.other_sessions ?? 0) > 0 && (
+              <Row label="Can sign them out">
+                {data.sessions_endable_at ? (
+                  <span>
+                    from {dayLabel(data.sessions_endable_at)} {timeLabel(data.sessions_endable_at)}
+                    <span className="ml-1 text-faint">— Telegram's one-day rule</span>
+                  </span>
+                ) : (
+                  "now"
+                )}
+              </Row>
+            )}
             {data.waiting_until && (
-              <Row label="Waiting until">{new Date(data.waiting_until).toLocaleString()}</Row>
+              <Row label="Waiting until">
+                {dayLabel(data.waiting_until)} {timeLabel(data.waiting_until)}
+              </Row>
             )}
             {(data.other_sessions ?? 0) > 0 && data.availability !== "sold" && (
               <div className="mt-2">
@@ -1031,17 +1045,37 @@ function ReadinessChecks({
 
 /* ==================================================================== the files */
 
-/** Unix seconds, or a string that is already a date, or neither. Sidecars carry all three:
- *  `register_time` is an int, `filed_at` is `"2026-08-12 13:57:58"`, `time` is
- *  `"13:38:59(12.08.26)"`. Only the first is safely convertible, so only it is converted. */
-function asMoment(value: unknown): string | null {
-  if (typeof value !== "number" || value <= 0) return null;
-  // Seconds, not milliseconds: every timestamp in this stock is ten digits.
+/** A sidecar key that holds a moment. The **name** is the evidence, not the number.
+ *
+ *  `register_time`, `last_check_time`, `filed_at` — the registrator names its times, and
+ *  nothing else in a sidecar is one. */
+const TIME_KEY = /(^|_)(time|at)$/;
+
+/** Epoch seconds this century. Below is 1970-ish nonsense, above is a number that is not a
+ *  clock. `1_000_000_000` is 2001-09-09; `4_000_000_000` is 2096. */
+const EPOCH_FLOOR = 1_000_000_000;
+const EPOCH_CEIL = 4_000_000_000;
+
+/**
+ * Unix seconds, when the key says so — and only then.
+ *
+ * This converted *any* positive number, and the comment beside it claimed "every timestamp
+ * in this stock is ten digits" while the code checked nothing of the sort. So a sidecar read
+ * `api_id 4  01/01/1970, 06:00:04` and `perf_cat 2  01/01/1970, 06:00:02`: a device tier and
+ * an API id printed as moments in 1970. Ten digits would not have saved it either — a
+ * Telegram `user_id` is ten digits too, and `8933293811` came out as **31/01/2253**.
+ *
+ * A number cannot say whether it is a clock. Its key can, and the registrator names every
+ * one of them, so the name decides and the range is only a sanity check on top.
+ */
+function asMoment(key: string, value: unknown): string | null {
+  if (typeof value !== "number" || !TIME_KEY.test(key)) return null;
+  if (value < EPOCH_FLOOR || value > EPOCH_CEIL) return null;
   const date = new Date(value * 1000);
   return Number.isNaN(date.getTime()) ? null : date.toLocaleString("en-GB");
 }
 
-function fileValue(value: unknown): ReactNode {
+function fileValue(key: string, value: unknown): ReactNode {
   if (value === null || value === undefined || value === "")
     return <span className="text-faint">—</span>;
   if (typeof value === "object" && value !== null && "__secret__" in value) {
@@ -1057,7 +1091,7 @@ function fileValue(value: unknown): ReactNode {
   if (Array.isArray(value) || typeof value === "object") {
     return <span className="break-all font-mono text-[11px]">{JSON.stringify(value)}</span>;
   }
-  const moment = asMoment(value);
+  const moment = asMoment(key, value);
   return (
     <span className="break-all font-mono text-[11.5px]">
       {String(value)}
@@ -1128,7 +1162,7 @@ function FilesSection({ phone }: { phone: string }) {
               <dl className="mt-1">
                 {Object.entries(data.sidecar.pending).map(([key, value]) => (
                   <Row key={key} label={key}>
-                    {fileValue(value)}
+                    {fileValue(key, value)}
                   </Row>
                 ))}
               </dl>
@@ -1146,7 +1180,7 @@ function FilesSection({ phone }: { phone: string }) {
               <>
                 {Object.entries(data.sidecar.mapped).map(([key, value]) => (
                   <Row key={key} label={key}>
-                    {fileValue(value)}
+                    {fileValue(key, value)}
                   </Row>
                 ))}
                 {Object.keys(data.sidecar.extra).length > 0 && (
@@ -1159,7 +1193,7 @@ function FilesSection({ phone }: { phone: string }) {
                     </p>
                     {Object.entries(data.sidecar.extra).map(([key, value]) => (
                       <Row key={key} label={key}>
-                        {fileValue(value)}
+                        {fileValue(key, value)}
                       </Row>
                     ))}
                   </>

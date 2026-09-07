@@ -330,7 +330,7 @@ never a shortcut.
 ### Imports
 
 ```
-POST   /imports/preview          {source_path, check_proxies=true, scan_conversations=false}
+POST   /imports/preview          {source_path, check_proxies=true}
                                  → what the import WOULD do, without copying:
                                  {found, new, duplicates, resolves_orphans, orphans,
                                   unreadable, legacy, by_country, items[{status, detail…}]}
@@ -343,7 +343,11 @@ POST   /imports/preview          {source_path, check_proxies=true, scan_conversa
                                  folders skipped; pairs grouped by directory *and* stem so two
                                  folders holding the same number cannot be spliced into one
                                  account. Each item carries `proxy_provider`
-                                 (`kookeey`/`other`/`none`), inferred from the hostname
+                                 (`kookeey`/`other`/`none`), inferred from the hostname.
+                                 It also took `scan_conversations`, removed 2026-09-07 (§183):
+                                 the route never read it, `preview()` has no such parameter,
+                                 and the start route turns the scan on for every import — so
+                                 there was no intent to carry and nothing to carry it to.
 POST   /imports                  {source_path, note?(≤500)}
                                  → 202 task. Every import runs the full pipeline: the
                                  request still ACCEPTS verify_after / check_proxies /
@@ -395,7 +399,24 @@ GET    /imports/active           unfinished runs, newest first (≤5), each with
                                  crashed process abandoned. This is the refresh-recovery
                                  hook: the page reads it on mount and resumes polling
                                  instead of depending on transient browser state
-GET    /quarantine               ?reason=          what was skipped and why   (F1, F2)
+GET    /accounts/refused         ?import_id= ?q= ?limit= ?offset=
+                                 -> {total, items[{phone_masked, country_iso, reason,
+                                     note, detail, refused_at, files, import_id}]}
+                                 The numbers Telegram refused: dead stock, which D41 leaves
+                                 with no account row at all. **One row per number** — a
+                                 rejection files one quarantine row per artefact, a .session
+                                 and a .json, so the only screen that ever showed these
+                                 counted every number twice. The country is joined back from
+                                 the import's own line for that number, the one place it
+                                 survives the deleted row; the note is what `reject_account`
+                                 wrote at the moment of refusal, in Telegram's own words.
+                                 Declared **above** `/accounts/{phone}`, which would
+                                 otherwise match it and answer "No account with the number
+                                 refused." (2026-09-07, §184)
+GET    /quarantine               ?reason= ?import_id= ?files_only=
+                                                   what was skipped and why   (F1, F2)
+                                 `files_only` drops the two reasons that are about a number
+                                 rather than a file — those are `/accounts/refused`.
 POST   /quarantine/resolve       {ids | reason} -> mark open items as seen. NOTHING IS
                                  DELETED: the files stay in data/quarantine/ with the verdict
                                  Telegram gave, which is what separates quarantine from a

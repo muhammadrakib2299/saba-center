@@ -318,11 +318,21 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  /** The numbers Telegram refused. Dead stock, as numbers rather than as filenames. */
+  refusedNumbers: (params: { import_id?: number; q?: string; limit?: number } = {}) =>
+    request<{ total: number; items: RefusedNumber[] }>(`/accounts/refused${qs(params)}`),
+
   // --- imports ---------------------------------------------------------------
-  importPreview: (source_path: string, check_proxies = true, scan_conversations = false) =>
+  /** What an import would do, without copying a byte. `check_proxies` is the one choice:
+   *  false makes it purely local, with no dial out to each exit.
+   *
+   *  It also sent `scan_conversations`, which the preview route never read and the start
+   *  route overrides — an argument that travelled the whole way to the server and changed
+   *  nothing at either end. */
+  importPreview: (source_path: string, check_proxies = true) =>
     request<ImportPreview>("/imports/preview", {
       method: "POST",
-      body: JSON.stringify({ source_path, check_proxies, scan_conversations }),
+      body: JSON.stringify({ source_path, check_proxies }),
     }),
   /** Start an import. Every import runs the full pipeline — the proof-of-sign-in, the exit
    *  check and the conversation scan are not choices. The route accepts `verify_after`,
@@ -1555,7 +1565,6 @@ export type ActiveImport = {
 export type ImportSummary = {
   id: number;
   source_path: string;
-  source_kind: string;
   started_at: string;
   finished_at: string | null;
   found_pairs: number;
@@ -1595,6 +1604,24 @@ export type ImportReport = {
   status: string;
   /** Sanitized fatal-failure message, when status is "failed". */
   error: string | null;
+};
+
+/** A number Telegram refused: dead stock with no account row behind it (D41). One per
+ *  number — rejection files a quarantine row per artefact, so the Imports page counted each
+ *  number twice. */
+export type RefusedNumber = {
+  /** In full: this table lives on Inventory, where every screen prints the whole number. */
+  phone: string | null;
+  phone_masked: string | null;
+  country_iso: string | null;
+  reason: string;
+  note: string | null;
+  detail: string | null;
+  refused_at: string;
+  /** The artefacts still held, with the path to each. Nothing is destroyed by a rejection. */
+  files: { filename: string; stored_path: string }[];
+  import_id: number | null;
+  import_path: string | null;
 };
 
 export type QuarantineItem = {

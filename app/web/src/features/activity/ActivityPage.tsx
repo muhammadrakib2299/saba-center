@@ -46,6 +46,129 @@ const RANGES = [
   { value: "0", label: "All" },
 ] as const;
 
+/* ------------------------------------------------------- the log in plain words */
+
+/**
+ * What each recorded action is *called*.
+ *
+ * The column printed the audit code itself — `ACCOUNT.VERIFY UNREACHABLE`,
+ * `ACCOUNT.SESSIONS ENDED`, `RECONCILE.INGEST` — which is the name the database uses and
+ * nobody else. Twenty-six letters of shouted constant, and the separator was a dot in some
+ * and a space in others, so the column read as a wall rather than as a list of things that
+ * happened. These are the same events in the words the rest of the app already uses. The
+ * code is never lost: it is the cell's tooltip, the filter's value, and the drawer's title.
+ */
+const ACTION_WORDS: Record<string, string> = {
+  // stock
+  "account.verified.alive": "Signs in",
+  "account.verified.dead": "Will not sign in",
+  "account.verified.banned": "Banned",
+  "account.verified.needs_2fa": "Needs its 2FA",
+  "account.verify_unreachable": "No answer",
+  "account.rejected": "Taken out of stock",
+  "account.exit_refreshed": "New exit",
+  "account.exit_refresh_failed": "New exit failed",
+  "account.sessions_ended": "Other devices signed out",
+  "account.sessions_not_ended": "Other devices stayed",
+  "account.sessions_end_requested": "Sign other devices out",
+  "account.secret_revealed": "Secret shown",
+  "account.sold_manually": "Sold by hand",
+  "account.sold_before": "Sold before",
+  "account.frozen": "Frozen",
+  "account.dead": "Dead",
+  "account.held": "Held back",
+  "account.updated": "Account edited",
+  "account.login_code_read": "Login code read",
+  "account.login_code_revealed": "Login code shown",
+  "account.login_code_missing": "No login code came",
+  "accounts.reproxy_unreachable": "Fresh exits for the unreachable",
+  // money
+  "sale.recorded_manually": "Sale recorded",
+  "settlement.signed_out": "Signed out for the sale",
+  "settlement.sold_without_a_price": "Sold, no price given",
+  "reconcile.ingest": "Buyer chat read",
+  // buyers and prices
+  "prices.ingested": "Prices read",
+  "buyer.seeded": "Buyer added",
+  "buyer.live_runs": "Live runs switched",
+  "buyer.peer_changed": "Buyer id changed",
+  "buyer.refused_after_handover": "Buyer refused after hand-over",
+  "buyer.channel_auto_attached": "Price channel attached",
+  "buyer_history.synced": "Buyer history brought up to date",
+  "books.updated": "Buyer books read",
+  // imports
+  "import.requested": "Import asked for",
+  "import.started": "Import started",
+  "import.finished": "Import finished",
+  "import.failed": "Import failed",
+  "import.done": "Import done",
+  "import.scan_scheduled": "Health scan queued",
+  "import.item_failed": "One file failed",
+  // the accounts you sell from
+  "seller.first_sync_requested": "First sync asked for",
+  "conversation_scan.requested": "Chat scan asked for",
+  "conversation_scan.done": "Chat scan done",
+  "conversation_scan.failed": "Chat scan failed",
+  // people and the vault
+  "auth.login": "Signed in",
+  "auth.logout": "Signed out",
+  "auth.login_failed": "Wrong password",
+  "auth.login_locked": "Locked out",
+  "auth.password_changed": "Password changed",
+  "user.created": "Person added",
+  "user.deleted": "Person removed",
+  "user.role_changed": "Role changed",
+  "vault.initialised": "Vault set up",
+  "vault.unlocked": "Vault unlocked",
+  "vault.locked": "Vault locked",
+  "vault.unlock_failed": "Wrong passphrase",
+  // jobs
+  "task.retried": "Job retried",
+  "task.cancelled": "Job cancelled",
+  "task.dismissed": "Job dismissed",
+  "backup.done": "Backup made",
+};
+
+/** The words for an action, falling back to the code with its punctuation softened. */
+function actionWords(action: string): string {
+  const code = action.toLowerCase();
+  const known = ACTION_WORDS[code] ?? ACTION_WORDS[code.replace(/ /g, "_")];
+  if (known) return known;
+  const plain = code.replace(/[._]/g, " ").trim();
+  return plain.charAt(0).toUpperCase() + plain.slice(1);
+}
+
+/**
+ * Who did it, in a word.
+ *
+ * Background work is credited to the worker's *lease* — `DESKTOP-IPQ2GLC:16368`, a hostname
+ * and a process id — because the same string that stops two workers claiming one task is
+ * handed on as the actor. On the operator's own log that filled thirty-five of fifty rows,
+ * wrapped onto a second line, and told the reader nothing they could act on. A person's
+ * username is left exactly as it is; only the machine gets a name a person would use. The
+ * lease is still on the row and still in the drawer, where the argument it settles is *which*
+ * worker, and that is a question you ask about twice a year.
+ */
+function actorWords(actor: string): string {
+  if (/^[\w.-]+:\d+$/.test(actor)) return "this app";
+  if (actor === "scheduler") return "on a timer";
+  if (actor === "system") return "this app";
+  return actor;
+}
+
+/** `06:19:42`, and the day in front of it when the row is not from today. */
+function whenWords(at: string): string {
+  const then = new Date(at);
+  const clock = then.toLocaleTimeString("en-GB", { hour12: false });
+  const today = new Date();
+  const sameDay =
+    then.getFullYear() === today.getFullYear() &&
+    then.getMonth() === today.getMonth() &&
+    then.getDate() === today.getDate();
+  if (sameDay) return clock;
+  return `${then.toLocaleDateString("en-GB", { day: "2-digit", month: "short" })} ${clock}`;
+}
+
 /** What a family of actions means, so the log reads as events rather than as strings. */
 function toneFor(action: string): { tone: "good" | "warn" | "bad" | "info" | "neutral" | "accent"; icon: typeof Icon.Info } {
   if (action.startsWith("sale") || action.includes("sold")) return { tone: "good", icon: Icon.Money };
@@ -93,20 +216,39 @@ export function ActivityPage() {
     placeholderData: (previous) => previous,
   });
   const actions = useQuery({ queryKey: ["audit-actions"], queryFn: api.auditActions });
+  /* A buyer is written down by its key. Everywhere else in the app it is called by the name
+     the operator gave it, so `tg_get2` in this column is the only place the reader has to
+     translate. */
+  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  const buyerName = useMemo(
+    () => new Map((buyers.data ?? []).map((buyer) => [buyer.key, buyer.display_name])),
+    [buyers.data],
+  );
 
   const rows = events.data?.items ?? [];
   const total = events.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
 
+  /* Most work is not part of a run, so on an ordinary page this column is fifty em dashes
+     and sixty-two pixels wide. It appears when a row on the page actually belongs to a run,
+     which is the only time its answer is worth reading. */
+  const anyRun = rows.some((row) => row.run_id);
+
   const columns: Column<AuditRow>[] = [
     {
       key: "at",
       header: "When",
-      width: "112px",
+      width: "104px",
       value: (row) => row.at,
+      /* The clock, not "how long ago".
+         Every row said `27m ago`, and a burst of work writes twenty-five rows inside one
+         minute — so twenty-five rows read the same and none of them could be put in order
+         or matched against anything outside this screen. The time to the second does both,
+         in less room. "How long ago" is still one hover away, where a rough answer is all
+         anybody wants it for. The day only appears when the row is not from today. */
       render: (row) => (
-        <span className="text-muted">
-          <RelativeTime value={row.at} />
+        <span className="font-mono tabular-nums text-muted" title={new Date(row.at).toLocaleString()}>
+          {whenWords(row.at)}
         </span>
       ),
     },
@@ -120,9 +262,9 @@ export function ActivityPage() {
       render: (row) => {
         const { tone, icon: Glyph } = toneFor(row.action);
         return (
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-1.5" title={row.action}>
             <Glyph size={13} {...ICON} className="shrink-0 text-faint" />
-            <Pill value={row.action} kind="plain" tone={tone} />
+            <Pill value={actionWords(row.action)} kind="plain" tone={tone} />
           </span>
         );
       },
@@ -145,12 +287,21 @@ export function ActivityPage() {
       header: "Subject",
       width: "168px",
       value: (row) => row.entity_id ?? "",
-      render: (row) =>
-        row.entity_id ? (
-          <CopyValue value={row.entity_id} />
-        ) : (
-          <span className="text-faint">—</span>
-        ),
+      /* A subject is whatever the entity is named by: a number for an account, a name for a
+         buyer, a row id for everything else. A bare `15` under a heading that says *Subject*
+         is not a subject, so an id wears its hash. */
+      render: (row) => {
+        if (!row.entity_id) return <span className="text-faint">—</span>;
+        if (row.entity_type === "buyer")
+          return (
+            <span className="truncate text-muted" title={row.entity_id}>
+              {buyerName.get(row.entity_id) ?? row.entity_id}
+            </span>
+          );
+        if (/^\d+$/.test(row.entity_id) && row.entity_id.length < 7)
+          return <span className="font-mono tabular-nums text-muted">#{row.entity_id}</span>;
+        return <CopyValue value={row.entity_id} />;
+      },
     },
     {
       key: "actor",
@@ -158,23 +309,31 @@ export function ActivityPage() {
       width: "110px",
       filter: "select",
       value: (row) => row.actor,
-      render: (row) => <span className="text-muted">{row.actor}</span>,
+      render: (row) => (
+        <span className="truncate text-muted" title={row.actor}>
+          {actorWords(row.actor)}
+        </span>
+      ),
       hideBelow: "md",
     },
-    {
-      key: "run",
-      header: "Run",
-      width: "62px",
-      align: "right",
-      value: (row) => row.run_id ?? "",
-      render: (row) =>
-        row.run_id ? (
-          <span className="font-mono tabular-nums text-muted">#{row.run_id}</span>
-        ) : (
-          <span className="text-faint">—</span>
-        ),
-      hideBelow: "lg",
-    },
+    ...(anyRun
+      ? [
+          {
+            key: "run",
+            header: "Run",
+            width: "62px",
+            align: "right" as const,
+            value: (row: AuditRow) => row.run_id ?? "",
+            render: (row: AuditRow) =>
+              row.run_id ? (
+                <span className="font-mono tabular-nums text-muted">#{row.run_id}</span>
+              ) : (
+                <span className="text-faint">—</span>
+              ),
+            hideBelow: "lg" as const,
+          },
+        ]
+      : []),
     {
       key: "detail",
       header: "Detail",
@@ -327,19 +486,54 @@ export function ActivityPage() {
 }
 
 /** A one-line reading of the payload, for the table. The drawer shows it verbatim. */
+/**
+ * The payload as a line of English.
+ *
+ * It printed the database's own keys and every one of them, empty or not — so a verified
+ * account read `liveness: alive · availability: sellable · detail:`, ending on a key with
+ * nothing after it, and a proxy check read `proxy_id: 54 · probe_ms: 328`. A key with no
+ * value says less than no key at all, and an underscore is not a word. Empty entries are
+ * dropped, the rest are named the way the operator names them, and anything the app has not
+ * met yet still reads as words rather than as a column name.
+ */
 function summarise(row: AuditRow): string {
   const after = row.after ?? {};
-  const keys = Object.keys(after);
-  if (keys.length === 0) return "—";
-  return keys
+  const parts = Object.entries(after)
+    .filter(([, value]) => !isBlank(value))
     .slice(0, 3)
-    .map((key) => `${key}: ${format(after[key])}`)
-    .join(" · ");
+    .map(([key, value]) => `${keyWords(key)} ${format(value)}`);
+  return parts.length ? parts.join(" · ") : "—";
+}
+
+/** Nothing worth printing: no value, an empty string, an empty list or an empty object. */
+function isBlank(value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value === "string") return value.trim() === "";
+  if (Array.isArray(value)) return value.length === 0;
+  if (typeof value === "object") return Object.keys(value as object).length === 0;
+  return false;
+}
+
+/** The words for a payload key. Anything unmapped loses its underscores and its colon. */
+const KEY_WORDS: Record<string, string> = {
+  proxy_id: "exit",
+  probe_ms: "answered in",
+  new_sales: "new sales",
+  price_cents: "price",
+  offer_id: "offer",
+  source_path: "from",
+  entity_id: "id",
+  api_hash: "field",
+};
+
+function keyWords(key: string): string {
+  return `${KEY_WORDS[key] ?? key.replace(/_/g, " ")}:`;
 }
 
 function format(value: unknown): string {
   if (value === null || value === undefined) return "—";
-  if (typeof value === "object") return Array.isArray(value) ? `${value.length} item(s)` : "{…}";
+  if (typeof value === "object")
+    return Array.isArray(value) ? `${value.length} item${value.length === 1 ? "" : "s"}` : "{…}";
   return String(value);
 }
 
@@ -347,8 +541,16 @@ function EventDrawer({ event, onClose }: { event: AuditRow; onClose: () => void 
   const { tone, icon: Glyph } = toneFor(event.action);
   return (
     <Drawer
-      title={event.action}
-      subtitle={new Date(event.at).toLocaleString()}
+      /* The drawer is where the code belongs. The table says what happened in the operator's
+         words; this says it in the database's, because the row that settles an argument has
+         to be quotable. */
+      title={actionWords(event.action)}
+      subtitle={
+        <>
+          {new Date(event.at).toLocaleString()} · <RelativeTime value={event.at} /> ·{" "}
+          <span className="font-mono">{event.action}</span>
+        </>
+      }
       onClose={onClose}
       width="max-w-lg"
     >

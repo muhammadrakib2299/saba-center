@@ -847,18 +847,14 @@ function PossessionNote({
     );
   }
   if (others === null || others === 0) return null;
-  if (endable) {
-    return (
-      <Callout tone="warn" compact className="mt-2">
-        {others === 1 ? "One other device is" : `${others} other devices are`} signed in to this
-        account. Telegram lets this session sign {others === 1 ? "it" : "them"} out from{" "}
-        {new Date(endable).toLocaleString()}.{" "}
-        {sharedAllowed
-          ? "You can still hand it over; the buyer will wait a day before it verifies."
-          : "Hand it over after that, or the buyer will refuse and wait a day."}
-      </Callout>
-    );
-  }
+  /* Nothing to say here when the wait is the whole answer.
+     The panel at the top of this drawer already states it — *another device is still signed
+     in*, with the date the wait ends and what to do about it — so this repeated the fact a
+     second time inside step 1, in a second date format and a second timezone: "07 Sep 18:24
+     UTC" above and "9/8/2026, 12:24:53 AM" below, one instant written two ways. The branches
+     that stay are the ones with a button: a sign-out that can be tried now, and one that
+     failed and can be tried again. */
+  if (endable) return null;
   return (
     <Callout
       tone="warn"

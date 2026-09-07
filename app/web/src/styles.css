@@ -657,14 +657,20 @@
     animation: slide-in-right 170ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
   }
 
+  /* The Y only. Its one user is centred with `-translate-x-1/2`, and Tailwind v4 writes
+     that to the standalone `translate` property while a keyframe writes `transform` —
+     two different properties, both applied, so a keyframe that also said `-50%` shifted
+     the bar by a full width instead of half. Held for ever, because the animation fills
+     `both`. The selection bar sat half its own width left of centre on every screen, and
+     under the rail below 1024px, where it clipped the count: "22 selected" read as "2". */
   @keyframes slide-up {
     from {
       opacity: 0;
-      transform: translate(-50%, 12px);
+      transform: translateY(12px);
     }
     to {
       opacity: 1;
-      transform: translate(-50%, 0);
+      transform: none;
     }
   }
   .slide-up {

@@ -23,6 +23,7 @@ from ...infra.secrets import secret_box
 from ...infra.vault import Vault
 from ...services import account_files as account_file_reader
 from ...services import audit, conversations, inventory, login_codes, manual_sales, readiness
+from ...services.importing import refused_numbers
 from ...services.inventory import AccountFilter
 from ...worker import enqueue
 from ..deps import db_session, require_operator, require_permission, stale_before
@@ -51,6 +52,7 @@ from ..schemas import (
     ReadinessCheckOut,
     ReadinessOut,
     ReadinessSummaryOut,
+    RefusedNumbersOut,
     SecretOut,
     TaskOut,
 )
@@ -374,6 +376,28 @@ def reproxy_unreachable(
         after={"unreachable": len(rows), "queued": queued},
     )
     return {"action": "refresh_exit", "unreachable": len(rows), "queued": queued}
+
+
+@router.get("/refused", response_model=RefusedNumbersOut)
+def refused(
+    import_id: int | None = None,
+    q: str | None = None,
+    limit: int = Query(200, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> RefusedNumbersOut:
+    """The numbers Telegram refused — dead stock, as numbers rather than as filenames.
+
+    Declared above ``/{phone}``, which would otherwise match it and answer *"No account with
+    the number refused."* — and it belongs here rather than under imports because it is what
+    the operator is asking about: these **were** accounts. They were taken in, dialled and
+    refused, and **D41** removed their rows; the Imports page could only ever show the files
+    left behind, two per number.
+    """
+    return RefusedNumbersOut(
+        **refused_numbers(session, import_id=import_id, q=q, limit=limit, offset=offset)
+    )
 
 
 @router.get("/{phone}", response_model=AccountDetail)

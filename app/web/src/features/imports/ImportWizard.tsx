@@ -133,11 +133,11 @@ function StepRail({ stage, prescanned }: { stage: Stage; prescanned: boolean }) 
 export function ImportWizard({
   run,
   onOpenAccounts,
-  onOpenQuarantine,
+  onOpenRefused,
 }: {
   run: Run;
   onOpenAccounts: (importId: number) => void;
-  onOpenQuarantine: () => void;
+  onOpenRefused: () => void;
 }) {
   const { stage } = run;
   return (
@@ -157,7 +157,7 @@ export function ImportWizard({
         )}
         {stage === "importing" && <ImportingStep run={run} />}
         {(stage === "health" || stage === "done") && (
-          <AfterStep run={run} onOpenAccounts={onOpenAccounts} onOpenQuarantine={onOpenQuarantine} />
+          <AfterStep run={run} onOpenAccounts={onOpenAccounts} onOpenRefused={onOpenRefused} />
         )}
         {run.problem !== null && stage !== "review" && (
           <Callout tone="bad" compact className="mt-3">
@@ -379,11 +379,11 @@ function ImportingStep({ run }: { run: Run }) {
 function AfterStep({
   run,
   onOpenAccounts,
-  onOpenQuarantine,
+  onOpenRefused,
 }: {
   run: Run;
   onOpenAccounts: (importId: number) => void;
-  onOpenQuarantine: () => void;
+  onOpenRefused: () => void;
 }) {
   const report = run.runReport;
   const scan = run.scan.data;
@@ -480,8 +480,11 @@ function AfterStep({
               Full report
             </Button>
           )}
+          {/* Inventory, under *Refused* — one row per number, with its country and the
+              verdict. It used to open a tab on this page that listed the two files each
+              rejection leaves behind, so every number appeared twice under a filename. */}
           {(scan?.rejected ?? 0) > 0 && (
-            <Button variant="ghost" onClick={onOpenQuarantine}>
+            <Button variant="ghost" onClick={onOpenRefused}>
               <Icon.Alert size={12} {...ICON} />
               See what was refused
             </Button>

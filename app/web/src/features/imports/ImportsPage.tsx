@@ -29,7 +29,6 @@ import { Page, PageFill, PageHeader, Panel, Tabs } from "../../components/ui";
 import { ImportHistory } from "./ImportHistory";
 import { ImportReportModal } from "./ImportReportModal";
 import { ImportWizard } from "./ImportWizard";
-import { QuarantinePanel, quarantineCount } from "./QuarantinePanel";
 import { useImportRun } from "./useImportRun";
 import { problemDetail } from "./vocabulary";
 
@@ -38,20 +37,12 @@ export function ImportsPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const run = useImportRun();
-  const [tab, setTab] = useState<"history" | "quarantine">("history");
   /** Where the active table draws its view menu. Both tables share one tab bar, so the button
    *  belongs up there beside the tab names rather than in a 44px strip of its own underneath —
    *  which on History, with nothing else left in it, was a whole row for one control. */
   const [tabBarControls, setTabBarControls] = useState<HTMLElement | null>(null);
 
   const rows = useMemo(() => run.imports.data ?? [], [run.imports.data]);
-  /** One grouping, one number: the tab badge, the tile and the table all count the same
-   *  **numbers**, never the files — and it agrees with the rail, which asks `/health`.
-   *
-   *  Memoised because the page re-renders on every poll tick while a run is live, and this
-   *  walks every quarantined file each time. */
-  const setAside = useMemo(() => quarantineCount(run.quarantine.data), [run.quarantine.data]);
-
   /* The report dialog can be showing any import, not only the run on the wizard — a history
      row opens the same dialog — so its health scan is a query of its own. */
   const modalId = run.modalReport?.import_id ?? null;
@@ -71,7 +62,10 @@ export function ImportsPage() {
   });
 
   const openAccounts = (importId: number) => navigate(`/inventory?import=${importId}`);
-  const openQuarantine = () => setTab("quarantine");
+  /** Where a refused number lives now: Inventory, as a number, with its country and the
+   *  verdict Telegram gave. It used to be a tab on this page, listing the two files each
+   *  rejection leaves behind. */
+  const openRefused = () => navigate("/inventory?refused=true");
 
   return (
     <Page>
@@ -112,7 +106,7 @@ export function ImportsPage() {
               <ImportWizard
                 run={run}
                 onOpenAccounts={openAccounts}
-                onOpenQuarantine={openQuarantine}
+                onOpenRefused={openRefused}
               />
             </div>
           </Panel>
@@ -127,9 +121,21 @@ export function ImportsPage() {
               scrollbar belongs to the table.
               8 rows × 42px + a 38px header + a 31px totals row + a 44px bar + the 37px tabs. */}
           <Panel bodyClassName="flex min-h-0 flex-col p-0" rise={2} className="min-h-[490px] flex-1">
+            {/* One list, not two.
+                *Dead & broken* stood beside History and held two unrelated populations under
+                one word. Most of it was **numbers** Telegram refused — and it showed them as
+                *files*: a `.session` row and a `.json` row per number, under a filename, with
+                no country, so thirty-eight refused numbers read as seventy-six lines of
+                nothing an operator could act on. Those are stock, or were, and they are on
+                Inventory now under **Refused**, one row per number, with the country and the
+                verdict Telegram gave.
+                What was left is genuinely about files — an orphan, an unreadable sidecar, a
+                collision — and a file belongs to the import that could not read it, so it is
+                in that import's own report, under **Broken**, where the folder it came from
+                is named at the top of the page. */}
             <Tabs
-              value={tab}
-              onChange={setTab}
+              value="history"
+              onChange={() => undefined}
               tabs={[
                 {
                   value: "history",
@@ -137,33 +143,16 @@ export function ImportsPage() {
                   icon: <Icon.History size={13} {...ICON} />,
                   count: rows.length,
                 },
-                {
-                  value: "quarantine",
-                  // "Quarantine" is the word the database uses. What sits here is mostly
-                  // accounts Telegram refused, beside a few broken or half-delivered files,
-                  // so it is named for the common case.
-                  label: "Dead & broken",
-                  icon: <Icon.Alert size={13} {...ICON} />,
-                  count: setAside,
-                },
               ]}
               right={<span ref={setTabBarControls} className="flex items-center gap-1.5" />}
             />
             <div className="min-h-0 flex-1">
-              {tab === "history" ? (
-                <ImportHistory
-                  query={run.imports}
-                  onOpenReport={run.showReport}
-                  activeImportId={run.importId}
-                  controlsPortal={tabBarControls}
-                />
-              ) : (
-                <QuarantinePanel
-                  query={run.quarantine}
-                  onOpenReport={run.showReport}
-                  controlsPortal={tabBarControls}
-                />
-              )}
+              <ImportHistory
+                query={run.imports}
+                onOpenReport={run.showReport}
+                activeImportId={run.importId}
+                controlsPortal={tabBarControls}
+              />
             </div>
           </Panel>
         </div>
@@ -177,7 +166,7 @@ export function ImportsPage() {
           onRescan={() => modalRescan.mutate()}
           rescanPending={modalRescan.isPending}
           onOpenAccounts={() => openAccounts(run.modalReport!.import_id)}
-          onOpenQuarantine={openQuarantine}
+          onOpenRefused={openRefused}
         />
       )}
     </Page>

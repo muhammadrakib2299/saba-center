@@ -13,6 +13,14 @@
  *
  * A stale price routes stock to the wrong buyer, so age is never hidden, and a line that
  * failed to parse appears rather than disappearing: the old price was kept (**B29**).
+ *
+ * **The order of the page is the order of the questions.** How fresh are these prices (the
+ * strip in the header), what is each country worth and to whom (the matrix, which takes
+ * every pixel the window can spare), and then why — what moved, and what one country has
+ * done (the pair below, at a fixed height). It ran the other way until §182: the feed and
+ * the chart came first and the matrix sat under them at a fixed height, so on the operator's
+ * own 1270px window a repeating feed and a chart of one flat line held 1,340 pixels above a
+ * three-row answer table, and the page's reason was the part you had to scroll for.
  */
 
 import { useMemo, useState } from "react";
@@ -44,6 +52,7 @@ import {
   problemOf,
   useTicker,
 } from "../../components/ui";
+import { BuyerPriceList } from "./BuyerPriceList";
 import { LiveDot, PricePulse } from "./PricePulse";
 
 type MatrixRow = {
@@ -69,6 +78,9 @@ export function PricesPage() {
   const toast = useToast();
 
   const [pasting, setPasting] = useState<string | null>(null);
+  /** Whose list is open. The matrix answers "what is this country worth"; this answers "what
+   *  does this buyer pay", which is the same data read the other way round. */
+  const [listing, setListing] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const [query, setQuery] = useState("");
@@ -110,6 +122,12 @@ export function PricesPage() {
 
   const connected = (sellers.data ?? []).some((seller) => seller.authorized && seller.active);
   const active = useMemo(() => (buyers.data ?? []).filter((b) => b.active), [buyers.data]);
+  /** Key → the name the operator uses. Every buyer, not just the active ones: a country's
+   *  best price can still belong to a buyer that has since been switched off. */
+  const buyerName = useMemo(
+    () => new Map((buyers.data ?? []).map((buyer) => [buyer.key, buyer.display_name])),
+    [buyers.data],
+  );
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["prices"] });
@@ -240,7 +258,11 @@ export function PricesPage() {
           dial={Object.values(row.byBuyer).find((entry) => entry.dial_code)?.dial_code}
         />
       ),
-      total: () => "Total",
+      /* No totals row. Country was the only column that defined one, and what it defined
+         was the word "Total" — so the table ruled off a double line under eleven empty
+         cells. Prices do not add: the sum of what four buyers pay across 235 countries is
+         not a number anybody wants. The one true aggregate is already in the footer, where
+         it belongs — how much of this matrix we can actually reach today. */
     },
     ...active.map<Column<MatrixRow>>((buyer) => ({
       key: `b_${buyer.key}`,
@@ -248,7 +270,11 @@ export function PricesPage() {
       width: "118px",
       align: "right" as const,
       sortable: true,
-      group: "What each buyer pays",
+      /* No group heading. It read "WHAT EACH BUYER PAYS", which is now the panel's own
+         title seventy-five pixels above it — the same sentence twice, and a whole row of
+         the table spent saying it. What the heading encoded is already on the screen: the
+         four columns are headed with the four buyers' names, and everything to their right
+         is plainly derived from them. The row it gives back goes to the matrix. */
       value: (row) => row.byBuyer[buyer.key]?.price_cents ?? 0,
       render: (row) => (
         <PriceCell
@@ -266,9 +292,17 @@ export function PricesPage() {
       value: (row) => row.best,
       render: (row) =>
         row.bestBuyer ? (
-          <span className="text-[12px]">
-            <span className="font-medium text-ink">{row.bestBuyer}</span>
-            <span className="ml-1.5 font-semibold font-mono tabular-nums text-good">{money(row.best)}</span>
+          <span className="flex items-baseline gap-1.5 text-[12px]">
+            {/* The buyer's name, not its key. This printed `row.bestBuyer` straight, which
+                is the column in the database — so the cell read `tg_get2` two columns
+                along from a heading that reads *TG GET*, and `newone` beside *NewOne
+                Receiver*. The operator has never called a buyer by either string. */}
+            <span className="min-w-0 truncate font-medium text-ink">
+              {buyerName.get(row.bestBuyer) ?? row.bestBuyer}
+            </span>
+            <span className="shrink-0 font-mono font-semibold tabular-nums text-good">
+              {money(row.best)}
+            </span>
           </span>
         ) : (
           <span className="text-faint">no usable price</span>
@@ -282,7 +316,7 @@ export function PricesPage() {
       title: "Thirty days of the best buyer's price. Click the row for every buyer's line.",
       render: (row) =>
         row.trend.length > 1 ? (
-          <Sparkline values={row.trend} height={18} />
+          <Sparkline values={row.trend} height={18} baseline="range" />
         ) : (
           <span className="text-faint">—</span>
         ),
@@ -352,6 +386,7 @@ export function PricesPage() {
                     setResult(null);
                     setPasting(buyer.key);
                   }}
+                  onOpen={() => setListing(buyer.key)}
                 />
               ))}
             </span>
@@ -359,119 +394,151 @@ export function PricesPage() {
         }
       />
 
-      {/* Natural flow, like Sales: the moves feed and the chart above, the matrix at a fixed
-          height that scrolls its own body, and the page scrolling to reach it. The *Needs a
-          look* strip that stood here for an afternoon (§170) is gone at the operator's request:
-          the parser reads the lines it listed, and an alert about a line the parser has since
-          learned retires itself on the next pass (§172). */}
-      <PageFill>
-        <div className="flex flex-col gap-3">
-          {!connected && !sellers.isLoading && (
-            <Panel
-              title="No Telegram account is connected"
-              icon={<Icon.Alert size={13} {...ICON} />}
-              rise={1}
-            >
-              <p className="text-[12px] leading-relaxed text-muted">
-                Prices are read through your own Telegram account — that is how the hourly sync
-                and the refresh button work. Until one is connected they can only be pasted in
-                by hand.
-              </p>
-            </Panel>
-          )}
+      {/* The answer first, the evidence under it.
+          Three bands that fit the window, in the order the questions are asked: how fresh
+          are these prices (the header strip), what is each country worth and to whom (the
+          matrix, which fills and scrolls in place), and then why — what moved, and what one
+          country has done (the pair below, at a fixed height).
 
-          <PricePulse
-            countries={rows.map((row) => ({ iso: row.iso, stock: row.stock }))}
-            country={chartIso}
-            onCountry={setChartIso}
-            live={live}
-          />
+          It used to run the other way. The feed and the chart came first at 2/5 and 3/5 of
+          the width, the matrix sat under them at a fixed 520px, and the page scrolled to
+          reach it — so on the operator's own screen a repeating feed and a chart of one flat
+          line took 1,340px above a three-row answer table. The page's reason was the part
+          you had to scroll for. Nothing is removed: both live sections are still here, at
+          the same eye level as the table, and the window no longer scrolls at all — which is
+          what every other screen in this app already does.
 
+          The *Needs a look* strip that stood here for an afternoon (§170) is gone at the
+          operator's request: the parser reads the lines it listed, and an alert about a line
+          the parser has since learned retires itself on the next pass (§172). */}
+      <PageFill className="flex min-h-0 flex-col gap-3">
+        {!connected && !sellers.isLoading && (
           <Panel
-            title="The matrix"
-            icon={<Icon.Globe size={13} {...ICON} />}
-            hint="crossed out means full · ×n is how many that buyer still wants · click a row to trace it above"
-            actions={
-              <Segmented
-                size="sm"
-                ariaLabel="Which countries"
-                value={scope}
-                onChange={setScope}
-                options={[
-                  {
-                    value: "stock",
-                    label: "Where we hold stock",
-                    count: stocked.length,
-                    title: "Only the countries with sellable accounts in Inventory",
-                  },
-                  { value: "all", label: "All", count: rows.length },
-                ]}
+            title="No Telegram account is connected"
+            icon={<Icon.Alert size={13} {...ICON} />}
+            rise={1}
+          >
+            <p className="text-[12px] leading-relaxed text-muted">
+              Prices are read through your own Telegram account — that is how the hourly sync and
+              the refresh button work. Until one is connected they can only be pasted in by hand.
+            </p>
+          </Panel>
+        )}
+
+        <Panel
+          title="What each buyer pays"
+          icon={<Icon.Globe size={13} {...ICON} />}
+          hint="crossed out means full · ×n is how many that buyer still wants · click a row to trace it above"
+          actions={
+            <Segmented
+              size="sm"
+              ariaLabel="Which countries"
+              value={scope}
+              onChange={setScope}
+              options={[
+                {
+                  value: "stock",
+                  label: "Where we hold stock",
+                  count: stocked.length,
+                  title: "Only the countries with sellable accounts in Inventory",
+                },
+                { value: "all", label: "All", count: rows.length },
+              ]}
+            />
+          }
+          bodyClassName="p-0"
+          fill
+          /* Takes the slack, but never gives up its last row.
+             `flex-1` alone let it shrink to nothing: on a 1270x900 window the pair below it
+             claims 612 fixed pixels, and the matrix collapsed to a header, a search box and
+             no rows at all — the page's whole answer, gone, on the one screen size the
+             operator actually uses. The floor is about seven rows; below that the window
+             scrolls, which is the right thing to give up. */
+          className="min-h-[400px] flex-1"
+          rise={1}
+          busy={prices.isFetching}
+          tourId="prices-matrix"
+          >
+          <DataTable
+            id="prices"
+            rows={shownRows}
+            columns={columns}
+            getKey={(row) => row.iso}
+            onRowClick={(row) => setChartIso(row.iso)}
+            striped
+            title={`${shownRows.length} countr${shownRows.length === 1 ? "y" : "ies"}`}
+            search={query}
+            onSearchChange={setQuery}
+            searchPlaceholder="Country name or code"
+            loading={prices.isLoading}
+            error={prices.error}
+            onRetry={() => prices.refetch()}
+            dense
+            empty={
+              <EmptyState
+                title={query ? "No country matches" : "No prices yet"}
+                hint={
+                  query
+                    ? "Clear the search to see the whole matrix."
+                    : "Refresh to ask every buyer, or paste a price list from Telegram."
+                }
+                icon={<Icon.Prices size={16} {...ICON} />}
+                action={
+                  !query && connected ? (
+                    <Button size="sm" variant="primary" onClick={() => refresh.mutate(undefined)}>
+                      <Icon.Refresh size={11} {...ICON} />
+                      Refresh all
+                    </Button>
+                  ) : undefined
+                }
               />
             }
-            bodyClassName="p-0"
-            className="h-[520px] shrink-0"
-            rise={3}
-            busy={prices.isFetching}
-            tourId="prices-matrix"
-          >
-            <DataTable
-              id="prices"
-              rows={shownRows}
-              columns={columns}
-              getKey={(row) => row.iso}
-              onRowClick={(row) => setChartIso(row.iso)}
-              totals
-              striped
-              title={`${shownRows.length} countr${shownRows.length === 1 ? "y" : "ies"}`}
-              search={query}
-              onSearchChange={setQuery}
-              searchPlaceholder="Country name or code"
-              loading={prices.isLoading}
-              error={prices.error}
-              onRetry={() => prices.refetch()}
-              dense
-              empty={
-                <EmptyState
-                  title={query ? "No country matches" : "No prices yet"}
-                  hint={
-                    query
-                      ? "Clear the search to see the whole matrix."
-                      : "Refresh to ask every buyer, or paste a price list from Telegram."
-                  }
-                  icon={<Icon.Prices size={16} {...ICON} />}
-                  action={
-                    !query && connected ? (
-                      <Button size="sm" variant="primary" onClick={() => refresh.mutate(undefined)}>
-                        <Icon.Refresh size={11} {...ICON} />
-                        Refresh all
-                      </Button>
-                    ) : undefined
-                  }
-                />
-              }
-              footer={
-                <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <span>
-                    {shownRows.length} row{shownRows.length === 1 ? "" : "s"}
-                    {scope === "stock" && stocked.length > 0 && rows.length > stocked.length
-                      ? ` · ${rows.length - stocked.length} more without stock`
-                      : ""}
-                  </span>
-                  {opportunity > 0 && (
-                    <span>
-                      Reachable now:{" "}
-                      <strong className="font-semibold text-ink">{money(opportunity)}</strong>{" "}
-                      <span className="text-faint">
-                        (best price × the smaller of what we hold and what they want)
-                      </span>
-                    </span>
-                  )}
+            footer={
+              <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span>
+                  {shownRows.length} row{shownRows.length === 1 ? "" : "s"}
+                  {scope === "stock" && stocked.length > 0 && rows.length > stocked.length
+                    ? ` · ${rows.length - stocked.length} more without stock`
+                    : ""}
                 </span>
-              }
-            />
-          </Panel>
-        </div>
+                {opportunity > 0 && (
+                  <span>
+                    Reachable now:{" "}
+                    <strong className="font-semibold text-ink">{money(opportunity)}</strong>{" "}
+                    <span className="text-faint">
+                      (best price × the smaller of what we hold and what they want)
+                    </span>
+                  </span>
+                )}
+              </span>
+            }
+          />
+        </Panel>
+
+        {/* Why the numbers above are what they are: what moved, and what one country has
+            done. A fixed band, so the matrix keeps every pixel the window can spare. */}
+        <PricePulse
+          countries={rows.map((row) => ({ iso: row.iso, stock: row.stock }))}
+          country={chartIso}
+          onCountry={setChartIso}
+          live={live}
+        />
       </PageFill>
+
+      {listing && (
+        <BuyerPriceList
+          buyer={active.find((b) => b.key === listing) ?? (buyers.data ?? []).find((b) => b.key === listing)!}
+          rows={prices.data ?? []}
+          changes={
+            new Map(
+              (changes.data ?? [])
+                .filter((move) => move.buyer === listing)
+                .map((move) => [move.country_iso, move]),
+            )
+          }
+          onClose={() => setListing(null)}
+        />
+      )}
 
       {pasting && (
         <Modal
@@ -546,6 +613,7 @@ function BuyerChip({
   refreshing,
   onRefresh,
   onPaste,
+  onOpen,
 }: {
   buyer: BuyerSummary;
   newest: number | null;
@@ -553,13 +621,25 @@ function BuyerChip({
   refreshing: boolean;
   onRefresh: () => void;
   onPaste: () => void;
+  /** Open this buyer's whole published list. */
+  onOpen: () => void;
 }) {
   const age = newest ? Math.round((Date.now() - newest) / 1000) : null;
   const hasCommand = !!buyer.commands?.prices;
 
   return (
     <span className="inline-flex items-center gap-1 rounded-[6px] border border-line-strong bg-surface py-[2px] pl-2 pr-[2px] text-[11.5px]">
-      <span className="font-medium text-ink">{buyer.display_name}</span>
+      {/* The name is the way in. It was a label on a chip whose only controls were *ask
+          again* and *paste* — and the chip is where the operator already looks to find out
+          how fresh a buyer is, so it is where they would look to find out what it pays. */}
+      <button
+        type="button"
+        onClick={onOpen}
+        title={`What ${buyer.display_name} pays, everywhere`}
+        className="press rounded px-0.5 font-medium text-ink hover:text-accent"
+      >
+        {buyer.display_name}
+      </button>
       <Age seconds={age} />
       <button
         type="button"

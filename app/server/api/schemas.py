@@ -412,8 +412,12 @@ class ImportPreviewRequest(BaseModel):
     check_proxies: bool = True
     """Probe each distinct exit now, synchronously. False makes the preview purely local
     (scan + classify + duplicate/orphan lookups) with no network round-trip."""
-    scan_conversations: bool = False
-    """The intent to scan after import; carried through to the start request if unchanged."""
+
+    # `scan_conversations` used to sit here, documented as "the intent to scan after import;
+    # carried through to the start request if unchanged". Neither half was ever true:
+    # `preview_import` never read it, `preview()` has no such parameter, and the start route
+    # hardcodes the scan on for every import — so there was no intent to carry and nothing to
+    # carry it to. A request field that changes nothing is a promise the API cannot keep.
 
 
 class ImportPreviewItemOut(BaseModel):
@@ -531,7 +535,11 @@ class ImportSummary(BaseModel):
 
     id: int
     source_path: str
-    source_kind: str
+    # No `source_kind`. It is a column on the run row and it is written exactly once, as the
+    # literal "folder", by the only code that creates a run — so publishing it gave every
+    # client a constant to carry, and no screen has ever drawn it. The column stays: it is
+    # cheap, and the day an import comes from something other than a folder it is where that
+    # fact belongs.
     started_at: Utc
     finished_at: Utc | None
     found_pairs: int
@@ -625,6 +633,48 @@ class QuarantineOut(BaseModel):
     created_at: Utc
     resolved_at: Utc | None
     import_id: int | None
+
+
+class QuarantinedFileOut(BaseModel):
+    """One artefact held for a refused number, and where it is. Nothing is destroyed by a
+    rejection, and this is the sentence that proves it."""
+
+    filename: str
+    stored_path: str
+
+
+class RefusedNumberOut(BaseModel):
+    """A number Telegram refused: dead stock, with no account row behind it (**D41**).
+
+    One per **number**, not per file. Rejection writes a quarantine row for the `.session`
+    and another for the `.json`, and the only screen that ever showed these listed the rows —
+    so every number appeared twice.
+    """
+
+    phone: str | None
+    """In full. This is Inventory, where every other screen prints the whole number — a masked
+    one cannot be searched for, copied, or matched against a delivery folder."""
+    phone_masked: str | None
+    """Still here for anywhere that must not print the whole thing."""
+    country_iso: str | None
+    reason: str
+    """`dead_session` or `banned_account`. The two differ commercially: a revoked session may
+    sit on a perfectly good number, a ban does not."""
+    note: str | None
+    """Written at the moment of rejection, in Telegram's own words."""
+    detail: str | None
+    """What the import recorded for this number, where it recorded anything."""
+    refused_at: Utc
+    files: list[QuarantinedFileOut]
+    """The artefacts still held — two for a whole pair, with the path to each."""
+    import_id: int | None
+    import_path: str | None
+    """The delivery folder it arrived in. The id alone is a number to look up somewhere else."""
+
+
+class RefusedNumbersOut(BaseModel):
+    total: int
+    items: list[RefusedNumberOut]
 
 
 class ConversationScanRequest(BaseModel):

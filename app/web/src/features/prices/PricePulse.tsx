@@ -6,15 +6,15 @@
  * — was, in their second words, *"messy, boring, unreadable"*. Three hundred moves a week on
  * four lines is a smear. What reads is the standard pair:
  *
- * * **Price moves** — a feed: the newest move at the top, one line each — buyer, country, the
- *   new price stamped ▲ green or ▼ red, the old one struck through, the difference, how long
- *   ago — with a count per buyer and a bar per day above it. A click traces that country.
- *   Fed by `GET /prices/moves`, refetched the moment the stream says `price.updated`, so a
- *   move lands here within seconds.
+ * * **Price moves** — a feed: the newest move at the top, one line each — the country in ink,
+ *   its buyer as the coloured dot beside it, the new price stamped ▲ green or ▼ red, the old
+ *   one struck through, the difference, how long ago — with a count per buyer and a bar per
+ *   day above it. A click traces that country. Fed by `GET /prices/moves`, refetched the
+ *   moment the stream says `price.updated`, so a move lands here within seconds.
  * * **What a country is worth** — a trading chart (`PriceChart`, lightweight-charts): one
  *   stepped line per buyer, the last price labelled on the scale, an arrow at every move,
  *   a crosshair that names every buyer's price at the hovered moment, zoom and pan. The
- *   country is the one moving most in the window; the four most active are chips, the rest a
+ *   country is the one moving most in the window; the two most active are chips, the rest a
  *   list, and a click on a matrix row or on a move traces that country.
  */
 
@@ -162,8 +162,8 @@ export function PricePulse({
   }));
 
   /* Which country: the one chosen, else the one moving most in the window, else the one we
-     hold the most stock in. The four most active are chips; a chosen country that is not
-     among them takes the fourth chip so the pressed state is always visible. */
+     hold the most stock in. The most active are chips; a chosen country that is not among
+     them takes the last chip so the pressed state is always visible. */
   const moveCount = useMemo(() => {
     const map = new Map<string, number>();
     for (const move of list) map.set(move.country_iso, (map.get(move.country_iso) ?? 0) + 1);
@@ -180,9 +180,14 @@ export function PricePulse({
     [countries, moveCount],
   );
   const iso = country ?? ranked[0]?.iso ?? null;
-  const top = ranked.slice(0, 4);
+  /* Two chips, not four. They were sized for a panel holding three fifths of the page; this
+     one holds half, and on the operator's 1270px window four chips and a select left the
+     panel's title *no width at all* — the header read as an icon and a row of controls with
+     nothing saying what it was of. Two covers the countries actually worth one click, and
+     every other country is in the list beside them, named, with its move count. */
+  const top = ranked.slice(0, 2);
   const chosen = iso ? ranked.find((row) => row.iso === iso) : undefined;
-  const chips = chosen && !top.some((row) => row.iso === iso) ? [...top.slice(0, 3), chosen] : top;
+  const chips = chosen && !top.some((row) => row.iso === iso) ? [top[0], chosen].filter(Boolean) : top;
 
   useEffect(() => {
     if (country) anchor.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -209,11 +214,17 @@ export function PricePulse({
   const histogram = useMemo(() => buckets(list, from, now), [list, from, now]);
 
   return (
-    <div ref={anchor} className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      {/* A fixed height for both, at the operator's request: the feed grew with its list and
-          the page with it. The feed scrolls inside its own body; the chart fills its own.
-          300px, down from 440: on the operator's screen the pair took most of the viewport
-          and the matrix — the page's reason — sat under the fold (§176). */}
+    <div
+      ref={anchor}
+      className="grid shrink-0 grid-cols-1 gap-3 xl:h-[300px] xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+    >
+      {/* One height for the band, not one per panel.
+          The pair is fixed at the operator's request — the feed grew with its list and the
+          page grew with it (§176) — but the height lives on the row now. `fill` emits
+          `h-full` and `cx` is a plain join, so a panel carrying both `h-full` and `h-[300px]`
+          left the stylesheet's order to decide, and once the matrix above it gave this row a
+          real parent height `h-full` won and the pair ate the window. Stacked below `lg`
+          there is no row height to fill, so each panel keeps its own. */}
       <Panel
         title="Price moves"
         icon={<Icon.Up size={13} {...ICON} />}
@@ -221,7 +232,7 @@ export function PricePulse({
         rise={1}
         fill
         scroll
-        className="h-[300px]"
+        className="max-xl:h-[300px]"
         bodyClassName="p-0"
         loading={moves.isLoading || buyers.isLoading}
         busy={moves.isFetching}
@@ -310,22 +321,44 @@ export function PricePulse({
                       iso === move.country_iso && "bg-sunken",
                     )}
                   >
+                    {/* The country leads, and the buyer is its colour.
+
+                        The buyer's name held the widest fixed slot on the left — 88px, truncated
+                        to "NewOne Rece…" — and on a real week's feed it is the *least* varying
+                        thing in the list: thirty-eight consecutive rows opened with the same
+                        clipped string while the country, which is what you are scanning for, was
+                        squeezed into what was left and read "U.S. Virgi…", "The Dem…",
+                        "Madagas…". So the country takes the width, in ink, and the buyer is
+                        carried by the coloured dot beside it — the same key already spelled out
+                        in the per-buyer chips at the top of this panel — with its name spelled
+                        out again, quietly, at the end of the row. */}
                     <span
                       className="h-[8px] w-[8px] shrink-0 rounded-full"
                       style={{ background: laneColor.get(move.buyer) ?? "var(--c-neutral)" }}
                     />
-                    <span className="w-[88px] shrink-0 truncate text-muted">{move.display_name}</span>
                     <Flag iso={move.country_iso} />
-                    <span className="min-w-0 flex-1 truncate text-ink">
+                    <span className="min-w-0 flex-1 truncate font-medium text-ink">
                       {move.country_name ?? move.country_iso.toUpperCase()}
                     </span>
                     <Pill value={`${up ? "▲" : "▼"} ${money(move.to_cents)}`} kind="plain" size="sm" tone={up ? "good" : "bad"} />
-                    <span className="font-mono text-[11px] tabular-nums text-faint line-through">
+                    <span className="hidden font-mono text-[11px] tabular-nums text-faint line-through xl:inline">
                       {money(move.from_cents)}
                     </span>
                     <span className={cx("w-[52px] shrink-0 text-right font-mono text-[11px] tabular-nums", up ? "text-good" : "text-bad")}>
                       {up ? "+" : "−"}
                       {money(Math.abs(delta))}
+                    </span>
+                    {/* The last two things to survive a narrow panel, in that order.
+                        This panel is two fifths of the page, so on a 1270px window it is
+                        400px — and with the buyer's name and the old price both holding
+                        fixed widths there was nothing left for the country: the row showed a
+                        flag and no name at all, which is worse than the truncation this
+                        change was meant to fix. The name goes first (its colour is still on
+                        the dot, and the chips above spell the colours out), the struck-out
+                        old price second (the delta beside it already says how big the move
+                        was). The country never gives up a pixel. */}
+                    <span className="hidden w-[104px] shrink-0 truncate text-right text-[11px] text-faint 2xl:block">
+                      {move.display_name}
                     </span>
                     <span className="w-[54px] shrink-0 text-right text-[10.5px] text-faint">
                       <RelativeTime value={move.at} />
@@ -341,10 +374,14 @@ export function PricePulse({
       <Panel
         title={iso ? `What ${countryName(iso)} is worth` : "What a country is worth"}
         icon={<Icon.Prices size={13} {...ICON} />}
-        hint="each buyer's price as a stepped line, an arrow at every move — hover for the values, scroll to zoom, drag to pan"
+        /* No hint. This header carries four country chips and a 170px select, which left the
+           hint 38 pixels of the 543 it needed — it rendered as the word "each" and an
+           ellipsis, which is noise rather than help. What it said is said better elsewhere:
+           the footer below names every buyer, its price and its move, and the chart itself
+           demonstrates the crosshair the moment you touch it. */
         rise={2}
         fill
-        className="h-[300px]"
+        className="max-xl:h-[300px]"
         bodyClassName="p-2"
         loading={history.isLoading && iso !== null}
         busy={history.isFetching}
@@ -371,13 +408,22 @@ export function PricePulse({
                   count: moveCount.get(row.iso) ?? 0,
                 }))}
               />
+              {/* The four most active are one click; the rest are behind *More*.
+                  The full list used to sit here as a 170px select showing the country that
+                  was already named in the panel's own title and already pressed in the chips
+                  beside it — the same choice offered twice, in two shapes, taking a third of
+                  the header. It is a way in for the 200-odd countries that are not chips, so
+                  it says only that. */}
               {ranked.length > chips.length && (
                 <select
-                  className={cx(selectClass, "h-[26px] w-[170px] py-0 text-[11.5px]")}
+                  className={cx(selectClass, "h-[26px] w-[92px] py-0 text-[11.5px]")}
                   value={iso ?? ""}
                   onChange={(event) => onCountry(event.target.value)}
                   aria-label="Another country"
                 >
+                  <option value={iso ?? ""} disabled>
+                    More…
+                  </option>
                   {ranked.map((row) => (
                     <option key={row.iso} value={row.iso}>
                       {countryName(row.iso)}

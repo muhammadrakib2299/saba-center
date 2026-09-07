@@ -7,7 +7,10 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-07, 21:45 local** (SESSION.md §187 — **a serial task waits its turn**:
+Last updated: **2026-09-07, 22:15 local**. **Start at *The build sequence* below** — the
+seven phases in the order they should be done. (SESSION.md §188 — **BOT - STAR, read but not
+changed**: `/cap` stopped answering on 10 August, not today; its channel is fine; its 144 sales
+read $0.00 because the price is on an inline button the record does not keep. §187 — **a serial task waits its turn**:
 the worker's batch fill claimed whatever was next, so a one-minute price pass could open the
 operator's own session file beside a live run; and the per-account guard read only the twenty
 candidates in front of it. §186 — **the front door answers this machine, and only about
@@ -352,6 +355,170 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 > | **The laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
 > | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | **Read from the database on 2026-09-03**, not written from memory. **31 accounts** — 17 sold, 7 quarantined by a hand-recorded fate (5 *dead*, 2 *frozen*), 3 sellable, 3 unverified, 1 locked by 2FA — and **0 ready to sell**: all three sellable accounts are blocked on `alive`, from a dial that failed at 09:47–10:07 while their exits dialled reachable at 14:50. Live stock is 🇫🇯 3 · 🇸🇿 4 · 🇧🇷 4 · 🇬🇧 1 · 🇻🇪 2. **9 imports** — all seven `Active` batches plus `Two` — offered 209 pairs and admitted 31; **179 numbers (358 files) sit in quarantine**, refused by Telegram. **659 sales, $374.54**, of which **16 were sold by this app** on 2026-09-02; 827 offers stay unattributed by design. Two sellers were connected (`+8801611345818` *Md. Rakib* `@Mdrakib5561`, `+8801338141680` *Adip Mahmud* `@Apdm1`) and **both were disconnected at 15:03 on 2026-09-02**, so prices are going stale and the bell reads *No Telegram account is connected*. `config.safe_mode` is **`false`** in `settings`. Source pairs: `D:\projects\SB Pro\Telegram Accounts\Active\` — **209 `.session` files** across seven batches, which the importer cannot read as one folder (see below) | `e4b7a2c19f36` — at head, 36 revisions |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
+
+---
+
+## 🧭 The build sequence — what to do next, in order
+
+*Written 2026-09-07, 22:00 local, at the operator's request: "the rest of the task or phase
+need complete write in todo with build workflow sequence". Each phase below is one commit.
+Do them in order — the earlier ones are money and safety, the later ones are comfort.*
+
+**The sequence every phase follows** (this repository's own rhythm, not a new rule):
+
+```
+1. read      the code the change touches, and the docs section that describes it
+2. write     a failing test first, where the bug is behavioural
+3. change    the code — the smallest edit that makes the test pass
+4. verify    .venv/Scripts/python -m pytest -q                (~9 min, 1,544 tests)
+             .venv/Scripts/python -m ruff check app/ tests/
+             .venv/Scripts/python -m ruff format --check app/ tests/
+             .venv/Scripts/python scripts/scan_secrets.py
+             (web change only) cd app/web && npx tsc -b --noEmit && npm run build
+5. record    SESSION.md   — a new section: asked / what was wrong / the fix / verified / left open
+             docs/TODO.md — tick what closed, add what the work opened
+             TODO-NOW.md  — the live checkpoint, saved after every step
+6. commit    locally, house style, one phase per commit
+```
+
+> **Close Chrome before `npm run build`** — 8 GB, and Node cannot allocate a heap with the
+> browser open (§164). The Python gates are fine with it open.
+
+---
+
+### Phase 1 — BOT - STAR: the price is on the button, and the list is on the channel
+
+*Asked by the operator on 2026-09-07: "for get price update for this BOT - STAR @STTAR1_BOT —
+every hour we sent this bot /cap for price list, today saw this not working … how to show the
+data of this bot [on /sales] … every number sold to that each number sold price".*
+
+**What the record says** (read from `data/app.db`; 1,821 messages of that chat are on record):
+
+| | |
+|---|---|
+| `/cap` sent | **91 times** since 2026-08-10 |
+| `/cap` answered | **once** — the first ask, 2026-08-10 13:58:34Z. **Ninety asks since have had no reply at all** |
+| Today | 3 price syncs marked FAILED, all of them `botstar: no reply to /cap` |
+| Its channel | **works**: 677 posts on record, **59 countries priced**, last read 15:10:00Z |
+| Its sales | **144 — every one `price_source = "unstated"`, $0.00** |
+
+So this did not break today. It broke on 10 August, and nothing said so, because the channel
+kept the prices flowing while the failed-run counter climbed quietly.
+
+**Why the sales have no price.** The bot never states an amount in text. Its receipt is
+`🇹🇭 Account +66… received!` and the offer is the label of the **inline button** underneath
+(`You will get 0.32$`); its credit is `🎉 Congratulations, number +66… confirmed`, with no
+figure in it. The gateway *does* read button labels — `_to_message` fills `Message.buttons`
+and `history()` returns them — and `store_buyer_messages` **drops them**, because
+`buyer_messages` has no column to put them in. The money was on the wire and the record threw
+it away.
+
+- [ ] **1.1 The price on the button reaches the record.**
+      - migration: `buyer_messages.buttons` (JSON, nullable), revising `f3a8b2c9d4e1`
+      - `models.BuyerMessage.buttons`
+      - `buyer_history.store_buyer_messages`: store `message.buttons`; on a re-read, fill in
+        the buttons a stored row does not have yet and re-annotate it, clearing
+        `reconciled_at` when the meaning changed — the same shape as the D62 edit path
+      - `buyer_history._as_messages`: carry buttons through the backfill
+      - `domain/buyer_messages.parse_event(text, buttons=())`: a BOT - STAR receipt reads
+        `You will get 0.32$` out of the buttons into `price_cents`. It is a **quote**, not a
+        credit — the RECEIVED branch already puts it on `offer.quoted_price_cents`
+      - `reconciliation`: `Dated` carries the buttons, and `reconcile_from_record` passes
+        `row.buttons`
+      - tests: a receipt whose button carries the offer produces a RECEIVED event with that
+        price; a stored row that gains buttons on a re-read is re-annotated
+- [ ] **1.2 A confirmed sale with no stated amount is booked at the buyer's own quote.**
+      The SOLD branch of `_apply` books `price_cents = 0, price_source = "unstated"` when the
+      credit names no figure. Where the offer holds a quote **captured from that buyer's own
+      receipt for that number**, book that instead, as `price_source = "button"` — a new and
+      visibly distinct source. Never from the price list: a quote today is not what a buyer
+      paid three weeks ago, and that rule stays.
+      - the 144 sales already on record keep `unstated` until their receipt comes back with
+        its button. The five-minute top-up re-reads the last ~50 messages, so recent ones fill
+        in by themselves; the older ones need **1.4**
+      - tests: a receipt-and-confirmation pair books the sale at the button's price with
+        `price_source = "button"`; a confirmation with no quote anywhere still books
+        `unstated`, never a zero that reads as *nothing*
+- [ ] **1.3 A bot that stopped answering is not a failed sync every hour.**
+      `_ask` puts *no reply* into `report.errors`, and any error marks the whole run FAILED
+      even when three other buyers updated. For a buyer whose prices are arriving from an
+      active channel, *no reply to the price command* is a **skip** with a plain sentence and
+      a single deduped `PriceAlert` (`code = "no_reply"`) — not an hourly failure. It retires
+      itself the moment the bot answers again, the way `parse_failed` already does.
+      - tests: a buyer with a live channel whose bot says nothing leaves the run COMPLETED and
+        raises exactly one alert across three passes; a buyer with **no** channel still fails
+- [ ] **1.4 Re-read one chat in full** (only if 1.2 leaves too much on the table).
+      A `seller_history_sync` variant that ignores `min_id` for one peer and pages the whole
+      ninety-day window, so historical receipts gain their buttons and their sales gain their
+      prices. One full read per buyer; worth it once.
+- [ ] **1.5 Say it on the screens.** On `/sales`, BOT - STAR's rows stop reading `—` and carry
+      the button's figure; the *Not stated* filter and the Buyers card's *never priced* become
+      accurate on their own. On `/buyers`, the BOT - STAR card should say where its prices come
+      from (its channel) and that its bot has not answered since 10 August.
+
+---
+
+### Phase 2 — the money the ledger reports wrongly
+
+- [ ] **2.1** Exclude `rejected_at` sales from `reporting.dashboard` and
+      `BuyerOut.revenue_cents`. *Small.* (Detail in the audit section below.)
+- [ ] **2.2** `refusals.apply` may only rewrite the offer while its sale is unverified; mirror
+      the guard in `selling._read_back`. *Small.*
+- [ ] **2.3** Time-aware reconciliation: choose the offer and the sale by proximity to the
+      message's own timestamp, refuse to mark SOLD an account imported *after* it, and add a
+      unique index on `(buyer_id, account_phone)` with a guard in settlement and in manual
+      sales. *Medium — a migration, and a rehearsal on a copy of the database first.*
+
+### Phase 3 — prices that do not lie
+
+- [ ] **3.1** Make **D26** real: never let an older observation overwrite a newer one, keep the
+      bot's list authoritative inside its refresh window, and dedup open `price_drop` alerts
+      per buyer and country. *Medium.*
+- [ ] **3.2** `_ask` collects every message the bot sends in a short quiet period, and refuses
+      `full_list` when a reply is much shorter than the last one. *Small.*
+- [ ] **3.3** Per-channel back-off and a notice for a private or unreachable channel; map
+      `ChannelPrivateError` in `history()` as `read()` already does; a failed channel is a
+      partial result, not a failed run. *Medium.*
+
+### Phase 4 — the worker and the session files
+
+- [ ] **4.1** One long-lived Telethon client per connected account, behind a lock, instead of a
+      fresh client per pass. Removes the churn and the last session-file race. *Large — the
+      other half of §187.*
+- [ ] **4.2** Persist flood waits in the price path to `cooldown_until`, and set
+      `flood_sleep_threshold=0` so a wait never blocks the worker. *Small.*
+
+### Phase 5 — the screens
+
+- [ ] **5.1** A way to mark quarantine seen — mount `QuarantinePanel`, or put the action on the
+      Refused tab. Today that badge can never clear. *Small.*
+- [ ] **5.2** Lock the buyer select once a hand sale is reserved. *Small.*
+- [ ] **5.3** Treat `paused` as live in the run console's poll and its Stop button. *Small.*
+- [ ] **5.4** Put `activeOnly` in the `["buyers"]` cache key. *Small.*
+- [ ] **5.5** Page the Sales table on the server; compute the tiles from the summary. *Medium.*
+- [ ] **5.6** Focus trap and focus restore in `Modal`/`Drawer`; suspend the table hotkeys while
+      an overlay is open. *Medium.*
+
+### Phase 6 — retention and noise
+
+- [ ] **6.1** Call `sync_runs.prune`; write a `buyer_price_history` row only when something
+      moved, plus a daily heartbeat row; index and bound `moves()`. *Small.*
+
+### Phase 7 — the security leftovers (after §186)
+
+- [ ] **7.1** Gate `allow_remote` on TLS, or delete the flag.
+- [ ] **7.2** A passphrase-only recovery wrap of the DEK, so a backup can be restored on
+      another machine; and log the keyring-pepper fallback at error level.
+- [ ] **7.3** A nonce on the confirm token, so `API.md`'s "single use" becomes true.
+- [ ] **7.4** Stop one browser's failed sign-ins from locking every browser on this PC.
+
+### Standing, and not code
+
+- [!] **The kookeey identity in `.env` is the pre-rotation one** — 208 of 222 exits answer
+      `auth_failed`, and 187 numbers cannot be proven alive. This, not the code, is what blocks
+      selling today. [`kookeey/TROUBLESHOOTING.md`](kookeey/TROUBLESHOOTING.md) §1.
+- [!] **Purge the two leaked secrets from git history**, and rotate the vault passphrase — the
+      section below has the procedure.
 
 ---
 

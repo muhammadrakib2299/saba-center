@@ -16098,3 +16098,89 @@ out what was half-done.
 **Left open.** The audit's other half of this: one long-lived Telethon client per connected
 account behind a lock, instead of a fresh client per pass. That is a larger change and it is in
 `docs/TODO.md`.
+
+---
+
+## 188 · 2026-09-07 — BOT - STAR: what the record says, before any code is written
+
+**Asked**, at 21:20 local: *"For get price update for this BOT - STAR @STTAR1_BOT — every hour
+we sent this bot `/cap` for price list, today saw this not working, so next our system can't
+sent to the buyer for price list … he had price update channels … access my browser and see the
+bot chatting history we will understand what we need to do for this buyer. And also
+`127.0.0.1:8765/sales` — in this page how to show the data of this bot … you will see every
+number sold to that each number sold price."* Then, at 22:05: *"the rest of the task or phase
+need complete write in todo with build workflow sequence and then stop working for now."*
+
+**So this entry is a reading, not a change.** No code was written. What was found is here, and
+the work it implies is [`docs/TODO.md`](docs/TODO.md) → *The build sequence*, Phase 1.
+
+### The browser could not be used, and did not need to be
+
+Telegram Web in the Chrome profile this session can drive is **signed out** — `web.telegram.org`
+opens on *Log in by QR Code*. Signing in on the operator's behalf is not something to do
+unasked, so the live chat was not read that way. The app's own record turned out to be the
+better source anyway: **1,821 messages** of that conversation are stored, from 2026-08-10 to
+15:10Z today, with every one of them annotated by the same parser the ledger uses.
+
+*(Chrome also could not open `127.0.0.1:8765` at all this evening — every navigation ended on
+an error page while `curl` got `200` from the same URL in the same second. Not diagnosed; the
+system proxy is off. It is worth one look next time the app is up.)*
+
+### `/cap` did not stop working today. It stopped on 10 August
+
+| | |
+|---|---|
+| `/cap` sent | **91 times** since 2026-08-10 |
+| answered | **once** — the very first ask, 2026-08-10 13:58:34Z, which returned the numbered list `1-🇫🇰 +500-FK: $8 …` |
+| since | **ninety asks, no reply at all** — not an error, not an echo, nothing |
+| the cost today | 3 of 99 price syncs marked FAILED, every one of them `botstar: no reply to /cap` |
+
+The bot echoes unknown input back (`- \n\n : /sell`, 29 times), and there is no such echo for
+`/cap` — so the command is still one it knows; it simply answers nothing.
+
+**Nothing was lost while that was true**, which is why nobody noticed for four weeks: BOT -
+STAR's price channel works. 677 posts on record, **59 countries priced**, read at 15:10:00Z
+today, one country per post — `-Syria: 🇸🇾 - $0.75 - +963 … -Quantity: +500 - Code: SY`. The
+prices on the Prices page for this buyer are all `source = "channel"`, and they are current.
+
+What the failure does cost is honesty: an hourly run marked FAILED for a buyer whose prices are
+fine is a false alarm that trains the operator to ignore the real ones.
+
+### Why every one of its 144 sales reads $0.00
+
+The bot never puts an amount in message text. The whole shape, from the record:
+
+```
+→  +66820937389
+←  🇹🇭 Account +66820937389 received!
+   ❗️ To confirm the account, please log out
+    then return to the bot and use the button below
+   [ You will get 0.32$ ]        ← the offer, and it is a BUTTON, not text
+→  (sign out, then press)
+←  🎉 Congratulations, number +66820937389 confirmed      — hours later, unprompted
+```
+
+The credit names no figure. The offer is the label of an inline button. And the gateway
+**already reads button labels** — `_to_message` fills `Message.buttons` from `reply_markup`,
+and `history()` returns them — but `store_buyer_messages` drops them on the floor, because
+`buyer_messages` has a `text` column and nowhere to put a button. So the one place this buyer
+ever states a price is the one thing the record does not keep.
+
+Result, on this machine: **144 sales, all `price_source = "unstated"`, $0.00**, against TG-Lion's
+415 / $279.25 and TG GET's 340 / $257.72. The Sales page draws them as *not stated* and the
+Buyers card says *never priced* — both correct, and both describing a gap that is fixable.
+
+The `/coin` balance messages corroborate that the money is real (0 → 1.95 → 9.65 → 2.88 → 5.88
+→ 6.88, with withdrawals in between), but a balance is a running total: it can never say what
+*one number* fetched. The button can, and it is the only thing that can.
+
+### What this implies, in order
+
+Phase 1 in [`docs/TODO.md`](docs/TODO.md): store the buttons (a JSON column and a migration),
+read `You will get 0.32$` out of them into the RECEIVED event as a **quote**, book a confirmed
+sale at that quote when the buyer names no figure — as `price_source = "button"`, never guessed
+from the price list — and stop failing a whole sync run because a bot with a working channel
+said nothing. The 144 rows already on record fill in as their receipts come back through the
+five-minute top-up; the older ones need a one-off full re-read of that chat.
+
+**Left open, and deliberately.** Everything above. Nothing in the code changed in this entry.

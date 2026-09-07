@@ -12,9 +12,9 @@ stays, flagged stale, and the raw text goes to review.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..domain.price_parsers import PriceQuote, parse_price_list
@@ -72,6 +72,7 @@ def ingest_price_list(
     source: str = "command",
     actor: str = "operator",
     full_list: bool = False,
+    observed_at: datetime | None = None,
 ) -> PriceSyncReport:
     """Read a published price list into ``BuyerCountryPrice``.
 
@@ -79,6 +80,11 @@ def ingest_price_list(
     returns — in which case a country's absence is meaningful and it is marked delisted. It
     defaults to False because a pasted fragment or a channel post is not evidence that
     everything missing has been dropped.
+
+    ``observed_at`` is when the *observation* was made, which is not always now: a channel
+    window is months of posts read in one pass, and replaying it as if it had all just arrived
+    is how a country walks backwards to a price the buyer changed weeks ago. Defaults to now,
+    which is right for a bot answering a question this second.
     """
     result = parse_price_list(text)
     report = PriceSyncReport(
@@ -86,7 +92,7 @@ def ingest_price_list(
     )
 
     for quote in result.quotes:
-        _upsert(session, buyer, quote, source, report)
+        _upsert(session, buyer, quote, source, report, observed_at=observed_at)
 
     # An unreadable line the parser has since learned is no longer a fact about the feed.
     # The channel pass re-reads the same posts every minute, so the line that raised the
@@ -173,6 +179,57 @@ def _retire_learned(session: Session, buyer: Buyer, text: str, unparsed: list[st
     return retired
 
 
+#: How much of the list a reply must carry before its omissions are believed. Telegram caps a
+#: single message at 4,096 UTF-16 units and TG-Lion's list already measures 3,843 — about
+#: thirteen more countries and it splits, at which point half the buyer's countries would be
+#: delisted every hour and relisted the next. A fraction, not a byte count: the app cannot tell
+#: a truncated list from a genuine withdrawal by reading it, but it can tell that a buyer who
+#: published sixty countries an hour ago and three now deserves a person before the board is
+#: cleared.
+_SHORT_LIST_RATIO = 0.6
+
+#: ...and only for a list long enough to have been split in the first place. A buyer
+#: publishing two countries and dropping one is ordinary trading, not a delivery fault, and
+#: guarding it would hide the very withdrawal the sweep exists to notice. The asymmetry is
+#: worth naming: delisting wrongly is recovered on the next whole answer, while *failing* to
+#: delist keeps the app offering stock a buyer has stopped taking, which costs a run.
+_MIN_LIST_FOR_TRUNCATION = 10
+
+
+def _too_short_to_sweep(
+    session: Session, buyer: Buyer, listed: set[str], report: PriceSyncReport
+) -> bool:
+    """Whether this answer carries too little of the buyer's list to be believed as complete."""
+    on_record = (
+        session.scalar(
+            select(func.count(BuyerCountryPrice.country_iso)).where(
+                BuyerCountryPrice.buyer_id == buyer.id,
+                BuyerCountryPrice.delisted_at.is_(None),
+            )
+        )
+        or 0
+    )
+    if on_record < _MIN_LIST_FOR_TRUNCATION or len(listed) >= on_record * _SHORT_LIST_RATIO:
+        return False
+
+    detail = (
+        f"{buyer.display_name} answered with {len(listed)} countries where it was "
+        f"publishing {on_record}; not treating the difference as a withdrawal"
+    )
+    already = session.scalar(
+        select(PriceAlert.id).where(
+            PriceAlert.buyer_id == buyer.id,
+            PriceAlert.code == "short_list",
+            PriceAlert.acknowledged_at.is_(None),
+        )
+    )
+    if already is None:
+        session.add(PriceAlert(buyer_id=buyer.id, code="short_list", detail=detail))
+    report.alerts.append({"code": "short_list", "detail": detail})
+    log.warning("prices.short_list", buyer=buyer.key, listed=len(listed), on_record=on_record)
+    return True
+
+
 def _sweep_delisted(
     session: Session, buyer: Buyer, listed: set[str], report: PriceSyncReport
 ) -> None:
@@ -182,7 +239,12 @@ def _sweep_delisted(
     paying less, and from a price simply being old. The row is kept, never deleted, so the
     history stays truthful (**B19**) and the Prices screen can still say what they used to
     pay.
+
+    Refused outright when the answer is a fraction of what the buyer was publishing: an
+    absence is only evidence when the list it is absent from is whole.
     """
+    if _too_short_to_sweep(session, buyer, listed, report):
+        return
     now = utcnow()
     for row in session.scalars(
         select(BuyerCountryPrice).where(BuyerCountryPrice.buyer_id == buyer.id)
@@ -216,11 +278,53 @@ def _sweep_delisted(
             )
 
 
+#: How far a buyer's own answer outranks a channel headline. Inside this window a price the
+#: bot stated directly is not overwritten by a post; outside it, the post is the better fact --
+#: which is precisely BOT - STAR, whose bot has said nothing since 10 August while its channel
+#: keeps 59 countries current.
+_BOT_AUTHORITY = timedelta(hours=1)
+
+#: A direct answer. Anything else is a headline or a paste.
+_DIRECT = "command"
+
+
+def _supersedes(existing: BuyerCountryPrice, source: str, moment: datetime) -> bool:
+    """Whether an observation is allowed to replace the one on record.
+
+    Two rules, and the order matters. An observation older than what is stored never wins --
+    a seven-day channel window replayed hourly used to walk every disputed country backwards
+    and forwards twice an hour, writing two history rows a hour that looked like real moves.
+    And inside its window the bot's own list outranks a channel, because a direct answer
+    outranks a headline; once that list is stale, the channel is the better fact.
+    """
+    stored = existing.observed_at
+    if stored is not None and moment < stored:
+        return False
+    inside_the_bots_window = (
+        source != _DIRECT
+        and existing.source == _DIRECT
+        and stored is not None
+        and utcnow() - stored < _BOT_AUTHORITY
+    )
+    return not inside_the_bots_window
+
+
 def _upsert(
-    session: Session, buyer: Buyer, quote: PriceQuote, source: str, report: PriceSyncReport
+    session: Session,
+    buyer: Buyer,
+    quote: PriceQuote,
+    source: str,
+    report: PriceSyncReport,
+    *,
+    observed_at: datetime | None = None,
 ) -> None:
     existing = session.get(BuyerCountryPrice, (buyer.id, quote.country_iso))
     now = utcnow()
+    moment = observed_at or now
+
+    if existing is not None and not _supersedes(existing, source, moment):
+        report.unchanged += 1
+        return
 
     if quote.capacity is Capacity.FULL:
         report.full_countries.append(quote.country_iso)
@@ -255,7 +359,7 @@ def _upsert(
                 qty_wanted=quote.qty_wanted,
                 source=source,
                 raw_line=quote.raw[:300],
-                observed_at=now,
+                observed_at=moment,
             )
         )
         report.updated += 1
@@ -271,7 +375,7 @@ def _upsert(
         existing.qty_wanted = quote.qty_wanted
         existing.source = source
         existing.raw_line = quote.raw[:300]
-        existing.observed_at = now
+        existing.observed_at = moment
 
     session.add(
         BuyerPriceHistory(
@@ -281,7 +385,7 @@ def _upsert(
             capacity=quote.capacity.value,
             qty_wanted=quote.qty_wanted,
             source=source,
-            seen_at=now,
+            seen_at=moment,
         )
     )
 
@@ -295,6 +399,20 @@ def _maybe_alert(
     from . import app_settings
 
     if change > -float(app_settings.value("price_drop_alert_percent")):
+        return
+    # One open alert per buyer and country. The same fall re-observed is the same fall, and
+    # writing it down again every pass is how 972 rows appeared in thirty-four minutes (§131)
+    # on their way to 41,000 a day -- which made the Activity log unreadable and taught the
+    # operator to ignore the strip the real alerts live on.
+    already = session.scalar(
+        select(PriceAlert.id).where(
+            PriceAlert.buyer_id == buyer.id,
+            PriceAlert.country_iso == quote.country_iso,
+            PriceAlert.code == "price_drop",
+            PriceAlert.acknowledged_at.is_(None),
+        )
+    )
+    if already is not None:
         return
     session.add(
         PriceAlert(

@@ -819,30 +819,38 @@ def _backup(_payload: dict[str, Any]) -> dict[str, Any]:
 INTERACTIVE_KINDS = ("read_login_code", "settle_offer", "sell_run", "end_other_sessions")
 
 
-def claim_one(session: Session, owner: str) -> Task | None:
+def claim_one(session: Session, owner: str, *, kinds: frozenset[str] | None = None) -> Task | None:
     """Claim the oldest due task whose account is not already leased (B23).
 
-    Interactive kinds go first; among equals, the oldest wins.
+    Interactive kinds go first; among equals, the oldest wins. ``kinds`` narrows the claim
+    to those task kinds — what the loop passes when it is filling a batch, so that only work
+    which may share a worker is ever put beside work that already does.
     """
     from sqlalchemy import case
 
     now = utcnow()
     priority = case((Task.kind.in_(INTERACTIVE_KINDS), 0), else_=1)
-    candidates = session.scalars(
-        select(Task)
-        .where(
-            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-            Task.next_run_at <= now,
-        )
-        .order_by(priority, Task.next_run_at, Task.id)
-        .limit(20)
-    ).all()
+    stmt = select(Task).where(
+        Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        Task.next_run_at <= now,
+    )
+    if kinds is not None:
+        stmt = stmt.where(Task.kind.in_(sorted(kinds)))
+    candidates = session.scalars(stmt.order_by(priority, Task.next_run_at, Task.id).limit(20)).all()
 
-    busy_accounts = {
-        t.account_id
-        for t in candidates
-        if t.account_id and t.state is TaskState.LEASED and t.lease_until and t.lease_until > now
-    }
+    # Every account another worker is holding right now — read from all live leases, not from
+    # the twenty candidates above. Read off the candidates, a leased task twenty-first in the
+    # queue (or outside ``kinds``) was invisible, and the account it holds could be handed
+    # out a second time. Two clients on one session file corrupt it (**I6**).
+    busy_accounts = set(
+        session.scalars(
+            select(Task.account_id).where(
+                Task.state == TaskState.LEASED,
+                Task.lease_until > now,
+                Task.account_id.is_not(None),
+            )
+        )
+    )
 
     for task in candidates:
         if task.state is TaskState.LEASED and task.lease_until and task.lease_until > now:
@@ -858,7 +866,9 @@ def claim_one(session: Session, owner: str) -> Task | None:
     return None
 
 
-def _claim(owner: str) -> tuple[int, str, dict[str, Any], int, int] | None:
+def _claim(
+    owner: str, kinds: frozenset[str] | None = None
+) -> tuple[int, str, dict[str, Any], int, int] | None:
     """Take one task off the queue. The whole critical section, and nothing else.
 
     Kept separate from running it so several tasks can be *executed* at once while claiming
@@ -866,7 +876,7 @@ def _claim(owner: str) -> tuple[int, str, dict[str, Any], int, int] | None:
     network, so it is the second that needs parallelising and the first that must not be.
     """
     with session_scope() as session:
-        task = claim_one(session, owner)
+        task = claim_one(session, owner, kinds=kinds)
         if task is None:
             return None
         return (
@@ -995,9 +1005,11 @@ async def loop(stop: asyncio.Event) -> None:
     read by nothing at all. It is the knob now.
 
     Claiming stays serial and stays exactly as it was, so `claim_one`'s account guard (**B23**)
-    and its lease semantics are untouched. Only kinds in `PARALLEL_KINDS` are batched; anything
-    else is executed on its own, which keeps sell runs, backups and the reconcilers strictly
-    one-at-a-time.
+    and its lease semantics are untouched. Only kinds in `PARALLEL_KINDS` are batched, and a
+    batch is filled from those kinds alone; anything else is claimed on its own, executed on
+    its own, and only claimed once the batch before it has finished — which keeps backups, the
+    price passes and the reconcilers strictly one-at-a-time. (A sell run *is* parallel, on the
+    strength of `run_offers` refusing a second live run per account — see `PARALLEL_KINDS`.)
     """
     owner = worker_id()
     log.info("worker.started", owner=owner, concurrency=_batch_size())
@@ -1015,14 +1027,21 @@ async def loop(stop: asyncio.Event) -> None:
                 batch.append(first)
                 # Only fill the batch when the first one is safe to share the worker. A
                 # serial kind claimed first runs alone, which is the old behaviour exactly.
+                #
+                # And only with kinds that may share it. The fill used to claim *whatever was
+                # next* and stop after appending it — so a serial task that happened to follow
+                # a parallel one was gathered right beside it. With `sell_run` parallel, that
+                # was a one-minute price pass opening the operator's own session file while a
+                # live run held it: two Telethon clients on one SQLite session, the exact
+                # corruption the docstring above says never happens. Claiming by kind means a
+                # serial task waits its turn, which is what "runs alone" was always meant to
+                # mean.
                 if first[1] in PARALLEL_KINDS:
                     for _ in range(_batch_size() - 1):
-                        nxt = await asyncio.to_thread(_claim, owner)
+                        nxt = await asyncio.to_thread(_claim, owner, PARALLEL_KINDS)
                         if nxt is None:
                             break
                         batch.append(nxt)
-                        if nxt[1] not in PARALLEL_KINDS:
-                            break
         except Exception as exc:  # pragma: no cover - the loop must never die
             log.error("worker.crash", error=str(exc), stage="claim")
             batch = []

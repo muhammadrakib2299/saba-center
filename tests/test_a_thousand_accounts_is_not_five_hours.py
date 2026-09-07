@@ -272,6 +272,77 @@ async def test_a_serial_kind_is_never_batched(data_dir: Path, monkeypatch) -> No
     assert peak == 1, f"{peak} backups shared a worker; that must never happen"
 
 
+@pytest.mark.asyncio
+async def test_a_serial_kind_queued_behind_a_parallel_one_waits_its_turn(
+    data_dir: Path, monkeypatch
+) -> None:
+    """The fill claimed *whatever was next* and stopped after appending it.
+
+    So a serial task that followed a parallel one was gathered beside it — a price pass
+    opening the operator's own session file while a live run held it. The fill claims by
+    kind now: a serial task is never in a batch, whatever it was queued behind.
+    """
+    from app.server.infra.db import session_scope
+
+    spans: dict[str, tuple[float, float]] = {}
+
+    def _timed(kind: str):
+        def handler(_payload: dict) -> dict:
+            began = time.perf_counter()
+            time.sleep(0.2)
+            spans[kind] = (began, time.perf_counter())
+            return {}
+
+        return handler
+
+    register(monkeypatch, "sell_run", _timed("sell_run"))
+    register(monkeypatch, "sync_price_channels", _timed("sync_price_channels"))
+    monkeypatch.setattr(worker, "_batch_size", lambda: 4)
+
+    with session_scope() as session:
+        worker.enqueue(session, "sell_run", {"buyer": "x"})
+        worker.enqueue(session, "sync_price_channels", {})
+
+    stop = asyncio.Event()
+    task = asyncio.create_task(worker.loop(stop))
+    await asyncio.sleep(1.2)
+    stop.set()
+    await asyncio.wait_for(task, timeout=10)
+
+    assert set(spans) == {"sell_run", "sync_price_channels"}, "both ran"
+    _run_start, run_end = spans["sell_run"]
+    sync_start, _sync_end = spans["sync_price_channels"]
+    assert sync_start >= run_end, "the price pass ran beside the run instead of after it"
+
+
+def test_account_exclusivity_sees_every_live_lease(data_dir: Path) -> None:
+    """A leased task past the twentieth candidate — or outside the kinds being claimed — was
+    invisible to the guard, and its account could be handed out again."""
+    from datetime import timedelta
+
+    from app.server.domain.states import TaskState
+    from app.server.infra.db import session_scope, utcnow
+
+    with session_scope() as session:
+        held = worker.enqueue(session, "read_login_code", {"phone": "1"}, account_id=7)
+        held.state = TaskState.LEASED
+        held.lease_owner = "somebody-else"
+        held.lease_until = utcnow() + timedelta(minutes=5)
+        # Enough other work that the held task is not among the first twenty candidates.
+        for index in range(25):
+            worker.enqueue(session, "verify_account", {"n": index}, account_id=100 + index)
+        worker.enqueue(session, "verify_account", {"phone": "1"}, account_id=7)
+
+    with session_scope() as session:
+        claimed = worker.claim_one(session, "tester", kinds=frozenset({"verify_account"}))
+        assert claimed is not None and claimed.account_id != 7
+        for _ in range(30):
+            nxt = worker.claim_one(session, "tester", kinds=frozenset({"verify_account"}))
+            if nxt is None:
+                break
+            assert nxt.account_id != 7, "the held account was handed out a second time"
+
+
 # ============================================================ which provider an exit is on
 
 

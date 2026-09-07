@@ -10,60 +10,51 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-09-06, 02:54 local (2026-09-05 20:54Z)
+## Where this stands · 2026-09-07, 21:40 local (15:40Z)
 
-*Read from `data/app.db` (read-only) and from the running server's `/health`, not from memory.
-Replace this block each session rather than appending to it; the dated entries below are the
-history.*
-
-> The **time** matters as much as the date. This block was read twice during §140 and the
-> numbers moved between the readings — a hand-sale of `+4915215693816` at $1.00 landed in
-> between. A count here is true as of the moment above and not a minute later.
+*Read from `data/app.db` (read-only), from the running server's `/health`, and from `git`, not
+from memory. Replace this block each session rather than appending to it; the dated entries
+below are the history.*
 
 > ⚠️ **This block describes ONE workstation.** `data/` is git-ignored, so the database does not
-> travel with the code. This reading is from the laptop at
-> `D:\Projects\Sell  Automations\TG_Sell_Automation`. Always re-read it on the machine you
-> are on.
+> travel with the code. This reading is from **DESKTOP-1USL5GS** at
+> `D:\Projects\SB Pro\Master TG-Sell\TG_Sell_Automation`, which was **first set up this
+> morning** — every count below is younger than a day and has nothing to do with the laptop the
+> previous block described. Always re-read it on the machine you are on.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `dev`, level with `main`. PR #15 *dev → main* merged at 13:39 local (`f2c559a`) with the eleven commits of §166–§173, the two follow-ups and the CI fix — pushed from 07:07Z when the operator said *push all and keep tracking until deployment*. The local `main` was fetched forward to the merge. Nothing is unpushed except this note's own commit |
-| **Tests** | **1,463 — 1,457 passed, 5 skipped, 1 failed** across **124 files** — §171's own run, in two halves; the one failure was §170's own test, whose expected order was not guaranteed within a second — fixed in the same commit, 27 passed on the re-run. The 5 skips are the acceptance tests, whose real folders are not on this machine |
-| **Gates** | `ruff check`, `ruff format --check`, `tsc -b --noEmit` and `npm run build` all clean (build 10.6 s) |
-| **Schema head** | `f3a8b2c9d4e1` in code; the database is at `e9c4d7f21a58`, because the operator restarted the app at 02:43 local on this working tree before the follow-up existed (§166). The next start applies it. **46 migrations** |
-| **CI** | Green on `4654582`: the push run (34019064982, 07:24Z–07:38Z: secrets 7 s, server (py3.12) 14 min, server (py3.14) 13 min, web 30 s) and PR #15's own run (34019067095, the same four legs, green; the first push's run on c5be1d5 was red on py3.12 — §170's clock-tie test, fixed in 4654582). The `server` legs still take ~13 min each — worth a look at what the suite grew |
-| **Secrets** | `.env` and `run.logs` untracked and gitignored. Purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
-| **The machine** | 8 GB. With Chrome open the suite errors on Argon2id memory and Node cannot allocate a heap (§164); close the browser before the gates |
+| **Branch** | `dev`, **one commit ahead of `main` and of `origin/dev`**: `a70a30d` (§186). `main` is at `e61efc0`, level with §185 |
+| **Tests** | **1,544 — 1,539 passed, 5 skipped, 0 failed**, run here at 21:34 local in one pass (~9 min). The 5 skips are the acceptance tests, whose real folders are not on this machine |
+| **Gates** | `ruff check` and `ruff format --check` clean. The web gates were not re-run: §187 changes Python only, and the browser has to be closed for `npm run build` on 8 GB |
+| **Schema head** | `f3a8b2c9d4e1`, and the database is at it. **46 migrations** |
+| **Secrets** | `.env` and `run.logs` untracked and gitignored; the tree scan is clean. The purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
+| **The machine** | 8 GB. Close Chrome before `npm run build` (§164) |
 
-**This laptop's data.**
+**This laptop's data, at 15:40Z.**
 
 | | |
 |---|---|
-| **Stock** | **102 accounts held** — **5 sellable**, **84 sold**, **10 quarantined** (6 `waiting`, 4 `dead`), **1 held** (`+447581858715`, the buyer's refusal not yet applied), **2 unverified**. By liveness: 16 alive, 84 dead, 2 unknown. None deleted. After the next record pass (§166): **71 sold, 24 quarantined** — fourteen numbers TG GET refused as spam become *frozen* with a dated note |
-| **Imports** | 7 runs, all finished, none in error: `D:\Projects\2fa` (33), `D:\Projects\Active Accounts` (28), and from `D:\Projects\TG AC Files` the batches 01 (9), 03 (19), 04 (24), 05 (2) of 5 Sept and **06 (28) of 6 Sept, imported 01:38 local**. **`Batch-02-05-Sept-2026` is still on disk and has still not been run** — §139 found 452 of its 460 pairs ready |
-| **The books** | **905 sale rows / $539.57**, 827 verified, 11 blocked, none yet marked rejected. 818 are reconstructed from the buyers' own chat ($488.97), **79 came from live runs ($43.90)** and 8 from hand-sales ($6.70). Fourteen of the pending ones are refusals the record pass will void (§166). Newest sales: run #33's four to TG GET, 02:17–02:19 local |
-| **Sellers** | one connected account, `8801611345818` (*Md. Rakib*) — authorised, active, role *both*, the default; last checked 18:40Z |
-| **Buyers** | four active. Live runs on for **tglion, tg_get2, botstar**; **`newone` is off** — it is the mini app, which v1 does not automate (**D20**). Live price rows: tg_get2 205, tglion 184, botstar 53, newone 41, all read at 18:10Z |
-| **Exits** | 149 proxies on record — 98 in service, 51 retired |
-| **Quarantine** | 84 open quarantine *items* on **41 numbers**; `/health` counts the numbers, by design. Separately, **6 accounts carry `disposition = waiting`** and 4 `dead` |
-| **Runs** | 33 sell runs on record, 32 completed. #32 (14 to TG GET, 01:58–02:09 local) and #33 (4, 02:17–02:19) are §166's evidence. Tasks: 2,212 done, **13 dead** — ten of them `end_other_sessions` on two numbers whose sessions were revoked (fixed in §166; dismiss them), none pending |
-| **Alerts** | 3 price alerts, none acknowledged — 1 `delisted`, 2 `parse_failed` |
-| **People** | 1 user, the owner; 9 sign-ins on record |
-| **Safe mode** | **ON** (`config.safe_mode = true`, set 2026-09-05 11:11Z by the operator) |
-| **The worker** | **ticking.** The server (pid 10220, started **02:43 local on this working tree**, §166's code included) wrote `worker.heartbeat` at 20:54:27Z, fifteen seconds before this reading; the queue was empty |
+| **Stock** | **226 accounts** — 11 sellable, 28 sold, **187 unverified**, every one of the 187 `unreachable`. By liveness: 11 alive, 28 dead, 187 unknown. None deleted, none held |
+| **Imports** | 3 runs this morning, all finished: `Batch01` (16 pairs, 16 in), `TG-209-07-SEPT-26` (209 found, 197 in, 12 duplicates), `TG-74-07-092026` (74 found, 73 in, 1 quarantined) |
+| **Refused by Telegram** | **122 quarantine items** — 120 `dead_session`, 2 `bad_sidecar`; `/health` counts **58 open numbers** |
+| **Exits** | 284 proxy rows, 62 retired. Of the 222 in service, **208 answer `auth_failed`** and 14 are reachable — the stale kookeey identity in `.env`, unchanged since 1 September |
+| **The books** | **899 sales / $536.97**, all verified, none refused, **all 899 reconstructed from the buyers' own chats** (`source = buyer_history`). By buyer: TG-Lion 415 / $279.25, TG GET 340 / $257.72, **BOT - STAR 144 / $0.00** — that last one is a real population with no price on record (§188) |
+| **Sellers** | one connected account, `8801351643115` — authorised, active, the default; checked and history-synced at 15:25Z |
+| **Buyers** | four active. Live runs on for **tglion** and **tg_get2**; off for **newone** (**D20**) and **botstar**. Live price rows at 15:10Z: tg_get2 214, tglion 184, botstar 59 (**all from its channel**), newone 31 |
+| **Runs** | **1 sell run, failed**: TG GET, two accounts, both aborted with *could not connect through its exit* — the exit answered in under 200 ms and Telegram never finished signing in. 960 tasks, all `done`, none pending, none dead |
+| **Price sync** | 99 price passes today, **3 failed, and all three for the same reason**: `botstar: no reply to /cap` |
+| **Alerts** | none |
+| **People** | 1 user, the owner `rakib06`, 8 sign-ins |
+| **The worker** | **ticking** — heartbeat at 15:15:55Z, queue empty, 10 backups on disk, the last at 15:11Z. Database 15.0 MB, 18.0 GB free |
 
-**Next, in order.** See [`docs/TODO.md`](docs/TODO.md). The two items still blocked on the
-operator are the git-history purge of the leaked secrets and the vault-passphrase rotation.
-Immediately: **restart the app** — it applies `f3a8b2c9d4e1`, and the five-minute top-up, the
-hourly rescan and the six new live events (§167) all start with it, as does §168 (a run that
-meets a revoked session queues the verification itself, and an import writes a number's history
-on its note); the next record pass then moves the fourteen refused numbers to *Frozen* with
-their notes and their sales read *Refused* on the Sales page's new tile. Dismiss the thirteen
-dead tasks; then import `Batch-02-05-Sept-2026` — and read the *Notes* column before ticking
-anything from an old folder.
-
+**Next, in order.** See [`docs/TODO.md`](docs/TODO.md), and [`TODO-NOW.md`](TODO-NOW.md) for the
+step the current piece of work is on. What blocks selling today is unchanged and is not code:
+**the kookeey security identity in `.env` is the pre-rotation one**, so 208 of 222 exits refuse
+the tunnel and 187 numbers cannot be proven alive. The runbook is
+[`docs/kookeey/TROUBLESHOOTING.md`](docs/kookeey/TROUBLESHOOTING.md) §1.
 ---
 
 ## 2026-08-24 · Entry 1 — Exploration and the first design set
@@ -15990,3 +15981,120 @@ takes a dial code), `features/inventory/{InventoryPage,RefusedTable}.tsx`,
 **Still open.** The Note column on **Sales** and **Buyers** — neither table has one to show, so
 it is a migration rather than a screen change, and it is in `docs/TODO.md`. And the twelve API
 gaps above, none of which anything on screen is waiting for.
+
+---
+
+## 186 · 2026-09-07 — The front door answers this machine, and only about itself
+
+**Asked:** *"Fix all bugs, gaps, errors, fix one by one, and must be verify and test."* This is
+the first of those, written up after the fact: the commit (`a70a30d`) went in without its entry.
+
+**Where the list came from.** Four read-only audits ran against the tree earlier the same
+evening — auth and secrets, the price and reconciliation services, the React frontend, and the
+worker. This entry is the auth one, closed. The others are open work and are listed in
+`docs/TODO.md`.
+
+**Six holes, each confirmed with a probe before it was closed.**
+
+* **The static shell served any file on the machine.** The SPA catch-all did `WEB_DIST /
+  full_path` and called `is_file()`, and that was the whole test. Pathlib answers a
+  drive-absolute path by *replacing* the base — `dist / "C:/x/.env"` is `C:\x\.env` — and
+  `../../` walks out of the folder, so `.env`, `app.db` and every session file in the vault
+  were one GET away. The route had neither a session nor a host check. It resolves and
+  requires containment now, and anything else is the shell, as any unknown path is.
+* **An anonymous `POST /auth/lock` ended every session and dropped the vault key.** With no
+  cookie the route called `auth.lock(None)`, whose no-token branch clears *all* tokens and
+  locks the vault. Any local process could sign the operator out mid-run and make the next
+  settlement fail to decrypt. The anonymous branch drops the caller's own cookie and does
+  nothing else.
+* **The loopback `Host` check guarded only the routes behind `require_operator`** — sign-in,
+  unlock, `/health` and the shell answered to any name. Under DNS rebinding that is the whole
+  surface: a page pointing a name it controls at 127.0.0.1 is same-origin from then on, free to
+  burn the five passphrase attempts, lock every local browser out for fifteen minutes with wrong
+  passwords, or read `data_dir` off `/health`. It is a pure-ASGI middleware now, added last so it
+  runs first, and the dependency stays as belt and braces. `host_of` also stopped turning a bare
+  `[::1]` into `[`.
+* **A passphrase-only session could create people** and strand an installation with no owner:
+  the created member made `users_exist()` true, the legacy tokens stayed open, the
+  installation-wide second factor never migrated, and `/auth/claim` then refused. The people
+  routes require a claimed principal.
+* **The second factor came off, or went on, with nothing but a session cookie** — less than
+  changing the password asks. Both calls take the password now; the unclaimed installation's
+  passphrase session, which has no password, is the one exception.
+* **Smaller, found on the way.** The scrubber redacted the *error* code on every `api.app_error`
+  line, because `SECRET_KEYS` held the bare word `code`; the login-code keys are named
+  explicitly instead. `/audit` was a 500 on a date it could not read. The shell's
+  thirty-second session poll slid the expiry for ever while the cookie's fixed `max_age` cut an
+  *active* person off at sixty minutes — asking is not acting, and the cookie is a session
+  cookie now. A begun 2FA enrolment never expired (fifteen minutes). Telethon and Alembic
+  narrated about four thousand INFO lines a day; their warnings stay, and those warnings are
+  what diagnosed the exit outage.
+
+**Files.** `main.py` (the middleware and the shell route), `api/deps.py`, `api/routes/auth.py`,
+`api/routes/ops.py`, `api/routes/users.py`, `api/schemas.py`, `services/auth.py`,
+`services/users.py`, `infra/logging.py`, `app/web/src/api/client.ts`,
+`features/account/TwoFactor.tsx`, and `tests/test_the_front_door_is_loopback_only.py` — eleven
+tests, each the probe that found its hole, kept.
+
+**Left open** (in `docs/TODO.md`): `allow_remote` is still plain HTTP with no TLS; a backup
+cannot be restored on another machine because the pepper never leaves this one, and the keyring
+fallback is silent; the confirm token is not single-use; every browser on this PC shares one
+lock-out address.
+
+---
+
+## 187 · 2026-09-07 — A serial task waits its turn, and the guard sees every lease
+
+**Asked:** the same *"fix one by one"*. This is the worker concurrency bug from the same set of
+audits, and it was the one that could corrupt a file rather than a number.
+
+**What was wrong.** The loop claims one task, and if that first task is a kind that may share a
+worker it fills a batch with more. The fill claimed **whatever was next** and stopped *after*
+appending it:
+
+```python
+nxt = await asyncio.to_thread(_claim, owner)     # any kind at all
+batch.append(nxt)
+if nxt[1] not in PARALLEL_KINDS:
+    break                                        # ...having already added it
+```
+
+So a serial task queued behind a parallel one was gathered right beside it. `sell_run` is a
+parallel kind (**D57**: `run_offers` refuses a second live run per connected account, so two
+runs are always two accounts), and the price pass runs every sixty seconds — which is a
+`sync_price_channels` opening the operator's own `.session` file while a live run held it. Two
+Telethon clients on one SQLite session file is the corruption this project's own docs warn
+about, and the loop's docstring said it never happened: *"anything else is executed on its
+own."*
+
+**The second half, found while fixing the first.** `claim_one` built its set of busy accounts
+by reading the **twenty candidates it had just selected** and keeping the leased ones. A task
+leased by another worker that sits twenty-first in the queue was invisible, and the account it
+holds could be handed out a second time — the exact thing **B23** exists to prevent. It reads
+every live lease now, not the page it happens to be looking at.
+
+**The fix.** `claim_one` takes an optional set of kinds; `_claim` passes it through; the fill
+claims **from `PARALLEL_KINDS` only**. A serial task is therefore never in a batch, whatever it
+was queued behind, and it is claimed on its own once the batch before it has finished — which
+is what *"runs alone"* was always meant to mean. Nothing about leases, priority or the
+per-account guard changed shape.
+
+**Verified.**
+
+```
+pytest                                     1,539 passed · 5 skipped · 0 failed (1,544)
+ruff check / format                        clean
+```
+
+Two new tests, both of which fail on the old code: a `sync_price_channels` queued behind a
+`sell_run` runs strictly after it rather than beside it, and a held account past the twentieth
+candidate is never handed out twice.
+
+**Files.** `app/server/worker.py`, `tests/test_a_thousand_accounts_is_not_five_hours.py`, and a
+new `TODO-NOW.md` at the repository root — a live checkpoint the operator asked for, because
+load shedding takes this machine down mid-session and the long backlog is not where you find
+out what was half-done.
+
+**Left open.** The audit's other half of this: one long-lived Telethon client per connected
+account behind a lock, instead of a fresh client per pass. That is a larger change and it is in
+`docs/TODO.md`.

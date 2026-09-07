@@ -7,7 +7,13 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-07** (SESSION.md §185 — **one cell for one answer**: Number and
+Last updated: **2026-09-07, 21:45 local** (SESSION.md §187 — **a serial task waits its turn**:
+the worker's batch fill claimed whatever was next, so a one-minute price pass could open the
+operator's own session file beside a live run; and the per-account guard read only the twenty
+candidates in front of it. §186 — **the front door answers this machine, and only about
+itself**: the static shell served any file on disk, an anonymous lock ended every session, the
+loopback host check covered only the routes behind `require_operator`, a passphrase-only
+session could create people, and the second factor came off with nothing but a cookie. §185 — **one cell for one answer**: Number and
 Country merged on Inventory with the import beside them, the number spaced by its dial code,
 nothing ticked on arrival, and a buyer's whole published price list — with the raw line each
 price was parsed from — one click from the freshness strip. §184 — **dead stock is a number, not two
@@ -346,6 +352,95 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 > | **The laptop**, `D:\Projects\TG_Sell_Automation` (`DESKTOP-IPQ2GLC`) | **reset to 0 on 2026-09-01** (§98) — no accounts, no sales, no offers, no exits, no seller connected, an uninitialised vault. The previous tree is at `data.wiped-20260901-111433/` (19 MB, 87 session files, its own key inside it). Source pairs: `D:\Telegram Accounts\Active\` — **320 `.session` files** across eight batches | `d4a7f1b60e29` — at head |
 > | **Office desktop** (this one), `D:\projects\SB Pro\TG_Sell_Automation` (`DESKTOP-1USL5GS`) | **Read from the database on 2026-09-03**, not written from memory. **31 accounts** — 17 sold, 7 quarantined by a hand-recorded fate (5 *dead*, 2 *frozen*), 3 sellable, 3 unverified, 1 locked by 2FA — and **0 ready to sell**: all three sellable accounts are blocked on `alive`, from a dial that failed at 09:47–10:07 while their exits dialled reachable at 14:50. Live stock is 🇫🇯 3 · 🇸🇿 4 · 🇧🇷 4 · 🇬🇧 1 · 🇻🇪 2. **9 imports** — all seven `Active` batches plus `Two` — offered 209 pairs and admitted 31; **179 numbers (358 files) sit in quarantine**, refused by Telegram. **659 sales, $374.54**, of which **16 were sold by this app** on 2026-09-02; 827 offers stay unattributed by design. Two sellers were connected (`+8801611345818` *Md. Rakib* `@Mdrakib5561`, `+8801338141680` *Adip Mahmud* `@Apdm1`) and **both were disconnected at 15:03 on 2026-09-02**, so prices are going stale and the bell reads *No Telegram account is connected*. `config.safe_mode` is **`false`** in `settings`. Source pairs: `D:\projects\SB Pro\Telegram Accounts\Active\` — **209 `.session` files** across seven batches, which the importer cannot read as one folder (see below) | `e4b7a2c19f36` — at head, 36 revisions |
 > | The older `SB Pro\TG_Sell_Automations` tree | 31 accounts, 9 alive, 21 dead, 1 sold — as of §47; retired | — |
+
+---
+
+## 🔴 From the four audits (2026-09-07) — read but not yet fixed
+
+*Four read-only audits ran against the tree on the evening of 2026-09-07: auth and secrets, the
+price/buyer-record/reconciliation services, the React frontend, and the worker. Two of the
+findings are closed (§186, §187). These are the rest, worst first. Every one was confirmed in
+the source; where a claim needed a live buyer to prove, it says so.*
+
+**Money and the ledger**
+
+- [ ] **Refused sales are counted as money earned.** `reporting.dashboard` sums
+      `Sale.price_cents` filtered only by `sold_at`, and `refusals.apply` never zeroes the
+      amount — so *earned today/week* and `sold_today` include voided sales.
+      `BuyerOut.revenue_cents` has the same hole. `/sales/summary` gets it right, which is why
+      the two disagree. **Small.**
+- [ ] **Reconciliation is blind to time.** `_find_offer` takes the newest offer and `_find_sale`
+      the *first* sale for `(buyer, phone)`, and nothing compares the message's own timestamp
+      with `Account.imported_at`. A 90-day-old *Congrats* replayed after a re-import marks
+      fresh stock sold; an old refusal voids a newer pending sale. There is no unique index on
+      `(buyer_id, account_phone)`, so two sales for one number can exist, and a credit then
+      finalises the older one while the newer stays pending for ever. **Medium, touches the
+      schema.**
+- [ ] **A refusal rewrites the offer even after the money landed.** `refusals.apply` sets
+      `verdict = REJECTED` and `price_cents = 0` unconditionally; only the *sale* is guarded by
+      `verified_at is None`. Mirror the guard in `selling._read_back`. **Small.**
+
+**Prices**
+
+- [ ] **A price flips twice an hour, and the same alert is raised every hour.** `_upsert`
+      overwrites regardless of source or age, and the hourly pass replays a 7-day channel
+      window before asking the bot — so any country where the two disagree oscillates, writes
+      two history rows an hour (fake "moves"), and raises a fresh `price_drop` alert every time
+      with no dedup. **D26** describes behaviour the code does not have. **Medium.**
+- [ ] **The bot's whole list is read from one message.** `_ask` ingests exactly one reply with
+      `full_list=True`, and `_sweep_delisted` then marks every country absent from it as
+      delisted. TG-Lion's list is 3,843 UTF-16 units against Telegram's 4,096 cap — about
+      thirteen more countries and it splits, and half the buyer's countries are delisted every
+      hour and never relisted. Collect every message in a short quiet period, and refuse
+      `full_list` when a reply is much shorter than the last one. **Small.**
+- [ ] **A private or unreachable channel fails every minute with no back-off and no notice.**
+      `ChannelPrivateError` is mapped in `read()` and not in `history()`; the whole sync run is
+      marked FAILED although the other buyers updated; and when the entity is not cached the
+      path calls `get_dialogs(500)` every minute — the very call that earns flood waits.
+      `BuyerChannel` has no `last_error`/`retry_after_at` to back off with. **Medium.**
+- [ ] **Flood waits stall the worker.** Only the health check persists `cooldown_until`;
+      Telethon's default `flood_sleep_threshold=60` sleeps *inside* the call, blocking the
+      serial lane. Persist the wait and set the threshold to 0. **Small.**
+- [ ] **Parser edges:** `.5$` reads as 500 cents; `_quantity`'s fallback searches the whole
+      line against its own docstring; a `FULL` line with no amount is read as *delisted* rather
+      than *full*. **Small.**
+
+**Retention and noise**
+
+- [ ] **`sync_runs.prune` has no caller** — the channel pass alone adds 1,440 rows a day.
+      `buyer_price_history` takes a row per country per pass whether or not anything moved, and
+      `moves()` scans the whole table before its window. **Small.**
+
+**The frontend** (all confirmed in the source)
+
+- [ ] **Quarantine can never be marked seen.** `QuarantinePanel` is imported nowhere, so
+      `POST /quarantine/resolve` is unreachable and the rail badge and the standing notice can
+      never clear. The Refused tab has no action either. **Small.**
+- [ ] **A hand sale can be booked to the wrong buyer.** The drawer reserves once, and
+      `manual_sales.start` returns the existing reservation whatever `buyer_key` says — so
+      changing *Sold to* after opening leaves the code watcher on buyer A while `record` books
+      the sale to buyer B. Lock the select once reserved, or cancel and re-reserve. **Small.**
+- [ ] **A paused run freezes the console.** `settlement` sets `state = "paused"`;
+      `LIVE_RUN_STATES` includes it but the console's poll and its `running` flag do not, so
+      the modal stops refreshing and hides *Stop* while the board still shows it live. **Small.**
+- [ ] **One cache key serves three different buyer queries.** `["buyers"]` is used for
+      `buyers()`, `buyers(true)` and `buyers(false)`, so after the sell modal fetches
+      active-only, the Buyers page and Inventory's buyer names lose the inactive ones. **Small.**
+- [ ] **The Hold/Release confirm dialog is dead code** — `confirm` is only ever set to `null`,
+      so the selection bar acts immediately, which is not what the code beside it claims.
+- [ ] **Reconcile-by-paste writes `source: "paste"`**, a word the sale vocabulary does not
+      know, so those sales print a raw `paste` and fall into an unmapped bucket. **Small.**
+- [ ] **Sales loads the whole ledger** page by page into the browser and computes its tiles
+      from it; *All* is every row. Page it on the server and use the summary. **Medium.**
+- [ ] **Modal and Drawer have no focus trap or focus restore**, and the table's hotkeys listen
+      on `window` without consulting the overlay stack — Enter in a drawer also opens the row
+      under the table's cursor. **Medium.**
+
+**Built and unreachable** (endpoints with no caller): sale adjustments (`POST /sales/{id}/adjust`),
+inventory CSV export, price-alert acknowledgement, dead-task dismiss, offer transcripts, the
+reconciliation/decay/OTP reports, `GET /sell/recovery`, reset-a-setting-to-default, cancel a
+seller scan. **Served but never drawn:** `restart_required` on a site setting, a job's `enabled`
+flag, an account's `held_reason` and `cost_cents`, a seller's `cooldown_until`.
 
 ---
 

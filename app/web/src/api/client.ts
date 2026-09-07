@@ -116,13 +116,23 @@ export const api = {
       body: JSON.stringify({ code, pending_id: pending_id ?? undefined }),
     }),
   twofaStatus: () => request<TwoFactorStatus>("/auth/2fa"),
-  twofaSetup: () => request<TwoFactorSetup>("/auth/2fa/setup", { method: "POST" }),
+  /** A person's own factor is set up and turned off with their password in hand; the
+   *  passphrase-only session of an unclaimed installation sends none. */
+  twofaSetup: (password?: string) =>
+    request<TwoFactorSetup>("/auth/2fa/setup", {
+      method: "POST",
+      body: JSON.stringify({ password: password || undefined }),
+    }),
   twofaConfirm: (pending_id: string, code: string) =>
     request<TwoFactorStatus>("/auth/2fa/confirm", {
       method: "POST",
       body: JSON.stringify({ pending_id, code }),
     }),
-  twofaDisable: () => request<TwoFactorStatus>("/auth/2fa/disable", { method: "POST" }),
+  twofaDisable: (password?: string) =>
+    request<TwoFactorStatus>("/auth/2fa/disable", {
+      method: "POST",
+      body: JSON.stringify({ password: password || undefined }),
+    }),
   unlock: (passphrase: string) =>
     request<Session>("/auth/unlock", { method: "POST", body: JSON.stringify({ passphrase }) }),
   /** First run: the passphrase that protects the vault, and the owner who holds it. */

@@ -132,7 +132,11 @@ _failed_2fa = 0
 #: Enrolments begun but not yet confirmed, keyed by an opaque id and scoped to the user who
 #: began them (``None`` for the legacy installation-wide factor). In memory only, so an
 #: abandoned "Set up 2FA" leaves nothing sealed and nothing to clean up.
-_pending_enrolments: dict[str, tuple[int | None, twofa.Enrolment]] = {}
+_pending_enrolments: dict[str, tuple[int | None, twofa.Enrolment, datetime]] = {}
+
+#: How long a begun enrolment waits for its code. The dictionary above only ever grew: an
+#: abandoned *Set up* left its secret in memory for the life of the process.
+ENROLMENT_TTL = timedelta(minutes=15)
 
 #: Sign-ins that have passed the password and are waiting for a code.
 _pending_logins: dict[str, _PendingLogin] = {}
@@ -196,8 +200,14 @@ def flush_closures(session: Session) -> None:
         login_history.close(session, session_id, reason=reason)
 
 
-def touch(token: str | None) -> bool:
-    """Validate a token and slide its expiry. Returns False when it is gone or stale."""
+def touch(token: str | None, *, slide: bool = True) -> bool:
+    """Validate a token and, unless told otherwise, slide its expiry.
+
+    Returns False when it is gone or stale. ``slide=False`` is for the shell's own
+    ``/auth/session`` poll: a browser left open on the sign-in state asked every thirty
+    seconds, every ask moved the expiry on, and the idle timeout SECURITY.md promises never
+    once fired. Reading whether you are signed in is not activity.
+    """
     if not token:
         return False
     entry = _tokens.get(token)
@@ -206,7 +216,8 @@ def touch(token: str | None) -> bool:
     if entry.expires_at < utcnow():
         _drop_token(token, reason="expired")
         return False
-    entry.expires_at = utcnow() + _ttl()
+    if slide:
+        entry.expires_at = utcnow() + _ttl()
     return True
 
 
@@ -220,7 +231,9 @@ def actor_for_token(token: str | None) -> str | None:
     return entry.username
 
 
-def principal_for(token: str | None, session: Session | None = None) -> Principal | None:
+def principal_for(
+    token: str | None, session: Session | None = None, *, slide: bool = True
+) -> Principal | None:
     """Who this token is, right now — or ``None`` when it is not a session at all.
 
     A user session is checked against the row on every call, so a deactivation, a deletion or
@@ -231,7 +244,7 @@ def principal_for(token: str | None, session: Session | None = None) -> Principa
     transaction — a sign-in, a claim — because a second connection cannot see an uncommitted
     insert, and a person it cannot see is a person it would sign out.
     """
-    if not touch(token):
+    if not touch(token, slide=slide):
         return None
     assert token is not None
     entry = _tokens[token]
@@ -274,7 +287,10 @@ def _principal_from_row(session: Session, entry: _SessionToken, token: str) -> P
 def sessions_for(user_id: int, *, current_token: str | None = None) -> list[dict]:
     now = utcnow()
     out = []
-    for token, entry in _tokens.items():
+    # A snapshot: sync route handlers run in worker threads while the middleware reads the
+    # same dictionary on the event loop, and iterating a dict another thread pops from is a
+    # ``RuntimeError`` — rare, and a 500 on the sessions page when it happens.
+    for token, entry in list(_tokens.items()):
         if entry.user_id != user_id or entry.expires_at < now:
             continue
         out.append(
@@ -957,7 +973,7 @@ def lock(token: str | None = None) -> None:
     if token:
         _drop_token(token, reason="vault_locked")
     else:
-        for entry in _tokens.values():
+        for entry in list(_tokens.values()):
             if entry.user_id is not None:
                 _closures.append((entry.session_id, "vault_locked"))
         _tokens.clear()
@@ -978,20 +994,33 @@ def begin_2fa_enrolment(
     if twofa_enrolled(session, user):
         raise ConflictError("Two-factor authentication is already set up. Turn it off first.")
     label = user.username if user is not None else account
+    _expire_enrolments()
     enrolment = twofa.begin_enrolment(label)
     pending_id = pysecrets.token_urlsafe(16)
-    _pending_enrolments[pending_id] = (user.id if user is not None else None, enrolment)
+    _pending_enrolments[pending_id] = (
+        user.id if user is not None else None,
+        enrolment,
+        utcnow() + ENROLMENT_TTL,
+    )
     return pending_id, enrolment
+
+
+def _expire_enrolments() -> None:
+    """Forget every begun enrolment whose quarter of an hour is up."""
+    now = utcnow()
+    for pending_id in [k for k, v in _pending_enrolments.items() if v[2] < now]:
+        _pending_enrolments.pop(pending_id, None)
 
 
 def confirm_2fa_enrolment(
     session: Session, pending_id: str, code: str, *, user: User | None = None
 ) -> None:
     """Prove the authenticator works before it is sealed. One wrong code is not fatal."""
+    _expire_enrolments()
     found = _pending_enrolments.get(pending_id)
     if found is None or found[0] != (user.id if user is not None else None):
         raise ConflictError("That enrolment expired. Start setting up two-factor again.")
-    _owner, enrolment = found
+    _owner, enrolment, _expires = found
     if not twofa.verify_totp(enrolment.secret, (code or "").strip()):
         raise LockedError("That code did not match the authenticator. Try the current one.")
     config = {
@@ -1098,7 +1127,8 @@ def status(
     """
     flush_closures(session)
     label, _local = _classify_ip(client_ip)
-    principal = principal_for(token, session)
+    # Asking is not acting: the shell's thirty-second poll must not keep a session alive.
+    principal = principal_for(token, session, slide=False)
     authenticated = principal is not None
     have_users = users_exist(session)
     pending = pending_login_valid(pending_id)

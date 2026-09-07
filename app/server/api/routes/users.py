@@ -18,7 +18,7 @@ from ...domain.states import UserRole
 from ...services import auth, login_history, permissions
 from ...services import users as users_service
 from ...services.auth import Principal
-from ..deps import db_session, require_permission, require_principal
+from ..deps import db_session, require_claimed, require_permission, require_principal
 from ..schemas import (
     LoginEventOut,
     LoginOverviewOut,
@@ -79,7 +79,12 @@ def list_users(
     )
 
 
-@router.post("/users", response_model=UserOut, status_code=201)
+@router.post(
+    "/users",
+    response_model=UserOut,
+    status_code=201,
+    dependencies=[Depends(require_claimed)],
+)
 def create_user(
     payload: UserCreateRequest,
     session: Session = Depends(db_session),
@@ -121,7 +126,7 @@ def get_user(
     return _out(session, users_service.get_user(session, user_id))
 
 
-@router.patch("/users/{user_id}", response_model=UserOut)
+@router.patch("/users/{user_id}", response_model=UserOut, dependencies=[Depends(require_claimed)])
 def patch_user(
     user_id: int,
     payload: UserPatchRequest,
@@ -161,7 +166,9 @@ def patch_user(
     return _out(session, user)
 
 
-@router.post("/users/{user_id}/activate", response_model=UserOut)
+@router.post(
+    "/users/{user_id}/activate", response_model=UserOut, dependencies=[Depends(require_claimed)]
+)
 def activate_user(
     user_id: int,
     session: Session = Depends(db_session),
@@ -173,7 +180,11 @@ def activate_user(
     return _out(session, user)
 
 
-@router.post("/users/{user_id}/deactivate", response_model=UserOut)
+@router.post(
+    "/users/{user_id}/deactivate",
+    response_model=UserOut,
+    dependencies=[Depends(require_claimed)],
+)
 def deactivate_user(
     user_id: int,
     session: Session = Depends(db_session),
@@ -188,7 +199,7 @@ def deactivate_user(
     return _out(session, user)
 
 
-@router.delete("/users/{user_id}", response_model=UserOut)
+@router.delete("/users/{user_id}", response_model=UserOut, dependencies=[Depends(require_claimed)])
 def delete_user(
     user_id: int,
     session: Session = Depends(db_session),
@@ -203,7 +214,11 @@ def delete_user(
     return _out(session, user)
 
 
-@router.post("/users/{user_id}/reset-password", response_model=TemporaryPasswordOut)
+@router.post(
+    "/users/{user_id}/reset-password",
+    response_model=TemporaryPasswordOut,
+    dependencies=[Depends(require_claimed)],
+)
 def reset_password(
     user_id: int,
     session: Session = Depends(db_session),

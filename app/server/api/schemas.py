@@ -779,6 +779,18 @@ class TwoFactorConfirmRequest(BaseModel):
     code: str = Field(min_length=1, max_length=16)
 
 
+class TwoFactorGateRequest(BaseModel):
+    """What a person proves before their second factor is set up or turned off.
+
+    A hijacked or unattended session could otherwise strip the factor silently, or enrol a
+    phone the owner does not hold. The password is the one thing a session does not carry.
+    Optional in the schema because an unclaimed installation's passphrase session has no
+    password to give; the route decides who must send it.
+    """
+
+    password: str | None = Field(default=None, max_length=256)
+
+
 class TwoFactorStatusOut(BaseModel):
     enrolled: bool
     recovery_codes_left: int | None = None

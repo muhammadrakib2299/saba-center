@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from ...domain.errors import ValidationError
 from ...infra.models import AuditEvent
 from ...services import notifications, onboarding, proxies, reporting
 from ...worker import enqueue
@@ -19,6 +20,17 @@ from ..deps import db_session, require_operator, require_permission
 from ..schemas import AuditOut, NoticeOut, OnboardingOut, Page, ProxyHealthOut, TaskOut
 
 router = APIRouter(tags=["ops"])
+
+
+def _moment(value: str) -> datetime:
+    """A query-string date as a datetime, or a 422 that says what shape was wanted.
+
+    ``datetime.fromisoformat`` straight off the URL was a 500 on ``?from_=yesterday``.
+    """
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValidationError("Give the date as ISO-8601, like 2026-09-05T00:00:00Z.") from None
 
 
 @router.get("/onboarding", response_model=OnboardingOut)
@@ -101,9 +113,9 @@ def audit_log(
     if actor:
         stmt = stmt.where(AuditEvent.actor == actor)
     if from_:
-        stmt = stmt.where(AuditEvent.at >= datetime.fromisoformat(from_))
+        stmt = stmt.where(AuditEvent.at >= _moment(from_))
     if to:
-        stmt = stmt.where(AuditEvent.at <= datetime.fromisoformat(to))
+        stmt = stmt.where(AuditEvent.at <= _moment(to))
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(

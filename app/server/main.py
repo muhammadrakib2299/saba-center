@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, worker
 from .api import errors
-from .api.deps import SESSION_COOKIE
+from .api.deps import SESSION_COOKIE, host_allowed
 from .api.routes import (
     accounts,
     buyers,
@@ -113,6 +113,44 @@ class ActorContext:
             await self.app(scope, receive, send)
         finally:
             audit.current_actor.reset(reset)
+
+
+class LoopbackOnly:
+    """Refuse a request addressed to any host but this machine — on **every** route.
+
+    ``deps._check_host`` did this for the routes behind ``require_operator``, which left the
+    sign-in and unlock routes, ``/health`` and the static shell answering to any ``Host`` at
+    all. Under DNS rebinding that is the whole attack surface: a page the operator's browser
+    loads points a name it controls at 127.0.0.1, and from then on it is same-origin with this
+    app — free to burn the five passphrase attempts, lock every local browser out for fifteen
+    minutes with wrong passwords, read ``data_dir`` off ``/health``, or ask the shell route for
+    a file. One check, before routing, closes all of it; the dependency stays as belt and
+    braces. Pure ASGI, like ``ActorContext``, and for the same reason: it has to run before
+    anything else does.
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http":
+            host = next(
+                (value for key, value in scope.get("headers", ()) if key == b"host"), b""
+            ).decode("latin-1")
+            if not host_allowed(host):
+                response = errors.problem(
+                    status=403,
+                    code="request.csrf",
+                    title="That request was blocked",
+                    detail=(
+                        "This app only answers on 127.0.0.1. A request arrived with a "
+                        "different host header."
+                    ),
+                    instance=str(scope.get("path") or "/"),
+                )
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
@@ -208,6 +246,8 @@ def create_app() -> FastAPI:
 
     errors.install(app)
     app.add_middleware(ActorContext)
+    # Added last, so it runs first: the host is checked before anyone is named.
+    app.add_middleware(LoopbackOnly)
 
     api_prefix = "/api/v1"
     app.include_router(health.router, prefix=api_prefix)
@@ -246,9 +286,25 @@ def create_app() -> FastAPI:
                     detail=f"There is no endpoint at /{full_path}.",
                     instance=f"/{full_path}",
                 )
+            # Only a file that is actually *inside* ``dist/``. ``WEB_DIST / full_path`` was
+            # the whole test, and pathlib answers a drive-absolute path by replacing the base:
+            # ``dist / "C:/x/.env"`` is ``C:\x\.env``, and ``dist / "../../.env"`` is the
+            # repository's own. ``is_file()`` was true for both, so this route handed out
+            # ``app.db``, ``.env`` and every session file in the vault to anything that
+            # could reach the port — no session, no host check. Resolve, then keep only what
+            # sits under the folder; everything else is the shell, as any unknown path is.
             candidate = WEB_DIST / full_path
-            if full_path and candidate.is_file():
-                return FileResponse(candidate)
+            try:
+                resolved = candidate.resolve()
+            except (OSError, RuntimeError):
+                resolved = None
+            if (
+                full_path
+                and resolved is not None
+                and resolved.is_relative_to(WEB_DIST)
+                and resolved.is_file()
+            ):
+                return FileResponse(resolved)
             # The shell must always be revalidated.
             #
             # It names the bundle by content hash, so a *stale* shell points at an asset a

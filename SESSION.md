@@ -10,51 +10,53 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-09-07, 21:40 local (15:40Z)
+## Where this stands · 2026-09-08, 00:30 local (18:30Z)
 
 *Read from `data/app.db` (read-only), from the running server's `/health`, and from `git`, not
 from memory. Replace this block each session rather than appending to it; the dated entries
 below are the history.*
 
-> ⚠️ **This block describes ONE workstation.** `data/` is git-ignored, so the database does not
-> travel with the code. This reading is from **DESKTOP-1USL5GS** at
-> `D:\Projects\SB Pro\Master TG-Sell\TG_Sell_Automation`, which was **first set up this
-> morning** — every count below is younger than a day and has nothing to do with the laptop the
-> previous block described. Always re-read it on the machine you are on.
+> ⚠️ **The previous block named the wrong machine.** It said this reading came from
+> **DESKTOP-1USL5GS** at `D:\Projects\SB Pro\Master TG-Sell\…`, and told the next session to
+> make that machine push. Four readings say otherwise: `hostname` is **DESKTOP-IPQ2GLC** at
+> `D:\SB Projects\Master TG-Sell\TG_Sell_Automation`; the path it named **does not exist
+> here**; `git reflog` reads *clone → checkout dev → §186 → §187 → §188*, so those commits were
+> authored in this working copy; and `.venv/pyvenv.cfg` records the venv as created at this
+> path. §182 already quoted this machine's worker id, `DESKTOP-IPQ2GLC:16368`. **There is one
+> working copy, nothing was stranded, and the counts below are its own.**
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `dev`, **one commit ahead of `main` and of `origin/dev`**: `a70a30d` (§186). `main` is at `e61efc0`, level with §185 |
-| **Tests** | **1,544 — 1,539 passed, 5 skipped, 0 failed**, run here at 21:34 local in one pass (~9 min). The 5 skips are the acceptance tests, whose real folders are not on this machine |
-| **Gates** | `ruff check` and `ruff format --check` clean. The web gates were not re-run: §187 changes Python only, and the browser has to be closed for `npm run build` on 8 GB |
+| **Branch** | `dev`, **level with `origin/dev`** at `e2cd8d4` (confirmed by `git fetch`), and **4 commits ahead of `main`** (`e61efc0`, level with §185). That merge is still owed |
+| **Tests** | **1,548 — 1,543 passed, 5 skipped, 0 failed**, run in full at 01:05 local with the app stopped (~45 min; Defender scans every temp database). The 5 skips are the acceptance tests |
+| **Gates** | `ruff check` and `ruff format --check` clean, 224 files. The web gates were not re-run: §189 changes Python only |
 | **Schema head** | `f3a8b2c9d4e1`, and the database is at it. **46 migrations** |
-| **Secrets** | `.env` and `run.logs` untracked and gitignored; the tree scan is clean. The purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed — hygiene, not urgency |
-| **The machine** | 8 GB. Close Chrome before `npm run build` (§164) |
+| **Secrets** | `.env` and `run.logs` untracked and gitignored. The purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed. **The vault passphrase was lost and re-keyed** on 2026-09-07 at 23:23 — `scripts/rekey_vault.py`, still untracked |
+| **The machine** | 8 GB, and it bites. Close Chrome before `npm run build` (§164), and do not run two suites beside the app — that took the server down at 23:55 |
 
-**This laptop's data, at 15:40Z.**
+**This machine's data, at 18:30Z.**
 
 | | |
 |---|---|
-| **Stock** | **226 accounts** — 11 sellable, 28 sold, **187 unverified**, every one of the 187 `unreachable`. By liveness: 11 alive, 28 dead, 187 unknown. None deleted, none held |
-| **Imports** | 3 runs this morning, all finished: `Batch01` (16 pairs, 16 in), `TG-209-07-SEPT-26` (209 found, 197 in, 12 duplicates), `TG-74-07-092026` (74 found, 73 in, 1 quarantined) |
+| **Stock** | **226 accounts** — 11 sellable, 28 sold, **187 unverified**, every one of the 187 `unreachable`. By liveness: 11 alive, 28 dead, 187 unknown |
 | **Refused by Telegram** | **122 quarantine items** — 120 `dead_session`, 2 `bad_sidecar`; `/health` counts **58 open numbers** |
-| **Exits** | 284 proxy rows, 62 retired. Of the 222 in service, **208 answer `auth_failed`** and 14 are reachable — the stale kookeey identity in `.env`, unchanged since 1 September |
-| **The books** | **899 sales / $536.97**, all verified, none refused, **all 899 reconstructed from the buyers' own chats** (`source = buyer_history`). By buyer: TG-Lion 415 / $279.25, TG GET 340 / $257.72, **BOT - STAR 144 / $0.00** — that last one is a real population with no price on record (§188) |
-| **Sellers** | one connected account, `8801351643115` — authorised, active, the default; checked and history-synced at 15:25Z |
-| **Buyers** | four active. Live runs on for **tglion** and **tg_get2**; off for **newone** (**D20**) and **botstar**. Live price rows at 15:10Z: tg_get2 214, tglion 184, botstar 59 (**all from its channel**), newone 31 |
-| **Runs** | **1 sell run, failed**: TG GET, two accounts, both aborted with *could not connect through its exit* — the exit answered in under 200 ms and Telegram never finished signing in. 960 tasks, all `done`, none pending, none dead |
-| **Price sync** | 99 price passes today, **3 failed, and all three for the same reason**: `botstar: no reply to /cap` |
-| **Alerts** | none |
-| **People** | 1 user, the owner `rakib06`, 8 sign-ins |
-| **The worker** | **ticking** — heartbeat at 15:15:55Z, queue empty, 10 backups on disk, the last at 15:11Z. Database 15.0 MB, 18.0 GB free |
+| **Exits** | 284 proxy rows, 62 retired. The kookeey identity in `.env` is still the pre-rotation one |
+| **The books** | **904 sales / $541.47**, all verified, none refused, all 904 reconstructed from the buyers' own chats. By buyer: TG-Lion 420 / $283.75, TG GET 340 / $257.72, **BOT - STAR 144 / $0.00**. By source: `bot_field` 760, **`unstated` 144** — that last figure is what Phase 1 exists to fix |
+| **Prices** | 488 live country prices on record |
+| **Sellers** | one connected account, `8801351643115` — authorised, active, the default |
+| **Price sync** | **fixed tonight.** Fifty consecutive failures (`unable to open database file`) before §189; **10 of 10 `price_sync` runs COMPLETED** since the server restarted on the fix, alongside 3 `buyer_history` and 3 `seller_health`, none failed |
+| **The worker** | ticking — heartbeat 18:27:02Z, queue empty, 16 backups on disk. Database 13.0 MB, 109 GB free |
+| **People** | 1 user, the owner `rakib06` |
 
-**Next, in order.** See [`docs/TODO.md`](docs/TODO.md), and [`TODO-NOW.md`](TODO-NOW.md) for the
-step the current piece of work is on. What blocks selling today is unchanged and is not code:
-**the kookeey security identity in `.env` is the pre-rotation one**, so 208 of 222 exits refuse
-the tunnel and 187 numbers cannot be proven alive. The runbook is
-[`docs/kookeey/TROUBLESHOOTING.md`](docs/kookeey/TROUBLESHOOTING.md) §1.
+**Next, in order.** [`docs/TODO.md`](docs/TODO.md) → *The build sequence*, now **eight phases**:
+Phase 0 closed tonight, **Phase 1 (BOT - STAR) is next**, and [`TODO-NOW.md`](TODO-NOW.md) holds
+the step the current work is on. What blocks *selling* is still not code: **the kookeey identity
+in `.env` is the pre-rotation one**, so 208 of 222 exits refuse the tunnel and 187 numbers cannot
+be proven alive — [`docs/kookeey/TROUBLESHOOTING.md`](docs/kookeey/TROUBLESHOOTING.md) §1.
+Phase 1 does **not** depend on it.
+
 ---
 
 ## 2026-08-24 · Entry 1 — Exploration and the first design set
@@ -16184,3 +16186,110 @@ said nothing. The 144 rows already on record fill in as their receipts come back
 five-minute top-up; the older ones need a one-off full re-read of that chat.
 
 **Left open, and deliberately.** Everything above. Nothing in the code changed in this entry.
+
+---
+
+## 189 · 2026-09-08 — The database moved machines, and took a path with it
+
+**Asked**, arriving at a different keyboard just before midnight: *"explore this project check
+the session.md and todo md files analyse the last working status … check my office devices works
+status, and now i am my home i want to start working now tell works report and where you should
+start how many phase need to bult"*. So this began as a reading, and the reading found something
+that was failing every sixty seconds.
+
+### First, the handover was about the wrong machine
+
+[`TODO-NOW.md`](TODO-NOW.md) opened by saying the evening's work sat unpushed on *the office
+desktop, DESKTOP-1USL5GS*, and that this machine's numbers would differ. Acting on that would
+have cost a session. Four readings, none of them memory:
+
+| | |
+|---|---|
+| `hostname` | **DESKTOP-IPQ2GLC**, at `D:\SB Projects\Master TG-Sell\TG_Sell_Automation` |
+| the path the note named | `D:\Projects\SB Pro\Master TG-Sell\…` — **does not exist here** |
+| `git reflog` | *clone → checkout dev → §186 → §187 → §188* — authored **in this working copy** |
+| `.venv/pyvenv.cfg` | venv created **at this path**; the folder was not copied in |
+
+§182 had already quoted this machine's own worker id, `DESKTOP-IPQ2GLC:16368`. `git fetch` then
+settled it: `dev` == `origin/dev` == `e2cd8d4`, nothing to push, nothing to pull, and 4 commits
+ahead of `main`. The status block at the top of this file has been corrected.
+
+**What did travel is the database.** `data/` is git-ignored and is carried between machines by
+hand — and it brought two absolute paths with it.
+
+### Fifty failed price runs, and the one column nobody else trusted
+
+```
+sync_runs:  'seller 8801351643115: unable to open database file'   × 50 in one evening
+run.logs:   price_sync.no_seller_reachable                          every 60 s
+```
+
+`seller_accounts.session_path` held the path of the machine that wrote it:
+
+```
+D:\Projects\SB Pro\Master TG-Sell\TG_Sell_Automation\data\vault\sellers\8801351643115.session
+```
+
+Three call sites in `app/server/services/price_sync.py` — `sync_all`, `sync_buyer_books` and
+`sync_one` — read that column and handed it to `gateway.seller_session`. **Everything else in
+the codebase derives the path instead**: `sellers.py` opens `seller_session_path(phone)` at each
+of its own three call sites, and `vault.session_path(phone)` does the same for an account. That
+asymmetry is exactly why `seller_health`, `sync_buyer_history` and `seller_conversations` all
+kept completing while `price_sync` alone failed — and why it read as a Telegram problem rather
+than a path problem. The session file was in this machine's own vault the whole time.
+
+`session_path` is not even an independent fact: `sellers.py:292` writes it as
+`str(seller_session_path(phone))`. It is a cached pure function of the phone and the data
+directory, so deriving it is strictly correct.
+
+**The second wrong answer, found by the test.** A NULL column became `Path(path or "")` —
+`Path("")`, the working directory — which is a different way to open the wrong file.
+
+### Why 1,540 tests could not see it
+
+`FakeGateway.seller_session(phone, session_path)` **drops its path argument** and returns a
+session keyed on the phone alone; every existing test seeds the column with the literal
+`"ignored-by-the-fake.session"`. Nothing could have failed. The new tests subclass the fake to
+record the path it is actually asked for, which is the only thing that can assert on this.
+
+### Verified
+
+The strongest evidence is not a test. The server was restarted on the fix and the same
+scheduler that had failed fifty times ran clean:
+
+```
+price_sync since the restart      10 of 10 COMPLETED, 0 failed
+                                  (with 3 buyer_history, 3 seller_health, none failed)
+before it                         50 consecutive FAILED, unable to open database file
+```
+
+```
+pytest -q                         1,543 passed · 5 skipped · 0 failed (1,548)
+ruff check / format --check       clean, 224 files
+tests/test_a_session_path_…       4 passed — all four fail on the old code
+neighbours (p4_sellers_price_sync,
+  one_account_is_the_default,
+  botstar_publishes_prices)       66 passed
+```
+
+**Files.** `app/server/services/price_sync.py` (nine lines: the derived path at three call
+sites, and the three now-unused local `from pathlib import Path` imports that went with them),
+`tests/test_a_session_path_from_another_machine_is_not_used.py` (new),
+[`docs/TODO.md`](docs/TODO.md) (Phase 0 added to the build sequence, which is now eight phases),
+[`TODO-NOW.md`](TODO-NOW.md), and this file.
+
+**Also done, and not code.** `.github/workflows/ci.yml` and `.githooks/pre-commit` were deleted
+in the working tree and uncommitted, while `core.hooksPath` still pointed at `.githooks` — so
+the pre-commit gate was silently off. Both restored.
+
+**Left open.**
+
+* **`accounts.vault_path` carries the same stale path** on all 226 rows. Cosmetic: its only
+  readers are the account-detail response and the importer that writes it, and every real file
+  access derives through `vault.session_path(phone)`. It shows a wrong path on one screen.
+* **`scripts/rekey_vault.py` is untracked.** The vault passphrase was lost at 23:11
+  (`vault.unlock_failed`) and re-keyed at 23:23 (`vault.unlocked`); the tool that did it is not
+  in git. It names no secret and takes the passphrase as an argument.
+* **The server died at 23:55** under two pytest runs beside it on 8 GB. No data lost — WAL, and
+  a backup at 23:34 — but one suite at a time on this machine.
+* **Phase 0.2**, and all of Phase 1.

@@ -2,7 +2,7 @@
 
 **Why this file exists.** The power goes out here without warning, and the PC dies with it.
 This file is saved after every step, so the next session — a person, or Claude — can pick the
-work up in a minute instead of guessing. `docs/TODO.md` is the long backlog and now holds **the
+work up in a minute instead of guessing. `docs/TODO.md` is the long backlog and holds **the
 build sequence**; `SESSION.md` is the history. **This file is only what is happening right
 now.**
 
@@ -10,30 +10,15 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
-## Read this first if you are starting on the home laptop
+## There is one machine, and you are on it
 
-**Last worked on:** the office desktop, **DESKTOP-1USL5GS**, 2026-09-07, 19:30 → 22:15 local.
-**Next session:** the home laptop, about 00:15 local.
-
-Three things about moving machines, in the order they will bite:
-
-1. **This session's commits are on the desktop and have NOT been pushed.** §186 went to
-   `origin/dev` this morning; **§187 (the worker fix) and §188 (this write-up) did not**.
-   Ask the desktop what it is holding, and send it:
-
-   ```
-   git log --oneline origin/dev..dev        # what the laptop cannot see yet
-   git push origin dev
-   ```
-
-   Without that push the laptop cannot see tonight's work, and the two machines diverge.
-2. **The database does not travel with git.** `data/` is gitignored. Every count in
-   SESSION.md's *Where this stands* block is the desktop's: 226 accounts, 899 sales, 208 dead
-   exits. **The laptop's numbers will be different, and neither reading is wrong.** Re-read
-   `data/app.db` there before believing any figure.
-3. **`.env` does not travel either.** The desktop's kookeey identity is the pre-rotation one
-   and 208 of its 222 exits answer `auth_failed`. Check the laptop's own `.env` against
-   `docs/kookeey/TROUBLESHOOTING.md` §1 before concluding anything about dead stock.
+An earlier checkpoint said this work sat unpushed on *the office desktop, DESKTOP-1USL5GS*.
+**That was wrong.** `hostname` is **DESKTOP-IPQ2GLC** at
+`D:\SB Projects\Master TG-Sell\TG_Sell_Automation`; the path that note named does not exist
+here; `git reflog` shows §186–§188 were authored in this working copy; and `.venv/pyvenv.cfg`
+records the venv as created at this path. `git fetch` confirms **`dev` == `origin/dev` ==
+`e2cd8d4`** — nothing to push, nothing to pull. `dev` is **4 commits ahead of `main`**; that
+merge is still owed. Full reasoning in `SESSION.md` §189.
 
 ---
 
@@ -41,64 +26,77 @@ Three things about moving machines, in the order they will bite:
 
 | | |
 |---|---|
-| **Doing** | nothing — stopped at the operator's word, at a clean point |
-| **Next** | `docs/TODO.md` → **The build sequence** → **Phase 1**, BOT - STAR |
-| **Last saved** | 2026-09-07 22:20 (+06) |
-| **Branch** | `dev`, clean tree, **ahead of `origin/dev` and unpushed** — see the box above |
-| **Tests** | **1,539 passed · 5 skipped · 0 failed** (1,544), run in full at 21:34 |
+| **Doing** | `[~]` **Phase 1.1** — Phase 0 is committed and green |
+| **Next** | `docs/TODO.md` → **The build sequence** → **Phase 1.1**, BOT - STAR's button price |
+| **Last saved** | 2026-09-08 00:45 (+06) |
+| **Branch** | `dev`, level with `origin/dev`, 4 ahead of `main` |
+| **App** | **stopped** for the gate; restart with `run.cmd` |
+
+### The gate, as it stands
+
+```
+price_sync in the live app       10 of 10 COMPLETED  ← was 50 consecutive FAILED
+tests/test_a_session_path_…      4 passed (all four fail on the old code)
+neighbours (66 tests)            passed
+ruff check / format --check      clean, 224 files
+scan_secrets.py --tracked        clean
+pytest -q (full 1,548)           1,543 passed · 5 skipped · 0 failed — GREEN
+```
 
 ---
 
-## Done this session (2026-09-07 evening)
+## Phase 0 — what it was, in one paragraph
 
-- [x] **Recovered the interrupted work.** The power cut left `app/server/worker.py` and one
-      test file modified and uncommitted. Both were finished, not discarded.
-- [x] **§187 — a serial task waits its turn** (`ded67f7`). The worker's batch fill claimed
-      whatever was next, so a one-minute price pass could open the operator's own session file
-      beside a live run. And the per-account guard read only the twenty candidates in front of
-      it, so a lease further back was invisible. Two new tests, both of which fail on the old
-      code.
-- [x] **SESSION.md caught up.** §186 (the security work committed this morning without an
-      entry) and §187 are both written up, and the *Where this stands* block — which still
-      described a different laptop — was replaced with this desktop's own reading.
-- [x] **§188 — BOT - STAR, read but not changed.** The operator asked why `/cap` stopped
-      working. The record says it stopped on **10 August**, not today: 91 asks, one answer, the
-      first one. Its channel is fine (59 countries, read at 15:10Z). Its 144 sales read $0.00
-      because the price is on an inline **button** the record does not keep. Full entry in
-      SESSION.md §188; the work it implies is Phase 1 of the build sequence.
-- [x] **`docs/TODO.md` rewritten at the top.** A new **build sequence** — seven phases in the
-      order they should be done, each one a commit, with the verify-and-record rhythm spelled
-      out — and a new section holding every open finding from the four audits.
+`data/` is git-ignored and is carried between machines by hand, and it brought an absolute path
+with it. `seller_accounts.session_path` held
+`D:\Projects\SB Pro\…\vault\sellers\8801351643115.session` — the *other* machine's path — and
+three call sites in `app/server/services/price_sync.py` trusted that column while everything
+else in the codebase derives the path. So `seller_health`, `sync_buyer_history` and
+`seller_conversations` kept completing while **every** `price_sync` failed
+`unable to open database file`, fifty times in one evening. It went ahead of Phase 1 because
+Phase 1 *is* price sync: step 1.3 is *"a bot that stopped answering is not a failed sync every
+hour"*, which cannot be verified while every sync already fails for another reason.
 
-## Not done, and why
-
-- [ ] **Phase 1 itself.** No code was written for BOT - STAR. The operator said to write the
-      plan and stop.
-- [ ] **The commits are not pushed.** See the box above.
-- [ ] **Telegram Web could not be read.** The Chrome profile this session can drive is signed
-      out of `web.telegram.org` (it shows the QR screen), and signing in on the operator's
-      behalf is not something to do unasked. The app's own 1,821-message record answered the
-      question instead.
-- [ ] **Chrome could not open `127.0.0.1:8765`** this evening — every navigation ended on an
-      error page while `curl` got `200` from the same URL in the same second. The system proxy
-      is off; not diagnosed further. Worth one look next time the app is up.
+The suite could not have caught it: `FakeGateway.seller_session` drops its `session_path`
+argument and every test seeds the column with `"ignored-by-the-fake.session"`. The new tests
+subclass the fake to record the path it is actually asked for.
 
 ---
 
-## When you sit down at the laptop
+## Done this session (2026-09-07 23:45 → 2026-09-08)
 
-```
-git pull                                  (after the desktop has pushed)
-.venv/Scripts/python -m pytest -q         ~9 min — expect 1,539 passed, 5 skipped
-.venv/Scripts/python -m ruff check app/ tests/
-```
+- [x] **Measured the machine** and corrected the handover (above, and `SESSION.md` §189).
+- [x] **Restored `.github/workflows/ci.yml` and `.githooks/pre-commit`** — deleted in the
+      working tree and uncommitted, while `core.hooksPath` still pointed at `.githooks`, so the
+      pre-commit gate was silently off.
+- [x] **Phase 0.1, test first.** Four tests, all four failing on the old code, including a NULL
+      column degrading to `Path("")` — the working directory.
+- [x] **Phase 0.1, the fix.** Nine lines: `sync_all`, `sync_buyer_books` and `sync_one` derive
+      with `seller_session_path(phone)`; three now-unused `from pathlib import Path` came out.
+- [x] **Confirmed in production.** Restarted on the fix: 10 of 10 `price_sync` COMPLETED.
+- [x] **Records written.** `SESSION.md` §189 and its *Where this stands* block, `docs/TODO.md`
+      (Phase 0 added — the sequence is **eight phases** now), and this file.
 
-Then open `docs/TODO.md` at **The build sequence** and start **Phase 1.1**. It names the files,
-the tests to write first, and the gates to run. Save this file after every step.
+## Open, and why
+
+- [ ] **Phase 0.2 — `accounts.vault_path` carries the same stale path** on all 226 rows.
+      **Cosmetic**: its only readers are the account-detail response and the importer that
+      writes it; every real file access derives through `vault.session_path(phone)`.
+- [!] **`scripts/rekey_vault.py` is untracked.** The vault passphrase was lost at 23:11 and
+      re-keyed at 23:23; the tool that did it is not in git. It names no secret.
+- [!] **The kookeey identity in `.env` is the pre-rotation one** — 208 of 222 exits answer
+      `auth_failed`. This, not the code, is what blocks selling. **Phase 1 does not need it.**
+- [ ] **Phase 1** — five steps, starting at 1.1: the `buyer_messages.buttons` JSON column and
+      its migration. This is what turns BOT - STAR's 144 sales from $0.00 into real money.
+
+## The machine bites
+
+8 GB. **One suite at a time, and not beside the app** — two pytest runs alongside the server
+took it down at 23:55. Close Chrome before `npm run build` (§164).
 
 ## If you are resuming after another power cut
 
 1. Read the **Right now** table. A step marked `[~]` is where it stopped.
 2. `git status`. Files marked `M` are the unfinished work — **do not discard them**.
-3. Run the two commands above before touching anything.
+3. `.venv/Scripts/python -m pytest -q` and `ruff check` before touching anything.
 4. Continue from the `[~]` step.

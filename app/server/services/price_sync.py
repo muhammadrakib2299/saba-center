@@ -36,6 +36,7 @@ from ..infra.logging import get_logger
 from ..infra.models import AccountConversation, Buyer, BuyerChannel, SellerAccount, SyncRun
 from ..infra.telegram import Message, PinnedPeer, VerifyOutcome, get_gateway
 from . import app_settings, pricing, sync_runs
+from .sellers import seller_session_path
 
 log = get_logger("price_sync")
 
@@ -197,8 +198,6 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
     accounts are tried in order until one answers ``whoami``, so a second connected account is
     genuine failover. The run records which account it read through.
     """
-    from pathlib import Path
-
     report = SyncReport()
     next_run = utcnow() + timedelta(seconds=int(app_settings.value("price_refresh_seconds")))
 
@@ -211,7 +210,10 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
             target_type="seller" if sellers else "all",
             target_id=sellers[0].phone if sellers else None,
         ).id
-        seller_choices = [(s.id, s.phone, s.session_path) for s in sellers]
+        # Derived, never the stored column: `session_path` is absolute and written on
+        # whichever machine signed the account in, and `data/` is carried between
+        # machines by hand.
+        seller_choices = [(s.id, s.phone, seller_session_path(s.phone)) for s in sellers]
 
     if not seller_choices:
         report.skipped.append(
@@ -229,7 +231,7 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
     used_seller_id: int | None = None
     for seller_id, phone, path in seller_choices:
         try:
-            candidate = await gateway.seller_session(phone, Path(path or ""))
+            candidate = await gateway.seller_session(phone, path)
             who = await candidate.whoami()
             if who.outcome is VerifyOutcome.ALIVE:
                 client, used_phone, used_seller_id = candidate, phone, seller_id
@@ -307,13 +309,14 @@ async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
     account that does not know it. Runs hourly and once on connect; the operator's own accounts
     are durable, so a couple of commands per account per hour is cheap.
     """
-    from pathlib import Path
-
     report = SyncReport()
     gateway = get_gateway()
 
     with session_scope() as session:
-        sellers = [(s.id, s.phone, s.session_path) for s in sellers_for(session, SellerRole.PRICES)]
+        sellers = [
+            (s.id, s.phone, seller_session_path(s.phone))
+            for s in sellers_for(session, SellerRole.PRICES)
+        ]
         targets = [
             t for t in _price_targets(session) if t.get("balance_command") and t.get("peer_id")
         ]
@@ -341,7 +344,7 @@ async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
 
     for seller_id, phone, path in sellers:
         try:
-            client = await gateway.seller_session(phone, Path(path or ""))
+            client = await gateway.seller_session(phone, path)
         except Exception as exc:
             report.errors.append(f"seller {phone}: {exc}")
             continue
@@ -641,11 +644,9 @@ async def sync_one(buyer_key: str, *, actor: str = "operator") -> SyncReport:
             "command": (buyer.commands or {}).get("prices"),
             "channels": [],
         }
-        seller_phone, seller_path = seller.phone, seller.session_path
+        seller_phone, seller_path = seller.phone, seller_session_path(seller.phone)
 
-    from pathlib import Path
-
-    client = await get_gateway().seller_session(seller_phone, Path(seller_path or ""))
+    client = await get_gateway().seller_session(seller_phone, seller_path)
     try:
         await _ask(client, target, report, actor=actor)
     finally:

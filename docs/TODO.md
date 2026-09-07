@@ -7,7 +7,7 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-07, 22:15 local**. **Start at *The build sequence* below** — the
+Last updated: **2026-09-08, 00:10 local**. **Start at *The build sequence* below** — the
 seven phases in the order they should be done. (SESSION.md §188 — **BOT - STAR, read but not
 changed**: `/cap` stopped answering on 10 August, not today; its channel is fine; its 144 sales
 read $0.00 because the price is on an inline button the record does not keep. §187 — **a serial task waits its turn**:
@@ -386,6 +386,38 @@ Do them in order — the earlier ones are money and safety, the later ones are c
 
 ---
 
+### Phase 0 — the session path the database brought from another machine
+
+*Found 2026-09-08 while reading the handover, and done ahead of Phase 1 because Phase 1 cannot
+be verified behind it. Full entry: `SESSION.md` §189.*
+
+`data/` is git-ignored and is carried between machines by hand. `seller_accounts.session_path`
+is **absolute**, and is written on whichever machine signed the account in — so a database
+moved from `D:\Projects\SB Pro\...` to `D:\SB Projects\...` made **every** price pass fail
+`unable to open database file`, fifty times in one evening, while the session file sat in this
+machine's own vault the whole time. Three call sites in `app/server/services/price_sync.py`
+trusted the column. Everything else in the codebase already derives the path — which is exactly
+why `seller_health`, `sync_buyer_history` and `seller_conversations` kept working while
+`price_sync` alone failed.
+
+- [x] **0.1 The three price paths derive the session file.** `sync_all`, `sync_buyer_books` and
+      `sync_one` open `seller_session_path(phone)`, as `sellers.py` already did at each of its
+      own three call sites; the three now-unused local `from pathlib import Path` imports came
+      out with them.
+      Tests: `tests/test_a_session_path_from_another_machine_is_not_used.py` — four, **all four
+      failing on the old code**, including a NULL column degrading to `Path("")`, the working
+      directory. The existing suite could not have caught this: `FakeGateway.seller_session`
+      drops its `session_path` argument and every test seeds the column with the literal
+      `"ignored-by-the-fake.session"`, so the new tests subclass the fake to record the path it
+      is actually asked for.
+- [ ] **0.2 `accounts.vault_path` carries the same stale path** on all 226 rows of this
+      database. **Cosmetic, not broken**: its only readers are the account-detail response and
+      the importer that writes it, and every real file access derives through
+      `vault.session_path(phone)`. It shows a wrong path on one screen. Worth one line the next
+      time that screen is touched.
+
+---
+
 ### Phase 1 — BOT - STAR: the price is on the button, and the list is on the channel
 
 *Asked by the operator on 2026-09-07: "for get price update for this BOT - STAR @STTAR1_BOT —
@@ -517,8 +549,12 @@ it away.
 - [!] **The kookeey identity in `.env` is the pre-rotation one** — 208 of 222 exits answer
       `auth_failed`, and 187 numbers cannot be proven alive. This, not the code, is what blocks
       selling today. [`kookeey/TROUBLESHOOTING.md`](kookeey/TROUBLESHOOTING.md) §1.
-- [!] **Purge the two leaked secrets from git history**, and rotate the vault passphrase — the
-      section below has the procedure.
+- [!] **Purge the two leaked secrets from git history.** The section below has the procedure.
+- [x] **The vault passphrase was rotated** on 2026-09-07 at 23:23 — it had been lost
+      (`vault.unlock_failed` at 23:11), and `scripts/rekey_vault.py` minted a new DEK and
+      repaired `accounts.api_hash_enc` and `proxies.password_enc` from the plaintext sidecars.
+      **That script is untracked**; decide whether it belongs in git. It names no secret and
+      takes the passphrase as an argument.
 
 ---
 

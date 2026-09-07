@@ -1394,6 +1394,24 @@ explicit actions live in a right-aligned menu so nothing fires on a mis-click. B
 tables collapse to stacked cards with the primary three fields — this is a workstation tool
 and it is honest about that.
 
+**A column can be off the screen for three reasons, and *View* names all three** (2026-09-07,
+§183). The operator hid it; the column is `defaultHidden` and they have not asked for it; or
+the window is narrower than its `hideBelow` tier.
+
+Only the first two used to count. `hideBelow` drops a column through a CSS media query, so it
+stayed in the array and kept its **tick** in the View menu while not being drawn — and a
+preference cannot override a media query, so there was no way back to it. On the operator's
+own 1270px window the Imports history defined eight columns, drew six, and the chip read
+*"1 hidden"*: *Taken in* — the denominator of that page — was absent from the screen, absent
+from the count, ticked as though present, and unreachable.
+
+Visibility is decided in TypeScript now rather than in CSS, so all three reasons answer in one
+place. The chip counts what is actually missing; a column the window is too narrow for is drawn
+without a tick and marked **too narrow**; and clicking it shows it anyway, because asking for a
+column at a width its author would have dropped it at is a choice the operator is allowed to
+make. The table scrolls to accommodate it, which is the ordinary behaviour of a table that does
+not fit.
+
 ## 7. State catalogue
 
 Acceptance criteria, not polish. Every screen implements all eight.

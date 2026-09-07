@@ -46,6 +46,14 @@ export function HealthScan({
   onOpenAccounts?: () => void;
 }) {
   const outcomes = scan?.outcomes ?? {};
+  /* `verification_skipped` is a CLI state, not a dead one.
+     No import started from this page can produce it: `POST /imports` hardcodes
+     `verify_after: True`, because the three switches only ever invited someone to skip the
+     checks that catch a dead exit or a revoked session. `python -m app.server.cli import`
+     still runs with `verify_after=False` — it is the offline path, and it is documented in
+     the README as a supported way to work — so a run imported there and opened here lands on
+     exactly this branch, with *Scan again* as the way out of it. Read the API and it looks
+     unreachable; read the CLI and it is the only thing that would explain an empty scan. */
   const running = !!scan && !scan.done && !scan.verification_skipped;
 
   return (

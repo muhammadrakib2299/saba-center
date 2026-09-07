@@ -412,8 +412,12 @@ class ImportPreviewRequest(BaseModel):
     check_proxies: bool = True
     """Probe each distinct exit now, synchronously. False makes the preview purely local
     (scan + classify + duplicate/orphan lookups) with no network round-trip."""
-    scan_conversations: bool = False
-    """The intent to scan after import; carried through to the start request if unchanged."""
+
+    # `scan_conversations` used to sit here, documented as "the intent to scan after import;
+    # carried through to the start request if unchanged". Neither half was ever true:
+    # `preview_import` never read it, `preview()` has no such parameter, and the start route
+    # hardcodes the scan on for every import — so there was no intent to carry and nothing to
+    # carry it to. A request field that changes nothing is a promise the API cannot keep.
 
 
 class ImportPreviewItemOut(BaseModel):
@@ -531,7 +535,11 @@ class ImportSummary(BaseModel):
 
     id: int
     source_path: str
-    source_kind: str
+    # No `source_kind`. It is a column on the run row and it is written exactly once, as the
+    # literal "folder", by the only code that creates a run — so publishing it gave every
+    # client a constant to carry, and no screen has ever drawn it. The column stays: it is
+    # cheap, and the day an import comes from something other than a folder it is where that
+    # fact belongs.
     started_at: Utc
     finished_at: Utc | None
     found_pairs: int

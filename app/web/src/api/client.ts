@@ -319,10 +319,16 @@ export const api = {
     }),
 
   // --- imports ---------------------------------------------------------------
-  importPreview: (source_path: string, check_proxies = true, scan_conversations = false) =>
+  /** What an import would do, without copying a byte. `check_proxies` is the one choice:
+   *  false makes it purely local, with no dial out to each exit.
+   *
+   *  It also sent `scan_conversations`, which the preview route never read and the start
+   *  route overrides — an argument that travelled the whole way to the server and changed
+   *  nothing at either end. */
+  importPreview: (source_path: string, check_proxies = true) =>
     request<ImportPreview>("/imports/preview", {
       method: "POST",
-      body: JSON.stringify({ source_path, check_proxies, scan_conversations }),
+      body: JSON.stringify({ source_path, check_proxies }),
     }),
   /** Start an import. Every import runs the full pipeline — the proof-of-sign-in, the exit
    *  check and the conversation scan are not choices. The route accepts `verify_after`,
@@ -1555,7 +1561,6 @@ export type ActiveImport = {
 export type ImportSummary = {
   id: number;
   source_path: string;
-  source_kind: string;
   started_at: string;
   finished_at: string | null;
   found_pairs: number;

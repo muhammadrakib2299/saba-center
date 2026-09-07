@@ -7,7 +7,11 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-07** (SESSION.md §182 — **the screens read in the operator's words**:
+Last updated: **2026-09-07** (SESSION.md §183 — **what the Imports page shows that the code
+does not do**: an audit of every element on that screen against its backend. Almost everything
+is backed; the exception that cost something was a column the window was too narrow for, which
+kept its tick in *View*, was left out of the "N hidden" count, and could not be recovered.
+§182 — **the screens read in the operator's words**:
 the Prices page reordered so the matrix leads, the Inventory row halved in height, the Activity
 log written in English rather than in audit codes, and eight defects found by looking at the
 running app. §175 — **the page shows the accounts the app holds**:

@@ -330,7 +330,7 @@ never a shortcut.
 ### Imports
 
 ```
-POST   /imports/preview          {source_path, check_proxies=true, scan_conversations=false}
+POST   /imports/preview          {source_path, check_proxies=true}
                                  → what the import WOULD do, without copying:
                                  {found, new, duplicates, resolves_orphans, orphans,
                                   unreadable, legacy, by_country, items[{status, detail…}]}
@@ -343,7 +343,11 @@ POST   /imports/preview          {source_path, check_proxies=true, scan_conversa
                                  folders skipped; pairs grouped by directory *and* stem so two
                                  folders holding the same number cannot be spliced into one
                                  account. Each item carries `proxy_provider`
-                                 (`kookeey`/`other`/`none`), inferred from the hostname
+                                 (`kookeey`/`other`/`none`), inferred from the hostname.
+                                 It also took `scan_conversations`, removed 2026-09-07 (§183):
+                                 the route never read it, `preview()` has no such parameter,
+                                 and the start route turns the scan on for every import — so
+                                 there was no intent to carry and nothing to carry it to.
 POST   /imports                  {source_path, note?(≤500)}
                                  → 202 task. Every import runs the full pipeline: the
                                  request still ACCEPTS verify_after / check_proxies /

@@ -15655,3 +15655,112 @@ their last column renders half-cut under the pinned Actions column; which column
 the operator's call. The worker still *writes* its lease as the actor — §182 translates it for
 display, which is the right place for a display concern, but the row would read better with
 `worker` in the actor and the lease in the payload. All six are in `docs/TODO.md`.
+
+## 183 · 2026-09-07 — What the Imports page shows that the code does not do
+
+**The operator:** *"review the UI and then go for backend explores and analyze … deeply think
+whats the things show in UI, but backend don't any for logic code or functions methods"* —
+pointing at two screenshots of `/imports`, the page and the report modal.
+
+**The answer, first: almost nothing.** Every one of the fourteen API calls that feature makes
+has a route, and every number in the report modal is computed on the server from recorded
+facts rather than assembled in the browser. *Refused by Telegram* is counted from quarantined
+phones by verdict, because **D41** leaves those accounts with no row at all; the seven-part
+health legend is five real `VerifyOutcome` members plus `retrying` and `pending` synthesised
+from live task state; progress is read from the tasks rather than from `verify_result`, with a
+comment recording that reading it from the accounts made *Scan again* jump to 100% showing
+yesterday's verdicts. This is the best-backed screen in the app, and the audit is worth
+recording as much for that as for the four exceptions.
+
+### The one that cost something: a column you could not see and could not get back
+
+`hideBelow` drops a column through a CSS media query. `isHidden()` — which drives both the
+*"N hidden"* chip and the tick beside each column in the **View** menu — knew nothing about it,
+so a dropped column stayed in the array, kept its tick, and could not be recovered, because a
+stored preference cannot override a media query.
+
+Measured on the operator's own 1270px window, and it reproduces their screenshot exactly:
+
+```
+defined in code   8 columns
+in the DOM        7   Already held filtered out (defaultHidden)
+on screen         6   Taken in present but offsetParent === null
+the chip said     "View · 1 hidden"
+```
+
+*Taken in* is the denominator of that whole page — 6 admitted and 1 dead **of 7** — and it was
+absent from the screen, absent from the count, ticked in the menu as though it were there, and
+unreachable. Clicking its tick could only remove it further.
+
+Visibility is decided in TypeScript now instead of in CSS, so all three reasons a column can be
+missing answer in one place. The chip counts what is actually missing (**2 hidden** at that
+width). A column the window is too narrow for is drawn without a tick and marked **too narrow**
+— a different answer from *you hid it*, and the only one the operator could not have guessed.
+And clicking it shows it anyway: asking for a column at a width its author would have dropped it
+at is a choice the operator is allowed to make, and the table scrolls, which is what a table
+that does not fit is supposed to do.
+
+This was never an Imports bug. Every table in the app uses `hideBelow` — Inventory drops
+*Health* below `lg` and *Worth* below `md`, Sales and the Activity log the same.
+
+### Two fields that travelled the whole way and changed nothing
+
+**`scan_conversations` on `POST /imports/preview`.** Typed on the request, sent by the client,
+and documented as *"the intent to scan after import; carried through to the start request if
+unchanged."* Neither half was true: `preview_import` never read it, `preview()` has no such
+parameter, and the start route turns the scan on for every import — so there was no intent to
+carry and nothing to carry it to. Removed from the schema and from `api.importPreview`.
+
+**`source_kind` on `GET /imports`.** Specified as `folder`/`zip`/`inbox`; written exactly once,
+as the literal `"folder"`, by the only code that creates a run; rendered by no screen. It gave
+every client a constant to carry. Off the API and off the TypeScript type. The column stays —
+it is cheap, and the day an import comes from something other than a folder it is where that
+fact belongs.
+
+### One I got wrong, and the correction is the point
+
+I reported that the *"verification was skipped"* callout in `HealthScan` was dead UI, on the
+grounds that `POST /imports` hardcodes `verify_after: True` — so `run.verify_after` is always
+true and `verification_skipped` can never be. That is true of the **route** and false of the
+**app**: `cli.py:185` runs `Importer().run(..., verify_after=False, check_proxies=False)`, and
+`python -m app.server.cli import <path>` is documented in the README as a supported way to
+work. Import from the CLI, open that run's report here, and this branch is the only thing that
+would explain an empty scan — with *Scan again* as the way out of it.
+
+So it is not deleted. It is commented, because reading the API alone makes it look unreachable
+and that is exactly how correct code gets removed by someone tidying up.
+
+### Not gaps, though they look like ones
+
+`operator_note` renders in history and no UI sends one — `useImportRun.ts:160` says so
+deliberately: the folder path identifies a delivery, the endpoint still accepts a note, and a
+row carrying one still renders it. `verify_after` / `check_proxies` / `scan_conversations` on
+the **start** request are accepted and ignored, documented as such on both sides, because the
+three switches only ever invited someone to skip the checks that catch a dead exit or a revoked
+session.
+
+### Verified
+
+```
+pytest                                     1,514 passed · 5 skipped · 0 failed (1,519)
+        imports + api + table suites first: 110 passed
+ruff check / format                        clean · 221 files
+tsc -b · npm run build                     exit 0
+
+live, at the operator's own 1270px width:
+        before   6 columns on screen, chip "View · 1 hidden"
+        menu     Taken in ticked, and clicking it could only remove it
+        after    chip "View · 2 hidden"; Taken in listed unticked, marked "too narrow"
+                 clicking it -> 7 columns on screen, chip "View · 1 hidden"
+
+11 screens x 1600/1270/1024/390, light and dark: 44 loads, no console errors,
+no page errors, no sideways overflow.
+```
+
+**Files.** `components/table.tsx` (`isHidden` breakpoint-aware, `isNarrowFor`, the `HIDE`
+media-query classes removed, `ViewMenu` told about width), `api/client.ts`,
+`api/schemas.py`, `features/imports/HealthScan.tsx`, `docs/UI-UX.md` §6, `docs/API.md`,
+`docs/DATABASE.md`.
+
+**Still open.** The six items §182 left in `docs/TODO.md` are untouched by this — chiefly the
+copy pass, which is two pages in of eleven.

@@ -260,6 +260,11 @@ def changes(session: Session, *, hours: int = 24) -> list[dict]:
 MAX_MOVES = 2000
 
 
+#: How far back of a key's own history is read to establish what it stood at when the window
+#: opened. Generous against the daily heartbeat, and finite, which the old query was not.
+_PRE_WINDOW_LOOKBACK = timedelta(days=30)
+
+
 def moves(session: Session, *, hours: int = 24 * 7, limit: int = 400) -> list[dict]:
     """Every move inside the window, newest first — the beats of the pulse strip.
 
@@ -277,13 +282,19 @@ def moves(session: Session, *, hours: int = 24 * 7, limit: int = 400) -> list[di
     # The price each key stood at when the window opened, so a move in its first hour is
     # read against what came before it rather than swallowed.
     last: dict[tuple[int, str], int] = {}
+    # Bounded, and indexed. This used to read *every* row before the window and keep the last
+    # per key -- on the table that grows fastest in the database, once per request. A lookback
+    # is enough because the pass writes a daily heartbeat for every country it sees (6.1), so
+    # any key still being observed has a row well inside it; one that does not is not a key
+    # whose "price before the window" means anything.
+    floor = since - _PRE_WINDOW_LOOKBACK
     before_window = session.execute(
         select(
             BuyerPriceHistory.buyer_id,
             BuyerPriceHistory.country_iso,
             BuyerPriceHistory.price_cents,
         )
-        .where(BuyerPriceHistory.seen_at < since)
+        .where(BuyerPriceHistory.seen_at < since, BuyerPriceHistory.seen_at >= floor)
         .order_by(BuyerPriceHistory.seen_at, BuyerPriceHistory.id)
     ).all()
     for buyer_id, iso, cents in before_window:

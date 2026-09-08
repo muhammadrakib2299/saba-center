@@ -840,6 +840,10 @@ class BuyerCountryPrice(Base):
 class BuyerPriceHistory(Base):
     __tablename__ = "buyer_price_history"
 
+    __table_args__ = (Index("ix_price_history_key_time", "buyer_id", "country_iso", "seen_at"),)
+    """Every query here filters a buyer, usually a country, and orders by time.
+    Migration ``d2f8b6c41e93``."""
+
     id: Mapped[int] = mapped_column(primary_key=True)
     buyer_id: Mapped[int] = mapped_column(ForeignKey("buyers.id", ondelete="CASCADE"), index=True)
     country_iso: Mapped[str] = mapped_column(String(2), index=True)

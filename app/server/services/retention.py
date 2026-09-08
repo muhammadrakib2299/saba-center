@@ -17,7 +17,7 @@ from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Sale
 from ..infra.vault import Vault
-from . import app_settings, audit
+from . import app_settings, audit, sync_runs
 
 log = get_logger("retention")
 
@@ -65,6 +65,13 @@ def purge_due() -> dict:
             live = vault.session_path(account.phone)
             if live.is_file() and account.updated_at and account.updated_at < cutoff:
                 shred(live)
+
+    # `sync_runs.prune` was written, documented as "called by the daily purge job", and had
+    # no caller at all. The channel pass alone adds 1,440 rows a day.
+    with session_scope() as session:
+        runs_pruned = sync_runs.prune(session, keep_days=keep_days)
+    if runs_pruned:
+        log.info("retention.sync_runs_pruned", count=runs_pruned)
 
     if purged:
         log.info("retention.purged", count=len(purged))

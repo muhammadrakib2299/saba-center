@@ -91,8 +91,31 @@ def ingest_price_list(
         buyer_key=buyer.key, parsed=len(result.quotes), unparsed=result.unparsed
     )
 
+    # One query for the whole pass: when each of these countries was last written down. A
+    # per-country lookup would be two hundred round trips a minute on the channel cadence.
+    seen_before: dict[str, datetime] = {}
+    if result.quotes:
+        seen_before = dict(
+            session.execute(
+                select(BuyerPriceHistory.country_iso, func.max(BuyerPriceHistory.seen_at))
+                .where(
+                    BuyerPriceHistory.buyer_id == buyer.id,
+                    BuyerPriceHistory.country_iso.in_([q.country_iso for q in result.quotes]),
+                )
+                .group_by(BuyerPriceHistory.country_iso)
+            ).all()
+        )
+
     for quote in result.quotes:
-        _upsert(session, buyer, quote, source, report, observed_at=observed_at)
+        _upsert(
+            session,
+            buyer,
+            quote,
+            source,
+            report,
+            observed_at=observed_at,
+            last_written=seen_before.get(quote.country_iso),
+        )
 
     # An unreadable line the parser has since learned is no longer a fact about the feed.
     # The channel pass re-reads the same posts every minute, so the line that raised the
@@ -187,6 +210,10 @@ def _retire_learned(session: Session, buyer: Buyer, text: str, unparsed: list[st
 #: published sixty countries an hour ago and three now deserves a person before the board is
 #: cleared.
 _SHORT_LIST_RATIO = 0.6
+
+#: How often an unmoved price is written down anyway, so a flat line has points on it and the
+#: chart can tell *unchanged* from *unobserved*.
+_HISTORY_HEARTBEAT = timedelta(days=1)
 
 #: ...and only for a list long enough to have been split in the first place. A buyer
 #: publishing two countries and dropping one is ordinary trading, not a delivery fault, and
@@ -317,10 +344,18 @@ def _upsert(
     report: PriceSyncReport,
     *,
     observed_at: datetime | None = None,
+    last_written: datetime | None = None,
 ) -> None:
     existing = session.get(BuyerCountryPrice, (buyer.id, quote.country_iso))
     now = utcnow()
     moment = observed_at or now
+
+    # Did anything actually change? Captured before the row below is mutated.
+    moved = existing is None or (
+        existing.price_cents != quote.price_cents
+        or existing.capacity != quote.capacity.value
+        or existing.qty_wanted != quote.qty_wanted
+    )
 
     if existing is not None and not _supersedes(existing, source, moment):
         report.unchanged += 1
@@ -377,17 +412,24 @@ def _upsert(
         existing.raw_line = quote.raw[:300]
         existing.observed_at = moment
 
-    session.add(
-        BuyerPriceHistory(
-            buyer_id=buyer.id,
-            country_iso=quote.country_iso,
-            price_cents=quote.price_cents,
-            capacity=quote.capacity.value,
-            qty_wanted=quote.qty_wanted,
-            source=source,
-            seen_at=moment,
+    # A row per country per pass is the fastest-growing table in this database, and almost
+    # every row of it says *the price is what it was a minute ago*. But "only on a change" on
+    # its own would leave the Prices chart unable to tell **unchanged** from **unobserved**,
+    # which is the whole reason the per-pass row existed and what B19 asks the history to keep
+    # truthful. So: a row when something moved, and otherwise a daily heartbeat.
+    stale = last_written is None or (moment - last_written) >= _HISTORY_HEARTBEAT
+    if moved or stale:
+        session.add(
+            BuyerPriceHistory(
+                buyer_id=buyer.id,
+                country_iso=quote.country_iso,
+                price_cents=quote.price_cents,
+                capacity=quote.capacity.value,
+                qty_wanted=quote.qty_wanted,
+                source=source,
+                seen_at=moment,
+            )
         )
-    )
 
 
 def _maybe_alert(

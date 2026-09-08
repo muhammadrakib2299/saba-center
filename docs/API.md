@@ -666,6 +666,22 @@ GET    /sales/export.csv         ?from=&to=&seller=   (no secrets; phones masked
                                  a column the table shows and the file omits being a file that
                                  describes a different window from the one it came from
 GET    /reports/reconciliation   sales without a sign-out, sign-outs without a sale
+GET    /reports/dashboard  ?tz_offset=&seller=  `seller` scopes the money exactly as
+                                 `/sales` does: a phone narrows to one connected account,
+                                 `here` is every account the app still holds, empty is every
+                                 sale on the books. It was always the last and said so
+                                 nowhere, while the chart beside the tiles asked for `here` —
+                                 so when an account was deleted, 809 of 941 sales stopped
+                                 being traceable and one screen reported $566.17 and $85.28
+                                 for the same thirty days. The screen sends the account it
+                                 follows                                             (§199)
+                           ?tz_offset=  minutes to **add** to UTC to reach the operator's
+                                 wall clock (Dhaka: 360), clamped to ±840. It decides where
+                                 *today* and *this week* begin. Without it the day is UTC's.
+                                 The tile said *today* and the query measured the last 24
+                                 hours, so five sales made the previous evening counted in
+                                 today's takings — 42 and $29.20 against 37 and $24.70, and
+                                 the gap widened through the day                     (§199)
 GET    /reports/dashboard        the tiles: sold today/week, unreviewed, money outstanding.
                                  `earned_*_cents` is what was **agreed** in the window;
                                  `verified_*_cents` is what the buyer has **confirmed**. The
@@ -704,8 +720,16 @@ PATCH  /sellers/{phone}          {label?, role?(prices|offers|both), active?} �
                                  which had no handle at all before
 POST   /sellers/{phone}/sync     → 202 task: re-check this account now (a whoami health
                                  check), recorded as its own sync run
-GET    /sellers/{phone}/sync-runs  ?page=&page_size=  this account's synchronisation history:
-                                 health checks, price pulls and scans it fed. Page[SyncRun]
+GET    /sellers/{phone}/sync-runs  ?kind=&exclude=&page=&page_size=  this account's
+                                 synchronisation history: health checks, price pulls and
+                                 scans it fed. Page[SyncRun]. `kind` and `exclude` are
+                                 comma-separated run kinds to keep or to drop. The price
+                                 cron books its run against whichever account it read
+                                 through, so it was 122 of one account's 160 runs, ten to
+                                 a page, and put the two health checks and four scans that
+                                 are about the account itself thirteen pages down. The
+                                 screen asks `exclude=price_sync` unless told otherwise
+                                                                                     (§197)
 POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error}]}. Everything a freshly
                                  connected account needs, queued in one go: `seller_sync`,
                                  `seller_conversation_scan` (which also attaches the price
@@ -744,6 +768,18 @@ GET    /sellers/{phone}/dialogs  bots, channels and groups this account can alre
                                  and can be pinned directly. 409 when the session is no
                                  longer authorised — a real error the picker draws, not an
                                  empty list a reader mistakes for "no bots"           (B13)
+                                 **Dials Telegram** and enumerates up to 500 dialogs —
+                                 the most flood-wait-prone call in the app. Reserved for
+                                 a connect, which has no scan yet, and for an operator
+                                 who explicitly asks to re-read                      (§197)
+GET    /sellers/{phone}/reachable  the same answer, read off the **latest scan** instead
+                                 of Telegram: the stored conversations that are a bot, a
+                                 channel or a group, in `DialogOut` shape, bots first,
+                                 then channels and groups by size. Private chats are not
+                                 listed — neither a buyer nor a price feed can ever be
+                                 one. Nothing is dialled, so a screen may open it on a
+                                 tab click; the picker reads this and offers *Read from
+                                 Telegram* for the chat joined since the last scan (§197)
 POST   /sellers/{phone}/attach   {peer_id, key, display_name, …} → create a buyer from one
                                  of those dialogs, with its identity pinned from the start
 POST   /sellers/{phone}/disconnect  forget it locally, keeping its record for a reconnect;
@@ -772,7 +808,16 @@ GET    /sellers/{phone}/conversations              ?q=&type=&scan_id=&page=&page
                                  searchable, type-filterable per-conversation rows (metadata,
                                  with the scan's `details` record). The **latest scan's** rows
                                  unless `scan_id` names another — the table used to answer
-                                 with every scan's rows stacked, 4 × 97 = 388
+                                 with every scan's rows stacked, 4 × 97 = 388.
+                                 **Newest activity first**, chats with none trailing. It
+                                 ordered by `id DESC`, and rows are stored in Telegram's
+                                 own newest-first order, so reversing it opened page 1 on
+                                 the account's most ancient dead group                (§197)
+                                 `type=group` answers **group *and* supergroup**. That
+                                 split is Telegram's own history, not a distinction the
+                                 operator makes, and every count beside the filter has
+                                 always added them: asking for `group` alone answered
+                                 13 of the 38 the number promised                     (§197)
 GET    /sellers/{phone}/conversations/{id}/messages  ?limit=50&before=&q=  one page of that
                                      chat, **read live from Telegram**, newest first:
                                      {conversation_id, title, items:[{id, at, outgoing,

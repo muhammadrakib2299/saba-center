@@ -277,12 +277,10 @@ export function SalesPage() {
   // the same definitions the table filter uses (`_status_clause` serves both) — so a tile and
   // the rows behind it can no longer disagree, which was the failure they were guarding
   // against by loading everything in the first place.
-  const shortfallCount = summary.data?.shortfall_count ?? 0;
-  const shortfallCents = summary.data?.shortfall_cents ?? 0;
-  // No shortfall and no quote are different facts. Reporting "every sale paid what was
-  // quoted" over a window where nothing carried a quote states a comparison that never
-  // happened — and a buyer paying under its own advertised rate would look identical.
-  const quotedCount = summary.data?.quoted_count ?? 0;
+  // `shortfall_count`, `shortfall_cents` and `quoted_count` are still on the summary and are
+  // no longer read here: the tile that showed them went in §199 (its answer was always
+  // $0.00). A sale credited under its quote is still marked — its row warms and its **Paid**
+  // figure prints amber, `underQuote` below — which is where it is worth seeing.
   // Inside the window is not the same as overdue, and both were counted as "pending".
   // A sale past its deadline is the one that needs a person; a sale still inside it is
   // just money that has not landed yet. Blocked is its own bucket and in neither: a sale the
@@ -708,20 +706,19 @@ export function SalesPage() {
                   : undefined
               }
             />
-            <Stat
-              label="Paid under quote"
-              value={money(shortfallCents)}
-              tone={shortfallCents > 0 ? "warn" : "good"}
-              icon={<Icon.Down size={13} {...ICON} />}
-              loading={summary.isLoading}
-              sub={
-                shortfallCount
-                  ? `${shortfallCount} sale${shortfallCount === 1 ? "" : "s"} credited less than quoted`
-                  : quotedCount === 0
-                    ? "no sale in this window carried a quote to compare"
-                    : `every sale paid what was quoted (${quotedCount} compared)`
-              }
-            />
+            {/* *Paid under quote* stood here and is gone at the operator's request
+                (2026-09-08, §199), for the same reason *Average sale* went before it: a tile
+                whose honest answer is always **$0.00** is a tile that has stopped being
+                read. Every one of the 797 sales on this installation that carried both a
+                quote and a payment was paid exactly what was quoted, so the tile spent a
+                fifth of the row saying *"every sale paid what was quoted"*.
+
+                The fact itself is not lost, and that is why this could go: a sale credited
+                under its quote still warms its own row and prints its **Paid** figure in
+                amber (`underQuote`, §171), which is where an operator would look anyway —
+                beside the sale it is about, rather than as a total of a thing that has not
+                happened. `shortfallCents` and `quotedCount` are computed above and still
+                feed that. */}
             {/* A refusal is money that will not come, and until D62 nothing wrote it, so this
                 tile would always have read zero. It is its own bucket: not pending (it is
                 over), not verified (nothing landed), and it must not hide inside either. */}

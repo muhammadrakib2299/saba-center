@@ -807,6 +807,7 @@ def live_run(
                 price_cents=offer.price_cents,
                 otp_received=bool(offer.otp_received),
                 handover_ack=offer.handover_ack_at is not None,
+                reviewed=offer.reviewed_at is not None,
                 sign_out_required=bool(offer.sign_out_required),
                 signed_out=bool(offer.signed_out),
                 contacted=offer.sent_at is not None,

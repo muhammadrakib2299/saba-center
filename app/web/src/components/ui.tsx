@@ -1166,16 +1166,31 @@ export function RelativeTime({ value }: { value: string | null }) {
      its own deadline arithmetic and says "overdue 48m". */
   const ahead = minutes < 0;
   const size = Math.abs(minutes);
-  const span =
-    size < 1
-      ? null
-      : size < 60
-        ? `${size}m`
-        : size < 60 * 24
-          ? `${Math.round(size / 60)}h`
-          : `${Math.round(size / 1440)}d`;
+  const span = spanOf(size);
   const label = span === null ? "just now" : ahead ? `in ${span}` : `${span} ago`;
   return <span title={then.toLocaleString()}>{label}</span>;
+}
+
+/** Minutes as the largest unit that still reads as a number a person can hold.
+ *
+ *  This stopped at days, and a chat last touched in 2020 read **2273d ago** — a figure
+ *  nobody converts in their head. The units above it are the ones a calendar has: a week
+ *  up to a month, a month up to a year, then years. Every screen in the app is fed by this,
+ *  so the account page's dead groups, Inventory's oldest imports and the Sales page's first
+ *  sale all stop counting in thousands of days at once. */
+function spanOf(minutes: number): string | null {
+  if (minutes < 1) return null;
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.round(minutes / 1440);
+  if (days < 14) return `${days}d`;
+  if (days < 60) return `${Math.round(days / 7)}w`;
+  if (days < 365) return `${Math.round(days / 30)}mo`;
+  const years = days / 365;
+  // 18 months is "1.5y", not "2y" — a half is the one decimal worth carrying, and only
+  // while the number is small enough for it to mean anything.
+  return years < 10 ? `${(Math.round(years * 2) / 2).toString()}y` : `${Math.round(years)}y`;
 }
 
 /** Age in seconds, coloured by how stale it is. Price freshness lives or dies on this. */

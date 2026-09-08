@@ -63,8 +63,23 @@ def check_proxies(
 
 
 @router.get("/reports/dashboard", response_model=dict)
-def dashboard(session: Session = Depends(db_session), _: str = Depends(require_operator)) -> dict:
-    return reporting.dashboard(session)
+def dashboard(
+    tz_offset: int = 0,
+    seller: str = "",
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> dict:
+    """`tz_offset` is minutes to add to UTC to reach the operator's wall clock (Dhaka: 360).
+
+    Without it the server can only measure a rolling window, and a tile that says *today* has
+    to mean a calendar day or stop saying it (§199).
+
+    `seller` scopes the money the way `/sales` does: a phone, `here` for every account the app
+    still holds, or empty for every sale on the books. The screen sends the account it is
+    following, so its tiles and the Sales page they link to count the same population."""
+    return reporting.dashboard(
+        session, tz_offset_minutes=max(-840, min(840, tz_offset)), seller=seller.strip()
+    )
 
 
 @router.get("/reports/decay", response_model=dict)

@@ -16981,3 +16981,402 @@ reload is enough, no second restart.
 
 **Left open.** The full `pytest -q` gate, still owed since Phase 4 and now owed for three
 changes rather than two. It wants the browser closed: 0.6 GB free with the app and Chrome up.
+
+
+## 197 · 2026-09-08 — The connected-account page, read end to end
+
+The operator asked for the four tabs of `/profile/8801611345818` to be walked, understood and
+fixed — bugs, gaps, duplicated sections, and the look of it — on the grounds that this page
+touches prices, buyers, sales, inventory and the dashboard, so what is fixed here is fixed in
+several places at once. That turned out to be exactly right, though not for the reason expected:
+the largest fault was a counter that five screens read.
+
+### What was on the screen, and what was in the database
+
+The Overview said **Chats 0 · Bots 0 · Groups 0 · Channels 0**. Below it, *Buyers it reaches*
+listed four bots and *Buyer history on record* said **2,387 messages · 1,281 posts**. An account
+with no chats does not have four bots.
+
+The database said: scan 22, completed 09:55, **89 conversations — 14 people, 9 bots, 13 groups,
+25 supergroups, 28 channels**. The scan had been right all along.
+
+### The counters — three faults in a row
+
+| Where | What |
+|---|---|
+| `worker.py::_seller_conversation_rescan` | the hourly pass enqueued `store_details: False`, so `_store_results` wrote the tallies onto the scan row and **no `AccountConversation` rows at all** |
+| `conversations.py::refresh_seller_dialogs` | counted rows `WHERE scan_id = <that scan>`, found none, and wrote `{total: 0, private: 0, bots: 0, …}` over what an earlier, detailed scan had got right |
+| `schemas.py::SellerOut.from_row` | `conversations_total`, the parameter meant to carry the true count, was **never passed by anybody** — `grep` across the whole repo returns its definition and its one use, both inside the same function. So `conversations` fell back to the same zeroed blob |
+
+So every hour, on the hour, the app read an account's chat list and then erased what it knew
+about it. Five screens read the result:
+
+* the account page's four stat tiles;
+* **Unread** and **Archived** on its Health panel;
+* the Conversations tab's count badge — absent, because `0` is falsy;
+* the accounts page header (*0 conversations*) and all four figures on every card;
+* the delete dialog, which promised *its **0** scanned conversations* would go. That one is
+  worse than wrong: it is a safety sentence that told the operator nothing would be lost.
+
+**The fix, in three parts.** The hourly pass keeps its rows — it is the *only* thing that
+refreshes the Conversations tab, the export and the picker, and asking for no rows it refreshed
+none of them while still spending a dialog read an hour. `refresh_seller_dialogs` falls back to
+the scan's own tally columns when a scan left no rows, and **keeps** the previous unread and
+archived rather than replacing them with a zero: neither has a column on the scan, so a
+details-less scan cannot know them, and `0` reads as *nothing is unread*, which is a different
+claim from *not counted this time*. A genuinely empty account still reads zero. And
+`count_for_owner` counts the stored rows, which `_to_out` now passes, so `conversations` means
+what its name says and the delete dialog counts what will actually go.
+
+### The chat list opened on 2020
+
+`page_seller_conversations` ordered by `id DESC`. Rows are inserted in Telegram's own
+`iter_dialogs` order, which is already newest-first, so reversing it put the oldest first: page 1
+of 89 chats was *Bot Father* (last active 2020), then four university group chats. Ordering is
+now newest-activity-first with a null test ahead of it — `NULLS LAST` says the same thing but is
+not portable — and `all_conversations`, which the export reads, follows, so the file and the
+screen tell the same story.
+
+### A tab click dialled Telegram
+
+**Bots & channels** read `GET /sellers/{phone}/dialogs`, which opens the account, calls
+`whoami`, and iterates up to 500 dialogs — the most flood-wait-prone call in the app, fired by
+clicking a tab. It was redrawing a list the hourly scan had already written down, and which the
+Conversations tab *beside it* was already drawing from the record.
+
+`GET /sellers/{phone}/reachable` reads the scan and answers in the same `DialogOut` shape. The
+tab reads it, says on screen that nothing was dialled, and keeps **Read from Telegram** for the
+operator who has just joined a channel and does not want to wait an hour. `/dialogs` stays for
+the connect flow, which has no scan yet.
+
+### Seven smaller ones
+
+| | |
+|---|---|
+| *Add buyer* on the four buyers this account talks to daily | only `feed` suppressed the button; `already` — computed two lines above, and used for the **known** pill — did not. The most prominent control on the tab, on four rows where pressing it can only answer *already a buyer* |
+| `2273d ago` | `RelativeTime` had no unit above days. Weeks, months and years added, with a half-year kept while the number is small enough to mean something. **This reads across every page in the app** |
+| two meanings could not be asked for | `full` and `secret_required` had a label in `MEANING_LABEL` and a colour in `KIND_TONE` but no chip in `KIND_OPTIONS`, so *country full* (13 messages here) and *password asked* (4) could be reached only by scrolling past 2,370 others |
+| the tab badge disagreed with the panel under it | `3668` (messages + posts) over a panel headed `2,387` (messages). The badge counts messages now, and *Bots & channels* got the badge it never had |
+| `0 members` | Telegram declining to say a group's size arrives as `0` as often as `null`. Both read `—` |
+| *Groups 38* showed 13 | the filter asked `type=group` while every count beside it — the breakdown, the picker's *Group* tab, `dialogs["groups"]` — meant group **and** supergroup. The server answers both for `group`; the separate *Supergroups* chip is gone, because that split is Telegram's own history and not a distinction the operator makes |
+| one balance reply filled the screen | a two-line clamp had cut it at "Account ID", which is the half that says nothing, so the clamp came off entirely. Both are the same mistake from opposite ends. Six lines, and *Show the whole message* |
+
+### The duplicates, and the layout
+
+The operator asked for duplicated sections to be reduced, and there were two.
+
+**Two panels became one.** *Buyers it reaches* listed four buyers with country counts and active
+pills. *Buyer history on record*, a screen below, listed the same four with message counts and
+sold/received/refused pills, and the price channels underneath. Either alone answers half of *is
+this account earning through this buyer*, so the operator read both and joined them by eye.
+**Buyers and price feeds** is one row per buyer carrying all of it, with the channels below, and
+the *Update* action and the top-up cadence where they were. A buyer with a record but no scanned
+route is still listed, marked as such.
+
+**Four tiles became a strip.** Four full-height `Stat` tiles for four small numbers cost a whole
+row of the screen, restated the account card on the page before it, and led nowhere. One panel of
+five compact facts — **People** was missing entirely — each a button that opens the Conversations
+tab already filtered to itself. Clicking *Bots 9* and landing on all 89 chats is a click that did
+nothing, so the type filter lifted out of that tab and into the page.
+
+Also: **Health** narrowed to a 360px column so the buyers panel gets the width it needs;
+**Sync history** stopped being a price-cron log — the cron runs every minute and books its run
+against whichever account it read through, so it was **122 of this account's 160 runs**, ten to a
+page, which put the two health checks and four conversation scans thirteen pages down. *This
+account* is the default reading and *Everything* is one click. And the picker fills its panel
+instead of scrolling inside a 360px window on a page that was two-thirds empty below it.
+
+### Verified
+
+```
+tests/test_an_hourly_scan_stops_zeroing_the_account_it_read.py   8 passed  (new)
+ruff check · ruff format                                         clean, 94 files
+tsc -b --noEmit                                                  clean
+vite build                                                       built in 8.75 s
+docs gate (test_docs_match_the_build.py)                         5 passed
+```
+
+The docs gate earned its keep: it failed the moment `/sellers/{phone}/reachable` existed and
+`docs/API.md` did not mention it.
+
+**One of the eight was red first, for the right reason.** The paging assertion on the new
+ordering was written expecting the chat with no `last_activity_at` to sort with the oldest; it
+sorts *after* them, which is what the null test is for and what the test now says.
+
+### The restart, and what is owed
+
+The app was restarted at 16:36 to load the server changes (PID 14608, started as
+`.venv\Scripts\python.exe -m app.server.cli serve`, no `--open`). **The restart locked the
+vault**, and the sign-in page asks for the passphrase as well as the password — the operator's
+to type. The frontend was confirmed on screen before the restart, `dist/` being read from disk:
+the breakdown strip, the merged buyers panel, the corrected tab badge, and *90 on record since
+2w ago* where it had said *16d ago*. The counters themselves are proven by their tests and are
+owed a look.
+
+
+## 198 · 2026-09-08 — The Dashboard and Inventory, read against the database
+
+The operator asked for these two screens to be walked end to end the way §197 walked the
+account page, and then for the harder question: how the selling gets more automatic. The vault
+was locked for the first half of it, so **every claim below was first checked against
+`data/app.db` directly and then confirmed on screen** once the passphrase was in. Some of what
+the source alone suggested turned out to be wrong, and that is recorded here too.
+
+### The console asked the operator to review its own successes
+
+`RunConsole.tsx`:
+
+```ts
+const needsReading =
+  !read && !offer.dry_run && (offer.verdict === "unknown" || offer.state === "needs_attention");
+```
+
+The server's count of the same thing has had a third clause since **D29**:
+
+```py
+Offer.verdict == Verdict.UNKNOWN,
+Offer.reviewed_at.is_(None),
+# A receipt reads `unknown` by design (D29); it is not an unread reply.
+Offer.handover_ack_at.is_(None),
+```
+
+A buyer's receipt — *"Account Received completed … Sell price: 0.90 USD ✓ … Country wait time:
+18 hrs"* — matches no marker, so it classifies as `unknown`. That is deliberate: the money is
+written from `handover_ack_at` and the parsed price, not from a marker. The dashboard has known
+this for months. The console did not, so **Mark as read** sat on every successful hand-over —
+eleven of them on run #6 alone — and pressing it moved no number anywhere, because the count it
+appeared to be reducing had already excluded them.
+
+**Three offers in the operator's database carry a `reviewed_at` spent that way** (#1222, #1226,
+#1229). Somebody did press it, three times, for nothing.
+
+`handover_ack` was on the payload the whole time and unused. `reviewed` is new: the console
+tracked only a local flag, so a reload re-armed the button on an offer already read.
+
+### The importer destroyed the operator's note
+
+`importing.py::_note_prior_handover`, one line:
+
+```py
+account.notes = note
+```
+
+A number the record already knows was handed over comes back from an import with
+*"Handed over before: TG GET refused it on 2026-09-05 20:09Z…"* on its note. That warning is
+worth having. Assigning it is not: a number that comes back after a sale is exactly the kind
+somebody had already written *"hold for the Dhaka client"* about, and the warning arrived by
+deleting it, with only the audit log holding what was replaced. Both notes in this database are
+machine-written, which is the same fact from the other side.
+
+Appended now, warning first because it is the news, and a second import replaces the machine
+line rather than stacking a third copy of it.
+
+### "Unread 47,928"
+
+§197 made the connected account's chat counters true, and the first thing the true numbers
+showed was that one of them is not a fact anybody can act on. `unread` is the sum of every
+chat's own count:
+
+```
+24,012  supergroup  DIU CSE Department
+15,304  supergroup  বাস যখন মিরপুরের গলিতে (archived)
+ 2,257  channel     TG-Liои sаlеs (archived)
+```
+
+Of the 41 chats holding anything, almost all are archived noise from a life this account had
+before it sold anything. **"41 chats"** is the same truth at a size a person can hold; the total
+is on the tooltip. `unread_chats` is counted beside `unread` rather than replacing it.
+
+### Two dead-end clicks on the dashboard
+
+*Needs attention* counts **offers** — flagged in a run, replies nobody has read — and sent the
+operator to `/inventory`, an unfiltered list of **accounts**, which cannot filter by either. It
+goes to the runs board now, where both live.
+
+*Where the money is* ranks ten countries by what the stock in them is worth, and not one bar was
+clickable — while every slice of the donut in the column beside it deep-links. Its own action
+button, **Plan a run**, went to the same unfiltered page. A bar now opens Inventory on its own
+country's sellable stock, which is the run it was recommending. `HBars` grew an `onBar` to match
+`Donut`'s `onSlice`, rendered as a real `<button>` so it answers the keyboard.
+
+### The drawer: a note at last, and two sections called Device
+
+The account drawer had **twelve sections in one scroll**, two of them named **Devices** and
+**Device** — same fingerprint glyph, five sections apart, and not two views of one thing: the
+first is *who else is holding this account right now*, which is what stops a sale, and the
+second is *the machine we tell Telegram we are*. They are **Signed in elsewhere** and
+**Device we present** now.
+
+And the drawer is where an account is actually studied — seven readiness checks, the exit, the
+other devices, where it came from — and it was the one place you could not write down what you
+concluded. It has a **Note** now, under the identity, because a note is about the whole account
+rather than any one section below it.
+
+That matters more than it sounds, because of what the live reading found:
+
+```
+localStorage["tgsell.table.inventory"] = {"hidden":["notes"], …}
+```
+
+**The Note column was switched off on this machine.** The operator asked to think about a column
+that was not on the screen, and nothing had told them it had gone.
+
+### What was inferred from the source and was wrong
+
+Recorded because the correction is the useful part.
+
+* *"Nothing on the dashboard says what is in flight."* It does — *What is in the way* carries
+  **"18 sale(s) worth $14.65 are inside the buyer's verification window."**
+* *"A run reports twelve unknowns over twelve receipts."* The **database column** does. No
+  screen draws it: `booked` was added in §131 and both the Runs board and the console header use
+  it — *"12/12 sold · $10.80"*. A `received` count was written for `LiveRunOut` and then
+  **removed**, because `booked` already answers it and a field nothing uses is not worth having.
+* *"The dashboard flags every receipt as an unread reply."* It counts **1**, which is right:
+  offer #1214, `- Checking code..`, the one reply that genuinely matched nothing.
+
+### How the automated selling actually runs
+
+Worth writing down, because the counters read worse than the machine behaves:
+
+```
+5 live runs · 25 accounts handed over
+   3 failed at pre-flight (dead exit, revoked session)      1 duplicate
+  21 received, priced and given a deadline
+  18 sales pending $14.65 · 3 credited so far
+```
+
+The 26 markers cover duplicate · blocked · needs_2fa · country_full · failed · rejected · sold.
+There is no `received` marker and there does not need to be one: `parse_event` lifts the price,
+the phone and the verification window straight out of the buyer's own format, and settlement
+runs off `handover_ack_at`. The only thing wrong with the flow was the console asking for a
+review of it.
+
+### Verified
+
+```
+tests/test_a_receipt_is_not_a_reply_nobody_read.py      6 passed  (new)
+tests/test_an_hourly_scan_stops_zeroing_the_account…    8 passed  (§197, updated)
+ruff check · ruff format                                clean, 94 files
+tsc -b --noEmit · vite build                            clean
+```
+
+Two §197 tests and one D63 test were updated for `unread_chats` — the dict they assert is
+exact, which is why they caught the new key rather than ignoring it.
+
+**And the gate owed since Phase 4 is closed:** a full `pytest -q` passed at 17:20, every test,
+with the browser open.
+
+
+## 199 · 2026-09-08 — "Today" meant the last twenty-four hours
+
+Two things the operator asked for while reading the screens.
+
+### The dashboard was counting yesterday evening as today
+
+**Received today $29.20 · Sold today 42 · This week, received 281 · $194.05.** Every figure
+was arithmetically correct and none of them meant what it said. `reporting.dashboard` measured
+`utcnow() - timedelta(days=1)` and the tile called it *today*.
+
+At 17:50 on the operator's clock — Dhaka, UTC+6 — that window reached back to 17:50 the
+previous evening, and five sales made between 21:30 and 23:18 the night before were inside it:
+
+```
+rolling 24h        sold=42   received=$29.20   ← what the tile showed
+today, +06         sold=37   received=$24.70   ← what "today" means
+
+#900 +584247257501  $0.90  2026-09-07T15:30Z = Sep 07 21:30 local
+#901 +584249712518  $0.90  2026-09-07T15:30Z = Sep 07 21:30 local
+#908 +584242310869  $0.90  2026-09-07T16:04Z = Sep 07 22:04 local
+#909 +584141885810  $0.90  2026-09-07T17:18Z = Sep 07 23:18 local
+#910 +584148362589  $0.90  2026-09-07T17:18Z = Sep 07 23:18 local
+```
+
+The error grows through the day: at eleven at night the tile carries most of a second day, and
+it is largest exactly when the operator is most likely to be reading it to decide whether to
+stop. *This week* had the same fault — seven times twenty-four hours, not seven days.
+
+A rolling window is a fine thing to measure. It is not what the word *today* promises, and the
+server could not have known where midnight was: it has no idea where the operator is. So the
+browser tells it. `GET /reports/dashboard?tz_offset=<minutes>` takes the offset to *add* to UTC
+to reach the wall clock (Dhaka is 360; `getTimezoneOffset` counts the other way, hence the sign
+flip in the client), clamps it to ±14 hours, and the boundaries become real midnights. Omitting
+it still answers — the day is then UTC's, which is the honest fallback for a caller that has
+not said where it is.
+
+### The dashboard was counting somebody else's money
+
+Found by the operator, who compared the Profile page against the Dashboard and said the second
+one was wrong. It was, and not in the way it looked.
+
+At 18:08 they deleted the second connected account. `sellers.delete_account` keeps a deleted
+account's sales on purpose — *"a run or an offer is the ledger's fact"* — so the money stayed on
+the books, and **809 of 941 offers lost their `seller_account_id` with the account**. That is by
+design: `earned_here` reads `NULL` as *"not traceable to an account this app still holds"*,
+which is a true and useful thing for a page to say.
+
+What was not by design is that **one screen then answered the same question two ways**:
+
+```
+LAST 30 DAYS
+  the tiles   (no seller filter at all)     941 sales   $566.17
+  the chart   (asked for seller=here, §175) 132 sales   $ 85.28
+  the gap     (no account on record)        809 sales   $480.89
+```
+
+Seven times apart, on the same panel row, neither labelled. While every account still existed
+the two agreed exactly, which is why it had never shown: the divergence was created by the
+delete, twelve minutes before it was reported.
+
+**The operator's call was that the Dashboard should follow the account it sells through**, the
+way the Sales page has since §175. So `/reports/dashboard` takes a `seller` — a phone, `here`
+for every account the app still holds, or empty for every sale on the books — and the screen
+sends the account it is following, computed with the same `effectiveDefault` the Sales page
+uses. The chart, its 30-day hint and the tiles are one population again:
+
+```
+Md. Rakib          sold today 22   received $14.65   week 72 · $46.60
+every held account sold today 22   received $14.65   week 72 · $46.60
+everything (old)   sold today 37   received $24.70   week 268 · $182.95
+```
+
+The report can still answer about everything — omitting `seller` does exactly what it always
+did. It is the screen that stopped asking that way, not the ledger that lost the ability.
+
+*A first pass took the other branch* — count everything, and name the untraceable part in the
+tile's breakdown — and was reverted when the operator said the Dashboard should read like the
+Sales page. Recorded because the discarded version is a reasonable reading of the same facts
+and someone will propose it again.
+
+### The revenue chart was drawing one page of sales
+
+Found while looking at the same panel. `recentSales` fetched `page_size: 200` and bucketed the
+rows in the browser, so the chart, its footer and the week-over-week badge were all built from
+**a truncated page** the moment a fortnight held more than two hundred sales. The footer said
+so and nobody read it — *"200 sold in 14 days"*, exactly the limit — on a screen whose own tile
+claimed 281 in seven days.
+
+`/sales/summary` has returned a per-day series all along, over the whole window and by the same
+definitions the table filter uses. The chart reads that now, the badge is computed off the same
+fourteen buckets it draws, and one fewer two-hundred-row fetch happens on every dashboard load.
+
+That badge is worth naming on its own: it read **↗2794%**, because it summed a page scoped to
+the accounts still held and printed the result on a headline counting every sale ever booked.
+
+### *Paid under quote* is gone
+
+Removed at the operator's request, for the same reason *Average sale* went before it: a tile
+whose honest answer is always **$0.00** has stopped being read. All 797 sales on this
+installation that carried both a quote and a payment were paid exactly what was quoted, so a
+fifth of the tile row said *"every sale paid what was quoted (39 compared)"*.
+
+The fact is not lost, which is why the tile could go: a sale credited under its quote still
+warms its own row and prints its **Paid** figure in amber (`underQuote`, §171) — beside the
+sale it is about, rather than as the total of a thing that has not happened. The three summary
+fields stay on the API; nothing on this page reads them now.
+
+### Verified
+
+```
+tests/test_today_means_today_on_the_operators_clock.py   3 passed  (new)
+ruff check · ruff format · tsc -b · vite build           clean
+```

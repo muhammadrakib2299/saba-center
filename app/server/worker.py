@@ -607,10 +607,16 @@ def _seller_conversation_rescan(_payload: dict[str, Any]) -> dict[str, Any]:
                 scan = create_seller_scan(session, row.id)
             except ConflictError:
                 continue
+            # `store_details` — the hourly pass is the *only* thing that refreshes the
+            # Conversations tab, the export and the picker, and asked not to keep its rows
+            # it refreshed none of them: it spent a dialog read an hour and left the table
+            # showing whatever the last hand-pressed *Rescan* had found. Worse, the counts
+            # it wrote afterwards were counted off rows it had not stored, so every hour it
+            # reset an account's Chats · Bots · Groups · Channels to zero.
             enqueue(
                 session,
                 "seller_conversation_scan",
-                {"scan_id": scan.id, "store_details": False},
+                {"scan_id": scan.id, "store_details": True},
             )
             queued.append(row.phone)
     return {"queued": queued}

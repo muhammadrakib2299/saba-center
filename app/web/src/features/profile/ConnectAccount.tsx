@@ -768,10 +768,28 @@ function recognizeBuyer(dialog: Dialog, buyers: BuyerSummary[]): Recognition | n
 export function DialogPicker({
   phone,
   initial,
+  source = "live",
+  bounded = true,
   onReconnect,
 }: {
   phone: string;
   initial?: Dialog[];
+  /**
+   * Where the list comes from before anyone asks for anything.
+   *
+   * `"live"` dials the account and enumerates up to 500 conversations — the most
+   * flood-wait-prone call in the app. That is the right thing during a connect, where there
+   * is no scan yet, and it is the wrong thing on a tab: clicking *Bots & channels* was
+   * spending that call to redraw a list the hourly scan had already written down, and the
+   * Conversations tab beside it was already drawing from the record.
+   *
+   * `"stored"` reads the scan. A *Read from Telegram* button is still there for the operator
+   * who has just joined a channel and does not want to wait an hour for it.
+   */
+  source?: "live" | "stored";
+  /** Cap the list at 360px and scroll it internally — right in a modal, wrong in a panel
+   *  on a page that scrolls perfectly well by itself. */
+  bounded?: boolean;
   /** Called from the dead-session error state, so the operator can fix it in place. */
   onReconnect?: (phone: string) => void;
 }) {
@@ -781,11 +799,12 @@ export function DialogPicker({
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<"all" | "bot" | "channel" | "group">("all");
   const [buyerFor, setBuyerFor] = useState<Record<number, string>>({});
+  const [live, setLive] = useState(source === "live");
 
   const dialogs = useQuery({
-    queryKey: ["seller-dialogs", phone],
-    queryFn: () => api.sellerDialogs(phone),
-    initialData: initial,
+    queryKey: live ? ["seller-dialogs", phone] : ["seller-reachable", phone],
+    queryFn: () => (live ? api.sellerDialogs(phone) : api.sellerReachable(phone)),
+    initialData: live ? initial : undefined,
     staleTime: 60_000,
   });
   const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers(false) });
@@ -981,13 +1000,26 @@ export function DialogPicker({
         <Button
           variant="ghost"
           className="ml-auto"
-          onClick={() => dialogs.refetch()}
+          onClick={() => (live ? dialogs.refetch() : setLive(true))}
           loading={dialogs.isFetching}
+          title={
+            live
+              ? "Ask Telegram for this account's chat list again"
+              : "Ask Telegram directly. Use it when you have just joined a channel — the record catches up on its own within the hour."
+          }
         >
           <Icon.Refresh size={13} />
-          Refresh
+          {live ? "Refresh" : "Read from Telegram"}
         </Button>
       </div>
+
+      {!live && (
+        <p className="flex items-center gap-1.5 text-[11px] text-faint">
+          <Icon.History size={11} />
+          From this account's chat list on record, re-read every hour. Nothing was dialled to
+          draw this.
+        </p>
+      )}
 
       {recognized.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-[6px] border border-accent/30 bg-accent-soft px-3 py-2">
@@ -1017,13 +1049,25 @@ export function DialogPicker({
         </div>
       )}
 
-      <div className="max-h-[360px] overflow-auto rounded-[6px] border border-line">
+      <div className={cx("rounded-[6px] border border-line", bounded && "max-h-[360px] overflow-auto")}>
         {filtered.length === 0 ? (
           <EmptyState
-            title="Nothing matches"
-            hint="Only bots, channels and groups are listed — private chats are skipped."
+            title={counts.all === 0 && !live ? "This account's chats have not been read yet" : "Nothing matches"}
+            hint={
+              counts.all === 0 && !live
+                ? "The list is read every hour on its own. Read from Telegram now if you would rather not wait."
+                : "Only bots, channels and groups are listed — private chats are skipped."
+            }
             icon={<Icon.Search size={18} />}
             compact
+            action={
+              counts.all === 0 && !live ? (
+                <Button variant="primary" onClick={() => setLive(true)}>
+                  <Icon.Refresh size={13} />
+                  Read from Telegram
+                </Button>
+              ) : undefined
+            }
           />
         ) : (
           <ul>
@@ -1079,7 +1123,7 @@ export function DialogPicker({
                   {/* The select is boxed rather than given a width class: `selectClass`
                       already carries `w-full`, and a second width utility on the same
                       element is a coin toss over which one the stylesheet emits last. */}
-                  {needsBuyer && !feed && (
+                  {needsBuyer && !already && (
                     <div className="w-[160px] shrink-0">
                       <select
                         value={chosen}
@@ -1101,7 +1145,12 @@ export function DialogPicker({
                     </div>
                   )}
 
-                  {!feed && (
+                  {/* `already` covers a peer that is a buyer as well as one that is a feed.
+                      Only `feed` used to suppress this, so the four buyers this account
+                      talks to every day each carried a **known** pill and a live *Add
+                      buyer* beside it — the most prominent control on the tab, on four rows
+                      where pressing it can only answer *already a buyer*. */}
+                  {!already && (
                     <Button
                       variant={needsBuyer ? "default" : "primary"}
                       className="shrink-0"

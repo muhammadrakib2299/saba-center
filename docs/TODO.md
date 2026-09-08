@@ -7,7 +7,41 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-08, 14:50 local**. §196 — **the Sold tab was sorted by the wrong date**:
+Last updated: **2026-09-08, 19:00 local**. §199 — **"today" meant the last twenty-four hours**:
+the dashboard's *Received today · Sold today* tile measured `utcnow() - 1 day` and called it
+today, so at 17:50 on the operator's clock it carried five sales made between 21:30 and 23:18
+the night before — **42 and $29.20** where the day itself held **37 and $24.70**, the error
+widening every hour until midnight. The browser sends its own UTC offset now
+(`GET /reports/dashboard?tz_offset=`), and *this week* is seven days rather than 7×24h. The
+**Paid under quote** tile went from the Sales page at the operator's request: all 797 sales
+carrying both a quote and a payment were paid what was quoted, so its honest answer was always
+$0.00 — a sale credited under its quote still warms its row and prints its *Paid* in amber.
+§198 — **the Dashboard and Inventory, read against
+the database**: the run console offered *Mark as read* on every successful hand-over, because it
+tested the verdict and not the receipt — the server's own count has excluded an acknowledged
+offer since **D29**, and three offers carry a `reviewed_at` spent on a button that changed
+nothing; the importer's *"Handed over before…"* warning was **assigned** to `account.notes`,
+destroying whatever the operator had written; *Unread* on a connected account read **47,928**
+(the sum of every chat's count, 24,012 of it one university supergroup) and now reads *41
+chats*; the dashboard's *Needs attention* tile counted **offers** and linked to an unfiltered
+list of **accounts**, and its ten country bars were inert while the donut beside them
+deep-linked every slice; the account drawer had two sections called **Devices** and **Device**
+under one glyph, and no note field at all — which mattered because the Note *column* was
+switched off in this machine's `localStorage` and nothing said so. **Still open from §198:** the
+drawer's twelve sections want tabs, its fingerprint is a raw `tz_offset`/`perf_cat` dump, and
+the Dashboard still scrolls where §197 made the account page fill the window.
+§197 — **the connected-account page, read end to end**: eleven bugs, of which the largest was
+that **every hour the app read an account's chat list and then erased what it knew about it** —
+the hourly rescan stored no rows, the counter refresh counted rows *of that scan* and wrote
+seven zeros, and `conversations_total` was a parameter nobody ever passed, so five screens said
+`0 0 0 0` about an account holding 89 chats and the delete dialog promised *"its 0 scanned
+conversations"* would go. Also: the chat list opened on 2020 (`id DESC` over rows stored
+newest-first); clicking *Bots & channels* dialled Telegram for up to 500 dialogs the scan
+already held (new `GET /sellers/{phone}/reachable`); *Add buyer* was offered on buyers that
+already were; `RelativeTime` stopped at days (**2273d ago** — fixed app-wide); two message
+meanings had no filter chip; *Groups 38* showed 13. Two duplicated panels became one, four
+stat tiles became a clickable strip, and every tab got a URL, a full-window height and flush
+edges. §196 — **the Sold tab was sorted by the wrong date**:
 Inventory carries two — `imported_at`, when a number arrived, and `sales.sold_at`, when it left —
 and every tab defaulted to the first, so on the one tab that is a ledger the newest sales drew
 third and fourth beneath numbers sold two days earlier. It is a **server** sort key

@@ -442,8 +442,13 @@ export const api = {
     request<FirstSync>(
       `/sellers/${encodeURIComponent(phone)}/first-sync${qs({ tasks: taskIds.join(",") })}`,
     ),
-  sellerSyncRuns: (phone: string, page = 1, page_size = 50) =>
-    request<Page<SyncRun>>(`/sellers/${encodeURIComponent(phone)}/sync-runs${qs({ page, page_size })}`),
+  /** This account's run history. `exclude` drops run kinds: one connected account had 160
+   *  runs of which 122 were the price cron, which merely *used* the account, so the health
+   *  checks and scans that say whether the account itself is well sat thirteen pages down. */
+  sellerSyncRuns: (
+    phone: string,
+    params: { kind?: string; exclude?: string; page?: number; page_size?: number } = {},
+  ) => request<Page<SyncRun>>(`/sellers/${encodeURIComponent(phone)}/sync-runs${qs(params)}`),
   /** The buyer record for one account: its buyer-bot conversations and the posts of the price
    *  channels it follows — how much is on record, from whom, and how far back. */
   sellerHistory: (phone: string) =>
@@ -547,7 +552,12 @@ export const api = {
     }),
   sellerCancel: (login_id: string) =>
     request<Record<string, string>>(`/sellers/login/${login_id}/cancel`, { method: "POST" }),
+  /** Dials Telegram and enumerates up to 500 conversations — the most flood-wait-prone call
+   *  in the app. Only for a connect, where there is no scan yet, or an explicit re-read. */
   sellerDialogs: (phone: string) => request<Dialog[]>(`/sellers/${encodeURIComponent(phone)}/dialogs`),
+  /** The same answer, off the latest scan. Nothing is dialled, so a screen may open it. */
+  sellerReachable: (phone: string) =>
+    request<Dialog[]>(`/sellers/${encodeURIComponent(phone)}/reachable`),
   sellerAttach: (phone: string, body: AttachRequest) =>
     request<AttachResult>(`/sellers/${encodeURIComponent(phone)}/attach`, {
       method: "POST",
@@ -724,7 +734,13 @@ export const api = {
     page_size?: number;
   }) => request<Page<AuditRow>>(`/audit${qs(params)}`),
   auditActions: () => request<string[]>("/audit/actions"),
-  dashboard: () => request<DashboardOut>("/reports/dashboard"),
+  /** The operator's own offset from UTC decides where *today* begins (`getTimezoneOffset`
+   *  counts the other way, hence the sign flip), and `seller` scopes the money the way the
+   *  Sales page scopes it — a phone, `here`, or omitted for every sale on the books. */
+  dashboard: (seller?: string) =>
+    request<DashboardOut>(
+      `/reports/dashboard${qs({ tz_offset: -new Date().getTimezoneOffset(), seller })}`,
+    ),
   reconciliation: () => request<ReconciliationOut>("/reports/reconciliation"),
   backup: () => request<Task>("/backup", { method: "POST" }),
 
@@ -1192,13 +1208,20 @@ export type AccountEvent = {
   detail: Record<string, unknown> | null;
 };
 
+/** The chat-list snapshot the latest scan wrote. `unread` is the sum of every chat's own
+ *  unread count and `unread_chats` is how many chats hold anything — the second is the one a
+ *  person can act on, because the first is dominated by whatever supergroup someone was
+ *  added to and never read (§198). */
 export type DialogCounts = {
   private?: number;
   bots?: number;
   groups?: number;
   channels?: number;
   archived?: number;
+  /** Every chat's unread count, added together. */
   unread?: number;
+  /** How many chats hold anything unread — the one a person can act on. */
+  unread_chats?: number;
   total?: number;
 };
 
@@ -2149,7 +2172,11 @@ export type LiveOffer = {
   quoted_price_cents: number | null;
   price_cents: number | null;
   otp_received: boolean;
+  /** The buyer named this number back to us — it is holding the account (**D29**), and the
+   *  reply that said so is a receipt rather than something nobody could read. */
   handover_ack: boolean;
+  /** Whether somebody has already said they read this one (`offers.reviewed_at`). */
+  reviewed: boolean;
   sign_out_required: boolean;
   signed_out: boolean;
   /** Whether a message ever reached the buyer about this account. */

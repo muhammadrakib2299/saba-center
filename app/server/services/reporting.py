@@ -91,27 +91,68 @@ def otp_success(session: Session) -> list[dict]:
     ]
 
 
-def _adjustments_since(session: Session, since) -> int:
+def _adjustments_since(session: Session, since, scope=None) -> int:
     """Signed total of the corrections against sales in a window (**B19**).
 
     Everything the dashboard reports as money has to agree with `/sales/summary`, which has
     always netted these off. It did not, so a correction the operator recorded on the Sales
     screen left the dashboard still quoting the buyer's original figure.
     """
-    return int(
-        session.scalar(
-            select(func.coalesce(func.sum(SaleAdjustment.delta_cents), 0))
-            .join(Sale, Sale.id == SaleAdjustment.sale_id)
-            .where(Sale.sold_at >= since)
-        )
-        or 0
+    stmt = (
+        select(func.coalesce(func.sum(SaleAdjustment.delta_cents), 0))
+        .join(Sale, Sale.id == SaleAdjustment.sale_id)
+        .where(Sale.sold_at >= since)
     )
+    # A correction belongs to the same account as the sale it corrects, so it is narrowed
+    # with it — otherwise a scoped tile would net off adjustments made against somebody
+    # else's sales (§199).
+    if scope is not None:
+        stmt = stmt.where(scope)
+    return int(session.scalar(stmt) or 0)
 
 
-def dashboard(session: Session) -> dict:
-    """What the operator should see before deciding what to do next."""
-    day_ago = utcnow() - timedelta(days=1)
-    week_ago = utcnow() - timedelta(days=7)
+def dashboard(session: Session, *, tz_offset_minutes: int = 0, seller: str = "") -> dict:
+    """What the operator should see before deciding what to do next.
+
+    ``tz_offset_minutes`` is the browser's own offset from UTC — the number of minutes to
+    *add* to UTC to reach the operator's wall clock (Dhaka is +360). It decides where *today*
+    begins.
+
+    **"Today" used to mean "the last 24 hours", and the tile said today.** At 17:50 on the
+    operator's clock the rolling window reached back to 17:50 the previous evening, so five
+    sales made between 21:30 and 23:18 the night before were counted in *Sold today* — 42
+    instead of 37, and *Received today* $29.20 instead of $24.70. It grew worse as the day
+    went on: at eleven at night the tile carried most of a second day. A rolling window is a
+    fine thing to measure, but it is not what the word *today* promises, and the two were
+    never going to agree.
+
+    The same applies to *this week*, which was seven times twenty-four hours and is now seven
+    calendar days ending tonight.
+
+    ``seller`` scopes the money exactly as the Sales page scopes it: a phone narrows to one
+    connected account, ``here`` is every account the app still holds, and empty is every sale
+    on the books.
+
+    **It was always the last of those, and said so nowhere.** The revenue chart three inches
+    below asked for ``here`` (§175), so the two agreed only while every account still existed.
+    On 2026-09-08 the operator deleted one, 809 of 941 sales stopped being traceable to
+    anything, and one screen reported **$566.17** in its tiles and **$85.28** in that chart's
+    own hint — seven times apart, for the same thirty days, neither labelled. The screen now
+    follows the account it is selling through, which is what the Sales page it links to has
+    opened on since §175.
+    """
+    from .reconciliation import earned_by, earned_here
+
+    #: Every money figure below carries this, so the tiles cannot describe a different
+    #: population from the page they link to.
+    scope = earned_here() if seller == "here" else earned_by(seller) if seller else None
+    money_scope = () if scope is None else (scope,)
+
+    shift = timedelta(minutes=tz_offset_minutes)
+    # Midnight where the operator is, expressed back in UTC — which is what the column holds.
+    local_now = utcnow() + shift
+    day_ago = local_now.replace(hour=0, minute=0, second=0, microsecond=0) - shift
+    week_ago = day_ago - timedelta(days=6)
 
     # Sold, and of that what the buyer has actually confirmed.
     #
@@ -133,10 +174,10 @@ def dashboard(session: Session) -> dict:
             func.coalesce(
                 func.sum(case((Sale.verified_at.is_not(None), Sale.price_cents), else_=0)), 0
             ),
-        ).where(Sale.sold_at >= day_ago, Sale.rejected_at.is_(None))
+        ).where(Sale.sold_at >= day_ago, Sale.rejected_at.is_(None), *money_scope)
     ).one()
-    earned_today = int(earned_today or 0) + _adjustments_since(session, day_ago)
-    verified_today = int(verified_today or 0) + _adjustments_since(session, day_ago)
+    earned_today = int(earned_today or 0) + _adjustments_since(session, day_ago, scope)
+    verified_today = int(verified_today or 0) + _adjustments_since(session, day_ago, scope)
     sold_week, earned_week, verified_week = session.execute(
         select(
             func.count(Sale.id),
@@ -144,10 +185,10 @@ def dashboard(session: Session) -> dict:
             func.coalesce(
                 func.sum(case((Sale.verified_at.is_not(None), Sale.price_cents), else_=0)), 0
             ),
-        ).where(Sale.sold_at >= week_ago, Sale.rejected_at.is_(None))
+        ).where(Sale.sold_at >= week_ago, Sale.rejected_at.is_(None), *money_scope)
     ).one()
-    earned_week = int(earned_week or 0) + _adjustments_since(session, week_ago)
-    verified_week = int(verified_week or 0) + _adjustments_since(session, week_ago)
+    earned_week = int(earned_week or 0) + _adjustments_since(session, week_ago, scope)
+    verified_week = int(verified_week or 0) + _adjustments_since(session, week_ago, scope)
 
     unreviewed = (
         session.scalar(
@@ -178,7 +219,7 @@ def dashboard(session: Session) -> dict:
                     ),
                     0,
                 )
-            ).where(Sale.verified_at.is_(None), Sale.rejected_at.is_(None))
+            ).where(Sale.verified_at.is_(None), Sale.rejected_at.is_(None), *money_scope)
         )
         or 0
     )

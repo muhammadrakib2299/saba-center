@@ -1307,7 +1307,17 @@ class LiveOfferOut(BaseModel):
     price_cents: int | None = None
     otp_received: bool = False
     handover_ack: bool = False
-    """The buyer named this number back to us — it is holding the account (**D29**)."""
+    """The buyer named this number back to us — it is holding the account (**D29**).
+
+    Also the difference between a reply nobody could read and a perfectly ordinary receipt.
+    The dashboard's *unread replies* count has excluded an acknowledged offer since D29; the
+    console had the flag and did not use it, so it put **Mark as read** on every successful
+    hand-over — eleven of them on one run — and pressing it moved no number anywhere."""
+    reviewed: bool = False
+    """Whether somebody has said they read this one (`offers.reviewed_at`).
+
+    The console tracked only a local flag, so a reload re-armed the button on offers already
+    reviewed and there was no way to tell the two apart after a refresh."""
     sign_out_required: bool = False
     signed_out: bool = False
     contacted: bool = False

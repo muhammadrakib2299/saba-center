@@ -404,5 +404,8 @@ def test_a_completed_scan_refreshes_the_cards_counts(data_dir) -> None:
             "channels": 1,
             "archived": 1,
             "unread": 3,
+            # How many chats hold anything, beside how much they hold — the sum alone was a
+            # figure nobody could act on (§198).
+            "unread_chats": 1,
         }
         assert seller.dialogs == dialogs and seller.dialogs_at is not None

@@ -200,6 +200,23 @@ def _owner_rows(*, account_id: int | None = None, seller_account_id: int | None 
     return AccountConversation.account_id == account_id
 
 
+#: Newest-touched chat first — the order Telegram itself shows a chat list in, and the one
+#: an operator scanning for *the bot I was talking to* expects.
+#:
+#: It used to be ``id DESC``. Rows are inserted in Telegram's own order, which is already
+#: newest-first, so reversing it opened the table on the account's most ancient dead group:
+#: page 1 of this account's 89 chats was five conversations last touched in 2020.
+#:
+#: The null test comes first because a chat with no recorded activity has no place at the
+#: top; ``False`` sorts before ``True``, so those trail. ``NULLS LAST`` would say the same
+#: thing but is not portable to every SQLite this app has to run on.
+_BY_ACTIVITY = (
+    AccountConversation.last_activity_at.is_(None),
+    AccountConversation.last_activity_at.desc(),
+    AccountConversation.id.desc(),
+)
+
+
 def latest_detailed_scan_id(
     session: Session, *, account_id: int | None = None, seller_account_id: int | None = None
 ) -> int | None:
@@ -260,9 +277,79 @@ def all_conversations(
                 _owner_rows(account_id=account_id, seller_account_id=seller_account_id),
                 AccountConversation.scan_id == scan_id,
             )
-            .order_by(AccountConversation.id)
+            .order_by(*_BY_ACTIVITY)
         )
     )
+
+
+def count_for_owner(
+    session: Session, *, account_id: int | None = None, seller_account_id: int | None = None
+) -> int:
+    """How many conversation rows are stored for this owner right now.
+
+    What ``SellerOut.conversations`` is supposed to mean, and what the delete dialog counts
+    when it promises the operator what will go. Reading it off the ``dialogs`` snapshot
+    instead let a scan that stored no rows claim *0 scanned conversations* about an account
+    holding 89 of them.
+    """
+    from sqlalchemy import func
+
+    scan_id = latest_detailed_scan_id(
+        session, account_id=account_id, seller_account_id=seller_account_id
+    )
+    if scan_id is None:
+        return 0
+    return int(
+        session.scalar(
+            select(func.count())
+            .select_from(AccountConversation)
+            .where(
+                _owner_rows(account_id=account_id, seller_account_id=seller_account_id),
+                AccountConversation.scan_id == scan_id,
+            )
+        )
+        or 0
+    )
+
+
+#: A stored conversation type, as the dialog picker's three kinds. A private chat with a
+#: person is not something a buyer or a price feed can ever be, so it has no kind here and
+#: is skipped — the same rule ``_dialog_kind`` keeps on the live read.
+_PICKER_KIND = {
+    "bot": "bot",
+    "channel": "channel",
+    "group": "group",
+    "supergroup": "group",
+}
+
+
+def reachable_from_scan(session: Session, seller_account_id: int) -> list[dict]:
+    """The bots, channels and groups of the latest scan, in the picker's ``DialogOut`` shape.
+
+    The same answer ``sellers.list_dialogs`` gives, read from the record instead of from
+    Telegram. Opening a tab was dialling an account and enumerating up to 500 dialogs — the
+    single most flood-wait-prone call in the app, fired by a click — to redraw a list the
+    hourly scan had already written down.
+    """
+    rows = all_conversations(session, seller_account_id=seller_account_id)
+    out: list[dict] = []
+    for row in rows:
+        kind = _PICKER_KIND.get(str(row.conversation_type))
+        if kind is None or row.external_conversation_id is None:
+            continue
+        out.append(
+            {
+                "peer_id": int(row.external_conversation_id),
+                "kind": kind,
+                "title": (row.title or "").strip(),
+                "username": row.username or None,
+                "participants": row.member_count,
+                "verified": bool((row.details or {}).get("verified", False)),
+            }
+        )
+    order = {"bot": 0, "channel": 1, "group": 2}
+    out.sort(key=lambda d: (order.get(d["kind"], 9), -(d["participants"] or 0), d["title"]))
+    return out
 
 
 def page_seller_conversations(
@@ -288,7 +375,13 @@ def page_seller_conversations(
         AccountConversation.scan_id == scan_id,
     )
     if ctype:
-        base = base.where(AccountConversation.conversation_type == ctype)
+        # *Groups* means both kinds. Telegram's split between a group and a supergroup is
+        # its own history, not a distinction an operator scanning a chat list is making —
+        # and the counters everything else shows (`dialogs["groups"]`, the picker's *Group*
+        # tab) have always added them together. Filtering on `group` alone answered 13 of
+        # the 38 the number beside it promised.
+        kinds = ["group", "supergroup"] if ctype == "group" else [ctype]
+        base = base.where(AccountConversation.conversation_type.in_(kinds))
     if q and q.strip():
         needle = f"%{q.strip()}%"
         base = base.where(
@@ -301,7 +394,7 @@ def page_seller_conversations(
     page = max(1, page)
     page_size = max(1, min(page_size, 200))
     rows = session.scalars(
-        base.order_by(AccountConversation.id.desc()).offset((page - 1) * page_size).limit(page_size)
+        base.order_by(*_BY_ACTIVITY).offset((page - 1) * page_size).limit(page_size)
     )
     return list(rows), total
 
@@ -424,16 +517,61 @@ def refresh_seller_dialogs(session: Session, scan_id: int) -> dict | None:
     rows = session.scalars(
         select(AccountConversation).where(AccountConversation.scan_id == scan_id)
     ).all()
-    kinds: Counter[str] = Counter(str(row.conversation_type) for row in rows)
-    dialogs = {
-        "total": len(rows),
-        "private": kinds.get("person", 0),
-        "bots": kinds.get("bot", 0),
-        "groups": kinds.get("group", 0) + kinds.get("supergroup", 0),
-        "channels": kinds.get("channel", 0),
-        "archived": sum(1 for row in rows if row.is_archived),
-        "unread": sum(int(row.unread_count or 0) for row in rows),
-    }
+    if rows:
+        kinds: Counter[str] = Counter(str(row.conversation_type) for row in rows)
+        dialogs = {
+            "total": len(rows),
+            "private": kinds.get("person", 0),
+            "bots": kinds.get("bot", 0),
+            "groups": kinds.get("group", 0) + kinds.get("supergroup", 0),
+            "channels": kinds.get("channel", 0),
+            "archived": sum(1 for row in rows if row.is_archived),
+            "unread": sum(int(row.unread_count or 0) for row in rows),
+            # How many chats hold anything, beside how much they hold.
+            #
+            # The sum alone is not a fact anybody can act on: this account's read
+            # **47,928**, of which 24,012 were one university department supergroup and
+            # 15,304 an archived bus group. *41 chats have something unread* is the same
+            # truth at a size a person can hold, and it is what the screen shows (§198).
+            "unread_chats": sum(1 for row in rows if int(row.unread_count or 0) > 0),
+        }
+    elif scan.total_conversations:
+        # A scan asked not to keep per-conversation rows still *counted* them, on its own
+        # columns. Counting the rows alone wrote seven zeros onto an account with 89 chats
+        # every hour, because the hourly rescan is exactly that kind of scan — and those
+        # zeros were the Chats · Bots · Groups · Channels on both profile screens, the
+        # Conversations tab's badge, the accounts header's total, and the sentence in the
+        # delete dialog that promised nothing would be lost.
+        #
+        # Archived and unread have no column on the scan, so a details-less scan cannot
+        # know them; the previous reading is kept rather than replaced by a zero that
+        # would read as *nothing is unread*.
+        previous = dict(seller.dialogs or {})
+        dialogs = {
+            "total": int(scan.total_conversations or 0),
+            "private": int(scan.person_count or 0),
+            "bots": int(scan.bot_count or 0),
+            "groups": int(scan.group_count or 0) + int(scan.supergroup_count or 0),
+            "channels": int(scan.channel_count or 0),
+            "archived": int(previous.get("archived", 0) or 0),
+            "unread": int(previous.get("unread", 0) or 0),
+            "unread_chats": int(previous.get("unread_chats", 0) or 0),
+        }
+    else:
+        # No rows and nothing counted: the account really has no chats.
+        dialogs = dict.fromkeys(
+            (
+                "total",
+                "private",
+                "bots",
+                "groups",
+                "channels",
+                "archived",
+                "unread",
+                "unread_chats",
+            ),
+            0,
+        )
     seller.dialogs = dialogs
     seller.dialogs_at = utcnow()
     return dialogs

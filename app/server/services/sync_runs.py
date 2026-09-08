@@ -10,6 +10,7 @@ closes it in the last.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 
 from sqlalchemy import delete, func, select
@@ -89,13 +90,24 @@ def page(
     *,
     target_type: str,
     target_id: str,
+    kinds: Sequence[str] | None = None,
+    exclude_kinds: Sequence[str] | None = None,
     page: int = 1,
     page_size: int = 50,
 ) -> tuple[list[SyncRun], int]:
-    """The run history for one target, newest first — what the Sync history tab pages."""
+    """The run history for one target, newest first — what the Sync history tab pages.
+
+    ``kinds`` keeps only those; ``exclude_kinds`` drops them. One connected account had 160
+    runs of which 122 were the price cron, so the two health checks and four scans that say
+    whether *this account* is well sat thirteen pages down.
+    """
     base = select(SyncRun).where(
         SyncRun.target_type == target_type, SyncRun.target_id == str(target_id)
     )
+    if kinds:
+        base = base.where(SyncRun.kind.in_(list(kinds)))
+    if exclude_kinds:
+        base = base.where(SyncRun.kind.not_in(list(exclude_kinds)))
     total = session.scalar(select(func.count()).select_from(base.order_by(None).subquery())) or 0
     page = max(1, page)
     page_size = max(1, min(page_size, 200))

@@ -1174,6 +1174,13 @@ export type AccountSummary = {
    *  calls *blocked*. Defaults true, so a row with no offer never invites an action it cannot
    *  take. */
   sold_signed_out: boolean;
+  /** Which of the operator's own connected accounts sold it — the accounts on `/profile`.
+   *  The Sold view has no account picker, so the row is the only place this can be read.
+   *  `null` where the offer names no seller: a sale reconstructed from a deleted account's
+   *  chat, or one made by hand with nobody observed. Never filled in by guessing. */
+  sold_by: string | null;
+  /** That account's number, masked — so two accounts labelled the same stay apart. */
+  sold_by_masked: string | null;
 };
 
 export type AccountEvent = {
@@ -2303,6 +2310,13 @@ export type SaleRow = {
    *  out, refused never will. Without it a refused sale read *pending* for ever. */
   rejected_at: string | null;
   source: string;
+  /** Which of the operator's own connected accounts sold it. The picker above the table says
+   *  this for the whole page; the column says it per row, which is the only reading that works
+   *  with *All accounts* chosen. `null` is the picker's own third choice — not traceable to an
+   *  account — and is never guessed at. */
+  seller_label: string | null;
+  /** That account's number, masked, as the picker prints it beside the name. */
+  seller_phone_masked: string | null;
   /** Signed total of this sale's corrections. The sale itself is never edited (B19). */
   adjustment_cents: number;
   /** `price_cents + adjustment_cents` — what the sale actually earned. */

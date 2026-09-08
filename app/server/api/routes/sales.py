@@ -18,7 +18,7 @@ from ...domain.money import format_cents
 from ...domain.phones import country_name, dial_code_for, mask
 from ...infra.db import utcnow
 from ...infra.models import Buyer, Offer, Sale, SaleAdjustment, SellerAccount, Transcript
-from ...services import audit, reconciliation
+from ...services import audit, reconciliation, sellers
 from ..deps import db_session, require_operator, require_permission
 from ..downloads import attachment
 from ..schemas import Page, SaleAdjustRequest, SaleOut, SalesByAccountOut, SalesSummaryOut
@@ -125,9 +125,14 @@ def list_sales(
     on a tile can be clicked back to the rows behind it rather than only described.
     """
     start, end = _range(from_, to)
+    # The seller rides along on the row rather than being looked up per sale: the same outer
+    # join the summary's `by_account` does, and outer for the same reason — a sale whose offer
+    # names no seller (a deleted account's chat, a hand sale) must still appear, saying so.
     stmt = (
-        select(Sale, Buyer.key)
+        select(Sale, Buyer.key, SellerAccount.label, SellerAccount.username, SellerAccount.phone)
         .join(Buyer, Buyer.id == Sale.buyer_id)
+        .outerjoin(Offer, Offer.id == Sale.offer_id)
+        .outerjoin(SellerAccount, SellerAccount.id == Offer.seller_account_id)
         .where(Sale.sold_at >= start, Sale.sold_at <= end)
     )
     if buyer:
@@ -158,7 +163,7 @@ def list_sales(
     adjustments: dict[int, int] = dict(
         session.execute(
             select(SaleAdjustment.sale_id, func.sum(SaleAdjustment.delta_cents))
-            .where(SaleAdjustment.sale_id.in_([sale.id for sale, _ in rows] or [0]))
+            .where(SaleAdjustment.sale_id.in_([sale.id for sale, *_ in rows] or [0]))
             .group_by(SaleAdjustment.sale_id)
         ).all()  # type: ignore[arg-type]
     )
@@ -192,10 +197,12 @@ def list_sales(
                 blocked_at=sale.blocked_at,
                 rejected_at=sale.rejected_at,
                 source=sale.source,
+                seller_label=sellers.display_name(seller_label, seller_username, seller_phone),
+                seller_phone_masked=mask(seller_phone) if seller_phone else None,
                 adjustment_cents=int(adjustments.get(sale.id, 0)),
                 net_cents=sale.price_cents + int(adjustments.get(sale.id, 0)),
             )
-            for sale, buyer_key in rows
+            for sale, buyer_key, seller_label, seller_username, seller_phone in rows
         ],
         page=page,
         page_size=page_size,
@@ -397,7 +404,9 @@ def summary(
         {
             "phone": phone,
             "phone_masked": mask(phone) if phone else None,
-            "label": (label or username or mask(phone)) if phone else "Not traceable to an account",
+            # The same helper the row now uses, so the entry in the picker and the cell in the
+            # column beneath it cannot come to name one account two ways.
+            "label": sellers.display_name(label, username, phone) or "Not traceable to an account",
             "authorized": bool(authorized),
             "is_default": bool(is_default),
             "count": int(count),
@@ -518,8 +527,10 @@ def export_csv(
 
     start, end = _range(from_, to)
     stmt = (
-        select(Sale, Buyer.key)
+        select(Sale, Buyer.key, SellerAccount.label, SellerAccount.username, SellerAccount.phone)
         .join(Buyer, Buyer.id == Sale.buyer_id)
+        .outerjoin(Offer, Offer.id == Sale.offer_id)
+        .outerjoin(SellerAccount, SellerAccount.id == Offer.seller_account_id)
         .where(Sale.sold_at >= start, Sale.sold_at <= end)
     )
     if seller == "here":
@@ -542,6 +553,10 @@ def export_csv(
             "phone",
             "country",
             "buyer",
+            # §175's rule: the download is the rows on the screen. The table names the account
+            # a sale went through, so a file that left it out would describe a different window
+            # from the one it was downloaded from.
+            "sold_by",
             "quoted_cents",
             "paid_cents",
             "price_source",
@@ -552,13 +567,14 @@ def export_csv(
             "raw_line",
         ]
     )
-    for sale, buyer_key in rows:
+    for sale, buyer_key, seller_label, seller_username, seller_phone in rows:
         writer.writerow(
             [
                 sale.sold_at.isoformat(),
                 sale.account_phone if reveal else mask(sale.account_phone),
                 sale.account_country_iso or "",
                 buyer_key,
+                safe(sellers.display_name(seller_label, seller_username, seller_phone) or ""),
                 sale.quoted_price_cents if sale.quoted_price_cents is not None else "",
                 # Empty, the same way an absent quote is empty on the line above. A `0` here
                 # is a figure, and this column has none — `price_source` says which.

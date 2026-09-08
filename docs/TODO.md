@@ -7,8 +7,22 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-08, 03:40 local**. **The build sequence is complete — all 26 steps**. **Start at *The build sequence* below** — the
-seven phases in the order they should be done. (SESSION.md §188 — **BOT - STAR, read but not
+Last updated: **2026-09-08, 14:50 local**. §196 — **the Sold tab was sorted by the wrong date**:
+Inventory carries two — `imported_at`, when a number arrived, and `sales.sold_at`, when it left —
+and every tab defaulted to the first, so on the one tab that is a ledger the newest sales drew
+third and fourth beneath numbers sold two days earlier. It is a **server** sort key
+(`SORTABLE["sold_at"]`, a correlated `max`), because the sale is joined after the accounts are
+paged and a browser sort would only reshuffle the fifty rows the server already picked wrongly.
+Switching tabs now clears the sort, which also ends *Worth* — a Sellable column — following the
+operator to Sold. §195 — **a sale names the account that sold it**: the
+*Account* column the operator asked for, on the Sales table and the Inventory **Sold** tab, from
+the seller the offer has recorded since §158; the name falls back label → @name → masked number
+from one helper the picker now shares; the CSV carries `sold_by`. It costs 124px on two tables
+that were already too wide — see the item below. **The build sequence is complete — all 26 steps**, and
+the work was pulled onto the second machine and re-checked there (§194): lint, format, secret
+scan, migration chain and test collection all clean, and **the kookeey exits now answer** — the
+one open question §190 left. **The only gate still owed is a single full `pytest -q`.**
+(SESSION.md §188 — **BOT - STAR, read but not
 changed**: `/cap` stopped answering on 10 August, not today; its channel is fine; its 144 sales
 read $0.00 because the price is on an inline button the record does not keep. §187 — **a serial task waits its turn**:
 the worker's batch fill claimed whatever was next, so a one-minute price pass could open the
@@ -564,42 +578,52 @@ it away.
 
 ### Standing, and not code
 
-- [!] **The kookeey identity in `.env` is the pre-rotation one** — 208 of 222 exits answer
-      `auth_failed`, and 187 numbers cannot be proven alive. This, not the code, is what blocks
-      selling today. [`kookeey/TROUBLESHOOTING.md`](kookeey/TROUBLESHOOTING.md) §1.
+- [x] **The kookeey exits are fine, and always were.** This line used to read *"the identity in
+      `.env` is the pre-rotation one — 208 of 222 exits answer `auth_failed`"*. It was wrong, and
+      §190 said why: the **probe** dialled the raw `KOOKEEY_AUTHPWD-…` template while the
+      application resolved it, so the sweep wrote `auth_failed` onto exits it would have reached.
+      Proven on the second machine 2026-09-08 (§194): **76 of 77 exits in service read
+      `reachable`**, one `auth_failed`, and the verify log says it in words — *"the exit is fine
+      (gate.kookeey.info:1000 answered in 337 ms) — Telegram did not finish the sign-in within
+      45s"*. **The proxies are not what blocks selling.** What an unreachable number now means is
+      what the operator always said it meant: sold, banned, frozen or 2FA-locked at Telegram.
 - [!] **Purge the two leaked secrets from git history.** The section below has the procedure.
 - [x] **The vault passphrase was rotated** on 2026-09-07 at 23:23 — it had been lost
       (`vault.unlock_failed` at 23:11), and `scripts/rekey_vault.py` minted a new DEK and
       repaired `accounts.api_hash_enc` and `proxies.password_enc` from the plaintext sidecars.
-      **That script is untracked**; decide whether it belongs in git. It names no secret and
-      takes the passphrase as an argument.
+      The script is **tracked** since `7665d9b` — it names no secret and takes the passphrase as
+      an argument, and the installation it rescued is reason enough to keep it.
 
 ---
 
-## 🔴 From the four audits (2026-09-07) — read but not yet fixed
+## 🟠 From the four audits (2026-09-07) — five left of nineteen
 
 *Four read-only audits ran against the tree on the evening of 2026-09-07: auth and secrets, the
-price/buyer-record/reconciliation services, the React frontend, and the worker. Two of the
-findings are closed (§186, §187). These are the rest, worst first. Every one was confirmed in
-the source; where a claim needed a live buyer to prove, it says so.*
+price/buyer-record/reconciliation services, the React frontend, and the worker. Two were closed
+the same night (§186, §187). **The build sequence closed fourteen more** — §191, §192 and §193 —
+and this section was left ticked open until §194 read it back against the code. What is below is
+what is genuinely still open, worst first. Every one was confirmed in the source, twice.*
 
-**Money and the ledger**
+**Closed by the build sequence** — detail in `SESSION.md`, not repeated here:
 
-- [ ] **Refused sales are counted as money earned.** `reporting.dashboard` sums
-      `Sale.price_cents` filtered only by `sold_at`, and `refusals.apply` never zeroes the
-      amount — so *earned today/week* and `sold_today` include voided sales.
-      `BuyerOut.revenue_cents` has the same hole. `/sales/summary` gets it right, which is why
-      the two disagree. **Small.**
-- [ ] **Reconciliation is blind to time.** `_find_offer` takes the newest offer and `_find_sale`
-      the *first* sale for `(buyer, phone)`, and nothing compares the message's own timestamp
-      with `Account.imported_at`. A 90-day-old *Congrats* replayed after a re-import marks
-      fresh stock sold; an old refusal voids a newer pending sale. There is no unique index on
-      `(buyer_id, account_phone)`, so two sales for one number can exist, and a credit then
-      finalises the older one while the newer stays pending for ever. **Medium, touches the
-      schema.**
-- [ ] **A refusal rewrites the offer even after the money landed.** `refusals.apply` sets
-      `verdict = REJECTED` and `price_cents = 0` unconditionally; only the *sale* is guarded by
-      `verified_at is None`. Mirror the guard in `selling._read_back`. **Small.**
+| Finding | Where it was fixed |
+|---|---|
+| Refused sales counted as money earned | 2.1 · §192 — `reporting.dashboard` and `BuyerOut` filter `rejected_at` |
+| Reconciliation blind to time | 2.3 · §192 — migration `b8d4f6a20c37`, unique `(buyer_id, account_phone)` |
+| A refusal rewrites the offer after the money landed | 2.2 · §192 |
+| A price flips twice an hour, alert re-raised every hour | 3.1 · §192 — **D26** is real now |
+| The bot's whole list read from one message | 3.2 · §192 — a quiet period, and a short-reply floor |
+| A private channel fails every minute with no back-off | 3.3 · §192 — migration `c1a7e3f95b62` |
+| Flood waits stall the worker | 4.2 · §193 — `flood_sleep_threshold=0`, wait persisted to `cooldown_until` |
+| `sync_runs.prune` has no caller | 6.1 · §193 — called, plus a daily price heartbeat and migration `d2f8b6c41e93` |
+| Quarantine can never be marked seen | 5.1 · §193 — the action is on the *Refused* tab, by verdict |
+| A hand sale can be booked to the wrong buyer | 5.2 · §193 |
+| A paused run freezes the console | 5.3 · §193 |
+| One cache key serves three buyer queries | 5.4 · §193 |
+| Sales loads the whole ledger into the browser | 5.5 · §193 — the summary answers every tile |
+| Modal and Drawer have no focus trap | 5.6 · §193 — with the table's hotkeys suspended |
+
+**Still open — money and the worker**
 
 - [ ] **A duplicate refusal names no number, so it is read and dropped.** BOT - STAR answers a
       number it already holds with `⚠️ ⚠️ Error, the number is already registered.` — which
@@ -618,61 +642,19 @@ the source; where a claim needed a live buyer to prove, it says so.*
       the corruption risk in the meantime; what remains is the churn of a fresh client per
       pass. *Large.*
 
-**Prices**
+**Still open — prices**
 
-- [ ] **A price flips twice an hour, and the same alert is raised every hour.** `_upsert`
-      overwrites regardless of source or age, and the hourly pass replays a 7-day channel
-      window before asking the bot — so any country where the two disagree oscillates, writes
-      two history rows an hour (fake "moves"), and raises a fresh `price_drop` alert every time
-      with no dedup. **D26** describes behaviour the code does not have. **Medium.**
-- [ ] **The bot's whole list is read from one message.** `_ask` ingests exactly one reply with
-      `full_list=True`, and `_sweep_delisted` then marks every country absent from it as
-      delisted. TG-Lion's list is 3,843 UTF-16 units against Telegram's 4,096 cap — about
-      thirteen more countries and it splits, and half the buyer's countries are delisted every
-      hour and never relisted. Collect every message in a short quiet period, and refuse
-      `full_list` when a reply is much shorter than the last one. **Small.**
-- [ ] **A private or unreachable channel fails every minute with no back-off and no notice.**
-      `ChannelPrivateError` is mapped in `read()` and not in `history()`; the whole sync run is
-      marked FAILED although the other buyers updated; and when the entity is not cached the
-      path calls `get_dialogs(500)` every minute — the very call that earns flood waits.
-      `BuyerChannel` has no `last_error`/`retry_after_at` to back off with. **Medium.**
-- [ ] **Flood waits stall the worker.** Only the health check persists `cooldown_until`;
-      Telethon's default `flood_sleep_threshold=60` sleeps *inside* the call, blocking the
-      serial lane. Persist the wait and set the threshold to 0. **Small.**
 - [ ] **Parser edges:** `.5$` reads as 500 cents; `_quantity`'s fallback searches the whole
       line against its own docstring; a `FULL` line with no amount is read as *delisted* rather
       than *full*. **Small.**
 
-**Retention and noise**
+**Still open — the frontend** (both re-confirmed in the source, §194)
 
-- [ ] **`sync_runs.prune` has no caller** — the channel pass alone adds 1,440 rows a day.
-      `buyer_price_history` takes a row per country per pass whether or not anything moved, and
-      `moves()` scans the whole table before its window. **Small.**
-
-**The frontend** (all confirmed in the source)
-
-- [ ] **Quarantine can never be marked seen.** `QuarantinePanel` is imported nowhere, so
-      `POST /quarantine/resolve` is unreachable and the rail badge and the standing notice can
-      never clear. The Refused tab has no action either. **Small.**
-- [ ] **A hand sale can be booked to the wrong buyer.** The drawer reserves once, and
-      `manual_sales.start` returns the existing reservation whatever `buyer_key` says — so
-      changing *Sold to* after opening leaves the code watcher on buyer A while `record` books
-      the sale to buyer B. Lock the select once reserved, or cancel and re-reserve. **Small.**
-- [ ] **A paused run freezes the console.** `settlement` sets `state = "paused"`;
-      `LIVE_RUN_STATES` includes it but the console's poll and its `running` flag do not, so
-      the modal stops refreshing and hides *Stop* while the board still shows it live. **Small.**
-- [ ] **One cache key serves three different buyer queries.** `["buyers"]` is used for
-      `buyers()`, `buyers(true)` and `buyers(false)`, so after the sell modal fetches
-      active-only, the Buyers page and Inventory's buyer names lose the inactive ones. **Small.**
 - [ ] **The Hold/Release confirm dialog is dead code** — `confirm` is only ever set to `null`,
       so the selection bar acts immediately, which is not what the code beside it claims.
-- [ ] **Reconcile-by-paste writes `source: "paste"`**, a word the sale vocabulary does not
-      know, so those sales print a raw `paste` and fall into an unmapped bucket. **Small.**
-- [ ] **Sales loads the whole ledger** page by page into the browser and computes its tiles
-      from it; *All* is every row. Page it on the server and use the summary. **Medium.**
-- [ ] **Modal and Drawer have no focus trap or focus restore**, and the table's hotkeys listen
-      on `window` without consulting the overlay stack — Enter in a drawer also opens the row
-      under the table's cursor. **Medium.**
+- [ ] **Reconcile-by-paste writes `source: "paste"`** — `app/web/src/api/client.ts:672,677` — a
+      word the sale vocabulary does not know, so those sales print a raw `paste` and fall into an
+      unmapped bucket. **Small.**
 
 **Built and unreachable** (endpoints with no caller): sale adjustments (`POST /sales/{id}/adjust`),
 inventory CSV export, price-alert acknowledgement, dead-task dismiss, offer transcripts, the
@@ -716,6 +698,11 @@ flag, an account's `held_reason` and `cost_cents`, a seller's `cooldown_until`.
       `Sold`, `Note` — 1,759px of columns in 1,369). Which columns give way is the operator's
       call; the options are per-column breakpoints, or narrowing `Country` (208px) and `Number`
       (212px), which buys back ~150px without losing a column.
+      **Worse since §195, deliberately and with the cost stated**: the *Account* column the
+      operator asked for adds **124px to each of these two tables** — 1,883px on the Sold tab.
+      It was not given a `hideBelow` breakpoint, because a column that disappears at the width
+      the operator actually works at is not the column they asked for. The *View* control hides
+      columns per table in the meantime, and this item is now the one to settle.
 - [ ] **The worker writes its lease id as the audit actor.** `worker.worker_id()` —
       `DESKTOP-IPQ2GLC:16368`, a hostname and a pid — is passed as `owner=` to the services,
       which write it to `audit.actor`. §182 translates it for display (*this app*), which is the
@@ -746,12 +733,19 @@ flag, an account's `held_reason` and `cost_cents`, a seller's `cooldown_until`.
       **every machine re-clones or hard-resets afterwards**, or the next push restores the very
       commits removed. Procedure: [`kookeey/SECURITY.md`](kookeey/SECURITY.md#purging-history).
 
-- [!] **Rotate the vault passphrase** — the one in `SESSION.md` at `f3e3c49`. Not remotely
-      exploitable (no `.session`, `.db`, `vault/` or `.enc` file has ever been committed on any
-      branch — re-verified 2026-08-28 with `git log --all --diff-filter=A --name-only`), but it
-      should never have been written down. Rotate, then purge together with the item above.
+- [x] **Rotate the vault passphrase** — the one in `SESSION.md` at `f3e3c49`. **Done 2026-09-07
+      at 23:23**, by `scripts/rekey_vault.py`, after the old passphrase was lost. Not remotely
+      exploitable in the first place (no `.session`, `.db`, `vault/` or `.enc` file has ever been
+      committed on any branch — re-verified 2026-08-28 with
+      `git log --all --diff-filter=A --name-only`), but it should never have been written down.
+      **The line is still in history**, so it goes out with the purge above.
 
-- [ ] **A rotation should be one edit, not an inventory-wide repair.** The security identity
+- [ ] **A rotation should be one edit, not an inventory-wide repair.** *Half of this closed in
+      §190: the **probe** (`proxies._as_value`) resolves both halves at dial time now, so it can
+      no longer write `auth_failed` onto a working exit. The storage half below is untouched —
+      `importing._upsert_proxy` still calls `resolved_value()` before `get_or_create`
+      (`app/server/services/importing.py:1547`), so a rotation still means a repair pass.*
+      The security identity
       rotated again by 2026-08-31 and every exit on the desktop went `auth_failed` at once — the
       second total outage from the same cause. `SECURITY.md` says the security pass "is
       substituted at runtime and is never written back", but `importing._upsert_proxy` resolves
@@ -791,12 +785,14 @@ flag, an account's `held_reason` and `cost_cents`, a seller's `cooldown_until`.
       and re-derive when it moves; or drop the cached column and parse on read, which costs a
       few thousand regex passes per reconcile and is probably cheap enough.
 
-- [ ] **140 BOT - STAR sales have no price, and never will.** Its confirmation names no amount
-      — the offer lives on an inline button, which is not message text and never reaches
-      `buyer_messages`. They are recorded `price_source = "unstated"` and read `—` rather than
-      `$0.00` (§102), and the average excludes them. The money was real: the bot's own button
-      said *You will get 0.32$*. Recovering it means capturing button labels into the record, or
-      pricing the sale from the offer at the time it was made — neither is done.
+- [~] **BOT - STAR's old sales have no price — the new ones do.** Its confirmation names no
+      amount: the offer lives on an inline button, which is not message text and never reached
+      `buyer_messages`. **§191 fixed that** — button labels are captured into the record and the
+      price on the button reaches the books, and it is working: on the second machine one
+      BOT - STAR sale now carries $0.35 while **144 older ones still read $0.00** (§194). The
+      remaining 144 fill in as their receipts come back, or all at once with one
+      `sync_seller_history(rescan="botstar")` — **which nothing runs automatically**. It is one
+      deliberate read per buyer, and it is the operator's to start.
 
 - [ ] **A marker is not an event, and nothing checks that they agree.** §100 gave TG GET's
       "Number verification expired.. Nothing was added to your balance.." a *marker*, which

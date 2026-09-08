@@ -15,7 +15,7 @@ were remote, so exposing it later is a deployment change rather than a rewrite.
 | Lists | `{ "items": [...], "page": 1, "page_size": 50, "total": 107 }`. Single resources bare. |
 | Pagination | `?page=&page_size=` (max 200). The UI is a table with a count. |
 | Filtering | Explicit named parameters, repeatable for OR (`?country=th&country=br`). No filter DSL. |
-| Sorting | `?sort=-last_verified_at`, whitelisted fields only. |
+| Sorting | `?sort=-last_verified_at`, whitelisted fields only; an unknown key falls back to the endpoint's default rather than erroring. |
 | Time | ISO-8601 UTC with `Z`. The UI localises. |
 | Money | Integer cents plus currency, always. **No floats anywhere in the API** (**B12**). |
 | Phones | `phone` is E.164 digits without `+`; `phone_masked` (`90537…445`) accompanies it and is what the UI shows by default. |
@@ -127,6 +127,21 @@ GET    /accounts                 ?availability=&liveness=&disposition=&undisposi
                                  country — not the stored `availability`. It cannot be a
                                  WHERE clause, so the filtered set is evaluated in one batch
                                  and paged after; only a `sellable` account can be ready
+                                 A **sold** row carries its sale: `sold_at`, `sold_to`,
+                                 `sold_price_cents`, `sold_quoted_cents`, `sold_source`, the
+                                 verification fields — and `sold_by` / `sold_by_masked`, which
+                                 of the operator's own connected accounts sold it. This screen
+                                 has no account picker, so the row is the only place that can
+                                 be read. `null` where the offer names no seller; never guessed
+                                 `sort=` is whitelisted: `phone`, `imported_at`,
+                                 `last_verified_at`, `country_iso`, `availability`, `sold_at`.
+                                 `sold_at` is a correlated `max(sales.sold_at)` — the newest
+                                 sale per number, the one the row draws — so the Sold tab can
+                                 open on the newest sale rather than the newest *import*, and
+                                 order the whole set before paging it rather than reshuffling
+                                 a page chosen by another key. An unsold account has no date;
+                                 NULL sorts last under `-sold_at`. An unknown key falls back
+                                 to `imported_at` rather than erroring
 GET    /accounts/{phone}         account + last 20 events. *Not* offer history — the
                                  buyer a country is worth most to comes from
                                  /accounts/{phone}/readiness, separately
@@ -601,6 +616,13 @@ GET    /sales                    ?from=&to=&buyer=&country=&seller=&status=&pric
                                  must not read as "there are no sales".
                                  **`price_display` is `"not stated"`, never `"$0.00"`,** for a
                                  sale whose buyer named no amount
+                                 **`seller_label` / `seller_phone_masked` name the account it
+                                 was sold through** — one of the operator's own, from
+                                 `/profile`. The picker says this for the whole page; the row
+                                 says it per sale, which is the only reading that works with
+                                 *All accounts* chosen. `null` on both is the picker's third
+                                 choice — *not traceable to an account* — and is never guessed
+                                 at: same outer join, same refusal, as `earned_by`
                                  **Omitting `from` means all of it.** It used to mean the last
                                  30 days — the **C8** bug this module's own docstring says it
                                  exists to avoid — so the total silently shrank each day as
@@ -639,7 +661,10 @@ POST   /sales/{id}/adjust        {delta_cents, reason} — a signed row, never a
                                  No UI door since 2026-09-01: the Sales actions column is
                                  verify/unverify only, by request
 GET    /sales/export.csv         ?from=&to=&seller=   (no secrets; phones masked by default);
-                                 `seller` takes the list's shapes, so the file is the page
+                                 `seller` takes the list's shapes, so the file is the page —
+                                 and it carries `sold_by` beside `buyer` for the same reason,
+                                 a column the table shows and the file omits being a file that
+                                 describes a different window from the one it came from
 GET    /reports/reconciliation   sales without a sign-out, sign-outs without a sale
 GET    /reports/dashboard        the tiles: sold today/week, unreviewed, money outstanding.
                                  `earned_*_cents` is what was **agreed** in the window;

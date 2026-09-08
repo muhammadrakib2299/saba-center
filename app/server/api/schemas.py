@@ -150,6 +150,16 @@ class AccountSummary(BaseModel):
     sold_source: str | None = None
     """How it got onto the books: `app` (a run), `manual` (by hand), `buyer_history`
     (reconstructed from the buyer's own chat)."""
+    sold_by: str | None = None
+    """Which of the operator's own connected accounts sold it — the accounts on `/profile`.
+
+    The Sold view has no account picker, so before this the row could not say whether a number
+    went out through *Md. Rakib* or through the account beside it. `null` means the offer names
+    no seller: reconstructed from a deleted account's chat, or a hand sale with nobody
+    observed. Not the same as "unknown", and never filled in by guessing."""
+    sold_by_masked: str | None = None
+    """That account's number, masked — what the picker prints beside the name, so a row can
+    tell two accounts apart when they are labelled the same."""
     sold_verified_at: Utc | None = None
     """When the buyer confirmed the money. `null` while it is still owed."""
     sold_rejected_at: Utc | None = None
@@ -192,6 +202,12 @@ class AccountSummary(BaseModel):
             sold_deadline_at=getattr(sale, "verification_deadline_at", None),
             sold_unpriced=getattr(sale, "price_source", None) == "unstated",
             sold_source=getattr(sale, "source", None),
+            # Attached by `_sales_for`, which does the join once for the whole page. Read with
+            # `getattr` like every other field here, so a caller that passes a bare `Sale` —
+            # the drawer's `any_state` path did until this joined too — degrades to null rather
+            # than raising.
+            sold_by=getattr(sale, "seller_label", None),
+            sold_by_masked=getattr(sale, "seller_masked", None),
             sold_verified_at=getattr(sale, "verified_at", None),
             sold_rejected_at=getattr(sale, "rejected_at", None),
             sold_blocked_at=getattr(sale, "blocked_at", None),
@@ -1237,6 +1253,16 @@ class SaleOut(BaseModel):
     `notifications` and `reporting` and written by nothing, so a refused sale showed as
     *pending* for ever and was chased daily for money that could not come."""
     source: str
+    seller_label: str | None = None
+    """Which of the operator's own connected accounts sold it — the accounts on `/profile`.
+
+    The page has an account picker, and until now that was the only place this fact appeared:
+    with *All accounts* chosen, two sales for the same buyer at the same price drew identically
+    however different the accounts behind them were. `null` means the offer names no seller,
+    which is the picker's own third choice — *Not traceable to an account* — and is never
+    filled in by guessing."""
+    seller_phone_masked: str | None = None
+    """That account's number, masked, as the picker prints it beside the name."""
     adjustment_cents: int = 0
     """Signed total of this sale's corrections (**B19**). The sale itself is never edited,
     so without this the row shows the first figure the buyer gave for ever."""

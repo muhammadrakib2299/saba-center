@@ -26,8 +26,27 @@ from ..domain.states import (
     QuarantineReason,
 )
 from ..infra.db import utcnow
-from ..infra.models import Account, ImportRun, QuarantineItem
+from ..infra.models import Account, ImportRun, QuarantineItem, Sale
 from . import app_settings, audit
+
+#: When a number left, for the Sold tab to order itself by.
+#:
+#: The sale lives on another table and is joined *after* the accounts are chosen and paged, so
+#: ordering by it has to happen inside the accounts query or not at all — a browser sort would
+#: only reorder the fifty rows the server already picked, which is the wrong fifty. A
+#: correlated ``max(sold_at)`` names the same row the screen draws: ``_sales_for`` takes the
+#: newest sale per number too, so a re-sold number sorts by the date printed in its cell rather
+#: than by an older one hidden behind it.
+#:
+#: An account that never sold has no date. NULL sorts smallest in SQLite, so ``-sold_at`` puts
+#: the unsold last rather than first — which matters on the tabs that are not Sold, where this
+#: key is reachable by hand through ``?sort=``.
+_SOLD_AT = (
+    select(func.max(Sale.sold_at))
+    .where(Sale.account_phone == Account.phone)
+    .correlate(Account)
+    .scalar_subquery()
+)
 
 SORTABLE = {
     "phone": Account.phone,
@@ -35,6 +54,7 @@ SORTABLE = {
     "last_verified_at": Account.last_verified_at,
     "country_iso": Account.country_iso,
     "availability": Account.availability,
+    "sold_at": _SOLD_AT,
 }
 
 

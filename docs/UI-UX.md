@@ -300,9 +300,30 @@ could not be read. Not derived: *BOT - STAR* → *Bot star* is a rule, but *TG G
 is a preference, so it is a column an operator edits on the Buyers page. `NULL` falls back to
 the display name, so a buyer added later reads correctly without anyone remembering it exists.
 
-On **Sold**, the three columns about stock — *Ready*, *Health*, *Worth* — give way to seven
-about the sale, in the Sales page's own words and order (**D66**, 2026-09-06, §171): **Buyer ·
-Quoted · Paid · Verified · Window · Source · Sold**. *Verified* is the four-state stamp
+On **Sold**, the three columns about stock — *Ready*, *Health*, *Worth* — give way to eight
+about the sale, in the Sales page's own words and order (**D66**, 2026-09-06, §171): **Account ·
+Buyer · Quoted · Paid · Verified · Window · Source · Sold**. *Account* is whichever of the
+operator's own connected accounts sold the number — the accounts on Profile — added
+2026-09-08 (§195) because this screen has no account picker and the row was the only place the
+fact could go; the masked number is on its tooltip, since two accounts can carry the same label
+and *..* is what an unread Telegram profile gives you. A dash there reads *not traceable to an
+account*, the same third population the Sales picker names, and is never guessed at.
+
+**Sold opens on the newest sale** (2026-09-08, §196). Inventory carries two dates and they do
+not agree: `imported_at` is when a number was loaded onto the machine, `sales.sold_at` is when
+it left. Every tab defaulted to `-imported_at`, which is right for stock waiting to sell and
+wrong for the one tab that is a ledger — it is opened to see what has just gone, and a sale made
+a minute ago drew wherever its *import* date put it, third and fourth down the page beneath
+numbers sold two days earlier. The default now depends on the tab, and only the default: a
+`?sort=` in the URL still wins, so a chosen order survives a reload and a shared link. Switching
+tabs clears the sort, so each opens on its own default rather than carrying the previous tab's —
+which also ends *Worth*, sorted on Sellable, following the operator to Sold where there is no
+such column. It is a **server** key (`?sort=sold_at`), not a browser sort: the sale is joined
+after the accounts are chosen and paged, so ordering in the browser would only reshuffle the
+fifty rows the server had already picked by import date — the wrong fifty as soon as more than
+fifty numbers have sold.
+
+*Verified* is the four-state stamp
 (*verified · pending · blocked · refused*), *Window* the buyer's own clock counted down,
 *Source* reads *run · by hand · buyer's chat*, *Sold* is the day, the clock and how long ago,
 and the number's mark answers *is the money confirmed* rather than repeating the tab. The
@@ -917,6 +938,15 @@ it into a live-price screen made a current-price surface read as half a stock re
   which its owner is free to set to anything — on the operator's books one of them rendered as
   two dots, so the control saying whose ledger you are reading said nothing at all. The masked
   number is the one name an account cannot fail to have.
+- **And the table says it per row** (2026-09-08, §195, at the operator's request). The picker
+  answers *whose ledger is this* for the whole page, which is no answer at all once *All
+  accounts* is chosen — and with two accounts connected here, two sales for the same buyer at
+  the same price drew identically however different the accounts behind them were. **Account**
+  sits between *Country* and *Buyer*, so the row reads left to right as what was sold, who sold
+  it, who bought it; it sorts and filters like *Buyer*; and the masked number is on the tooltip
+  for the same reason the picker prints it. A dash is *not traceable to an account* — the
+  picker's own third choice, and never guessed at. The CSV carries it as `sold_by`, because
+  §175's rule is that the download is the rows on the screen.
 - A date range that is **always visible and always applied** (**C8**), **defaulting to three
   days** — again, since 2026-09-06 (§169), at the operator's request. §141 had moved it to
   *All* so the page read as the record rather than an empty ledger (three days was 79 of 734

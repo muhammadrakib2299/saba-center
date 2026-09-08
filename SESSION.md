@@ -10,52 +10,62 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-09-08, 00:30 local (18:30Z)
+## Where this stands · 2026-09-08, 14:50 local (08:50Z)
 
-*Read from `data/app.db` (read-only), from the running server's `/health`, and from `git`, not
-from memory. Replace this block each session rather than appending to it; the dated entries
-below are the history.*
+*Read from `data/app.db` (read-only), from `git` after a `fetch`, and from the migration files
+themselves, not from memory. Replace this block each session rather than appending to it; the
+dated entries below are the history.*
 
-> ⚠️ **The previous block named the wrong machine.** It said this reading came from
-> **DESKTOP-1USL5GS** at `D:\Projects\SB Pro\Master TG-Sell\…`, and told the next session to
-> make that machine push. Four readings say otherwise: `hostname` is **DESKTOP-IPQ2GLC** at
-> `D:\SB Projects\Master TG-Sell\TG_Sell_Automation`; the path it named **does not exist
-> here**; `git reflog` reads *clone → checkout dev → §186 → §187 → §188*, so those commits were
-> authored in this working copy; and `.venv/pyvenv.cfg` records the venv as created at this
-> path. §182 already quoted this machine's worker id, `DESKTOP-IPQ2GLC:16368`. **There is one
-> working copy, nothing was stranded, and the counts below are its own.**
+> ⚠️ **There are two machines, and this block is now written from the other one.** The
+> paragraph that stood here said the previous reading "named the wrong machine" and concluded
+> **"there is one working copy"**. That was written on **DESKTOP-IPQ2GLC** (`D:\SB Projects\…`)
+> and was right about itself — but wrong about the world. `hostname` here is
+> **DESKTOP-1USL5GS** at `D:\Projects\SB Pro\Master TG-Sell\TG_Sell_Automation`, the very path
+> it called non-existent. §194 settled it: **code travels between the two, data and `.env` do
+> not.** Every figure in the data table below is *this* machine's and does not describe the
+> other. A reading that cannot say which machine it came from is not a reading.
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `dev`, **level with `origin/dev`** at `e2cd8d4` (confirmed by `git fetch`), and **4 commits ahead of `main`** (`e61efc0`, level with §185). That merge is still owed |
-| **Tests** | **Phases 1–3: 1,587 passed · 5 skipped · 0 failed**, complete. **Phases 4–7: no complete run** — four attempts killed by memory pressure at 53%, 57% and in chunks, all with **0 failures**. Every phase's own tests and its regression neighbours pass. See §193 |
-| **Gates** | `ruff check` and `ruff format --check` clean, 224 files. The web gates were not re-run: §189 changes Python only |
-| **Schema head** | `f3a8b2c9d4e1`, and the database is at it. **46 migrations** |
-| **Secrets** | `.env` and `run.logs` untracked and gitignored. The purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed. **The vault passphrase was lost and re-keyed** on 2026-09-07 at 23:23 — `scripts/rekey_vault.py`, still untracked |
-| **The machine** | 8 GB, and it bites. Close Chrome before `npm run build` (§164), and do not run two suites beside the app — that took the server down at 23:55 |
+| **Branch** | `dev`, **level with `origin/dev`** at `4785505` (confirmed by `git fetch`), and **17 commits ahead of `main`** (`e61efc0`, PR #19, level since §185). That merge is still owed — PR #20 |
+| **Uncommitted** | §194, §195 and §196: 13 modified files and 2 new test files. This block is part of that change |
+| **Tests** | **Phases 1–3: 1,587 passed · 5 skipped · 0 failed**, complete. **Phases 4–7 and §195–196: no complete run** — four attempts killed by memory pressure at 53%, 57% and in chunks, all with **0 failures**. Every phase's own tests and its regression neighbours pass; collection is clean at **1,618 tests · 146 files · 0 errors** |
+| **Gates** | `ruff check` and `ruff format --check` clean, **243 files**. `tsc --noEmit` clean. `vite build` builds, with Chrome open |
+| **Schema** | **50 revisions, one root, one head `d2f8b6c41e93`** — verified by walking the `down_revision` chain, not by trusting a count. The chain is linear, no forks. This database is at the head. *(An earlier note said 48; it was wrong.)* |
+| **Secrets** | `.env` and `run.logs` untracked and gitignored; `scan_secrets.py --tracked` clean. The purge of the two leaked strings (`3de426f`, `f3e3c49`) from history is **still owed** and is the operator's to run |
+| **The machine** | 8 GB, and about **0.6 GB free with the app and Chrome up**. One suite at a time, and not beside the app. Windows Defender scans every temp database the suite makes, which is why a full gate takes ~25 min here rather than the documented ~9 |
 
-**This machine's data, at 18:30Z.**
+**This machine's data, at 08:50Z.** *(DESKTOP-1USL5GS. The other machine's figures were 226
+accounts and 904 sales; none of that is here.)*
 
 | | |
 |---|---|
-| **Stock** | **226 accounts** — 11 sellable, 28 sold, **187 unverified**, every one of the 187 `unreachable`. By liveness: 11 alive, 28 dead, 187 unknown |
-| **Refused by Telegram** | **122 quarantine items** — 120 `dead_session`, 2 `bad_sidecar`; `/health` counts **58 open numbers** |
-| **Exits** | 284 proxy rows, 62 retired. The kookeey identity in `.env` is still the pre-rotation one |
-| **The books** | **904 sales / $541.47**, all verified, none refused, all 904 reconstructed from the buyers' own chats. By buyer: TG-Lion 420 / $283.75, TG GET 340 / $257.72, **BOT - STAR 144 / $0.00**. By source: `bot_field` 760, **`unstated` 144** — that last figure is what Phase 1 exists to fix |
-| **Prices** | 488 live country prices on record |
-| **Sellers** | one connected account, `8801351643115` — authorised, active, the default |
-| **Price sync** | **fixed tonight.** Fifty consecutive failures (`unable to open database file`) before §189; **10 of 10 `price_sync` runs COMPLETED** since the server restarted on the fix, alongside 3 `buyer_history` and 3 `seller_health`, none failed |
-| **The worker** | ticking — heartbeat 18:27:02Z, queue empty, 16 backups on disk. Database 13.0 MB, 109 GB free |
+| **Stock** | **77 accounts** — 21 sellable, **32 sold**, 24 unverified. By liveness: 21 alive, 32 dead, 24 unknown. Four sold today through the app |
+| **Refused by Telegram** | **420 quarantine items** — 418 `dead_session`, 2 `bad_sidecar` |
+| **Exits** | **284 proxy rows**, 77 retired, **283 `ok` and 1 `dead`** by health; 77 are assigned to accounts, one each. **The kookeey question is answered** — §190 proved the *probe* was at fault, not the credential, and the exits answer |
+| **The books** | **923 sales / $553.12**. By buyer: TG-LioN **429 / $291.45**, TG GET **349 / $261.32**, BOT - STAR **145 / $0.35**. By source: `buyer_history` 919, **`app` 4** — the first four sales this installation made itself |
+| **Prices on sales** | `bot_field` 778, **`button` 1**, `unstated` **144**. That single `button` row is §191 working live; the 144 are BOT - STAR's history, and fill in as receipts come back |
+| **Sellers** | **two connected accounts** — `8801611345818` *Md. Rakib* (authorised, active, the default) and `8801351643115` *`..`* (neither). The books split **809 sales to `..` against 114 to Md. Rakib**, which is why §195's *Account* column exists |
+| **Prices** | **490** live buyer-country prices, 4,837 price-history rows |
+| **The worker** | queue empty — 1,310 done, 1 dead, none queued or leased. Database **10.8 MB**, 16 backups on disk |
 | **People** | 1 user, the owner `rakib06` |
 
-**Next, in order.** [`docs/TODO.md`](docs/TODO.md) → *The build sequence*, now **eight phases**:
-Phase 0 closed tonight, **Phase 1 (BOT - STAR) is next**, and [`TODO-NOW.md`](TODO-NOW.md) holds
-the step the current work is on. What blocks *selling* is still not code: **the kookeey identity
-in `.env` is the pre-rotation one**, so 208 of 222 exits refuse the tunnel and 187 numbers cannot
-be proven alive — [`docs/kookeey/TROUBLESHOOTING.md`](docs/kookeey/TROUBLESHOOTING.md) §1.
-Phase 1 does **not** depend on it.
+**Next, in order.** The build sequence in [`docs/TODO.md`](docs/TODO.md) is **finished — all 26
+steps**. What remains is not a phase:
+
+1. **The full `pytest -q` gate**, owed since Phase 4 and now owed for §195 and §196 as well.
+   Close the browser first. Adding the pytest temp directory to Defender's exclusions would
+   take it from ~25 minutes to ~9.
+2. **Sign in** — §196's restart locked the vault, so nothing since §195 has been seen on a
+   screen.
+3. **Merge `dev` into `main`** (PR #20), and **purge the two leaked strings** from history.
+   Both are the operator's.
+
+[`TODO-NOW.md`](TODO-NOW.md) holds the step the current work is on. What blocks *selling* is no
+longer the exits: 52 of the 77 numbers here have never been verified, and `disposition` is NULL
+and `twofa_present` 0 on every row, because nothing has yet got through a sign-in to record one.
 
 ---
 
@@ -16699,3 +16709,275 @@ machine.
 is correct and §190 stopped the probe dialling a placeholder, but whether they authenticate
 needs a real dial with the vault unlocked. Purging the two leaked strings from git history is
 still owed. And a duplicate refusal still names no number, which is filed.
+
+---
+
+## 194 · 2026-09-08 — The work landed on the second machine, and the documents were behind it
+
+**Asked:** *"i just pull code from github, now explore and verify and see the md files and tell
+work status, where are done and what need to next"*, then *"update Documentation"*. No code was
+changed in this entry. What changed is that the claims in `docs/TODO.md` and `TODO-NOW.md` were
+read back against the tree and the database, and three of them were wrong.
+
+### The pull is clean, and so is the tree
+
+`dev` came down at `4785505`, equal to `origin/dev`, seventeen commits ahead of `main`, with an
+empty working tree. Everything that could be checked without the full suite was checked:
+
+```
+ruff check app/ tests/                   All checks passed
+ruff format --check app/ tests/          241 files already formatted
+scripts/scan_secrets.py --tracked        clean
+alembic heads                            one head, d2f8b6c41e93 — and the database is at it
+pytest --collect-only                    1,618 tests · 146 files · 0 collection errors
+tests/test_docs_match_the_build.py       5 passed
+app/web/dist                             rebuilt 12:53, and the running app is serving it
+```
+
+**The full `pytest -q` was still not run**, and is still the only gate owed. This machine has
+7.9 GB with 0.6 GB free while the app runs, which is the same wall §193 hit.
+
+Spot-checks that the phases really did ship, rather than trusting the commit messages:
+`allow_remote` appears nowhere in `app/` (7.1); `flood_sleep_threshold=0` on both clients (4.2);
+`sync_runs.prune` has a caller in `retention.py:72` (6.1); `POST /quarantine/resolve` is reached
+from `RefusedTable.tsx` (5.1); the buyer cache keys carry their question (5.4); `table.tsx`
+consults `anOverlayIsOpen` (5.6); `reporting.dashboard` filters `rejected_at` (2.1).
+
+### §190's open question is answered: the exits work
+
+§190 ended *"if the 208 flip to `reachable` on the next sweep, they were fine all along."*
+Read from this machine's database at 13:32: **76 of the 77 exits in service read `reachable`**,
+one `auth_failed`. And the verify log says the rest of it in plain words —
+
+```
+"the exit is fine (gate.kookeey.info:1000 answered in 337 ms)
+ — Telegram did not finish the sign-in within 45s"
+```
+
+**The proxy is proven and the account is not**, which is exactly the shape §190 predicted and
+exactly what the operator said from the start. `.env` was never the thing blocking selling.
+
+### What this machine holds — and it is not what `docs/` describes
+
+| | |
+|---|---|
+| Accounts | **77** — 25 alive · 28 sold · 24 unverified · 1 held; **52 never verified** |
+| Sales | **920** — tglion 429 · $291.45, tg_get2 346 · $260.07, botstar 145 · $0.35 |
+| Sales at $0.00 | **144**, all BOT - STAR — and the 145th now carries a price |
+| `disposition` · `twofa_present` | NULL · 0 on all 77 rows |
+
+The counts moved while they were being read — a verify-and-reconcile sweep was running, sales
+arriving as `source = "buyer_history"` and sold accounts leaving the table. `docs/` describes
+226 accounts and 187 unproven numbers, which is the **first** machine's database. Only code
+travels between the two; data does not. That is now said in `TODO-NOW.md` rather than left for
+the next reader to trip over.
+
+**The 145th BOT - STAR sale is §191 working in production** — one sale priced from a button
+label, against 144 older ones that still read $0.00 and need the deliberate rescan.
+
+### The documents were wrong in three places, and are not now
+
+- **`docs/TODO.md` §"From the four audits" said *read but not yet fixed*.** Fourteen of its
+  nineteen findings had been fixed by Phases 2 to 7 and were still ticked open — a backlog that
+  overstates itself by fourteen items is worse than no backlog, because the next session cannot
+  tell which half to believe. The fourteen are now a table naming the phase and the session that
+  closed each; the five genuinely open ones keep their full text. The section header carries the
+  count: **five left of nineteen**.
+- **The kookeey standing item still read *"208 of 222 exits answer `auth_failed`"*** and called
+  it the thing blocking selling. Replaced with what was measured today.
+- **Two smaller ones.** *"Rotate the vault passphrase"* was still `[!]` on the operator, and was
+  done on 2026-09-07 at 23:23; `scripts/rekey_vault.py` was described as untracked and has been
+  tracked since `7665d9b`. `TODO-NOW.md` said the app was stopped; it is running.
+
+Also corrected rather than deleted: *"140 BOT - STAR sales have no price, and never will"* — §191
+made that false, and the item now says what remains, which is 144 old rows and one rescan. And
+the rotation item, which §190 half-closed: the **probe** resolves both halves at dial time now,
+but `importing._upsert_proxy` still stores the *resolved* password
+(`app/server/services/importing.py:1547`), so a rotation is still a repair pass rather than one
+edit. Half-fixed is written down as half-fixed.
+
+**Verified.** `ruff`, `ruff format`, the secret scan and `test_docs_match_the_build.py` all still
+pass after the documentation edits. Open item counts in `docs/TODO.md` moved from 113 open · 9
+on the operator to **98 open · 7 on the operator**.
+
+**Left open.** The full `pytest -q` with the browser closed. The history purge and the merge of
+`dev` into `main`, both the operator's. The BOT - STAR rescan. And the four small code items and
+one large one that are all that survives of the four audits.
+
+---
+
+## 195 · 2026-09-08 — A sale names the account that sold it
+
+**Asked**, from the running app, with numbers just sold: *"in this page table i need a another
+new column is account name … `/profile` — in this page user can add multiple accounts"*, on
+`/inventory?availability=sold` and on `/sales`.
+
+### The fact existed and no row said it
+
+`offers.seller_account_id` has recorded which connected account made an offer since §158, and
+**three** things read it — the Sales account picker, its `elsewhere` figure, and the Buyers
+page's per-account totals. All three are aggregates. So:
+
+* on `/sales` with **All accounts** chosen, two sales for the same buyer at the same price drew
+  identically however different the accounts behind them were;
+* on the Sold view, which has **no account picker at all**, there was no way to ask.
+
+Two accounts are connected on this installation — *Md. Rakib* and one signed out, labelled `..`
+— and this machine's books split 809 sales to the second against 114 to the first. A ledger
+that mixes two accounts and cannot say which is which per row is not a ledger of either.
+
+### What changed
+
+* **`SaleOut.seller_label` / `seller_phone_masked`** and **`AccountSummary.sold_by` /
+  `sold_by_masked`**, filled by the outer join the summary's `by_account` already did — one
+  more join on a query that runs once per page, not a lookup per row.
+* **`sellers.display_name(label, username, phone)`.** The fallback *label → @name → masked
+  number* was written out three times: the Sales picker, the Buyers card, and this. Three copies
+  of a naming rule is how the readiness blockers drifted in §138, so it has one home now, and
+  the picker was moved onto it — the entry in the control and the cell in the column beneath it
+  cannot come to name one account two ways.
+* **The column, on both screens.** *Account*, between *Country* and *Buyer* on Sales and first
+  in the sold block on Inventory, so the row reads left to right as what was sold, who sold it,
+  who bought it. Sortable and filterable like *Buyer*. The masked number is on the tooltip
+  rather than under the name, because two accounts can carry the same label — `..` is what an
+  unread Telegram profile gives you — and the number is the only thing that always separates
+  them.
+* **`sold_by` in `sales/export.csv`**, by §175's rule that the download is the rows on the
+  screen.
+
+**A null is an answer, not a gap.** A sale whose offer names no seller — reconstructed from a
+deleted account's chat, or made by hand with nobody observed — draws a dash reading *not
+traceable to an account*, which is the picker's own third choice. Naming the connected account
+there would be exactly the inference `earned_here` and `earned_by` refuse in SQL, and the test
+that pins it says so.
+
+### Verified
+
+```
+tests/test_a_sale_says_which_account_sold_it.py   8 passed — all 8 red before the change
+regression: offers/sales/sellers/hand-sales       82 passed
+ruff check · ruff format                          clean, 242 files
+tsc -b --noEmit                                   clean
+vite build                                        built in 8.30 s, with Chrome open
+```
+
+The eight cover both endpoints, the two-account case the column exists for, the three-step name
+fallback, the CSV, an unsold row (the field is the sale's, not the account's), and the
+agreement between the column and the `seller=` scope — a page that filters to one account and
+then prints another name on a row would be worse than no column.
+
+**Confirmed on screen** (added in §196's session, 14:26). The paragraph that stood here said
+the app had not been restarted and the column was not yet on the operator's screen. That was
+already stale when it was written: the app was restarted at **14:20**, after the 13:49–13:58
+source edits, so it was serving the new fields by the time anyone looked. Both screens were
+then read in the browser — `/inventory?availability=sold` and `/sales` — and both draw the
+column. Today's two sales read **Md. Rakib**; the reconstructed ones read `..`, the second
+connected account, exactly as the picker names it.
+
+The lesson is small and worth keeping: *"the app is running the old code"* is a claim about a
+process, and a process has a start time. Comparing it against the source's mtimes takes one
+command and would have replaced a guess with a fact.
+
+---
+
+## 196 · 2026-09-08 — The Sold tab was sorted by the wrong date
+
+**Asked**, in the same breath as §195 and from the same screen: *"in this page need to show
+recents sold row firstly"* — `/inventory?availability=sold`.
+
+### Two dates, and the tab was sorting by the one it does not ask about
+
+Inventory carries both. `accounts.imported_at` is when a number was loaded onto this machine;
+`sales.sold_at` is when it left. They do not agree, and on this installation they disagree
+badly, because numbers arrive in batches and sell in whatever order a buyer takes them.
+
+Every tab defaulted to `-imported_at`. That is right for the tabs that are stock waiting to
+sell — *when did this arrive* is the first thing to know about a number you still hold. It is
+wrong for the one tab that is a **ledger**: Sold is opened to see what has just gone out. The
+two numbers sold minutes earlier drew **third and fourth** down the page, beneath numbers sold
+two days before them, because their import date happened to be older.
+
+### It could not be fixed in the browser
+
+The obvious fix is a `sortValue` on the *Sold* column, and it would have looked right today.
+It is wrong, and would have come back later as a bug nobody could reproduce.
+
+`_sales_for` joins the sale **after** the accounts are chosen and paged — the route pages
+`accounts`, then fetches the sales for that page. A browser sort therefore reorders *the fifty
+rows the server already picked by import date*, which are the wrong fifty as soon as more than
+fifty numbers have sold. There are 32 today. It would have passed every check, shipped, and
+broken silently on the thirty-third page-filling sale.
+
+So the ordering goes in SQL, before the page is cut:
+
+```python
+_SOLD_AT = (
+    select(func.max(Sale.sold_at))
+    .where(Sale.account_phone == Account.phone)
+    .correlate(Account)
+    .scalar_subquery()
+)
+SORTABLE["sold_at"] = _SOLD_AT
+```
+
+`max`, not `min` or an arbitrary row: `_sales_for` draws the **newest** sale per number, so a
+re-sold number now sorts by the date printed in its own cell rather than by an older one hidden
+behind it. A number that never sold has no date at all; NULL sorts smallest in SQLite, so
+`-sold_at` puts the unsold **last**, which matters because the key is reachable by hand through
+`?sort=` on every tab.
+
+### What changed
+
+* **`inventory.SORTABLE["sold_at"]`** — the correlated `max(sold_at)` above. The route needed
+  no change: `sort` is a free string, whitelisted by this dict, and an unknown key already fell
+  back to `imported_at` rather than erroring.
+* **`SERVER_SORT.sold_when → "sold_at"`**, and the *Sold* column marked `serverSort`, so the
+  table leaves the order alone instead of re-sorting the page it was handed.
+* **The default depends on the tab**: `params.get("sort") ?? (viewingSold ? "-sold_at" :
+  "-imported_at")`. Only the default. A `?sort=` already in the URL still wins, so a chosen
+  order survives a reload and a shared link the way it does everywhere else. `viewingSold` and
+  `activeAvailability` moved up the component to where the sort is read.
+* **The tab switch clears the sort.** Found on the way, and it would have defeated the whole
+  change: `setStateFilter` copied the query string and deleted only the filters, so a `?sort=`
+  set by clicking a header followed the operator from tab to tab — Sold would have opened on
+  import order again with nothing on screen saying why. It was already wrong before this, too:
+  *Worth* is a Sellable column, and sorting by it then switching to Sold left the table ordered
+  by a column that tab does not have. `sort` and `col.sort` are both dropped now, and
+  `CLIENT_SORT_KEY` moved to module scope to be readable from there.
+
+### Verified
+
+```
+tests/test_the_sold_tab_opens_on_the_newest_sale.py   6 passed
+tests/test_a_sale_says_which_account_sold_it.py       8 passed  (§195, unchanged by this)
+regression: inventory table · docs gate              12 passed
+                                                     26 passed in 23.90s
+ruff check · ruff format                             clean, 243 files
+tsc --noEmit                                         clean
+vite build                                           built in 7.00 s, with Chrome open
+```
+
+Two of the six were red for the right reason first, and both were **the test's** fault rather
+than the code's — worth recording, because each named a real constraint this codebase holds:
+
+* the re-sale test hit `UNIQUE constraint failed: sales.buyer_id, sales.account_phone`. §192 put
+  *one sale per number per buyer* in the schema, so a re-sale must go to a **different** buyer
+  — which is also the only shape a real re-sale takes. The test says so now.
+* the paging test passed `size=1`, the **screen's** name for it. The API's is `page_size`, and
+  it had been quietly ignoring the parameter and returning both rows.
+
+That paging test is the one that matters most: it asserts page 1 of 1 is the newest *sale*, and
+it is what fails if anyone ever moves this ordering into the browser.
+
+### Verified on screen — not yet
+
+The app was restarted at 14:33 to load the sort key (PID 4848, started directly as
+`.venv\Scripts\python.exe -m app.server.cli serve`, no `--open`; nothing was in flight — no
+queued, leased or running tasks, the last one finished 08:29Z). **The restart locked the
+vault**, and the sign-in page asks for the passphrase as well as the password. That is the
+operator's to type, so §196 is proven by its tests and by nothing on a screen. `dist/` was
+rebuilt at 14:40, after the tab-switch fix, and the server reads it from disk — a browser
+reload is enough, no second restart.
+
+**Left open.** The full `pytest -q` gate, still owed since Phase 4 and now owed for three
+changes rather than two. It wants the browser closed: 0.6 GB free with the app and Chrome up.

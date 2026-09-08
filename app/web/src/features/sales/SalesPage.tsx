@@ -377,6 +377,31 @@ export function SalesPage() {
       ),
     },
     {
+      key: "seller",
+      header: "Account",
+      title:
+        "Which of your own connected accounts sold this — the accounts on the Profile page. The picker above says it for the whole page; this says it per row, which is the only reading that works with All accounts chosen.",
+      width: "124px",
+      sortable: true,
+      filter: "select",
+      // Between the number and the buyer, so the row reads left to right as what was sold,
+      // who sold it, who bought it.
+      value: (row) => row.seller_label ?? "",
+      render: (row) =>
+        row.seller_label ? (
+          // The masked number on the tooltip rather than under the name: two accounts can carry
+          // the same label — ".." is what an unread Telegram profile gives you — and the number
+          // is the only thing that always tells them apart.
+          <span className="text-muted" title={row.seller_phone_masked ?? undefined}>
+            {row.seller_label}
+          </span>
+        ) : (
+          <span className="text-faint" title="Not traceable to an account">
+            —
+          </span>
+        ),
+    },
+    {
       key: "buyer",
       header: "Buyer",
       width: "116px",

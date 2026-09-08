@@ -676,6 +676,26 @@ def _day(stamp) -> str:
     return stamp.strftime("%Y-%m-%d")
 
 
+def display_name(label: str | None, username: str | None, phone: str | None) -> str | None:
+    """What to call one of the operator's own accounts on a screen.
+
+    Its label, else its @name, else its number masked. The Sales picker and the Buyers card
+    each wrote this expression out for themselves; the row that now names the seller on
+    `/sales` and on the Sold view is the third place, and three copies of a naming rule is how
+    the readiness blockers drifted in §138. One home, one answer, so the header of a column and
+    the entry in the picker above it cannot disagree about the same account.
+
+    ``None`` when there is no account at all — a sale traceable to nobody must not borrow the
+    name of whichever account happens to be selected, which is the refusal `earned_here` and
+    `earned_by` already make in SQL.
+    """
+    from ..domain.phones import mask
+
+    if not phone:
+        return None
+    return label or username or mask(phone)
+
+
 def list_sellers(session: Session) -> list[SellerAccount]:
     """Every connected account, the default first.
 

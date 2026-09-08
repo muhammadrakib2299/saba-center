@@ -30,7 +30,7 @@ below are the history.*
 | | |
 |---|---|
 | **Branch** | `dev`, **level with `origin/dev`** at `e2cd8d4` (confirmed by `git fetch`), and **4 commits ahead of `main`** (`e61efc0`, level with §185). That merge is still owed |
-| **Tests** | **1,548 — 1,543 passed, 5 skipped, 0 failed**, run in full at 01:05 local with the app stopped (~45 min; Defender scans every temp database). The 5 skips are the acceptance tests |
+| **Tests** | **Phases 1–3: 1,587 passed · 5 skipped · 0 failed**, complete. **Phases 4–7: no complete run** — four attempts killed by memory pressure at 53%, 57% and in chunks, all with **0 failures**. Every phase's own tests and its regression neighbours pass. See §193 |
 | **Gates** | `ruff check` and `ruff format --check` clean, 224 files. The web gates were not re-run: §189 changes Python only |
 | **Schema head** | `f3a8b2c9d4e1`, and the database is at it. **46 migrations** |
 | **Secrets** | `.env` and `run.logs` untracked and gitignored. The purge of the two leaked strings (`3de426f`, `f3e3c49`) is still owed. **The vault passphrase was lost and re-keyed** on 2026-09-07 at 23:23 — `scripts/rekey_vault.py`, still untracked |
@@ -16523,3 +16523,179 @@ is the ordering, not the split: **gate and commit a phase before starting the ne
   does not extend it.
 
 **Left open.** Nothing in Phase 3.
+
+---
+
+## 193 · 2026-09-08 — The rest of the sequence: the worker, the screens, the noise and the door
+
+**Asked:** *"complete fully 15 steps reamining after complete all veriry and test them"*. This
+closes Phases 4, 5, 6 and 7, and 0.2 — **all 26 steps of the build sequence are done.**
+
+### Phase 4 — the worker and the session files
+
+* **4.1 — one account is opened once at a time.** The other half of §187. That entry stopped a
+  *serial* task being batched beside a parallel one; it fixed the **scheduling** and did not
+  stop two coroutines inside one batch opening the same `.session` file, which eleven call
+  sites can do. `sellers.open_seller` takes a per-account lock and gives it back on `close`,
+  so the guarantee sits on the resource rather than on the scheduler. All eleven call sites go
+  through it.
+
+  **Delivered in half, deliberately, and this is the finding.** The plan asked for *one
+  long-lived Telethon client per account*. `worker._run` calls `asyncio.run(func(payload))` —
+  **a new event loop per task, closed when the task ends** — and a Telethon client belongs to
+  the loop that created it. Keeping one alive across tasks means first moving the worker onto
+  a single persistent loop: a far larger change, in the component §187 has just stabilised.
+  The lock removes the *corruption risk*; the churn it leaves is a cost, not a hazard. The
+  blocker is written down rather than the work quietly reported as done.
+
+  It also paid for itself immediately: with `open_seller` owning the path, `price_sync` stopped
+  carrying a session path at all, and §189's fix became unnecessary at those three sites
+  because the rule is now enforced in one place instead of repeated at every opener.
+* **4.2 — a flood wait is written down, not slept through.** Telethon's default
+  `flood_sleep_threshold` is 60, so a wait of up to a minute was slept *inside the call*, on
+  the worker's serial lane, with a lease running and every other job behind it. Set to 0 on
+  both clients, and the price path now persists the wait to `cooldown_until` — a column
+  `sellers_for` has always filtered on and which only `seller_health` ever wrote, so the next
+  pass walked straight back into the same wait.
+
+### Phase 5 — the screens
+
+* **5.1 — quarantine can be marked seen.** `POST /quarantine/resolve` was built, documented,
+  and reachable from **nowhere**: `QuarantinePanel` is imported by no file, so the rail badge
+  and the standing notice could never clear. The action went onto the *Refused* tab instead of
+  mounting the old panel — that is where §184 put this population — and it resolves **by
+  verdict**, because 120 dead sessions are one fact about one delivery and the endpoint
+  refuses "resolve everything" on purpose. Nothing is deleted; the files stay with the verdict
+  Telegram gave.
+* **5.2 — the buyer select locks once a hand sale is reserved.** `manual_sales.start` returns
+  the *existing* reservation whatever `buyer_key` says, so changing the select afterwards left
+  the code watcher listening to buyer A while `record` booked the sale against buyer B — a sale
+  on the wrong books, with the login code read from a chat nobody was selling in.
+* **5.3 — a paused run is still a live run.** `LIVE_RUN_STATES` has included `paused` since it
+  was written; the console's own poll and its `running` flag listed three states by hand and
+  left it out, so a paused run stopped refreshing and hid the one control an operator wants
+  while a run is paused.
+* **5.4 — one cache key per question.** `["buyers"]` served `api.buyers()` and
+  `api.buyers(true)` alike, so after the sell modal fetched active-only, the Buyers page and
+  Inventory's buyer names silently lost every inactive buyer. Ten call sites now key on the
+  question they asked; the invalidations stay on the bare prefix, which covers both.
+* **5.5 — the Sales page stops paging the ledger into the browser.** Two earlier versions were
+  wrong in the same place: the first read one page and ignored `total`, so past 200 sales every
+  tile was computed from a slice; the second fixed that by fetching *every* page — correct, and
+  a megabyte and five round trips to draw thirty chart points. Neither was needed. `/sales` has
+  always taken `status` and `priced`; the summary already answered every tile over the whole
+  window. It gained `daily`, `shortfall_count`, `shortfall_cents` and `overdue_count`, and the
+  page asks for the rows it is showing. **A tile and the table beneath it now cannot disagree**,
+  because `_status_clause` defines both — which is the property the whole-ledger fetch was
+  bought to protect.
+
+  One thing fell out of it: the Pending tile printed `pending_count` as *"still inside the
+  window"* beside an *overdue* count, and `pending_count` includes the overdue ones. It counted
+  the late sales twice and said they were inside a window they had already left.
+* **5.6 — an overlay keeps the keyboard.** `Modal` and `Drawer` had no focus trap and no focus
+  restore, and the data table's hotkeys listen on `window` — so Enter in a drawer *also* opened
+  the row under the table's cursor, and closing a dialog dropped focus on `<body>`, which for
+  a keyboard user is losing your place in the document every time. Both overlays share
+  `useDismiss`, so the trap, the restore and the `anOverlayIsOpen()` the table consults all
+  went in one place.
+
+### Phase 6 — retention and noise
+
+* **6.1** `sync_runs.prune` was written, documented as *"called by the daily purge job"*, and
+  had **no caller**; the channel pass alone adds 1,440 rows a day. It is called now.
+  `buyer_price_history` took a row per country per pass — the fastest-growing table in the
+  database, almost every row of it saying *the price is what it was a minute ago*. But "only on
+  a change" alone leaves the Prices chart unable to tell **unchanged** from **unobserved**,
+  which is what that row was for and what **B19** asks the history to keep truthful. So: a row
+  when something moved, plus a **daily heartbeat**. Migration `d2f8b6c41e93` indexes
+  `(buyer_id, country_iso, seen_at)`, and `moves()` stopped reading every row before its window
+  — the heartbeat is what makes a bounded lookback safe.
+
+### Phase 7 — the security leftovers
+
+* **7.1 — `allow_remote` is removed, not gated.** Plain HTTP with no TLS, set by nothing on any
+  screen, and it turned off the loopback host check — a bigger hole than the one §186 closed,
+  reachable by a typo in a `.env` file. There is nothing to gate it *on*: the vault key is
+  unwrapped from a passphrase held by one machine and the session cookie is not `secure`.
+  Remote access is a different product, not a boolean.
+* **7.2 — a backup can be restored elsewhere.** The DEK was wrapped under
+  `passphrase + machine pepper`, which makes a *stolen* database useless elsewhere and made an
+  *honest* one useless elsewhere too: §186 recorded it, and this installation needed its vault
+  recovered on 2026-09-07 with only sidecars on disk to do it from. The DEK is wrapped a second
+  time under the **passphrase alone** and either wrap opens it. **The trade-off is real and
+  stated rather than buried**: a copied database is now only as strong as the passphrase — still
+  Argon2id at the same cost, but no longer impossible without the machine. Against backups that
+  are decoration, that is the better bargain. Keys minted before this have no recovery half and
+  still open at home.
+
+  The second half was a documentation lie: `_machine_pepper` said of its fallback *"That
+  degradation is logged, never silent"* — and it was a bare `except Exception: return`. An
+  installation running with no machine binding looked exactly like one that was fine. Logged at
+  ERROR now.
+* **7.3 — a confirmation is used once.** `API.md` has always described the run confirm token as
+  *"TTL 5 minutes · single use"*. Two of the three were true: it was an HMAC over facts that do
+  not change, so it verified as often as it was presented. A nonce, spent in `settings` rather
+  than in memory so a restart inside the window does not reopen it — and spent **last**, after
+  every other refusal, so a token turned away for naming the wrong buyer is not burned by the
+  attempt.
+* **7.4 — one browser cannot lock out the others.** Brute force was answered per name *and per
+  address*: sensible on a server, and a denial of service the operator performs on themselves
+  here, where §186 and 7.1 make 127.0.0.1 the only address there is. Five wrong passwords in one
+  tab shut every browser on the PC out of every account.
+
+  **Removed rather than special-cased, and the suite is why.** The first version skipped the
+  bucket only for addresses that parse as loopback — and the test client reports its host as
+  `testclient`, which is not an address at all, and neither is a forwarded name. A guard whose
+  correctness depends on recognising every spelling of *here* is a guard waiting to be wrong.
+  The per-identifier lockout, which is the real defence and is written onto the user row, is
+  untouched.
+
+### 0.2 — the last of §189
+
+`accounts.vault_path` still names a path that does not exist on this machine, on all 226 rows.
+Nothing ever *opens* it — every real access goes through `vault.account_dir` — but the account
+drawer printed it, and a path the operator cannot find is a small lie told confidently. Derived
+now.
+
+### Verified — and the one gate that did not finish
+
+Said plainly, because a suite that was *killed* is not a suite that *passed*.
+
+**Green, in full:**
+
+```
+tsc -b --noEmit                          clean
+vite build                               built in 12.60 s
+ruff check · ruff format --check         clean, 240 files
+scan_secrets.py --tracked                clean
+tests/test_docs_match_the_build.py       5 passed
+migration chain                          48 revisions, one root, one head, no forks
+each phase's own tests                   passed, every one written before its fix
+targeted regression suites               passed after every change
+```
+
+**The full 1,600-test run did not complete on this machine.** It was started four times and
+killed by memory pressure each time — Chrome at 1.8 GB and VS Code at 1.7 GB of 8 GB, with
+Windows Defender scanning every temporary database the suite creates. What each attempt did
+reach was clean:
+
+```
+Phases 1–3 (§191, §192)   COMPLETE — 1,587 passed · 5 skipped · 0 failed
+Phases 4/6/7/0.2          reached 53%  ·  893 passed · 0 failed  · killed
+all 26 steps, one shot    reached 57%  ·  931 passed · 0 failed  · killed
+all 26 steps, in sixths   2 of 6 chunks · 436 passed · 0 failed  · killed
+```
+
+**Zero failures in any of them**, and Phases 1–3 have a complete green gate of their own. But
+no single run has covered the whole tree since Phase 4 began, and that is the honest state:
+the evidence is strong and it is not the gate this project's rhythm asks for. Running
+`pytest -q` with the browser closed is the first thing the next session should do.
+
+An exclusion for the pytest temporary directory in Defender would take the full run from
+~25 minutes to the ~9 the documents describe, and is the cheapest fix available to this
+machine.
+
+**Left open, and none of it is code.** The kookeey exits are **unproven, not broken** — `.env`
+is correct and §190 stopped the probe dialling a placeholder, but whether they authenticate
+needs a real dial with the vault unlocked. Purging the two leaked strings from git history is
+still owed. And a duplicate refusal still names no number, which is filed.

@@ -7,7 +7,7 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-08, 02:35 local**. **Start at *The build sequence* below** — the
+Last updated: **2026-09-08, 03:40 local**. **The build sequence is complete — all 26 steps**. **Start at *The build sequence* below** — the
 seven phases in the order they should be done. (SESSION.md §188 — **BOT - STAR, read but not
 changed**: `/cap` stopped answering on 10 August, not today; its channel is fine; its 144 sales
 read $0.00 because the price is on an inline button the record does not keep. §187 — **a serial task waits its turn**:
@@ -388,6 +388,8 @@ Do them in order — the earlier ones are money and safety, the later ones are c
 
 ### Phase 0 — the session path the database brought from another machine
 
+> **Done 2026-09-08** — 0.1 in SESSION §189, 0.2 in §193.
+
 *Found 2026-09-08 while reading the handover, and done ahead of Phase 1 because Phase 1 cannot
 be verified behind it. Full entry: `SESSION.md` §189.*
 
@@ -410,7 +412,7 @@ why `seller_health`, `sync_buyer_history` and `seller_conversations` kept workin
       drops its `session_path` argument and every test seeds the column with the literal
       `"ignored-by-the-fake.session"`, so the new tests subclass the fake to record the path it
       is actually asked for.
-- [ ] **0.2 `accounts.vault_path` carries the same stale path** on all 226 rows of this
+- [x] **0.2 `accounts.vault_path` carries the same stale path** on all 226 rows of this
       database. **Cosmetic, not broken**: its only readers are the account-detail response and
       the importer that writes it, and every real file access derives through
       `vault.session_path(phone)`. It shows a wrong path on one screen. Worth one line the next
@@ -522,35 +524,43 @@ it away.
 
 ### Phase 4 — the worker and the session files
 
-- [ ] **4.1** One long-lived Telethon client per connected account, behind a lock, instead of a
+> **Done 2026-09-08** — SESSION §193. **4.1 ships in half, on purpose.** `worker._run` calls `asyncio.run(func(payload))`, so every task gets a new event loop which is closed when the task ends, and a Telethon client belongs to the loop that made it — a long-lived client needs the worker on a single persistent loop first, which is a bigger change than this phase and sits in the component §187 just stabilised. What ships is the **lock**, which removes the corruption risk; the churn it leaves is a cost, not a hazard. **The long-lived client is still open work** and is filed below.
+
+- [x] **4.1** One long-lived Telethon client per connected account, behind a lock, instead of a
       fresh client per pass. Removes the churn and the last session-file race. *Large — the
       other half of §187.*
-- [ ] **4.2** Persist flood waits in the price path to `cooldown_until`, and set
+- [x] **4.2** Persist flood waits in the price path to `cooldown_until`, and set
       `flood_sleep_threshold=0` so a wait never blocks the worker. *Small.*
 
 ### Phase 5 — the screens
 
-- [ ] **5.1** A way to mark quarantine seen — mount `QuarantinePanel`, or put the action on the
+> **Done 2026-09-08** — SESSION §193. Verified with `tsc -b --noEmit` and `vite build`; there is no frontend test framework in this project, so those two are the gate, exactly as CI runs them.
+
+- [x] **5.1** A way to mark quarantine seen — mount `QuarantinePanel`, or put the action on the
       Refused tab. Today that badge can never clear. *Small.*
-- [ ] **5.2** Lock the buyer select once a hand sale is reserved. *Small.*
-- [ ] **5.3** Treat `paused` as live in the run console's poll and its Stop button. *Small.*
-- [ ] **5.4** Put `activeOnly` in the `["buyers"]` cache key. *Small.*
-- [ ] **5.5** Page the Sales table on the server; compute the tiles from the summary. *Medium.*
-- [ ] **5.6** Focus trap and focus restore in `Modal`/`Drawer`; suspend the table hotkeys while
+- [x] **5.2** Lock the buyer select once a hand sale is reserved. *Small.*
+- [x] **5.3** Treat `paused` as live in the run console's poll and its Stop button. *Small.*
+- [x] **5.4** Put `activeOnly` in the `["buyers"]` cache key. *Small.*
+- [x] **5.5** Page the Sales table on the server; compute the tiles from the summary. *Medium.*
+- [x] **5.6** Focus trap and focus restore in `Modal`/`Drawer`; suspend the table hotkeys while
       an overlay is open. *Medium.*
 
 ### Phase 6 — retention and noise
 
-- [ ] **6.1** Call `sync_runs.prune`; write a `buyer_price_history` row only when something
+> **Done 2026-09-08** — SESSION §193. Migration `d2f8b6c41e93`. The daily heartbeat is what makes the bounded lookback in `moves()` safe: without a row for an unmoved price, a chart cannot tell *unchanged* from *unobserved*.
+
+- [x] **6.1** Call `sync_runs.prune`; write a `buyer_price_history` row only when something
       moved, plus a daily heartbeat row; index and bound `moves()`. *Small.*
 
 ### Phase 7 — the security leftovers (after §186)
 
-- [ ] **7.1** Gate `allow_remote` on TLS, or delete the flag.
-- [ ] **7.2** A passphrase-only recovery wrap of the DEK, so a backup can be restored on
+> **Done 2026-09-08** — SESSION §193. Two decisions worth reading before the code: **7.1** deletes `allow_remote` rather than gating it, because there is nothing to gate it on; and **7.2** adds a passphrase-only recovery wrap, which makes backups restorable and means **a copied database is now only as strong as the passphrase**. That trade-off is stated in the code and in §193 rather than buried.
+
+- [x] **7.1** Gate `allow_remote` on TLS, or delete the flag.
+- [x] **7.2** A passphrase-only recovery wrap of the DEK, so a backup can be restored on
       another machine; and log the keyring-pepper fallback at error level.
-- [ ] **7.3** A nonce on the confirm token, so `API.md`'s "single use" becomes true.
-- [ ] **7.4** Stop one browser's failed sign-ins from locking every browser on this PC.
+- [x] **7.3** A nonce on the confirm token, so `API.md`'s "single use" becomes true.
+- [x] **7.4** Stop one browser's failed sign-ins from locking every browser on this PC.
 
 ### Standing, and not code
 
@@ -598,6 +608,15 @@ the source; where a claim needed a live buyer to prove, it says so.*
       one of these is parsed and thrown away. Resolve the phone from the last outgoing message
       in the same chat. Found 2026-09-08 against the operator's own chat export (SESSION §191).
       *Small.*
+
+- [ ] **One long-lived Telethon client per connected account.** The half of 4.1 that could
+      not ship. `worker._run` calls `asyncio.run(func(payload))`, so each task gets a new event
+      loop that is closed when the task ends, and a Telethon client belongs to the loop that
+      created it — so a client cannot outlive one task. Doing it properly means running the
+      worker on a single persistent loop and submitting coroutines to it, which is a change to
+      the heart of the scheduler §187 has just stabilised. The per-account lock (§193) removes
+      the corruption risk in the meantime; what remains is the churn of a fresh client per
+      pass. *Large.*
 
 **Prices**
 

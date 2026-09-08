@@ -1122,6 +1122,11 @@ class TelethonGateway:
             credential.api_id,
             credential.api_hash,
             proxy=_proxy_tuple(credential.proxy),
+            # Telethon's default is 60: a flood wait of up to a minute is slept *inside* the
+            # call, on the worker's serial lane, with a task lease running and every other job
+            # behind it. The wait is real either way; the difference is whether the app spends
+            # it blocked or gets on with something else and records when to come back.
+            flood_sleep_threshold=0,
             **_fingerprint(credential.device_fingerprint),
         )
         # A timeout, because an exit that accepts TCP but never completes the MTProto
@@ -1155,6 +1160,9 @@ class TelethonGateway:
             str(session_path),
             settings.seller_api_id,
             settings.seller_api_hash,
+            # As above: raise, so the caller can persist the wait to `cooldown_until` and the
+            # lane stays free. `sellers_for` has always filtered on that column.
+            flood_sleep_threshold=0,
         )
         try:
             await client.connect()

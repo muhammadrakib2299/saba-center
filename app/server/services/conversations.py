@@ -539,7 +539,7 @@ async def run_seller_scan(
     There is no account lease here (a seller is not inventory): the single worker consumer is
     what keeps two clients off one session file. The client is always closed in ``finally``.
     """
-    from .sellers import seller_session_path
+    from .sellers import open_seller
 
     client = None
     _mark_running(scan_id)
@@ -553,7 +553,7 @@ async def run_seller_scan(
                 raise NotFoundError("The connected account for this scan is gone or signed out.")
             phone = seller.phone
 
-        client = await get_gateway().seller_session(phone, seller_session_path(phone))
+        client = await open_seller(phone)
         metas = await client.dialogs(limit=DIALOG_LIMIT)
         classified = classify_many(metas)
         _store_results(scan_id, classified, store_details=store_details)

@@ -41,9 +41,9 @@ from ..infra.models import (
     SellerAccount,
     SyncRun,
 )
-from ..infra.telegram import Message, PinnedPeer, VerifyOutcome, get_gateway
+from ..infra.telegram import Message, PinnedPeer, VerifyOutcome
 from . import app_settings, pricing, sync_runs
-from .sellers import seller_session_path
+from .sellers import open_seller
 
 log = get_logger("price_sync")
 
@@ -217,10 +217,10 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
             target_type="seller" if sellers else "all",
             target_id=sellers[0].phone if sellers else None,
         ).id
-        # Derived, never the stored column: `session_path` is absolute and written on
-        # whichever machine signed the account in, and `data/` is carried between
-        # machines by hand.
-        seller_choices = [(s.id, s.phone, seller_session_path(s.phone)) for s in sellers]
+        # Only the account. `open_seller` derives the session file from the vault, which is
+        # the same rule §189 established here and is now enforced in one place instead of
+        # being repeated at every opener.
+        seller_choices = [(s.id, s.phone) for s in sellers]
 
     if not seller_choices:
         report.skipped.append(
@@ -232,18 +232,18 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
             )
         return report
 
-    gateway = get_gateway()
     client = None
     used_phone: str | None = None
     used_seller_id: int | None = None
-    for seller_id, phone, path in seller_choices:
+    for seller_id, phone in seller_choices:
         try:
-            candidate = await gateway.seller_session(phone, path)
+            candidate = await open_seller(phone)
             who = await candidate.whoami()
             if who.outcome is VerifyOutcome.ALIVE:
                 client, used_phone, used_seller_id = candidate, phone, seller_id
                 break
             await candidate.close()
+            _note_cooldown(seller_id, who.retry_after_s)
             report.errors.append(f"seller {phone}: {who.detail or who.outcome.value}")
         except Exception as exc:  # try the next account rather than failing the whole pass
             report.errors.append(f"seller {phone}: {exc}")
@@ -317,13 +317,9 @@ async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
     are durable, so a couple of commands per account per hour is cheap.
     """
     report = SyncReport()
-    gateway = get_gateway()
 
     with session_scope() as session:
-        sellers = [
-            (s.id, s.phone, seller_session_path(s.phone))
-            for s in sellers_for(session, SellerRole.PRICES)
-        ]
+        sellers = [(s.id, s.phone) for s in sellers_for(session, SellerRole.PRICES)]
         targets = [
             t for t in _price_targets(session) if t.get("balance_command") and t.get("peer_id")
         ]
@@ -349,9 +345,9 @@ async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
         report.skipped.append("no connected account, or no buyer exposes an account command")
         return report
 
-    for seller_id, phone, path in sellers:
+    for seller_id, phone in sellers:
         try:
-            client = await gateway.seller_session(phone, path)
+            client = await open_seller(phone)
         except Exception as exc:
             report.errors.append(f"seller {phone}: {exc}")
             continue
@@ -474,6 +470,23 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
         )
         return
     report.asked.append(target["key"])
+
+
+def _note_cooldown(seller_id: int, retry_after_s: int | None) -> None:
+    """Write a flood wait onto the account, so the next pass does not walk into it again.
+
+    Only ``seller_health`` ever persisted ``cooldown_until``. The price path met the same wait
+    every sixty seconds, blocked on it, and left nothing behind -- so ``sellers_for``, which has
+    always filtered on that column, had nothing to filter on and the next pass tried the same
+    account again immediately.
+    """
+    if not retry_after_s:
+        return
+    with session_scope() as session:
+        row = session.get(SellerAccount, seller_id)
+        if row is not None:
+            row.cooldown_until = utcnow() + timedelta(seconds=int(retry_after_s))
+            log.warning("price_sync.seller_cooldown", seller=row.phone, seconds=retry_after_s)
 
 
 def _no_reply(target: dict, command: str, report: SyncReport) -> None:
@@ -770,9 +783,9 @@ async def sync_one(buyer_key: str, *, actor: str = "operator") -> SyncReport:
             "command": (buyer.commands or {}).get("prices"),
             "channels": [],
         }
-        seller_phone, seller_path = seller.phone, seller_session_path(seller.phone)
+        seller_phone = seller.phone
 
-    client = await get_gateway().seller_session(seller_phone, seller_path)
+    client = await open_seller(seller_phone)
     try:
         await _ask(client, target, report, actor=actor)
     finally:

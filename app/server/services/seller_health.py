@@ -24,10 +24,10 @@ from ..domain.states import SyncRunStatus
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import SellerAccount
-from ..infra.telegram import AccountSnapshot, VerifyOutcome, VerifyResult, get_gateway
+from ..infra.telegram import AccountSnapshot, VerifyOutcome, VerifyResult
 from ..infra.vault import atomic_write_bytes
 from . import audit, sync_runs
-from .sellers import seller_photo_path, seller_session_path
+from .sellers import open_seller, seller_photo_path
 
 log = get_logger("seller_health")
 
@@ -91,7 +91,7 @@ async def check_one(phone: str, *, snapshot: bool = False, actor: str = "schedul
     client = None
     snapshot_result: AccountSnapshot | None = None
     try:
-        client = await get_gateway().seller_session(phone, seller_session_path(phone))
+        client = await open_seller(phone)
         result = await client.whoami()
         if result.outcome is VerifyOutcome.ALIVE and want_snapshot:
             snapshot_result = await client.snapshot()

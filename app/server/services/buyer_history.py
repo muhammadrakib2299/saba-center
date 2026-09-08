@@ -47,7 +47,7 @@ from ..infra.models import (
     BuyerPriceHistory,
     SellerAccount,
 )
-from ..infra.telegram import Message, PinnedPeer, VerifyOutcome, get_gateway
+from ..infra.telegram import Message, PinnedPeer, VerifyOutcome
 from . import buyers as buyers_service
 from . import sync_runs
 
@@ -522,7 +522,7 @@ async def sync_seller_history(
     clears ``reconciled_at`` only when the meaning actually changed. Scoped to one buyer on
     purpose — this is the expensive read, and doing all four at once is how a five-minute job
     becomes a five-minute outage."""
-    from .sellers import seller_session_path
+    from .sellers import open_seller
 
     days = int(days or get_settings().buyer_history_days)
     report = HistoryReport(phone=phone, days=days)
@@ -550,7 +550,7 @@ async def sync_seller_history(
     floor = utcnow() - timedelta(days=days)
     client = None
     try:
-        client = await get_gateway().seller_session(phone, seller_session_path(phone))
+        client = await open_seller(phone)
         who = await client.whoami()
         if who.outcome is not VerifyOutcome.ALIVE:
             report.errors.append(f"seller {phone}: {who.detail or who.outcome.value}")

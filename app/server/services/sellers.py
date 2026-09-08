@@ -19,7 +19,10 @@ the behaviour you want for something holding a live auth attempt.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import secrets
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -79,6 +82,99 @@ def seller_session_dir():
 
 def seller_session_path(phone: str):
     return seller_session_dir() / f"{phone}.session"
+
+
+def _seller_lock(phone: str) -> asyncio.Lock:
+    """One lock per connected account, living on the loop that will use it.
+
+    The registry hangs off the running loop rather than a module global on purpose.
+    ``worker._run`` calls ``asyncio.run(func(payload))``, so every task gets a *new* event loop
+    which is closed when the task ends; a lock cached across that boundary belongs to a dead
+    loop. Hanging it on the loop means it is created and discarded with it, and two coroutines
+    inside one batch -- which is where the concurrency actually is -- share the same one.
+    """
+    loop = asyncio.get_running_loop()
+    registry = getattr(loop, "_tgsell_seller_locks", None)
+    if registry is None:
+        registry = {}
+        loop._tgsell_seller_locks = registry  # type: ignore[attr-defined]
+    lock = registry.get(phone)
+    if lock is None:
+        lock = registry[phone] = asyncio.Lock()
+    return lock
+
+
+class _LockedSellerSession:
+    """A seller session that gives its account's lock back when it is closed.
+
+    Every existing caller already has ``finally: await client.close()`` -- eleven of them, in
+    seven modules, each with slightly different error handling around it. Putting the release
+    on ``close`` means the guarantee reaches all of them by changing one line each, instead of
+    restructuring eleven try/except/finally blocks and risking a behaviour change in each.
+
+    Everything else is delegated untouched, so this is invisible to the code that uses it.
+    """
+
+    def __init__(self, inner, lock: asyncio.Lock) -> None:
+        self._inner = inner
+        self._lock = lock
+        self._released = False
+
+    def __getattr__(self, name: str):
+        return getattr(object.__getattribute__(self, "_inner"), name)
+
+    async def close(self) -> None:
+        try:
+            await self._inner.close()
+        finally:
+            # Idempotent: a caller that closes twice must not release a lock it no longer
+            # holds, which would let a second reader in while the first is still working.
+            if not self._released:
+                self._released = True
+                self._lock.release()
+
+
+async def open_seller(phone: str) -> _LockedSellerSession:
+    """Open a connected account, alone. The caller closes it, which releases the account.
+
+    This is the plain form for the eleven existing call sites; :func:`seller_client` is the
+    context manager new code should reach for.
+    """
+    lock = _seller_lock(phone)
+    await lock.acquire()
+    try:
+        inner = await get_gateway().seller_session(phone, seller_session_path(phone))
+    except BaseException:
+        lock.release()
+        raise
+    return _LockedSellerSession(inner, lock)
+
+
+@asynccontextmanager
+async def seller_client(phone: str):
+    """Open one connected account's session, and hold it alone until the caller is done.
+
+    The other half of §187. That entry stopped a *serial* task being batched beside a parallel
+    one, because a one-minute price pass was opening the operator's own ``.session`` file while
+    a live run held it -- and two Telethon clients on one SQLite session file is the corruption
+    this project's own documentation warns about. It fixed the *scheduling*; it did not stop
+    two coroutines inside one batch doing the same thing, and eleven call sites open a seller
+    session. The guarantee belongs on the resource, not on the scheduler.
+
+    **Not** the long-lived client the plan asked for. That needs the worker to stop giving each
+    task its own event loop, because a Telethon client belongs to the loop that created it --
+    a larger change, in the component §187 has just stabilised. This removes the hazard; the
+    remaining churn is a cost.
+
+    The session is closed and the lock released even when the body raises, because an account
+    stranded behind a leaked lock would be unreachable for the life of the process.
+    """
+    client = await open_seller(phone)
+    try:
+        yield client
+    finally:
+        with contextlib.suppress(Exception):
+            await client.close()
 
 
 def seller_photo_path(phone: str):
@@ -317,7 +413,7 @@ async def list_dialogs(phone: str) -> list[dict]:
         if row is None or not row.authorized:
             raise NotFoundError(f"+{phone} is not connected.")
 
-    client = await get_gateway().seller_session(phone, seller_session_path(phone))
+    client = await open_seller(phone)
     try:
         who = await client.whoami()
         if who.outcome is not VerifyOutcome.ALIVE:
@@ -367,7 +463,7 @@ async def read_conversation(
         username = conversation.username or ""
         title = conversation.title or (f"@{username}" if username else "")
 
-    client = await get_gateway().seller_session(phone, seller_session_path(phone))
+    client = await open_seller(phone)
     try:
         who = await client.whoami()
         if who.outcome is not VerifyOutcome.ALIVE:
@@ -446,7 +542,7 @@ async def export_conversation(
     truncated = False
     note = ""
 
-    client = await get_gateway().seller_session(phone, seller_session_path(phone))
+    client = await open_seller(phone)
     try:
         who = await client.whoami()
         if who.outcome is not VerifyOutcome.ALIVE:

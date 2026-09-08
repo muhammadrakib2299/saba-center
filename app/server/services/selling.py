@@ -1208,7 +1208,7 @@ async def run_offers(
     gateway = get_gateway()
     # The connected account's session lives under vault/sellers/<phone>.session — the same
     # path sellers.py writes on connect. Opening anything else connects as nobody.
-    from .sellers import seller_session_path
+    from .sellers import open_seller
 
     seller_client = None
     failure: str | None = None
@@ -1218,9 +1218,7 @@ async def run_offers(
     #: reset the run has already performed — is not repeated for the rest.
     chat_opened = False
     try:
-        seller_client = await gateway.seller_session(
-            seller_phone, seller_session_path(seller_phone)
-        )
+        seller_client = await open_seller(seller_phone)
         for phone in eligible_phones:
             if not dry_run:
                 # The door opens for this account, now, for as long as selling it takes.

@@ -28,6 +28,7 @@ from .gateway import (
     ChatMessage,
     DialogDetails,
     DialogMeta,
+    FloodWait,
     Identity,
     LoginOutcome,
     LoginStep,
@@ -1164,8 +1165,18 @@ class TelethonGateway:
             # lane stays free. `sellers_for` has always filtered on that column.
             flood_sleep_threshold=0,
         )
+        from telethon import errors
+
         try:
             await client.connect()
+        except errors.FloodWaitError as exc:
+            # `flood_sleep_threshold=0` above is what makes this reachable rather than slept
+            # through. Carrying the seconds is what makes it useful: the caller writes them
+            # onto the account so the next run waits instead of meeting the same wall.
+            raise FloodWait(
+                f"Telegram is asking us to wait {exc.seconds}s before using {phone} again.",
+                retry_after_s=int(exc.seconds),
+            ) from exc
         except (OSError, ConnectionError) as exc:
             raise TelegramError(f"Could not connect as the seller {phone}: {exc}") from exc
         return client

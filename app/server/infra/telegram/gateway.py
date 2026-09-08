@@ -37,6 +37,24 @@ class TelegramError(AppError):
     title = "Telegram could not be reached"
 
 
+class FloodWait(TelegramError):
+    """Telegram is refusing this account for a stated number of seconds.
+
+    Distinct from ``TelegramError`` because the answer is different: a dropped connection is
+    worth retrying now, and a flood wait is worth *not* retrying until it is over. The seconds
+    are Telegram's own figure, carried through so the caller can write it down rather than
+    discover it again on the next request.
+    """
+
+    code = "telegram.flood_wait"
+    http_status = 429
+    title = "Telegram is asking us to wait"
+
+    def __init__(self, message: str, *, retry_after_s: int, **kwargs) -> None:
+        super().__init__(message, **kwargs)
+        self.retry_after_s = int(retry_after_s)
+
+
 class SafeModeError(AppError):
     """Raised instead of signing an account out while safe mode is on."""
 

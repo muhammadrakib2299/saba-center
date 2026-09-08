@@ -35,7 +35,7 @@ from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import SellerAccount
 from ..infra.telegram import LoginOutcome, VerifyOutcome, get_gateway
-from ..infra.telegram.gateway import DialogMeta, Identity
+from ..infra.telegram.gateway import DialogMeta, FloodWait, Identity
 from . import audit
 
 log = get_logger("sellers")
@@ -144,10 +144,47 @@ async def open_seller(phone: str) -> _LockedSellerSession:
     await lock.acquire()
     try:
         inner = await get_gateway().seller_session(phone, seller_session_path(phone))
+    except FloodWait as exc:
+        lock.release()
+        _note_flood_wait(phone, exc.retry_after_s)
+        raise
     except BaseException:
         lock.release()
         raise
     return _LockedSellerSession(inner, lock)
+
+
+def _note_flood_wait(phone: str, seconds: int) -> None:
+    """Write Telegram's wait onto the account, so the next run does not meet it again.
+
+    Found live on 2026-09-08: a run of thirteen numbers died in 0.2 seconds on *"a wait of 517
+    seconds"*, having reached no account at all, and did it three times in half an hour. The
+    wait had been earned honestly -- roughly 690 connections through that account in a few
+    hours -- and the log carried twenty-five of them between 385 and 576 seconds. But only the
+    price path ever wrote one down, so ``cooldown_until`` was NULL and ``sellers_for``, which
+    has always filtered on that column, had nothing to filter on.
+
+    Here rather than at the call sites because every opener goes through ``open_seller``: one
+    place to catch it, and the sell path, the verifier, the conversation scan and the history
+    sync are all covered by the same four lines.
+
+    Never shortens an existing wait: two requests can meet the same wall a second apart, and
+    the second one's remaining seconds are the smaller number.
+    """
+    from ..infra.db import session_scope, utcnow
+    from ..infra.models import SellerAccount
+
+    if seconds <= 0:
+        return
+    until = utcnow() + timedelta(seconds=seconds)
+    with session_scope() as session:
+        row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
+        if row is None:
+            return
+        if row.cooldown_until is None or row.cooldown_until < until:
+            row.cooldown_until = until
+        row.last_error = f"Telegram asked us to wait {seconds}s before using this account again."
+    log.warning("seller.flood_wait", phone=phone, seconds=seconds)
 
 
 @asynccontextmanager

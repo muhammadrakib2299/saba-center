@@ -39,7 +39,7 @@ one root, one head, no forks.
 | **Done** | `[x]` §196 — the **Sold tab opens on the newest sale**, not the newest import. Server sort key, client default, tab-switch fix. **26 tests pass** (6 new); `tsc`, `vite build`, `ruff`, `ruff format`, docs gate all clean |
 | **Next** | `[!]` **sign in at `127.0.0.1:8765`** — the restart locked the vault, so nothing can be seen on screen until you enter the passphrase. Then `.venv/Scripts/python -m pytest -q` with the browser closed — the one gate still owed |
 | **Last saved** | 2026-09-08 15:00 (+06) |
-| **Branch** | `dev` — **committed and pushed.** `2277a01` carries §195 and §196 with the documents; `origin/dev` is level with it. **18 commits ahead of `main`** — PR #20 is still owed, and is yours |
+| **Branch** | `dev` — **committed and pushed.** `2277a01` carries §195 and §196 with the documents; `origin/dev` is level with it. **19 commits ahead of `main`** — PR #20 is still owed, and is yours |
 | **Nothing is unpushed** | the working tree is clean apart from this line's own commit |
 
 **§195 needed no restart after all.** The app was already restarted at 14:20, after the 13:49–13:58

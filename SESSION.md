@@ -29,8 +29,8 @@ dated entries below are the history.*
 
 | | |
 |---|---|
-| **Branch** | `dev`, **level with `origin/dev`** at `4785505` (confirmed by `git fetch`), and **17 commits ahead of `main`** (`e61efc0`, PR #19, level since §185). That merge is still owed — PR #20 |
-| **Uncommitted** | §194, §195 and §196: 13 modified files and 2 new test files. This block is part of that change |
+| **Branch** | `dev`, **level with `origin/dev`** at `e6a507e`, and **19 commits ahead of `main`** (`e61efc0`, PR #19, level since §185). That merge is still owed — PR #20 |
+| **Uncommitted** | nothing. §194, §195 and §196 went out as `2277a01` (the work and the documents) and `e6a507e` (the checkpoint), both pushed |
 | **Tests** | **Phases 1–3: 1,587 passed · 5 skipped · 0 failed**, complete. **Phases 4–7 and §195–196: no complete run** — four attempts killed by memory pressure at 53%, 57% and in chunks, all with **0 failures**. Every phase's own tests and its regression neighbours pass; collection is clean at **1,618 tests · 146 files · 0 errors** |
 | **Gates** | `ruff check` and `ruff format --check` clean, **243 files**. `tsc --noEmit` clean. `vite build` builds, with Chrome open |
 | **Schema** | **50 revisions, one root, one head `d2f8b6c41e93`** — verified by walking the `down_revision` chain, not by trusting a count. The chain is linear, no forks. This database is at the head. *(An earlier note said 48; it was wrong.)* |

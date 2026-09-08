@@ -86,7 +86,7 @@ export function PricesPage() {
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState<string | null>(null);
 
-  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers() });
   const prices = useQuery({
     queryKey: ["prices"],
     queryFn: () => api.prices(),

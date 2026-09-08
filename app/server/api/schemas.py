@@ -1417,6 +1417,29 @@ class SalesSummaryOut(BaseModel):
     """``{buyer, sales, gross_cents, unpriced}``."""
     per_country: list[dict]
     """``{country, sales, gross_cents, unpriced}``."""
+    shortfall_count: int = 0
+    """Sales that carried a quote and were paid **less** than it.
+
+    Counted here rather than in the browser, which is what made the page fetch every row in
+    the window: this is the figure the whole screen exists for — *"the only place a buyer
+    quietly paying less than it promised becomes visible"* — so computing it from whatever
+    rows happened to be loaded was the one thing this page could not afford to get wrong."""
+    shortfall_cents: int = 0
+    """How much less, added up. Only the shortfalls: an overpayment elsewhere in the window
+    does not cancel one out, because they are two different buyers behaving two different
+    ways and netting them hides both."""
+    overdue_count: int = 0
+    """Pending sales whose verification deadline has passed. *Inside the window* and *past
+    it* are different problems — one is waiting, one needs a person — and both used to be
+    counted as "pending"."""
+    daily: list[dict] = Field(default_factory=list)
+    """``{day, net_cents, count}``, oldest first, one entry per calendar day that had a sale.
+
+    The chart on the Sales page used to be computed in the browser, which is why the page
+    fetched **every** row in the window page by page: 904 sales is five round trips and a
+    megabyte to draw thirty points. Net, not gross -- it includes `sale_adjustments`, so the
+    line agrees with the *Net* tile beside it rather than differing by every correction ever
+    made."""
 
 
 class JobStatusOut(BaseModel):

@@ -20,7 +20,7 @@
  */
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type RefusedNumber } from "../../api/client";
 import { countryName } from "../../components/countries";
@@ -29,6 +29,7 @@ import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column, type QuickFilter } from "../../components/table";
 import {
+  Button,
   CopyButton,
   Drawer,
   EmptyState,
@@ -38,6 +39,7 @@ import {
   dayLabel,
   timeLabel,
 } from "../../components/ui";
+import { useToast } from "../../components/toast";
 
 /** Telegram's two verdicts, which mean different things commercially: a revoked session may
  *  sit on a perfectly good number, a ban does not. */
@@ -216,7 +218,13 @@ export function RefusedTable({
           </span>
         }
       />
-      {open && <RefusedDrawer row={open} onClose={() => setOpen(null)} />}
+      {open && (
+        <RefusedDrawer
+          row={open}
+          sameVerdict={rows.filter((row) => row.reason === open.reason).length}
+          onClose={() => setOpen(null)}
+        />
+      )}
     </>
   );
 }
@@ -229,8 +237,34 @@ export function RefusedTable({
  * delivery did this arrive in**. Both matter because a rejection destroys nothing — the pair
  * is still on disk under `data/quarantine/`, and re-delivering the folder asks Telegram again.
  */
-function RefusedDrawer({ row, onClose }: { row: RefusedNumber; onClose: () => void }) {
+function RefusedDrawer({
+  row,
+  sameVerdict,
+  onClose,
+}: {
+  row: RefusedNumber;
+  /** How many numbers carry this same verdict, so the action can say what it covers. */
+  sameVerdict: number;
+  onClose: () => void;
+}) {
   const verdict = verdictOf(row.reason);
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const resolve = useMutation({
+    mutationFn: () => api.resolveQuarantine({ reason: row.reason }),
+    onSuccess: (items) => {
+      toast.success(
+        `${items.length} refused number${items.length === 1 ? "" : "s"} marked seen`,
+        "The files are still on disk with the verdict Telegram gave.",
+      );
+      queryClient.invalidateQueries({ queryKey: ["refused"] });
+      queryClient.invalidateQueries({ queryKey: ["quarantine"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts", "stats"] });
+      onClose();
+    },
+    onError: (error: Error) => toast.error("Could not mark those seen", error.message),
+  });
   return (
     <Drawer
       title={`+${row.phone}`}
@@ -311,6 +345,32 @@ function RefusedDrawer({ row, onClose }: { row: RefusedNumber; onClose: () => vo
           <p className="mt-1.5 text-[11px] leading-relaxed text-faint">
             A rejection destroys nothing. Re-delivering the folder imports the number and asks
             Telegram again — which is what should happen if it is ever re-registered.
+          </p>
+        </section>
+
+        {/* `POST /quarantine/resolve` was built and reachable from nowhere: `QuarantinePanel`
+            is imported by no file, so the rail badge and the standing notice could never be
+            cleared. Marking *seen* deletes nothing — the files stay on disk with the verdict
+            Telegram gave — it records that a person has looked, so a heap of correctly-refused
+            sessions stops being reported as work.
+
+            By verdict rather than one at a time: 120 dead sessions are one fact about one
+            delivery, and the endpoint refuses "resolve everything" on purpose. */}
+        <section>
+          <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-faint">
+            When you have read it
+          </p>
+          <Button
+            size="sm"
+            variant="ghost"
+            loading={resolve.isPending}
+            onClick={() => resolve.mutate()}
+          >
+            {`Mark all ${sameVerdict} “${verdict.label}” seen`}
+          </Button>
+          <p className="mt-1.5 text-[11px] leading-relaxed text-faint">
+            Nothing is deleted. This clears the badge, and the numbers stay on this page with
+            their files.
           </p>
         </section>
       </div>

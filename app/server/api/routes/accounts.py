@@ -449,7 +449,13 @@ def get_account(
         # `notes` arrives in `**base.model_dump()` now that the row model carries it for the
         # table's Note column. Passing it again here is the same value twice, which Python
         # rejects outright — the good failure, caught the moment the field moved up.
-        vault_path=account.vault_path,
+        # Derived, not the stored column. `accounts.vault_path` is absolute and was written
+        # by whichever machine imported the account -- on this installation all 226 rows still
+        # name a path that does not exist here (§189). Nothing ever *opens* it; every real
+        # file access goes through `vault.account_dir`. But a drawer showing a path the
+        # operator cannot find is a small lie told confidently, so it says where the file
+        # actually is.
+        vault_path=str(Vault().account_dir(account.phone)),
         proxy=proxy,
         other_sessions_detail=list(account.other_sessions_detail or []),
         events=[AccountEventOut.model_validate(e) for e in account.events[:20]],

@@ -115,7 +115,7 @@ export function AccountDrawer({
      opening a sold row showed a buyer-less, price-less account. A frozen account's drawer
      says its sale was refused, which is what the *frozen* stamp means (D62). */
   const buyers = useQuery({
-    queryKey: ["buyers"],
+    queryKey: ["buyers", false],
     queryFn: () => api.buyers(),
     enabled: !!data?.sold_at,
   });

@@ -788,7 +788,7 @@ export function DialogPicker({
     initialData: initial,
     staleTime: 60_000,
   });
-  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers(false) });
+  const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers(false) });
 
   // Which reachable chats look like our own buyers. Computed once from both reads and reused
   // for the pre-fill, the ordering and the row badges below.

@@ -63,7 +63,7 @@ export function ManualSellDrawer({
   const queryClient = useQueryClient();
   const toast = useToast();
 
-  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers() });
   const sellable = useMemo(() => (buyers.data ?? []).filter((buyer) => buyer.active), [buyers.data]);
   const [buyer, setBuyer] = useState<string>("");
   useEffect(() => {
@@ -391,8 +391,26 @@ export function ManualSellDrawer({
     >
       <div className="space-y-4">
         {/* ------------------------------------------------------ the buyer */}
-        <Field label="Sold to" hint="Which bot or app you are selling in. The entry method differs per buyer.">
-          <select className={selectClass} value={buyer} onChange={(event) => setBuyer(event.target.value)}>
+        {/* Locked once the account is reserved, and this is not tidiness.
+            `manual_sales.start` returns the *existing* reservation whatever `buyer_key` says,
+            so changing this afterwards left the code watcher listening to buyer A while
+            `record` booked the sale against buyer B -- a sale on the wrong books, with the
+            login code being read from a chat nobody was selling in. The reservation is the
+            commitment; cancel the drawer to change your mind. */}
+        <Field
+          label="Sold to"
+          hint={
+            reserve.isSuccess
+              ? "Reserved with this buyer. Cancel and start again to sell it to another."
+              : "Which bot or app you are selling in. The entry method differs per buyer."
+          }
+        >
+          <select
+            className={selectClass}
+            value={buyer}
+            disabled={reserve.isSuccess || reserve.isPending}
+            onChange={(event) => setBuyer(event.target.value)}
+          >
             {sellable.map((entry) => (
               <option key={entry.key} value={entry.key}>
                 {entry.display_name} — {entry.bot_handle}

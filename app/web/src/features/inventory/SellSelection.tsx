@@ -91,7 +91,7 @@ export function SellSelectionModal({
   const [typed, setTyped] = useState("");
   const confirmId = useId();
 
-  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers(true) });
+  const buyers = useQuery({ queryKey: ["buyers", true], queryFn: () => api.buyers(true) });
 
   /** Buyers that could actually take a run, best candidate first.
    *

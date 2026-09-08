@@ -97,6 +97,17 @@ const RANK_LABEL_WIDTH = 92;
  *  two must not read the same on a page about money. */
 const unpriced = (row: SaleRow) => row.price_source === "unstated";
 
+/** What each tab asks the server for. `all` and `unstated` name no status — the first wants
+ *  every state, and the second is a question about the *price*, not the state, so it rides on
+ *  `priced` instead and can hold a verified sale and a pending one at once. */
+const STATUS_PARAM: Record<string, string | undefined> = {
+  all: undefined,
+  verified: "verified",
+  pending: "pending",
+  refused: "rejected",
+  unstated: undefined,
+};
+
 /** The sale as both screens read it (D66). The net figure is what it earned (B19). */
 const saleLikeOf = (row: SaleRow): SaleLike => ({
   ...row,
@@ -184,25 +195,28 @@ export function SalesPage() {
   const days = Number(range);
   const from = useMemo(() => new Date(Date.now() - days * DAY_MS).toISOString(), [days]);
 
-  // Every page, not the first one.
+  // One page, and the server does the narrowing.
   //
-  // This used to fetch a single page at the server's 200-row cap and ignore `total`, with
-  // no pagination — so past 200 sales in the window the "Paid under quote" tile, the delta
-  // totals, the pending count and the revenue chart were all computed from a slice, with
-  // nothing on screen to say so. That is the wrong failure for the page whose stated job is
-  // "the only place a buyer quietly paying less than it promised becomes visible".
+  // Two earlier versions of this were both wrong in the same place. The first fetched a
+  // single page at the 200-row cap and ignored `total`, so past 200 sales every tile was
+  // computed from a slice with nothing on screen to say so. The second fixed that by fetching
+  // *every* page into the browser — correct, and a megabyte and five round trips to draw
+  // thirty chart points.
+  //
+  // Neither was needed. `/sales` has always taken `status` and `priced`, and `/sales/summary`
+  // already answers every tile over the whole window; the chart is a `daily` series now. So
+  // the table asks for the rows it is showing, and the figures above it come from the server
+  // that can see all of them.
   const sales = useQuery({
-    queryKey: ["sales", days, account],
-    queryFn: async () => {
-      const first = await api.sales({ from_: from, page_size: 200, seller });
-      const items = [...first.items];
-      for (let page = 2; items.length < first.total; page += 1) {
-        const next = await api.sales({ from_: from, page_size: 200, page, seller });
-        if (!next.items.length) break;
-        items.push(...next.items);
-      }
-      return { ...first, items };
-    },
+    queryKey: ["sales", days, account, show],
+    queryFn: () =>
+      api.sales({
+        from_: from,
+        page_size: 200,
+        seller,
+        status: STATUS_PARAM[show],
+        priced: show === "unstated" ? "unstated" : undefined,
+      }),
   });
   const summary = useQuery({
     queryKey: ["sales-summary", days, account],
@@ -213,7 +227,7 @@ export function SalesPage() {
      chosen. Accounts with nothing in the window are still offered, at zero. */
   const byAccount = summary.data?.by_account ?? [];
   const quiet = accounts.filter((row) => !byAccount.some((entry) => entry.phone === row.phone));
-  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers() });
 
   /** A buyer's own name for its key, falling back to the key while the list is loading or
    *  when a sale names a buyer that has since been removed. */
@@ -222,15 +236,9 @@ export function SalesPage() {
     [buyers.data],
   );
 
-  const all = sales.data?.items ?? [];
-  const rows = useMemo(() => {
-    if (show === "verified") return all.filter((sale) => sale.verified_at);
-    if (show === "pending")
-      return all.filter((sale) => !sale.verified_at && !sale.rejected_at && !sale.blocked_at);
-    if (show === "refused") return all.filter((sale) => sale.rejected_at);
-    if (show === "unstated") return all.filter(unpriced);
-    return all;
-  }, [all, show]);
+  // Already narrowed by the server, and by the same definitions the tiles are counted with
+  // (`_status_clause` serves both) — which is what stops the tile and the table disagreeing.
+  const rows = sales.data?.items ?? [];
 
   const daily = useMemo(() => {
     // One bucket per day, capped so the axis stays readable — stated rather than silently
@@ -240,12 +248,13 @@ export function SalesPage() {
     // so 24h reaches back into yesterday: with a single bucket a sale from twenty hours ago is
     // counted in every total on the page and drawn nowhere, which is the chart disagreeing
     // with the tile beside it.
+    //
+    // The totals come from the server now (`summary.daily`, net of adjustments) rather than
+    // from every row in the window: the buckets are the same UTC calendar days the browser was
+    // slicing out of `sold_at` itself.
     const buckets = Math.min(Math.max(days, 2), 30);
     const totals = new Map<string, number>();
-    for (const sale of all) {
-      const key = sale.sold_at.slice(0, 10);
-      totals.set(key, (totals.get(key) ?? 0) + sale.net_cents);
-    }
+    for (const point of summary.data?.daily ?? []) totals.set(point.day, point.net_cents);
     const points = [];
     for (let index = buckets - 1; index >= 0; index--) {
       const date = new Date(Date.now() - index * DAY_MS);
@@ -257,42 +266,31 @@ export function SalesPage() {
       });
     }
     return points;
-  }, [all, days]);
+  }, [summary.data?.daily, days]);
 
   // `unpriced` still marks the rows in the table (the *paid* column prints "not stated"
   // rather than $0.00); the counting moved to the summary, which does it over the whole
   // window instead of the rows this page happens to have loaded.
 
-  const shortfalls = useMemo(() => all.filter((row) => underQuote(saleLikeOf(row))), [all]);
+  // Every one of these used to be computed from the rows this page had loaded, which is the
+  // reason it loaded all of them. They come from the server now, over the whole window and by
+  // the same definitions the table filter uses (`_status_clause` serves both) — so a tile and
+  // the rows behind it can no longer disagree, which was the failure they were guarding
+  // against by loading everything in the first place.
+  const shortfallCount = summary.data?.shortfall_count ?? 0;
+  const shortfallCents = summary.data?.shortfall_cents ?? 0;
   // No shortfall and no quote are different facts. Reporting "every sale paid what was
   // quoted" over a window where nothing carried a quote states a comparison that never
   // happened — and a buyer paying under its own advertised rate would look identical.
-  const quotedCount = useMemo(
-    () => all.filter((sale) => sale.quoted_price_cents != null).length,
-    [all],
-  );
-  const shortfallCents = shortfalls.reduce(
-    (sum, sale) => sum + ((sale.quoted_price_cents ?? 0) - sale.net_cents),
-    0,
-  );
+  const quotedCount = summary.data?.quoted_count ?? 0;
   // Inside the window is not the same as overdue, and both were counted as "pending".
   // A sale past its deadline is the one that needs a person; a sale still inside it is
-  // just money that has not landed yet.
+  // just money that has not landed yet. Blocked is its own bucket and in neither: a sale the
+  // buyer will not verify while our session is live is waiting on our sign-out, not on the
+  // clock, and calling it overdue points the operator at the buyer instead of at the fix.
   const nowMs = Date.now();
-  // A refused sale is not unverified, it is finished. Counting it as pending kept it in the
-  // "still inside the verification window" figure and then in *overdue*, which is the whole
-  // reason `notifications` and `reporting` both try to exclude rejected sales — they simply
-  // never could, because nothing wrote `rejected_at`.
-  const unverified = all.filter((sale) => !sale.verified_at && !sale.rejected_at);
-  // Blocked is its own bucket, kept out of pending/overdue: a sale the buyer will not verify
-  // while our session is live is not waiting on the clock, it is waiting on our sign-out, and
-  // counting it as "overdue" (which is what happened once its 1-hour window elapsed) points
-  // the operator at the buyer instead of at the fix.
-  const onTheClock = unverified.filter((sale) => !sale.blocked_at);
-  const pending = onTheClock.filter(
-    (sale) => !sale.verification_deadline_at || Date.parse(sale.verification_deadline_at) > nowMs,
-  ).length;
-  const overdue = onTheClock.length - pending;
+  const overdue = summary.data?.overdue_count ?? 0;
+  const pending = Math.max(0, (summary.data?.pending_count ?? 0) - overdue);
 
   /* No column filters, and so no **Filters** button — removed at the operator's request.
      Nothing this table filtered by needed a panel to reach. Country, Buyer, Verified and
@@ -671,7 +669,10 @@ export function SalesPage() {
               sub={
                 summary.data
                   ? [
-                      `${summary.data.pending_count} still inside the window`,
+                      // `pending_count` is every unsettled sale, overdue ones included, so
+                      // printing it beside *overdue* counted the late ones twice and said
+                      // they were inside a window they had already left.
+                      `${pending} still inside the window`,
                       overdue > 0 ? `${overdue} overdue` : null,
                       summary.data.blocked_count > 0
                         ? `${summary.data.blocked_count} blocked (${money(summary.data.blocked_cents)})`
@@ -687,10 +688,10 @@ export function SalesPage() {
               value={money(shortfallCents)}
               tone={shortfallCents > 0 ? "warn" : "good"}
               icon={<Icon.Down size={13} {...ICON} />}
-              loading={sales.isLoading}
+              loading={summary.isLoading}
               sub={
-                shortfalls.length
-                  ? `${shortfalls.length} sale${shortfalls.length === 1 ? "" : "s"} credited less than quoted`
+                shortfallCount
+                  ? `${shortfallCount} sale${shortfallCount === 1 ? "" : "s"} credited less than quoted`
                   : quotedCount === 0
                     ? "no sale in this window carried a quote to compare"
                     : `every sale paid what was quoted (${quotedCount} compared)`
@@ -956,7 +957,7 @@ export function SalesPage() {
 function ReconcileModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers(true) });
+  const buyers = useQuery({ queryKey: ["buyers", true], queryFn: () => api.buyers(true) });
   const [buyer, setBuyer] = useState("");
   const [text, setText] = useState("");
 

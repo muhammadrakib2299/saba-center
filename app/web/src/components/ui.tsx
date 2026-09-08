@@ -2143,24 +2143,75 @@ export function MenuDivider() {
 // in with a transform (`.rise`). Found on 2026-09-05 when the account page's claim dialog
 // opened inside its own card and was never seen.
 
+/** Is anything overlaying the page — a modal, a drawer, a menu?
+ *
+ *  Read by the data table, whose hotkeys listen on `window` and therefore fired straight
+ *  through an open dialog: Enter in a drawer also opened the row under the table's cursor,
+ *  and the arrow keys moved a selection nobody could see. A component that listens globally
+ *  has to ask globally whether it is still the thing being typed at.
+ */
+export function anOverlayIsOpen(): boolean {
+  return overlayStack.length > 0;
+}
+
+//: Everything a person can reach with Tab. Used to keep focus inside an open overlay.
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), ' +
+  'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 function useDismiss(onClose: () => void) {
+  const box = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     const layer = () => onClose();
     overlayStack.push(layer);
 
+    // Where focus was before this opened, so it can be put back. Without it, closing a dialog
+    // dropped focus on <body> and the next Tab started again from the top of the page — which
+    // for a keyboard user is losing your place in the document, every time.
+    const previously = document.activeElement as HTMLElement | null;
+    const inside = () =>
+      Array.from(box.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter(
+        (element) => element.offsetParent !== null || element === document.activeElement,
+      );
+
+    // Move into the overlay. `aria-modal` tells a screen reader the rest of the page is inert;
+    // this makes it true for the keyboard as well.
+    const first = inside()[0] ?? box.current;
+    first?.focus?.();
+
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
       if (overlayStack[overlayStack.length - 1] !== layer) return; // not the top layer
-      event.stopPropagation();
-      onClose();
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = inside();
+      if (items.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const edge = event.shiftKey ? items[0] : items[items.length - 1];
+      const wrapTo = event.shiftKey ? items[items.length - 1] : items[0];
+      const active = document.activeElement;
+      if (active === edge || !box.current?.contains(active as Node)) {
+        event.preventDefault();
+        wrapTo.focus();
+      }
     };
+
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
       const at = overlayStack.lastIndexOf(layer);
       if (at !== -1) overlayStack.splice(at, 1);
+      previously?.focus?.();
     };
   }, [onClose]);
+
+  return box;
 }
 
 export function Modal({
@@ -2196,7 +2247,7 @@ export function Modal({
   bodyClassName?: string;
   tone?: "danger";
 }) {
-  useDismiss(onClose);
+  const box = useDismiss(onClose);
   const max = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl" }[width];
 
   return createPortal(
@@ -2206,9 +2257,11 @@ export function Modal({
       onClick={onClose}
     >
       <div
+        ref={box}
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
         className={cx("float dialog-in flex max-h-[88vh] w-full flex-col overflow-hidden", max)}
       >
@@ -2290,7 +2343,7 @@ export function Drawer({
   bodyRef?: React.Ref<HTMLDivElement>;
   bodyClassName?: string;
 }) {
-  useDismiss(onClose);
+  const box = useDismiss(onClose);
   return createPortal(
     <div
       className="scrim-in fixed inset-0 z-40 flex justify-end"
@@ -2298,6 +2351,11 @@ export function Drawer({
       onClick={onClose}
     >
       <aside
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-label={typeof title === "string" ? title : undefined}
+        tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
         className={cx(
           "drawer-in flex h-full w-full flex-col border-l border-line bg-surface shadow-2xl",

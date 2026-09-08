@@ -219,7 +219,7 @@ export function ActivityPage() {
   /* A buyer is written down by its key. Everywhere else in the app it is called by the name
      the operator gave it, so `tg_get2` in this column is the only place the reader has to
      translate. */
-  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers() });
   const buyerName = useMemo(
     () => new Map((buyers.data ?? []).map((buyer) => [buyer.key, buyer.display_name])),
     [buyers.data],

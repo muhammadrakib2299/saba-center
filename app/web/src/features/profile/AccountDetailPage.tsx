@@ -400,7 +400,7 @@ function OverviewTab({
 }) {
   // Which buyers this account has actually been seen to reach — the same observed join
   // the Buyers page draws, filtered to this one account. Real, or absent.
-  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers() });
   const reached = (buyers.data ?? []).filter((buyer) =>
     buyer.sources.some((source) => source.phone === seller.phone),
   );

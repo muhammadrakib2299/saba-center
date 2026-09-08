@@ -259,6 +259,75 @@ def summary(
         or 0
     )
 
+    # What the page's headline tile is actually about: a buyer that paid less than it quoted.
+    # `net` is the price plus any adjustment, the same arithmetic the row shows.
+    _adjust = (
+        select(func.coalesce(func.sum(SaleAdjustment.delta_cents), 0))
+        .where(SaleAdjustment.sale_id == Sale.id)
+        .correlate(Sale)
+        .scalar_subquery()
+    )
+    _under = (
+        Sale.quoted_price_cents.is_not(None),
+        (Sale.price_cents + _adjust) < (Sale.quoted_price_cents),
+    )
+    shortfall_count, shortfall_cents = session.execute(
+        select(
+            func.count(Sale.id),
+            func.coalesce(func.sum(Sale.quoted_price_cents - (Sale.price_cents + _adjust)), 0),
+        ).where(*window, *_under)
+    ).one()
+
+    # Past the deadline rather than merely unverified. A sale with no deadline is not overdue:
+    # nothing was promised about when, so nothing is late.
+    overdue_count = (
+        session.scalar(
+            select(func.count(Sale.id)).where(
+                *window,
+                *_pending(),
+                Sale.verification_deadline_at.is_not(None),
+                Sale.verification_deadline_at < utcnow(),
+            )
+        )
+        or 0
+    )
+
+    # One point per day, net of adjustments, built here rather than in the browser. The page
+    # used to fetch every row in the window -- page by page, up to the server's 200 cap -- for
+    # no reason but this chart and a client-side filter the API can already do.
+    #
+    # `func.date` over a UTC timestamp: the buckets are calendar days in UTC, which is what the
+    # browser was already doing with `sold_at.slice(0, 10)`.
+    per_day_adjust: dict[str, int] = dict(
+        session.execute(
+            select(
+                func.date(Sale.sold_at),
+                func.coalesce(func.sum(SaleAdjustment.delta_cents), 0),
+            )
+            .select_from(Sale)
+            .join(SaleAdjustment, SaleAdjustment.sale_id == Sale.id)
+            .where(*window)
+            .group_by(func.date(Sale.sold_at))
+        ).all()  # type: ignore[arg-type]
+    )
+    daily = [
+        {
+            "day": str(day),
+            "net_cents": int(cents or 0) + int(per_day_adjust.get(str(day), 0)),
+            "count": int(rows_on_day or 0),
+        }
+        for day, cents, rows_on_day in session.execute(
+            select(
+                func.date(Sale.sold_at),
+                func.coalesce(func.sum(Sale.price_cents), 0),
+                func.count(Sale.id),
+            )
+            .where(*window)
+            .group_by(func.date(Sale.sold_at))
+            .order_by(func.date(Sale.sold_at))
+        ).all()
+    ]
+
     # `unpriced` travels with every total on this endpoint, because without it a zero is
     # ambiguous and the page has to guess. BOT - STAR confirms a sale without ever naming a
     # figure — its offer is on an inline button, which is not message text — so 140 real
@@ -419,6 +488,10 @@ def summary(
         net_display=format_cents(int(gross or 0) + int(adjustments)),
         per_buyer=per_buyer,
         per_country=per_country,
+        shortfall_count=int(shortfall_count or 0),
+        shortfall_cents=int(shortfall_cents or 0),
+        overdue_count=int(overdue_count),
+        daily=daily,
     )
 
 

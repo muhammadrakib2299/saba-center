@@ -700,6 +700,10 @@ export const api = {
     country?: string;
     /** "here" narrows to accounts this app still holds. Omitted is everything. */
     seller?: string;
+    /** verified · pending · blocked · rejected. Omitted is every state. */
+    status?: string;
+    /** "priced" or "unstated". Omitted is both. */
+    priced?: string;
     page?: number;
     page_size?: number;
   }) => request<Page<SaleRow>>(`/sales${qs(params)}`),
@@ -2374,6 +2378,13 @@ export type SalesSummary = {
   by_source: Record<string, number>;
   per_buyer: { buyer: string; sales: number; gross_cents: number; unpriced: number }[];
   per_country: { country: string; sales: number; gross_cents: number; unpriced: number }[];
+  /** Sales that carried a quote and were paid less than it, and by how much in total. */
+  shortfall_count: number;
+  shortfall_cents: number;
+  /** Pending sales whose verification deadline has passed. */
+  overdue_count: number;
+  /** One point per calendar day with a sale, oldest first, net of adjustments. */
+  daily: { day: string; net_cents: number; count: number }[];
 };
 
 export type ProxyRow = {

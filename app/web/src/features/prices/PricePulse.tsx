@@ -130,7 +130,7 @@ export function PricePulse({
   const from = now - hours * 3_600_000;
   const anchor = useRef<HTMLDivElement>(null);
 
-  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers() });
   const moves = useQuery({
     queryKey: ["price-moves", hours],
     queryFn: () => api.priceMoves(hours, 600),

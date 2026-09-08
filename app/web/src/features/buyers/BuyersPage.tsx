@@ -58,7 +58,7 @@ const KINDS = ["sold", "duplicate", "failed", "rejected", "blocked", "needs_2fa"
 
 export function BuyersPage() {
   useTicker(60_000);
-  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers() });
   // Only to know how many accounts exist: with one connected account a "by account" filter
   // is a control that can never change anything, so it is not drawn.
   const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });

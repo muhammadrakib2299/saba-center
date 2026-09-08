@@ -225,7 +225,7 @@ export function InventoryPage() {
   });
   const stats = useQuery({ queryKey: ["account-stats"], queryFn: api.accountStats, refetchInterval: beat });
   const prices = useQuery({ queryKey: ["prices"], queryFn: () => api.prices() });
-  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers() });
   /** A buyer's own name, falling back to its key — a sale can name a buyer since removed, and
    *  a row that says `tg_get2` is still better than one that says nothing. */
   const buyerName = useCallback(

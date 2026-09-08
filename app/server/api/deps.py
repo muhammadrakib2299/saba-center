@@ -101,9 +101,12 @@ def host_allowed(header: str | None) -> bool:
 
     An absent ``Host`` is refused too: every browser and every real client sends one, and a
     request without it is not one of the operator's.
+
+    There is no way to turn this off. ``allow_remote`` used to do exactly that, over plain
+    HTTP, and it was removed rather than gated on TLS (§193): the vault's key is unwrapped from
+    a passphrase held by one machine and the session cookie is not ``secure``, so there is
+    nothing to gate it *on*. Remote access is a different product, not a boolean.
     """
-    if get_settings().allow_remote:
-        return True
     return host_of(header) in ALLOWED_HOSTS
 
 

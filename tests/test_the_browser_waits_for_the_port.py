@@ -89,7 +89,9 @@ def test_the_browser_opens_as_soon_as_the_port_answers(
         ("0.0.0.0", "127.0.0.1"),
         ("::", "127.0.0.1"),
         ("", "127.0.0.1"),
-        # A real address the operator chose with allow_remote is left exactly as it is.
+        # A concrete address is left exactly as it is. Nothing in the app binds one today
+        # -- `allow_remote` was removed in §193 -- but the helper is about turning a bind
+        # address into somewhere a browser can go, and that answer does not depend on it.
         ("192.168.1.10", "192.168.1.10"),
     ],
 )

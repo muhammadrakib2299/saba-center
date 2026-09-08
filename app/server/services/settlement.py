@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import secrets
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -93,7 +94,15 @@ def issue_confirm_token(session: Session, *, buyer_key: str, phones: list[str]) 
     set_hash = account_set_hash(phones)
     issued = utcnow().isoformat()
     body = json.dumps(
-        {"buyer": buyer_key, "set": set_hash, "issued": issued, "count": len(set(phones))},
+        {
+            "buyer": buyer_key,
+            "set": set_hash,
+            "issued": issued,
+            "count": len(set(phones)),
+            # What makes "single use" true rather than intended. Without it the token is an
+            # HMAC over facts that do not change, so it verifies as often as it is presented.
+            "nonce": secrets.token_hex(16),
+        },
         separators=(",", ":"),
         sort_keys=True,
     )
@@ -143,7 +152,59 @@ def verify_confirm_token(
             "The accounts changed since you confirmed. Preview the run again.",
             code="run.confirm_token_invalid",
         )
+    # Spent last, after every other refusal. A token turned away for naming the wrong buyer
+    # or the wrong accounts has not been *used* -- burning it there would mean a mistyped run
+    # costs the operator the confirmation they still need, and would hand anyone a way to
+    # invalidate a pending run by replaying it wrongly.
+    if not _spend_nonce(session, claims.get("nonce"), issued):
+        raise SettlementRefused(
+            "That confirmation has already been used. Preview the run again.",
+            code="run.confirm_token_invalid",
+        )
     return TokenClaims(claims["buyer"], claims["set"], int(claims["count"]))
+
+
+#: Where spent confirmations are remembered. A settings row rather than a set in memory: the
+#: window is five minutes, and a restart inside it would otherwise reopen every token issued
+#: before it -- which is exactly the moment an operator is most likely to retry something.
+_SPENT_NONCES_KEY = "settlement.spent_confirm_nonces"
+
+
+def _spend_nonce(session: Session, nonce: str | None, issued) -> bool:
+    """Record a confirmation as used. ``False`` when it had already been spent.
+
+    Tokens older than :data:`CONFIRM_TTL` are dropped on the way past: one that can no longer
+    be verified cannot be replayed either, so remembering it buys nothing and the row would
+    grow without bound.
+    """
+    if not nonce:
+        # A token minted before this existed. Older than the five-minute TTL by the time this
+        # ships, so it cannot be presented -- and refusing it outright would be a worse answer
+        # than letting the TTL do its job.
+        return True
+    now = utcnow()
+    row = session.get(SettingRow, _SPENT_NONCES_KEY)
+    stored = row.value if row is not None and isinstance(row.value, dict) else {}
+
+    from datetime import datetime
+
+    fresh: dict[str, str] = {}
+    for key, when in stored.items():
+        try:
+            if now - datetime.fromisoformat(when) <= CONFIRM_TTL:
+                fresh[key] = when
+        except (TypeError, ValueError):  # pragma: no cover - a torn row is simply dropped
+            continue
+
+    if nonce in fresh:
+        return False
+    fresh[nonce] = issued.isoformat()
+    if row is None:
+        session.add(SettingRow(key=_SPENT_NONCES_KEY, value=fresh))
+    else:
+        row.value = fresh
+    session.flush()
+    return True
 
 
 # ------------------------------------------------------------------ the door

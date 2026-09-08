@@ -32,7 +32,6 @@ class Settings(BaseSettings):
     # --- server ------------------------------------------------------------
     host: str = "127.0.0.1"
     port: int = 8765
-    allow_remote: bool = False
     """Refuse to bind anywhere but loopback unless explicitly overridden."""
 
     worker_enabled: bool = True

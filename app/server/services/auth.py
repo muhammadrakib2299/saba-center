@@ -568,8 +568,18 @@ def _record_failure(
         user.last_failed_at = utcnow()
     if count:
         until = _note_failure(f"id:{identifier.strip().lower()}")
-        if ip:
-            _note_failure(f"ip:{ip}")
+        # No per-address bucket. This app answers on 127.0.0.1 and nowhere else -- §186 made
+        # the host check cover every route and §193 removed the flag that could turn it off --
+        # so every request shares one address, and counting failures against it meant five
+        # wrong passwords in one browser tab shut *every* browser on this PC out of *every*
+        # account for the full window. That is a denial of service the operator performs on
+        # themselves, guarding a door that anything reaching 127.0.0.1 has already walked past:
+        # it is running on their machine, with the database file, the vault directory and the
+        # session cookies in reach without ever meeting this form.
+        #
+        # The per-identifier lockout above is the real guard and is untouched. An address
+        # bucket earns its place again the day this app listens somewhere else, and that is a
+        # different product, not a boolean.
         if until is not None and user is not None:
             user.locked_until = until
     # The request is about to end in an error, and the request's transaction rolls back on
@@ -641,7 +651,7 @@ def login(
 
     user = users.find_by_identifier(session, identifier)
 
-    until = _locked_until(f"id:{key}") or (_locked_until(f"ip:{client_ip}") if client_ip else None)
+    until = _locked_until(f"id:{key}")
     if until is None and user is not None and user.locked_until and user.locked_until > utcnow():
         until = user.locked_until
     if until is not None:

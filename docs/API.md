@@ -902,7 +902,8 @@ and it is refused for a sold account. Audited under `account.sessions_ended`.
 
 ```
 preview → confirm_token = HMAC(server_key, {account_id_set_hash, buyer_id, limit, issued_at})
-          TTL 5 minutes · single use · stored hashed on the run row
+          TTL 5 minutes · single use (a nonce, spent in `settings` so a restart inside
+          the window does not reopen it) · stored hashed on the run row
 ```
 
 The worker re-checks the set against the token before **every** sign-out (**B15**). Rejections

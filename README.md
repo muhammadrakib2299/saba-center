@@ -357,10 +357,13 @@ start.bat
 `run.cmd` assumes Python and Node are already installed, because on the machines it was
 written for they always were. `start.bat` is the front door for the machines where they are
 not: it checks both before anything else runs, names what is missing and where to get it, and
-only then hands off to `run.cmd`. Without it, a missing Python means `python -m venv` meets
-Windows' App Execution Alias, nothing creates the virtualenv, and the last failure in the
-cascade is the one the person reads — `run.cmd` saying *another instance is already running*,
-which is the one explanation that is certainly wrong.
+only then hands off to `run.cmd`. A missing Python means `python -m venv` meets Windows' App
+Execution Alias and nothing creates the virtualenv; `run.cmd` used to charge on through that,
+running an interpreter at a path that does not exist for the pip install, both preflight checks
+and finally `serve` — so the last failure in the cascade was the one the person read, `run.cmd`
+saying *another instance is already running*, which is the one explanation that is certainly
+wrong. It now stops at the missing virtualenv and says to run `start.bat`, but it can only say
+so; `start.bat` is what tells you which of Python and Node is missing, and where to get it.
 
 It requires **Python 3.12 or newer** (3.12 and 3.14 are what CI verifies) and **Node.js**, and
 it installs neither — it links to both. Everything after that is automatic: the virtualenv, the

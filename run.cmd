@@ -3,6 +3,13 @@ REM Start TG Sell Automations and open the UI.
 REM One process, one port, one log.
 setlocal
 cd /d "%~dp0"
+
+REM A Node that start.bat fetched lives inside the project rather than on the machine, because
+REM unpacking a zip here needs no installer and no administrator. run.cmd is the entry point for
+REM every day after the first, so it has to know that too -- otherwise `npm run build` below
+REM fails to find npm on exactly the machines start.bat has just finished setting up.
+if exist ".tools\node\node.exe" set "PATH=%CD%\.tools\node;%PATH%"
+
 if not exist ".venv\Scripts\python.exe" (
   echo Creating the virtual environment...
   python -m venv .venv

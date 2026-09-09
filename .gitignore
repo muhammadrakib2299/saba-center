@@ -53,6 +53,9 @@ venv/
 htmlcov/
 .coverage
 
+# ── Toolchain start.bat fetched for a machine that had none ───────────────────
+.tools/
+
 # ── Node / frontend ───────────────────────────────────────────────────────────
 node_modules/
 dist/

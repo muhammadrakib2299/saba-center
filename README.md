@@ -365,10 +365,26 @@ saying *another instance is already running*, which is the one explanation that 
 wrong. It now stops at the missing virtualenv and says to run `start.bat`, but it can only say
 so; `start.bat` is what tells you which of Python and Node is missing, and where to get it.
 
-It requires **Python 3.12 or newer** (3.12 and 3.14 are what CI verifies) and **Node.js**, and
-it installs neither — it links to both. Everything after that is automatic: the virtualenv, the
-pinned packages, the UI build, the `data/` directory and the schema. No `.env` is needed; every
-value in `.env.example` is commented out and the code has a default for each one.
+It requires **Python 3.12 or newer** (3.12 and 3.14 are what CI verifies) and **Node.js**, and it
+finds them wherever they are. PATH is the first place it looks and not the only one: after it come
+the `py` launcher at its own locations, the `PythonCore` registry keys every installer writes, and
+the folders they install into. That matters more than it sounds. python.org's installer leaves
+*Add python.exe to PATH* unticked by default, and on a machine where nobody ticked it `python`,
+`py` and `python3` all still resolve — to the zero-byte App Execution Aliases in `WindowsApps`
+that advertise the Microsoft Store and exit. The first version of this file asked PATH alone, read
+that silence as *Python is not installed*, and so told a machine with a working Python 3.12 in
+`%LOCALAPPDATA%\Programs\Python\Python312` to go and install Python.
+
+When one of them is genuinely absent it offers to fetch it, and waits for a keypress before it
+does. Python comes from python.org and installs for the current user only — no administrator
+rights, nothing outside your own account changes — with *Add python.exe to PATH* ticked this time.
+Node is unpacked into `.tools\node` inside the project rather than installed, so deleting the
+project removes every trace; `run.cmd` puts that folder on PATH as well. Declining either leaves
+the machine exactly as it was, with the download link and nothing else.
+
+Everything after that is automatic: the virtualenv, the pinned packages, the UI build, the `data/`
+directory and the schema. No `.env` is needed; every value in `.env.example` is commented out and
+the code has a default for each one.
 
 Use `run.cmd` day to day; `start.bat` costs about a second and is equally safe as a habit.
 

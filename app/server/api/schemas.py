@@ -288,6 +288,9 @@ class AccountDetail(AccountSummary):
     """Null means nobody has looked yet — different from an account with no photo."""
     dialogs: dict = Field(default_factory=dict)
     dialogs_at: Utc | None = None
+    scrubbed_at: Utc | None = None
+    """When this account was last cleared back to what a fresh signup looks like. An empty
+    username on a cleared account is a fact about the clear, not a gap in the sidecar."""
     reg_outcome: str | None = None
     reg_provider: str | None = None
     sidecar_country: str | None = None
@@ -388,6 +391,31 @@ class AccountPatch(BaseModel):
     notes: str | None = None
     held_reason: str | None = None
     cost_cents: int | None = Field(default=None, ge=0)
+
+
+class ExitRequest(BaseModel):
+    """One exit, typed by hand, in the format the providers publish.
+
+    ``line`` empty is not a request to clear — that is ``DELETE``, deliberately, because
+    "save an empty box" and "stop dialling through anything" read alike and only one of them
+    is what an operator meant to press.
+    """
+
+    line: str = Field(min_length=3, max_length=255)
+    """``host:port`` or ``host:port:username:password``."""
+    kind: str = Field(default="socks5", pattern="^(socks5|socks4|http)$")
+    verify: bool = True
+    """Prove it: queue a verification through the new exit. A sign-in is the only thing that
+    says an exit works for *this* account (**B3**)."""
+
+
+class ExitOut(BaseModel):
+    """What the account now dials through, and what was queued to prove it."""
+
+    phone: str
+    proxy: ProxyOut | None = None
+    verify_task_id: int | None = None
+    detail: str
 
 
 class BulkAction(BaseModel):
@@ -522,8 +550,9 @@ class ImportScanOut(BaseModel):
     admitted: int = 0
     """Still inventory: Telegram either accepted them or has not answered yet."""
     rejected: int = 0
-    """Telegram refused them, so they are not inventory (**D41**). The pairs are in
-    quarantine with the verdict; the accounts have no row."""
+    """Telegram refused them, so they are not sellable stock (**D41**). Since **D69** they are
+    still *rows*: set aside as `dead` or `banned`, with Telegram's own sentence in the note and
+    the pair still in the vault. `admitted` and this add up to what the import produced."""
     sellable: int
     outcomes: dict[str, int]
     proxies: list[dict]
@@ -584,8 +613,13 @@ class ImportSummary(BaseModel):
     history row said "Imported 11" and the operator would have read that as eleven accounts
     gained (**D41**: custody and admission are separate)."""
     refused: int = 0
-    """Distinct numbers this import put in quarantine and nobody has resolved — almost always
-    a session Telegram refused after the files were safely copied."""
+    """Numbers from this delivery that cannot be sold: accounts set aside as `dead` or `banned`.
+
+    Counted off the accounts since **D69** — a refusal keeps the row, so the quarantine table no
+    longer learns about it. Every refusal from before that is still counted, because the migration
+    that came with D69 gave those numbers their rows back. An account the *operator* later marks
+    dead by hand counts too, which is right for the question this column asks: what did this
+    folder bring in that turned out to be no good."""
 
 
 class ActiveImportOut(BaseModel):
@@ -657,40 +691,6 @@ class QuarantinedFileOut(BaseModel):
 
     filename: str
     stored_path: str
-
-
-class RefusedNumberOut(BaseModel):
-    """A number Telegram refused: dead stock, with no account row behind it (**D41**).
-
-    One per **number**, not per file. Rejection writes a quarantine row for the `.session`
-    and another for the `.json`, and the only screen that ever showed these listed the rows —
-    so every number appeared twice.
-    """
-
-    phone: str | None
-    """In full. This is Inventory, where every other screen prints the whole number — a masked
-    one cannot be searched for, copied, or matched against a delivery folder."""
-    phone_masked: str | None
-    """Still here for anywhere that must not print the whole thing."""
-    country_iso: str | None
-    reason: str
-    """`dead_session` or `banned_account`. The two differ commercially: a revoked session may
-    sit on a perfectly good number, a ban does not."""
-    note: str | None
-    """Written at the moment of rejection, in Telegram's own words."""
-    detail: str | None
-    """What the import recorded for this number, where it recorded anything."""
-    refused_at: Utc
-    files: list[QuarantinedFileOut]
-    """The artefacts still held — two for a whole pair, with the path to each."""
-    import_id: int | None
-    import_path: str | None
-    """The delivery folder it arrived in. The id alone is a number to look up somewhere else."""
-
-
-class RefusedNumbersOut(BaseModel):
-    total: int
-    items: list[RefusedNumberOut]
 
 
 class ConversationScanRequest(BaseModel):

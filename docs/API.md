@@ -148,7 +148,21 @@ GET    /accounts/{phone}         account + last 20 events. *Not* offer history �
 POST   /accounts/{phone}/verify  → 202 task; also fetches the profile photo and
                                  counts the account's chats while it is connected, and
                                  records the other devices signed in to it — device,
-                                 app, address, date — beside the count (**D57**)
+                                 app, address, date — beside the count (**D57**).
+                                 Telegram's own refusal (`dead`, `banned`) **sets the account
+                                 aside** rather than deleting its row (**D69**): `quarantined`
+                                 with `disposition = dead`/`banned` and Telegram's own sentence
+                                 in `notes`, the pair still in the vault. The way back is this
+                                 same endpoint — a number that signs in again loses that fate
+                                 and becomes sellable, while any *other* fate (a buyer's
+                                 refusal, **D62**) outranks a fresh sign-in and stands.
+                                 Telegram's own refusal (`dead`, `banned`) **sets the account
+                                 aside** rather than deleting its row (**D69**): `quarantined`
+                                 with `disposition = dead`/`banned` and Telegram's own sentence
+                                 in `notes`, the pair still in the vault. The way back is this
+                                 same endpoint — a number that signs in again loses that fate
+                                 and becomes sellable, while any *other* fate (a buyer's
+                                 refusal, **D62**) outranks a fresh sign-in and stands
 POST   /accounts/{phone}/sessions/end
                                  → 202 task. Signs every other device out of the account
                                  from its own connection and re-reads the list (**D57**).
@@ -157,6 +171,35 @@ POST   /accounts/{phone}/sessions/end
                                  under a day old — from when it will allow it
                                  (`too_young_until`). Before a hand-over only; a sold
                                  account is 409. Needs `sell.run`
+POST   /accounts/{phone}/exit    {line, kind?, verify?} → the exit this account dials
+                                 through, typed by hand. `line` is `host:port` or
+                                 `host:port:username:password` — the shape the providers
+                                 publish — and `kind` ∈ socks5 · socks4 · http. Nothing dials
+                                 inside the request: the line is parsed (a malformed one is
+                                 422 and changes nothing), stored as a *new* exit
+                                 configuration where the credential differs, and a
+                                 verification is queued, because a proved sign-in is the only
+                                 thing that says an exit works for this account (**B3**).
+                                 409 for a sold account. Needs `inventory.write`
+DELETE /accounts/{phone}/exit    stop dialling this account through anything. A real thing to
+                                 want — an exit that no longer exists is worse than none — and
+                                 the account is then reached from this machine's own address,
+                                 which is not the address Telegram registered it from. Nothing
+                                 is verified afterwards, on purpose. Needs `inventory.write`
+POST   /accounts/{phone}/scrub   → 202 task. *Clear all data*: photos, bio and last name,
+                                 username, contacts, drafts, every chat's history, the groups
+                                 and channels, the block list and every other device — gone
+                                 **at Telegram**, irreversibly. The first name stays (Telegram
+                                 refuses an empty one) and so does 2FA (removing a cloud
+                                 password needs the password, **R2**). **Not a sign-out**: the
+                                 credential is untouched, the account stays signed in and as
+                                 sellable as it was, and the task's result asserts it —
+                                 `still_signed_in`, plus every step and what it did. 409 for a
+                                 sold account, or one `offered` to a buyer right now. A double
+                                 click is one pass — an unfinished `scrub_account` for the number
+                                 is handed back rather than queued twice — and a finished one is
+                                 no longer in the way, so a partly-refused clear can be retried
+                                 at once. Needs `inventory.write`
 POST   /accounts/{phone}/cloud-password/reset
                                  → 202 task. Asks Telegram to remove the account's cloud
                                  password from its own signed-in session (**D59**). The first
@@ -414,24 +457,14 @@ GET    /imports/active           unfinished runs, newest first (≤5), each with
                                  crashed process abandoned. This is the refresh-recovery
                                  hook: the page reads it on mount and resumes polling
                                  instead of depending on transient browser state
-GET    /accounts/refused         ?import_id= ?q= ?limit= ?offset=
-                                 -> {total, items[{phone_masked, country_iso, reason,
-                                     note, detail, refused_at, files, import_id}]}
-                                 The numbers Telegram refused: dead stock, which D41 leaves
-                                 with no account row at all. **One row per number** — a
-                                 rejection files one quarantine row per artefact, a .session
-                                 and a .json, so the only screen that ever showed these
-                                 counted every number twice. The country is joined back from
-                                 the import's own line for that number, the one place it
-                                 survives the deleted row; the note is what `reject_account`
-                                 wrote at the moment of refusal, in Telegram's own words.
-                                 Declared **above** `/accounts/{phone}`, which would
-                                 otherwise match it and answer "No account with the number
-                                 refused." (2026-09-07, §184)
 GET    /quarantine               ?reason= ?import_id= ?files_only=
                                                    what was skipped and why   (F1, F2)
                                  `files_only` drops the two reasons that are about a number
-                                 rather than a file — those are `/accounts/refused`.
+                                 rather than a file. Nothing writes those two any more
+                                 (**D69**: a refusal keeps the account's row and its pair stays
+                                 in the vault) — they are the record of every number refused
+                                 before that, and those numbers are rows again, in
+                                 `GET /accounts?disposition=dead`.
 POST   /quarantine/resolve       {ids | reason} -> mark open items as seen. NOTHING IS
                                  DELETED: the files stay in data/quarantine/ with the verdict
                                  Telegram gave, which is what separates quarantine from a

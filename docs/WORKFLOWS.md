@@ -14,6 +14,7 @@ Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
 | A | Import and verify | Operator gives a local path | Yes |
 | B | Sell a batch (dry or live) | Operator confirms a run | **Settlement is not** |
 | B2 | **Sell one account by hand** | Operator opens the drawer on a row | Until *Record sale*; **the sign-out is not** |
+| B3 | **Prepare one account** — a new exit, the other devices, *clear all data* | Operator, from the drawer's Actions tab or the row's `…` menu | The exit and the devices, yes. **The clear is not** — it deletes at Telegram |
 | C | Country full → retarget | A buyer says a country is full | Yes |
 | D | Real-time prices | Channels every 60s, bots hourly, or on demand | Yes |
 | E | Teach the classifier | An unknown transcript | Yes |
@@ -105,13 +106,21 @@ arrives in a later import, the pair is completed and the quarantine entry closes
 **Verification** (`verify_account`) is the only thing that may set `sellable` (**B3**), and
 since **D41** the only thing that admits an account to inventory at all:
 
-| Result | liveness | availability | in inventory? |
-|--------|----------|--------------|---------------|
+| Result | liveness | availability | sellable stock? |
+|--------|----------|--------------|-----------------|
 | Identity returned | `alive` | `sellable` (or `held` if a hold rule applies) | yes |
 | `SessionPasswordNeeded` | `alive` | `locked_2fa` | yes — the session works |
-| `AuthKeyUnregistered` | `dead` | — | **no**, pair → `quarantine/dead_session/` |
-| `PhoneNumberBanned` | `banned` | — | **no**, pair → `quarantine/banned_account/` |
+| `AuthKeyUnregistered` | `dead` | `quarantined` · `disposition=dead` | **no** — set aside, with Telegram's own sentence on the row (**D69**) |
+| `PhoneNumberBanned` | `banned` | `quarantined` · `disposition=banned` | **no** — as above |
 | Connection/proxy failure | unchanged | unchanged, `verify_result=unreachable`, retried | yes, still waiting |
+
+**A refusal keeps the row** (**D69**, 2026-09-10). It used to delete it and file the pair under
+`data/quarantine/`, which kept every total honest and left the number visible only as a filename —
+so the app grew a second screen, *Refused*, answering the same question as the **Dead** tab beside
+it. They were one question. The number is now an account that has been set aside, in the same
+bucket as the ones the operator sets aside by hand (**D42**), and the pair stays in the vault where
+its row points. `quarantined` was already outside every sellable count, so nothing D41 fixed comes
+back — and the way out is the button every other set-aside row has: *Verify now*.
 
 An unreachable account is **never** demoted and **never** removed — otherwise a proxy outage
 looks like dead stock, and one stale password would empty the inventory. Only Telegram's own
@@ -268,6 +277,12 @@ Sequential, one account at a time. Each offer:
  [B12]        [B8]      stays       review        remaining accounts stop at
    └── settlement (§6) ──┘ sellable  queue [B9]   pre-flight, every other goes on
 
+   a buyer that says **it** is down — TG GET's *"-The bot is under maintenance, please be
+   patient.."* — ends the offer at the top of the next step, which is *before* the number is
+   sent, and stops the run on the first one: a bot under maintenance answers every number the
+   same way (**D70**). The offer is `aborted`, so B6 does not count it and the same accounts
+   can run again when the buyer is back.
+
    an exception inside one account is that account's failure, on its offer row
    (`run.offer_error`): before the number went over → aborted, back to sellable;
    after → needs_attention, and the account is parked `held` with the reason.
@@ -423,6 +438,64 @@ blocks the sale: a sale agreed out of band is still worth recording, and recordi
 The fifth — a cloud password we do not hold — has its own way out since **D59**: *Reset the
 cloud password* in the account drawer asks Telegram, the account waits seven days under
 *Waiting · twofa_reset*, and the sweep finishes it.
+
+## 4c. Workflow B3 — prepare one account
+
+*Goal: the three things done to a number **before** it is handed to anybody, none of which is a
+sale and none of which may touch the credential (**D68**).*
+
+Reachable from the same two places: the account drawer's **Actions** tab, and the row's `…` menu.
+
+```
+  Change proxy…                            POST /accounts/{phone}/exit {line, kind}
+        │  host:port · host:port:user:pass — the shape a provider publishes
+        │  parsed in the request (a bad line is 422 and writes nothing)
+        │  stored as a NEW exit configuration where the credential differs, so
+        │  accounts still on the old one are untouched
+        ▼  verify_account queued — a proved sign-in is the only proof (B3)
+  the row's Ready column answers within a minute, either way
+
+  Clear it                                 DELETE /accounts/{phone}/exit
+        └─ its own button and its own confirmation: an empty box is not a clear.
+           Nothing is verified afterwards — a sign-in from this machine is the
+           very thing an exit exists to avoid
+
+  Sign out other devices                   POST /accounts/{phone}/sessions/end
+        └─ D57, unchanged: from the account's own connection, before a hand-over
+           and never after one, and Telegram refuses it for a day after signup
+
+  Clear all data                           POST /accounts/{phone}/scrub   → 202
+        │  typed confirmation: CLEAR
+        ▼  worker: scrub_account — lease (B23), dial through its own exit
+   1. photos deleted                 5. drafts cleared
+   2. bio + last name cleared        6. every chat's history deleted; groups and
+   3. username released                 channels left (never `revoke` — that would
+   4. contacts + contacts.resetSaved     delete the other party's copy too)
+                                     7. block list cleared
+                                     8. other devices — LAST, and a refusal here
+                                        (Telegram's one-day rule) is not a failure
+        ▼
+   still authorised?  ── no ──►  logged as an error. Nothing in the path calls
+        │                        log_out; this cannot happen by design, which is
+        │                        exactly why it is asked rather than assumed
+        ▼ yes
+   the ROW is emptied with the account — username, last name, photo, chat counts,
+   other devices, `scrubbed_at` — in the same transaction that records the pass,
+   so no screen keeps describing a profile Telegram has deleted
+```
+
+**What it keeps, and why.** The **first name** (Telegram refuses an empty one, and renaming the
+operator's stock is not what *clear all data* says) and **2FA** (removing a cloud password needs
+the password — **R2**, with **D59** as the way out).
+
+**What it refuses.** A `sold` account, which is not ours; and an `offered` one, which is
+mid-conversation with a buyer — wiping its chats while a run reads its login code is two clients
+on one session at best and a lost sale at worst (**B23**).
+
+**Each step reports for itself.** Eight unrelated calls across several Telethon layers: one being
+unavailable in this build, or refused for this account, must not abandon the other eleven. The
+task result names every step, what it did, and what it could not — and a column is only cleared
+when the step that clears it at Telegram actually ran.
 
 ## 5. Pre-flight
 

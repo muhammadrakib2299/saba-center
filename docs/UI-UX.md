@@ -539,6 +539,14 @@ account mid-sale was invisible everywhere except *All* and the badges did not su
 total. Since **D41** an account Telegram refused has no row — its pair is in
 `data/quarantine/` — so *Quarantined* now means what an operator set aside by hand.
 
+**The tabs are one bucket per answer, and *Refused* is gone** (2026-09-10, **D69**). It sat
+beside **Dead** answering the same question from the quarantine table — because a refusal deleted
+the account row, so those numbers had nothing to be a column of. A refusal now sets the row aside
+as `dead` (or `banned`) with Telegram's own sentence in its note, so the Dead tab holds both what
+Telegram refused and what the operator set aside by hand, with one vocabulary and every filter,
+sort, search and page it already had. The 193 numbers refused before the change were given their
+rows back by the migration that came with it.
+
 A `sellable` row that is not ready is drawn **neutral, not green**, and the Ready column
 names the blocker (*exit not working*) instead of repeating the word "blocked" down the
 page. Green next to amber, in adjacent columns, was the screen contradicting itself.
@@ -547,9 +555,34 @@ The table, the tab counts and the header are refreshed together, and poll every 
 after any action that queues work — verifying only *queues* a dial, and at the resting 20s
 cadence a row the operator just acted on sat unchanged for most of a minute.
 
-Drawer, top to bottom: the **face** — profile photo, name, username, Telegram id — then
-readiness, identity, **conversations**, provenance (import, provider, register time), the
-**whole** device fingerprint, proxy (host and port only), and the event timeline.
+**The drawer is five tabs** (2026-09-10, **D68**), and the face sits above them, because it is
+the account rather than one view of it:
+
+| Tab | What it answers |
+|-----|-----------------|
+| **Session** | *Will this sign in, and can I get a code?* — readiness, the **login code** (the hand-sale's own reader, `useLoginCode`), the sale if it sold, health, 2FA with Telegram's seven-day reset, who else is signed in, the device we present, and the `.session` database itself |
+| **Sidecar** | *What does the file say?* — the note, the provenance, and every one of the sidecar's 37–46 keys, split into the ones the import became columns and the ones nothing has ever read |
+| **Actions** | The four per-account acts: **Change proxy · Sign out other devices · Clear all data · Sign out** |
+| **Chats** | The classification scan: what this account's conversations are made of |
+| **Activity** | The event timeline |
+
+The first three are the registrator console's own tabs, by its names and in its order. That is
+deliberate: the operator works in both tools on the same accounts, and it had grown to thirteen
+stacked sections here — an operator looking for the exit scrolled past the sale, the readiness
+list and the fingerprint to reach it.
+
+**The Actions tab draws the two pairs apart**, with that console's own warning between them,
+because it is earned: *Clear all data* wipes what the account has **at Telegram** and keeps it
+signed in, while *Sign out* ends this app's hold on the number. One click apart, and they read
+alike. And *Sign out* here opens the **hand-sale**, not a `log_out`: a credential is destroyed by
+settlement alone, after the sale row is written (**B7**, **I3**).
+
+**The row's `…` menu carries the same four**, because that is where an operator works from the
+table: *Change proxy…* and *Clear all data* open the same two dialogs the tab does, *Sign out
+other devices* is the row action it always was, and *Sign out (record the sale)* opens the
+hand-sale. There is deliberately **no *Open* button** in the actions cell — the row has been
+clickable since it was written, the menu leads with *Open details*, and the hand-sale has its own
+icon in that cell already.
 
 It does **not** show offer history or transcripts, which this line claimed for three
 revisions. `GET /accounts/{phone}` has never returned them and the drawer has never

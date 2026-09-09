@@ -14,7 +14,6 @@ from typing import Any
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
 from ..domain.buyer_messages import BuyerEvent
 from ..domain.errors import ConflictError, NotFoundError
 from ..domain.states import (
@@ -26,7 +25,7 @@ from ..domain.states import (
     QuarantineReason,
 )
 from ..infra.db import utcnow
-from ..infra.models import Account, ImportRun, QuarantineItem, Sale
+from ..infra.models import Account, ImportRun, Sale
 from . import app_settings, audit
 
 #: When a number left, for the Sold tab to order itself by.
@@ -492,13 +491,32 @@ def record_manual_sale_state(
     return account
 
 
+#: Telegram's refusal → the fate it is filed under. The same two the operator sets by hand from
+#: the sell-by-hand drawer, deliberately: a number nobody can sign into is *dead* whether it was
+#: Telegram or the operator who found that out, and the Inventory page has one tab for it (**D69**).
+REFUSAL_DISPOSITION: dict[QuarantineReason, AccountDisposition] = {
+    QuarantineReason.DEAD_SESSION: AccountDisposition.DEAD,
+    QuarantineReason.BANNED_ACCOUNT: AccountDisposition.BANNED,
+}
+
+
+#: The fates that are **about the session** rather than about the number's commercial history.
+#: Telegram's own refusal writes one of these, so Telegram's own acceptance is what ends it: a
+#: number that signs in again is not dead any more, and the row must stop saying it is. Every
+#: other fate outranks a fresh sign-in — a *frozen* account is one a buyer refused (**D62**) and a
+#: live session is not the buyer changing its mind, exactly as a *held* account stays held.
+SESSION_FATES: frozenset[AccountDisposition] = frozenset(
+    {AccountDisposition.DEAD, AccountDisposition.BANNED}
+)
+
+
 #: Availabilities a rejection must never touch. An offer in flight and a completed sale are
 #: the ledger's facts; whatever Telegram says about the session afterwards, the record of
 #: what we did with the number stays where the books can find it.
 NEVER_REJECT: frozenset[Availability] = frozenset({Availability.OFFERED, Availability.SOLD})
 
 
-def reject_account(
+def refuse_account(
     session: Session,
     account: Account,
     *,
@@ -507,75 +525,82 @@ def reject_account(
     detail: str = "",
     actor: str = "verifier",
 ) -> dict[str, object]:
-    """Telegram will not accept this account, so it is not inventory (**D41**).
+    """Telegram will not accept this account, so it is **set aside** — with its own words on it.
 
-    Inventory means numbers that can be sold. A revoked session cannot be sold, cannot be
-    verified into being sellable, and cannot be made good from here — keeping its row only
-    made the stock counts lie: 31 of 50 accounts on the operator's laptop were this, and
-    every screen counted them as accounts.
+    This is **D69**, and it reverses half of **D41**. That decision deleted the row: inventory
+    means numbers that can be sold, and 31 of 50 accounts on the operator's laptop were revoked
+    sessions every screen counted as stock. The counting problem was real and the fix went one
+    step too far — a deleted row left the number visible only as a *filename*, so the app grew a
+    second screen (*Refused*) that answered the same question as the **Dead** tab beside it, from
+    a different table, in different words. The operator's reading of the two: *"Telegram answered
+    dead: Telegram holds no authorisation — that means session dead. This two pages meaning same
+    things."*
 
-    So the row goes, and the *evidence* stays. The pair is copied into
-    ``data/quarantine/<reason>/`` with Telegram's own verdict on it before the vault
-    directory is removed, and an audit row keyed by the phone survives the delete. Nothing
-    is destroyed: re-delivering the folder re-imports the number and asks Telegram again,
-    which is exactly what should happen if it is ever re-registered.
+    So the row stays, as `quarantined` with `disposition = dead` (or `banned`) and Telegram's own
+    sentence in `notes`, which is exactly what an operator setting a number aside by hand
+    produces (**D42**) — one bucket, one vocabulary, one place to look. `quarantined` is outside
+    every sellable count and every run's pre-flight, so nothing that D41 fixed comes back.
 
-    Never called for ``UNREACHABLE`` — that is a fact about the network, not the account
-    (the caller guarantees this) — and never for an account with an offer or a sale against
-    it (:data:`NEVER_REJECT`).
+    **And the pair stays in the vault**, where the row points at it. Nothing is copied into
+    `data/quarantine/` and nothing is removed: the files are the evidence, the row is the record
+    of what Telegram said about them, and the drawer's *Session* tab can still read the session
+    database — which is how an operator tells *the key was revoked* from *the file was never a
+    session*.
+
+    Never called for ``UNREACHABLE`` — that is a fact about the network, not the account (the
+    caller guarantees it) — and never for an account with an offer or a sale against it
+    (:data:`NEVER_REJECT`), whose ledger record outranks a later opinion of the session.
     """
-    from ..infra.vault import Vault
-
     phone = account.phone
     if account.availability in NEVER_REJECT:
         raise ConflictError(
-            f"{phone} is {account.availability.value}; a rejection would take the ledger's "
+            f"{phone} is {account.availability.value}; a refusal would take the ledger's "
             "own record of the sale with it."
         )
 
-    vault = Vault(get_settings())
-    kept: list[str] = []
-    for source, filename in (
-        (vault.session_path(phone), f"{phone}.session"),
-        (vault.sidecar_path(phone), f"{phone}.json"),
-    ):
-        if not source.is_file():
-            continue
-        stored = vault.quarantine(reason.value, source, label=filename)
-        session.add(
-            QuarantineItem(
-                import_id=account.import_id,
-                reason=reason,
-                phone=phone,
-                filename=filename,
-                stored_path=str(stored),
-                source_path=str(source),
-                note=f"Telegram answered {result}" + (f": {detail}" if detail else ""),
-            )
-        )
-        kept.append(filename)
+    before = {
+        "availability": account.availability.value,
+        "liveness": account.liveness.value,
+        "disposition": account.disposition.value if account.disposition else None,
+    }
+    #: Telegram's own sentence, kept as the note the operator reads on the row. Not `held_reason`:
+    #: that is what *holding* means and this account is not held, it is set aside.
+    note = f"Telegram answered {result}" + (f": {detail}" if detail else "")
+    disposition = REFUSAL_DISPOSITION[reason]
 
+    account.availability = Availability.QUARANTINED
+    account.disposition = disposition
+    account.notes = note
+    account.held_reason = None
+    account.updated_at = utcnow()
+
+    audit.account_event(
+        session,
+        account_id=account.id,
+        kind=AccountEventKind.QUARANTINED,
+        from_state=before["availability"],
+        to_state=Availability.QUARANTINED.value,
+        actor=actor,
+        detail={"reason": note, "disposition": disposition.value, "refused_by": "telegram"},
+    )
     audit.record(
         session,
         action="account.rejected",
         actor=actor,
         entity_type="account",
         entity_id=phone,
-        before={
-            "availability": account.availability.value,
-            "liveness": account.liveness.value,
-            "import_id": account.import_id,
-            "country_iso": account.country_iso,
+        before=before,
+        after={
+            "reason": reason.value,
+            "result": result,
+            "detail": detail,
+            "availability": Availability.QUARANTINED.value,
+            "disposition": disposition.value,
         },
-        after={"reason": reason.value, "result": result, "detail": detail, "quarantined": kept},
-        note="the row was removed from inventory; the pair is kept in quarantine",
+        note="set aside where the operator's own fates are; the pair stays in the vault",
     )
-    session.delete(account)
     session.flush()
-    # Only once the row is gone — an exception before this leaves the account intact rather
-    # than orphaned from its own files.
-    vault.remove_account_dir(phone)
-    return {"phone": phone, "reason": reason.value, "quarantined": kept}
+    return {"phone": phone, "reason": reason.value, "disposition": disposition.value, "note": note}
 
 
 def record_verification(

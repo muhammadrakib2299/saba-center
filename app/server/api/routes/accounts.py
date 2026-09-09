@@ -31,7 +31,6 @@ from ...services import (
     readiness,
     sellers,
 )
-from ...services.importing import refused_numbers
 from ...services.inventory import AccountFilter
 from ...worker import enqueue
 from ..deps import db_session, require_operator, require_permission, stale_before
@@ -48,6 +47,8 @@ from ..schemas import (
     ConversationScanCancelOut,
     ConversationScanOut,
     ConversationScanRequest,
+    ExitOut,
+    ExitRequest,
     LoginCodeRequest,
     ManualSaleCancelOut,
     ManualSaleOut,
@@ -60,7 +61,6 @@ from ..schemas import (
     ReadinessCheckOut,
     ReadinessOut,
     ReadinessSummaryOut,
-    RefusedNumbersOut,
     SecretOut,
     TaskOut,
 )
@@ -399,28 +399,6 @@ def reproxy_unreachable(
     return {"action": "refresh_exit", "unreachable": len(rows), "queued": queued}
 
 
-@router.get("/refused", response_model=RefusedNumbersOut)
-def refused(
-    import_id: int | None = None,
-    q: str | None = None,
-    limit: int = Query(200, ge=1, le=1000),
-    offset: int = Query(0, ge=0),
-    session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
-) -> RefusedNumbersOut:
-    """The numbers Telegram refused — dead stock, as numbers rather than as filenames.
-
-    Declared above ``/{phone}``, which would otherwise match it and answer *"No account with
-    the number refused."* — and it belongs here rather than under imports because it is what
-    the operator is asking about: these **were** accounts. They were taken in, dialled and
-    refused, and **D41** removed their rows; the Imports page could only ever show the files
-    left behind, two per number.
-    """
-    return RefusedNumbersOut(
-        **refused_numbers(session, import_id=import_id, q=q, limit=limit, offset=offset)
-    )
-
-
 @router.get("/{phone}", response_model=AccountDetail)
 def get_account(
     phone: str,
@@ -463,6 +441,7 @@ def get_account(
         photo_at=account.photo_at,
         dialogs=account.dialogs or {},
         dialogs_at=account.dialogs_at,
+        scrubbed_at=account.scrubbed_at,
         reg_outcome=account.reg_outcome,
         reg_provider=account.reg_provider,
         sidecar_country=account.sidecar_country,
@@ -661,6 +640,123 @@ def end_other_sessions(
     """
     task = manual_sales.end_other_sessions_now(session, phone, actor=actor)
     return TaskOut.model_validate(task)
+
+
+@router.post(
+    "/{phone}/exit",
+    response_model=ExitOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def set_exit(
+    phone: str,
+    payload: ExitRequest,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> ExitOut:
+    """Point this account at an exit the operator typed, and queue the proof.
+
+    Every other path picks the exit *for* the operator — the sidecar's on import, a fresh
+    kookeey session in the same country on *Try a fresh exit*, nothing at all once a pool is
+    down. None of them can use the line a provider handed over five minutes ago, and that is
+    the case a dead pool leaves an operator in.
+
+    Nothing dials inside this request: the line is parsed and written, and a verification is
+    queued, because a proved sign-in is the only thing that says an exit works for *this*
+    account (**B3**). A malformed line is refused with the shape it should have had rather than
+    written and discovered later by a run.
+    """
+    from ...services import proxies as proxy_service
+
+    account = inventory.get_account(session, phone)
+    if account.availability is Availability.SOLD:
+        from ...domain.errors import ConflictError
+
+        raise ConflictError("That account is sold; there is nothing left to dial.")
+
+    value = proxy_service.parse_line(payload.line, kind=payload.kind)
+    row = proxy_service.assign_to_account(session, account, value, actor=actor)
+    assert row is not None
+    task = None
+    if payload.verify:
+        task = enqueue(
+            session,
+            "verify_account",
+            {"phone": account.phone},
+            account_id=account.id,
+        )
+    return ExitOut(
+        phone=account.phone,
+        proxy=ProxyOut(
+            id=row.id,
+            kind=row.kind,
+            host=row.host,
+            port=row.port,
+            has_credentials=bool(row.username or row.password_enc),
+            health=row.health,
+        ),
+        verify_task_id=task.id if task is not None else None,
+        detail=(
+            f"{row.kind} {row.host}:{row.port} — verifying now"
+            if task is not None
+            else f"{row.kind} {row.host}:{row.port}"
+        ),
+    )
+
+
+@router.delete(
+    "/{phone}/exit",
+    response_model=ExitOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def clear_exit(
+    phone: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> ExitOut:
+    """Stop dialling this account through anything.
+
+    A real thing to want — an exit that no longer exists is worse than none — and a dangerous
+    one: the account is then reached from this machine's own address, which is not the address
+    Telegram registered it from. Nothing is verified afterwards, on purpose: a sign-in from
+    here is the very thing the exit exists to avoid.
+    """
+    from ...services import proxies as proxy_service
+
+    account = inventory.get_account(session, phone)
+    proxy_service.assign_to_account(session, account, None, actor=actor)
+    return ExitOut(
+        phone=account.phone,
+        proxy=None,
+        verify_task_id=None,
+        detail="no exit — this account would be dialled from this machine's own address",
+    )
+
+
+@router.post(
+    "/{phone}/scrub",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def scrub(
+    phone: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> TaskOut:
+    """*Clear all data*: strip the account back to what a fresh signup looks like.
+
+    Photos, last name, bio, username, contacts, drafts, chat history, block list and every
+    other device — gone **at Telegram**, irreversibly. The first name stays (Telegram refuses
+    an empty one) and so does 2FA (removing a cloud password needs the password, **R2**).
+
+    **It is not a sign-out.** The credential is untouched, the account stays signed in and
+    stays exactly as sellable as it was; a sale still goes through the hand-sale drawer and
+    settlement's one and only door (**B7**, **I3**). Queued, because it dials Telegram; the
+    task's result names every step and what it did.
+    """
+    from ...services import scrubbing
+
+    return TaskOut.model_validate(scrubbing.queue(session, phone, actor=actor))
 
 
 @router.post(

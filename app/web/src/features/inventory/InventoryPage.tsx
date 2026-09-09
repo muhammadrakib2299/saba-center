@@ -73,9 +73,9 @@ import {
   windowSort,
   type SaleLike,
 } from "../../components/sale";
+import { ChangeExitDialog, ClearAllDialog } from "./AccountActions";
 import { AccountDrawer } from "./AccountDrawer";
 import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
-import { RefusedTable } from "./RefusedTable";
 import { LIVE_RUN_STATES, RunConsole } from "./RunConsole";
 
 import { SellSelectionModal } from "./SellSelection";
@@ -153,6 +153,12 @@ export function InventoryPage() {
   const navigate = useNavigate();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [openPhone, setOpenPhone] = useState<string | null>(null);
+  /* The two per-account actions the `…` menu opens as dialogs of their own. The other two it
+     offers — sign the other devices out, and the sale's sign-out — are a mutation and the
+     hand-sale drawer, both of which the page already has. Held as the row rather than the phone,
+     so the dialog can say which number it is about without another fetch. */
+  const [changingExit, setChangingExit] = useState<AccountSummary | null>(null);
+  const [clearingAll, setClearingAll] = useState<AccountSummary | null>(null);
   const [selling, setSelling] = useState<AccountSummary | null>(null);
   /** The sold account whose sign-out never completed, waiting on a confirmation. */
   const [signingOut, setSigningOut] = useState<AccountSummary | null>(null);
@@ -525,7 +531,6 @@ export function InventoryPage() {
     next.delete("disposition");
     next.delete("undispositioned");
     next.delete("ready");
-    next.delete("refused");
     next.delete("page");
     /* And the sort, so each tab opens on its own default.
        Sold now orders by the sale date and the others by the import date, and a `?sort=` left
@@ -535,10 +540,7 @@ export function InventoryPage() {
        Sellable, followed the operator to Sold where there is no such column to sort by. */
     next.delete("sort");
     next.delete(CLIENT_SORT_KEY);
-    /* *Refused* is not an availability and cannot be one: **D41** deleted the row, so there
-       is nothing left to carry a state. It is its own view over the quarantine record. */
-    if (value === "refused") next.set("refused", "true");
-    else if (value === "ready") next.set("ready", "true");
+    if (value === "ready") next.set("ready", "true");
     else if ((FATES as readonly string[]).includes(value)) next.append("disposition", value);
     else if (value === "quarantined") {
       // *Set aside* is generic quarantine only — the fated ones (frozen/banned/dead/deleted)
@@ -557,15 +559,6 @@ export function InventoryPage() {
      Ticking is **not** a decision. Nothing on the selection bar acts without a further click,
      and the one action that matters — Sell — still goes through the buyer's live-runs switch,
      a server-issued token over this exact set, and the buyer's name typed out (D48). */
-  /* How many numbers Telegram refused — the badge on the *Refused* tab. Cheap and separate:
-     these have no account row, so no `/accounts` query can ever count them (D41). */
-  const refusedCount = useQuery({
-    queryKey: ["refused-count"],
-    queryFn: () => api.refusedNumbers({ limit: 1 }),
-    select: (data) => data.total,
-  });
-  const showRefused = params.get("refused") === "true";
-
   const readyRows = rows.filter((row) => row.ready);
   /** Can anything actually carry an offer? Readiness asks seven questions about the account
    *  and none about the app, so with nothing connected every sellable account still reads *ready*
@@ -1217,13 +1210,11 @@ export function InventoryPage() {
   const canSellByHand = (row: AccountSummary) =>
     !NOT_SELLABLE_BY_HAND.includes(row.availability) || row.hand_sale_offer_id !== null;
 
-  /* The state tabs. Hoisted out of the table's props because two tables render them
-     now: the accounts, and the numbers Telegram refused — which have no account row to
-     be a column of, and would otherwise lose the bar that got them there. */
+  /* The state tabs. Still hoisted out of the table's props: they were shared with a second
+     table (*Refused*) until **D69** folded that population into the **Dead** tab, and the shape
+     is worth keeping — the bar is one thing, and the table under it may not always be. */
   const quickTabs = {
-            value: showRefused
-              ? "refused"
-              : readyOnly
+            value: readyOnly
               ? "ready"
               : activeDisposition.length === 1
                 ? activeDisposition[0]
@@ -1282,19 +1273,11 @@ export function InventoryPage() {
                   ? [{ value: fate, label: FATE_LABEL[fate], count: dispo[fate] }]
                   : [],
               ),
-              // Since D41 an account Telegram refused has no row at all — its pair is in
-              // `data/quarantine/` instead. What is left here is what an operator set aside
-              // by hand *without* a stated fate; the fated ones are counted under their own
-              // tabs above, so this is the generic remainder.
+              // What an operator set aside by hand *without* a stated fate. The fated ones —
+              // including every number Telegram refused, which is filed as **Dead** since
+              // **D69** — are counted under their own tabs above, so this is the remainder.
               ...(setAsideGeneric > 0
                 ? [{ value: "quarantined", label: "Set aside", count: setAsideGeneric }]
-                : []),
-              /* The numbers Telegram refused. Not an availability — D41 removed their
-                 rows — and deliberately not merged into the fate tabs beside it: those are
-                 the operator's own verdict and can be undone, this one is Telegram's and
-                 cannot. Shown only when there are any. */
-              ...((refusedCount.data ?? 0) > 0
-                ? [{ value: "refused", label: "Refused", count: refusedCount.data }]
                 : []),
               ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
             ],
@@ -1430,16 +1413,10 @@ export function InventoryPage() {
           utilities win. */}
       <PageFill flush>
         <Panel fill bodyClassName="p-0" className="rounded-none border-0 shadow-none">
-          {/* Two tables, one tab bar. A refused number has no account row to be a column of
-              (D41), so it cannot be a filter over this table — it is its own view, and it
-              carries the same tabs so the way back is where it was. */}
-          {showRefused ? (
-            <RefusedTable
-              quick={quickTabs}
-              search={params.get("q") ?? ""}
-              onSearch={(value) => patch("q", value || null)}
-            />
-          ) : (
+          {/* One table. There used to be two — a second one for *Refused*, the numbers Telegram
+              would not accept, which under D41 had no account row to be a filter over. Since
+              **D69** a refusal keeps the row and is set aside as **Dead**, so the question that
+              screen answered is a tab on this one. */}
           <DataTable
             id="inventory"
             tourId="inventory-table"
@@ -1701,6 +1678,47 @@ export function InventoryPage() {
                       >
                         Try a fresh exit
                       </MenuItem>
+                      {/* The operator's own line, as opposed to a fresh one from the pool.
+                          *Try a fresh exit* composes a new kookeey session in the account's own
+                          country and is the right answer nine times in ten; this is the answer
+                          when the pool itself is down and a provider has just handed over a
+                          host and a port. Same dialog as the drawer's Actions tab. */}
+                      <MenuItem
+                        icon={<Icon.Link size={13} {...ICON} />}
+                        disabled={row.availability === "sold"}
+                        title="Type the exit this account should dial through — host:port, or host:port:user:pass."
+                        onClick={() => {
+                          close();
+                          setChangingExit(row);
+                        }}
+                      >
+                        Change proxy…
+                      </MenuItem>
+
+                      <MenuDivider />
+                      <MenuLabel>Clear it</MenuLabel>
+                      {/* Destructive **at Telegram** and not here, which is the whole distinction
+                          this item has to carry: the account is wiped back to what a fresh signup
+                          looks like and stays signed in, as sellable as it was. It is the step the
+                          operator used to leave the app to do. */}
+                      <MenuItem
+                        icon={<Icon.Alert size={13} {...ICON} />}
+                        tone="danger"
+                        disabled={row.availability === "sold" || row.availability === "offered"}
+                        title={
+                          row.availability === "sold"
+                            ? "A sold account is not ours to clear."
+                            : row.availability === "offered"
+                              ? "This account is being offered to a buyer right now."
+                              : "Photos, name, username, contacts, chats, drafts, block list and every other device — at Telegram. It stays signed in."
+                        }
+                        onClick={() => {
+                          close();
+                          setClearingAll(row);
+                        }}
+                      >
+                        Clear all data
+                      </MenuItem>
 
                       <MenuDivider />
                       <MenuLabel>Move it</MenuLabel>
@@ -1756,6 +1774,30 @@ export function InventoryPage() {
                           not complete, through the same confirm token, the same archive and
                           the same safety window. There is no way here to sign out an account
                           that was never sold, and there should not be. */}
+                      {/* *Sign out*, on a row that has not sold yet.
+                          The other console signs out and files the pair under `sold` with no
+                          price and no buyer. Here the sign-out **is** the sale's last step and
+                          runs through settlement — sale row first, archive hash-verified, then
+                          the one `log_out` call site, only for the account a confirm token names
+                          (**B7**, **I3**). So the item is honest about where it goes: it opens
+                          the hand-sale, which is that sequence with a price on it. */}
+                      {canSellByHand(row) && (
+                        <>
+                          <MenuDivider />
+                          <MenuLabel>Finish the sale</MenuLabel>
+                          <MenuItem
+                            icon={<Icon.Lock size={13} {...ICON} />}
+                            title="A sign-out here is the sale: record what the buyer paid, and settlement archives and revokes the session."
+                            onClick={() => {
+                              close();
+                              setSelling(row);
+                            }}
+                          >
+                            Sign out (record the sale)
+                          </MenuItem>
+                        </>
+                      )}
+
                       {row.sold_offer_id !== null && !row.sold_signed_out && (
                         <>
                           <MenuDivider />
@@ -1865,7 +1907,6 @@ export function InventoryPage() {
               </div>
             }
           />
-          )}
         </Panel>
       </PageFill>
 
@@ -1879,6 +1920,30 @@ export function InventoryPage() {
           }}
         />
       )}
+      {/* The two dialogs the row menu opens. The same components the drawer's Actions tab uses,
+          so *Change proxy* and *Clear all data* ask the same question in the same words wherever
+          the operator reaches them. */}
+      {changingExit && (
+        <ChangeExitDialog
+          phone={changingExit.phone}
+          onClose={() => setChangingExit(null)}
+          onSaved={() => {
+            queryClient.invalidateQueries({ queryKey: ["accounts"] });
+            queryClient.invalidateQueries({ queryKey: ["account", changingExit.phone] });
+          }}
+        />
+      )}
+      {clearingAll && (
+        <ClearAllDialog
+          phone={clearingAll.phone}
+          onClose={() => setClearingAll(null)}
+          onDone={() => {
+            queryClient.invalidateQueries({ queryKey: ["accounts"] });
+            queryClient.invalidateQueries({ queryKey: ["account", clearingAll.phone] });
+          }}
+        />
+      )}
+
       {selling && (
         <ManualSellDrawer
           account={selling}

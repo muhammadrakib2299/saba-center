@@ -56,3 +56,25 @@ export const BLOCKER_LABEL: Record<string, string> = Object.fromEntries(
 export const BLOCKER_SENTENCE: Record<string, string> = Object.fromEntries(
   Object.entries(BLOCKER).map(([key, words]) => [key, words.sentence]),
 );
+
+
+/** Why a run ended, in the operator's words rather than the row's.
+ *
+ *  `stop_reason.replace(/_/g, " ")` was the whole of this, and it printed *buyer unavailable* —
+ *  which is the column name, not an answer. The two screens that show it (the console header and
+ *  the runs board) said it slightly differently, so it lives here once.
+ */
+export const STOP_REASON_WORDS: Record<string, string> = {
+  error: "stopped on an error",
+  blocked: "stopped — the buyer had blocked us",
+  stopped_by_operator: "you stopped it",
+  // The buyer, not the account: a bot under maintenance answers every number the same way, so
+  // the run stops on the first one rather than spending the rest of the selection (D70).
+  buyer_unavailable: "stopped — the buyer is under maintenance",
+  manual: "recorded by hand",
+};
+
+export function stopReasonWords(reason: string | null | undefined): string | null {
+  if (!reason || reason === "completed") return null;
+  return STOP_REASON_WORDS[reason] ?? reason.replace(/_/g, " ");
+}

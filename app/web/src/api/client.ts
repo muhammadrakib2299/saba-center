@@ -240,6 +240,28 @@ export const api = {
     request<Task>(`/accounts/${phone}/cloud-password/reset`, { method: "POST" }),
   cancelCloudPasswordReset: (phone: string) =>
     request<Task>(`/accounts/${phone}/cloud-password/cancel`, { method: "POST" }),
+  /** Point one account at an exit the operator typed — `host:port` or
+   *  `host:port:user:pass` — and queue the verification that proves it. Every other path
+   *  picks the exit *for* them: the sidecar's on import, a fresh kookeey session on *Try a
+   *  fresh exit*, nothing at all when a pool is down. This is the line a provider handed over
+   *  five minutes ago. */
+  setAccountExit: (phone: string, line: string, kind: ExitKind = "socks5", verify = true) =>
+    request<AccountExit>(`/accounts/${phone}/exit`, {
+      method: "POST",
+      body: JSON.stringify({ line, kind, verify }),
+    }),
+  /** Stop dialling this account through anything. A real thing to want — an exit that no
+   *  longer exists is worse than none — and the account is then reached from this machine's
+   *  own address, which is not the address Telegram registered it from. */
+  clearAccountExit: (phone: string) =>
+    request<AccountExit>(`/accounts/${phone}/exit`, { method: "DELETE" }),
+  /** *Clear all data*: strip the account back to what a fresh signup looks like — photos,
+   *  last name, bio, username, contacts, drafts, chats, block list, other devices — and keep
+   *  it signed in. Destructive **at Telegram**, irreversible there, and never destructive to
+   *  the credential: a sale still goes through the hand-sale drawer and settlement's one
+   *  door. Queued, because it dials; the task's result names every step. */
+  scrubAccount: (phone: string) =>
+    request<Task>(`/accounts/${phone}/scrub`, { method: "POST" }),
   bulk: (action: BulkActionKind, phones: string[], reason?: string, until?: string | null) =>
     request<BulkResult>("/accounts/bulk", {
       method: "POST",
@@ -327,10 +349,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-
-  /** The numbers Telegram refused. Dead stock, as numbers rather than as filenames. */
-  refusedNumbers: (params: { import_id?: number; q?: string; limit?: number } = {}) =>
-    request<{ total: number; items: RefusedNumber[] }>(`/accounts/refused${qs(params)}`),
 
   // --- imports ---------------------------------------------------------------
   /** What an import would do, without copying a byte. `check_proxies` is the one choice:
@@ -1245,6 +1263,9 @@ export type AccountDetail = AccountSummary & {
   photo_at: string | null;
   dialogs: DialogCounts;
   dialogs_at: string | null;
+  /** When this account was last cleared back to what a fresh signup looks like. An empty
+   *  username on a cleared account is a fact about the clear, not a gap in the sidecar. */
+  scrubbed_at: string | null;
   reg_outcome: string | null;
   reg_provider: string | null;
   sidecar_country: string | null;
@@ -1255,6 +1276,18 @@ export type AccountDetail = AccountSummary & {
   /** The other devices at the last check, as the account's own Devices screen would list them. */
   other_sessions_detail: OtherDevice[];
   events: AccountEvent[];
+};
+
+/** The transports this app can dial an exit over. Telethon speaks all three. */
+export type ExitKind = "socks5" | "socks4" | "http";
+
+/** What the account dials through after the operator typed a line, and what was queued to
+ *  prove it. `proxy: null` is an account with no exit at all — reached from this machine. */
+export type AccountExit = {
+  phone: string;
+  proxy: { id: number; kind: string; host: string; port: number; has_credentials: boolean; health: string } | null;
+  verify_task_id: number | null;
+  detail: string;
 };
 
 export type AccountStats = {
@@ -1480,7 +1513,8 @@ export type ImportScan = {
   retrying: number;
   /** Still inventory. */
   admitted: number;
-  /** Refused by Telegram, so not inventory; the pairs are in quarantine (D41). */
+  /** Refused by Telegram, so not sellable stock (D41) — and since **D69** still rows: set
+   *  aside as dead or banned, with Telegram's own sentence on them and the pair in the vault. */
   rejected: number;
   sellable: number;
   outcomes: Record<string, number>;
@@ -1648,24 +1682,6 @@ export type ImportReport = {
   status: string;
   /** Sanitized fatal-failure message, when status is "failed". */
   error: string | null;
-};
-
-/** A number Telegram refused: dead stock with no account row behind it (D41). One per
- *  number — rejection files a quarantine row per artefact, so the Imports page counted each
- *  number twice. */
-export type RefusedNumber = {
-  /** In full: this table lives on Inventory, where every screen prints the whole number. */
-  phone: string | null;
-  phone_masked: string | null;
-  country_iso: string | null;
-  reason: string;
-  note: string | null;
-  detail: string | null;
-  refused_at: string;
-  /** The artefacts still held, with the path to each. Nothing is destroyed by a rejection. */
-  files: { filename: string; stored_path: string }[];
-  import_id: number | null;
-  import_path: string | null;
 };
 
 export type QuarantineItem = {

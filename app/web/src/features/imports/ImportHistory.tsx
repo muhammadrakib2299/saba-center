@@ -208,7 +208,7 @@ export function ImportHistory({
       key: "refused",
       header: "Dead",
       title:
-        "Numbers from this delivery that are no good: refused by Telegram, or broken when they arrived. Counted now, not at import time.",
+        "Numbers from this delivery that turned out to be no good — set aside as dead or banned, whether Telegram refused them or the operator did. Counted now, not at import time.",
       width: "72px",
       align: "right",
       sortable: true,

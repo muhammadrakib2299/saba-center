@@ -125,6 +125,10 @@ class OfferOutcome:
     connect, the seller's client threw mid-script. Recorded on the offer, never raised out of
     the run: one account's failure is one account's failure, and a run that dies on it leaves
     every account behind it unoffered and a `running` row nobody can act on."""
+    buyer_unavailable: bool = False
+    """The buyer said **it** was not taking anything — under maintenance. Not this account's
+    fault and not the next one's, so the run stops on the first one rather than walking the
+    selection into the same silence (**D70**)."""
 
 
 @dataclass
@@ -513,6 +517,9 @@ NO_CODE_IS_COMING = frozenset(
         EventKind.FULL,
         EventKind.FROZEN,
         EventKind.SECRET_REQUIRED,
+        # The bot is down. It ends this exchange like the four above — and unlike them it also
+        # ends the *run*, because it is not about this account (**D70**).
+        EventKind.UNAVAILABLE,
     }
 )
 
@@ -610,6 +617,13 @@ class DialogueInterpreter:
         #: never by a timeout or a guess. See `NO_CODE_IS_COMING` for what sets it and why the
         #: run stops reading the moment it does.
         self.no_code_is_coming = False
+        #: Did the buyer say **it** is not taking anything — as opposed to *not this account*?
+        #:
+        #: TG GET answers `/start` with *"-The bot is under maintenance, please be patient.."*
+        #: and then answers a number with nothing at all. That is not this account's problem and
+        #: not the next account's either, so the run stops rather than walking the whole
+        #: selection into the same silence (**D70**).
+        self.buyer_unavailable = False
 
     def _log(self, direction: str, text: str) -> None:
         self.transcript.append({"direction": direction, "text": text, "at": utcnow().isoformat()})
@@ -681,7 +695,13 @@ class DialogueInterpreter:
             # Said once, in the transcript, so the operator reading the timeline afterwards
             # sees why it is three lines long instead of ten.
             self.no_code_is_coming = True
-            self._log("system", f"{event.detail}; nothing was handed over — moving on")
+            if event.kind is EventKind.UNAVAILABLE:
+                # Before `submit_account`, which is the whole value of reading it: the number
+                # never leaves, so nothing is spent and B6's one-offer-per-buyer is untouched.
+                self.buyer_unavailable = True
+                self._log("system", f"{event.detail} — the number was not sent, and the run stops")
+            else:
+                self._log("system", f"{event.detail}; nothing was handed over — moving on")
 
     async def run(self, script: list[dict], phone: str) -> str:
         """Returns the final reply text, or '' when nothing came back."""
@@ -1305,6 +1325,15 @@ async def run_offers(
             # It costs one short write per account, on a loop whose other steps are a
             # conversation with a bot.
             _publish_progress(run_id, outcome)
+            # The buyer, not the account. One is enough: a bot under maintenance answers every
+            # number the same way, and the two-in-a-row rules below would spend a second number
+            # to learn what the first one already said (**D70**).
+            if result.buyer_unavailable:
+                outcome.stop_reason = "buyer_unavailable"
+                failure = f"{buyer_key} is under maintenance: {result.detail}"[:300]
+                log.warning("run.stopped_buyer_unavailable", run_id=run_id, buyer=buyer_key)
+                break
+
             errors_in_a_row = errors_in_a_row + 1 if result.error else 0
             if errors_in_a_row >= 2:
                 # One account's exit can be down; two in a row is the seller's connection or
@@ -2110,6 +2139,28 @@ async def _offer_one(
     # unprompted, so a `Congrats +<someone else> Add 1$` can land in our await window; read
     # as ours it would sign out the wrong credential (the guard `_handover_acknowledged`
     # already applies to receipts, applied here to markers as well).
+    # The bot is down, and it said so before the number went out (**D70**). Nothing to classify:
+    # the offer is aborted the way a failed pre-flight is, which keeps it out of **B6**'s
+    # "already offered" count, and the flag tells the run to stop.
+    if interpreter.buyer_unavailable:
+        detail = (
+            f"{buyer_display} is under maintenance and is not taking numbers — "
+            "nothing was sent, and the run stopped here"
+        )
+        outcome = _offer_failed_before_contact(offer_id, phone, detail, actor=actor, run_id=run_id)
+        # `_offer_failed_before_contact` writes the reason alone, which is right for a pre-flight
+        # that never spoke to anybody. Here the buyer *did* speak — `/start` went out and the
+        # maintenance line came back — and those two lines are the evidence, so the transcript is
+        # the exchange with the reason after it.
+        with session_scope() as session:
+            _upsert_transcript(
+                session,
+                offer_id,
+                [*interpreter.transcript, _system_line(detail)],
+                raw_reply=reply or "",
+            )
+        return replace(outcome, error=False, buyer_unavailable=True)
+
     result: Classification = classify(reply, markers, expect_phone=phone)
     if dry_run and result.verdict is Verdict.UNKNOWN:
         # A rehearsal that ran to the end of a rehearsal. See Verdict.REHEARSED.

@@ -14,7 +14,12 @@ from sqlalchemy.orm import Session
 
 from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import mask
-from ...domain.states import ConversationScanStatus, ImportItemOutcome, TaskState
+from ...domain.states import (
+    AccountDisposition,
+    ConversationScanStatus,
+    ImportItemOutcome,
+    TaskState,
+)
 from ...infra.db import utcnow
 from ...infra.logging import get_logger
 from ...infra.models import (
@@ -279,11 +284,19 @@ def list_imports(
             .group_by(Account.import_id)
         ).all()  # type: ignore[arg-type]
     )
+    # What this delivery brought in that cannot be sold. Counted off the **accounts** since
+    # **D69**: a number Telegram refuses keeps its row and is set aside under its fate, so the
+    # quarantine table no longer learns about it. Every refusal before that is still counted,
+    # because the migration that came with D69 gave those numbers their rows back.
     refused = dict(
         session.execute(
-            select(QuarantineItem.import_id, func.count(func.distinct(QuarantineItem.phone)))
-            .where(QuarantineItem.import_id.in_(ids), QuarantineItem.resolved_at.is_(None))
-            .group_by(QuarantineItem.import_id)
+            select(Account.import_id, func.count(Account.id))
+            .where(
+                Account.import_id.in_(ids),
+                Account.deleted_at.is_(None),
+                Account.disposition.in_([AccountDisposition.DEAD, AccountDisposition.BANNED]),
+            )
+            .group_by(Account.import_id)
         ).all()  # type: ignore[arg-type]
     )
     out: list[ImportSummary] = []
@@ -414,8 +427,9 @@ def list_quarantine(
 
     ``import_id`` narrows to one delivery, and ``files_only`` drops the two reasons that are
     about a *number* rather than a file — a refused session and a banned account, which are
-    the same population :func:`refused_numbers` serves to Inventory. Together they answer the
-    one question an import report asks: what arrived in this folder that could not be read.
+    the historical record of every number refused before **D69** — a refusal keeps the row now,
+    and Inventory's *Dead* tab is where those numbers live. Together they answer the one question
+    an import report asks: what arrived in this folder that could not be read.
     """
     stmt = select(QuarantineItem).order_by(QuarantineItem.created_at.desc())
     if reason:

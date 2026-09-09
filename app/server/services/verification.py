@@ -79,10 +79,13 @@ OUTCOME_MAP: dict[VerifyOutcome, tuple[Liveness, Availability]] = {
 }
 
 
-#: Outcome → where the pair is kept when the account leaves inventory (**D41**). Only
-#: Telegram's own refusals appear here: ``UNREACHABLE`` is the network's answer and never
-#: rejects anything, and ``NEEDS_2FA`` is an account that *is* alive behind a password we
-#: may yet hold.
+#: Outcome → the refusal it is filed under (**D41**, amended by **D69**). Only Telegram's own
+#: refusals appear here: ``UNREACHABLE`` is the network's answer and never refuses anything, and
+#: ``NEEDS_2FA`` is an account that *is* alive behind a password we may yet hold.
+#:
+#: Since **D69** a refusal *sets the account aside* rather than deleting its row — `quarantined`
+#: with `disposition = dead` / `banned` and Telegram's own sentence on it — so the reason names a
+#: fate rather than a folder. The pair stays in the vault.
 REJECTION_REASON: dict[VerifyOutcome, QuarantineReason] = {
     VerifyOutcome.DEAD: QuarantineReason.DEAD_SESSION,
     VerifyOutcome.BANNED: QuarantineReason.BANNED_ACCOUNT,
@@ -98,9 +101,11 @@ class VerificationReport:
     detail: str = ""
     retry_after_s: int | None = None
     rejected: bool = False
-    """The account left inventory: Telegram refused it, and its pair is in quarantine."""
-    quarantined: tuple[str, ...] | list[str] = ()
-    """The files kept as evidence, by name."""
+    """Telegram refused the account: it is set aside under its fate, with Telegram's own
+    sentence on the row (**D69**). The row stays and the pair stays in the vault — what changed
+    is that the number can no longer be sold and no longer counts as stock."""
+    disposition: str = ""
+    """Which fate it was filed under — ``dead`` or ``banned``. Empty when nothing was refused."""
 
 
 def build_credential(session: Session, account: Account) -> AccountCredential:
@@ -350,6 +355,25 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         if availability is Availability.SELLABLE and account.availability is Availability.HELD:
             availability = Availability.HELD
 
+        # A set-aside account that proves it signs in (**D69**). Which way it goes depends on
+        # *why* it was set aside, and the difference is not cosmetic: since a refusal keeps the
+        # row, an account could otherwise read `sellable` while still carrying the `dead` fate
+        # that put it in the Dead tab — sellable and dead at once, in two places, both true.
+        #
+        #   dead · banned    Telegram's own verdict, answered by Telegram's own acceptance.
+        #                    The fate goes and the number comes back.
+        #   anything else    the fate stands and the account stays set aside. A *frozen* number
+        #                    is one a buyer refused (**D62**); a live session is not the buyer
+        #                    changing its mind.
+        if account.availability is Availability.QUARANTINED and availability in (
+            Availability.SELLABLE,
+            Availability.LOCKED_2FA,
+        ):
+            if account.disposition in inventory.SESSION_FATES:
+                account.disposition = None
+            else:
+                availability = Availability.QUARANTINED
+
         if result.identity is not None:
             account.telegram_user_id = result.identity.user_id or account.telegram_user_id
             if result.identity.username:
@@ -389,12 +413,12 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
                 result=result.outcome.value,
                 actor=owner,
             )
-            # The verdict and its *reason* are recorded before the row goes, and under the
-            # same action as any other verification: an operator reading the trail for this
-            # number needs "dead — auth key is not registered" whether or not the account
-            # survived it. The rejection below adds a second row saying where the pair went.
+            # The verdict and its *reason* are recorded under the same action as any other
+            # verification: an operator reading the trail for this number needs "dead — auth key
+            # is not registered" whether or not the account can still be sold. The refusal below
+            # adds a second row saying which fate it was filed under.
             _record_verdict(session, phone, result, liveness, availability, owner)
-            removed = inventory.reject_account(
+            refused = inventory.refuse_account(
                 session,
                 account,
                 reason=rejection,
@@ -403,10 +427,11 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
                 actor=owner,
             )
             log.info(
-                "verify.rejected",
+                "verify.refused",
                 phone=phone,
                 outcome=result.outcome.value,
                 reason=rejection.value,
+                disposition=str(refused.get("disposition") or ""),
                 detail=result.detail,
             )
             return VerificationReport(
@@ -416,7 +441,7 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
                 availability.value,
                 result.detail,
                 rejected=True,
-                quarantined=[str(name) for name in removed.get("quarantined", [])],
+                disposition=str(refused.get("disposition") or ""),
             )
 
         inventory.record_verification(

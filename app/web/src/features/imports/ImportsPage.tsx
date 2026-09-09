@@ -62,10 +62,13 @@ export function ImportsPage() {
   });
 
   const openAccounts = (importId: number) => navigate(`/inventory?import=${importId}`);
-  /** Where a refused number lives now: Inventory, as a number, with its country and the
-   *  verdict Telegram gave. It used to be a tab on this page, listing the two files each
-   *  rejection leaves behind. */
-  const openRefused = () => navigate("/inventory?refused=true");
+  /** Where a refused number lives: Inventory's **Dead** tab, as a row, with its country and
+   *  Telegram's own verdict in the note. It used to be a tab on *this* page listing the two
+   *  files each rejection left behind, then a *Refused* tab of its own on Inventory — and since
+   *  **D69** it is simply an account that has been set aside, in the same bucket as the ones the
+   *  operator sets aside by hand, because "Telegram holds no authorisation" and "dead" are one
+   *  fact and were two screens. */
+  const openRefused = () => navigate("/inventory?disposition=dead");
 
   return (
     <Page>

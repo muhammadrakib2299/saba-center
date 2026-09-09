@@ -147,8 +147,23 @@ Numbered so code and tests can cite them.
   and is **auto-resolved** if the missing half arrives in a later import. **[E → R]**
 - **B3** An account becomes `sellable` only after a **proved sign-in**. Assumption is not
   proof. **[E]**
+- **B3a** **A number Telegram refuses is set aside, not deleted** (**D69**). `dead` and `banned`
+  are fates on the row — `quarantined` with Telegram's own sentence in the note — beside the ones
+  the operator sets by hand, because *"Telegram holds no authorisation"* and *"dead"* are one fact
+  and were two screens. It is still not stock: `quarantined` is outside every sellable count and
+  every run's pre-flight. And it is not final: the same **B3** sign-in that admits an account
+  clears a `dead`/`banned` fate if the number is ever registered again — while every other fate
+  outranks a fresh sign-in, the way a held account stays held. **[O → R]**
 - **B4** Country comes from the phone number via a real E.164 library; the sidecar's
   `reg_country` is provenance only (it contains `107`, `117`, `70`, `78` and one `?`). **[E]**
+- **B37** **An account may be cleared back to what a fresh signup looks like, and that is not
+  a sign-out.** Photos, bio, last name, username, contacts, drafts, chat history, the block list
+  and the other devices go **at Telegram**, irreversibly; the first name stays (Telegram refuses
+  an empty one) and 2FA stays (removing it needs the password, **R2**). The credential is never
+  touched — nothing in the path may call `log_out`, and the pass asserts the account is still
+  authorised when it ends. A cleared account is exactly as sellable as before, and the row is
+  emptied with it so no screen describes a profile Telegram no longer has. Refused for `sold` and
+  for `offered` (**D68**). **[O → R]**
 - **B5** Verification is perishable: `sellable` accounts older than *N* days (default 7) show
   as **stale** and are re-verified before a run. **[R]**
 
@@ -304,7 +319,7 @@ Numbered so code and tests can cite them.
 
 - Registration: numbers, SMS activation, captchas, device fingerprints. This app starts at a
   finished pair.
-- Editing inventory profiles (name, photo, username) unless a buyer requires it — **[Q11]**.
+- ~~Editing inventory profiles (name, photo, username)~~ — **no longer a non-goal** (**D68**, 2026-09-10). *Clear all data* strips an account back to what a fresh signup looks like, because that is what the operator does before a hand sale and the only question was whether it happened inside this app or in the registrator's console with our record going stale behind it (**B37**). Editing a profile to something *chosen* — a name, a photo, a handle — is still out of scope: nothing asks for it and **[Q11]** stands.
 - Gaming buyer VIP/leaderboard programmes.
 - Serving anyone but this operator, over anything but `127.0.0.1`, until there is a reason.
 

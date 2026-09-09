@@ -92,13 +92,17 @@ async def test_a_revoked_session_at_pre_flight_queues_verification_and_says_why(
     assert live["offers"][0]["contacted"] is False
     assert live["offers"][0]["verdict"] == "failed"
 
-    # Telegram's own answer then takes the number out of inventory (D41).
+    # Telegram's own answer then takes the number out of *stock* — and since **D69** leaves it
+    # on screen: set aside as dead, with Telegram's own sentence on the row, where the operator
+    # already looks for numbers that cannot be sold.
     selling_world.set_account(SELL_PHONE, outcome=VerifyOutcome.DEAD, authorizations_raise=None)
     await verification.verify_account(SELL_PHONE)
     with session_scope() as session:
-        assert session.scalar(select(Account).where(Account.phone == SELL_PHONE)) is None, (
-            "refused by Telegram: the row is gone and the files are in quarantine"
-        )
+        account = session.scalar(select(Account).where(Account.phone == SELL_PHONE))
+        assert account is not None, "the row stays (D69)"
+        assert account.availability.value == "quarantined", "and it is not stock"
+        assert account.disposition is not None and account.disposition.value == "dead"
+        assert "Telegram answered dead" in (account.notes or "")
 
 
 def test_a_number_the_record_knows_arrives_with_its_history_on_its_note(data_dir, tmp_path) -> None:

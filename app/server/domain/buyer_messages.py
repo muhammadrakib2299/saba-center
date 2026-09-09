@@ -73,6 +73,20 @@ class EventKind(StrEnum):
     ever time out. It is the moment the OTP becomes worth reading, so it is also what a
     "waiting for the buyer" screen has to key off."""
 
+    UNAVAILABLE = "unavailable"
+    """The bot is not taking anything from anybody right now: TG GET answers ``/start`` with
+    ``-The bot is under maintenance, please be patient..``
+
+    The only kind here that is about the **buyer** rather than about an account, and that is
+    exactly why it matters. Observed 2026-09-10: the run sent ``/start``, read that line, and
+    submitted the number anyway — because nothing parsed it — then stood in *waiting for the
+    buyer to ask* until its timeout, and would have done the same for every number behind it.
+    Nothing was owed and nothing was coming: a bot under maintenance is not going to ask for a
+    login code.
+
+    It names no phone, so it is read before every per-account pattern in this file: no other
+    reading of this sentence is a better one."""
+
     BALANCE = "balance"
     """A status/mirror message rather than an event about one account."""
 
@@ -99,6 +113,15 @@ class BuyerBalance:
     unverified_count: int | None = None
     rank: str | None = None
     raw: str = ""
+
+
+#: -The bot is under maintenance, please be patient..
+#:
+#: TG GET's answer to `/start` on 2026-09-10. Deliberately narrow: *maintenance* is the word
+#: these bots use when they have stopped serving, and matching anything looser — "try again
+#: later", "busy" — would let ordinary chatter end a run. A second wording is a second line
+#: here, added when a buyer is observed using it.
+_UNDER_MAINTENANCE = re.compile(r"under\s+maintenance|maintenance\s+mode", re.I)
 
 
 # --- per-account events -----------------------------------------------------
@@ -306,6 +329,17 @@ def parse_event(text: str, buttons: Sequence[str] | None = ()) -> BuyerEvent | N
     if not text:
         return None
     raw = text.strip()
+
+    # First, because it is the one message here that is not about an account at all: the bot
+    # itself is down. Read before the per-account patterns so a maintenance notice can never be
+    # mistaken for chatter, and so the run can stop before it spends a number on a bot that is
+    # not answering (**D70**).
+    if _UNDER_MAINTENANCE.search(raw) is not None:
+        return BuyerEvent(
+            EventKind.UNAVAILABLE,
+            detail="the buyer says it is under maintenance",
+            raw=raw,
+        )
 
     if (m := _TGGET_CANNOT_VERIFY.search(raw)) is not None:
         phone = normalise_phone(m.group("phone"))

@@ -124,6 +124,11 @@ class AccountEventKind(StrEnum):
     SESSIONS_ENDED = "sessions_ended"
     """The other devices were signed out of the account, from its own connection, right
     before a hand-over (**D57**). The detail carries how many and which."""
+    SCRUBBED = "scrubbed"
+    """The account was cleared back to what a fresh signup looks like — photos, last name,
+    bio, username, contacts, chats, drafts, block list — and kept signed in. The detail carries
+    every step and what it did. Never part of a sale, and never destructive to the credential
+    (``services/scrubbing``)."""
     QUARANTINED = "quarantined"
     RESOLVED = "resolved"
     PURGED = "purged"

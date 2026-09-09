@@ -470,6 +470,22 @@ async def _end_other_sessions(payload: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+@handler("scrub_account")
+async def _scrub_account(payload: dict[str, Any]) -> dict[str, Any]:
+    """Clear one account back to what a fresh signup looks like, and keep it signed in.
+
+    Destructive at Telegram and never here: the credential is untouched and the account stays
+    exactly as sellable as it was (``services/scrubbing``).
+    """
+    from .services.scrubbing import scrub_account
+
+    return await scrub_account(
+        str(payload["phone"]),
+        owner=worker_id(),
+        actor=str(payload.get("actor") or "operator"),
+    )
+
+
 @handler("reset_cloud_password")
 async def _reset_cloud_password(payload: dict[str, Any]) -> dict[str, Any]:
     """Ask Telegram to remove an account's cloud password, once (**D59**)."""
@@ -822,7 +838,15 @@ def _backup(_payload: dict[str, Any]) -> dict[str, Any]:
 #: console never opened (it waits for the run to exist), and the screen said nothing at all
 #: for a quarter of an hour. The queue was working exactly as designed; the design had the
 #: wrong idea about which work a person is standing over.
-INTERACTIVE_KINDS = ("read_login_code", "settle_offer", "sell_run", "end_other_sessions")
+INTERACTIVE_KINDS = (
+    "read_login_code",
+    "settle_offer",
+    "sell_run",
+    "end_other_sessions",
+    # A clear is asked for from an open drawer, with the operator watching the row: the same
+    # standing-over-it work as the four above, and just as wrong to queue behind an import.
+    "scrub_account",
+)
 
 
 def claim_one(session: Session, owner: str, *, kinds: frozenset[str] | None = None) -> Task | None:

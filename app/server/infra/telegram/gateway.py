@@ -194,6 +194,70 @@ class ServiceChatState:
     messages_seen: int = 0
 
 
+@dataclass(slots=True)
+class ScrubStep:
+    """One clearing step and what became of it.
+
+    A scrub is a dozen unrelated Telegram calls across several layers, and one of them being
+    unavailable in this Telethon build — or refused for this account — must not abandon the
+    other eleven half way. So each step reports for itself, and the report names what ran.
+    """
+
+    name: str
+    ok: bool
+    detail: str = ""
+
+    def as_dict(self) -> dict:
+        return {"name": self.name, "ok": self.ok, "detail": self.detail}
+
+
+@dataclass(slots=True)
+class ScrubReport:
+    """What a *clear all data* pass did, step by step.
+
+    ``still_signed_in`` is the promise of the whole operation: clearing an account is not
+    signing it out, and nothing in the scrub may call ``log_out``. It is asserted at the end
+    rather than assumed, because a scrub that quietly revoked the credential would be
+    discovered days later by a buyer refusing to pay.
+    """
+
+    steps: list[ScrubStep] = field(default_factory=list)
+    still_signed_in: bool = False
+    photos_deleted: int = 0
+    contacts_removed: int = 0
+    chats_cleared: int = 0
+    chats_left: int = 0
+    unblocked: int = 0
+    sessions_ended: int = 0
+    sessions_too_young_until: datetime | None = None
+    """Set when Telegram refused the authorisation reset because our session is under a day
+    old. Not a failure of the clear — the rest ran (**D57**'s own rule, same wording)."""
+
+    @property
+    def ok(self) -> bool:
+        """Every step that ran, ran. A refused authorisation reset is reported, not fatal."""
+        return self.still_signed_in and all(step.ok for step in self.steps)
+
+    @property
+    def failed(self) -> list[str]:
+        return [step.name for step in self.steps if not step.ok]
+
+    def as_dict(self) -> dict:
+        return {
+            "steps": [step.as_dict() for step in self.steps],
+            "still_signed_in": self.still_signed_in,
+            "photos_deleted": self.photos_deleted,
+            "contacts_removed": self.contacts_removed,
+            "chats_cleared": self.chats_cleared,
+            "chats_left": self.chats_left,
+            "unblocked": self.unblocked,
+            "sessions_ended": self.sessions_ended,
+            "sessions_too_young_until": iso_utc(self.sessions_too_young_until),
+            "ok": self.ok,
+            "failed": self.failed,
+        }
+
+
 @dataclass(frozen=True, slots=True)
 class VerifyResult:
     outcome: VerifyOutcome
@@ -502,6 +566,20 @@ class AccountSession(Protocol):
 
     async def cancel_cloud_password_reset(self) -> None:
         """Withdraw a pending reset (``account.declinePasswordReset``)."""
+        ...
+
+    async def scrub(self) -> ScrubReport:
+        """Strip the account back to what a fresh signup looks like, and KEEP it signed in.
+
+        Photos, last name, bio, username, contacts, drafts, chat history, the block list and
+        every other device — gone. The first name stays, because Telegram refuses an empty one
+        and inventing a replacement is not what *clear all data* says it does; and 2FA stays,
+        because removing a cloud password needs the password (**R2**).
+
+        DESTRUCTIVE **on Telegram** and irreversible there, and deliberately not destructive
+        here: nothing in this method may call ``log_out``, and the report says whether the
+        account is still authorised when it returns.
+        """
         ...
 
     async def log_out(self) -> None:

@@ -1,25 +1,47 @@
 @echo off
-REM Start TG Sell Automations on a machine that has never run it before.
+REM Start TG Sell Automations on any Windows machine, including one that has never run it.
 REM
-REM run.cmd is the engine, and on a machine that already has the toolchain it does the right
-REM thing: it builds the virtualenv, matches it to requirements.txt, and rebuilds the UI when
-REM the source has moved past the build. What it does not do is establish that Python and Node
-REM are installed at all -- on the two machines it was written for, they always were.
+REM run.cmd is the engine and it is right about everything it owns: it matches the virtualenv
+REM to requirements.txt, rebuilds the interface when the source has moved past the build, and
+REM serves. What it cannot do is establish that Python and Node are on this machine at all.
+REM This file is the front door that does.
 REM
-REM Where they are not, the failure is worse than unhelpful, it is misleading. `python -m venv`
-REM meets Windows' App Execution Alias: a stub that prints "Python was not found" and offers
-REM the Microsoft Store. Nothing creates .venv\Scripts\python.exe, so every line after it fails
-REM on a path that does not exist -- the pip install, both preflight checks, and finally
-REM `serve`. run.cmd catches that last failure and prints the only explanation it has for it:
-REM "another instance is already running". That is certainly wrong, and it is the only thing
-REM the person in front of the machine is ever told.
+REM The first version of it asked PATH and nothing else -- `python`, `py`, `python3` -- and read
+REM silence as "Python is not installed". On Windows that reading is wrong more often than it is
+REM right. python.org's installer leaves "Add python.exe to PATH" unticked by default and most
+REM people leave it alone; the interpreter then sits in %LOCALAPPDATA%\Programs\Python\Python312
+REM working perfectly, and PATH has never heard of it. Worse, all three names still resolve --
+REM to the App Execution Aliases Windows ships in WindowsApps, zero-byte stubs that advertise
+REM the Microsoft Store and exit. So a machine with a working Python was told to install Python,
+REM and the only way out it was offered was to reinstall the thing it already had.
 REM
-REM So this is the front door. It establishes that the toolchain is really there, names what is
-REM missing and where to get it when it is not, and only then hands off to run.cmd -- which
-REM keeps every decision it already owns.
+REM So PATH is now the first place looked and not the only one. After it come the launcher at
+REM its own two locations, the registry keys the installers write, and the folders they actually
+REM use. A machine that has Python anywhere is found to have it. Only when all of that comes up
+REM empty is anything offered for download, and then it is offered rather than done.
 setlocal
 cd /d "%~dp0"
 title TG Sell Automations
+
+REM What gets fetched for a machine that has neither. Bump these two lines and nothing else.
+set "PY_VERSION=3.12.10"
+set "NODE_VERSION=v22.20.0"
+
+REM One scratch file, reused by every probe below and deleted after each. The answers are taken
+REM through a file rather than `for /f ('...')` because a candidate can be a quoted absolute
+REM path with spaces in it, and cmd's rules for a command line that begins with a quote inside
+REM a for/f are a trap this does not need to walk into.
+set "PROBE=%TEMP%\tgsell-probe-%RANDOM%.txt"
+
+REM Read once, here, where a parenthesis in the name cannot land inside an if block.
+set "PF86=%ProgramFiles(x86)%"
+
+set "PY_ARCH=amd64"
+set "NODE_ARCH=x64"
+if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" (
+    set "PY_ARCH=arm64"
+    set "NODE_ARCH=arm64"
+)
 
 echo.
 echo   TG Sell Automations
@@ -27,31 +49,32 @@ echo   ===================
 echo.
 
 REM --- Python ------------------------------------------------------------------------------
-REM Not `where python`: the Store stub sits on PATH under Microsoft\WindowsApps and `where`
-REM finds it perfectly happily. The only question worth asking a Python is whether it can run
-REM Python, so that is the one that is asked. `py` is tried after it because a machine can have
-REM the launcher without `python` itself being on PATH -- the installer's "Add python.exe to
-REM PATH" box is not ticked by default, and most people leave it alone.
 set "PYTHON="
 set "PYVER="
 set "PYNAME="
 set "PYSEEN="
 
-for %%C in (python py python3) do if not defined PYTHON call :try_python %%C
-
+call :find_python
+if not defined PYTHON call :offer_python
 if not defined PYTHON goto :no_python
 
 REM --- Node --------------------------------------------------------------------------------
 REM Node builds the interface, and the interface is the app as far as the operator is concerned.
-REM dist/ is gitignored, so a fresh copy of this project has never had one -- which makes Node a
-REM hard requirement on exactly the machine this file exists for. Where a build is already
-REM present it is only a warning: run.cmd may still decide to rebuild it, but preflight owns
-REM that question and a stale interface at least starts.
+REM dist/ is gitignored, so a fresh clone has never had one -- which makes Node a hard
+REM requirement on exactly the machine this file exists for. Where a build is already present it
+REM is only a warning: run.cmd may still decide to rebuild it, but preflight owns that question
+REM and a stale interface at least starts.
+set "NODE="
 set "NODEVER="
-for /f "tokens=1" %%A in ('node --version 2^>nul') do set "NODEVER=%%A"
 
-if defined NODEVER goto :node_ok
-if not exist "app\web\dist\index.html" goto :no_node
+call :find_node
+if defined NODE goto :node_ok
+if exist "app\web\dist\index.html" goto :node_stale
+call :offer_node
+if defined NODE goto :node_ok
+goto :no_node
+
+:node_stale
 echo   [!] Node.js was not found, but a built interface is already here, so this will start.
 echo       If the app reports that the interface is out of date, install Node.js from
 echo       https://nodejs.org and run this again.
@@ -59,7 +82,7 @@ echo.
 :node_ok
 
 echo   Python %PYNAME%  [%PYTHON%]
-if defined NODEVER echo   Node.js %NODEVER%
+if defined NODEVER echo   Node.js %NODEVER%  [%NODE%]
 echo.
 
 REM CI verifies 3.12 and 3.14, and the pins were chosen against 3.12. A newer Python is not
@@ -72,10 +95,10 @@ if %PYVER% GTR 314 (
 )
 
 REM --- First run ---------------------------------------------------------------------------
-REM run.cmd creates the virtualenv too, but with a bare `python` -- the very command that may be
-REM the stub. Creating it here, with the interpreter that has just been proved to run Python,
-REM means run.cmd's own branch is never entered and never has to be right about which Python
-REM this machine has.
+REM run.cmd creates the virtualenv too, but with a bare `python` -- the very name that may be
+REM the stub, or may be nothing at all on a machine whose Python was found in a folder. Creating
+REM it here, with the interpreter that has just been proved to run Python, means run.cmd's own
+REM branch is never entered and never has to be right about which Python this machine has.
 REM
 REM The requirements are installed here as well, rather than left to run.cmd's `preflight deps`
 REM to notice. Both routes work and both install the same file; the difference is what a person
@@ -103,7 +126,7 @@ echo.
 
 :ready
 REM Everything from here is run.cmd's: matching the virtualenv to requirements.txt, building the
-REM UI when the source has moved past it, opening the browser and serving. None of it is
+REM interface when the source has moved past it, opening the browser and serving. None of it is
 REM repeated here -- preflight is where those questions are answered, on every start.
 REM
 REM Called by full path, not by bare name. cmd normally searches the current directory before
@@ -111,65 +134,302 @@ REM PATH, which is why `call run.cmd` reads as though it would work -- but that 
 REM whenever NoDefaultCurrentDirectoryInExePath is set in the environment, and then the bare
 REM name resolves to nothing and the app never starts. It is set on this project's own
 REM workstation, so this is not a hypothetical. %~dp0 already ends in a backslash.
+REM
+REM Any Node found off PATH was prepended to PATH by :take_node, and run.cmd inherits that, so
+REM `npm install` and `npm run build` work there without run.cmd having to search for anything.
 call "%~dp0run.cmd"
 exit /b %errorlevel%
 
 
 REM =========================================================================================
-REM   Subroutines, and the ways this can stop
+REM   Finding Python
 REM =========================================================================================
 
+:find_python
+REM (1) PATH first, because a machine that was set up with the box ticked answers here and none
+REM     of the rest runs. `py -3.12` leads: on a machine with several versions the launcher can
+REM     name the one the pins were chosen against, which no bare name can.
+for %%C in ("py -3.12" "python" "py -3" "py" "python3") do if not defined PYTHON call :try_python %%~C
+if defined PYTHON goto :eof
+
+REM (2) The launcher itself, at the two places its installers put it. A machine can have the
+REM     launcher without `python` on PATH -- and without `py` on PATH either, because the
+REM     per-user launcher folder is added by the same checkbox nobody ticks.
+for %%L in ("%LOCALAPPDATA%\Programs\Python\Launcher\py.exe" "%WINDIR%\py.exe") do if not defined PYTHON if exist "%%~L" call :try_launcher "%%~fL"
+if defined PYTHON goto :eof
+
+REM (3) The registry. Every python.org installer writes ExecutablePath under PythonCore, in
+REM     HKCU for a per-user install and HKLM for a per-machine one. This is the authoritative
+REM     answer to "what Python is on this machine", and it is true whatever PATH says.
+call :try_registry "HKCU\Software\Python\PythonCore"
+if not defined PYTHON call :try_registry "HKLM\Software\Python\PythonCore"
+if not defined PYTHON call :try_registry "HKLM\Software\WOW6432Node\Python\PythonCore"
+if defined PYTHON goto :eof
+
+REM (4) And the folders, for an install whose registry entry was written under another account,
+REM     or removed, or never made at all: the Python install manager, uv, conda, and a plain
+REM     C:\Python312 from an installer run long enough ago.
+call :try_dir "%LOCALAPPDATA%\Programs\Python\Python3*"
+if not defined PYTHON call :try_dir "%ProgramFiles%\Python3*"
+if not defined PYTHON call :try_dir "%PF86%\Python3*"
+if not defined PYTHON call :try_dir "%SystemDrive%\Python3*"
+if not defined PYTHON call :try_dir "%LOCALAPPDATA%\Python\pythoncore-3.*"
+if not defined PYTHON call :try_dir "%APPDATA%\uv\python\cpython-3.*"
+if not defined PYTHON call :try_dir "%USERPROFILE%\miniconda3"
+if not defined PYTHON call :try_dir "%USERPROFILE%\anaconda3"
+if not defined PYTHON call :try_dir "%ProgramData%\miniconda3"
+if not defined PYTHON call :try_dir "%ProgramData%\anaconda3"
+goto :eof
+
+
+:try_launcher
+REM %1 is a py.exe. Ask it for 3.12 before letting it choose, for the same reason as above.
+call :try_python "%~1" -3.12
+if not defined PYTHON call :try_python "%~1" -3
+goto :eof
+
+
+:try_registry
+REM %1 is a PythonCore key. `reg query /s` walks every version under it; the value lands in the
+REM tail of the line, so tokens=2,* keeps a path with spaces in it in one piece.
+for /f "tokens=2,*" %%A in ('reg query "%~1" /s /v ExecutablePath 2^>nul ^| findstr /i /c:"ExecutablePath"') do if not defined PYTHON if exist "%%~B" call :try_python "%%~B"
+goto :eof
+
+
+:try_dir
+REM %1 is a folder, or a wildcard over folders. Sorted ascending by name, so where a machine has
+REM several the oldest that is still new enough wins -- which is the one with the most wheels.
+for /d %%D in ("%~1") do if not defined PYTHON if exist "%%~fD\python.exe" call :try_python "%%~fD\python.exe"
+goto :eof
+
+
 :try_python
-REM %1 is a command to try. It is accepted only if it genuinely runs Python and is new enough.
-REM Two invocations rather than one line with two tokens: the answer has to be parsed before it
-REM is trusted, and keeping each `for /f` out of a parenthesised block keeps the parentheses in
-REM `print(...)` away from cmd's block matching.
+REM %* is a command line that should be a Python: a bare name from PATH, a quoted absolute path,
+REM or the launcher with a version flag. It is accepted only if it genuinely runs Python and is
+REM new enough.
 set "_ver="
 set "_name="
-for /f "tokens=1" %%A in ('%1 -c "import sys;print(sys.version_info[0]*100+sys.version_info[1])" 2^>nul') do set "_ver=%%A"
-if not defined _ver goto :eof
+%* -c "import sys;print(sys.version_info[0]*100+sys.version_info[1])" > "%PROBE%" 2>nul
+if errorlevel 1 goto :try_python_done
+for /f "usebackq tokens=1" %%A in ("%PROBE%") do set "_ver=%%A"
+if not defined _ver goto :try_python_done
 
 REM A bare number is the only answer that means anything. The Store stub writes its
 REM advertisement to stderr, which is redirected away, but a banner on stdout would arrive here
 REM looking like a version -- so anything carrying a non-digit is discarded, not compared.
 for /f "delims=0123456789" %%X in ("%_ver%") do set "_ver="
-if not defined _ver goto :eof
+if not defined _ver goto :try_python_done
 
-for /f "tokens=1" %%A in ('%1 -c "import sys;print(sys.version.split()[0])" 2^>nul') do set "_name=%%A"
+%* -c "import sys;print(sys.version.split()[0])" > "%PROBE%" 2>nul
+for /f "usebackq tokens=1" %%A in ("%PROBE%") do set "_name=%%A"
 
 REM Remember the first working Python even when it is too old, so the refusal can name it.
 if not defined PYSEEN set "PYSEEN=%_name%"
 
 if %_ver% GEQ 312 (
-    set "PYTHON=%1"
+    set "PYTHON=%*"
     set "PYVER=%_ver%"
     set "PYNAME=%_name%"
 )
+
+:try_python_done
+del /q "%PROBE%" >nul 2>&1
 goto :eof
 
 
+REM =========================================================================================
+REM   Finding Node
+REM =========================================================================================
+
+:find_node
+call :try_node node
+if defined NODE goto :eof
+
+REM The installers, the version managers, and the copy this script may have unpacked itself.
+REM One call per folder rather than a `for` over a parenthesised list spanning several lines:
+REM the list form works, but every guard in it has to be written on the single `do` line, and
+REM the folder that is only a folder on a machine with that one version manager then needs its
+REM emptiness checked there too. Here each candidate is one line and :take_node owns the guards.
+call :take_node "%ProgramFiles%\nodejs"
+if not defined NODE call :take_node "%PF86%\nodejs"
+if not defined NODE call :take_node "%LOCALAPPDATA%\Programs\nodejs"
+if not defined NODE call :take_node "%LOCALAPPDATA%\Volta\bin"
+if not defined NODE call :take_node "%NVM_SYMLINK%"
+if not defined NODE call :take_node "%CD%\.tools\node"
+if defined NODE goto :eof
+
+REM nvm-windows keeps every version in a folder of its own and only symlinks the active one.
+for /d %%D in ("%APPDATA%\nvm\v*") do if not defined NODE call :take_node "%%~fD"
+goto :eof
+
+
+:take_node
+REM %1 is a folder that may hold node.exe -- it can as easily be empty, because the variable it
+REM was built from is only set on a machine that has that particular version manager. npm is
+REM npm.cmd beside node.exe in every one of these layouts, so putting the folder on PATH is
+REM what makes run.cmd's `npm install` and `npm run build` work.
+if "%~1"=="" goto :eof
+if not exist "%~1\node.exe" goto :eof
+call :try_node "%~1\node.exe"
+if not defined NODE goto :eof
+set "PATH=%~1;%PATH%"
+goto :eof
+
+
+:try_node
+set "_nv="
+%* --version > "%PROBE%" 2>nul
+if errorlevel 1 goto :try_node_done
+for /f "usebackq tokens=1" %%A in ("%PROBE%") do set "_nv=%%A"
+if not defined _nv goto :try_node_done
+
+REM Node answers `v22.20.0`. The leading v is the shape that says this was Node, and not a shim
+REM that printed something friendly on its way to doing nothing.
+if /i not "%_nv:~0,1%"=="v" goto :try_node_done
+set "NODE=%*"
+set "NODEVER=%_nv%"
+
+:try_node_done
+del /q "%PROBE%" >nul 2>&1
+goto :eof
+
+
+REM =========================================================================================
+REM   Fetching what is genuinely absent
+REM =========================================================================================
+
+:offer_python
+if defined PYSEEN goto :offer_python_old
+echo   [!] Python was not found on this machine.
+echo.
+echo       PATH, the registry, and every folder the installers use were all looked
+echo       in. There is no Python here.
+goto :offer_python_ask
+
+:offer_python_old
+echo   [!] Python %PYSEEN% is installed here, and this app needs 3.12 or newer.
+echo.
+echo       Installing 3.12 does not remove the version already here. The two live
+echo       side by side, and this script picks the one it can use.
+
+:offer_python_ask
+echo.
+echo       I can download and install Python %PY_VERSION% now. About 26 MB. It
+echo       installs for your user only -- no administrator rights, and nothing
+echo       outside your own account changes -- and it ticks "Add python.exe to
+echo       PATH", the box the installer leaves clear and almost nobody notices.
+echo.
+set "REPLY="
+set /p "REPLY=      Press Enter to install, or C to cancel: "
+if /i "%REPLY%"=="C" goto :eof
+echo.
+echo   Downloading Python %PY_VERSION%...
+set "PY_SETUP=%TEMP%\python-%PY_VERSION%-%PY_ARCH%.exe"
+call :download "https://www.python.org/ftp/python/%PY_VERSION%/python-%PY_VERSION%-%PY_ARCH%.exe" "%PY_SETUP%"
+if not exist "%PY_SETUP%" goto :download_failed
+echo.
+echo   Installing. The progress window that appears is the installer's own.
+REM InstallAllUsers=0 and InstallLauncherAllUsers=0 are together what keep this out of UAC:
+REM both halves go under the user's profile, and nothing needs elevation. PrependPath=1 is the
+REM box nobody ticks, ticked.
+"%PY_SETUP%" /passive InstallAllUsers=0 InstallLauncherAllUsers=0 PrependPath=1 Include_test=0
+del /q "%PY_SETUP%" >nul 2>&1
+echo.
+REM PrependPath edits the registry, and this window's copy of PATH was taken before that
+REM happened -- so nothing on PATH has changed here and looking there again would prove nothing.
+REM The search below finds the new install by its registry key and its folder, which is where it
+REM certainly is.
+set "PYSEEN="
+call :find_python
+goto :eof
+
+
+:offer_node
+echo   [!] Node.js was not found, and the interface has never been built here.
+echo.
+echo       The interface is built from source the first time this runs, and that
+echo       needs Node. Without it the app starts with no screens at all -- only the
+echo       raw API at http://127.0.0.1:8765/api/docs
+echo.
+echo       I can download Node %NODE_VERSION% now. About 34 MB. This one is not an
+echo       installer: it unpacks into .tools\node inside this folder, so nothing is
+echo       installed on the machine and deleting this project removes every trace.
+echo.
+set "REPLY="
+set /p "REPLY=      Press Enter to download, or C to cancel: "
+if /i "%REPLY%"=="C" goto :eof
+echo.
+echo   Downloading Node %NODE_VERSION%...
+set "NODE_ZIP=%TEMP%\node-%NODE_VERSION%-win-%NODE_ARCH%.zip"
+call :download "https://nodejs.org/dist/%NODE_VERSION%/node-%NODE_VERSION%-win-%NODE_ARCH%.zip" "%NODE_ZIP%"
+if not exist "%NODE_ZIP%" goto :download_failed
+echo.
+echo   Unpacking...
+if not exist ".tools" mkdir ".tools"
+if exist ".tools\node" rd /s /q ".tools\node"
+REM tar has shipped in Windows since 1803 and reads zip perfectly well. Expand-Archive is the
+REM fallback for anything older, and is slower rather than worse.
+if exist "%SystemRoot%\System32\tar.exe" (
+    "%SystemRoot%\System32\tar.exe" -xf "%NODE_ZIP%" -C ".tools"
+) else (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -LiteralPath $env:NODE_ZIP -DestinationPath '.tools' -Force"
+)
+if exist ".tools\node-%NODE_VERSION%-win-%NODE_ARCH%" ren ".tools\node-%NODE_VERSION%-win-%NODE_ARCH%" "node"
+del /q "%NODE_ZIP%" >nul 2>&1
+echo.
+call :find_node
+goto :eof
+
+
+:download
+REM %1 url, %2 destination, both already quoted. curl has shipped in Windows since 1803; the
+REM PowerShell fallback is for anything older, where it is the one thing certainly present.
+if exist "%SystemRoot%\System32\curl.exe" (
+    "%SystemRoot%\System32\curl.exe" -L --fail --retry 2 --retry-delay 2 -# -o %2 %1
+    goto :eof
+)
+set "DL_URL=%~1"
+set "DL_OUT=%~2"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri $env:DL_URL -OutFile $env:DL_OUT"
+goto :eof
+
+
+:download_failed
+echo.
+echo   [X] The download did not finish. Usually no internet connection, or a proxy
+echo       or a firewall in the way.
+echo.
+goto :eof
+
+
+REM =========================================================================================
+REM   The ways this can stop
+REM =========================================================================================
+
 :no_python
 if defined PYSEEN goto :python_too_old
-echo   [X] Python is not installed, or is not on PATH.
 echo.
-echo       If Windows just offered you the Microsoft Store, close it. Install from
-echo       python.org instead -- the Store build is sandboxed and cannot reliably create
-echo       the virtual environment this app needs.
+echo   [X] Python is not installed.
+echo.
+echo       If Windows offers you the Microsoft Store, close it. Install from
+echo       python.org instead -- the Store build is sandboxed and cannot reliably
+echo       create the virtual environment this app needs.
 goto :python_help
 
 :python_too_old
+echo.
 echo   [X] Python %PYSEEN% is installed, and this app needs 3.12 or newer.
 echo.
-echo       Installing 3.12 does not remove the version already here; the two live side
-echo       by side and this script will pick the one it can use.
+echo       Installing 3.12 does not remove the version already here; the two live
+echo       side by side and this script will pick the one it can use.
 
 :python_help
 echo.
 echo       Download Python 3.12:  https://www.python.org/downloads/
 echo.
-echo       IMPORTANT: on the first screen of the installer, tick
-echo       "Add python.exe to PATH" before pressing Install. Without it this script
-echo       cannot find Python afterwards, and will say exactly this again.
+echo       Ticking "Add python.exe to PATH" on the first screen is no longer
+echo       required -- this script looks in the install folder and the registry as
+echo       well -- but it is still worth ticking for everything else.
 echo.
 echo       Then close this window, open the folder again, and run start.bat.
 echo.
@@ -178,11 +438,8 @@ exit /b 1
 
 
 :no_node
-echo   [X] Node.js is not installed, and the interface has never been built here.
 echo.
-echo       The interface is built from source the first time this runs, and that needs
-echo       Node. Without it the app would start with no screens at all -- only the raw
-echo       API at http://127.0.0.1:8765/api/docs
+echo   [X] Node.js is not installed, and the interface has never been built here.
 echo.
 echo       Download Node.js LTS:  https://nodejs.org
 echo       The default options are correct; nothing needs changing in that installer.

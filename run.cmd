@@ -6,8 +6,19 @@ cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (
   echo Creating the virtual environment...
   python -m venv .venv
-  .venv\Scripts\python.exe -m pip install -r requirements.txt
+  if exist ".venv\Scripts\python.exe" .venv\Scripts\python.exe -m pip install -r requirements.txt
 )
+
+REM The `python` on the line above is a bare name, and on a machine that has never had Python
+REM it is Windows' App Execution Alias: a stub that advertises the Microsoft Store and creates
+REM nothing. Nothing here used to notice. Every line below then ran an interpreter at a path
+REM that does not exist -- the pip install, both preflight checks, and finally serve -- so the
+REM window filled with "The system cannot find the path specified" and closed on the only
+REM explanation this file has for a failing serve: "another instance is already running". That
+REM was the entire account a person got of a missing Python, and it was wrong in both halves.
+REM start.bat is the front door that proves the toolchain before any of this; this is the sign
+REM that points at it.
+if not exist ".venv\Scripts\python.exe" goto :no_python
 
 REM The virtualenv must match the manifest, not merely contain something.
 REM This used to be `python -c "import telethon"`, which cannot notice a dependency that a
@@ -39,6 +50,23 @@ if errorlevel 1 (
   pause
 )
 goto :eof
+
+:no_python
+echo.
+echo   [X] Python was not found, so the virtual environment could not be created
+echo       and nothing has been installed.
+echo.
+echo       Run start.bat instead of this file. It checks that Python and Node are
+echo       really there, names what is missing and where to get it, installs the
+echo       packages, and then starts the app.
+echo.
+echo       If Windows just offered you the Microsoft Store, close it and install from
+echo       https://www.python.org/downloads/ instead -- the Store build is sandboxed
+echo       and cannot reliably create the virtual environment this app needs. Tick
+echo       "Add python.exe to PATH" on the first screen of the installer.
+echo.
+pause
+exit /b 1
 
 :install_deps
 echo Updating dependencies to match requirements.txt...

@@ -31,11 +31,17 @@ POST /api/v2/auth/twa/authenticate
   ->  {access_token, refresh_token, token_type, expires_in, refresh_expires_in}
 ```
 
-Then `Authorization: <token_type> <access_token>` on every call. **Both are short-lived** — a
-token went stale inside this session, and re-authenticating with the *same* `initData` was
-refused too, because the blob itself ages out. **An adapter must mint a fresh `initData` per
-run through Telethon's `requestWebView`** and refresh from there. That closes the question
-`scripts/read_miniapp_capture.py` raised in its own notes.
+Then `Authorization: <token_type> <access_token>` on every call. **`expires_in` is 300 — the
+access token lives five minutes**, measured on the first live pass. A token went stale inside
+the reading session, and re-authenticating with the *same* `initData` was refused too, because
+the blob itself ages out. **An adapter must mint a fresh `initData` per run through Telethon's
+`requestWebView`** and authenticate from there rather than caching either. That closes the
+question `scripts/read_miniapp_capture.py` raised in its own notes.
+
+> **Proved end to end on 2026-09-09, 20:57.** `requestWebView` through the operator's own
+> connected account → `/auth/twa/authenticate` → `/membership` → `/orders`, from the app's own
+> price pass. **Unknown 4 below is closed:** the blob Telethon mints is accepted exactly like
+> the browser's.
 
 **Errors have one envelope**, and `error_code` is what a classifier matches on:
 
@@ -107,7 +113,7 @@ Read live on 2026-09-09:
 
 | | |
 |---|---|
-| Orders / countries | **195 / 194** — Barbados carries **two** orders at different prices, so *one country is not one price* |
+| Orders / countries | **195 / 194** — Barbados carries **two** orders, $0.50 and $0.40, so *one country is not one price*. The price table holds one row per country, so the pass keeps the **better** one: written in arrival order the $0.40 stood, and the matrix would have routed Barbados ten cents under what the buyer was offering |
 | Prices | **$0.15 - $10.00** (Falkland Islands $10.00 · Iraq $3.00 · South Korea $2.50 · Switzerland $2.00) |
 | Verification delay | **not the flat 24 h we seeded** — `86400`, `60000` and `120000` all occur |
 | Freeze risk | exactly one country flagged: **UA**. This is **[Q15]**'s *"Risk control active"*, readable at last |
@@ -161,8 +167,23 @@ buyer can close this door without warning.
    (`phone_number_occupied`, `product_rejected` + `product_rejected_reason`, `phone_code_invalid`,
    `password_incorrect`, `code_payment_required`, `email_domain_not_acceptable`, `email_flood`,
    the `idempotency_*` family); their exact envelope on the wire is not.
-4. **Whether `requestWebView`'s `initData` is accepted.** The browser's is, in the same format
-   — there is no reason it would differ, but it has not been proved.
+4. ~~**Whether `requestWebView`'s `initData` is accepted.**~~ **Closed 2026-09-09**: the app's
+   own price pass authenticated with a blob Telethon minted, and read the book.
+
+## 7a. What the first live pass did
+
+```
+miniapp.authenticated  expires_in=300
+prices.ingested        buyer=newone source=orders
+                       195 prices · 155 changed · 0 full · 0 unreadable · 4 delisted
+newone: they flag freeze risk on UA — sell those elsewhere
+```
+
+**NewOne's price coverage went from 44 countries to 194.** The four delisted are `cr`, `fr`,
+`jp` and `ni` — countries the *channel* still carried in old posts and the buyer's live book
+does not, which is the delisting sweep working exactly as intended: their app has the final
+word over a post from a fortnight ago. A second pass a minute later changed **one** price, so
+the pass is idempotent.
 
 ## 8. What this changes
 

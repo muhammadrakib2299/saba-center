@@ -1835,9 +1835,25 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
 
 ## 🔵 Open questions — need observation, not code
 
-- [!] **[Q13] The NewOne mini app.** Automated settlement stays off until its API is observed
-      rather than guessed (**D20**). The record now holds its channel and its bot's welcome
-      messages; the app itself is still unread.
+- [~] **[Q13] The NewOne mini app. Read on 2026-09-09 — and it cost nothing.** Their app is a
+      Vite build that ships its whole API in one bundle, so the backend, the auth exchange,
+      all thirty-three endpoints, the order book and their words for a refusal were readable
+      from the operator's own browser **with no account submitted and no sale spent**. Written
+      up in [`capture/newone-miniapp.md`](capture/newone-miniapp.md).
+
+      **The reading half is live.** `infra/miniapp/` is a transport beside `bot_chat`, and
+      `GET /orders` has been this buyer's price source since that day: **194 countries where
+      the channel gave 44**, with capacity, per-country delays and their `high_freeze_risk`
+      flag (which closes **[Q15]**).
+
+      **What is left for selling:** the event stream's frames, what a completed sale returns,
+      and the refusal envelopes on the wire. One real sale supplies all three. Automated
+      settlement stays off until then (**D20**) — and their sell screen is why:
+      *"Rejected accounts are deleted right away and can't be returned."*
+
+      *Superseded below: the paragraphs about a Chrome HAR were the plan until the bundle
+      turned out to answer the same question for free. `scripts/read_miniapp_capture.py`
+      still reads a HAR, and a HAR of one real sale is still the way to get the last three.*
 
       **Confirmed 2026-09-02 (§123), and it is the blocker on selling to the best-paying buyer
       for Eswatini and the Philippines.** Ninety days of conversation with

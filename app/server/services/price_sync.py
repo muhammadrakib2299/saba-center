@@ -25,12 +25,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import timedelta
+from typing import TYPE_CHECKING
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+if TYPE_CHECKING:  # a mini-app buyer's order row, imported for the annotation only
+    from ..infra.miniapp import Order
+
 from ..domain.errors import ConflictError
-from ..domain.states import SellerRole, SyncRunStatus
+from ..domain.price_parsers import PriceQuote
+from ..domain.states import Capacity, SellerRole, SyncRunStatus, Transport
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import (
@@ -282,7 +287,10 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
                     seller_id=used_seller_id,
                 )
             if not channels_only:
-                await _ask(client, target, report, actor=actor)
+                if target.get("transport") == Transport.MINI_APP:
+                    await _ask_mini_app(client, target, report, actor=actor)
+                else:
+                    await _ask(client, target, report, actor=actor)
     finally:
         await client.close()
 
@@ -383,6 +391,11 @@ def _price_targets(session: Session) -> list[dict]:
                 "key": buyer.key,
                 "display": buyer.display_name,
                 "peer_id": buyer.peer_id,
+                # How this buyer is asked at all. A mini-app buyer has no price *command*
+                # and never will — its list lives behind its own API (**D20**, **[Q13]**) —
+                # so the pass dispatches on this rather than skipping it as unconfigured,
+                # which is what it did every hour until now.
+                "transport": buyer.transport,
                 "command": (buyer.commands or {}).get("prices"),
                 "balance_command": (
                     (buyer.commands or {}).get("settings")
@@ -470,6 +483,132 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
         )
         return
     report.asked.append(target["key"])
+
+
+async def _ask_mini_app(client, target: dict, report: SyncReport, *, actor: str) -> None:
+    """Read a mini-app buyer's own order book — price, capacity and its rules in one call.
+
+    This is what **D20** was waiting for. Until now this buyer had no price *command*, so the
+    hourly pass skipped it by name (*"no price command configured"*) and its prices came only
+    from a channel that publishes 44 countries as prose with no capacity at all. Its order
+    book carries **194**, each with the quantity still wanted.
+
+    The credential is minted here and dropped here: `requestWebView` through the operator's
+    own connected account, straight into the port, and the session is closed in a `finally`
+    whatever happens (**T10**).
+    """
+    peer_id = target["peer_id"]
+    if not peer_id:
+        report.skipped.append(f"{target['key']}: no pinned peer id")
+        return
+
+    from ..infra.miniapp import MiniAppError, get_miniapp
+
+    peer = PinnedPeer(peer_id=peer_id, handle="", kind="bot")
+    try:
+        init_data = await client.mini_app_init_data(peer)
+    except Exception as exc:
+        report.errors.append(f"{target['key']}: could not open its app — {exc}")
+        log.warning("price_sync.miniapp_launch_failed", buyer=target["key"], error=str(exc))
+        return
+
+    app = None
+    try:
+        app = await get_miniapp().open(init_data=init_data)
+        membership = await app.membership()
+        orders = await app.orders()
+    except MiniAppError as exc:
+        report.errors.append(f"{target['key']}: {exc.message}")
+        log.warning(
+            "price_sync.miniapp_failed",
+            buyer=target["key"],
+            error_code=getattr(exc, "error_code", ""),
+        )
+        return
+    except Exception as exc:
+        report.errors.append(f"{target['key']}: {exc}")
+        return
+    finally:
+        if app is not None:
+            await app.close()
+
+    # The buyer can shut its own door: the app opens on *"Join to continue"* until the
+    # required channels are joined. Prices may still read while it is shut, so this is said
+    # rather than raised — but it is said in the words the operator has to act on, because a
+    # run that reaches a closed door has already picked an account to sell.
+    if not membership.is_member:
+        missing = ", ".join(c.url or str(c.channel_id) for c in membership.missing) or "a channel"
+        report.skipped.append(
+            f"{target['key']}: their app wants you to join {missing} before it will sell"
+        )
+
+    if not orders:
+        report.errors.append(
+            f"{target['key']}: its app answered with no orders at all — nothing was changed"
+        )
+        return
+
+    quotes = [_quote_from_order(order) for order in _best_per_country(orders)]
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == target["key"]))
+        if buyer is None:  # pragma: no cover - deleted mid-pass
+            return
+        result = pricing.ingest_quotes(session, buyer, quotes, source="orders", actor=actor)
+
+    report.parsed += result.parsed
+    report.updated += result.updated
+    report.delisted += len(result.delisted)
+
+    # Their own risk flag, which is **[Q15]** arriving as a boolean instead of a status word
+    # we could never read off the channel. It is reported and not yet acted on: the price is
+    # true, and refusing to record a true price would be the worse mistake.
+    risky = sorted(o.country_iso.upper() for o in orders if o.high_freeze_risk)
+    if risky:
+        report.skipped.append(
+            f"{target['key']}: they flag freeze risk on {', '.join(risky)} — sell those elsewhere"
+        )
+    report.asked.append(target["key"])
+
+
+def _best_per_country(orders: list[Order]) -> list[Order]:
+    """One country, one price — and it is the **best** one, not the last one read.
+
+    A country is not always one order. Barbados carried two on 2026-09-09, at $0.50 and
+    $0.40, and the price table holds one row per buyer and country. Writing them in the order
+    they arrived left the $0.40 standing, so the matrix would have routed Barbados on a price
+    ten cents under what this buyer was actually offering, and nothing anywhere would have
+    said so.
+
+    Better means higher-paying; a tie goes to the one with more capacity left, because that is
+    the one a batch can actually be sold into.
+    """
+    best: dict[str, Order] = {}
+    for order in orders:
+        current = best.get(order.country_iso)
+        if current is None or (order.price_cents, order.capacity) > (
+            current.price_cents,
+            current.capacity,
+        ):
+            best[order.country_iso] = order
+    return list(best.values())
+
+
+def _quote_from_order(order: Order) -> PriceQuote:
+    """One order row as a quote the price table already understands.
+
+    ``capacity`` is the count they still want, so **zero means full** — and a full country
+    writes the capacity row that stops routing sending stock at it. Every row published a
+    positive number on 2026-09-09, which is exactly why the zero case has to be written down
+    now rather than discovered on the day it happens.
+    """
+    return PriceQuote(
+        country_iso=order.country_iso,
+        dial_code=order.dial_code,
+        price_cents=order.price_cents,
+        capacity=Capacity.OPEN if order.capacity > 0 else Capacity.FULL,
+        qty_wanted=order.capacity,
+        raw=order.raw,
+    )
 
 
 def _note_cooldown(seller_id: int, retry_after_s: int | None) -> None:
@@ -780,14 +919,23 @@ async def sync_one(buyer_key: str, *, actor: str = "operator") -> SyncReport:
             "key": buyer.key,
             "display": buyer.display_name,
             "peer_id": buyer.peer_id,
+            "transport": buyer.transport,
             "command": (buyer.commands or {}).get("prices"),
             "channels": [],
         }
         seller_phone = seller.phone
+        buyer_transport = buyer.transport
 
     client = await open_seller(seller_phone)
     try:
-        await _ask(client, target, report, actor=actor)
+        # The same dispatch the hourly pass makes. Without it the Prices screen's refresh
+        # button would answer *"no price command configured"* for the one buyer whose prices
+        # do not come from a command — the button being the place an operator goes precisely
+        # because a price looks wrong.
+        if buyer_transport == Transport.MINI_APP:
+            await _ask_mini_app(client, target, report, actor=actor)
+        else:
+            await _ask(client, target, report, actor=actor)
     finally:
         await client.close()
     return report

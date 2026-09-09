@@ -1,0 +1,177 @@
+# NewOne Receiver — the mini app, observed
+
+**This is the observation [Q13] asks for and D20 waits on.** Read on **2026-09-09** from the
+operator's own browser: Telegram Web → `@Virtual_Nuumberr_bot` → *Open App 2.0*, the app's
+published bundle read from its own origin, and then **the live API called with the operator's
+own session** — read-only.
+
+**It cost no stock and no sale.** `docs/OPERATIONS.md §8` prescribes a HAR of one real sale.
+That is still the way to learn what a *completed sale* returns. Everything else — the backend,
+the whole endpoint list, the auth exchange, the order book, the money, the refusal words — was
+readable without handing an account to anybody.
+
+**Nothing secret is written here.** No `initData`, no token, no phone number. Balances and
+counts are the operator's own figures, kept because they are the reconciliation baseline.
+
+---
+
+## 1. Where it lives
+
+| | |
+|---|---|
+| Front end | `https://newonereceiver.netlify.app/` — a Vite SPA, one bundle, `<title>receiver-v2` |
+| **Backend** | **`https://numbernewone.com/api/v2`** — the only non-Telegram host in the bundle |
+| Bundle read | `assets/index-B8GvD4iT.js`. **Re-read this file if that name changes** |
+
+### Auth — confirmed live, HTTP 200
+
+```
+POST /api/v2/auth/twa/authenticate
+     {"init_data": "<the Telegram initData blob, verbatim>"}
+  ->  {access_token, refresh_token, token_type, expires_in, refresh_expires_in}
+```
+
+Then `Authorization: <token_type> <access_token>` on every call. **Both are short-lived** — a
+token went stale inside this session, and re-authenticating with the *same* `initData` was
+refused too, because the blob itself ages out. **An adapter must mint a fresh `initData` per
+run through Telethon's `requestWebView`** and refresh from there. That closes the question
+`scripts/read_miniapp_capture.py` raised in its own notes.
+
+**Errors have one envelope**, and `error_code` is what a classifier matches on:
+
+```json
+{"error_code": "invalid_access_token", "message": "Access token is invalid or expired...", "data": {}}
+```
+
+## 2. The whole API — 33 endpoints
+
+Read off the bundle's own call table, so this is the complete list, not a sample.
+
+### The sale
+```
+POST   /telegram/send-code               the number  (Content-Type: application/json)
+GET    /telegram/{id}                    poll one submission
+POST   /telegram/{id}/resend-code
+POST   /telegram/{id}/sign-in            the login code
+POST   /telegram/{id}/check-password     the 2FA password
+POST   /telegram/{id}/send-email-code    accounts that log in by email
+POST   /telegram/{id}/auto-email
+POST   /telegram/{id}/verify-email
+```
+
+The reply to `send-code` carries **`awaiting`** (what the server wants next), **`code_type`**,
+**`code_length`** and **`session_expires_in`**; the app routes on those, so a run can too. The
+sale is keyed by a **`session_uuid`**, which the app keeps in `localStorage` under `sell-session`
+beside `telegram_user_id`. A cached 2FA password is deliberately **not** persisted.
+
+**Code delivery is named:** `sms` · `call` · `flash_call` · `missed_call` · `app` · `fragment`,
+with resend offered `via_sms`, `via_call`, `via_fragment`, each with its own cooldown.
+
+### The stock and the money
+```
+GET    /accounts/            GET /accounts/{id}      DELETE /accounts/rejected
+GET    /orders               GET /orders/{id}        PATCH /orders/{id}
+GET    /dashboard            GET /me                 GET /membership
+GET    /currencies           POST /quotes            POST /transactions
+GET    /withdrawals          POST /withdrawals       GET/PATCH /withdrawals/{id}
+POST   /withdrawals/{id}/retry                       GET /withdrawals/{id}/accounts
+GET    /referral-link        DELETE /referral-link   GET /referral-link/overview
+GET    /meta/time
+```
+
+**Paging is a cursor**, and the parameter is **`cursor`** — not `page`, which is accepted and
+silently returns page one for ever. The envelope is
+`{results, total, current_page, current_page_backwards, previous_page, next_page}`, 50 a page.
+
+### Live status
+```
+POST   /events/ticket        GET /events/changes?ticket=...
+```
+A ticket, then a stream. **This is where a sale's outcome arrives.** Its frame shape is the one
+thing still unread — the token aged out before a frame arrived.
+
+## 3. `GET /orders` — 195 orders over 194 countries
+
+**This is the price list, the capacity and the eligibility rules in one call**, and it replaces
+a channel that gave 44 countries and no capacity at all. One row, verbatim in shape:
+
+```json
+{ "uuid": "...", "name": "afghanistan", "country_name": "Afghanistan",
+  "country_code": "AF", "phone_code": "+93", "require_phone_prefix": "+93",
+  "price": 0.4, "points": 0.5, "capacity": 16667,
+  "require_not_limited": true, "require_not_used": true, "require_not_old": true,
+  "high_freeze_risk": false, "verification_delay_seconds": 86400, "pinned": false }
+```
+
+Read live on 2026-09-09:
+
+| | |
+|---|---|
+| Orders / countries | **195 / 194** — Barbados carries **two** orders at different prices, so *one country is not one price* |
+| Prices | **$0.15 - $10.00** (Falkland Islands $10.00 · Iraq $3.00 · South Korea $2.50 · Switzerland $2.00) |
+| Verification delay | **not the flat 24 h we seeded** — `86400`, `60000` and `120000` all occur |
+| Freeze risk | exactly one country flagged: **UA**. This is **[Q15]**'s *"Risk control active"*, readable at last |
+| Requirements | every row is `not_limited · not_old · not_used` = true today |
+| Prefix | **BM, DO, KZ, VG** require a *narrower* prefix than the country's dial code (`KZ -> +77`) |
+
+## 4. What the sell screen says, in the buyer's own words
+
+> **We don't accept these accounts:** used or previously sold · not recently created ·
+> restricted or reported · frozen · being restored · with contact limits or synced contacts
+>
+> **"Rejected accounts are deleted right away and can't be returned."**
+
+Those first, second and sixth lines *are* `require_not_used`, `require_not_old` and
+`require_not_limited`. And the last line is why pre-flight matters more here than with the chat
+buyers: **a refusal by this buyer destroys the account.** It is not a free "no".
+
+## 5. `/me` and `/dashboard` — pre-flight and the books
+
+`GET /me` carries a **`permissions`** block — `add_account`, `register_account`,
+`request_payment`, `invite_user`, `use_private_config` — so *may we sell at all* is one read,
+not a guess. Its **`limits`** block answers **[Q2]** for this buyer: `min_payment_amount`,
+`max_payment_amount`, `payment_fee_percentage`, `payment_delay_minutes`,
+`email_cooldown_hours`, `active_payment_methods` (`usdt` among two).
+
+`GET /dashboard` is the reconciliation input **D24** wants, in one call:
+
+```
+accounts   total 12 · accepted 11 · rejected 1 · pending 0 · acceptance_rate 91.67
+           submitted today 0 · this week 0 · this month 1
+orders     open 364 · remaining capacity 6,162,309 · average_approve_delay_seconds 86400
+payments   available 0 · pending 0 · income today/week/month 0 · all time 11 · withdrawn 11
+```
+
+`average_approve_delay_seconds: 86400` **confirms the 24 h seeded from the operator's word** —
+now from the buyer's own books. `GET /accounts/` was empty (`results: []`): nothing outstanding.
+
+## 6. The gate
+
+The app opens on **"Join to continue"** until the seller account has joined the required
+channels. `GET /membership` is the check — `{channel_id, channel_url, is_member, channels[]}`,
+each channel with its own `is_member`. The operator joined the missing one on 2026-09-09 and the
+app opened. **An adapter must read `/membership` before it believes it can sell**, because the
+buyer can close this door without warning.
+
+## 7. What is still unknown
+
+1. **The event stream frames** — `/events/ticket` -> `/events/changes`: transport and shape.
+2. **What a completed sale returns**, end to end. Still one real sale, as OPERATIONS §8 says.
+3. **The refusal replies as the server sends them.** The words are known from the bundle
+   (`phone_number_occupied`, `product_rejected` + `product_rejected_reason`, `phone_code_invalid`,
+   `password_incorrect`, `code_payment_required`, `email_domain_not_acceptable`, `email_flood`,
+   the `idempotency_*` family); their exact envelope on the wire is not.
+4. **Whether `requestWebView`'s `initData` is accepted.** The browser's is, in the same format
+   — there is no reason it would differ, but it has not been proved.
+
+## 8. What this changes
+
+**D20 said "automated only after a capture". The capture is done.** What is left is ordinary
+work, and it is smaller than the decision assumed: an auth step, six calls, and a classifier
+over an `error_code` the buyer already names.
+
+**The `idempotency_*` family is a gift.** The API expects a key per submission and reports
+`idempotency_key_reused` and `idempotency_in_progress` — which is **B6**, *one number one offer*,
+enforced by the counterparty rather than only by us.
+
+*Read 2026-09-09 from the operator's browser, read-only. No account was submitted.*

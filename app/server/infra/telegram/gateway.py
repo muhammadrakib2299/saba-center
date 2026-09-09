@@ -575,6 +575,18 @@ class SellerSession(Protocol):
         there, so the caller can fall back without crashing.
         """
 
+    async def mini_app_init_data(self, peer: PinnedPeer) -> str:
+        """Open a buyer's mini app and return Telegram's signed launch blob for it.
+
+        A mini-app buyer has no chat to script (**D20**): its selling happens over its own
+        HTTP backend, and what authenticates us there is this blob. Telegram mints it, the
+        buyer verifies the signature, and no browser is involved anywhere (TECHNOLOGY §2).
+
+        **The result is a bearer credential** and is short-lived. It is minted per pass,
+        handed straight to the mini-app port, and never stored or logged (**T10**).
+        """
+        ...
+
     async def resolve(self, handle: str) -> PinnedPeer: ...
 
     async def close(self) -> None: ...

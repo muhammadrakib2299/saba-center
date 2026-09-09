@@ -17380,3 +17380,102 @@ fields stay on the API; nothing on this page reads them now.
 tests/test_today_means_today_on_the_operators_clock.py   3 passed  (new)
 ruff check · ruff format · tsc -b · vite build           clean
 ```
+
+## 200 · 2026-09-09 — The buyer nobody could read publishes the best list of the four
+
+**Asked.** *"Today we [are] on selling automatically part to sell New One Buyer"* — then, while
+the exploring was still going: *"access browser for your live verify and monitor"*, and later
+*"after open the click the sell account you will understand"*.
+
+**The blocker, as found.** NewOne Receiver is the only one of four buyers a run cannot sell to,
+and it is not a bug: it is not a chat bot. Ninety days of conversation with
+`@Virtual_Nuumberr_bot` is `/start` and *"Choose an app below"*. Selling happens in a Telegram
+mini app over an HTTP backend nobody had read, so its `dialogue` is null and pre-flight stops a
+run with *"NewOne Receiver has no selling script"*. **D20** made that a value rather than an
+exception, and **[Q13]** — one capture session — was the condition for lifting it.
+
+**What was done instead of a capture session.** The operator opened Telegram Web and the app was
+read live. It is a Vite build (`newonereceiver.netlify.app`, `<title>receiver-v2`) that ships
+**its whole API in one bundle** — so the backend, the auth exchange, every endpoint, the field
+names and the buyer's own words for a refusal were readable without handing anybody an account.
+Then the live API answered directly, with the operator's own session.
+
+```
+backend    https://numbernewone.com/api/v2
+auth       POST /auth/twa/authenticate {"init_data": ...}
+           -> {access_token, refresh_token, token_type, expires_in: 300, refresh_expires_in}
+endpoints  33, the complete list, with methods
+selling    /telegram/send-code -> GET /telegram/{id} -> /sign-in -> /check-password
+outcomes   POST /events/ticket + GET /events/changes
+errors     one envelope, {error_code, message, data}
+```
+
+Written up in `docs/capture/newone-miniapp.md`. **No account was submitted and no sale spent.**
+
+**Three things we had wrong.** The 24-hour deadline is not flat — the delay is per country
+(`86400`, `60000`, `120000` all occur). A refusal *destroys* the account: their sell screen says
+*"Rejected accounts are deleted right away and can't be returned."* And they enforce **B6** for
+us — the API takes an idempotency key and answers `idempotency_key_reused`.
+
+**The gate.** The app opened on *"Join to continue"* — two channels, one of them not joined. The
+operator joined it and the app opened. `GET /membership` is the check, and the price pass now
+reports a shut door in the words the operator has to act on.
+
+### What was built — prices first, at the operator's choice
+
+* **`app/server/infra/miniapp/`** — a second *transport*, not an adapter class per buyer, so
+  **D17** stands: `gateway.py` (shapes and protocol, no HTTP), `http_gateway.py` (the only
+  module that dials a buyer over HTTP), `fake.py`, and one seam `get_miniapp()`.
+* **`SellerSession.mini_app_init_data(peer)`** — Telethon's `requestWebView`, with the fragment
+  reader beside it. The blob is a bearer credential, minted per pass and never stored (**T10**);
+  the fake hands back a different one every time so a caller that caches fails its test.
+* **`price_sync` dispatches on `transport`.** The hourly pass and the Prices refresh button both
+  ask the app. `pricing.ingest_quotes` shares every rule with the text path — supersede,
+  capacity, history, delisting — and skips only the parser, which has nothing to do here.
+
+### What the first live pass did
+
+```
+miniapp.authenticated  expires_in=300
+prices.ingested        buyer=newone source=orders
+                       195 prices · 155 changed · 0 full · 0 unreadable · 4 delisted
+newone: they flag freeze risk on UA — sell those elsewhere
+```
+
+**44 countries became 194.** The four delisted (`cr`, `fr`, `jp`, `ni`) are countries the
+channel still carried in old posts and their live book does not — the sweep working as intended.
+A second pass a minute later changed one price, so it is idempotent.
+
+**Two faults the work found in itself.**
+
+* `to_cents` refuses a bare number with no currency mark, on purpose — in a chat message a bare
+  number is as likely to be a count as a price. The buyer sends `"income_all_time": "11"`, so
+  reading it that way turned **$11 into $0.00**. `bare_to_cents` is the right one for a field
+  that is money by its name. **A test caught it, not a screen.**
+* **One country is not one order.** Barbados carries two, at $0.50 and $0.40, and the price
+  table holds one row per country. Written in arrival order the $0.40 stood — the matrix would
+  have routed Barbados ten cents under what the buyer was offering, and nothing would have said
+  so. The pass keeps the better-paying one; the live re-run moved `bb` from 40 to 50.
+
+### What it is worth
+
+Against stock actually held, about **+$13.40** — real but small, because the stock is small.
+The correctness is the point: **11 of the 17 countries we hold stock in had no NewOne price at
+all**, because the channel never posted them (Fiji ×30, Suriname ×24, Cuba ×13, Eswatini ×11,
+Switzerland at $2.00 ×3). And NewOne is *not* always best — Suriname is $0.30 an account worse
+than TG-Lion, over 24 accounts. The live book makes routing right, not just richer.
+
+**Also answered on the way:** **[Q15]** (their *Risk control* status is a `high_freeze_risk`
+boolean — one country, Ukraine) and **[Q2]** for this buyer (`/me.limits` carries the minimum,
+the maximum, the fee percentage and the payout delay).
+
+**Tests.** 17 new, all green — 8 over the fake buyer, 9 against a stubbed wire for the things
+only the HTTP layer decides (the cursor is called `cursor` and is sent verbatim; `page` answers
+page one for ever; *authenticate again* is told apart from *you may not*). 208 in the
+price/buyer/seller neighbourhood still pass. `ruff check` and `ruff format` clean; secret scan
+clean.
+
+**Left open.** Selling. `supports_automated_settlement` is still 0 and **D20** still holds for
+it: the event stream's frames, what a completed sale returns and the refusal envelopes are
+unread, and one real sale supplies all three. Routing does not yet act on `high_freeze_risk`,
+and the per-country verification delays are read but not stored.

@@ -91,31 +91,15 @@ def ingest_price_list(
         buyer_key=buyer.key, parsed=len(result.quotes), unparsed=result.unparsed
     )
 
-    # One query for the whole pass: when each of these countries was last written down. A
-    # per-country lookup would be two hundred round trips a minute on the channel cadence.
-    seen_before: dict[str, datetime] = {}
-    if result.quotes:
-        seen_before = dict(
-            session.execute(
-                select(BuyerPriceHistory.country_iso, func.max(BuyerPriceHistory.seen_at))
-                .where(
-                    BuyerPriceHistory.buyer_id == buyer.id,
-                    BuyerPriceHistory.country_iso.in_([q.country_iso for q in result.quotes]),
-                )
-                .group_by(BuyerPriceHistory.country_iso)
-            ).all()
-        )
-
-    for quote in result.quotes:
-        _upsert(
-            session,
-            buyer,
-            quote,
-            source,
-            report,
-            observed_at=observed_at,
-            last_written=seen_before.get(quote.country_iso),
-        )
+    _write_quotes(
+        session,
+        buyer,
+        result.quotes,
+        source,
+        report,
+        observed_at=observed_at,
+        full_list=full_list,
+    )
 
     # An unreadable line the parser has since learned is no longer a fact about the feed.
     # The channel pass re-reads the same posts every minute, so the line that raised the
@@ -123,9 +107,6 @@ def ingest_price_list(
     # alert retires itself (§172) — the operator used to have to press *Seen* on each one.
     if result.quotes:
         _retire_learned(session, buyer, text, result.unparsed)
-
-    if full_list and result.quotes:
-        _sweep_delisted(session, buyer, {q.country_iso for q in result.quotes}, report)
 
     # One row per *distinct* line the parser could not read, not one per line per pass.
     #
@@ -180,6 +161,97 @@ def ingest_price_list(
         )
     log.info("prices.ingested", buyer=buyer.key, summary=report.summary)
     return report
+
+
+def ingest_quotes(
+    session: Session,
+    buyer: Buyer,
+    quotes: list[PriceQuote],
+    *,
+    source: str = "orders",
+    actor: str = "scheduler",
+    full_list: bool = True,
+    observed_at: datetime | None = None,
+) -> PriceSyncReport:
+    """Read prices a buyer published as *data* rather than as prose.
+
+    A mini-app buyer answers with an order book — country, price, capacity and its own rules
+    in one JSON row (**[Q13]**, `docs/capture/newone-miniapp.md`). There is nothing to parse,
+    so there is nothing to report unreadable and no alert to retire: everything downstream of
+    the parser is shared with `ingest_price_list`, and only the parser is skipped.
+
+    ``full_list`` defaults to **True** here, the opposite of the text path, because this
+    *is* the buyer's whole book — a country's absence from it is a fact, not a fragment.
+    """
+    report = PriceSyncReport(buyer_key=buyer.key, parsed=len(quotes))
+    _write_quotes(
+        session, buyer, quotes, source, report, observed_at=observed_at, full_list=full_list
+    )
+    if report.updated or report.delisted or report.relisted:
+        audit.record(
+            session,
+            action="prices.ingested",
+            actor=actor,
+            entity_type="buyer",
+            entity_id=buyer.key,
+            after={
+                "parsed": report.parsed,
+                "updated": report.updated,
+                "unparsed": 0,
+                "delisted": report.delisted,
+                "relisted": report.relisted,
+                "source": source,
+            },
+        )
+    log.info("prices.ingested", buyer=buyer.key, source=source, summary=report.summary)
+    return report
+
+
+def _write_quotes(
+    session: Session,
+    buyer: Buyer,
+    quotes: list[PriceQuote],
+    source: str,
+    report: PriceSyncReport,
+    *,
+    observed_at: datetime | None,
+    full_list: bool,
+) -> None:
+    """Put a set of quotes on record — the half of an ingest that does not care where they
+    came from.
+
+    Shared so that a price read off a chat message and a price read out of an order book are
+    written by the same code: the supersede rule, the capacity bookkeeping, the history row
+    and the delisting sweep are all properties of *a price*, not of the wire it arrived on.
+    """
+    # One query for the whole pass: when each of these countries was last written down. A
+    # per-country lookup would be two hundred round trips a minute on the channel cadence.
+    seen_before: dict[str, datetime] = {}
+    if quotes:
+        seen_before = dict(
+            session.execute(
+                select(BuyerPriceHistory.country_iso, func.max(BuyerPriceHistory.seen_at))
+                .where(
+                    BuyerPriceHistory.buyer_id == buyer.id,
+                    BuyerPriceHistory.country_iso.in_([q.country_iso for q in quotes]),
+                )
+                .group_by(BuyerPriceHistory.country_iso)
+            ).all()
+        )
+
+    for quote in quotes:
+        _upsert(
+            session,
+            buyer,
+            quote,
+            source,
+            report,
+            observed_at=observed_at,
+            last_written=seen_before.get(quote.country_iso),
+        )
+
+    if full_list and quotes:
+        _sweep_delisted(session, buyer, {q.country_iso for q in quotes}, report)
 
 
 def _retire_learned(session: Session, buyer: Buyer, text: str, unparsed: list[str]) -> int:
@@ -312,7 +384,12 @@ def _sweep_delisted(
 _BOT_AUTHORITY = timedelta(hours=1)
 
 #: A direct answer. Anything else is a headline or a paste.
-_DIRECT = "command"
+#:
+#: ``orders`` is a mini-app buyer's own order book, which is as direct as an answer gets —
+#: the same list their app draws, with the capacity beside the price. Leaving it out would
+#: have let a two-day-old channel post overwrite a book read seconds earlier, which is the
+#: exact failure this rule exists to prevent, only backwards.
+_DIRECT_SOURCES = frozenset({"command", "orders"})
 
 
 def _supersedes(existing: BuyerCountryPrice, source: str, moment: datetime) -> bool:
@@ -328,8 +405,8 @@ def _supersedes(existing: BuyerCountryPrice, source: str, moment: datetime) -> b
     if stored is not None and moment < stored:
         return False
     inside_the_bots_window = (
-        source != _DIRECT
-        and existing.source == _DIRECT
+        source not in _DIRECT_SOURCES
+        and existing.source in _DIRECT_SOURCES
         and stored is not None
         and utcnow() - stored < _BOT_AUTHORITY
     )

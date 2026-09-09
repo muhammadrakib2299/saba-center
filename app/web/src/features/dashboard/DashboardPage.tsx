@@ -19,7 +19,6 @@ import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
-import type { SaleRow } from "../../api/client";
 import { AreaLine, Donut, HBars, Sparkline } from "../../components/charts";
 import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
@@ -43,6 +42,7 @@ import {
   plural,
   useTicker,
 } from "../../components/ui";
+import { effectiveDefault } from "../profile/accounts";
 import {
   GettingStarted,
   checklistHidden,
@@ -69,9 +69,23 @@ export function DashboardPage() {
   const [hidden, setHidden] = useState(checklistHidden);
   const showChecklist = !!onboarding.data && !onboarding.data.complete && !hidden;
 
+  /* Which account this screen is about.
+   *
+   * The Sales page has opened on the default connected account since §175. The Dashboard
+   * counted **every sale on the books** and said so nowhere, so while every account existed
+   * the two agreed and on the day one was deleted they did not: 809 of 941 sales stopped
+   * being traceable, and the tiles read $566.17 over thirty days where the Sales page read
+   * $85.28. Same rule, same account, same numbers now (§199). */
+  const sellers = useQuery({ queryKey: ["sellers"], queryFn: api.sellers });
+  const followed = effectiveDefault(sellers.data ?? []);
+  // `here` — every account the app still holds — until the seller list has arrived or there
+  // is no default to follow. Never omitted: that means *every sale ever booked*, which is the
+  // reading this page has just stopped doing.
+  const seller = followed?.phone ?? "here";
+
   const dashboard = useQuery({
-    queryKey: ["dashboard"],
-    queryFn: api.dashboard,
+    queryKey: ["dashboard", seller],
+    queryFn: () => api.dashboard(seller),
     refetchInterval: 60_000,
   });
   const stats = useQuery({ queryKey: ["account-stats"], queryFn: api.accountStats });
@@ -93,11 +107,17 @@ export function DashboardPage() {
   );
 
   const since = useMemo(() => new Date(Date.now() - 13 * DAY_MS).toISOString(), []);
-  const recentSales = useQuery({
-    queryKey: ["sales", "recent-14d"],
-    // The accounts the app holds, like the Sales page (§175): a deleted account's sales are
-    // the ledger's, not this screen's.
-    queryFn: () => api.sales({ from_: since, page_size: 200, seller: "here" }),
+  /* The fortnight, aggregated by the server.
+   *
+   * This asked for `page_size: 200` raw sales and bucketed them here — and two hundred is the
+   * page size, so a fortnight holding more than that produced a chart, a footer and a
+   * week-over-week badge all built from a truncated page. The footer said so and nobody
+   * read it: *"200 sold in 14 days"*, exactly the limit, on a screen whose own tile claimed
+   * 281 in seven days. `/sales/summary` has carried a per-day series all along, over the
+   * whole window and by the same definitions the table filter uses (§199). */
+  const fortnight = useQuery({
+    queryKey: ["sales-summary", "14d", seller],
+    queryFn: () => api.salesSummary({ from_: since, seller }),
   });
   // The thirty days are asked for, not inherited.
   //
@@ -108,14 +128,15 @@ export function DashboardPage() {
   // start describing ten years.
   const thirtyDays = useMemo(() => new Date(Date.now() - 30 * DAY_MS).toISOString(), []);
   const summary = useQuery({
-    queryKey: ["sales-summary", "30d"],
-    queryFn: () => api.salesSummary({ from_: thirtyDays, seller: "here" }),
+    queryKey: ["sales-summary", "30d", seller],
+    // Same account as the chart it labels and the tiles above it (§199).
+    queryFn: () => api.salesSummary({ from_: thirtyDays, seller }),
   });
   const runs = useQuery({ queryKey: ["runs"], queryFn: api.runs, refetchInterval: 30_000 });
 
   /* ---- derived ---------------------------------------------------------- */
 
-  const daily = useMemo(() => byDay(recentSales.data?.items ?? []), [recentSales.data]);
+  const daily = useMemo(() => byDay(fortnight.data?.daily ?? []), [fortnight.data]);
 
   /* The slices carry the app's own words, not the enum's. `id` stays the state, because
      that is what the colour and the link to Inventory are chosen by. */
@@ -141,23 +162,22 @@ export function DashboardPage() {
     [overview.data],
   );
 
-  /** Week over week, so the headline number has a direction as well as a size. */
+  /** Week over week, so the headline number has a direction as well as a size.
+   *
+   *  Off the same fourteen buckets the chart draws, which is what makes the badge and the
+   *  line agree. It used to be summed from a 200-row page while the headline above it came
+   *  from a different population entirely, and read **↗2794%**. */
   const weekDelta = useMemo(() => {
-    const items = recentSales.data?.items ?? [];
-    const cut = Date.now() - 7 * DAY_MS;
-    let thisWeek = 0;
-    let lastWeek = 0;
-    for (const sale of items) {
-      const at = new Date(sale.sold_at).getTime();
-      if (at >= cut) thisWeek += sale.price_cents;
-      else lastWeek += sale.price_cents;
-    }
+    const points = daily.points;
+    if (points.length < 14) return null;
+    const thisWeek = points.slice(7).reduce((sum, point) => sum + point.value, 0);
+    const lastWeek = points.slice(0, 7).reduce((sum, point) => sum + point.value, 0);
     if (!lastWeek) return null;
     return {
       value: Math.round(((thisWeek - lastWeek) / lastWeek) * 100),
       label: `${money(thisWeek)} this week against ${money(lastWeek)} the week before`,
     };
-  }, [recentSales.data]);
+  }, [daily]);
 
   const unpriced = overview.data?.unpriced_countries ?? [];
   const lastRun = runs.data?.[0];
@@ -308,7 +328,11 @@ export function DashboardPage() {
                     value: money(dashboard.data?.unverified_money_cents),
                   },
                 ]}
-                onClick={() => navigate("/inventory")}
+                /* The tile counts *offers* — flagged in a run, replies nobody has read — and
+                   sent the operator to an unfiltered list of *accounts*, which cannot filter
+                   by either. The runs board is where a flagged offer and an unread reply
+                   both live, and it is one screen rather than a haystack (§198). */
+                onClick={() => navigate("/runs")}
               />
             </Grid>
           )}
@@ -336,10 +360,10 @@ export function DashboardPage() {
                     : undefined
                 }
                 rise={1}
-                loading={recentSales.isLoading}
-                busy={recentSales.isFetching}
-                error={recentSales.error}
-                onRetry={() => recentSales.refetch()}
+                loading={fortnight.isLoading}
+                busy={fortnight.isFetching}
+                error={fortnight.error}
+                onRetry={() => fortnight.refetch()}
                 skeleton={<SkeletonChart height={140} />}
                 actions={
                   <Button variant="ghost" size="sm" onClick={() => navigate("/sales")}>
@@ -367,7 +391,11 @@ export function DashboardPage() {
                 error={overview.error}
                 onRetry={() => overview.refetch()}
                 actions={
-                  <Button variant="ghost" size="sm" onClick={() => navigate("/inventory")}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => navigate("/inventory?availability=sellable")}
+                  >
                     Plan a run
                     <Icon.ArrowRight size={12} {...ICON} />
                   </Button>
@@ -386,6 +414,12 @@ export function DashboardPage() {
                     compact
                   />
                 ) : (
+                  /* Clickable, like every slice of the donut in the column beside it.
+                     This panel answers *which country is worth running next* and then left
+                     the operator to find that country themselves in a list of everything —
+                     while its own action button, **Plan a run**, went to the same unfiltered
+                     page. A bar now opens Inventory on its own country's sellable stock,
+                     which is the run it was recommending (§198). */
                   <HBars
                     data={topCountries}
                     format={(cents) => money(cents)}
@@ -393,6 +427,14 @@ export function DashboardPage() {
                       <Flag iso={(point as { iso?: string }).iso ?? null} size={16} className="mr-1.5 align-middle" />
                     )}
                     labelWidth={118}
+                    onBar={(point) => {
+                      const iso = (point as { iso?: string }).iso;
+                      navigate(
+                        iso
+                          ? `/inventory?availability=sellable&country=${encodeURIComponent(iso)}`
+                          : "/inventory?availability=sellable",
+                      );
+                    }}
                   />
                 )}
               </Panel>
@@ -532,8 +574,12 @@ export function DashboardPage() {
 }
 
 /** 14 buckets, one per day, including the empty ones — a missing day and a zero day look
- *  different on the chart, and only one of them is interesting. */
-function byDay(sales: SaleRow[]) {
+ *  different on the chart, and only one of them is interesting.
+ *
+ *  Takes the server's own per-day series (`/sales/summary`.`daily`), which is already net of
+ *  adjustments and already covers the whole window. It used to take a page of raw sales and
+ *  add them up here, which worked until the window held more than one page (§199). */
+function byDay(rows: { day: string; net_cents: number; count: number }[]) {
   const buckets = new Map<string, number>();
   const labels: { key: string; label: string }[] = [];
 
@@ -545,13 +591,13 @@ function byDay(sales: SaleRow[]) {
   }
 
   let count = 0;
-  for (const sale of sales) {
-    const key = sale.sold_at.slice(0, 10);
+  for (const row of rows) {
+    const key = row.day.slice(0, 10);
     if (!buckets.has(key)) continue;
     // Net, like /sales/summary and the Sales table. A corrected sale is worth what it
     // earned, not what the buyer first said.
-    buckets.set(key, buckets.get(key)! + sale.net_cents);
-    count += 1;
+    buckets.set(key, buckets.get(key)! + row.net_cents);
+    count += row.count;
   }
 
   const points = labels.map(({ key, label }) => ({

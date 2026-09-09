@@ -382,10 +382,27 @@ Prices from a channel are stamped when they are **read**, not when they were pos
 buyer that publishes a country and then leaves it alone, that is the honest reading: the price
 stands until they post a new one.
 
-**Still two stages (D20).** v1 mirrors prices, orders and balances and produces a work list the
-operator completes in the app; `supports_automated_settlement = 0`. Automation waits for one
-capture session (**[Q13]**), because an undocumented API driven blind next to a `log_out()` is
-exactly the combination this design exists to prevent.
+**The capture happened on 2026-09-09, and the prices changed that day.** **[Q13]** is closed
+for reading: the app's whole API was read from the operator's own browser with no sale spent
+(`docs/capture/newone-miniapp.md`). Its own **`GET /orders`** is now this buyer's price source —
+**194 countries where the channel gave 44**, each with the quantity still wanted, its own
+verification delay and the buyer's three eligibility rules. The channel is still read; it is no
+longer all there is.
+
+Two things the channel never said, now read every pass:
+
+* **`capacity`** — how many more of a country they want. Zero is *full*, and stops routing.
+* **`high_freeze_risk`** — their own flag, which is what the channel's *"Risk control active
+  for this country"* was prose for. One country carried it on 2026-09-09: Ukraine.
+
+And two the channel had wrong: the **verification delay is per country** (`86400`, `60000` and
+`120000` all occur, against the flat 24 h this buyer was seeded with), and **one country is not
+one price** — Barbados carries two orders, so the pass keeps the better-paying one.
+
+**Selling is still two stages (D20).** `supports_automated_settlement = 0`: the event stream's
+frames, what a completed sale returns and the refusal envelopes are unread, and one of those
+needs a real sale. Their sell screen is the reason not to hurry — *"Rejected accounts are
+deleted right away and can't be returned."*
 
 ---
 

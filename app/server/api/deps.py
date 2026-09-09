@@ -81,11 +81,37 @@ class PasswordChangeRequired(AppError):
     title = "Change your password first"
 
 
+def host_of(header: str | None) -> str:
+    """The name in a ``Host`` header without its port. ``[::1]:8765`` keeps its brackets.
+
+    ``rsplit(":", 1)`` was the old reading, and it turned a bare ``[::1]`` into ``[``: the
+    IPv6 loopback in the allow-list could never match itself.
+    """
+    value = (header or "").strip()
+    if not value:
+        return ""
+    if value.startswith("["):
+        end = value.find("]")
+        return value[: end + 1] if end != -1 else value
+    return value.split(":", 1)[0]
+
+
+def host_allowed(header: str | None) -> bool:
+    """Is this request addressed to a name this machine answers on?
+
+    An absent ``Host`` is refused too: every browser and every real client sends one, and a
+    request without it is not one of the operator's.
+
+    There is no way to turn this off. ``allow_remote`` used to do exactly that, over plain
+    HTTP, and it was removed rather than gated on TLS (§193): the vault's key is unwrapped from
+    a passphrase held by one machine and the session cookie is not ``secure``, so there is
+    nothing to gate it *on*. Remote access is a different product, not a boolean.
+    """
+    return host_of(header) in ALLOWED_HOSTS
+
+
 def _check_host(request: Request) -> None:
-    host = (request.headers.get("host") or "").rsplit(":", 1)[0]
-    if get_settings().allow_remote:
-        return
-    if host and host not in ALLOWED_HOSTS:
+    if not host_allowed(request.headers.get("host")):
         raise CsrfError(
             "This app only answers on 127.0.0.1. A request arrived with a different host header."
         )
@@ -121,6 +147,24 @@ def require_operator(request: Request) -> str:
 
 def require_principal(request: Request, _: str = Depends(require_operator)) -> Principal:
     return request.state.principal
+
+
+def require_claimed(principal: Principal = Depends(require_principal)) -> Principal:
+    """A person, not the passphrase alone.
+
+    A passphrase-only session holds every key (**D55** keeps the unclaimed installation
+    usable), which let it create people. A member created that way made ``users_exist()``
+    true with no owner behind it: the legacy sessions stayed open, the installation-wide
+    second factor never moved, and ``/auth/claim`` then refused — an installation nobody
+    owns and nobody can claim. The people routes are the owner's; the banner says how to
+    become one.
+    """
+    if principal.kind == "legacy":
+        raise ForbiddenError(
+            "Create the owner account first — the banner at the top of the page — and manage "
+            "people as that owner."
+        )
+    return principal
 
 
 def require_permission(*keys: str):

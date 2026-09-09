@@ -115,7 +115,7 @@ export function AccountDrawer({
      opening a sold row showed a buyer-less, price-less account. A frozen account's drawer
      says its sale was refused, which is what the *frozen* stamp means (D62). */
   const buyers = useQuery({
-    queryKey: ["buyers"],
+    queryKey: ["buyers", false],
     queryFn: () => api.buyers(),
     enabled: !!data?.sold_at,
   });
@@ -185,6 +185,8 @@ export function AccountDrawer({
           )}
 
           <IdentityCard account={data} phone={phone} />
+
+          <NoteSection phone={phone} note={data.notes ?? null} />
 
           <ReadinessSection phone={phone} />
 
@@ -287,7 +289,13 @@ export function AccountDrawer({
               the device, the app, the address and the day it signed in — which is how a
               registrator's leftover is told from a rival buyer. And the button: D57 signs
               them out before a hand-over, and this is the same act on demand. */}
-          <Section title="Devices" icon={<Icon.Fingerprint size={13} {...ICON} />}>
+          {/* *Signed in elsewhere*, not *Devices*.
+              There were two sections here called **Devices** and **Device**, both under the
+              same fingerprint glyph and five sections apart, and they are not two views of
+              one thing: this one is *who else is holding this account right now*, which is
+              what stops a sale, and the other is the machine we tell Telegram we are. Naming
+              them apart costs nothing and ends the hunt (§198). */}
+          <Section title="Signed in elsewhere" icon={<Icon.Users size={13} {...ICON} />}>
             <Row label="Other devices">
               {data.other_sessions === null ? (
                 <span className="text-faint">not checked — verify to find out</span>
@@ -386,7 +394,7 @@ export function AccountDrawer({
               classification preferred when it has run. */}
           <ConversationScanSection phone={phone} account={data} />
 
-          <Section title="Device" icon={<Icon.Fingerprint size={13} {...ICON} />}>
+          <Section title="Device we present" icon={<Icon.Fingerprint size={13} {...ICON} />}>
             <Row label="api_id">{data.api_id ?? "—"}</Row>
             <SecretRow label="api_hash" phone={phone} field="api_hash" present={data.api_hash_present} />
             {data.twofa_present && (
@@ -920,6 +928,79 @@ function SecretRow({
         </span>
       )}
     </Row>
+  );
+}
+
+/** What the operator wants to remember about this number.
+ *
+ *  The drawer is where an account is actually studied — seven readiness checks, the exit, the
+ *  other devices, where it came from — and it was the one place you could not write down what
+ *  you concluded. The column on the table could, and on this machine that column was switched
+ *  off in `localStorage`, so there was no way in at all (§198).
+ *
+ *  High up, under the identity, because a note is about the whole account rather than about
+ *  any one of the sections below it. Saved on blur or Enter; Escape puts it back.
+ */
+function NoteSection({ phone, note }: { phone: string; note: string | null }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [draft, setDraft] = useState(note ?? "");
+  const [editing, setEditing] = useState(false);
+
+  // A note changed elsewhere — the table's own cell, another tab — wins while this is idle.
+  useEffect(() => {
+    if (!editing) setDraft(note ?? "");
+  }, [note, editing]);
+
+  const save = useMutation({
+    mutationFn: (text: string) => api.patchAccount(phone, { notes: text || null }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["account", phone] });
+      toast.success("Note saved");
+    },
+    onError: (error) => {
+      setDraft(note ?? "");
+      toast.error("Couldn't save the note", problemOf(error)?.detail);
+    },
+  });
+
+  const commit = () => {
+    setEditing(false);
+    if (draft.trim() === (note ?? "")) return;
+    save.mutate(draft.trim());
+  };
+
+  return (
+    <Section title="Note" icon={<Icon.Guide size={13} {...ICON} />}>
+      <textarea
+        value={draft}
+        rows={draft.length > 90 || draft.includes("\n") ? 3 : 1}
+        placeholder="What you want to remember about this number"
+        aria-label={`Note for ${phone}`}
+        onFocus={() => setEditing(true)}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          // Enter saves, Shift+Enter is a new line — the note is usually one line, and the
+          // importer's *"Handed over before…"* warning is the reason it is sometimes three.
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+          if (event.key === "Escape") {
+            setDraft(note ?? "");
+            setEditing(false);
+            event.currentTarget.blur();
+          }
+        }}
+        className={cx(
+          "w-full resize-y rounded-[6px] border border-line bg-surface px-2 py-1.5 text-[12.5px] text-ink",
+          "placeholder:text-faint focus:border-accent-line focus:outline-none",
+          save.isPending && "opacity-60",
+        )}
+      />
+    </Section>
   );
 }
 

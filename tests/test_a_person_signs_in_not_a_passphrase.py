@@ -318,7 +318,10 @@ def test_locking_the_vault_ends_every_session(client) -> None:
 
 
 def _enrol(client: TestClient) -> tuple[str, list[str]]:
-    setup = client.post("/api/v1/auth/2fa/setup", headers=CSRF).json()
+    # A person's own factor changes only with their password in hand.
+    setup = client.post(
+        "/api/v1/auth/2fa/setup", json={"password": TEST_OWNER_PASSWORD}, headers=CSRF
+    ).json()
     confirmed = client.post(
         "/api/v1/auth/2fa/confirm",
         json={"pending_id": setup["pending_id"], "code": twofa.totp(setup["secret"])},

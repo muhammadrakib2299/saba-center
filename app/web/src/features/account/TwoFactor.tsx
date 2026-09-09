@@ -22,11 +22,13 @@ import {
   ConfirmDialog,
   Panel,
   Pill,
+  SecretInput,
   SkeletonText,
   cx,
   inputClass,
   problemOf,
 } from "../../components/ui";
+import { useCan } from "./session";
 
 export function TwoFactorCard() {
   const queryClient = useQueryClient();
@@ -35,11 +37,20 @@ export function TwoFactorCard() {
   const [setup, setSetup] = useState<TwoFactorSetup | null>(null);
   const [code, setCode] = useState("");
   const [confirmDisable, setConfirmDisable] = useState(false);
+  // A person's factor is set up and turned off with their password in hand — a session alone
+  // could otherwise enrol a phone they do not hold, or strip the protection silently. The
+  // passphrase-only session of an unclaimed installation has no password to give.
+  const { user } = useCan();
+  const needsPassword = user !== null;
+  const [password, setPassword] = useState("");
+  const [askPassword, setAskPassword] = useState(false);
 
   const begin = useMutation({
-    mutationFn: () => api.twofaSetup(),
+    mutationFn: () => api.twofaSetup(needsPassword ? password : undefined),
     onSuccess: (result) => {
       setCode("");
+      setPassword("");
+      setAskPassword(false);
       setSetup(result);
     },
     onError: (error) => toast.error("Could not start setup", problemOf(error)?.detail),
@@ -57,10 +68,11 @@ export function TwoFactorCard() {
     onError: (error) => toast.error("That code did not match", problemOf(error)?.detail),
   });
   const disable = useMutation({
-    mutationFn: () => api.twofaDisable(),
+    mutationFn: () => api.twofaDisable(needsPassword ? password : undefined),
     onSuccess: () => {
       toast.success("Two-factor is off", "Signing in is back to your password alone.");
       setConfirmDisable(false);
+      setPassword("");
       queryClient.invalidateQueries({ queryKey: ["twofa"] });
       queryClient.invalidateQueries({ queryKey: ["session"] });
       queryClient.invalidateQueries({ queryKey: ["me"] });
@@ -114,10 +126,49 @@ export function TwoFactorCard() {
             </p>
             <p className="text-[11.5px] text-muted">Your password alone signs you in.</p>
           </div>
-          <Button variant="primary" loading={begin.isPending} onClick={() => begin.mutate()}>
-            <Icon.Lock size={12} {...ICON} />
-            Set up
-          </Button>
+          {needsPassword && askPassword ? (
+            <form
+              className="flex flex-wrap items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (password) begin.mutate();
+              }}
+            >
+              <SecretInput
+                autoComplete="current-password"
+                className="h-[32px] w-[180px]"
+                value={password}
+                onChange={setPassword}
+              />
+              <Button
+                variant="primary"
+                type="submit"
+                loading={begin.isPending}
+                disabled={!password}
+              >
+                Continue
+              </Button>
+              <Button
+                variant="ghost"
+                type="button"
+                onClick={() => {
+                  setAskPassword(false);
+                  setPassword("");
+                }}
+              >
+                Cancel
+              </Button>
+            </form>
+          ) : (
+            <Button
+              variant="primary"
+              loading={begin.isPending}
+              onClick={() => (needsPassword ? setAskPassword(true) : begin.mutate())}
+            >
+              <Icon.Lock size={12} {...ICON} />
+              Set up
+            </Button>
+          )}
         </div>
       )}
 
@@ -126,12 +177,31 @@ export function TwoFactorCard() {
           title="Turn off two-factor?"
           tone="danger"
           icon={<Icon.Lock size={16} {...ICON} />}
-          body="Signing in will go back to your password alone. You can set it up again at any time."
+          body={
+            <>
+              Signing in will go back to your password alone. You can set it up again at any
+              time.
+              {needsPassword && (
+                <label className="mt-3 block text-[11.5px] text-muted">
+                  Your password, to confirm it is you
+                  <SecretInput
+                    autoComplete="current-password"
+                    className="mt-1"
+                    value={password}
+                    onChange={setPassword}
+                  />
+                </label>
+              )}
+            </>
+          }
           confirmLabel="Turn off"
           cancelLabel="Keep it on"
           loading={disable.isPending}
           onConfirm={() => disable.mutate()}
-          onCancel={() => setConfirmDisable(false)}
+          onCancel={() => {
+            setConfirmDisable(false);
+            setPassword("");
+          }}
         />
       )}
     </Panel>

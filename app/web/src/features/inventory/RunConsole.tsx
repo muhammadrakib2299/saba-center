@@ -224,7 +224,10 @@ export function RunConsole({
     // Fast while it is running, then stop: a finished run does not change.
     refetchInterval: (query) => {
       const state = query.state.data?.state;
-      return state === "running" || state === "queued" || state === "stopping" ? 1500 : false;
+      // `paused` is in LIVE_RUN_STATES and was missing from this list, so the console
+      // stopped refreshing the moment settlement paused a run -- the board still showed
+      // it live while this modal quietly went stale.
+      return LIVE_RUN_STATES.has(state ?? "") ? 1500 : false;
     },
   });
 
@@ -281,7 +284,9 @@ export function RunConsole({
     onError: (error) => toast.error("Could not stop it", problemOf(error)?.detail),
   });
 
-  const running = run?.state === "running" || run?.state === "queued" || run?.state === "stopping";
+  // Same list, one source. A paused run hid its own Stop button, which is the one
+  // control an operator wants while a run is paused.
+  const running = LIVE_RUN_STATES.has(run?.state ?? "");
 
   /* What actually happened, counted from the sales rather than from `run.sold`.
      `sold` counts a **sold verdict**, and both chat buyers acknowledge a number long before
@@ -499,8 +504,23 @@ function CurrentAccount({ offer }: { offer: LiveOffer }) {
      until somebody says they have read it — and until now nothing in the UI could say so,
      so the Dashboard's *Replies unread* count only ever grew. */
   const [read, setRead] = useState(false);
+  /* A receipt is not an unread reply.
+   *
+   * The server's own count of this has had a third clause since D29 — *"A receipt reads
+   * `unknown` by design; it is not an unread reply"* — and the browser did not, so **Mark as
+   * read** appeared on every successful hand-over: eleven of them on one twelve-account run,
+   * each a button whose press moved no number anywhere, because the dashboard had already
+   * excluded them. Three offers in this database carry a `reviewed_at` that was spent that
+   * way. `handover_ack` was on the payload the whole time.
+   *
+   * `offer.reviewed` is the other half: the local flag alone meant a reload re-armed the
+   * button on an offer somebody had already read. */
   const needsReading =
-    !read && !offer.dry_run && (offer.verdict === "unknown" || offer.state === "needs_attention");
+    !read &&
+    !offer.reviewed &&
+    !offer.dry_run &&
+    !offer.handover_ack &&
+    (offer.verdict === "unknown" || offer.state === "needs_attention");
   const review = useMutation({
     mutationFn: () => api.reviewOffer(offer.offer_id),
     onSuccess: () => {

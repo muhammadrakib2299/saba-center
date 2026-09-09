@@ -16,6 +16,7 @@ P2 the seller client reads the same history directly. The parsing is identical e
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -89,18 +90,63 @@ class ReconcileReport:
         )
 
 
-def _find_sale(session: Session, buyer_id: int, phone: str) -> Sale | None:
-    return session.scalar(
-        select(Sale).where(Sale.buyer_id == buyer_id, Sale.account_phone == phone)
-    )
+def _nearest(rows: list, at: datetime | None, moment) -> object | None:
+    """The row whose own moment sits closest to ``at``.
+
+    The record is read backwards — ``sync_seller_history`` pages ninety days on the first read
+    of a chat — so on the day a buyer is connected the app ingests three months of history in
+    one pass, every message arriving *now* and describing *then*. Taking the newest row for a
+    ``(buyer, phone)`` pair therefore attached an August credit to a September offer, which is
+    how a re-imported number gets sold twice on paper. With no time to go on, the newest is
+    still the best answer, and that is the tail of the list.
+    """
+    if not rows:
+        return None
+    if at is None:
+        return rows[-1]
+
+    def distance(row) -> float:
+        stamp = moment(row)
+        return abs((stamp - at).total_seconds()) if stamp is not None else float("inf")
+
+    return min(rows, key=distance)
 
 
-def _find_offer(session: Session, buyer_id: int, phone: str) -> Offer | None:
-    return session.scalar(
-        select(Offer)
-        .where(Offer.buyer_id == buyer_id, Offer.account_phone == phone)
-        .order_by(Offer.id.desc())
+def _find_sale(
+    session: Session, buyer_id: int, phone: str, at: datetime | None = None
+) -> Sale | None:
+    rows = list(
+        session.scalars(
+            select(Sale)
+            .where(Sale.buyer_id == buyer_id, Sale.account_phone == phone)
+            .order_by(Sale.id)
+        )
     )
+    return _nearest(rows, at, lambda row: row.sold_at)
+
+
+def _find_offer(
+    session: Session, buyer_id: int, phone: str, at: datetime | None = None
+) -> Offer | None:
+    rows = list(
+        session.scalars(
+            select(Offer)
+            .where(Offer.buyer_id == buyer_id, Offer.account_phone == phone)
+            .order_by(Offer.id)
+        )
+    )
+    return _nearest(rows, at, lambda row: row.settled_at or row.queued_at)
+
+
+def _stock_postdates(account, when: datetime | None) -> bool:
+    """True when this copy of the number arrived *after* the message was written.
+
+    A number Telegram refuses leaves the inventory and comes back on the next import (D41), so
+    one phone can be several accounts over time. A ninety-day-old *Congrats* is about a copy
+    that has already gone, and must not take the fresh one off the shelf.
+    """
+    imported = getattr(account, "imported_at", None)
+    return bool(imported is not None and when is not None and imported > when)
 
 
 def record_balance(
@@ -144,9 +190,11 @@ def record_balance(
     }
 
 
-#: A message with the moment it was sent. A bare string is "now" — the paste path, where the
-#: operator is reading the buyer's chat as it stands; the record supplies real timestamps.
-Dated = str | tuple[str, datetime | None]
+#: A message with the moment it was sent, and the labels of any inline buttons it carried.
+#: A bare string is "now" and no buttons — the paste path, where the operator is reading the
+#: buyer's chat as it stands. The record supplies real timestamps, and BOT - STAR's price,
+#: which is on a button and nowhere else (SESSION §189).
+Dated = str | tuple[str, datetime | None] | tuple[str, datetime | None, Sequence[str] | None]
 
 
 def ingest(
@@ -167,19 +215,28 @@ def ingest(
     *at 11:02*, and a sale we never recorded is booked on the day the buyer paid — not on the
     day somebody got round to reading the record.
     """
-    dated: list[tuple[str, datetime | None]] = [
-        (item, None) if isinstance(item, str) else (item[0], item[1]) for item in messages
-    ]
+    dated: list[tuple[str, datetime | None, tuple[str, ...]]] = []
+    for item in messages:
+        if isinstance(item, str):
+            dated.append((item, None, ()))
+        elif len(item) == 2:
+            dated.append((item[0], item[1], ()))
+        else:
+            dated.append((item[0], item[1], tuple(item[2] or ())))
     report = ReconcileReport(buyer_key=buyer.key, messages_read=len(dated))
 
-    for text, _at in dated:
+    for text, _at, _buttons in dated:
         mirrored = record_balance(
             session, buyer, text, source=source, seller_account_id=seller_account_id
         )
         if mirrored is not None:
             report.balance = mirrored
 
-    events = [(event, at) for text, at in dated if (event := parse_event(text)) is not None]
+    events = [
+        (event, at)
+        for text, at, buttons in dated
+        if (event := parse_event(text, buttons)) is not None
+    ]
     report.events_parsed = len(events)
 
     for event, at in events:
@@ -307,7 +364,7 @@ def _apply(
     if account is None and event.kind is EventKind.SOLD:
         report.unknown_to_us.append(event.phone)
 
-    offer = _find_offer(session, buyer.id, event.phone)
+    offer = _find_offer(session, buyer.id, event.phone, when)
     if offer is None:
         offer = Offer(
             account_id=account.id if account else None,
@@ -334,7 +391,7 @@ def _apply(
     # the receipt's window, a "wait 24 hours" block, the credit — all land on this same row,
     # which is what the Sales page reads. Reconciliation used to update the *offer* and leave
     # the sale untouched, so the Window column never moved after the sale was first booked.
-    sale = _find_sale(session, buyer.id, event.phone)
+    sale = _find_sale(session, buyer.id, event.phone, when)
 
     if event.kind is EventKind.RECEIVED:
         offer.quoted_price_cents = offer.quoted_price_cents or event.price_cents
@@ -436,8 +493,20 @@ def _apply(
         # The price is not guessed from the price list either: a quote today is not what a
         # buyer paid three weeks ago, and this file's whole purpose is to make the books
         # agree with what the buyer actually said.
-        price = event.price_cents or 0
-        price_source = "bot_field" if event.price_cents is not None else "unstated"
+        if event.price_cents is not None:
+            price, price_source = event.price_cents, "bot_field"
+        elif offer.quoted_price_cents:
+            # The buyer quoted *this number* on the inline button of its own receipt, and its
+            # credit names no figure. That quote is what the number fetched, and it is the
+            # buyer's own word about its own purchase — not an inference. Booking zero here
+            # is what left 144 BOT - STAR sales reading $0.00 (SESSION §188).
+            #
+            # Still never the price list: a quote published today is not what was paid three
+            # weeks ago, and this file exists to make the books agree with what the buyer
+            # actually said, about this number, at the time.
+            price, price_source = offer.quoted_price_cents, "button"
+        else:
+            price, price_source = 0, "unstated"
         session.add(
             Sale(
                 offer_id=offer.id,
@@ -471,7 +540,11 @@ def _apply(
         report.sales_recorded += 1
         report.revenue_cents += price
 
-    if account is not None and account.availability is not Availability.SOLD:
+    if (
+        account is not None
+        and account.availability is not Availability.SOLD
+        and not _stock_postdates(account, when)
+    ):
         previous = account.availability
         account.availability = Availability.SOLD
         account.liveness = Liveness.DEAD
@@ -616,7 +689,7 @@ def reconcile_from_record(
         report = ingest(
             session,
             buyer,
-            [(row.text, row.sent_at) for row in batch],
+            [(row.text, row.sent_at, row.buttons) for row in batch],
             source=RECONSTRUCTED,
             actor=actor,
             seller_account_id=seller_id,

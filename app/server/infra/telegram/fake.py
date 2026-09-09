@@ -43,6 +43,7 @@ from .gateway import (
     SafeModeError,
     ServiceChatState,
     SessionTooYoung,
+    TelegramError,
     VerifyOutcome,
     VerifyResult,
 )
@@ -148,6 +149,10 @@ class FakeSeller:
     closed: int = 0
     """How many sessions on this account have been closed — the tests assert the client is
     always put down when a conversation ends."""
+    web_views: int = 0
+    """How many mini-app launch blobs this account has been asked for. Each one differs."""
+    web_view_refused: bool = False
+    """Set when the bot has no app to open, which is every buyer but the mini-app one."""
 
     def identity(self, phone: str) -> Identity:
         return Identity(
@@ -451,6 +456,20 @@ class FakeSellerSession:
             chat.history.append(message)
             latest = message
         return latest
+
+    async def mini_app_init_data(self, peer: PinnedPeer) -> str:
+        """A blob that is *different every time*, on purpose.
+
+        The real one is signed and short-lived, and a caller that cached it would work here
+        and fail against the buyer minutes later. Counting up makes that caller's test fail
+        instead: two passes cannot present the same blob.
+        """
+        self._gateway.seller_calls.append(("mini_app_init_data", str(peer.peer_id)))
+        seller = self._seller
+        seller.web_views += 1
+        if seller.web_view_refused:
+            raise TelegramError("This bot has no app to open.")
+        return f"fake_init_data_{peer.peer_id}_{seller.web_views}"
 
     async def resolve(self, handle: str) -> PinnedPeer:
         for chat in self._gateway.chats.values():

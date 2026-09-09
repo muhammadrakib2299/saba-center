@@ -28,6 +28,7 @@ from .gateway import (
     ChatMessage,
     DialogDetails,
     DialogMeta,
+    FloodWait,
     Identity,
     LoginOutcome,
     LoginStep,
@@ -752,10 +753,18 @@ class TelethonSellerSession:
     ) -> list[Message]:
         # `min_id` is Telegram's own cursor: the server returns only what is newer than it, so
         # a top-up that has everything on record costs one request that comes back empty.
+        from telethon import errors
+
         kwargs: dict = {"limit": limit}
         if after_id:
             kwargs["min_id"] = int(after_id)
-        messages = await self._fetch(peer, **kwargs)
+        try:
+            messages = await self._fetch(peer, **kwargs)
+        except (errors.ChannelPrivateError, errors.ChatForbiddenError) as exc:
+            # `read()` has always said this in the app's own words; the price path raised
+            # Telethon's own class instead, so the one sentence an operator can act on --
+            # "this account no longer has access" -- never reached a screen.
+            raise TelegramError("This account no longer has access to that chat.") from exc
         out = [_to_message(m, peer.peer_id, outgoing=bool(m.out)) for m in reversed(messages)]
         if since is not None:
             # Bound by time rather than by count: a channel posting sixty times a day is read
@@ -886,6 +895,55 @@ class TelethonSellerSession:
             return Message(id=int(message_id), peer_id=peer.peer_id, text=answer_text, at="")
         return None
 
+    async def mini_app_init_data(self, peer: PinnedPeer) -> str:
+        """Ask Telegram to open a buyer's mini app, and return the signed blob it hands back.
+
+        This is the whole reason driving a mini-app buyer needs no browser (TECHNOLOGY §2):
+        `requestWebView` returns a URL whose fragment carries `tgWebAppData` — Telegram's own
+        signature over this account's identity — and from there the buyer's backend is
+        ordinary HTTP.
+
+        **The return value is a bearer credential** (**T10**). It is passed straight to the
+        mini-app port and never stored, logged or put in an error message. It is also
+        short-lived, which is why it is minted per pass rather than cached: the blob observed
+        on 2026-09-09 was refused when it was reused minutes later.
+
+        Nothing is sent to the buyer by this call. Telegram mints the URL; the bot learns
+        nothing until its own backend is called.
+        """
+        from telethon import errors
+        from telethon.tl import functions
+
+        entity = await self._client.get_entity(peer.peer_id)
+        try:
+            result = await self._client(
+                functions.messages.RequestMainWebViewRequest(
+                    peer=entity, bot=entity, platform="web"
+                )
+            )
+        except (errors.RPCError, TypeError, ValueError) as exc:
+            # Not every bot publishes a *main* mini app; some only hang one off the menu
+            # button. Both answer with the same `WebViewResultUrl`, so the fallback is one
+            # request rather than a second code path.
+            log.info("telegram.main_webview_declined", peer=peer.peer_id, detail=str(exc)[:120])
+            try:
+                result = await self._client(
+                    functions.messages.RequestWebViewRequest(
+                        peer=entity, bot=entity, platform="web", from_bot_menu=True
+                    )
+                )
+            except errors.RPCError as inner:
+                raise TelegramError(
+                    f"{peer.handle or peer.peer_id} would not open its app: {inner}"
+                ) from inner
+
+        init_data = _init_data_from(getattr(result, "url", "") or "")
+        if not init_data:
+            raise TelegramError(
+                "Telegram opened the buyer's app but returned no sign-in blob for it."
+            )
+        return init_data
+
     async def resolve(self, handle: str) -> PinnedPeer:
         entity = await self._client.get_entity(handle)
         return PinnedPeer(peer_id=int(entity.id), handle=handle)
@@ -893,6 +951,21 @@ class TelethonSellerSession:
     async def close(self) -> None:
         with contextlib.suppress(Exception):
             await self._client.disconnect()
+
+
+def _init_data_from(url: str) -> str:
+    """Lift `tgWebAppData` out of a web-app URL's fragment.
+
+    The launch parameters ride in the **fragment**, not the query — which is what keeps them
+    out of server logs and out of a `Referer`, and is why this reads `url.split("#", 1)`
+    rather than `urlsplit().query`. `parse_qs` decodes once, which is the form the buyer's
+    `/auth` call expects: it is posted verbatim, and re-encoding it invalidates the signature.
+    """
+    if "#" not in url:
+        return ""
+    fragment = url.split("#", 1)[1]
+    values = parse_qs(fragment, keep_blank_values=True)
+    return (values.get("tgWebAppData") or [""])[0]
 
 
 def _message_time(message: Message) -> datetime | None:
@@ -1114,6 +1187,11 @@ class TelethonGateway:
             credential.api_id,
             credential.api_hash,
             proxy=_proxy_tuple(credential.proxy),
+            # Telethon's default is 60: a flood wait of up to a minute is slept *inside* the
+            # call, on the worker's serial lane, with a task lease running and every other job
+            # behind it. The wait is real either way; the difference is whether the app spends
+            # it blocked or gets on with something else and records when to come back.
+            flood_sleep_threshold=0,
             **_fingerprint(credential.device_fingerprint),
         )
         # A timeout, because an exit that accepts TCP but never completes the MTProto
@@ -1147,9 +1225,22 @@ class TelethonGateway:
             str(session_path),
             settings.seller_api_id,
             settings.seller_api_hash,
+            # As above: raise, so the caller can persist the wait to `cooldown_until` and the
+            # lane stays free. `sellers_for` has always filtered on that column.
+            flood_sleep_threshold=0,
         )
+        from telethon import errors
+
         try:
             await client.connect()
+        except errors.FloodWaitError as exc:
+            # `flood_sleep_threshold=0` above is what makes this reachable rather than slept
+            # through. Carrying the seconds is what makes it useful: the caller writes them
+            # onto the account so the next run waits instead of meeting the same wall.
+            raise FloodWait(
+                f"Telegram is asking us to wait {exc.seconds}s before using {phone} again.",
+                retry_after_s=int(exc.seconds),
+            ) from exc
         except (OSError, ConnectionError) as exc:
             raise TelegramError(f"Could not connect as the seller {phone}: {exc}") from exc
         return client

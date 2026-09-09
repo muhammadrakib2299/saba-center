@@ -241,6 +241,20 @@ def _has(actor: Actor, key: str) -> bool:
     return key in actor.permissions
 
 
+def _role_of(actor: Actor) -> UserRole:
+    """The actor's role as the enum, or *owner* for the passphrase-only session.
+
+    ``UserRole(actor.role)`` raised ``ValueError`` — a 500 — for the legacy role name, which
+    is not one of the three. The routes refuse that session before it gets here now; this
+    keeps the service honest if another caller does not. Owner-equivalent because that
+    session holds every key.
+    """
+    try:
+        return UserRole(actor.role)
+    except ValueError:
+        return UserRole.OWNER
+
+
 def assert_can_read(actor: Actor) -> None:
     if not _has(actor, "users.read"):
         raise ForbiddenError("You cannot see other people's accounts.")
@@ -254,7 +268,7 @@ def assert_can_manage(actor: Actor, target: User, *, action: str) -> None:
         )
     target_role = UserRole(target.role)
     if target_role == UserRole.OWNER:
-        if UserRole(actor.role) != UserRole.OWNER and actor.user_id is not None:
+        if _role_of(actor) != UserRole.OWNER and actor.user_id is not None:
             raise ForbiddenError(f"Only an owner can {action} an owner.")
         return
     if target_role == UserRole.ADMIN:
@@ -266,7 +280,7 @@ def assert_can_manage(actor: Actor, target: User, *, action: str) -> None:
 
 
 def assert_can_assign_role(actor: Actor, role: UserRole) -> None:
-    if role == UserRole.OWNER and UserRole(actor.role) != UserRole.OWNER and actor.user_id:
+    if role == UserRole.OWNER and _role_of(actor) != UserRole.OWNER and actor.user_id:
         raise ForbiddenError("Only an owner can make someone an owner.")
     if role == UserRole.ADMIN and not _has(actor, "users.manage_admins"):
         raise ForbiddenError("Only an owner can make someone an admin.")

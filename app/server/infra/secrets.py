@@ -21,11 +21,13 @@ import json
 import os
 import secrets as pysecrets
 from dataclasses import dataclass
+from functools import lru_cache
 
 from argon2.low_level import Type, hash_secret_raw
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from ..domain.errors import LockedError, VaultError
+from .logging import get_logger
 
 KEYRING_SERVICE = "tg-sell-automations"
 KEYRING_PEPPER_KEY = "vault-pepper"
@@ -37,6 +39,8 @@ ARGON_PARALLELISM = 2
 KEY_BYTES = 32
 NONCE_BYTES = 12
 
+log = get_logger("secrets")
+
 
 @dataclass(frozen=True, slots=True)
 class WrappedKey:
@@ -44,14 +48,21 @@ class WrappedKey:
     nonce: str
     ciphertext: str
     kdf: str = "argon2id"
+    recovery: dict | None = None
+    """The same DEK wrapped under the passphrase *alone*, so a backup can be opened on a
+    machine whose keyring never held this one's pepper. ``None`` on every key minted before
+    this existed, which still opens at home (§193)."""
 
     def to_dict(self) -> dict:
-        return {
+        out = {
             "kdf": self.kdf,
             "salt": self.salt,
             "nonce": self.nonce,
             "ciphertext": self.ciphertext,
         }
+        if self.recovery:
+            out["recovery"] = self.recovery
+        return out
 
     @classmethod
     def from_dict(cls, data: dict) -> WrappedKey:
@@ -60,32 +71,57 @@ class WrappedKey:
             nonce=data["nonce"],
             ciphertext=data["ciphertext"],
             kdf=data.get("kdf", "argon2id"),
+            recovery=data.get("recovery"),
         )
 
 
+#: What the pepper falls back to when the OS keyring cannot be reached. Named, so the fallback
+#: can be recognised rather than guessed at.
+NO_KEYRING_PEPPER = b"tg-sell-no-keyring-pepper"
+
+
+def _keyring_pepper() -> bytes:
+    """Read the machine's pepper from the OS keyring, minting one on first use."""
+    import keyring
+
+    existing = keyring.get_password(KEYRING_SERVICE, KEYRING_PEPPER_KEY)
+    if existing:
+        return base64.b64decode(existing)
+    pepper = pysecrets.token_bytes(32)
+    keyring.set_password(KEYRING_SERVICE, KEYRING_PEPPER_KEY, base64.b64encode(pepper).decode())
+    return pepper
+
+
+@lru_cache(maxsize=1)
 def _machine_pepper() -> bytes:
     """A machine-bound secret from the OS keyring, created on first use.
 
-    If the keyring is unavailable (headless CI, a locked-down profile) the pepper falls
-    back to a fixed constant: encryption still works, but the "copied database is
-    useless elsewhere" property is lost. That degradation is logged, never silent.
+    If the keyring is unavailable (headless CI, a locked-down profile) the pepper falls back to
+    a fixed constant: encryption still works, but the "copied database is useless elsewhere"
+    property is gone.
+
+    That degradation used to be **silent** -- a bare ``except Exception: return`` -- while this
+    docstring claimed otherwise, so an installation running with no machine binding looked
+    exactly like one that was fine. It is logged at ERROR now, because it is the difference
+    between a stolen database being useless and being merely passphrase-protected.
     """
     try:
-        import keyring
+        return _keyring_pepper()
+    except Exception as exc:  # pragma: no cover - environment dependent
+        log.error(
+            "vault.keyring_unavailable",
+            error=str(exc)[:200],
+            detail=(
+                "the vault key is no longer bound to this machine; a copy of this database is "
+                "now only as strong as the passphrase"
+            ),
+        )
+        return NO_KEYRING_PEPPER
 
-        existing = keyring.get_password(KEYRING_SERVICE, KEYRING_PEPPER_KEY)
-        if existing:
-            return base64.b64decode(existing)
-        pepper = pysecrets.token_bytes(32)
-        keyring.set_password(KEYRING_SERVICE, KEYRING_PEPPER_KEY, base64.b64encode(pepper).decode())
-        return pepper
-    except Exception:  # pragma: no cover - environment dependent
-        return b"tg-sell-no-keyring-pepper"
 
-
-def _derive_kek(passphrase: str, salt: bytes) -> bytes:
+def _derive_kek(passphrase: str, salt: bytes, *, pepper: bytes | None = None) -> bytes:
     return hash_secret_raw(
-        secret=passphrase.encode("utf-8") + _machine_pepper(),
+        secret=passphrase.encode("utf-8") + (_machine_pepper() if pepper is None else pepper),
         salt=salt,
         time_cost=ARGON_TIME_COST,
         memory_cost=ARGON_MEMORY_KIB,
@@ -95,36 +131,75 @@ def _derive_kek(passphrase: str, salt: bytes) -> bytes:
     )
 
 
-def create_wrapped_key(passphrase: str) -> tuple[WrappedKey, bytes]:
-    """First run: mint a random DEK and wrap it under the passphrase."""
-    dek = pysecrets.token_bytes(KEY_BYTES)
+def _wrap(dek: bytes, passphrase: str, *, pepper: bytes) -> dict:
     salt = pysecrets.token_bytes(16)
-    kek = _derive_kek(passphrase, salt)
+    kek = _derive_kek(passphrase, salt, pepper=pepper)
     nonce = os.urandom(NONCE_BYTES)
     blob = AESGCM(kek).encrypt(nonce, dek, b"vault-key")
+    return {
+        "salt": base64.b64encode(salt).decode(),
+        "nonce": base64.b64encode(nonce).decode(),
+        "ciphertext": base64.b64encode(blob).decode(),
+    }
+
+
+def create_wrapped_key(passphrase: str) -> tuple[WrappedKey, bytes]:
+    """First run: mint a random DEK and wrap it twice.
+
+    The first wrap mixes in this machine's keyring pepper, which is what makes a *stolen*
+    database useless elsewhere. The second uses the passphrase alone, and exists because the
+    first made an *honest* database useless elsewhere too: this app takes an encrypted backup
+    every ten minutes, and until now not one of them could have been opened on a replacement
+    PC (§186). A backup that cannot be restored is decoration.
+
+    The trade-off is real and belongs in the open: a copied database is now only as strong as
+    the passphrase. Still Argon2id with the same cost, so guessing is expensive -- but no
+    longer impossible without the machine. Against backups that cannot be restored, on an
+    installation that has already had to recover its vault once, that is the better bargain.
+    """
+    dek = pysecrets.token_bytes(KEY_BYTES)
+    machine = _wrap(dek, passphrase, pepper=_machine_pepper())
     return (
         WrappedKey(
-            salt=base64.b64encode(salt).decode(),
-            nonce=base64.b64encode(nonce).decode(),
-            ciphertext=base64.b64encode(blob).decode(),
+            salt=machine["salt"],
+            nonce=machine["nonce"],
+            ciphertext=machine["ciphertext"],
+            recovery=_wrap(dek, passphrase, pepper=b""),
         ),
         dek,
     )
 
 
-def unwrap_key(wrapped: WrappedKey, passphrase: str) -> bytes:
-    kek = _derive_kek(passphrase, base64.b64decode(wrapped.salt))
+def _open(part: dict, passphrase: str, *, pepper: bytes | None) -> bytes | None:
     try:
+        kek = _derive_kek(passphrase, base64.b64decode(part["salt"]), pepper=pepper)
         return AESGCM(kek).decrypt(
-            base64.b64decode(wrapped.nonce),
-            base64.b64decode(wrapped.ciphertext),
+            base64.b64decode(part["nonce"]),
+            base64.b64decode(part["ciphertext"]),
             b"vault-key",
         )
-    except Exception as exc:
+    except Exception:
+        return None
+
+
+def unwrap_key(wrapped: WrappedKey, passphrase: str) -> bytes:
+    """Open the vault key with either wrap.
+
+    The machine wrap is tried first because it is the ordinary case and the one that keeps the
+    stronger property. The recovery wrap is what lets a backup be opened on a replacement PC,
+    where this machine's keyring pepper does not exist and never will. A key minted before the
+    recovery half existed simply has none, and still opens at home.
+    """
+    machine = {"salt": wrapped.salt, "nonce": wrapped.nonce, "ciphertext": wrapped.ciphertext}
+    dek = _open(machine, passphrase, pepper=None)
+    if dek is None and wrapped.recovery:
+        dek = _open(wrapped.recovery, passphrase, pepper=b"")
+    if dek is None:
         raise LockedError(
             "That passphrase does not unlock the vault. Check for a stray character — "
             "surrounding spaces are ignored, but anything else counts."
-        ) from exc
+        )
+    return dek
 
 
 class SecretBox:

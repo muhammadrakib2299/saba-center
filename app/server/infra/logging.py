@@ -32,7 +32,15 @@ SECRET_KEYS = {
     "proxy_password",
     "api_key",
     "init_data",
-    "code",
+    # The login-code keys by their own names. A bare ``code`` was here, and it matched the
+    # *error* code on every ``api.app_error`` line — so the log read ``code: «redacted»``
+    # about a 401 and said which failure it was to nobody. No log line has ever carried a
+    # login code under any key (D44 keeps it out of the transcript, the task result and the
+    # audit trail); these are the names one would arrive under if it ever did.
+    "login_code",
+    "otp_code",
+    "twofa_code",
+    "recovery_code",
     "otp",
     "session_string",
     "dek",
@@ -79,6 +87,15 @@ def configure_logging(settings: Settings | None = None) -> None:
             handlers.append(logging.FileHandler(run_log, encoding="utf-8"))
 
     logging.basicConfig(format="%(message)s", level=level, handlers=handlers, force=True)
+
+    # Two libraries narrate at INFO, and the narration was most of the log. Telethon printed
+    # every connect and disconnect of every one-minute price pass — four thousand lines in a
+    # day beside the two hundred that said something — and Alembic announced *Context impl
+    # SQLiteImpl* twice for every ``/health`` poll, because reading the schema revision
+    # opens a migration context. Their warnings stay: *Server closed the connection* and
+    # *authentication failure* are the lines that diagnosed the exit outage of 2026-09-07.
+    for noisy in ("telethon", "alembic.runtime.migration"):
+        logging.getLogger(noisy).setLevel(max(level, logging.WARNING))
 
     renderer = (
         structlog.processors.JSONRenderer()

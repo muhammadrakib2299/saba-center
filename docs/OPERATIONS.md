@@ -286,6 +286,15 @@ messages — `/start`, and *"Choose an app below"*. Selling happens inside a Tel
 over an HTTP backend nobody here has read, so **D20** keeps `supports_automated_settlement` off
 and the run refuses it by name.
 
+> **Done on 2026-09-09, and not this way.** *"Only a real sale produces one"* turned out to be
+> false: the app is a Vite build that ships its whole API in one bundle, so the backend, the
+> auth exchange, all thirty-three endpoints and the order book were read from the operator's
+> browser **with no account submitted**. See [`capture/newone-miniapp.md`](capture/newone-miniapp.md);
+> prices have come from `GET /orders` since that day.
+>
+> **The procedure below still stands for what is left** — the event stream's frames, what a
+> completed sale returns, and the refusal envelopes — because those genuinely need one sale.
+
 What unblocks that is an observation, and only a real sale produces one. This is the procedure.
 It is written down because it is done once and must not have to be guessed at the second time.
 

@@ -666,7 +666,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
     settings = get_settings()
-    host = settings.host if not settings.allow_remote else args.host
+    host = settings.host
     with _single_instance(settings):
         print(f"http://{host}:{settings.port}")
         if args.open:

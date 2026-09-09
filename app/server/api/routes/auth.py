@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from ...infra.models import User
-from ...services import app_settings, auth
+from ...services import auth
 from ..deps import (
     CSRF_HEADER,
     CSRF_VALUE,
@@ -35,6 +35,7 @@ from ..schemas import (
     SessionOut,
     SetupRequest,
     TwoFactorConfirmRequest,
+    TwoFactorGateRequest,
     TwoFactorSetupOut,
     TwoFactorStatusOut,
     TwoFactorVerifyRequest,
@@ -45,6 +46,10 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def _set_cookie(response: Response, token: str) -> None:
+    # A session cookie, deliberately: the server's own sliding TTL decides when a session
+    # ends. With ``max_age`` set at issue the browser dropped the cookie sixty minutes after
+    # sign-in however active the person was — a run watched for an hour ended on the sign-in
+    # screen — while the server-side expiry it was meant to mirror had been sliding all along.
     response.set_cookie(
         SESSION_COOKIE,
         token,
@@ -52,9 +57,29 @@ def _set_cookie(response: Response, token: str) -> None:
         samesite="strict",
         secure=False,  # loopback HTTP; flips with TLS when remote access is ever enabled
         path="/api",
-        max_age=int(app_settings.value("session_ttl_minutes")) * 60,
     )
     response.delete_cookie(PENDING_COOKIE, path="/api")
+
+
+def _prove_password(
+    session: Session, request: Request, payload: TwoFactorGateRequest | None
+) -> User | None:
+    """A person's second factor changes only with their password in hand.
+
+    Setting up a factor on a hijacked session locks the owner out of their own sign-in;
+    turning one off strips the protection silently. Both used to need nothing but the
+    session cookie — less than changing the password asks. The unclaimed installation's
+    passphrase session has no password, and its factor stays as it was (D55).
+    """
+    user = _current_user(session, request)
+    if user is None:
+        return None
+    from ...services import passwords
+
+    given = (payload.password if payload is not None else None) or ""
+    if not given or not passwords.verify_password(user.password_hash, given):
+        raise auth.AuthError("Enter your password to change your second factor.")
+    return user
 
 
 def _set_pending(response: Response, pending_id: str) -> None:
@@ -267,11 +292,14 @@ def lock(
 
         raise ForbiddenError("Locking the vault ends everyone's session; ask an owner or admin.")
     if principal is None:
-        # Not signed in, or a stale cookie: nothing to lock on this person's behalf beyond
-        # what the old button did — drop this token if it exists.
-        auth.lock(token)
-    else:
-        auth.lock_vault(session, actor=principal.username)
+        # Not signed in, or a stale cookie: nothing to lock on anybody's behalf. This used to
+        # call ``auth.lock(token)``, whose no-token branch ends **every** session and drops the
+        # key — so a POST with no cookie at all, from any local process or a rebinding page,
+        # signed the operators out mid-run and made the next settlement fail to decrypt. The
+        # cookie goes; the vault and the other sessions are not this caller's to touch.
+        response.delete_cookie(SESSION_COOKIE, path="/api")
+        return _state(session, request)
+    auth.lock_vault(session, actor=principal.username)
     response.delete_cookie(SESSION_COOKIE, path="/api")
     return _state(session, request)
 
@@ -295,12 +323,14 @@ def twofa_status(
 @router.post("/2fa/setup", response_model=TwoFactorSetupOut)
 def setup_2fa(
     request: Request,
+    payload: TwoFactorGateRequest | None = None,
     session: Session = Depends(db_session),
     _principal: object = Depends(require_principal),
 ) -> TwoFactorSetupOut:
     """Begin enrolment: a secret, its QR, and ten recovery codes shown once. Nothing is sealed
-    until the person proves the code at /2fa/confirm. Per person: your factor is yours."""
-    user = _current_user(session, request)
+    until the person proves the code at /2fa/confirm. Per person: your factor is yours — and
+    it starts with your password, so a session alone cannot enrol a phone you do not hold."""
+    user = _prove_password(session, request, payload)
     pending_id, enrolment = auth.begin_2fa_enrolment(session, user=user)
     return TwoFactorSetupOut(
         pending_id=pending_id,
@@ -328,10 +358,13 @@ def confirm_2fa(
 @router.post("/2fa/disable", response_model=TwoFactorStatusOut)
 def disable_2fa(
     request: Request,
+    payload: TwoFactorGateRequest | None = None,
     session: Session = Depends(db_session),
     _principal: object = Depends(require_principal),
 ) -> TwoFactorStatusOut:
-    user = _current_user(session, request)
+    """Turn the factor off — with the password, because this is the one call that makes a
+    stolen password enough on its own."""
+    user = _prove_password(session, request, payload)
     auth.disable_2fa(session, user=user, actor=request.state.principal.username)
     return TwoFactorStatusOut(enrolled=False, recovery_codes_left=None)
 

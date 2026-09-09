@@ -48,7 +48,7 @@ import {
   useTicker,
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
-import { ConnectAccountModal, DialogPicker } from "./ConnectAccount";
+import { ConnectAccountModal } from "./ConnectAccount";
 
 const STATE_TONE: Record<SellerState, Tone> = {
   connected: "good",
@@ -92,7 +92,6 @@ export function ProfilePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.get("connect")]);
 
-  const [browsing, setBrowsing] = useState<SellerRow | null>(null);
   const [editing, setEditing] = useState<SellerRow | null>(null);
   const [disconnecting, setDisconnecting] = useState<SellerRow | null>(null);
   const [deleting, setDeleting] = useState<SellerRow | null>(null);
@@ -250,7 +249,9 @@ export function ProfilePage() {
                     multiple={connected > 1}
                     onView={() => navigate(`/profile/${encodeURIComponent(seller.phone)}`)}
                     onReconnect={() => setConnecting({ phone: seller.phone })}
-                    onBrowse={() => setBrowsing(seller)}
+                    onBrowse={() =>
+                      navigate(`/profile/${encodeURIComponent(seller.phone)}/bots-and-channels`)
+                    }
                     onEdit={() => setEditing(seller)}
                     onDisconnect={() => setDisconnecting(seller)}
                     onDelete={() => setDeleting(seller)}
@@ -271,25 +272,6 @@ export function ProfilePage() {
 
       {connecting && (
         <ConnectAccountModal initialPhone={connecting.phone} onClose={() => setConnecting(null)} />
-      )}
-
-      {browsing && (
-        <Modal
-          title={browsing.label || browsing.phone_masked}
-          subtitle="Bots, channels and groups this account can reach. Add a bot as a buyer, or attach a channel as a buyer's price feed."
-          icon={<Icon.Link size={16} {...ICON} />}
-          width="lg"
-          onClose={() => setBrowsing(null)}
-          footer={<Button onClick={() => setBrowsing(null)}>Close</Button>}
-        >
-          <DialogPicker
-            phone={browsing.phone}
-            onReconnect={(phone) => {
-              setBrowsing(null);
-              setConnecting({ phone });
-            }}
-          />
-        </Modal>
       )}
 
       {editing && <EditSellerModal seller={editing} onClose={() => setEditing(null)} />}
@@ -575,10 +557,15 @@ function AccountCard({
         )}
 
         {/* Promoted out of the overflow menu: "which buyers can this account reach" is the
-            question this page exists to answer, and it was two clicks behind a ⋯ . */}
+            question this page exists to answer, and it was two clicks behind a ⋯ .
+
+            It opened a modal holding the same picker the account page's *Bots & channels*
+            tab draws — the third copy of one component, and the only one you could not
+            link to. Now that the tab has an address, the button goes there: same list,
+            same two actions, full width, and a URL you can send. */}
         <Button size="sm" disabled={!seller.authorized} onClick={onBrowse}>
           <Icon.Link size={11} {...ICON} />
-          Buyers
+          Bots & channels
         </Button>
 
         <div className="ml-auto flex items-center gap-1">

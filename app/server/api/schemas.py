@@ -150,6 +150,16 @@ class AccountSummary(BaseModel):
     sold_source: str | None = None
     """How it got onto the books: `app` (a run), `manual` (by hand), `buyer_history`
     (reconstructed from the buyer's own chat)."""
+    sold_by: str | None = None
+    """Which of the operator's own connected accounts sold it — the accounts on `/profile`.
+
+    The Sold view has no account picker, so before this the row could not say whether a number
+    went out through *Md. Rakib* or through the account beside it. `null` means the offer names
+    no seller: reconstructed from a deleted account's chat, or a hand sale with nobody
+    observed. Not the same as "unknown", and never filled in by guessing."""
+    sold_by_masked: str | None = None
+    """That account's number, masked — what the picker prints beside the name, so a row can
+    tell two accounts apart when they are labelled the same."""
     sold_verified_at: Utc | None = None
     """When the buyer confirmed the money. `null` while it is still owed."""
     sold_rejected_at: Utc | None = None
@@ -192,6 +202,12 @@ class AccountSummary(BaseModel):
             sold_deadline_at=getattr(sale, "verification_deadline_at", None),
             sold_unpriced=getattr(sale, "price_source", None) == "unstated",
             sold_source=getattr(sale, "source", None),
+            # Attached by `_sales_for`, which does the join once for the whole page. Read with
+            # `getattr` like every other field here, so a caller that passes a bare `Sale` —
+            # the drawer's `any_state` path did until this joined too — degrades to null rather
+            # than raising.
+            sold_by=getattr(sale, "seller_label", None),
+            sold_by_masked=getattr(sale, "seller_masked", None),
             sold_verified_at=getattr(sale, "verified_at", None),
             sold_rejected_at=getattr(sale, "rejected_at", None),
             sold_blocked_at=getattr(sale, "blocked_at", None),
@@ -779,6 +795,18 @@ class TwoFactorConfirmRequest(BaseModel):
     code: str = Field(min_length=1, max_length=16)
 
 
+class TwoFactorGateRequest(BaseModel):
+    """What a person proves before their second factor is set up or turned off.
+
+    A hijacked or unattended session could otherwise strip the factor silently, or enrol a
+    phone the owner does not hold. The password is the one thing a session does not carry.
+    Optional in the schema because an unclaimed installation's passphrase session has no
+    password to give; the route decides who must send it.
+    """
+
+    password: str | None = Field(default=None, max_length=256)
+
+
 class TwoFactorStatusOut(BaseModel):
     enrolled: bool
     recovery_codes_left: int | None = None
@@ -1225,6 +1253,16 @@ class SaleOut(BaseModel):
     `notifications` and `reporting` and written by nothing, so a refused sale showed as
     *pending* for ever and was chased daily for money that could not come."""
     source: str
+    seller_label: str | None = None
+    """Which of the operator's own connected accounts sold it — the accounts on `/profile`.
+
+    The page has an account picker, and until now that was the only place this fact appeared:
+    with *All accounts* chosen, two sales for the same buyer at the same price drew identically
+    however different the accounts behind them were. `null` means the offer names no seller,
+    which is the picker's own third choice — *Not traceable to an account* — and is never
+    filled in by guessing."""
+    seller_phone_masked: str | None = None
+    """That account's number, masked, as the picker prints it beside the name."""
     adjustment_cents: int = 0
     """Signed total of this sale's corrections (**B19**). The sale itself is never edited,
     so without this the row shows the first figure the buyer gave for ever."""
@@ -1269,7 +1307,17 @@ class LiveOfferOut(BaseModel):
     price_cents: int | None = None
     otp_received: bool = False
     handover_ack: bool = False
-    """The buyer named this number back to us — it is holding the account (**D29**)."""
+    """The buyer named this number back to us — it is holding the account (**D29**).
+
+    Also the difference between a reply nobody could read and a perfectly ordinary receipt.
+    The dashboard's *unread replies* count has excluded an acknowledged offer since D29; the
+    console had the flag and did not use it, so it put **Mark as read** on every successful
+    hand-over — eleven of them on one run — and pressing it moved no number anywhere."""
+    reviewed: bool = False
+    """Whether somebody has said they read this one (`offers.reviewed_at`).
+
+    The console tracked only a local flag, so a reload re-armed the button on offers already
+    reviewed and there was no way to tell the two apart after a refresh."""
     sign_out_required: bool = False
     signed_out: bool = False
     contacted: bool = False
@@ -1405,6 +1453,29 @@ class SalesSummaryOut(BaseModel):
     """``{buyer, sales, gross_cents, unpriced}``."""
     per_country: list[dict]
     """``{country, sales, gross_cents, unpriced}``."""
+    shortfall_count: int = 0
+    """Sales that carried a quote and were paid **less** than it.
+
+    Counted here rather than in the browser, which is what made the page fetch every row in
+    the window: this is the figure the whole screen exists for — *"the only place a buyer
+    quietly paying less than it promised becomes visible"* — so computing it from whatever
+    rows happened to be loaded was the one thing this page could not afford to get wrong."""
+    shortfall_cents: int = 0
+    """How much less, added up. Only the shortfalls: an overpayment elsewhere in the window
+    does not cancel one out, because they are two different buyers behaving two different
+    ways and netting them hides both."""
+    overdue_count: int = 0
+    """Pending sales whose verification deadline has passed. *Inside the window* and *past
+    it* are different problems — one is waiting, one needs a person — and both used to be
+    counted as "pending"."""
+    daily: list[dict] = Field(default_factory=list)
+    """``{day, net_cents, count}``, oldest first, one entry per calendar day that had a sale.
+
+    The chart on the Sales page used to be computed in the browser, which is why the page
+    fetched **every** row in the window page by page: 904 sales is five round trips and a
+    megabyte to draw thirty points. Net, not gross -- it includes `sale_adjustments`, so the
+    line agrees with the *Net* tile beside it rather than differing by every correction ever
+    made."""
 
 
 class JobStatusOut(BaseModel):

@@ -101,6 +101,9 @@ def _to_out(session: Session, row: SellerAccount) -> SellerOut:
     return SellerOut.from_row(
         row,
         now=utcnow(),
+        conversations_total=conversations_service.count_for_owner(
+            session, seller_account_id=row.id
+        ),
         buyers_reached=_reaches(session, row),
         history=history_service.counts_for(session, row),
     )
@@ -173,6 +176,25 @@ async def dialogs(phone: str, _: str = Depends(require_operator)) -> list[Dialog
     in the chat, so the id is already known and can be pinned directly (**B13**).
     """
     return [DialogOut(**row) for row in await sellers_service.list_dialogs(phone)]
+
+
+@router.get("/{phone}/reachable", response_model=list[DialogOut])
+def reachable(
+    phone: str,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> list[DialogOut]:
+    """The same bots, channels and groups as ``/dialogs`` — read from the latest scan.
+
+    ``/dialogs`` dials Telegram and enumerates up to 500 conversations. The hourly scan
+    already wrote every one of them down, so the screen that only wants to *look* reads
+    this; ``/dialogs`` stays for the operator who asks for a live re-read, and for the
+    connect flow, which has no scan yet.
+    """
+    row = _require(session, phone)
+    return [
+        DialogOut(**item) for item in conversations_service.reachable_from_scan(session, row.id)
+    ]
 
 
 @router.post(
@@ -423,15 +445,27 @@ def sync_seller_now(
 @router.get("/{phone}/sync-runs", response_model=Page[SyncRunOut])
 def seller_sync_runs(
     phone: str,
+    kind: str = "",
+    exclude: str = "",
     page: int = 1,
     page_size: int = 50,
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> Page[SyncRunOut]:
-    """This account's synchronisation history — health checks, price pulls and scans it fed."""
+    """This account's synchronisation history — health checks, price pulls and scans it fed.
+
+    ``kind`` and ``exclude`` are comma-separated run kinds, so a screen can ask for the runs
+    that are *about this account* without paging through the price cron that merely used it.
+    """
     _require(session, phone)
     rows, total = sync_runs_service.page(
-        session, target_type="seller", target_id=phone, page=page, page_size=page_size
+        session,
+        target_type="seller",
+        target_id=phone,
+        kinds=[part for part in kind.split(",") if part.strip()],
+        exclude_kinds=[part for part in exclude.split(",") if part.strip()],
+        page=page,
+        page_size=page_size,
     )
     return Page[SyncRunOut](
         items=[SyncRunOut.model_validate(row) for row in rows],

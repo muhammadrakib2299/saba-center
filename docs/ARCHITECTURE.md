@@ -235,9 +235,20 @@ can reach them.
 
 What executes a buyer's dialogue is `services/selling.py::DialogueInterpreter`, over the one
 Telegram port in `infra/telegram/`. Prices, capacity and balances are read by
-`services/price_sync.py` and `services/buyers.py` through the same port. NewOne is still
-**read-and-assist** — `supports_automated_settlement = false` on the row, and a live run is
-refused for it (**D20**, **[Q13]**), which is a value rather than a raised `NotAutomatedYet`.
+`services/price_sync.py` and `services/buyers.py` through the same port.
+
+**There is a second port, and it is a transport rather than a buyer.** `infra/miniapp/` reaches
+a buyer that publishes over HTTP instead of chat, and `price_sync` picks it by the `transport`
+column — `bot_chat` or `mini_app` — which is what that column has been for since the first
+migration. It is still not a class per buyer (**D17**): a second mini-app buyer costs a row.
+The credential is minted per pass by `SellerSession.mini_app_init_data` (Telethon's
+`requestWebView`) and dropped at the end of it; nothing is cached, because the blob and the
+token it buys both expire in minutes.
+
+NewOne is still **read-and-assist for selling** — `supports_automated_settlement = false` on
+the row, and a live run is refused for it (**D20**), which is a value rather than a raised
+`NotAutomatedYet` — but its *prices* have come from its own `GET /orders` since 2026-09-09,
+and **[Q13]** is closed for reading.
 
 The **dialogue interpreter** understands `send`, `submit_account`, `press`, `await`,
 `await_final`, `capture`, `read_otp`, `send_secret`, `sign_out_required`, `classify` — and

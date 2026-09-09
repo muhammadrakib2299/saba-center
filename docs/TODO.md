@@ -7,7 +7,64 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-07** (SESSION.md §185 — **one cell for one answer**: Number and
+Last updated: **2026-09-08, 19:00 local**. §199 — **"today" meant the last twenty-four hours**:
+the dashboard's *Received today · Sold today* tile measured `utcnow() - 1 day` and called it
+today, so at 17:50 on the operator's clock it carried five sales made between 21:30 and 23:18
+the night before — **42 and $29.20** where the day itself held **37 and $24.70**, the error
+widening every hour until midnight. The browser sends its own UTC offset now
+(`GET /reports/dashboard?tz_offset=`), and *this week* is seven days rather than 7×24h. The
+**Paid under quote** tile went from the Sales page at the operator's request: all 797 sales
+carrying both a quote and a payment were paid what was quoted, so its honest answer was always
+$0.00 — a sale credited under its quote still warms its row and prints its *Paid* in amber.
+§198 — **the Dashboard and Inventory, read against
+the database**: the run console offered *Mark as read* on every successful hand-over, because it
+tested the verdict and not the receipt — the server's own count has excluded an acknowledged
+offer since **D29**, and three offers carry a `reviewed_at` spent on a button that changed
+nothing; the importer's *"Handed over before…"* warning was **assigned** to `account.notes`,
+destroying whatever the operator had written; *Unread* on a connected account read **47,928**
+(the sum of every chat's count, 24,012 of it one university supergroup) and now reads *41
+chats*; the dashboard's *Needs attention* tile counted **offers** and linked to an unfiltered
+list of **accounts**, and its ten country bars were inert while the donut beside them
+deep-linked every slice; the account drawer had two sections called **Devices** and **Device**
+under one glyph, and no note field at all — which mattered because the Note *column* was
+switched off in this machine's `localStorage` and nothing said so. **Still open from §198:** the
+drawer's twelve sections want tabs, its fingerprint is a raw `tz_offset`/`perf_cat` dump, and
+the Dashboard still scrolls where §197 made the account page fill the window.
+§197 — **the connected-account page, read end to end**: eleven bugs, of which the largest was
+that **every hour the app read an account's chat list and then erased what it knew about it** —
+the hourly rescan stored no rows, the counter refresh counted rows *of that scan* and wrote
+seven zeros, and `conversations_total` was a parameter nobody ever passed, so five screens said
+`0 0 0 0` about an account holding 89 chats and the delete dialog promised *"its 0 scanned
+conversations"* would go. Also: the chat list opened on 2020 (`id DESC` over rows stored
+newest-first); clicking *Bots & channels* dialled Telegram for up to 500 dialogs the scan
+already held (new `GET /sellers/{phone}/reachable`); *Add buyer* was offered on buyers that
+already were; `RelativeTime` stopped at days (**2273d ago** — fixed app-wide); two message
+meanings had no filter chip; *Groups 38* showed 13. Two duplicated panels became one, four
+stat tiles became a clickable strip, and every tab got a URL, a full-window height and flush
+edges. §196 — **the Sold tab was sorted by the wrong date**:
+Inventory carries two — `imported_at`, when a number arrived, and `sales.sold_at`, when it left —
+and every tab defaulted to the first, so on the one tab that is a ledger the newest sales drew
+third and fourth beneath numbers sold two days earlier. It is a **server** sort key
+(`SORTABLE["sold_at"]`, a correlated `max`), because the sale is joined after the accounts are
+paged and a browser sort would only reshuffle the fifty rows the server already picked wrongly.
+Switching tabs now clears the sort, which also ends *Worth* — a Sellable column — following the
+operator to Sold. §195 — **a sale names the account that sold it**: the
+*Account* column the operator asked for, on the Sales table and the Inventory **Sold** tab, from
+the seller the offer has recorded since §158; the name falls back label → @name → masked number
+from one helper the picker now shares; the CSV carries `sold_by`. It costs 124px on two tables
+that were already too wide — see the item below. **The build sequence is complete — all 26 steps**, and
+the work was pulled onto the second machine and re-checked there (§194): lint, format, secret
+scan, migration chain and test collection all clean, and **the kookeey exits now answer** — the
+one open question §190 left. **The only gate still owed is a single full `pytest -q`.**
+(SESSION.md §188 — **BOT - STAR, read but not
+changed**: `/cap` stopped answering on 10 August, not today; its channel is fine; its 144 sales
+read $0.00 because the price is on an inline button the record does not keep. §187 — **a serial task waits its turn**:
+the worker's batch fill claimed whatever was next, so a one-minute price pass could open the
+operator's own session file beside a live run; and the per-account guard read only the twenty
+candidates in front of it. §186 — **the front door answers this machine, and only about
+itself**: the static shell served any file on disk, an anonymous lock ended every session, the
+loopback host check covered only the routes behind `require_operator`, a passphrase-only
+session could create people, and the second factor came off with nothing but a cookie. §185 — **one cell for one answer**: Number and
 Country merged on Inventory with the import beside them, the number spaced by its dial code,
 nothing ticked on arrival, and a buyer's whole published price list — with the raw line each
 price was parsed from — one click from the freshness strip. §184 — **dead stock is a number, not two
@@ -349,6 +406,298 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
 
 ---
 
+## 🧭 The build sequence — what to do next, in order
+
+*Written 2026-09-07, 22:00 local, at the operator's request: "the rest of the task or phase
+need complete write in todo with build workflow sequence". Each phase below is one commit.
+Do them in order — the earlier ones are money and safety, the later ones are comfort.*
+
+**The sequence every phase follows** (this repository's own rhythm, not a new rule):
+
+```
+1. read      the code the change touches, and the docs section that describes it
+2. write     a failing test first, where the bug is behavioural
+3. change    the code — the smallest edit that makes the test pass
+4. verify    .venv/Scripts/python -m pytest -q                (~9 min, 1,544 tests)
+             .venv/Scripts/python -m ruff check app/ tests/
+             .venv/Scripts/python -m ruff format --check app/ tests/
+             .venv/Scripts/python scripts/scan_secrets.py
+             (web change only) cd app/web && npx tsc -b --noEmit && npm run build
+5. record    SESSION.md   — a new section: asked / what was wrong / the fix / verified / left open
+             docs/TODO.md — tick what closed, add what the work opened
+             TODO-NOW.md  — the live checkpoint, saved after every step
+6. commit    locally, house style, one phase per commit
+```
+
+> **Close Chrome before `npm run build`** — 8 GB, and Node cannot allocate a heap with the
+> browser open (§164). The Python gates are fine with it open.
+
+---
+
+### Phase 0 — the session path the database brought from another machine
+
+> **Done 2026-09-08** — 0.1 in SESSION §189, 0.2 in §193.
+
+*Found 2026-09-08 while reading the handover, and done ahead of Phase 1 because Phase 1 cannot
+be verified behind it. Full entry: `SESSION.md` §189.*
+
+`data/` is git-ignored and is carried between machines by hand. `seller_accounts.session_path`
+is **absolute**, and is written on whichever machine signed the account in — so a database
+moved from `D:\Projects\SB Pro\...` to `D:\SB Projects\...` made **every** price pass fail
+`unable to open database file`, fifty times in one evening, while the session file sat in this
+machine's own vault the whole time. Three call sites in `app/server/services/price_sync.py`
+trusted the column. Everything else in the codebase already derives the path — which is exactly
+why `seller_health`, `sync_buyer_history` and `seller_conversations` kept working while
+`price_sync` alone failed.
+
+- [x] **0.1 The three price paths derive the session file.** `sync_all`, `sync_buyer_books` and
+      `sync_one` open `seller_session_path(phone)`, as `sellers.py` already did at each of its
+      own three call sites; the three now-unused local `from pathlib import Path` imports came
+      out with them.
+      Tests: `tests/test_a_session_path_from_another_machine_is_not_used.py` — four, **all four
+      failing on the old code**, including a NULL column degrading to `Path("")`, the working
+      directory. The existing suite could not have caught this: `FakeGateway.seller_session`
+      drops its `session_path` argument and every test seeds the column with the literal
+      `"ignored-by-the-fake.session"`, so the new tests subclass the fake to record the path it
+      is actually asked for.
+- [x] **0.2 `accounts.vault_path` carries the same stale path** on all 226 rows of this
+      database. **Cosmetic, not broken**: its only readers are the account-detail response and
+      the importer that writes it, and every real file access derives through
+      `vault.session_path(phone)`. It shows a wrong path on one screen. Worth one line the next
+      time that screen is touched.
+
+---
+
+### Phase 1 — BOT - STAR: the price is on the button, and the list is on the channel
+
+> **Done 2026-09-08** — SESSION §191. Migration `a7c3e5b91d24` adds `buyer_messages.buttons`; the parser, the record, reconciliation and the hourly run all carry them. 1.5 needed no bespoke UI for the material part (*never priced* and the *Not stated* filter are both derived), and its one card sentence is batched with Phase 5 so the browser closes for `npm run build` once.
+
+*Asked by the operator on 2026-09-07: "for get price update for this BOT - STAR @STTAR1_BOT —
+every hour we sent this bot /cap for price list, today saw this not working … how to show the
+data of this bot [on /sales] … every number sold to that each number sold price".*
+
+**What the record says** (read from `data/app.db`; 1,821 messages of that chat are on record):
+
+| | |
+|---|---|
+| `/cap` sent | **91 times** since 2026-08-10 |
+| `/cap` answered | **once** — the first ask, 2026-08-10 13:58:34Z. **Ninety asks since have had no reply at all** |
+| Today | 3 price syncs marked FAILED, all of them `botstar: no reply to /cap` |
+| Its channel | **works**: 677 posts on record, **59 countries priced**, last read 15:10:00Z |
+| Its sales | **144 — every one `price_source = "unstated"`, $0.00** |
+
+So this did not break today. It broke on 10 August, and nothing said so, because the channel
+kept the prices flowing while the failed-run counter climbed quietly.
+
+**Why the sales have no price.** The bot never states an amount in text. Its receipt is
+`🇹🇭 Account +66… received!` and the offer is the label of the **inline button** underneath
+(`You will get 0.32$`); its credit is `🎉 Congratulations, number +66… confirmed`, with no
+figure in it. The gateway *does* read button labels — `_to_message` fills `Message.buttons`
+and `history()` returns them — and `store_buyer_messages` **drops them**, because
+`buyer_messages` has no column to put them in. The money was on the wire and the record threw
+it away.
+
+- [x] **1.1 The price on the button reaches the record.**
+      - migration: `buyer_messages.buttons` (JSON, nullable), revising `f3a8b2c9d4e1`
+      - `models.BuyerMessage.buttons`
+      - `buyer_history.store_buyer_messages`: store `message.buttons`; on a re-read, fill in
+        the buttons a stored row does not have yet and re-annotate it, clearing
+        `reconciled_at` when the meaning changed — the same shape as the D62 edit path
+      - `buyer_history._as_messages`: carry buttons through the backfill
+      - `domain/buyer_messages.parse_event(text, buttons=())`: a BOT - STAR receipt reads
+        `You will get 0.32$` out of the buttons into `price_cents`. It is a **quote**, not a
+        credit — the RECEIVED branch already puts it on `offer.quoted_price_cents`
+      - `reconciliation`: `Dated` carries the buttons, and `reconcile_from_record` passes
+        `row.buttons`
+      - tests: a receipt whose button carries the offer produces a RECEIVED event with that
+        price; a stored row that gains buttons on a re-read is re-annotated
+- [x] **1.2 A confirmed sale with no stated amount is booked at the buyer's own quote.**
+      The SOLD branch of `_apply` books `price_cents = 0, price_source = "unstated"` when the
+      credit names no figure. Where the offer holds a quote **captured from that buyer's own
+      receipt for that number**, book that instead, as `price_source = "button"` — a new and
+      visibly distinct source. Never from the price list: a quote today is not what a buyer
+      paid three weeks ago, and that rule stays.
+      - the 144 sales already on record keep `unstated` until their receipt comes back with
+        its button. The five-minute top-up re-reads the last ~50 messages, so recent ones fill
+        in by themselves; the older ones need **1.4**
+      - tests: a receipt-and-confirmation pair books the sale at the button's price with
+        `price_source = "button"`; a confirmation with no quote anywhere still books
+        `unstated`, never a zero that reads as *nothing*
+- [x] **1.3 A bot that stopped answering is not a failed sync every hour.**
+      `_ask` puts *no reply* into `report.errors`, and any error marks the whole run FAILED
+      even when three other buyers updated. For a buyer whose prices are arriving from an
+      active channel, *no reply to the price command* is a **skip** with a plain sentence and
+      a single deduped `PriceAlert` (`code = "no_reply"`) — not an hourly failure. It retires
+      itself the moment the bot answers again, the way `parse_failed` already does.
+      - tests: a buyer with a live channel whose bot says nothing leaves the run COMPLETED and
+        raises exactly one alert across three passes; a buyer with **no** channel still fails
+- [x] **1.4 Re-read one chat in full** (only if 1.2 leaves too much on the table).
+      A `seller_history_sync` variant that ignores `min_id` for one peer and pages the whole
+      ninety-day window, so historical receipts gain their buttons and their sales gain their
+      prices. One full read per buyer; worth it once.
+- [x] **1.5 Say it on the screens.** On `/sales`, BOT - STAR's rows stop reading `—` and carry
+      the button's figure; the *Not stated* filter and the Buyers card's *never priced* become
+      accurate on their own. On `/buyers`, the BOT - STAR card should say where its prices come
+      from (its channel) and that its bot has not answered since 10 August.
+
+---
+
+### Phase 2 — the money the ledger reports wrongly
+
+> **Done 2026-09-08** — SESSION §192. Migration `b8d4f6a20c37` makes `(buyer_id, account_phone)` unique on `sales`, rehearsed against the operator's own 904 sales first: **0 duplicate groups**, so it applies with no repair step.
+
+- [x] **2.1** Exclude `rejected_at` sales from `reporting.dashboard` and
+      `BuyerOut.revenue_cents`. *Small.* (Detail in the audit section below.)
+- [x] **2.2** `refusals.apply` may only rewrite the offer while its sale is unverified; mirror
+      the guard in `selling._read_back`. *Small.*
+- [x] **2.3** Time-aware reconciliation: choose the offer and the sale by proximity to the
+      message's own timestamp, refuse to mark SOLD an account imported *after* it, and add a
+      unique index on `(buyer_id, account_phone)` with a guard in settlement and in manual
+      sales. *Medium — a migration, and a rehearsal on a copy of the database first.*
+
+### Phase 3 — prices that do not lie
+
+> **Done 2026-09-08** — all three. Migration `c1a7e3f95b62` gives a channel somewhere to record why it could not be read and when to try again.
+>
+> **3.1 and 3.2** — SESSION §192. The floor on 3.2's guard was found by the suite: the first version broke three delisting tests, because a buyer publishing two countries and dropping one is ordinary trading. It applies to lists of ten or more only.
+
+- [x] **3.1** Make **D26** real: never let an older observation overwrite a newer one, keep the
+      bot's list authoritative inside its refresh window, and dedup open `price_drop` alerts
+      per buyer and country. *Medium.*
+- [x] **3.2** `_ask` collects every message the bot sends in a short quiet period, and refuses
+      `full_list` when a reply is much shorter than the last one. *Small.*
+- [x] **3.3** Per-channel back-off and a notice for a private or unreachable channel; map
+      `ChannelPrivateError` in `history()` as `read()` already does; a failed channel is a
+      partial result, not a failed run. *Medium.*
+
+### Phase 4 — the worker and the session files
+
+> **Done 2026-09-08** — SESSION §193. **4.1 ships in half, on purpose.** `worker._run` calls `asyncio.run(func(payload))`, so every task gets a new event loop which is closed when the task ends, and a Telethon client belongs to the loop that made it — a long-lived client needs the worker on a single persistent loop first, which is a bigger change than this phase and sits in the component §187 just stabilised. What ships is the **lock**, which removes the corruption risk; the churn it leaves is a cost, not a hazard. **The long-lived client is still open work** and is filed below.
+
+- [x] **4.1** One long-lived Telethon client per connected account, behind a lock, instead of a
+      fresh client per pass. Removes the churn and the last session-file race. *Large — the
+      other half of §187.*
+- [x] **4.2** Persist flood waits in the price path to `cooldown_until`, and set
+      `flood_sleep_threshold=0` so a wait never blocks the worker. *Small.*
+
+### Phase 5 — the screens
+
+> **Done 2026-09-08** — SESSION §193. Verified with `tsc -b --noEmit` and `vite build`; there is no frontend test framework in this project, so those two are the gate, exactly as CI runs them.
+
+- [x] **5.1** A way to mark quarantine seen — mount `QuarantinePanel`, or put the action on the
+      Refused tab. Today that badge can never clear. *Small.*
+- [x] **5.2** Lock the buyer select once a hand sale is reserved. *Small.*
+- [x] **5.3** Treat `paused` as live in the run console's poll and its Stop button. *Small.*
+- [x] **5.4** Put `activeOnly` in the `["buyers"]` cache key. *Small.*
+- [x] **5.5** Page the Sales table on the server; compute the tiles from the summary. *Medium.*
+- [x] **5.6** Focus trap and focus restore in `Modal`/`Drawer`; suspend the table hotkeys while
+      an overlay is open. *Medium.*
+
+### Phase 6 — retention and noise
+
+> **Done 2026-09-08** — SESSION §193. Migration `d2f8b6c41e93`. The daily heartbeat is what makes the bounded lookback in `moves()` safe: without a row for an unmoved price, a chart cannot tell *unchanged* from *unobserved*.
+
+- [x] **6.1** Call `sync_runs.prune`; write a `buyer_price_history` row only when something
+      moved, plus a daily heartbeat row; index and bound `moves()`. *Small.*
+
+### Phase 7 — the security leftovers (after §186)
+
+> **Done 2026-09-08** — SESSION §193. Two decisions worth reading before the code: **7.1** deletes `allow_remote` rather than gating it, because there is nothing to gate it on; and **7.2** adds a passphrase-only recovery wrap, which makes backups restorable and means **a copied database is now only as strong as the passphrase**. That trade-off is stated in the code and in §193 rather than buried.
+
+- [x] **7.1** Gate `allow_remote` on TLS, or delete the flag.
+- [x] **7.2** A passphrase-only recovery wrap of the DEK, so a backup can be restored on
+      another machine; and log the keyring-pepper fallback at error level.
+- [x] **7.3** A nonce on the confirm token, so `API.md`'s "single use" becomes true.
+- [x] **7.4** Stop one browser's failed sign-ins from locking every browser on this PC.
+
+### Standing, and not code
+
+- [x] **The kookeey exits are fine, and always were.** This line used to read *"the identity in
+      `.env` is the pre-rotation one — 208 of 222 exits answer `auth_failed`"*. It was wrong, and
+      §190 said why: the **probe** dialled the raw `KOOKEEY_AUTHPWD-…` template while the
+      application resolved it, so the sweep wrote `auth_failed` onto exits it would have reached.
+      Proven on the second machine 2026-09-08 (§194): **76 of 77 exits in service read
+      `reachable`**, one `auth_failed`, and the verify log says it in words — *"the exit is fine
+      (gate.kookeey.info:1000 answered in 337 ms) — Telegram did not finish the sign-in within
+      45s"*. **The proxies are not what blocks selling.** What an unreachable number now means is
+      what the operator always said it meant: sold, banned, frozen or 2FA-locked at Telegram.
+- [!] **Purge the two leaked secrets from git history.** The section below has the procedure.
+- [x] **The vault passphrase was rotated** on 2026-09-07 at 23:23 — it had been lost
+      (`vault.unlock_failed` at 23:11), and `scripts/rekey_vault.py` minted a new DEK and
+      repaired `accounts.api_hash_enc` and `proxies.password_enc` from the plaintext sidecars.
+      The script is **tracked** since `7665d9b` — it names no secret and takes the passphrase as
+      an argument, and the installation it rescued is reason enough to keep it.
+
+---
+
+## 🟠 From the four audits (2026-09-07) — five left of nineteen
+
+*Four read-only audits ran against the tree on the evening of 2026-09-07: auth and secrets, the
+price/buyer-record/reconciliation services, the React frontend, and the worker. Two were closed
+the same night (§186, §187). **The build sequence closed fourteen more** — §191, §192 and §193 —
+and this section was left ticked open until §194 read it back against the code. What is below is
+what is genuinely still open, worst first. Every one was confirmed in the source, twice.*
+
+**Closed by the build sequence** — detail in `SESSION.md`, not repeated here:
+
+| Finding | Where it was fixed |
+|---|---|
+| Refused sales counted as money earned | 2.1 · §192 — `reporting.dashboard` and `BuyerOut` filter `rejected_at` |
+| Reconciliation blind to time | 2.3 · §192 — migration `b8d4f6a20c37`, unique `(buyer_id, account_phone)` |
+| A refusal rewrites the offer after the money landed | 2.2 · §192 |
+| A price flips twice an hour, alert re-raised every hour | 3.1 · §192 — **D26** is real now |
+| The bot's whole list read from one message | 3.2 · §192 — a quiet period, and a short-reply floor |
+| A private channel fails every minute with no back-off | 3.3 · §192 — migration `c1a7e3f95b62` |
+| Flood waits stall the worker | 4.2 · §193 — `flood_sleep_threshold=0`, wait persisted to `cooldown_until` |
+| `sync_runs.prune` has no caller | 6.1 · §193 — called, plus a daily price heartbeat and migration `d2f8b6c41e93` |
+| Quarantine can never be marked seen | 5.1 · §193 — the action is on the *Refused* tab, by verdict |
+| A hand sale can be booked to the wrong buyer | 5.2 · §193 |
+| A paused run freezes the console | 5.3 · §193 |
+| One cache key serves three buyer queries | 5.4 · §193 |
+| Sales loads the whole ledger into the browser | 5.5 · §193 — the summary answers every tile |
+| Modal and Drawer have no focus trap | 5.6 · §193 — with the table's hotkeys suspended |
+
+**Still open — money and the worker**
+
+- [ ] **A duplicate refusal names no number, so it is read and dropped.** BOT - STAR answers a
+      number it already holds with `⚠️ ⚠️ Error, the number is already registered.` — which
+      `parse_event` reads as `duplicate` and which carries **no phone**, because the number is
+      only in the *preceding outgoing message*. `_apply` skips any event with no phone, so every
+      one of these is parsed and thrown away. Resolve the phone from the last outgoing message
+      in the same chat. Found 2026-09-08 against the operator's own chat export (SESSION §191).
+      *Small.*
+
+- [ ] **One long-lived Telethon client per connected account.** The half of 4.1 that could
+      not ship. `worker._run` calls `asyncio.run(func(payload))`, so each task gets a new event
+      loop that is closed when the task ends, and a Telethon client belongs to the loop that
+      created it — so a client cannot outlive one task. Doing it properly means running the
+      worker on a single persistent loop and submitting coroutines to it, which is a change to
+      the heart of the scheduler §187 has just stabilised. The per-account lock (§193) removes
+      the corruption risk in the meantime; what remains is the churn of a fresh client per
+      pass. *Large.*
+
+**Still open — prices**
+
+- [ ] **Parser edges:** `.5$` reads as 500 cents; `_quantity`'s fallback searches the whole
+      line against its own docstring; a `FULL` line with no amount is read as *delisted* rather
+      than *full*. **Small.**
+
+**Still open — the frontend** (both re-confirmed in the source, §194)
+
+- [ ] **The Hold/Release confirm dialog is dead code** — `confirm` is only ever set to `null`,
+      so the selection bar acts immediately, which is not what the code beside it claims.
+- [ ] **Reconcile-by-paste writes `source: "paste"`** — `app/web/src/api/client.ts:672,677` — a
+      word the sale vocabulary does not know, so those sales print a raw `paste` and fall into an
+      unmapped bucket. **Small.**
+
+**Built and unreachable** (endpoints with no caller): sale adjustments (`POST /sales/{id}/adjust`),
+inventory CSV export, price-alert acknowledgement, dead-task dismiss, offer transcripts, the
+reconciliation/decay/OTP reports, `GET /sell/recovery`, reset-a-setting-to-default, cancel a
+seller scan. **Served but never drawn:** `restart_required` on a site setting, a job's `enabled`
+flag, an account's `held_reason` and `cost_cents`, a seller's `cooldown_until`.
+
+---
+
 ## 🟠 Left open by the UI pass (SESSION §182)
 
 - [ ] **Twelve API routes are specified and absent** (audited 2026-09-07, §185, against the
@@ -383,6 +732,11 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       `Sold`, `Note` — 1,759px of columns in 1,369). Which columns give way is the operator's
       call; the options are per-column breakpoints, or narrowing `Country` (208px) and `Number`
       (212px), which buys back ~150px without losing a column.
+      **Worse since §195, deliberately and with the cost stated**: the *Account* column the
+      operator asked for adds **124px to each of these two tables** — 1,883px on the Sold tab.
+      It was not given a `hideBelow` breakpoint, because a column that disappears at the width
+      the operator actually works at is not the column they asked for. The *View* control hides
+      columns per table in the meantime, and this item is now the one to settle.
 - [ ] **The worker writes its lease id as the audit actor.** `worker.worker_id()` —
       `DESKTOP-IPQ2GLC:16368`, a hostname and a pid — is passed as `owner=` to the services,
       which write it to `audit.actor`. §182 translates it for display (*this app*), which is the
@@ -413,12 +767,19 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       **every machine re-clones or hard-resets afterwards**, or the next push restores the very
       commits removed. Procedure: [`kookeey/SECURITY.md`](kookeey/SECURITY.md#purging-history).
 
-- [!] **Rotate the vault passphrase** — the one in `SESSION.md` at `f3e3c49`. Not remotely
-      exploitable (no `.session`, `.db`, `vault/` or `.enc` file has ever been committed on any
-      branch — re-verified 2026-08-28 with `git log --all --diff-filter=A --name-only`), but it
-      should never have been written down. Rotate, then purge together with the item above.
+- [x] **Rotate the vault passphrase** — the one in `SESSION.md` at `f3e3c49`. **Done 2026-09-07
+      at 23:23**, by `scripts/rekey_vault.py`, after the old passphrase was lost. Not remotely
+      exploitable in the first place (no `.session`, `.db`, `vault/` or `.enc` file has ever been
+      committed on any branch — re-verified 2026-08-28 with
+      `git log --all --diff-filter=A --name-only`), but it should never have been written down.
+      **The line is still in history**, so it goes out with the purge above.
 
-- [ ] **A rotation should be one edit, not an inventory-wide repair.** The security identity
+- [ ] **A rotation should be one edit, not an inventory-wide repair.** *Half of this closed in
+      §190: the **probe** (`proxies._as_value`) resolves both halves at dial time now, so it can
+      no longer write `auth_failed` onto a working exit. The storage half below is untouched —
+      `importing._upsert_proxy` still calls `resolved_value()` before `get_or_create`
+      (`app/server/services/importing.py:1547`), so a rotation still means a repair pass.*
+      The security identity
       rotated again by 2026-08-31 and every exit on the desktop went `auth_failed` at once — the
       second total outage from the same cause. `SECURITY.md` says the security pass "is
       substituted at runtime and is never written back", but `importing._upsert_proxy` resolves
@@ -458,12 +819,14 @@ conversations table holds the latest scan only — the 388 was four scans of 97)
       and re-derive when it moves; or drop the cached column and parse on read, which costs a
       few thousand regex passes per reconcile and is probably cheap enough.
 
-- [ ] **140 BOT - STAR sales have no price, and never will.** Its confirmation names no amount
-      — the offer lives on an inline button, which is not message text and never reaches
-      `buyer_messages`. They are recorded `price_source = "unstated"` and read `—` rather than
-      `$0.00` (§102), and the average excludes them. The money was real: the bot's own button
-      said *You will get 0.32$*. Recovering it means capturing button labels into the record, or
-      pricing the sale from the offer at the time it was made — neither is done.
+- [~] **BOT - STAR's old sales have no price — the new ones do.** Its confirmation names no
+      amount: the offer lives on an inline button, which is not message text and never reached
+      `buyer_messages`. **§191 fixed that** — button labels are captured into the record and the
+      price on the button reaches the books, and it is working: on the second machine one
+      BOT - STAR sale now carries $0.35 while **144 older ones still read $0.00** (§194). The
+      remaining 144 fill in as their receipts come back, or all at once with one
+      `sync_seller_history(rescan="botstar")` — **which nothing runs automatically**. It is one
+      deliberate read per buyer, and it is the operator's to start.
 
 - [ ] **A marker is not an event, and nothing checks that they agree.** §100 gave TG GET's
       "Number verification expired.. Nothing was added to your balance.." a *marker*, which
@@ -1472,9 +1835,25 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
 
 ## 🔵 Open questions — need observation, not code
 
-- [!] **[Q13] The NewOne mini app.** Automated settlement stays off until its API is observed
-      rather than guessed (**D20**). The record now holds its channel and its bot's welcome
-      messages; the app itself is still unread.
+- [~] **[Q13] The NewOne mini app. Read on 2026-09-09 — and it cost nothing.** Their app is a
+      Vite build that ships its whole API in one bundle, so the backend, the auth exchange,
+      all thirty-three endpoints, the order book and their words for a refusal were readable
+      from the operator's own browser **with no account submitted and no sale spent**. Written
+      up in [`capture/newone-miniapp.md`](capture/newone-miniapp.md).
+
+      **The reading half is live.** `infra/miniapp/` is a transport beside `bot_chat`, and
+      `GET /orders` has been this buyer's price source since that day: **194 countries where
+      the channel gave 44**, with capacity, per-country delays and their `high_freeze_risk`
+      flag (which closes **[Q15]**).
+
+      **What is left for selling:** the event stream's frames, what a completed sale returns,
+      and the refusal envelopes on the wire. One real sale supplies all three. Automated
+      settlement stays off until then (**D20**) — and their sell screen is why:
+      *"Rejected accounts are deleted right away and can't be returned."*
+
+      *Superseded below: the paragraphs about a Chrome HAR were the plan until the bundle
+      turned out to answer the same question for free. `scripts/read_miniapp_capture.py`
+      still reads a HAR, and a HAR of one real sale is still the way to get the last three.*
 
       **Confirmed 2026-09-02 (§123), and it is the blocker on selling to the best-paying buyer
       for Eswatini and the Philippines.** Ninety days of conversation with

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from ...domain.errors import ValidationError
 from ...infra.models import AuditEvent
 from ...services import notifications, onboarding, proxies, reporting
 from ...worker import enqueue
@@ -19,6 +20,17 @@ from ..deps import db_session, require_operator, require_permission
 from ..schemas import AuditOut, NoticeOut, OnboardingOut, Page, ProxyHealthOut, TaskOut
 
 router = APIRouter(tags=["ops"])
+
+
+def _moment(value: str) -> datetime:
+    """A query-string date as a datetime, or a 422 that says what shape was wanted.
+
+    ``datetime.fromisoformat`` straight off the URL was a 500 on ``?from_=yesterday``.
+    """
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValidationError("Give the date as ISO-8601, like 2026-09-05T00:00:00Z.") from None
 
 
 @router.get("/onboarding", response_model=OnboardingOut)
@@ -51,8 +63,23 @@ def check_proxies(
 
 
 @router.get("/reports/dashboard", response_model=dict)
-def dashboard(session: Session = Depends(db_session), _: str = Depends(require_operator)) -> dict:
-    return reporting.dashboard(session)
+def dashboard(
+    tz_offset: int = 0,
+    seller: str = "",
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> dict:
+    """`tz_offset` is minutes to add to UTC to reach the operator's wall clock (Dhaka: 360).
+
+    Without it the server can only measure a rolling window, and a tile that says *today* has
+    to mean a calendar day or stop saying it (§199).
+
+    `seller` scopes the money the way `/sales` does: a phone, `here` for every account the app
+    still holds, or empty for every sale on the books. The screen sends the account it is
+    following, so its tiles and the Sales page they link to count the same population."""
+    return reporting.dashboard(
+        session, tz_offset_minutes=max(-840, min(840, tz_offset)), seller=seller.strip()
+    )
 
 
 @router.get("/reports/decay", response_model=dict)
@@ -101,9 +128,9 @@ def audit_log(
     if actor:
         stmt = stmt.where(AuditEvent.actor == actor)
     if from_:
-        stmt = stmt.where(AuditEvent.at >= datetime.fromisoformat(from_))
+        stmt = stmt.where(AuditEvent.at >= _moment(from_))
     if to:
-        stmt = stmt.where(AuditEvent.at <= datetime.fromisoformat(to))
+        stmt = stmt.where(AuditEvent.at <= _moment(to))
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(

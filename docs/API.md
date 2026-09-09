@@ -15,7 +15,7 @@ were remote, so exposing it later is a deployment change rather than a rewrite.
 | Lists | `{ "items": [...], "page": 1, "page_size": 50, "total": 107 }`. Single resources bare. |
 | Pagination | `?page=&page_size=` (max 200). The UI is a table with a count. |
 | Filtering | Explicit named parameters, repeatable for OR (`?country=th&country=br`). No filter DSL. |
-| Sorting | `?sort=-last_verified_at`, whitelisted fields only. |
+| Sorting | `?sort=-last_verified_at`, whitelisted fields only; an unknown key falls back to the endpoint's default rather than erroring. |
 | Time | ISO-8601 UTC with `Z`. The UI localises. |
 | Money | Integer cents plus currency, always. **No floats anywhere in the API** (**B12**). |
 | Phones | `phone` is E.164 digits without `+`; `phone_masked` (`90537…445`) accompanies it and is what the UI shows by default. |
@@ -127,6 +127,21 @@ GET    /accounts                 ?availability=&liveness=&disposition=&undisposi
                                  country — not the stored `availability`. It cannot be a
                                  WHERE clause, so the filtered set is evaluated in one batch
                                  and paged after; only a `sellable` account can be ready
+                                 A **sold** row carries its sale: `sold_at`, `sold_to`,
+                                 `sold_price_cents`, `sold_quoted_cents`, `sold_source`, the
+                                 verification fields — and `sold_by` / `sold_by_masked`, which
+                                 of the operator's own connected accounts sold it. This screen
+                                 has no account picker, so the row is the only place that can
+                                 be read. `null` where the offer names no seller; never guessed
+                                 `sort=` is whitelisted: `phone`, `imported_at`,
+                                 `last_verified_at`, `country_iso`, `availability`, `sold_at`.
+                                 `sold_at` is a correlated `max(sales.sold_at)` — the newest
+                                 sale per number, the one the row draws — so the Sold tab can
+                                 open on the newest sale rather than the newest *import*, and
+                                 order the whole set before paging it rather than reshuffling
+                                 a page chosen by another key. An unsold account has no date;
+                                 NULL sorts last under `-sold_at`. An unknown key falls back
+                                 to `imported_at` rather than erroring
 GET    /accounts/{phone}         account + last 20 events. *Not* offer history — the
                                  buyer a country is worth most to comes from
                                  /accounts/{phone}/readiness, separately
@@ -601,6 +616,13 @@ GET    /sales                    ?from=&to=&buyer=&country=&seller=&status=&pric
                                  must not read as "there are no sales".
                                  **`price_display` is `"not stated"`, never `"$0.00"`,** for a
                                  sale whose buyer named no amount
+                                 **`seller_label` / `seller_phone_masked` name the account it
+                                 was sold through** — one of the operator's own, from
+                                 `/profile`. The picker says this for the whole page; the row
+                                 says it per sale, which is the only reading that works with
+                                 *All accounts* chosen. `null` on both is the picker's third
+                                 choice — *not traceable to an account* — and is never guessed
+                                 at: same outer join, same refusal, as `earned_by`
                                  **Omitting `from` means all of it.** It used to mean the last
                                  30 days — the **C8** bug this module's own docstring says it
                                  exists to avoid — so the total silently shrank each day as
@@ -639,8 +661,27 @@ POST   /sales/{id}/adjust        {delta_cents, reason} — a signed row, never a
                                  No UI door since 2026-09-01: the Sales actions column is
                                  verify/unverify only, by request
 GET    /sales/export.csv         ?from=&to=&seller=   (no secrets; phones masked by default);
-                                 `seller` takes the list's shapes, so the file is the page
+                                 `seller` takes the list's shapes, so the file is the page —
+                                 and it carries `sold_by` beside `buyer` for the same reason,
+                                 a column the table shows and the file omits being a file that
+                                 describes a different window from the one it came from
 GET    /reports/reconciliation   sales without a sign-out, sign-outs without a sale
+GET    /reports/dashboard  ?tz_offset=&seller=  `seller` scopes the money exactly as
+                                 `/sales` does: a phone narrows to one connected account,
+                                 `here` is every account the app still holds, empty is every
+                                 sale on the books. It was always the last and said so
+                                 nowhere, while the chart beside the tiles asked for `here` —
+                                 so when an account was deleted, 809 of 941 sales stopped
+                                 being traceable and one screen reported $566.17 and $85.28
+                                 for the same thirty days. The screen sends the account it
+                                 follows                                             (§199)
+                           ?tz_offset=  minutes to **add** to UTC to reach the operator's
+                                 wall clock (Dhaka: 360), clamped to ±840. It decides where
+                                 *today* and *this week* begin. Without it the day is UTC's.
+                                 The tile said *today* and the query measured the last 24
+                                 hours, so five sales made the previous evening counted in
+                                 today's takings — 42 and $29.20 against 37 and $24.70, and
+                                 the gap widened through the day                     (§199)
 GET    /reports/dashboard        the tiles: sold today/week, unreviewed, money outstanding.
                                  `earned_*_cents` is what was **agreed** in the window;
                                  `verified_*_cents` is what the buyer has **confirmed**. The
@@ -679,8 +720,16 @@ PATCH  /sellers/{phone}          {label?, role?(prices|offers|both), active?} �
                                  which had no handle at all before
 POST   /sellers/{phone}/sync     → 202 task: re-check this account now (a whoami health
                                  check), recorded as its own sync run
-GET    /sellers/{phone}/sync-runs  ?page=&page_size=  this account's synchronisation history:
-                                 health checks, price pulls and scans it fed. Page[SyncRun]
+GET    /sellers/{phone}/sync-runs  ?kind=&exclude=&page=&page_size=  this account's
+                                 synchronisation history: health checks, price pulls and
+                                 scans it fed. Page[SyncRun]. `kind` and `exclude` are
+                                 comma-separated run kinds to keep or to drop. The price
+                                 cron books its run against whichever account it read
+                                 through, so it was 122 of one account's 160 runs, ten to
+                                 a page, and put the two health checks and four scans that
+                                 are about the account itself thirteen pages down. The
+                                 screen asks `exclude=price_sync` unless told otherwise
+                                                                                     (§197)
 POST   /sellers/{phone}/first-sync → 202 {tasks:[{id,kind,state,error}]}. Everything a freshly
                                  connected account needs, queued in one go: `seller_sync`,
                                  `seller_conversation_scan` (which also attaches the price
@@ -719,6 +768,18 @@ GET    /sellers/{phone}/dialogs  bots, channels and groups this account can alre
                                  and can be pinned directly. 409 when the session is no
                                  longer authorised — a real error the picker draws, not an
                                  empty list a reader mistakes for "no bots"           (B13)
+                                 **Dials Telegram** and enumerates up to 500 dialogs —
+                                 the most flood-wait-prone call in the app. Reserved for
+                                 a connect, which has no scan yet, and for an operator
+                                 who explicitly asks to re-read                      (§197)
+GET    /sellers/{phone}/reachable  the same answer, read off the **latest scan** instead
+                                 of Telegram: the stored conversations that are a bot, a
+                                 channel or a group, in `DialogOut` shape, bots first,
+                                 then channels and groups by size. Private chats are not
+                                 listed — neither a buyer nor a price feed can ever be
+                                 one. Nothing is dialled, so a screen may open it on a
+                                 tab click; the picker reads this and offers *Read from
+                                 Telegram* for the chat joined since the last scan (§197)
 POST   /sellers/{phone}/attach   {peer_id, key, display_name, …} → create a buyer from one
                                  of those dialogs, with its identity pinned from the start
 POST   /sellers/{phone}/disconnect  forget it locally, keeping its record for a reconnect;
@@ -747,7 +808,16 @@ GET    /sellers/{phone}/conversations              ?q=&type=&scan_id=&page=&page
                                  searchable, type-filterable per-conversation rows (metadata,
                                  with the scan's `details` record). The **latest scan's** rows
                                  unless `scan_id` names another — the table used to answer
-                                 with every scan's rows stacked, 4 × 97 = 388
+                                 with every scan's rows stacked, 4 × 97 = 388.
+                                 **Newest activity first**, chats with none trailing. It
+                                 ordered by `id DESC`, and rows are stored in Telegram's
+                                 own newest-first order, so reversing it opened page 1 on
+                                 the account's most ancient dead group                (§197)
+                                 `type=group` answers **group *and* supergroup**. That
+                                 split is Telegram's own history, not a distinction the
+                                 operator makes, and every count beside the filter has
+                                 always added them: asking for `group` alone answered
+                                 13 of the 38 the number promised                     (§197)
 GET    /sellers/{phone}/conversations/{id}/messages  ?limit=50&before=&q=  one page of that
                                      chat, **read live from Telegram**, newest first:
                                      {conversation_id, title, items:[{id, at, outgoing,
@@ -902,7 +972,8 @@ and it is refused for a sold account. Audited under `account.sessions_ended`.
 
 ```
 preview → confirm_token = HMAC(server_key, {account_id_set_hash, buyer_id, limit, issued_at})
-          TTL 5 minutes · single use · stored hashed on the run row
+          TTL 5 minutes · single use (a nonce, spent in `settings` so a restart inside
+          the window does not reopen it) · stored hashed on the run row
 ```
 
 The worker re-checks the set against the token before **every** sign-out (**B15**). Rejections

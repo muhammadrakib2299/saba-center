@@ -304,14 +304,31 @@ def _apply(session: Session, proxy: Proxy, result: ProxyProbe) -> ProxyHealth:
 
 
 def _as_value(proxy: Proxy) -> ProxyValue:
-    """The stored exit as the value object :func:`probe` takes, credentials included."""
+    """The stored exit as the value object :func:`probe` takes, credentials included.
+
+    Both halves are resolved exactly as ``build_credential`` resolves them for a real dial,
+    and for the same reason: **a probe that dials something the application never dials is
+    not a test of anything.**
+
+    It used to hand over ``proxy.username`` and the stored password verbatim. 211 of the 226
+    sidecars in this stock carry the literal ``KOOKEEY_AUTHPWD-<iso>-<session>`` template
+    rather than a password, so the sweep dialled a placeholder, was rejected, and wrote
+    ``auth_failed`` onto 208 exits the app itself would have reached — while the 15 sidecars
+    holding a real password were, near enough, the 14 that read ``reachable``.
+
+    The cost was not a wrong number on a screen. ``_apply`` trips the breaker on
+    ``auth_failed``, and the standing notice it raises has been read as *"the security
+    identity in .env is stale"* — sending the operator to rotate a credential that was
+    correct all along. Both resolvers are idempotent, so an already-resolved value and a
+    non-kookeey exit pass through untouched.
+    """
     return ProxyValue(
         kind=proxy.kind,
         host=proxy.host,
         port=proxy.port,
         rdns=bool(proxy.rdns),
-        username=proxy.username,
-        password=decrypt_password(proxy),
+        username=resolve_username(proxy.username, host=proxy.host),
+        password=resolve_password(decrypt_password(proxy)),
     )
 
 

@@ -481,6 +481,12 @@ function Shell() {
               <Route path="/activity" element={<ActivityPage />} />
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/profile/:phone" element={<AccountDetailPage />} />
+              {/* Each tab is a URL, so it can be linked, bookmarked, opened in a second
+                  window and reached with Back. The tab was component state, which meant
+                  every one of the four tabs was the same address: a reload dropped the
+                  operator back on Overview, Back left the page entirely, and there was no
+                  way to send anyone "look at this account's buyer history". */}
+              <Route path="/profile/:phone/:tab" element={<AccountDetailPage />} />
               <Route path="/account" element={<AccountPage />} />
               <Route
                 path="/users"

@@ -12,6 +12,7 @@
  * tab because it is a table of its own with its own filters (**D39**).
  */
 
+import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -21,6 +22,7 @@ import type {
   AccountConversation,
   BuyerChannelPostRow,
   BuyerMessageRow,
+  SellerHistory,
   SellerRow,
   SyncRun,
 } from "../../api/client";
@@ -35,7 +37,6 @@ import {
   Dropdown,
   EmptyState,
   ErrorState,
-  Grid,
   IconButton,
   MenuDivider,
   MenuItem,
@@ -49,7 +50,6 @@ import {
   SearchInput,
   Segmented,
   SkeletonText,
-  Stat,
   cx,
   downloadFile,
   money,
@@ -63,6 +63,37 @@ import { ConversationDrawer } from "./ConversationDrawer";
 import { EditSellerModal, SellerAvatar } from "./ProfilePage";
 
 type Tab = "overview" | "conversations" | "history" | "dialogs";
+
+/** The tab as it is spelled in the address bar. `overview` has no segment of its own, so
+ *  `/profile/+8801…` stays the account's address and the three others hang off it. */
+const TAB_PATH: Record<Tab, string> = {
+  overview: "",
+  conversations: "conversations",
+  history: "buyer-history",
+  dialogs: "bots-and-channels",
+};
+const TAB_OF_PATH = Object.fromEntries(
+  Object.entries(TAB_PATH).map(([tab, path]) => [path, tab as Tab]),
+) as Record<string, Tab>;
+
+/** A panel that meets the frame, in two shapes.
+ *
+ *  The same reasoning the Inventory table's `flush` panel already keeps: a 12px gutter of
+ *  app colour between a panel's own border and the rail reads as a misalignment rather than
+ *  as breathing room, and a rounded corner against the window's straight edge reads as a
+ *  mistake. So the radius, the outer border and the shadow all go — there is nothing left
+ *  for them to separate the panel from.
+ *
+ *  `FLUSH` is for a panel that *is* the window: it has no border at all, because the
+ *  topbar above it and the status strip below already draw one.
+ *
+ *  `SECTION` is for a panel stacked with others down a scrolling column: it keeps the
+ *  hairline underneath, which is the only thing dividing it from the next. The sides are
+ *  set with `border-x-0`/`border-t-0` rather than `border-0` because those are different
+ *  properties from `border-b` — `border-0` and `border-b` are the same one, and which of
+ *  the two wins is then down to the order Tailwind happened to emit them in. */
+const FLUSH = "rounded-none border-0 shadow-none";
+const SECTION = "rounded-none border-x-0 border-t-0 border-b border-line shadow-none";
 
 const STATE_TONE: Record<string, Tone> = {
   connected: "good",
@@ -85,7 +116,17 @@ export function AccountDetailPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
 
-  const [tab, setTab] = useState<Tab>("overview");
+  // The tab comes from the address, so it survives a reload, answers Back, and can be
+  // sent to somebody. An unknown segment falls back to Overview rather than drawing nothing.
+  const { tab: tabPath = "" } = useParams();
+  const tab: Tab = TAB_OF_PATH[tabPath] ?? "overview";
+  const setTab = (next: Tab) =>
+    navigate(`/profile/${encodeURIComponent(phone)}${TAB_PATH[next] ? `/${TAB_PATH[next]}` : ""}`);
+
+  // Which kind of chat the Conversations tab is showing. It lives here rather than inside
+  // that tab so the breakdown on Overview can open it already filtered — clicking *Bots 9*
+  // and landing on all 89 chats is a click that did nothing.
+  const [convType, setConvType] = useState("");
   const [reconnecting, setReconnecting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -253,17 +294,16 @@ export function AccountDetailPage() {
         }
       />
 
-      {/* px-3 to match `PageFill`'s p-3 below it. These were px-2 and p-3, and the tab
-          strip sits *outside* the scroll container while the content sits inside it, so
-          the two rows started at different x — 6px apart with the old centred wrappers,
-          4px apart without them. The tabs label the panels; they line up with them. */}
-      <div className="border-b border-line bg-surface px-3">
+      {/* No gutter. The page below is flush to the rail, the topbar and the right edge, so
+          a strip inset by 12px would be the one row that does not line up with anything.
+          Each button carries its own px-3, so the first label still stands off the edge. */}
+      <div className="border-b border-line bg-surface">
         <div className="flex items-center gap-0.5 overflow-x-auto scroll-x">
           {([
             { value: "overview", label: "Overview", icon: <Icon.Dashboard size={13} {...ICON} /> },
             { value: "conversations", label: "Conversations", icon: <Icon.MessageSquare size={13} {...ICON} />, count: data?.conversations },
-            { value: "history", label: "Buyer history", icon: <Icon.History size={13} {...ICON} />, count: data ? data.history_messages + data.history_posts : undefined },
-            { value: "dialogs", label: "Bots & channels", icon: <Icon.Link size={13} {...ICON} /> },
+            { value: "history", label: "Buyer history", icon: <Icon.History size={13} {...ICON} />, count: data?.history_messages },
+            { value: "dialogs", label: "Bots & channels", icon: <Icon.Link size={13} {...ICON} />, count: data ? data.bots + data.groups + data.channels : undefined },
           ] as const).map((entry) => {
             const active = tab === entry.value;
             return (
@@ -290,11 +330,18 @@ export function AccountDetailPage() {
         </div>
       </div>
 
-      <PageFill className="scroll-area">
-        <div className="flex flex-col gap-3">
-          {seller.isLoading && <SkeletonText lines={10} />}
+      {/* `flush`, and each tab decides its own height.
+          Overview is a column of sections that scrolls; the three table tabs are one panel
+          filling the window and scrolling inside itself, which is what makes the page feel
+          like an application rather than a document — the toolbar, the column headers and
+          the pager stay put while only the rows move. */}
+      <PageFill flush className={tab === "overview" ? "scroll-area" : undefined}>
+        <div className={cx("flex min-h-0 flex-col", tab === "overview" ? undefined : "h-full")}>
+          {seller.isLoading && <div className="p-3"><SkeletonText lines={10} /></div>}
           {seller.isError && !(seller.error instanceof ApiError && seller.error.problem.status === 404) && (
-            <ErrorState error={seller.error} onRetry={() => seller.refetch()} />
+            <div className="p-3">
+              <ErrorState error={seller.error} onRetry={() => seller.refetch()} />
+            </div>
           )}
           {data && tab === "overview" && (
             <OverviewTab
@@ -302,14 +349,22 @@ export function AccountDetailPage() {
               onReconnect={() => setReconnecting(true)}
               onSyncNow={() => sync.mutate()}
               syncing={sync.isPending}
-              onConversations={() => setTab("conversations")}
+              onConversations={(type) => {
+                setConvType(type ?? "");
+                setTab("conversations");
+              }}
               onImportHistory={() => importHistory.mutate()}
               importing={importHistory.isPending}
               onHistory={() => setTab("history")}
             />
           )}
           {data && tab === "conversations" && (
-            <ConversationsTab phone={phone} onReconnect={() => setReconnecting(true)} />
+            <ConversationsTab
+              phone={phone}
+              type={convType}
+              onType={setConvType}
+              onReconnect={() => setReconnecting(true)}
+            />
           )}
           {data && tab === "history" && (
             <HistoryTab
@@ -319,8 +374,25 @@ export function AccountDetailPage() {
             />
           )}
           {data && tab === "dialogs" && (
-            <Panel title="Bots, channels and groups this account can reach" icon={<Icon.Link size={13} {...ICON} />} rise={1}>
-              <DialogPicker phone={phone} onReconnect={() => setReconnecting(true)} />
+            <Panel
+              title="Bots, channels and groups this account can reach"
+              hint="Add a bot as a buyer, or attach a channel as one buyer's price feed"
+              icon={<Icon.Link size={13} {...ICON} />}
+              rise={1}
+              fill
+              className={FLUSH}
+            >
+              {/* `source="stored"` — the same chats the Conversations tab beside this one
+                  draws, minus the private ones, with the two actions this screen is for.
+                  Opening a tab must not dial Telegram, and `bounded={false}` lets the list
+                  use the page instead of scrolling inside a 360px window on a screen that
+                  was two thirds empty below it. */}
+              <DialogPicker
+                phone={phone}
+                source="stored"
+                bounded={false}
+                onReconnect={() => setReconnecting(true)}
+              />
             </Panel>
           )}
         </div>
@@ -393,22 +465,19 @@ function OverviewTab({
   onReconnect: () => void;
   onSyncNow: () => void;
   syncing: boolean;
-  onConversations: () => void;
+  /** Open the Conversations tab, optionally on one kind of chat. */
+  onConversations: (type?: string) => void;
   onImportHistory: () => void;
   importing: boolean;
   onHistory: () => void;
 }) {
-  // Which buyers this account has actually been seen to reach — the same observed join
-  // the Buyers page draws, filtered to this one account. Real, or absent.
-  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
-  const reached = (buyers.data ?? []).filter((buyer) =>
-    buyer.sources.some((source) => source.phone === seller.phone),
-  );
-  const feedsOf = new Map(seller.buyers_reached.map((buyer) => [buyer.key, buyer.price_feeds]));
-
   return (
-    <div className="flex flex-col gap-3">
-      <Panel bodyClassName="p-4" rise={1}>
+    // No gaps: the sections divide themselves with a hairline and run the full width, which
+    // is what a desktop application looks like. Floating cards on a coloured background is a
+    // web page, and the 12px of app colour between each card and the rail was the only thing
+    // separating this page from the window it lives in.
+    <div className="flex flex-col">
+      <Panel bodyClassName="p-4" rise={1} className={SECTION}>
         <div className="flex flex-wrap items-center gap-4">
           <SellerAvatar seller={seller} size={64} />
           <div className="min-w-0 flex-1">
@@ -442,15 +511,18 @@ function OverviewTab({
         </div>
       </Panel>
 
-      <Grid cols={4}>
-        <Stat label="Chats" value={seller.dialogs.total ?? seller.conversations} icon={<Icon.MessageSquare size={14} {...ICON} />} />
-        <Stat label="Bots" value={seller.bots} icon={<Icon.Buyers size={14} {...ICON} />} />
-        <Stat label="Groups" value={seller.groups} icon={<Icon.Users size={14} {...ICON} />} />
-        <Stat label="Channels" value={seller.channels} icon={<Icon.Megaphone size={14} {...ICON} />} />
-      </Grid>
+      <ChatBreakdown seller={seller} onOpen={onConversations} />
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <Panel title="Health" icon={<Icon.Verify size={13} {...ICON} />} rise={2}>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
+        <Panel
+          title="Health"
+          icon={<Icon.Verify size={13} {...ICON} />}
+          rise={2}
+          // `border-x-0` zeroes the width, not the colour, so restoring the right edge at
+          // `lg` needs no colour utility — `.panel`'s own `1px solid var(--c-line)` is
+          // still there underneath.
+          className={cx(SECTION, "lg:border-r")}
+        >
           <Row label="Status">
             <span className="flex items-center gap-1.5">
               <Pill size="sm" kind="plain" dot tone={STATE_TONE[seller.state] ?? "neutral"} value={seller.state.replace(/_/g, " ")} />
@@ -459,8 +531,22 @@ function OverviewTab({
           </Row>
           <Row label="Last checked">{seller.last_check_at ? <RelativeTime value={seller.last_check_at} /> : "never"}</Row>
           <Row label="Next check">{seller.state === "connected" && seller.next_sync_at ? <RelativeTime value={seller.next_sync_at} /> : "—"}</Row>
-          <Row label="Unread">{seller.dialogs.unread ?? "—"}</Row>
-          <Row label="Archived">{seller.dialogs.archived ?? "—"}</Row>
+          {/* How many chats, not how many messages inside them.
+              This read **47,928** — of which 24,012 were one university department
+              supergroup and 15,304 an archived bus group, neither of which this account
+              exists to read. *41 chats* is the same truth at a size a person can hold, with
+              the total behind it for anyone who wants it. */}
+          <Row label="Unread">
+            {seller.dialogs.unread_chats ? (
+              <span title={`${(seller.dialogs.unread ?? 0).toLocaleString()} messages in total`}>
+                {seller.dialogs.unread_chats.toLocaleString()}{" "}
+                {seller.dialogs.unread_chats === 1 ? "chat" : "chats"}
+              </span>
+            ) : (
+              <span className="text-faint">none</span>
+            )}
+          </Row>
+          <Row label="Archived">{seller.dialogs.archived || <span className="text-faint">none</span>}</Row>
           {seller.last_error && (
             <Callout tone={seller.state === "needs_reconnect" ? "warn" : "bad"} compact className="mt-2">
               {seller.last_error}
@@ -468,153 +554,209 @@ function OverviewTab({
           )}
         </Panel>
 
-        <Panel
-          title="Buyers it reaches"
-          hint={reached.length ? String(reached.length) : undefined}
-          icon={<Icon.Buyers size={13} {...ICON} />}
-          rise={3}
-          busy={buyers.isFetching}
-          bodyClassName={reached.length ? "p-0" : undefined}
-        >
-          {buyers.isLoading ? (
-            <SkeletonText lines={3} />
-          ) : reached.length === 0 ? (
-            <EmptyState
-              title="No buyer found in this account's chats yet"
-              hint="Scan its conversations and any buyer bot it talks to appears here."
-              icon={<Icon.Buyers size={16} {...ICON} />}
-              compact
-              action={
-                <Button size="sm" onClick={onConversations}>
-                  <Icon.MessageSquare size={11} {...ICON} />
-                  Conversations
-                </Button>
-              }
-            />
-          ) : (
-            <ul>
-              {reached.map((buyer) => (
-                <li key={buyer.key} className="flex items-center gap-2.5 border-b border-line px-3 py-2 last:border-0">
-                  <Icon.Buyers size={14} {...ICON} className="shrink-0 text-faint" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[12.5px] font-medium text-ink">{buyer.display_name}</p>
-                    <p className="truncate text-[11px] text-faint">{buyer.bot_handle}</p>
-                  </div>
-                  <span className="text-[11.5px] font-mono tabular-nums text-muted">
-                    {buyer.price_countries > 0
-                      ? `${buyer.price_countries} ${buyer.price_countries === 1 ? "country" : "countries"}`
-                      : "no prices yet"}
-                  </span>
-                  {(feedsOf.get(buyer.key) ?? 0) > 0 && (
-                    <Pill size="sm" kind="plain" tone="info" value="price feed" title="A price channel of this buyer is read through this account" />
-                  )}
-                  <Pill size="sm" kind="plain" dot tone={buyer.active ? "good" : "neutral"} value={buyer.active ? "active" : "inactive"} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
+        <BuyersPanel
+          seller={seller}
+          onConversations={onConversations}
+          onImportHistory={onImportHistory}
+          importing={importing}
+          onHistory={onHistory}
+        />
       </div>
-
-      <HistorySummaryPanel
-        phone={seller.phone}
-        onImport={onImportHistory}
-        importing={importing}
-        onOpen={onHistory}
-      />
 
       <SyncHistoryPanel phone={seller.phone} onSyncNow={onSyncNow} syncing={syncing} />
     </div>
   );
 }
 
-/* ============================================================ buyer history */
+/* ---------------------------------------------------------------- the chat breakdown */
 
-/** What is on record for this account, per buyer and per channel — and the one button that
- *  brings it up to date. The history itself is a tab of its own. */
-function HistorySummaryPanel({
-  phone,
-  onImport,
+/** What this account's chat list is made of, and a way into each part of it.
+ *
+ *  Four full-height `Stat` tiles said *Chats · Bots · Groups · Channels* in numbers 28px
+ *  tall, cost a whole row of the screen, restated the account card on the page before it,
+ *  and led nowhere — the Conversations tab already draws the same figures over a table you
+ *  can act on. This is the same facts at a size that matches what they are worth, plus the
+ *  *People* count that was missing, and each one opens that table filtered to itself.
+ */
+function ChatBreakdown({ seller, onOpen }: { seller: SellerRow; onOpen: (type?: string) => void }) {
+  const d = seller.dialogs ?? {};
+  const facts: { label: string; value: number; type?: string; icon: ReactNode }[] = [
+    { label: "Chats", value: seller.conversations || d.total || 0, icon: <Icon.MessageSquare size={12} {...ICON} /> },
+    { label: "People", value: d.private ?? 0, type: "person", icon: <Icon.Users size={12} {...ICON} /> },
+    { label: "Bots", value: d.bots ?? 0, type: "bot", icon: <Icon.Buyers size={12} {...ICON} /> },
+    { label: "Groups", value: d.groups ?? 0, type: "group", icon: <Icon.Users size={12} {...ICON} /> },
+    { label: "Channels", value: d.channels ?? 0, type: "channel", icon: <Icon.Megaphone size={12} {...ICON} /> },
+  ];
+  const nothing = facts.every((fact) => !fact.value);
+
+  return (
+    <div className="panel rise rise-1 overflow-hidden rounded-none border-x-0 border-t-0 shadow-none">
+      <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-3 lg:grid-cols-5">
+        {facts.map((fact) => (
+          <button
+            key={fact.label}
+            type="button"
+            onClick={() => onOpen(fact.type)}
+            className="press group flex items-center gap-2.5 bg-surface px-3.5 py-2.5 text-left transition-colors hover:bg-sunken"
+            title={fact.type ? `Open the Conversations tab, showing only ${fact.label.toLowerCase()}` : "Open the Conversations tab"}
+          >
+            <span className="text-faint transition-colors group-hover:text-accent">{fact.icon}</span>
+            <span className="min-w-0">
+              <span className="block font-mono text-[16px] font-semibold leading-none tabular-nums text-ink">
+                {fact.value.toLocaleString()}
+              </span>
+              <span className="mt-1 block text-[10.5px] font-medium uppercase tracking-wide text-faint">
+                {fact.label}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+      {nothing && (
+        <p className="border-t border-line bg-surface px-3.5 py-2 text-[11.5px] text-muted">
+          This account's chats have not been read yet. The list re-reads itself every hour — or
+          press <strong className="font-medium text-ink">Rescan</strong> on the Conversations tab.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------- the buyers panel */
+
+/** Every buyer this account reaches, and what it has on record with each of them.
+ *
+ *  Two panels used to say this. *Buyers it reaches* listed the four buyers with their country
+ *  counts; *Buyer history on record*, a screen below, listed the same four buyers with their
+ *  message counts and the price channels underneath. Either one alone answers half of "is
+ *  this account earning through this buyer", so the operator read both and joined them by
+ *  eye. One row per buyer carries all of it.
+ */
+function BuyersPanel({
+  seller,
+  onConversations,
+  onImportHistory,
   importing,
-  onOpen,
+  onHistory,
 }: {
-  phone: string;
-  onImport: () => void;
+  seller: SellerRow;
+  onConversations: (type?: string) => void;
+  onImportHistory: () => void;
   importing: boolean;
-  onOpen: () => void;
+  onHistory: () => void;
 }) {
+  const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers() });
   const history = useQuery({
-    queryKey: ["seller-history", phone],
-    queryFn: () => api.sellerHistory(phone),
+    queryKey: ["seller-history", seller.phone],
+    queryFn: () => api.sellerHistory(seller.phone),
     refetchInterval: 15_000,
   });
-  const data = history.data;
-  const empty = !data || (data.buyers.length === 0 && data.channels.length === 0);
+
+  // Reached is the *observed* join the Buyers page draws, filtered to this account — never an
+  // assumption. The record is what those chats have actually said.
+  const reached = (buyers.data ?? []).filter((buyer) =>
+    buyer.sources.some((source) => source.phone === seller.phone),
+  );
+  const feedsOf = new Map(seller.buyers_reached.map((buyer) => [buyer.key, buyer.price_feeds]));
+  const recordOf = new Map((history.data?.buyers ?? []).map((row) => [row.key, row]));
+  const channels = history.data?.channels ?? [];
+
+  // A buyer with a record but no proven route still belongs on the list: the route is proved
+  // by a scan, and a record is proof enough that the two have spoken.
+  const extra = (history.data?.buyers ?? []).filter(
+    (row) => !reached.some((buyer) => buyer.key === row.key),
+  );
+  const empty = reached.length === 0 && extra.length === 0 && channels.length === 0;
+  const loading = buyers.isLoading || history.isLoading;
+  const nothingOnRecord = !history.data || history.data.messages === 0;
 
   return (
     <Panel
-      title="Buyer history on record"
+      title="Buyers and price feeds"
       hint={
-        data && !empty
-          ? `${data.messages.toLocaleString()} ${data.messages === 1 ? "message" : "messages"} · ${data.posts.toLocaleString()} ${data.posts === 1 ? "post" : "posts"}`
+        history.data && (history.data.messages || history.data.posts)
+          ? `${history.data.messages.toLocaleString()} ${history.data.messages === 1 ? "message" : "messages"} · ${history.data.posts.toLocaleString()} ${history.data.posts === 1 ? "post" : "posts"} on record`
           : undefined
       }
-      icon={<Icon.History size={13} {...ICON} />}
-      rise={4}
-      busy={history.isFetching}
+      icon={<Icon.Buyers size={13} {...ICON} />}
+      rise={3}
+      className={SECTION}
+      busy={buyers.isFetching || history.isFetching}
       bodyClassName={empty ? undefined : "p-0"}
       actions={
         <>
           {!empty && (
-            <Button size="sm" variant="ghost" onClick={onOpen}>
+            <Button size="sm" variant="ghost" onClick={onHistory}>
               <Icon.OpenExternal size={11} {...ICON} />
-              Open
+              Open the record
             </Button>
           )}
-          <Button size="sm" loading={importing} onClick={onImport}>
+          <Button size="sm" loading={importing} onClick={onImportHistory}>
             <Icon.Refresh size={11} {...ICON} />
-            {empty ? `Import ${data?.days ?? 90} days` : "Update"}
+            {nothingOnRecord ? `Import ${history.data?.days ?? 90} days` : "Update"}
           </Button>
         </>
       }
+      footer={
+        history.data && !empty ? (
+          <span className="text-[10.5px] text-faint">
+            {history.data.synced_at ? (
+              <>
+                Record brought up to date <RelativeTime value={history.data.synced_at} /> · topped up
+                every {everyWord(history.data.every_seconds)}
+              </>
+            ) : (
+              "The record has not been read yet"
+            )}
+          </span>
+        ) : undefined
+      }
     >
-      {history.isLoading ? (
-        <SkeletonText lines={3} />
+      {loading ? (
+        <SkeletonText lines={4} />
       ) : history.isError ? (
         <ErrorState error={history.error} onRetry={() => history.refetch()} />
       ) : empty ? (
         <EmptyState
-          title="Nothing on record yet"
-          hint={`The last ${data?.days ?? 90} days of what each buyer's bot said to this account, and every post in the price channels it follows, are read on connect and kept here.`}
-          icon={<Icon.History size={16} {...ICON} />}
+          title="No buyer found in this account's chats yet"
+          hint="Scan its conversations and any buyer bot it talks to appears here, with everything that bot has said on record."
+          icon={<Icon.Buyers size={16} {...ICON} />}
           compact
+          action={
+            <Button size="sm" onClick={() => onConversations("bot")}>
+              <Icon.MessageSquare size={11} {...ICON} />
+              Look at its bots
+            </Button>
+          }
         />
       ) : (
         <ul>
-          {data.buyers.map((buyer) => (
-            <li key={buyer.key} className="flex items-center gap-2.5 border-b border-line px-3 py-2 last:border-0">
-              <Icon.Buyers size={14} {...ICON} className="shrink-0 text-faint" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[12.5px] font-medium text-ink">{buyer.display_name}</p>
-                <p className="truncate text-[11px] text-faint">
-                  {buyer.messages.toLocaleString()} {buyer.messages === 1 ? "message" : "messages"}
-                  {buyer.oldest_at && (
-                    <>
-                      {" · since "}
-                      <RelativeTime value={buyer.oldest_at} />
-                    </>
-                  )}
-                </p>
-              </div>
-              <span className="flex items-center gap-1">
-                {buyer.sold > 0 && <Pill size="sm" kind="plain" tone="good" value={`${buyer.sold} sold`} />}
-                {buyer.received > 0 && <Pill size="sm" kind="plain" tone="info" value={`${buyer.received} received`} />}
-                {buyer.rejected > 0 && <Pill size="sm" kind="plain" tone="bad" value={`${buyer.rejected} refused`} />}
-              </span>
-            </li>
+          {reached.map((buyer) => (
+            <BuyerLine
+              key={buyer.key}
+              name={buyer.display_name}
+              handle={buyer.bot_handle}
+              countries={buyer.price_countries}
+              feed={(feedsOf.get(buyer.key) ?? 0) > 0}
+              active={buyer.active}
+              record={recordOf.get(buyer.key)}
+              onOpen={onHistory}
+            />
           ))}
-          {data.channels.map((channel) => (
-            <li key={channel.id} className="flex items-center gap-2.5 border-b border-line px-3 py-2 last:border-0">
+          {extra.map((row) => (
+            <BuyerLine
+              key={row.key}
+              name={row.display_name}
+              handle="on record — no route proved by a scan yet"
+              countries={null}
+              feed={false}
+              active={null}
+              record={row}
+              onOpen={onHistory}
+            />
+          ))}
+          {channels.map((channel) => (
+            <li key={`c${channel.id}`} className="row-hover flex items-center gap-2.5 border-b border-line px-3 py-2 last:border-0">
               <Icon.Megaphone size={14} {...ICON} className="shrink-0 text-faint" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12.5px] font-medium text-ink">{channel.title || channel.buyer_name}</p>
@@ -629,26 +771,81 @@ function HistorySummaryPanel({
                   )}
                 </p>
               </div>
-              <span className="text-[11.5px] font-mono tabular-nums text-muted">
+              <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-muted">
                 {channel.prices.toLocaleString()} {channel.prices === 1 ? "price" : "prices"}
               </span>
             </li>
           ))}
-          <li className="px-3 py-1.5 text-[10.5px] text-faint">
-            {data.synced_at ? (
-              <>
-                Last brought up to date <RelativeTime value={data.synced_at} /> · topped up every{" "}
-                {everyWord(data.every_seconds)}
-              </>
-            ) : (
-              "Not brought up to date yet"
-            )}
-          </li>
         </ul>
       )}
     </Panel>
   );
 }
+
+/** One buyer: who it is, what it quotes, and what it has actually done with this account. */
+function BuyerLine({
+  name,
+  handle,
+  countries,
+  feed,
+  active,
+  record,
+  onOpen,
+}: {
+  name: string;
+  handle: string;
+  countries: number | null;
+  feed: boolean;
+  active: boolean | null;
+  record: SellerHistory["buyers"][number] | undefined;
+  onOpen: () => void;
+}) {
+  return (
+    <li className="row-hover flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line px-3 py-2 last:border-0">
+      <Icon.Buyers size={14} {...ICON} className="shrink-0 text-faint" />
+      <div className="min-w-[150px] flex-1">
+        <p className="truncate text-[12.5px] font-medium text-ink">{name}</p>
+        <p className="truncate text-[11px] text-faint">
+          {handle}
+          {record ? (
+            <>
+              {" · "}
+              <button className="press hover:text-accent hover:underline" onClick={onOpen}>
+                {record.messages.toLocaleString()} on record
+              </button>
+              {record.oldest_at && (
+                <>
+                  {" since "}
+                  <RelativeTime value={record.oldest_at} />
+                </>
+              )}
+            </>
+          ) : (
+            " · nothing on record yet"
+          )}
+        </p>
+      </div>
+      <span className="flex shrink-0 items-center gap-1">
+        {record && record.sold > 0 && <Pill size="sm" kind="plain" tone="good" value={`${record.sold} sold`} />}
+        {record && record.received > 0 && <Pill size="sm" kind="plain" tone="info" value={`${record.received} received`} />}
+        {record && record.rejected > 0 && <Pill size="sm" kind="plain" tone="bad" value={`${record.rejected} refused`} />}
+      </span>
+      {countries !== null && (
+        <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-muted">
+          {countries > 0 ? `${countries} ${countries === 1 ? "country" : "countries"}` : "no prices yet"}
+        </span>
+      )}
+      {feed && (
+        <Pill size="sm" kind="plain" tone="info" value="price feed" title="A price channel of this buyer is read through this account" />
+      )}
+      {active !== null && (
+        <Pill size="sm" kind="plain" dot tone={active ? "good" : "neutral"} value={active ? "active" : "inactive"} />
+      )}
+    </li>
+  );
+}
+
+/* ============================================================ buyer history */
 
 const HISTORY_ROWS = 50;
 
@@ -688,6 +885,10 @@ const KIND_TONE: Record<string, Tone> = {
   balance: "neutral",
 };
 
+/** Every meaning the parser can write, in the order they matter to a person reading a day's
+ *  worth. `full` and `secret_required` had a label and a colour in the two maps above but no
+ *  entry here, so 17 of this account's messages could be seen only by scrolling past 2,370
+ *  others — the filter could not be asked for them. */
 const KIND_OPTIONS = [
   { value: "", label: "Everything" },
   { value: "sold", label: "Credited" },
@@ -695,8 +896,10 @@ const KIND_OPTIONS = [
   { value: "rejected", label: "Refused" },
   { value: "frozen", label: "Frozen" },
   { value: "blocked", label: "Blocked" },
-  { value: "code_requested", label: "Code asked" },
+  { value: "full", label: "Country full" },
   { value: "duplicate", label: "Duplicate" },
+  { value: "code_requested", label: "Code asked" },
+  { value: "secret_required", label: "Password asked" },
   { value: "balance", label: "Balance" },
 ] as const;
 
@@ -762,8 +965,10 @@ function HistoryTab({ phone, onImport, importing }: { phone: string; onImport: (
       hint={total ? total.toLocaleString() : undefined}
       icon={<Icon.History size={13} {...ICON} />}
       rise={1}
+      fill
+      className={FLUSH}
       busy={active.isFetching}
-      bodyClassName="p-0"
+      bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
       actions={
         <Button size="sm" loading={importing} onClick={onImport}>
           <Icon.Refresh size={11} {...ICON} />
@@ -771,7 +976,7 @@ function HistoryTab({ phone, onImport, importing }: { phone: string; onImport: (
         </Button>
       }
     >
-      <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-2">
         <Segmented
           value={view}
           onChange={(next) => { setView(next); setPage(1); }}
@@ -833,7 +1038,7 @@ function HistoryTab({ phone, onImport, importing }: { phone: string; onImport: (
           }
         />
       ) : view === "messages" ? (
-        <div className="overflow-x-auto">
+        <div className="scroll-area min-h-0 flex-1">
           <table className="w-full border-collapse text-[12.5px]" style={{ minWidth: 720 }}>
             <thead className="thead sticky top-0">
               <tr>
@@ -852,7 +1057,7 @@ function HistoryTab({ phone, onImport, importing }: { phone: string; onImport: (
           </table>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="scroll-area min-h-0 flex-1">
           <table className="w-full border-collapse text-[12.5px]" style={{ minWidth: 720 }}>
             <thead className="thead sticky top-0">
               <tr>
@@ -872,7 +1077,7 @@ function HistoryTab({ phone, onImport, importing }: { phone: string; onImport: (
       )}
 
       {total > HISTORY_ROWS && (
-        <div className="border-t border-line px-3 py-2">
+        <div className="shrink-0 border-t border-line px-3 py-2">
           <Pagination page={page} pages={pages} total={total} onPage={setPage} pageSize={HISTORY_ROWS} unit={view === "messages" ? "message" : "post"} />
         </div>
       )}
@@ -897,12 +1102,14 @@ function MessageRow({ row }: { row: BuyerMessageRow }) {
         )}
       </td>
       <td className="px-3 py-2">
-        {/* The whole message, not the first two lines of it.
-            A buyer's balance reply is a dozen lines of account id, rank, counts and two
-            balances, and the clamp cut it at "Account ID" — so the column that exists to
-            show what the buyer said showed the part that says nothing. These rows are
-            already `align-top`, so a long one grows its own row and leaves the rest alone. */}
-        <span className="whitespace-pre-wrap break-words text-ink">{row.text}</span>
+        {/* Folded to six lines, and opened by clicking it.
+            A two-line clamp cut a balance reply at "Account ID", which is the half that says
+            nothing — so the clamp came off entirely, and one reply then filled the screen.
+            Both are the same mistake from opposite ends: the column has to show enough of a
+            long message to recognise it, and still let the eye reach the next row. Six lines
+            clears every balance header this app has seen; anything longer says so and opens
+            in place. */}
+        <MessageText text={row.text} />
         {row.event_phone && (
           // The number a message is about is a row in Inventory; the link opens it there.
           <Link
@@ -918,6 +1125,30 @@ function MessageRow({ row }: { row: BuyerMessageRow }) {
         {row.price_cents !== null ? money(row.price_cents) : <span className="text-faint">—</span>}
       </td>
     </tr>
+  );
+}
+
+/** A message body that folds. Six lines by default, the whole thing on a click — and the
+ *  cursor and the hint only appear when there is in fact something folded away. */
+function MessageText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.split("\n").length > 6 || text.length > 420;
+  if (!long) return <span className="whitespace-pre-wrap break-words text-ink">{text}</span>;
+  return (
+    <button
+      type="button"
+      className="press block w-full text-left"
+      onClick={() => setOpen((was) => !was)}
+      title={open ? "Fold this message" : "Show the whole message"}
+    >
+      <span className={cx("block whitespace-pre-wrap break-words text-ink", !open && "line-clamp-6")}>
+        {text}
+      </span>
+      <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-faint hover:text-accent">
+        <Icon.ChevronDown size={10} {...ICON} className={open ? "rotate-180" : undefined} />
+        {open ? "Show less" : "Show the whole message"}
+      </span>
+    </button>
   );
 }
 
@@ -952,23 +1183,42 @@ function PostRow({ row }: { row: BuyerChannelPostRow }) {
 
 /* ============================================================ conversations */
 
+/** *Groups* covers supergroups too. Telegram's split between the two is its own history,
+ *  not something an operator scanning a chat list cares about, and every count beside this
+ *  filter — the breakdown on Overview, the picker's *Group* tab — has always added them
+ *  together. A separate *Supergroups* chip meant clicking *Groups 38* showed 13. */
 const TYPE_OPTIONS = [
   { value: "", label: "All" },
   { value: "person", label: "People" },
   { value: "bot", label: "Bots" },
   { value: "group", label: "Groups" },
-  { value: "supergroup", label: "Supergroups" },
   { value: "channel", label: "Channels" },
 ] as const;
 
 const PAGE_SIZE = 50;
 
-function ConversationsTab({ phone, onReconnect }: { phone: string; onReconnect: () => void }) {
+function ConversationsTab({
+  phone,
+  type,
+  onType,
+  onReconnect,
+}: {
+  phone: string;
+  type: string;
+  onType: (next: string) => void;
+  onReconnect: () => void;
+}) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [q, setQ] = useState("");
-  const [type, setType] = useState("");
   const [page, setPage] = useState(1);
+  const setType = (next: string) => {
+    onType(next);
+    setPage(1);
+  };
+  // Arriving from the breakdown with a filter already set must not leave the pager on a page
+  // that filter does not have.
+  useEffect(() => setPage(1), [type]);
   const [open, setOpen] = useState<AccountConversation | null>(null);
 
   const scan = useQuery({
@@ -1018,8 +1268,12 @@ function ConversationsTab({ phone, onReconnect }: { phone: string; onReconnect: 
         hint={total ? total.toLocaleString() : undefined}
         icon={<Icon.MessageSquare size={13} {...ICON} />}
         rise={1}
+        fill
+        className={FLUSH}
         busy={conversations.isFetching || running}
-        bodyClassName="p-0"
+        // A flex column that does not scroll itself: the toolbar and the pager stay put and
+        // only the rows move, which is the difference between an application and a document.
+        bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
         actions={
           <Button size="sm" loading={rescan.isPending || running} disabled={running} onClick={() => rescan.mutate()}>
             <Icon.Refresh size={11} {...ICON} />
@@ -1027,14 +1281,14 @@ function ConversationsTab({ phone, onReconnect }: { phone: string; onReconnect: 
           </Button>
         }
       >
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-2">
           <SearchInput
             value={q}
             onChange={(next) => { setQ(next); setPage(1); }}
             placeholder="Find a chat"
             className="w-56"
           />
-          <Segmented value={type} onChange={(next) => { setType(next); setPage(1); }} options={TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} size="sm" />
+          <Segmented value={type} onChange={setType} options={TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} size="sm" />
           <span className="ml-auto flex items-center gap-2">
             {scan.data?.finished_at && !running && (
               <span className="text-[10.5px] text-faint" title="The chat list is re-read every hour on its own; Rescan reads it now.">
@@ -1073,7 +1327,7 @@ function ConversationsTab({ phone, onReconnect }: { phone: string; onReconnect: 
             }
           />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="scroll-area min-h-0 flex-1">
             <table className="w-full border-collapse text-[12.5px]" style={{ minWidth: 680 }}>
               <thead className="thead sticky top-0">
                 <tr>
@@ -1095,7 +1349,7 @@ function ConversationsTab({ phone, onReconnect }: { phone: string; onReconnect: 
         )}
 
         {total > PAGE_SIZE && (
-          <div className="border-t border-line px-3 py-2">
+          <div className="shrink-0 border-t border-line px-3 py-2">
             <Pagination page={page} pages={pages} total={total} onPage={setPage} pageSize={PAGE_SIZE} unit="conversation" />
           </div>
         )}
@@ -1199,7 +1453,9 @@ function ConversationRow({ row, onOpen }: { row: AccountConversation; onOpen: ()
         <Pill size="sm" kind="plain" value={row.conversation_type} />
       </td>
       <td className="px-3 py-2 text-right font-mono tabular-nums text-muted">
-        {sized && row.member_count !== null ? row.member_count.toLocaleString() : <span className="text-faint">—</span>}
+        {/* `0 members` is not a fact about a group — it is Telegram declining to say, which
+            arrives as 0 as often as it arrives as null. Both read as "not known". */}
+        {sized && row.member_count ? row.member_count.toLocaleString() : <span className="text-faint">—</span>}
       </td>
       <td className="px-3 py-2 text-right font-mono tabular-nums">
         {row.unread_count ? (
@@ -1227,13 +1483,26 @@ function ConversationRow({ row, onOpen }: { row: AccountConversation; onOpen: ()
 
 const HISTORY_PAGE = 10;
 
+/** The price cron runs every minute and books its run against whichever account it read
+ *  through, so it drowns this panel: 122 of one account's 160 runs, ten to a page, put the
+ *  two health checks and four scans that are actually *about the account* thirteen pages
+ *  down. They are still one click away — they are just not the default reading. */
+const CRON_KINDS = "price_sync";
+
 function SyncHistoryPanel({ phone, onSyncNow, syncing }: { phone: string; onSyncNow: () => void; syncing: boolean }) {
   const [page, setPage] = useState(1);
+  const [scope, setScope] = useState<"account" | "all">("account");
   const runs = useQuery({
-    queryKey: ["seller-sync-runs", phone, page],
-    queryFn: () => api.sellerSyncRuns(phone, page, HISTORY_PAGE),
+    queryKey: ["seller-sync-runs", phone, scope, page],
+    queryFn: () =>
+      api.sellerSyncRuns(phone, {
+        exclude: scope === "account" ? CRON_KINDS : undefined,
+        page,
+        page_size: HISTORY_PAGE,
+      }),
     // The stream says when a sync finishes (`sync.finished`, D63); the timer is the fallback.
     refetchInterval: 20_000,
+    placeholderData: (previous) => previous,
   });
   const rows = runs.data?.items ?? [];
   const total = runs.data?.total ?? 0;
@@ -1245,13 +1514,25 @@ function SyncHistoryPanel({ phone, onSyncNow, syncing }: { phone: string; onSync
       hint={total ? `${total} ${total === 1 ? "run" : "runs"}` : undefined}
       icon={<Icon.History size={13} {...ICON} />}
       rise={4}
+      className="rounded-none border-0 shadow-none"
       busy={runs.isFetching}
       bodyClassName="p-0"
       actions={
-        <Button size="sm" loading={syncing} onClick={onSyncNow}>
-          <Icon.Refresh size={11} {...ICON} />
-          Sync now
-        </Button>
+        <>
+          <Segmented
+            value={scope}
+            onChange={(next) => { setScope(next); setPage(1); }}
+            options={[
+              { value: "account", label: "This account" },
+              { value: "all", label: "Everything" },
+            ]}
+            size="sm"
+          />
+          <Button size="sm" loading={syncing} onClick={onSyncNow}>
+            <Icon.Refresh size={11} {...ICON} />
+            Sync now
+          </Button>
+        </>
       }
     >
       {runs.isLoading ? (
@@ -1259,7 +1540,12 @@ function SyncHistoryPanel({ phone, onSyncNow, syncing }: { phone: string; onSync
       ) : runs.isError ? (
         <ErrorState error={runs.error} onRetry={() => runs.refetch()} />
       ) : rows.length === 0 ? (
-        <EmptyState title="No syncs yet" icon={<Icon.History size={16} {...ICON} />} compact />
+        <EmptyState
+          title={scope === "account" ? "No health check or scan yet" : "No syncs yet"}
+          hint={scope === "account" ? "Price pulls are hidden here — switch to Everything to see them." : undefined}
+          icon={<Icon.History size={16} {...ICON} />}
+          compact
+        />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-[12.5px]" style={{ minWidth: 640 }}>

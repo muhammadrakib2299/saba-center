@@ -19,7 +19,10 @@ the behaviour you want for something holding a live auth attempt.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import secrets
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -32,7 +35,7 @@ from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import SellerAccount
 from ..infra.telegram import LoginOutcome, VerifyOutcome, get_gateway
-from ..infra.telegram.gateway import DialogMeta, Identity
+from ..infra.telegram.gateway import DialogMeta, FloodWait, Identity
 from . import audit
 
 log = get_logger("sellers")
@@ -79,6 +82,136 @@ def seller_session_dir():
 
 def seller_session_path(phone: str):
     return seller_session_dir() / f"{phone}.session"
+
+
+def _seller_lock(phone: str) -> asyncio.Lock:
+    """One lock per connected account, living on the loop that will use it.
+
+    The registry hangs off the running loop rather than a module global on purpose.
+    ``worker._run`` calls ``asyncio.run(func(payload))``, so every task gets a *new* event loop
+    which is closed when the task ends; a lock cached across that boundary belongs to a dead
+    loop. Hanging it on the loop means it is created and discarded with it, and two coroutines
+    inside one batch -- which is where the concurrency actually is -- share the same one.
+    """
+    loop = asyncio.get_running_loop()
+    registry = getattr(loop, "_tgsell_seller_locks", None)
+    if registry is None:
+        registry = {}
+        loop._tgsell_seller_locks = registry  # type: ignore[attr-defined]
+    lock = registry.get(phone)
+    if lock is None:
+        lock = registry[phone] = asyncio.Lock()
+    return lock
+
+
+class _LockedSellerSession:
+    """A seller session that gives its account's lock back when it is closed.
+
+    Every existing caller already has ``finally: await client.close()`` -- eleven of them, in
+    seven modules, each with slightly different error handling around it. Putting the release
+    on ``close`` means the guarantee reaches all of them by changing one line each, instead of
+    restructuring eleven try/except/finally blocks and risking a behaviour change in each.
+
+    Everything else is delegated untouched, so this is invisible to the code that uses it.
+    """
+
+    def __init__(self, inner, lock: asyncio.Lock) -> None:
+        self._inner = inner
+        self._lock = lock
+        self._released = False
+
+    def __getattr__(self, name: str):
+        return getattr(object.__getattribute__(self, "_inner"), name)
+
+    async def close(self) -> None:
+        try:
+            await self._inner.close()
+        finally:
+            # Idempotent: a caller that closes twice must not release a lock it no longer
+            # holds, which would let a second reader in while the first is still working.
+            if not self._released:
+                self._released = True
+                self._lock.release()
+
+
+async def open_seller(phone: str) -> _LockedSellerSession:
+    """Open a connected account, alone. The caller closes it, which releases the account.
+
+    This is the plain form for the eleven existing call sites; :func:`seller_client` is the
+    context manager new code should reach for.
+    """
+    lock = _seller_lock(phone)
+    await lock.acquire()
+    try:
+        inner = await get_gateway().seller_session(phone, seller_session_path(phone))
+    except FloodWait as exc:
+        lock.release()
+        _note_flood_wait(phone, exc.retry_after_s)
+        raise
+    except BaseException:
+        lock.release()
+        raise
+    return _LockedSellerSession(inner, lock)
+
+
+def _note_flood_wait(phone: str, seconds: int) -> None:
+    """Write Telegram's wait onto the account, so the next run does not meet it again.
+
+    Found live on 2026-09-08: a run of thirteen numbers died in 0.2 seconds on *"a wait of 517
+    seconds"*, having reached no account at all, and did it three times in half an hour. The
+    wait had been earned honestly -- roughly 690 connections through that account in a few
+    hours -- and the log carried twenty-five of them between 385 and 576 seconds. But only the
+    price path ever wrote one down, so ``cooldown_until`` was NULL and ``sellers_for``, which
+    has always filtered on that column, had nothing to filter on.
+
+    Here rather than at the call sites because every opener goes through ``open_seller``: one
+    place to catch it, and the sell path, the verifier, the conversation scan and the history
+    sync are all covered by the same four lines.
+
+    Never shortens an existing wait: two requests can meet the same wall a second apart, and
+    the second one's remaining seconds are the smaller number.
+    """
+    from ..infra.db import session_scope, utcnow
+    from ..infra.models import SellerAccount
+
+    if seconds <= 0:
+        return
+    until = utcnow() + timedelta(seconds=seconds)
+    with session_scope() as session:
+        row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
+        if row is None:
+            return
+        if row.cooldown_until is None or row.cooldown_until < until:
+            row.cooldown_until = until
+        row.last_error = f"Telegram asked us to wait {seconds}s before using this account again."
+    log.warning("seller.flood_wait", phone=phone, seconds=seconds)
+
+
+@asynccontextmanager
+async def seller_client(phone: str):
+    """Open one connected account's session, and hold it alone until the caller is done.
+
+    The other half of §187. That entry stopped a *serial* task being batched beside a parallel
+    one, because a one-minute price pass was opening the operator's own ``.session`` file while
+    a live run held it -- and two Telethon clients on one SQLite session file is the corruption
+    this project's own documentation warns about. It fixed the *scheduling*; it did not stop
+    two coroutines inside one batch doing the same thing, and eleven call sites open a seller
+    session. The guarantee belongs on the resource, not on the scheduler.
+
+    **Not** the long-lived client the plan asked for. That needs the worker to stop giving each
+    task its own event loop, because a Telethon client belongs to the loop that created it --
+    a larger change, in the component §187 has just stabilised. This removes the hazard; the
+    remaining churn is a cost.
+
+    The session is closed and the lock released even when the body raises, because an account
+    stranded behind a leaked lock would be unreachable for the life of the process.
+    """
+    client = await open_seller(phone)
+    try:
+        yield client
+    finally:
+        with contextlib.suppress(Exception):
+            await client.close()
 
 
 def seller_photo_path(phone: str):
@@ -317,7 +450,7 @@ async def list_dialogs(phone: str) -> list[dict]:
         if row is None or not row.authorized:
             raise NotFoundError(f"+{phone} is not connected.")
 
-    client = await get_gateway().seller_session(phone, seller_session_path(phone))
+    client = await open_seller(phone)
     try:
         who = await client.whoami()
         if who.outcome is not VerifyOutcome.ALIVE:
@@ -367,7 +500,7 @@ async def read_conversation(
         username = conversation.username or ""
         title = conversation.title or (f"@{username}" if username else "")
 
-    client = await get_gateway().seller_session(phone, seller_session_path(phone))
+    client = await open_seller(phone)
     try:
         who = await client.whoami()
         if who.outcome is not VerifyOutcome.ALIVE:
@@ -446,7 +579,7 @@ async def export_conversation(
     truncated = False
     note = ""
 
-    client = await get_gateway().seller_session(phone, seller_session_path(phone))
+    client = await open_seller(phone)
     try:
         who = await client.whoami()
         if who.outcome is not VerifyOutcome.ALIVE:
@@ -541,6 +674,26 @@ async def export_conversation(
 
 def _day(stamp) -> str:
     return stamp.strftime("%Y-%m-%d")
+
+
+def display_name(label: str | None, username: str | None, phone: str | None) -> str | None:
+    """What to call one of the operator's own accounts on a screen.
+
+    Its label, else its @name, else its number masked. The Sales picker and the Buyers card
+    each wrote this expression out for themselves; the row that now names the seller on
+    `/sales` and on the Sold view is the third place, and three copies of a naming rule is how
+    the readiness blockers drifted in §138. One home, one answer, so the header of a column and
+    the entry in the picker above it cannot disagree about the same account.
+
+    ``None`` when there is no account at all — a sale traceable to nobody must not borrow the
+    name of whichever account happens to be selected, which is the refusal `earned_here` and
+    `earned_by` already make in SQL.
+    """
+    from ..domain.phones import mask
+
+    if not phone:
+        return None
+    return label or username or mask(phone)
 
 
 def list_sellers(session: Session) -> list[SellerAccount]:

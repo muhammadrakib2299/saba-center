@@ -300,9 +300,30 @@ could not be read. Not derived: *BOT - STAR* → *Bot star* is a rule, but *TG G
 is a preference, so it is a column an operator edits on the Buyers page. `NULL` falls back to
 the display name, so a buyer added later reads correctly without anyone remembering it exists.
 
-On **Sold**, the three columns about stock — *Ready*, *Health*, *Worth* — give way to seven
-about the sale, in the Sales page's own words and order (**D66**, 2026-09-06, §171): **Buyer ·
-Quoted · Paid · Verified · Window · Source · Sold**. *Verified* is the four-state stamp
+On **Sold**, the three columns about stock — *Ready*, *Health*, *Worth* — give way to eight
+about the sale, in the Sales page's own words and order (**D66**, 2026-09-06, §171): **Account ·
+Buyer · Quoted · Paid · Verified · Window · Source · Sold**. *Account* is whichever of the
+operator's own connected accounts sold the number — the accounts on Profile — added
+2026-09-08 (§195) because this screen has no account picker and the row was the only place the
+fact could go; the masked number is on its tooltip, since two accounts can carry the same label
+and *..* is what an unread Telegram profile gives you. A dash there reads *not traceable to an
+account*, the same third population the Sales picker names, and is never guessed at.
+
+**Sold opens on the newest sale** (2026-09-08, §196). Inventory carries two dates and they do
+not agree: `imported_at` is when a number was loaded onto the machine, `sales.sold_at` is when
+it left. Every tab defaulted to `-imported_at`, which is right for stock waiting to sell and
+wrong for the one tab that is a ledger — it is opened to see what has just gone, and a sale made
+a minute ago drew wherever its *import* date put it, third and fourth down the page beneath
+numbers sold two days earlier. The default now depends on the tab, and only the default: a
+`?sort=` in the URL still wins, so a chosen order survives a reload and a shared link. Switching
+tabs clears the sort, so each opens on its own default rather than carrying the previous tab's —
+which also ends *Worth*, sorted on Sellable, following the operator to Sold where there is no
+such column. It is a **server** key (`?sort=sold_at`), not a browser sort: the sale is joined
+after the accounts are chosen and paged, so ordering in the browser would only reshuffle the
+fifty rows the server had already picked by import date — the wrong fifty as soon as more than
+fifty numbers have sold.
+
+*Verified* is the four-state stamp
 (*verified · pending · blocked · refused*), *Window* the buyer's own clock counted down,
 *Source* reads *run · by hand · buyer's chat*, *Sold* is the day, the clock and how long ago,
 and the number's mark answers *is the money confirmed* rather than repeating the tab. The
@@ -917,6 +938,15 @@ it into a live-price screen made a current-price surface read as half a stock re
   which its owner is free to set to anything — on the operator's books one of them rendered as
   two dots, so the control saying whose ledger you are reading said nothing at all. The masked
   number is the one name an account cannot fail to have.
+- **And the table says it per row** (2026-09-08, §195, at the operator's request). The picker
+  answers *whose ledger is this* for the whole page, which is no answer at all once *All
+  accounts* is chosen — and with two accounts connected here, two sales for the same buyer at
+  the same price drew identically however different the accounts behind them were. **Account**
+  sits between *Country* and *Buyer*, so the row reads left to right as what was sold, who sold
+  it, who bought it; it sorts and filters like *Buyer*; and the masked number is on the tooltip
+  for the same reason the picker prints it. A dash is *not traceable to an account* — the
+  picker's own third choice, and never guessed at. The CSV carries it as `sold_by`, because
+  §175's rule is that the download is the rows on the screen.
 - A date range that is **always visible and always applied** (**C8**), **defaulting to three
   days** — again, since 2026-09-06 (§169), at the operator's request. §141 had moved it to
   *All* so the page read as the record rather than an empty ledger (three days was 79 of 734
@@ -1249,14 +1279,17 @@ count ever passes ~12 the same data goes into a `DataTable`; the grid is not loa
                 (messages · posts · synced) · "Checked 2m ago · next in 13m" ·
                 [View] [Sync now→Reconnect when auth is gone] [Buyers] [Delete] [⋯]
 
-/profile/:phone
+/profile/:phone                      Overview
+/profile/:phone/conversations
+/profile/:phone/buyer-history
+/profile/:phone/bots-and-channels
 ├── Breadcrumb  Profile › Rakib · main
 ├── Identity    avatar · name · @username · id · state · [Sync now] [⋯]
-└── Tabs        Overview (identity · stats · health · buyers it reaches · buyer history on
-                record · sync history) · Conversations (paged · search · type filter · rescan ·
+└── Tabs        Overview (identity · chat breakdown · health · buyers and price feeds ·
+                sync history) · Conversations (paged · search · type filter · rescan ·
                 Export ▾ xlsx / csv / json) ·
                 Buyer history (messages | channel posts · by buyer · by meaning · search) ·
-                Bots & channels (the picker, promoted out of its modal)
+                Bots & channels (the picker, promoted out of its modal, reading the record)
 ```
 
 **State is one word, computed from four facts** — `authorized × active × last_error ×
@@ -1322,6 +1355,133 @@ tab — messages and channel posts, by buyer, searchable, and filterable by what
 (sold · received · refused · frozen · code asked · balance) — and Overview a *Buyer history on
 record* panel summarising it per buyer and per channel. No gradients anywhere; the card grew two
 rows and no new colour.
+
+**One account, read end to end** (2026-09-08, **§197**). Four tabs were walked through and
+what they said was checked against what was in the database. The counts were wrong, two panels
+said the same thing, and a tab click dialled Telegram.
+
+*The counters were zero and had been for weeks.* **Chats · Bots · Groups · Channels** read
+`0 0 0 0` on the account page, on every card of the accounts page, in that page's header
+(*0 conversations*), as a missing badge on the Conversations tab, and in the delete dialog —
+which promised *its 0 scanned conversations* would go — about an account holding 89 of them. The
+hourly rescan asked for no per-conversation rows; the counter refresh counted rows *of that
+scan*, found none, and wrote seven zeros over what an earlier scan had got right. The scan's own
+tally columns were right the whole time. Now the hourly pass keeps its rows — it is the only
+thing that refreshes the Conversations tab, the export and the picker, and asking for none it
+refreshed nothing — and the refresh falls back to the scan's tallies, keeping the previous
+unread and archived rather than replacing them with a zero that reads as *nothing is unread*.
+
+*The chat list opened on 2020.* Rows are stored in Telegram's own newest-first order and the
+table ordered by `id DESC`, so page 1 of 89 chats was five conversations last touched six years
+ago. Newest activity first, chats with none trailing, and the export reads the same way.
+
+*Four tiles became a strip.* `Chats · Bots · Groups · Channels` as four full-height `Stat`
+tiles cost a row of the screen for four small numbers, restated the card on the page before it,
+and led nowhere. They are now one panel of five compact facts — **People** was missing — each a
+button that opens the Conversations tab already filtered to itself. *Supergroups* went with
+them: the filter now answers *Groups* with both kinds, which is what every count beside it
+always meant, so clicking *Groups 38* no longer shows 13.
+
+*Two panels became one.* **Buyers it reaches** listed four buyers with their country counts;
+**Buyer history on record**, a screen below, listed the same four with their message counts and
+the price channels underneath. Either alone answers half of *is this account earning through
+this buyer*, so the operator read both and joined them by eye. **Buyers and price feeds** is one
+row per buyer — name, handle, what is on record and since when, sold/received/refused, countries
+quoted, price-feed and active pills — with the channels below it and the *Update* action and the
+top-up cadence where they were.
+
+*A tab click stopped dialling Telegram.* **Bots & channels** read `/dialogs`, which opens the
+account and enumerates up to 500 conversations — the most flood-wait-prone call in the app —
+to redraw a list the hourly scan had already written down and the Conversations tab beside it
+was already drawing from the record. It reads `/reachable` now, says so, and keeps **Read from
+Telegram** for the channel joined since the last scan. The picker also stopped offering
+*Add buyer* on the four buyers this account talks to every day: they carried a **known** pill
+and a live button beside it whose only possible answer was *already a buyer*.
+
+*Sync history stopped being a price-cron log.* The price cron runs every minute and books its
+run against whichever account it read through: 122 of one account's 160 runs, ten to a page, put
+the two health checks and four scans that are *about the account* thirteen pages down. **This
+account** is the default reading, **Everything** is one click away.
+
+*Two meanings could not be asked for.* `full` and `secret_required` had a label and a colour but
+no filter chip, so *country full* (13 messages) and *password asked* (4) could be found only by
+scrolling past 2,370 others. Both are chips now. And a long buyer message folds at six lines
+with *Show the whole message* — a two-line clamp had cut a balance reply at "Account ID", which
+is the half that says nothing, so the clamp came off entirely and one reply then filled the
+screen; both are the same mistake from opposite ends.
+
+*"2273d ago."* `RelativeTime` stopped at days, so a chat last touched in 2020 counted in
+thousands of them. Weeks, months and years above it — one change that reads across Inventory,
+Sales, Prices, Buyers and the dashboard as well as here.
+
+**The revenue chart was drawing one page of sales** (2026-09-08, **§199**). It fetched 200 rows
+and bucketed them in the browser — 200 being the page size — so the chart, its footer and the
+week-over-week badge came from a truncated page as soon as a fortnight held more than that. The
+footer admitted it and nobody read it: *"200 sold in 14 days"*, exactly the limit. It reads
+`/sales/summary`'s own per-day series now, and the badge — which had reached **↗2794%** by
+summing one population and printing it over another — is computed off the fourteen buckets it
+draws.
+
+**The Dashboard follows one account, like the Sales page** (2026-09-08, **§199**). Its tiles
+had no seller filter at all while the revenue chart under them asked for `here` (§175), so the
+two agreed only while every connected account still existed. The operator deleted one, 809 of
+941 offers lost their account with it — deliberately: a deleted account's sales stay on the
+books and `NULL` means *not traceable to an account this app still holds* — and the same screen
+then read **$566.17** in its tiles and **$85.28** in the chart's own hint for the same thirty
+days. The screen now sends the account it follows (the same `effectiveDefault` the Sales page
+uses) and the tiles, the chart and its hint are one population. The report still answers about
+every sale when no seller is named; it is the screen that stopped asking that way.
+
+**"Today" meant the last twenty-four hours** (2026-09-08, **§199**). *Received today ·
+Sold today* measured a rolling day and called it today, so at 17:50 on the operator's clock it
+carried five sales made between 21:30 and 23:18 the night before — 42 and $29.20 where the day
+itself held 37 and $24.70, the error widening through the evening. The browser sends its own
+UTC offset now and the boundaries are real midnights; *this week* is seven days rather than
+seven times twenty-four hours. And **Paid under quote** went from the Sales tiles at the
+operator's request: all 797 sales that carried both a quote and a payment were paid what was
+quoted, so the tile's honest answer was always $0.00 — a sale credited under its quote still
+warms its row and prints its **Paid** in amber, which is where it is worth seeing.
+
+**Two screens read against the database** (2026-09-08, **§198**). The Dashboard and
+Inventory walked end to end. *Needs attention* counted offers and linked to a list of accounts;
+the country ranking's ten bars were inert while the donut beside them deep-linked every slice
+(`HBars` grew `onBar` to match, as a real button so the keyboard reaches it). The run console
+offered **Mark as read** on every successful hand-over, because it tested the verdict and not
+the receipt — the server's own count has excluded an acknowledged offer since **D29**, and three
+offers in the operator's database carry a `reviewed_at` spent on a button that changed nothing.
+*Unread* on a connected account read **47,928**, the sum of every chat's own count, 24,012 of it
+one university supergroup; it reads **"41 chats"** now, with the total on the tooltip. The
+account drawer had two sections called **Devices** and **Device** under one glyph — *who else
+holds this account* and *the machine we present* — now named apart, and it gained the **Note**
+it never had, which mattered because the Note *column* was switched off in this machine's
+`localStorage` and nothing said so.
+
+**Every tab is an address, and the page fills the window** (2026-09-08, **§197**). Three more
+things the operator asked for, in the same pass.
+
+*The tab was component state*, so all four tabs shared one URL: a reload dropped you back on
+Overview, Back left the page entirely, and there was no way to send anyone *look at this
+account's buyer history*. Each tab is a route now — `/profile/:phone` is Overview and
+`/conversations`, `/buyer-history`, `/bots-and-channels` hang off it. An unknown segment falls
+back to Overview rather than drawing nothing.
+
+*The three table tabs fill the window.* Conversations, Buyer history and Bots & channels are
+one panel at the window's height whose **toolbar and pager stay put while only the rows move** —
+the difference between an application and a document. The panel body is a flex column that does
+not scroll itself; the table area inside it carries the scroll, and the sticky column headers
+were already there waiting for it.
+
+*Nothing floats any more.* The page is `PageFill flush`: no 12px gutter against the rail, the
+topbar or the right edge, and the tab strip lost its own inset so it is not the one row that
+lines up with nothing. Overview's cards became **edge-to-edge sections** divided by hairlines —
+identity, the chat breakdown, Health beside Buyers with a vertical rule between them, and the
+run history — because a set of cards floating on a coloured background is a web page, and the
+stripe of app colour around each one was the only thing separating this screen from the window
+it lives in. It is the rule Inventory's table already kept, applied to a page of panels: the
+radius, the outer border and the shadow go together, since there is nothing left for them to
+separate the panel from. Panels stacked in a scrolling column keep the hairline underneath
+(`border-x-0 border-t-0 border-b`, never `border-0 border-b` — those are the same property and
+which one wins is then down to the order Tailwind emitted them in).
 
 **The record follows the account** (2026-09-06, **D63**). The top-up is a Site Setting — five
 minutes, was six hours — and the tab says when it last read and how often; the live stream's

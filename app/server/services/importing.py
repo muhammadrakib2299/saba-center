@@ -1528,7 +1528,22 @@ class Importer:
                 f"a sale of ${sale.price_cents / 100:.2f} is on the books from {sale.sold_at:%Y-%m-%d}"
             )
         note = "Handed over before: " + "; ".join(parts) + f". Imported again {utcnow():%Y-%m-%d}."
-        account.notes = note
+        # Appended, never assigned.
+        #
+        # `account.notes = note` threw away whatever the operator had written. The note column
+        # is a place for *"hold for the Dhaka client"*, and a number that comes back after a
+        # sale is exactly the kind of number somebody had already written something about —
+        # so the one warning worth keeping arrived by destroying the one memo worth keeping,
+        # and only the audit log held the replaced text (§198).
+        #
+        # Re-importing the same number twice must not stack the same sentence twice either,
+        # which is what the `startswith` test is for: the newer reading replaces the older
+        # machine line and leaves everything the operator typed alone.
+        kept = (account.notes or "").strip()
+        if kept.startswith("Handed over before:"):
+            rest = kept.split("\n", 1)
+            kept = rest[1].strip() if len(rest) > 1 else ""
+        account.notes = f"{note}\n{kept}".strip() if kept else note
         audit.record(
             session,
             action="account.sold_before",

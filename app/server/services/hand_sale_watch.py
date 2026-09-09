@@ -42,7 +42,7 @@ from ..domain.states import OfferStage
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Buyer, BuyerMessage, SellerAccount
-from ..infra.telegram import PinnedPeer, get_gateway
+from ..infra.telegram import PinnedPeer
 from . import audit, buyer_history, inventory, manual_sales
 
 log = get_logger("hand_sale_watch")
@@ -210,11 +210,11 @@ async def watch_once(phone: str) -> WatchResult:
             )
 
     # Nothing stored says so yet, so go and look. Outside the session: this is the network.
-    from .sellers import seller_session_path
+    from .sellers import open_seller
 
     client = None
     try:
-        client = await get_gateway().seller_session(seller_phone, seller_session_path(seller_phone))
+        client = await open_seller(seller_phone)
         messages = await client.history(
             PinnedPeer(peer_id=peer_id, kind="bot"), limit=READ_LIMIT, since=started
         )

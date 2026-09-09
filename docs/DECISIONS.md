@@ -163,6 +163,25 @@ settlement = 0` for that buyer, and the API refuses automated settlement for it.
 **Reconsider if:** a capture session (or a published API) makes the calls known — then it
 becomes a normal adapter.
 
+**Reconsidered 2026-09-09, and the condition was met.** The observation was made and is
+written up in [`docs/capture/newone-miniapp.md`](capture/newone-miniapp.md): backend, auth
+exchange, all thirty-three endpoints, the order book and the buyer's own words for a refusal.
+It cost no stock and needed no HAR — their app is a Vite build that ships its whole API in one
+file, and the live API then answered directly.
+
+**The reading half is now built and running.** `infra/miniapp/` is a second *transport* beside
+`bot_chat` — not an adapter class per buyer, so **D17** stands — and `price_sync` dispatches
+on the `transport` column. `GET /orders` is this buyer's price source as of 2026-09-09:
+**194 countries where the channel gave 44**, each with the quantity still wanted, its own
+verification delay and the buyer's three eligibility rules.
+
+**`supports_automated_settlement` is still 0, and the decision still holds for selling.** Three
+things remain unread — the event stream's frames, what a completed sale returns, and the
+refusal envelopes on the wire — and one of them can only be learned from a real sale. What has
+changed is that this is now a short list of knowable things rather than an undocumented API.
+And the buyer's sell screen sharpened the reason to be careful: *"Rejected accounts are
+deleted right away and can't be returned."* A refusal here is not a free no.
+
 ### D21 — A live channel listener, not just polling
 
 TG-Lion publishes prices to a 210K-subscriber channel; posts arrive as Telegram updates in

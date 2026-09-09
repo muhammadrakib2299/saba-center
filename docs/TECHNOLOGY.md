@@ -84,10 +84,12 @@ the `/start <payload>` message the client would have sent, and logs
 **Deliberately not used:** Docker, Redis, Celery, Kafka, Kubernetes, GraphQL, an event
 sourcing framework, an ML classifier, headless-browser automation.
 
-> **On the mini app:** driving NewOne does **not** need Playwright or a browser. Telethon's
-> `messages.requestWebView` returns the signed `initData` URL; from there it is ordinary
-> `httpx` calls to the app's own backend. What it needs is one capture session to learn those
-> calls (**[Q13]**) — which is why that buyer is read-and-assist until then (**D20**).
+> **On the mini app:** driving NewOne does **not** need Playwright or a browser — and as of
+> **2026-09-09 it does not, in running code**. `SellerSession.mini_app_init_data` calls
+> Telethon's `messages.requestWebView`, lifts `tgWebAppData` out of the returned URL's
+> fragment, and hands it to `infra/miniapp/` — ordinary `httpx` against the buyer's own
+> backend. The capture **[Q13]** asked for is done, and this buyer's price list has come from
+> its own API since that date. Selling through it still waits on **D20**.
 
 ## 3. Frontend
 

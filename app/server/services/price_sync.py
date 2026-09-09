@@ -25,17 +25,30 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import timedelta
+from typing import TYPE_CHECKING
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+if TYPE_CHECKING:  # a mini-app buyer's order row, imported for the annotation only
+    from ..infra.miniapp import Order
+
 from ..domain.errors import ConflictError
-from ..domain.states import SellerRole, SyncRunStatus
+from ..domain.price_parsers import PriceQuote
+from ..domain.states import Capacity, SellerRole, SyncRunStatus, Transport
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
-from ..infra.models import AccountConversation, Buyer, BuyerChannel, SellerAccount, SyncRun
-from ..infra.telegram import Message, PinnedPeer, VerifyOutcome, get_gateway
+from ..infra.models import (
+    AccountConversation,
+    Buyer,
+    BuyerChannel,
+    PriceAlert,
+    SellerAccount,
+    SyncRun,
+)
+from ..infra.telegram import Message, PinnedPeer, VerifyOutcome
 from . import app_settings, pricing, sync_runs
+from .sellers import open_seller
 
 log = get_logger("price_sync")
 
@@ -197,8 +210,6 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
     accounts are tried in order until one answers ``whoami``, so a second connected account is
     genuine failover. The run records which account it read through.
     """
-    from pathlib import Path
-
     report = SyncReport()
     next_run = utcnow() + timedelta(seconds=int(app_settings.value("price_refresh_seconds")))
 
@@ -211,7 +222,10 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
             target_type="seller" if sellers else "all",
             target_id=sellers[0].phone if sellers else None,
         ).id
-        seller_choices = [(s.id, s.phone, s.session_path) for s in sellers]
+        # Only the account. `open_seller` derives the session file from the vault, which is
+        # the same rule §189 established here and is now enforced in one place instead of
+        # being repeated at every opener.
+        seller_choices = [(s.id, s.phone) for s in sellers]
 
     if not seller_choices:
         report.skipped.append(
@@ -223,18 +237,18 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
             )
         return report
 
-    gateway = get_gateway()
     client = None
     used_phone: str | None = None
     used_seller_id: int | None = None
-    for seller_id, phone, path in seller_choices:
+    for seller_id, phone in seller_choices:
         try:
-            candidate = await gateway.seller_session(phone, Path(path or ""))
+            candidate = await open_seller(phone)
             who = await candidate.whoami()
             if who.outcome is VerifyOutcome.ALIVE:
                 client, used_phone, used_seller_id = candidate, phone, seller_id
                 break
             await candidate.close()
+            _note_cooldown(seller_id, who.retry_after_s)
             report.errors.append(f"seller {phone}: {who.detail or who.outcome.value}")
         except Exception as exc:  # try the next account rather than failing the whole pass
             report.errors.append(f"seller {phone}: {exc}")
@@ -273,7 +287,10 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
                     seller_id=used_seller_id,
                 )
             if not channels_only:
-                await _ask(client, target, report, actor=actor)
+                if target.get("transport") == Transport.MINI_APP:
+                    await _ask_mini_app(client, target, report, actor=actor)
+                else:
+                    await _ask(client, target, report, actor=actor)
     finally:
         await client.close()
 
@@ -307,13 +324,10 @@ async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
     account that does not know it. Runs hourly and once on connect; the operator's own accounts
     are durable, so a couple of commands per account per hour is cheap.
     """
-    from pathlib import Path
-
     report = SyncReport()
-    gateway = get_gateway()
 
     with session_scope() as session:
-        sellers = [(s.id, s.phone, s.session_path) for s in sellers_for(session, SellerRole.PRICES)]
+        sellers = [(s.id, s.phone) for s in sellers_for(session, SellerRole.PRICES)]
         targets = [
             t for t in _price_targets(session) if t.get("balance_command") and t.get("peer_id")
         ]
@@ -339,9 +353,9 @@ async def sync_buyer_books(*, actor: str = "scheduler") -> SyncReport:
         report.skipped.append("no connected account, or no buyer exposes an account command")
         return report
 
-    for seller_id, phone, path in sellers:
+    for seller_id, phone in sellers:
         try:
-            client = await gateway.seller_session(phone, Path(path or ""))
+            client = await open_seller(phone)
         except Exception as exc:
             report.errors.append(f"seller {phone}: {exc}")
             continue
@@ -377,6 +391,11 @@ def _price_targets(session: Session) -> list[dict]:
                 "key": buyer.key,
                 "display": buyer.display_name,
                 "peer_id": buyer.peer_id,
+                # How this buyer is asked at all. A mini-app buyer has no price *command*
+                # and never will — its list lives behind its own API (**D20**, **[Q13]**) —
+                # so the pass dispatches on this rather than skipping it as unconfigured,
+                # which is what it did every hour until now.
+                "transport": buyer.transport,
                 "command": (buyer.commands or {}).get("prices"),
                 "balance_command": (
                     (buyer.commands or {}).get("settings")
@@ -393,6 +412,8 @@ def _price_targets(session: Session) -> list[dict]:
                         # read without joining it — but only by name, because a bare id needs
                         # an access hash the account only has after seeing the channel.
                         "handle": c.invite_or_handle or "",
+                        # When it is worth dialling again, after a read it refused.
+                        "retry_after_at": c.retry_after_at,
                     }
                     for c in channels
                     if c.channel_peer_id
@@ -439,8 +460,11 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
 
     text = "\n".join(m.text for m in list_replies if m.text)
     if not text.strip():
-        report.errors.append(f"{target['key']}: no reply to {command}")
+        _no_reply(target, command, report)
         return
+
+    # It answered. Anything we said about its silence is history.
+    _retire_no_reply(target["key"])
 
     # A price *command* returns the buyer's whole list, so a country's absence from it
     # means they have stopped buying — worth recording. A channel post or a paste is not
@@ -459,6 +483,257 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
         )
         return
     report.asked.append(target["key"])
+
+
+async def _ask_mini_app(client, target: dict, report: SyncReport, *, actor: str) -> None:
+    """Read a mini-app buyer's own order book — price, capacity and its rules in one call.
+
+    This is what **D20** was waiting for. Until now this buyer had no price *command*, so the
+    hourly pass skipped it by name (*"no price command configured"*) and its prices came only
+    from a channel that publishes 44 countries as prose with no capacity at all. Its order
+    book carries **194**, each with the quantity still wanted.
+
+    The credential is minted here and dropped here: `requestWebView` through the operator's
+    own connected account, straight into the port, and the session is closed in a `finally`
+    whatever happens (**T10**).
+    """
+    peer_id = target["peer_id"]
+    if not peer_id:
+        report.skipped.append(f"{target['key']}: no pinned peer id")
+        return
+
+    from ..infra.miniapp import MiniAppError, get_miniapp
+
+    peer = PinnedPeer(peer_id=peer_id, handle="", kind="bot")
+    try:
+        init_data = await client.mini_app_init_data(peer)
+    except Exception as exc:
+        report.errors.append(f"{target['key']}: could not open its app — {exc}")
+        log.warning("price_sync.miniapp_launch_failed", buyer=target["key"], error=str(exc))
+        return
+
+    app = None
+    try:
+        app = await get_miniapp().open(init_data=init_data)
+        membership = await app.membership()
+        orders = await app.orders()
+    except MiniAppError as exc:
+        report.errors.append(f"{target['key']}: {exc.message}")
+        log.warning(
+            "price_sync.miniapp_failed",
+            buyer=target["key"],
+            error_code=getattr(exc, "error_code", ""),
+        )
+        return
+    except Exception as exc:
+        report.errors.append(f"{target['key']}: {exc}")
+        return
+    finally:
+        if app is not None:
+            await app.close()
+
+    # The buyer can shut its own door: the app opens on *"Join to continue"* until the
+    # required channels are joined. Prices may still read while it is shut, so this is said
+    # rather than raised — but it is said in the words the operator has to act on, because a
+    # run that reaches a closed door has already picked an account to sell.
+    if not membership.is_member:
+        missing = ", ".join(c.url or str(c.channel_id) for c in membership.missing) or "a channel"
+        report.skipped.append(
+            f"{target['key']}: their app wants you to join {missing} before it will sell"
+        )
+
+    if not orders:
+        report.errors.append(
+            f"{target['key']}: its app answered with no orders at all — nothing was changed"
+        )
+        return
+
+    quotes = [_quote_from_order(order) for order in _best_per_country(orders)]
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == target["key"]))
+        if buyer is None:  # pragma: no cover - deleted mid-pass
+            return
+        result = pricing.ingest_quotes(session, buyer, quotes, source="orders", actor=actor)
+
+    report.parsed += result.parsed
+    report.updated += result.updated
+    report.delisted += len(result.delisted)
+
+    # Their own risk flag, which is **[Q15]** arriving as a boolean instead of a status word
+    # we could never read off the channel. It is reported and not yet acted on: the price is
+    # true, and refusing to record a true price would be the worse mistake.
+    risky = sorted(o.country_iso.upper() for o in orders if o.high_freeze_risk)
+    if risky:
+        report.skipped.append(
+            f"{target['key']}: they flag freeze risk on {', '.join(risky)} — sell those elsewhere"
+        )
+    report.asked.append(target["key"])
+
+
+def _best_per_country(orders: list[Order]) -> list[Order]:
+    """One country, one price — and it is the **best** one, not the last one read.
+
+    A country is not always one order. Barbados carried two on 2026-09-09, at $0.50 and
+    $0.40, and the price table holds one row per buyer and country. Writing them in the order
+    they arrived left the $0.40 standing, so the matrix would have routed Barbados on a price
+    ten cents under what this buyer was actually offering, and nothing anywhere would have
+    said so.
+
+    Better means higher-paying; a tie goes to the one with more capacity left, because that is
+    the one a batch can actually be sold into.
+    """
+    best: dict[str, Order] = {}
+    for order in orders:
+        current = best.get(order.country_iso)
+        if current is None or (order.price_cents, order.capacity) > (
+            current.price_cents,
+            current.capacity,
+        ):
+            best[order.country_iso] = order
+    return list(best.values())
+
+
+def _quote_from_order(order: Order) -> PriceQuote:
+    """One order row as a quote the price table already understands.
+
+    ``capacity`` is the count they still want, so **zero means full** — and a full country
+    writes the capacity row that stops routing sending stock at it. Every row published a
+    positive number on 2026-09-09, which is exactly why the zero case has to be written down
+    now rather than discovered on the day it happens.
+    """
+    return PriceQuote(
+        country_iso=order.country_iso,
+        dial_code=order.dial_code,
+        price_cents=order.price_cents,
+        capacity=Capacity.OPEN if order.capacity > 0 else Capacity.FULL,
+        qty_wanted=order.capacity,
+        raw=order.raw,
+    )
+
+
+def _note_cooldown(seller_id: int, retry_after_s: int | None) -> None:
+    """Write a flood wait onto the account, so the next pass does not walk into it again.
+
+    Only ``seller_health`` ever persisted ``cooldown_until``. The price path met the same wait
+    every sixty seconds, blocked on it, and left nothing behind -- so ``sellers_for``, which has
+    always filtered on that column, had nothing to filter on and the next pass tried the same
+    account again immediately.
+    """
+    if not retry_after_s:
+        return
+    with session_scope() as session:
+        row = session.get(SellerAccount, seller_id)
+        if row is not None:
+            row.cooldown_until = utcnow() + timedelta(seconds=int(retry_after_s))
+            log.warning("price_sync.seller_cooldown", seller=row.phone, seconds=retry_after_s)
+
+
+def _no_reply(target: dict, command: str, report: SyncReport) -> None:
+    """A bot that says nothing is only a failure when nothing else is speaking for it.
+
+    BOT - STAR stopped answering ``/cap`` on 2026-08-10 and was asked ninety more times with no
+    reply at all. Nothing was lost — its price channel carried 59 countries current to the hour
+    the whole time — but every pass put the silence in ``report.errors``, and one error marks
+    the whole run FAILED. Three runs a day went red for a buyer whose prices were fine, beside
+    three buyers that had just updated. A run that cries wolf is one nobody reads, and the next
+    real outage goes unread with it (SESSION §188).
+
+    So: with a live channel it is a **skip**, said plainly, with one deduped alert that retires
+    itself the moment the bot speaks. With no channel it is still an error, because then the
+    silence really does mean no prices.
+    """
+    if not target.get("channels"):
+        report.errors.append(f"{target['key']}: no reply to {command}")
+        return
+    report.skipped.append(
+        f"{target['key']}: no reply to {command} — its price channel is carrying the prices"
+    )
+    _raise_no_reply(target["key"], command)
+
+
+def _raise_no_reply(buyer_key: str, command: str) -> None:
+    """One open alert per buyer, not one per pass — the discipline ``parse_failed`` uses."""
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == buyer_key))
+        if buyer is None:  # pragma: no cover - deleted mid-pass
+            return
+        already = session.scalar(
+            select(PriceAlert.id).where(
+                PriceAlert.buyer_id == buyer.id,
+                PriceAlert.code == "no_reply",
+                PriceAlert.acknowledged_at.is_(None),
+            )
+        )
+        if already is None:
+            session.add(
+                PriceAlert(
+                    buyer_id=buyer.id,
+                    code="no_reply",
+                    detail=(
+                        f"{buyer.display_name} has not answered {command}; its prices are "
+                        f"coming from its channel"
+                    ),
+                )
+            )
+
+
+def _retire_no_reply(buyer_key: str) -> None:
+    """Acknowledge the open silence alert, now that the bot has answered."""
+    with session_scope() as session:
+        buyer = session.scalar(select(Buyer).where(Buyer.key == buyer_key))
+        if buyer is None:  # pragma: no cover - deleted mid-pass
+            return
+        retired = 0
+        for alert in session.scalars(
+            select(PriceAlert).where(
+                PriceAlert.buyer_id == buyer.id,
+                PriceAlert.code == "no_reply",
+                PriceAlert.acknowledged_at.is_(None),
+            )
+        ):
+            alert.acknowledged_at = utcnow()
+            retired += 1
+        if retired:
+            log.info("prices.no_reply_retired", buyer=buyer_key, retired=retired)
+
+
+#: How long a channel that refused a read is left alone. Long enough that a removed channel
+#: costs one request an hour instead of sixty, short enough that being re-added is noticed the
+#: same morning.
+CHANNEL_BACKOFF = timedelta(hours=1)
+
+
+def _channel_in_backoff(channel: dict, target: dict, report: SyncReport) -> bool:
+    """Whether this channel is still waiting out a failure, and should not be dialled."""
+    until = channel.get("retry_after_at")
+    if until is None or until <= utcnow():
+        return False
+    report.skipped.append(
+        f"{target['key']} channel {channel['title'] or channel['peer_id']}: "
+        f"waiting until {until:%H:%M} before trying again"
+    )
+    return True
+
+
+def _channel_failed(channel: dict, target: dict, exc: Exception, report: SyncReport) -> None:
+    """One unreachable channel is a partial result, not a failed run.
+
+    The other buyers updated. Marking the whole pass FAILED because one feed is gone is the
+    same dishonesty as §188's silent bot from a different direction -- and a run that cries
+    wolf is one nobody reads. It is recorded as a skip, written onto the channel so a screen
+    can say why, and backed off so the request is not repeated every sixty seconds against
+    something that will never answer.
+    """
+    label = channel["title"] or channel["peer_id"]
+    detail = str(exc)[:300]
+    report.skipped.append(f"{target['key']} channel {label}: {detail}")
+    log.warning("price_sync.channel_unreadable", buyer=target["key"], channel=label, error=detail)
+    with session_scope() as session:
+        row = session.get(BuyerChannel, channel["id"])
+        if row is not None:
+            row.last_error = detail
+            # Not restarted by a pass that never dialled: only a real attempt sets the clock.
+            row.retry_after_at = utcnow() + CHANNEL_BACKOFF
 
 
 async def _ask_balance(
@@ -530,6 +805,9 @@ async def _listen(
     incremental: bool = False,
     seller_id: int | None = None,
 ) -> None:
+    if _channel_in_backoff(channel, target, report):
+        return
+
     # `kind` matters: without it Telethon reads a bare id as a *user* and a channel read fails
     # against a cold entity cache. The column is literally `channel_peer_id`, so we always knew.
     peer = PinnedPeer(peer_id=channel["peer_id"], handle=channel.get("handle", ""), kind="channel")
@@ -545,7 +823,7 @@ async def _listen(
     try:
         messages = await client.history(peer, limit=limit, since=since)
     except Exception as exc:
-        report.errors.append(f"{target['key']} channel {channel['title']}: {exc}")
+        _channel_failed(channel, target, exc, report)
         return
 
     # Every post read is also kept, post by post with its real date — the channel's record,
@@ -582,6 +860,9 @@ async def _listen(
         if row is not None:
             row.last_parsed_at = utcnow()
             row.last_post_at = utcnow()
+            # It answered. The notice about it retires itself, like `parse_failed` before it.
+            row.last_error = None
+            row.retry_after_at = None
 
 
 def _ingest(
@@ -638,16 +919,23 @@ async def sync_one(buyer_key: str, *, actor: str = "operator") -> SyncReport:
             "key": buyer.key,
             "display": buyer.display_name,
             "peer_id": buyer.peer_id,
+            "transport": buyer.transport,
             "command": (buyer.commands or {}).get("prices"),
             "channels": [],
         }
-        seller_phone, seller_path = seller.phone, seller.session_path
+        seller_phone = seller.phone
+        buyer_transport = buyer.transport
 
-    from pathlib import Path
-
-    client = await get_gateway().seller_session(seller_phone, Path(seller_path or ""))
+    client = await open_seller(seller_phone)
     try:
-        await _ask(client, target, report, actor=actor)
+        # The same dispatch the hourly pass makes. Without it the Prices screen's refresh
+        # button would answer *"no price command configured"* for the one buyer whose prices
+        # do not come from a command — the button being the place an operator goes precisely
+        # because a price looks wrong.
+        if buyer_transport == Transport.MINI_APP:
+            await _ask_mini_app(client, target, report, actor=actor)
+        else:
+            await _ask(client, target, report, actor=actor)
     finally:
         await client.close()
     return report

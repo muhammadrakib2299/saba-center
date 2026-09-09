@@ -354,6 +354,7 @@ export function HBars({
   colorFor,
   leading,
   labelWidth = 72,
+  onBar,
 }: {
   data: Point[];
   format?: (value: number) => string;
@@ -361,14 +362,19 @@ export function HBars({
   colorFor?: (point: Point, index: number) => string;
   leading?: (point: Point) => ReactNode;
   labelWidth?: number;
+  /** Open the thing the bar is about. `Donut` has had `onSlice` since it was written, and a
+   *  ranked list is the chart most likely to be answering *which one next* — the dashboard's
+   *  country ranking named the country worth running and then left the operator to find it
+   *  themselves in a list of everything (§198). Omit it and the row is inert, as before. */
+  onBar?: (point: Point, index: number) => void;
 }) {
   const max = Math.max(1, givenMax ?? Math.max(...data.map((point) => point.value), 0));
   return (
     <div className="space-y-1">
       {data.map((point, index) => (
-        <div
+        <Row
           key={point.label}
-          className="group flex items-center gap-2"
+          onBar={onBar ? () => onBar(point, index) : undefined}
           title={point.hint ?? `${point.label}: ${format(point.value)}`}
         >
           {/* A flex row, so a leading flag is separated from the label.
@@ -401,11 +407,34 @@ export function HBars({
           >
             {point.display ?? format(point.value)}
           </span>
-        </div>
+        </Row>
       ))}
       {data.length === 0 && (
         <p className="py-5 text-center text-[11.5px] text-faint">Nothing to rank yet</p>
       )}
+    </div>
+  );
+}
+
+/** One bar: a plain row, or a button when there is somewhere to go. A `<div onClick>` would
+ *  have looked the same and been unreachable from the keyboard. */
+function Row({
+  onBar,
+  title,
+  children,
+}: {
+  onBar?: () => void;
+  title: string;
+  children: ReactNode;
+}) {
+  const shared = "group flex w-full items-center gap-2 text-left";
+  return onBar ? (
+    <button type="button" onClick={onBar} title={title} className={cx(shared, "press rounded-[3px]")}>
+      {children}
+    </button>
+  ) : (
+    <div className={shared} title={title}>
+      {children}
     </div>
   );
 }

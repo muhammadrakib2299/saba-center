@@ -101,9 +101,15 @@ def apply(
     out = Refusal()
     when = when or utcnow()
 
-    offer.verdict = Verdict.REJECTED
-    offer.error_detail = event.detail or None
-    offer.price_cents = 0
+    # The same guard the sale carries below, for the same reason: a credit already read is a
+    # fact, and a later refusal does not unmake it. The offer had no guard at all, so a refusal
+    # arriving after the money landed zeroed the offer while the sale kept its price -- leaving
+    # the two halves of one transaction disagreeing permanently, with nothing on any screen to
+    # say which was right.
+    if sale is None or sale.verified_at is None:
+        offer.verdict = Verdict.REJECTED
+        offer.error_detail = event.detail or None
+        offer.price_cents = 0
 
     # Tell the *sale*, not just the offer. `rejected_at` was read in three places and written
     # in none until §101: `notifications` excludes rejected sales from its overdue notice and

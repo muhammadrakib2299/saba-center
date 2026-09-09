@@ -24,6 +24,7 @@ today. This is the record they can be pointed at next.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -46,7 +47,7 @@ from ..infra.models import (
     BuyerPriceHistory,
     SellerAccount,
 )
-from ..infra.telegram import Message, PinnedPeer, VerifyOutcome, get_gateway
+from ..infra.telegram import Message, PinnedPeer, VerifyOutcome
 from . import buyers as buyers_service
 from . import sync_runs
 
@@ -122,9 +123,15 @@ def message_time(message: Message) -> datetime | None:
     return stamp if stamp.tzinfo is not None else stamp.replace(tzinfo=UTC)
 
 
-def _annotate(text: str) -> tuple[str | None, str | None, int | None]:
-    """What a buyer's message *is*, from the pure parsers — never a guess."""
-    event = parse_event(text)
+def _annotate(
+    text: str, buttons: Sequence[str] | None = ()
+) -> tuple[str | None, str | None, int | None]:
+    """What a buyer's message *is*, from the pure parsers — never a guess.
+
+    The buttons are part of the message, not decoration: BOT - STAR names the offer on one and
+    nowhere else, so annotating without them reads its receipt as *no price stated*.
+    """
+    event = parse_event(text, buttons)
     if event is not None:
         return event.kind.value, event.phone or None, event.price_cents
     if parse_balance(text) is not None:
@@ -173,18 +180,33 @@ def store_buyer_messages(
         if int(message.id) in already:
             row = existing.get(int(message.id))
             text = (message.text or "")[:4000]
-            if row is not None and not message.outgoing and text and text != (row.text or ""):
-                row.text = text
-                row.event_kind, row.event_phone, row.price_cents = _annotate(text)
-                row.reconciled_at = None
-                stored += 1
+            if row is not None and not message.outgoing:
+                buttons = [str(b) for b in (message.buttons or ())]
+                reworded = bool(text) and text != (row.text or "")
+                # A row stored before ``buttons`` existed holds NULL — *never looked at* —
+                # and a row read since holds ``[]`` — *looked at, and there were none*. Only
+                # a re-read that actually carries labels fills the first in, so the ordinary
+                # five-minute top-up does not clear ``reconciled_at`` on every pass and send
+                # the whole record round again.
+                gained = bool(buttons) and list(row.buttons or []) != buttons
+                if reworded or gained:
+                    if reworded:
+                        row.text = text
+                    if gained:
+                        row.buttons = buttons
+                    row.event_kind, row.event_phone, row.price_cents = _annotate(
+                        row.text or "", row.buttons or ()
+                    )
+                    row.reconciled_at = None
+                    stored += 1
             continue
         when = message_time(message) or now
         if floor is not None and when < floor:
             continue
         kind, phone, cents = (None, None, None)
+        buttons = [str(b) for b in (message.buttons or ())]
         if not message.outgoing and message.text:
-            kind, phone, cents = _annotate(message.text)
+            kind, phone, cents = _annotate(message.text, buttons)
         session.add(
             BuyerMessage(
                 buyer_id=buyer.id,
@@ -194,6 +216,7 @@ def store_buyer_messages(
                 sent_at=when,
                 outgoing=bool(message.outgoing),
                 text=(message.text or "")[:4000],
+                buttons=buttons,
                 event_kind=kind,
                 event_phone=phone,
                 price_cents=cents,
@@ -403,6 +426,7 @@ def _as_messages(rows, peer_id: int) -> list[Message]:
             text=row.text or "",
             at=row.at or "",
             outgoing=bool(row.outgoing),
+            buttons=tuple(getattr(row, "buttons", ()) or ()),
         )
         for row in rows
     ]
@@ -481,11 +505,24 @@ def _window(floor: datetime, last: datetime | None, first_limit: int) -> tuple[d
 
 
 async def sync_seller_history(
-    phone: str, *, days: int | None = None, actor: str = "scheduler"
+    phone: str, *, days: int | None = None, actor: str = "scheduler", rescan: str | None = None
 ) -> HistoryReport:
     """Bring one connected account's buyer record up to date — the full window the first time,
-    only what is new after. Recorded as a ``sync_runs`` row on the account."""
-    from .sellers import seller_session_path
+    only what is new after. Recorded as a ``sync_runs`` row on the account.
+
+    ``rescan`` names **one** buyer whose chat is read in full instead of incrementally: the
+    ``min_id`` cursor is ignored and the whole window is paged again. A top-up asks only for
+    what came *after* the last stored message, which is right for a five-minute poll and wrong
+    the day the parser learns something new — BOT - STAR's receipts go back to 2026-08-10, and
+    the buttons carrying their prices can never arrive for any of them, because none of those
+    messages will ever be after the cursor again (SESSION §189).
+
+    Storing is idempotent and now fills in rather than duplicates, so a re-read is safe to
+    repeat: ``store_buyer_messages`` adds the buttons a stored row lacks, re-annotates it and
+    clears ``reconciled_at`` only when the meaning actually changed. Scoped to one buyer on
+    purpose — this is the expensive read, and doing all four at once is how a five-minute job
+    becomes a five-minute outage."""
+    from .sellers import open_seller
 
     days = int(days or get_settings().buyer_history_days)
     report = HistoryReport(phone=phone, days=days)
@@ -513,17 +550,26 @@ async def sync_seller_history(
     floor = utcnow() - timedelta(days=days)
     client = None
     try:
-        client = await get_gateway().seller_session(phone, seller_session_path(phone))
+        client = await open_seller(phone)
         who = await client.whoami()
         if who.outcome is not VerifyOutcome.ALIVE:
             report.errors.append(f"seller {phone}: {who.detail or who.outcome.value}")
         else:
             for buyer_id, key, peer_id in buyers:
+                full = rescan is not None and key == rescan
                 with session_scope() as session:
-                    since, limit = _window(
-                        floor, _last_message_at(session, seller_id, peer_id), HISTORY_MESSAGE_LIMIT
-                    )
-                    after_id = _after(_last_message_id(session, seller_id, peer_id))
+                    if full:
+                        # The whole window, and no cursor: this read exists precisely to see
+                        # messages the record already holds.
+                        since, limit = floor, HISTORY_MESSAGE_LIMIT
+                        after_id = None
+                    else:
+                        since, limit = _window(
+                            floor,
+                            _last_message_at(session, seller_id, peer_id),
+                            HISTORY_MESSAGE_LIMIT,
+                        )
+                        after_id = _after(_last_message_id(session, seller_id, peer_id))
                 try:
                     messages = await client.history(
                         PinnedPeer(peer_id=peer_id, kind="bot"),

@@ -128,7 +128,13 @@ const SERVER_SORT: Record<string, string> = {
   availability: "availability",
   verified: "last_verified_at",
   dates: "imported_at",
+  sold_when: "sold_at",
 };
+
+/** Where a sort the **server** does not know rides instead — `col.sort`, beside the `col.<key>`
+ *  a client-side filter uses. Module scope because the tab switch clears it too, well above
+ *  where the table reads it. */
+const CLIENT_SORT_KEY = "col.sort";
 
 /** One buyer's offer for a country. */
 type Offer = { cents: number; buyer: string; name: string };
@@ -179,7 +185,29 @@ export function InventoryPage() {
 
   const page = Number(params.get("page") ?? 1);
   const pageSize = Number(params.get("size") ?? DEFAULT_PAGE_SIZE);
-  const sortParam = params.get("sort") ?? "-imported_at";
+
+  const activeAvailability = params.getAll("availability");
+  /** The Sold tab answers a different question from every other one.
+   *
+   *  *Ready*, *Health* and *Worth* are about stock that might sell: whether it can go out
+   *  today, whether it still signs in, what a buyer would pay for it. None of that means
+   *  anything about a number that has already gone, and on this tab all three were still
+   *  drawn — three columns of "—" where the buyer, the price and the money should have been.
+   *
+   *  It is ordered differently too, below. */
+  const viewingSold = activeAvailability.length === 1 && activeAvailability[0] === "sold";
+
+  /* Sold opens on the newest sale; every other tab opens on the newest import.
+   *
+   *  The other tabs are stock waiting to go, and *when did this arrive* is the right first
+   *  screen for them. Sold is a ledger — it is opened to see what has just left — and under
+   *  `-imported_at` a sale made a minute ago sat wherever its *import* date happened to put
+   *  it, which on this installation is third and fourth down the page, beneath numbers sold
+   *  two days earlier. Two dates, and the tab was sorting by the one it does not ask about.
+   *
+   *  Only the default moves. A `?sort=` already in the URL still wins, so a chosen order
+   *  survives a reload and a shared link here the same way it does everywhere else. */
+  const sortParam = params.get("sort") ?? (viewingSold ? "-sold_at" : "-imported_at");
 
   // Selection is per view, not cumulative.
   //
@@ -225,7 +253,7 @@ export function InventoryPage() {
   });
   const stats = useQuery({ queryKey: ["account-stats"], queryFn: api.accountStats, refetchInterval: beat });
   const prices = useQuery({ queryKey: ["prices"], queryFn: () => api.prices() });
-  const buyers = useQuery({ queryKey: ["buyers"], queryFn: () => api.buyers() });
+  const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers() });
   /** A buyer's own name, falling back to its key — a sale can name a buyer since removed, and
    *  a row that says `tg_get2` is still better than one that says nothing. */
   const buyerName = useCallback(
@@ -482,14 +510,6 @@ export function InventoryPage() {
   const unreachable = stats.data?.unreachable ?? 0;
   const total = accounts.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
-  const activeAvailability = params.getAll("availability");
-  /** The Sold tab answers a different question from every other one.
-   *
-   *  *Ready*, *Health* and *Worth* are about stock that might sell: whether it can go out
-   *  today, whether it still signs in, what a buyer would pay for it. None of that means
-   *  anything about a number that has already gone, and on this tab all three were still
-   *  drawn — three columns of "—" where the buyer, the price and the money should have been. */
-  const viewingSold = activeAvailability.length === 1 && activeAvailability[0] === "sold";
   // The Window column counts the buyer's clock down; the page's ticker re-renders it.
   const nowMs = Date.now();
   const activeDisposition = params.getAll("disposition");
@@ -507,6 +527,14 @@ export function InventoryPage() {
     next.delete("ready");
     next.delete("refused");
     next.delete("page");
+    /* And the sort, so each tab opens on its own default.
+       Sold now orders by the sale date and the others by the import date, and a `?sort=` left
+       behind by a header clicked on the previous tab would quietly win over both — the Sold
+       tab would open on import order again with nothing on screen saying why. It also fixes
+       the older half of this: the tabs do not show the same columns, so *Worth*, sorted on
+       Sellable, followed the operator to Sold where there is no such column to sort by. */
+    next.delete("sort");
+    next.delete(CLIENT_SORT_KEY);
     /* *Refused* is not an availability and cannot be one: **D41** deleted the row, so there
        is nothing left to carry a state. It is its own view over the quarantine record. */
     if (value === "refused") next.set("refused", "true");
@@ -619,7 +647,6 @@ export function InventoryPage() {
    *
    * A key the server does not know now rides in the URL as `col.sort` and the table orders by
    * it, exactly as `col.<key>` does for a filter. */
-  const CLIENT_SORT_KEY = "col.sort";
   const sort: SortState = useMemo(() => {
     if (sortParam) {
       const desc = sortParam.startsWith("-");
@@ -1043,6 +1070,28 @@ export function InventoryPage() {
      simply draws nothing. */
   const soldColumns: Column<AccountSummary>[] = [
     {
+      key: "sold_by",
+      header: "Account",
+      title:
+        "Which of your own connected accounts sold this number — the accounts on the Profile page. This screen has no account picker, so the row is the only place it can be read.",
+      width: "124px",
+      sortable: true,
+      filter: "select",
+      value: (row) => row.sold_by ?? "",
+      render: (row) =>
+        row.sold_by ? (
+          // Same cell as the Sales page's, for the same reason §171 gives: one sale, one
+          // vocabulary, whichever screen it is drawn on.
+          <span className="text-muted" title={row.sold_by_masked ?? undefined}>
+            {row.sold_by}
+          </span>
+        ) : (
+          <span className="text-faint" title="Not traceable to an account">
+            —
+          </span>
+        ),
+    },
+    {
       key: "sold_to",
       header: "Buyer",
       width: "116px",
@@ -1134,6 +1183,10 @@ export function InventoryPage() {
       header: "Sold",
       width: "168px",
       sortable: true,
+      // Ordered by the server, over the whole filtered set, rather than in the browser over
+      // one page of it: `SERVER_SORT` maps this to `?sort=sold_at`. The `value` stays — the
+      // column's filter and its CSV still read it.
+      serverSort: true,
       value: (row) => row.sold_at ?? "",
       render: (row) =>
         row.sold_at ? <WhenCell value={row.sold_at} /> : <span className="text-faint">—</span>,

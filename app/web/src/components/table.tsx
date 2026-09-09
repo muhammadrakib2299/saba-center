@@ -46,6 +46,7 @@ import {
   SearchInput,
   Segmented,
   SkeletonRows,
+  anOverlayIsOpen,
   inputClass,
   isTypingTarget,
   selectClass,
@@ -589,6 +590,11 @@ export function DataTable<T>({
     if (!keyboard) return;
     const onKey = (event: KeyboardEvent) => {
       if (isTypingTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+      // These listen on `window`, so they fired straight through an open dialog: Enter in a
+      // drawer also opened the row under this table's cursor, and j/k moved a selection
+      // nobody could see behind the scrim. A component that listens globally has to ask
+      // globally whether it is still the thing being typed at.
+      if (anOverlayIsOpen()) return;
       if (event.key === "j" || event.key === "ArrowDown") {
         event.preventDefault();
         setCursor((current) => Math.min(visible.length - 1, (current ?? -1) + 1));

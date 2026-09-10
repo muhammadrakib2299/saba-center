@@ -1,25 +1,38 @@
-"""Dead stock, as numbers.
+"""Dead stock, as numbers — and now as **rows**.
 
-**D41** takes custody of every readable pair and then lets Telegram decide. A session it
-refuses is not inventory: the pair goes to ``data/quarantine/`` with the verdict on it and
-the account row is removed. That is right for every total the operator reads — a revoked
-session is not stock — and it left a population with no screen.
+**D41** took custody of every readable pair, let Telegram decide, and deleted the row of anything
+it refused. Right for every total the operator reads, and it left a population with no screen: the
+only place those numbers appeared was the Imports page's *Dead & broken* list, one line per
+**artefact** — a `.session` and a `.json` each, so thirty-eight refused numbers read as
+seventy-six filenames with no country and nothing to sort by. A *Refused* view on Inventory fixed
+the shape by reading the quarantine table.
 
-The only place they appeared was the Imports page's *Dead & broken* list, and rejection files
-one quarantine row per **artefact**: a ``.session`` and a ``.json`` per phone. So thirty-eight
-refused numbers read as seventy-six lines, under filenames, with no country and nothing to
-sort by. These tests pin the shape that replaced it.
+**D69** fixed the cause. The operator, on 2026-09-10, with both tabs open: *"Telegram answered
+dead: Telegram holds no authorisation — that means session dead. This two pages meaning same
+things, so combine them and remove the refused."* They did mean the same thing, and one of them
+was a whole second table because the row it should have been a column of had been deleted.
+
+So a refusal now sets the account aside instead — `quarantined`, `disposition = dead` (or
+`banned`), Telegram's own sentence in the note, the pair still in the vault — which is precisely
+what an operator setting a number aside by hand produces (**D42**). One bucket, one vocabulary,
+and every screen that could already filter, sort, search and page accounts gets these for free.
+
+These tests pin what replaced the second table, and the two ways a number leaves the bucket.
 """
 
 from __future__ import annotations
 
-from app.server.domain.states import QuarantineReason
+import pytest
+from sqlalchemy import select
+
+from app.server.domain.states import AccountDisposition, Availability, Liveness, QuarantineReason
 from app.server.infra.db import session_scope
-from app.server.infra.models import ImportItem, ImportRun, QuarantineItem
-from app.server.services.importing import refused_numbers
+from app.server.infra.models import Account, QuarantineItem
+from app.server.services import inventory
 from tests.conftest import TEST_PASSPHRASE
 
 CSRF = {"X-Requested-With": "tg-sell"}
+PHONE = "34600555111"
 
 
 def _unlock(client) -> None:
@@ -31,160 +44,121 @@ def _unlock(client) -> None:
     )
 
 
-def _refusal(phone: str, reason: QuarantineReason, *, country: str | None, note: str) -> int:
-    """What a rejection leaves behind: two quarantine rows, and the import's own line."""
+@pytest.fixture()
+def refused(data_dir):
+    """One account Telegram refused, through the one door that refuses them."""
     with session_scope() as session:
-        run = ImportRun(source_path=f"D:/deliveries/{phone}", source_kind="folder")
-        session.add(run)
+        account = Account(
+            phone=PHONE,
+            liveness=Liveness.UNKNOWN,
+            availability=Availability.UNVERIFIED,
+            country_iso="es",
+            vault_path=str(data_dir / "vault" / "accounts" / PHONE),
+            device_fingerprint={},
+        )
+        session.add(account)
         session.flush()
-        session.add(
-            ImportItem(
-                import_id=run.id,
-                phone=phone,
-                outcome="imported",
-                detail="imported",
-                country_iso=country,
-            )
+        inventory.refuse_account(
+            session,
+            account,
+            reason=QuarantineReason.DEAD_SESSION,
+            result="dead",
+            detail="Telegram holds no authorisation",
         )
-        for suffix in (".session", ".json"):
-            session.add(
-                QuarantineItem(
-                    import_id=run.id,
-                    reason=reason,
-                    phone=phone,
-                    filename=f"{phone}{suffix}",
-                    stored_path=f"D:/quarantine/{reason.value}/{phone}{suffix}",
-                    note=note,
-                )
-            )
-        return run.id
+    return PHONE
 
 
-def test_two_files_are_one_number(data_dir) -> None:
-    """The count an operator reads is numbers, never artefacts."""
-    _refusal(
-        "447700900001", QuarantineReason.DEAD_SESSION, country="gb", note="Telegram answered dead"
-    )
+# ------------------------------------------------------------------ one number, one row
 
+
+def test_a_refusal_is_one_row_not_two_files(refused) -> None:
+    """The whole point of the change. Two files were two lines; a number is one row."""
     with session_scope() as session:
-        out = refused_numbers(session)
-
-    assert out["total"] == 1, "one number, though two files were quarantined for it"
-    (row,) = out["items"]
-    assert [f["filename"] for f in row["files"]] == [
-        "447700900001.json",
-        "447700900001.session",
-    ], "and it still names both halves, with the path to each"
-    assert all(f["stored_path"] for f in row["files"])
-    assert row["phone"] == "447700900001", "in full: this table lives on Inventory"
+        rows = session.scalars(select(Account).where(Account.phone == PHONE)).all()
+        assert len(rows) == 1
+        # And nothing is filed per artefact any more: the pair stays where the row points.
+        assert session.scalars(select(QuarantineItem)).all() == []
 
 
-def test_the_delivery_folder_rides_along(data_dir) -> None:
-    """The import id alone is a number to look up somewhere else. The folder is what an
-    operator recognises, and the drawer says it without a second request."""
-    import_id = _refusal(
-        "447700900008", QuarantineReason.DEAD_SESSION, country="gb", note="Telegram answered dead"
-    )
-
+def test_it_lands_where_the_operator_puts_a_dead_number_by_hand(refused) -> None:
+    """`quarantined` + `disposition=dead` is what the sell-by-hand drawer's *Dead or deleted*
+    writes (**D42**), so the Dead tab needs no second source and no second vocabulary."""
     with session_scope() as session:
-        (row,) = refused_numbers(session)["items"]
+        account = inventory.get_account(session, PHONE)
+        assert account.availability is Availability.QUARANTINED
+        assert account.disposition is AccountDisposition.DEAD
 
-    assert row["import_id"] == import_id
-    assert row["import_path"] == "D:/deliveries/447700900008"
 
-
-def test_the_country_survives_the_deleted_row(data_dir) -> None:
-    """The quarantine row has never carried a country. The import's line for that number is
-    the only place it survives, so it is joined back from there."""
-    _refusal(
-        "380671234501", QuarantineReason.DEAD_SESSION, country="ua", note="Telegram answered dead"
-    )
-
+def test_telegrams_own_words_are_on_the_row(refused) -> None:
     with session_scope() as session:
-        (row,) = refused_numbers(session)["items"]
+        note = inventory.get_account(session, PHONE).notes or ""
+    assert note == "Telegram answered dead: Telegram holds no authorisation"
 
-    assert row["country_iso"] == "ua"
 
-
-def test_the_note_written_at_the_rejection_is_carried(data_dir) -> None:
-    """``reject_account`` writes Telegram's own words at the moment it refuses. They have been
-    in the database since D41 and on no screen until this."""
-    _refusal(
-        "989121234502",
-        QuarantineReason.BANNED_ACCOUNT,
-        country="ir",
-        note="Telegram answered banned: account is banned",
-    )
-
+def test_a_ban_is_its_own_fate(data_dir) -> None:
     with session_scope() as session:
-        (row,) = refused_numbers(session)["items"]
-
-    assert row["reason"] == "banned_account"
-    assert row["note"] == "Telegram answered banned: account is banned"
-
-
-def test_a_broken_file_is_not_a_refused_number(data_dir) -> None:
-    """Only the two reasons that are about a *number*. An orphan, an unreadable sidecar or a
-    collision is an artefact that never became an account — it belongs to the import that
-    could not read it, not to Inventory."""
-    _refusal("447700900002", QuarantineReason.DEAD_SESSION, country="gb", note="dead")
-    with session_scope() as session:
-        session.add(
-            QuarantineItem(
-                reason=QuarantineReason.ORPHAN_SESSION,
-                phone="447700900003",
-                filename="447700900003.session",
-                stored_path="D:/quarantine/orphan_session/447700900003.session",
-                note="no sidecar arrived with it",
-            )
+        account = Account(
+            phone="34600555222",
+            liveness=Liveness.UNKNOWN,
+            availability=Availability.UNVERIFIED,
+            vault_path=str(data_dir / "vault" / "accounts" / "34600555222"),
+            device_fingerprint={},
         )
-
-    with session_scope() as session:
-        out = refused_numbers(session)
-
-    assert out["total"] == 1
-    assert out["items"][0]["reason"] == "dead_session"
-
-
-def test_a_resolved_refusal_leaves_the_list(data_dir) -> None:
-    """Resolving is how an artefact stops being owed work. It must stop being dead stock too."""
-    import_id = _refusal("447700900004", QuarantineReason.DEAD_SESSION, country="gb", note="dead")
-    with session_scope() as session:
-        assert refused_numbers(session)["total"] == 1
-        for row in session.query(QuarantineItem).filter_by(import_id=import_id):
-            row.resolved_at = row.created_at
-
-    with session_scope() as session:
-        assert refused_numbers(session)["total"] == 0
+        session.add(account)
+        session.flush()
+        result = inventory.refuse_account(
+            session,
+            account,
+            reason=QuarantineReason.BANNED_ACCOUNT,
+            result="banned",
+        )
+        assert result["disposition"] == "banned"
+        assert account.disposition is AccountDisposition.BANNED
 
 
-def test_the_endpoint_is_not_swallowed_by_the_phone_route(client) -> None:
-    """``/accounts/refused`` is declared above ``/accounts/{phone}``. Declared after it, FastAPI
-    matched the catch-all and answered *"No account with the number refused."* — a 404 that
-    looks like empty data and is not."""
+# ------------------------------------------------------------------ the screens
+
+
+def test_the_dead_tab_answers_with_the_accounts_query(client, refused) -> None:
+    """No endpoint of its own. `GET /accounts?disposition=dead` already filters, sorts, searches
+    and pages — which is most of what the removed table had to reimplement."""
     _unlock(client)
-    _refusal(
-        "447700900005", QuarantineReason.DEAD_SESSION, country="gb", note="Telegram answered dead"
+    body = client.get("/api/v1/accounts?disposition=dead", headers=CSRF).json()
+    assert [row["phone"] for row in body["items"]] == [PHONE]
+    assert body["items"][0]["notes"] == "Telegram answered dead: Telegram holds no authorisation"
+
+
+def test_the_refused_endpoint_is_gone(client, refused) -> None:
+    """It answered a question the accounts query now answers, from a table that no longer
+    learns about refusals. A second door to one answer is how the two screens drifted apart."""
+    _unlock(client)
+    assert client.get("/api/v1/accounts/refused", headers=CSRF).status_code == 404
+
+
+def test_a_refused_number_is_not_sellable_stock(client, refused) -> None:
+    """What **D41** was actually for, and it still holds: `quarantined` is outside every
+    sellable count, so nothing that was fixed in August comes back in September."""
+    _unlock(client)
+    stats = client.get("/api/v1/accounts/stats", headers=CSRF).json()
+    assert stats["by_availability"].get("sellable", 0) == 0
+    assert stats["by_disposition"]["dead"] == 1
+    assert stats["ready"] == 0
+
+
+# ------------------------------------------------------------------ the way out
+
+
+def test_the_operator_can_put_it_back(client, refused) -> None:
+    """*Release* is the same button it is for every other set-aside account, and it clears the
+    fate — the row was never special, which is the point of folding it in here."""
+    _unlock(client)
+    response = client.post(
+        "/api/v1/accounts/bulk",
+        json={"action": "release", "phones": [PHONE]},
+        headers=CSRF,
     )
-
-    response = client.get("/api/v1/accounts/refused")
-
     assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["total"] == 1
-    assert body["items"][0]["country_iso"] == "gb"
-    assert (
-        body["items"][0]["phone_masked"] and "447700900005" not in body["items"][0]["phone_masked"]
-    )
-
-
-def test_it_narrows_to_one_import(client) -> None:
-    """The report dialog asks only about the delivery it is showing."""
-    _unlock(client)
-    mine = _refusal("447700900006", QuarantineReason.DEAD_SESSION, country="gb", note="dead")
-    _refusal("447700900007", QuarantineReason.DEAD_SESSION, country="gb", note="dead")
-
-    body = client.get(f"/api/v1/accounts/refused?import_id={mine}").json()
-
-    assert body["total"] == 1
-    assert body["items"][0]["import_id"] == mine
+    with session_scope() as session:
+        account = inventory.get_account(session, PHONE)
+        assert account.availability is not Availability.QUARANTINED
+        assert account.disposition is None

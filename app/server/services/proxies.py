@@ -707,3 +707,92 @@ def get_or_create(session: Session, proxy: ProxyValue) -> Proxy:
     session.add(row)
     session.flush()
     return row
+
+
+# --------------------------------------------------------------------------
+# An exit typed by hand
+#
+# Every other path here picks an exit *for* the operator: the importer takes the sidecar's,
+# `reproxy` composes a fresh kookeey session in the same country, the sweep retires what
+# nothing dials. None of them can point one account at an exit the operator was handed on a
+# Telegram channel five minutes ago — and that is the case a dead pool leaves them in.
+# --------------------------------------------------------------------------
+
+#: The transports a line may declare. Telethon speaks all three (`_PROXY_TYPE` in the adapter).
+LINE_KINDS = ("socks5", "http", "socks4")
+
+
+def parse_line(line: str, *, kind: str = "socks5") -> ProxyValue:
+    """``host:port`` or ``host:port:username:password`` → one exit.
+
+    The provider's own format, colon-separated, which is how these arrive: pasted from a
+    dashboard or a message. Nothing is guessed — a line that is not one of those two shapes is
+    refused with the shape it should have had, because an exit assembled out of a typo is an
+    account that stops signing in for a reason nobody can see.
+    """
+    from ..domain.errors import ValidationError
+
+    if kind not in LINE_KINDS:
+        raise ValidationError(
+            f"{kind!r} is not a transport this app can dial ({', '.join(LINE_KINDS)})."
+        )
+
+    parts = [part.strip() for part in str(line or "").strip().split(":")]
+    if len(parts) not in (2, 4) or not all(parts[:2]):
+        raise ValidationError(
+            f"An exit is host:port, or host:port:username:password. {line.strip()!r} is neither."
+        )
+    host, raw_port = parts[0], parts[1]
+    try:
+        port = int(raw_port)
+    except ValueError:
+        raise ValidationError(f"{raw_port!r} is not a port number.") from None
+    if not 1 <= port <= 65535:
+        raise ValidationError(f"{port} is not a port number.")
+
+    username = parts[2] if len(parts) == 4 and parts[2] else None
+    password = parts[3] if len(parts) == 4 and parts[3] else None
+    if (username is None) != (password is None):
+        raise ValidationError("Give a username *and* a password, or neither.")
+    return ProxyValue(kind=kind, host=host, port=port, username=username, password=password)
+
+
+def assign_to_account(
+    session: Session, account: Account, proxy: ProxyValue | None, *, actor: str
+) -> Proxy | None:
+    """Point one account at one exit — or at none — and say so in the audit trail.
+
+    ``None`` clears it, which is a real thing to want (an exit that no longer exists is worse
+    than no exit) and a dangerous one: the account is then dialled from this machine's own
+    address, which is not the address Telegram registered it from. The caller warns; this
+    records.
+
+    Never writes over the exit *row* — `get_or_create` makes a new configuration when the
+    credential differs, so other accounts still on the old one are untouched.
+    """
+    before = account.proxy_id
+    row = get_or_create(session, proxy) if proxy is not None else None
+    account.proxy_id = row.id if row is not None else None
+    account.updated_at = utcnow()
+
+    from . import audit
+
+    audit.record(
+        session,
+        action="account.exit_set" if row is not None else "account.exit_cleared",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        before={"proxy_id": before},
+        after=(
+            {"proxy_id": row.id, "kind": row.kind, "host": row.host, "port": row.port}
+            if row is not None
+            else {"proxy_id": None}
+        ),
+    )
+    log.info(
+        "proxies.assigned_by_hand",
+        phone=account.phone,
+        proxy_id=row.id if row is not None else None,
+    )
+    return row

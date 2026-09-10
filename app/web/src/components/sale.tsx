@@ -98,6 +98,94 @@ export function sourceWord(source: string | null | undefined): string {
   return source ? (SOURCE_WORD[source] ?? source) : "";
 }
 
+/**
+ * The buyer's own sentence, in one word — the word the buyer used.
+ *
+ * `raw_price_line` has carried what the bot actually said since P2, on **all 972** sales on
+ * this installation, and it reached two places: the CSV export and a per-sale evidence
+ * endpoint nothing links to. The Source column meanwhile printed how the sale got onto the
+ * books, which on a reconciled page is *buyer's chat* on every row — a column of one repeated
+ * answer, beside a fact nobody could see.
+ *
+ * Ordered, and **refusals first**: TG GET refuses by editing its own receipt, so the sentence
+ * that says *rejected due to spam* still carries the words *Account received* above it, and
+ * testing the confirmations first would read a refusal as a sale. The same rule the classifier
+ * states for its own kinds (**B10**) — the order is in the code, not in a priority column.
+ *
+ * A sentence none of these match is not forced into one: its own opening words are shown with
+ * the number and the money taken out, both of which have columns of their own two cells away.
+ */
+const SAID_WORD: [RegExp, string][] = [
+  [/rejected\s+due\s+to\s+spam|refused\s+as\s+spam|\bspam\b\s*\+?\d/i, "spam"],
+  [/\bfroze(n|s)?\b|\bfreeze\b/i, "frozen"],
+  [/deleted\s+or\s+withdraw|\bdeleted\b/i, "deleted"],
+  [/verification\s+expired|\bexpired\b/i, "expired"],
+  [/(could|cannot|can'?t)\s+not?\s*verify|cannot\s+be\s+confirmed/i, "not verified"],
+  [/session\s+with\s+the\s+number|session\s+has\s+been\s+removed/i, "session gone"],
+  [/already\s+(exists|registered)/i, "duplicate"],
+  [/two[\s-]*step/i, "two-step"],
+  [/country\s+is\s+full|capacity\s+for\s+this\s+country/i, "country full"],
+  [/has\s+been\s+verified/i, "verified"],
+  [/\bconfirmed\b/i, "confirmed"],
+  [/congrats|congratulations/i, "congrats"],
+];
+
+export function saidWord(said: string | null | undefined): string {
+  const text = said?.trim();
+  if (!text) return "";
+  for (const [pattern, word] of SAID_WORD) if (pattern.test(text)) return word;
+  return (
+    text
+      .replace(/\+?\d[\d\s-]{5,}/g, " ")
+      .replace(/[\d.,]+\s*\$|\$\s*[\d.,]+/g, " ")
+      .replace(/[^\p{L}\p{N}\s.,!?'-]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 22) || "—"
+  );
+}
+
+/**
+ * What the buyer said, and how the sale reached the books.
+ *
+ * Two lines, because they are two different facts and the second one was the whole column
+ * until now: the buyer's own word on top, the provenance — *run · by hand · buyer's chat* —
+ * small and faint beneath it. Losing the provenance to make room would have lost the one thing
+ * that tells a sale this app made from one it read back out of a chat.
+ *
+ * **Deliberately uncoloured.** The *Verified* column two cells left already stamps the state
+ * in colour — verified, pending, blocked, refused — and a second colour system for the same
+ * fact, one row apart, is two things to read where there was one. The words are the point
+ * here; the hover carries the sentence they were shortened from.
+ */
+export function SaidCell({
+  said,
+  source,
+}: {
+  said: string | null | undefined;
+  source: string | null | undefined;
+}) {
+  const word = saidWord(said);
+  if (!word && !source) return <span className="text-faint">—</span>;
+  return (
+    <span
+      className="flex flex-col leading-tight"
+      title={[said?.trim(), source ? SOURCE_TITLE[source] ?? source : null]
+        .filter(Boolean)
+        .join("\n\n")}
+    >
+      {word ? (
+        <span className="truncate text-[11.5px] text-ink">{word}</span>
+      ) : (
+        <span className="text-[11.5px] text-faint">nothing recorded</span>
+      )}
+      {source && <span className="truncate text-[10px] text-faint">{sourceWord(source)}</span>}
+    </span>
+  );
+}
+
+/** The old cell: how the sale reached the books, and nothing about what was said. Kept for
+ *  callers that have no `said` to draw — the drawer's sale block is one. */
 export function SourceCell({ source }: { source: string | null | undefined }) {
   if (!source) return <span className="text-faint">—</span>;
   return (

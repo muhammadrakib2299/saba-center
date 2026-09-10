@@ -1,12 +1,21 @@
-"""D41 — inventory holds accounts that can be sold, and nothing else.
+"""D41 — inventory holds accounts that can be sold, and nothing else. **D69** — it still holds
+the ones that cannot, where they can be seen.
 
 The operator's rule, given on 2026-08-31: *we import only those accounts whose session is
 alive*. Custody and admission are separate steps. Every readable pair is copied into the
 vault unconditionally — files are perishable and a dead exit must never cost one — and then
-Telegram is asked. Only its own refusal removes an account; the network's silence never does.
+Telegram is asked. Only its own refusal takes an account out of stock; the network's silence
+never does.
 
 The failure this exists to prevent: 31 of 50 accounts on the operator's laptop were revoked
 sessions that every screen still counted as stock.
+
+**What D69 changed, on 2026-09-10.** A refusal used to *delete* the row. It now sets the account
+aside — `quarantined` with `disposition = dead` (or `banned`) and Telegram's own sentence in the
+note — which is exactly what an operator setting a number aside by hand produces. Nothing D41
+fixed comes back: `quarantined` is outside every sellable count and every run's pre-flight. What
+goes away is the *second screen* the deleted row forced into existence, listing the same numbers
+as filenames because they had no row to be a column of.
 """
 
 from __future__ import annotations
@@ -17,7 +26,12 @@ import pytest
 from sqlalchemy import select
 
 from app.server.domain.errors import ConflictError
-from app.server.domain.states import Availability, Liveness, QuarantineReason
+from app.server.domain.states import (
+    AccountDisposition,
+    Availability,
+    Liveness,
+    QuarantineReason,
+)
 from app.server.infra.db import session_scope
 from app.server.infra.models import Account, AuditEvent, QuarantineItem
 from app.server.infra.telegram import VerifyOutcome, set_gateway
@@ -87,7 +101,8 @@ async def test_a_cloud_password_is_alive_and_stays(imported) -> None:
 # ------------------------------------------------------------------ rejected
 
 
-async def test_a_refused_session_leaves_inventory_and_keeps_its_files(imported) -> None:
+async def test_a_refused_session_is_set_aside_with_telegrams_own_words(imported) -> None:
+    """**D69.** It stops being stock, and stays a number the operator can open and read."""
     imported.set_account(PHONE, outcome=VerifyOutcome.DEAD, detail="auth key is not registered")
     vault = Vault()
     assert vault.session_path(PHONE).is_file(), "custody happened before the proof"
@@ -95,33 +110,41 @@ async def test_a_refused_session_leaves_inventory_and_keeps_its_files(imported) 
     report = await verify_account(PHONE)
 
     assert report.rejected is True
-    assert sorted(report.quarantined) == [f"{PHONE}.json", f"{PHONE}.session"]
+    assert report.disposition == AccountDisposition.DEAD.value
     with session_scope() as session:
-        assert _account(session) is None, "not inventory"
-        held = session.scalars(
-            select(QuarantineItem).where(QuarantineItem.reason == QuarantineReason.DEAD_SESSION)
-        ).all()
-        assert len(held) == 2
-        for item in held:
-            assert Path(item.stored_path).is_file(), "the evidence is real, not a pointer"
-            assert "auth key is not registered" in (item.note or "")
-    assert not vault.account_dir(PHONE).exists(), "the live vault holds only live accounts"
+        account = _account(session)
+        assert account is not None, "the row stays — this is what D69 changed"
+        assert account.availability is Availability.QUARANTINED, "and it is not stock"
+        assert account.disposition is AccountDisposition.DEAD
+        assert account.liveness is Liveness.DEAD
+        # The sentence the operator reads on the row, and in the Dead tab.
+        assert "Telegram answered dead" in (account.notes or "")
+        assert "auth key is not registered" in (account.notes or "")
+        # Nothing copied, nothing moved: the pair is where the row says it is.
+        assert session.scalars(select(QuarantineItem)).all() == []
+    assert vault.session_path(PHONE).is_file(), "the pair stays in the vault"
+    assert vault.sidecar_path(PHONE).is_file()
 
 
 async def test_a_ban_is_kept_apart_from_a_revoked_session(imported) -> None:
-    """Commercially different: a revoked session may sit on a good number, a ban does not."""
+    """Commercially different: a revoked session may sit on a good number, a ban does not —
+    so they are two fates, and the Inventory page has a tab for each."""
     imported.set_account(PHONE, outcome=VerifyOutcome.BANNED, detail="account is banned")
 
-    await verify_account(PHONE)
+    report = await verify_account(PHONE)
 
+    assert report.disposition == AccountDisposition.BANNED.value
     with session_scope() as session:
-        held = session.scalars(select(QuarantineItem)).all()
-        assert {item.reason for item in held} == {QuarantineReason.BANNED_ACCOUNT}
+        account = _account(session)
+        assert account is not None
+        assert account.disposition is AccountDisposition.BANNED
+        assert account.liveness is Liveness.BANNED
 
 
-async def test_the_trail_outlives_the_row(imported) -> None:
-    """Audit rows are keyed by the phone, so they survive the account they describe — which
-    is the whole record of a number once its row is gone."""
+async def test_the_trail_names_the_refusal(imported) -> None:
+    """Both rows: what Telegram said, and what was done about it. Keyed by the phone, as they
+    were when the row did not survive — a trail that outlives its subject is worth keeping
+    even now that the subject stays."""
     imported.set_account(PHONE, outcome=VerifyOutcome.DEAD, detail="auth key is not registered")
 
     await verify_account(PHONE)
@@ -175,7 +198,7 @@ async def test_rejecting_an_in_flight_account_is_refused_outright(imported) -> N
         account = _account(session)
         account.availability = Availability.SOLD
         with pytest.raises(ConflictError):
-            inventory.reject_account(
+            inventory.refuse_account(
                 session,
                 account,
                 reason=QuarantineReason.DEAD_SESSION,
@@ -186,27 +209,27 @@ async def test_rejecting_an_in_flight_account_is_refused_outright(imported) -> N
 # ------------------------------------------------------------------ the way back
 
 
-async def test_re_delivering_the_folder_asks_telegram_again(imported, tmp_path: Path) -> None:
-    """Nothing is destroyed, so a number that was re-registered gets another hearing.
+async def test_a_re_registered_number_gets_another_hearing(imported, tmp_path: Path) -> None:
+    """Nothing is destroyed, so a refusal is never the last word on a number.
 
-    This is why the row is removed rather than tombstoned: a tombstone would answer
-    "previously deleted" for ever, and the importer's own duplicate check deliberately
-    ignores `deleted_at`.
+    Before **D69** the way back was a re-delivery: the row was gone, so the folder imported again
+    and Telegram was asked again. The row stays now, so a re-delivery is a **duplicate** (**B1**),
+    and the way back is the one every other set-aside account already has — *Verify now*, on a row
+    sitting in the Dead tab with Telegram's own sentence on it.
     """
     imported.set_account(PHONE, outcome=VerifyOutcome.DEAD)
     await verify_account(PHONE)
-    with session_scope() as session:
-        assert _account(session) is None
 
-    # The registrator hands the number back, and this time it signs in.
     again = tmp_path / "redelivery"
     make_pair(again, PHONE)
     report = Importer().run(again, verify_after=False, check_proxies=False)
+    assert (report.imported, report.duplicates_skipped) == (0, 1), "the number is still held"
 
-    assert (report.imported, report.duplicates_skipped) == (1, 0), "not a duplicate — it left"
+    # Re-registered, and asked again from its own row.
     imported.set_account(PHONE, outcome=VerifyOutcome.ALIVE)
     await verify_account(PHONE)
     with session_scope() as session:
         account = _account(session)
         assert account is not None
         assert account.availability is Availability.SELLABLE
+        assert account.disposition is None, "a fate does not outlive the fact that ended it"

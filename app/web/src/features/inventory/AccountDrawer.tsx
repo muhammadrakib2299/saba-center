@@ -1,6 +1,21 @@
 /**
  * One account, in detail: face, identity, chats, provenance, fingerprint, exit, history.
  *
+ * **Five tabs, not thirteen stacked sections** (2026-09-10). It had grown to thirteen, and an
+ * operator looking for the exit scrolled past the sale, the readiness list and the fingerprint
+ * to find it. The registrator's own console — the tool these accounts arrive from — has always
+ * answered the same question in three tabs, *Session · Sidecar · Actions*, and an operator who
+ * works in both should not have to learn two shapes for one account. Those three are here in
+ * that order and by those names; *Chats* and *Activity* are the two of ours that do not belong
+ * inside them.
+ *
+ * The **Actions** tab is the four things that console does per account — change the exit, sign
+ * the other devices out, clear all data, sign out — with one difference that is not cosmetic:
+ * *Sign out* there is a bare ``log_out`` that files the pair under `sold`, and here it opens the
+ * hand-sale, because in this app a credential is only ever destroyed by settlement, for an
+ * account named in a confirmation token, after the sale is written (**B7**, **I3**). The button
+ * is in the same place; what it starts is a sale rather than a deletion.
+ *
  * A secret is never *sent* with the account. What the detail carries is the fact that one
  * exists, which is what the operator needs to see — an account with 2FA set and no stored
  * password cannot be sold to a buyer that checks (**R2**). Revealing the value is a
@@ -32,13 +47,21 @@ import {
   Pill,
   RelativeTime,
   SkeletonText,
+  Tabs,
   cx,
   dayLabel,
   money,
   problemOf,
   timeLabel,
 } from "../../components/ui";
+import { ActionsTab } from "./AccountActions";
+import { useLoginCode } from "./useLoginCode";
 import { SourceCell, VerifiedPill, WhenCell, Window, type SaleLike } from "../../components/sale";
+
+/** The five tabs. The first three are the registrator console's own, by its own names and in
+ *  its order, because an operator who works in both tools should not learn two shapes for one
+ *  account; the last two are ours and do not fit inside them. */
+type DrawerTab = "session" | "sidecar" | "actions" | "chats" | "activity";
 
 export function AccountDrawer({
   phone,
@@ -53,6 +76,11 @@ export function AccountDrawer({
   const toast = useToast();
   const account = useQuery({ queryKey: ["account", phone], queryFn: () => api.account(phone) });
   const data = account.data;
+  /* Which tab. Not in the URL: the drawer is a look at one row, and a tab is where you are
+     standing inside that look — the filters behind it are the thing worth being able to
+     paste to someone else. Session first, because *does this account sign in* is the
+     question the drawer is opened to answer. */
+  const [tab, setTab] = useState<DrawerTab>("session");
 
   const verify = useMutation({
     mutationFn: () => api.verifyAccount(phone),
@@ -149,6 +177,8 @@ export function AccountDrawer({
       }
       icon={<Icon.Phone size={16} {...ICON} />}
       onClose={onClose}
+      // The tab strip sticks to the top of the body, so the padding moves inside it.
+      bodyClassName="p-0"
       header={<CopyButton value={`+${phone}`} label="Copy the number" size="md" />}
       footer={
         data && (
@@ -167,11 +197,44 @@ export function AccountDrawer({
         )
       }
     >
-      {account.isLoading && <SkeletonText lines={10} />}
-      {account.isError && <ErrorState error={account.error} onRetry={() => account.refetch()} />}
+      {account.isLoading && (
+        <div className="p-4">
+          <SkeletonText lines={10} />
+        </div>
+      )}
+      {account.isError && (
+        <div className="p-4">
+          <ErrorState error={account.error} onRetry={() => account.refetch()} />
+        </div>
+      )}
 
       {data && (
-        <div className="space-y-5">
+        <>
+          {/* The strip sticks to the top of the scrolling body, so switching tabs never means
+              scrolling back up to find them. */}
+          <div className="sticky top-0 z-10 border-b border-line bg-surface px-2 pt-1">
+            <Tabs
+              tabs={[
+                { value: "session", label: "Session", icon: <Icon.Phone size={12} {...ICON} /> },
+                { value: "sidecar", label: "Sidecar", icon: <Icon.File size={12} {...ICON} /> },
+                { value: "actions", label: "Actions", icon: <Icon.Settings size={12} {...ICON} /> },
+                {
+                  value: "chats",
+                  label: "Chats",
+                  icon: <Icon.MessageSquare size={12} {...ICON} />,
+                },
+                {
+                  value: "activity",
+                  label: "Activity",
+                  icon: <Icon.Clock size={12} {...ICON} />,
+                  count: data.events.length,
+                },
+              ]}
+              value={tab}
+              onChange={setTab}
+            />
+          </div>
+        <div className="space-y-5 p-4">
           {data.held_reason && (
             <Callout tone="warn" compact>
               Held: {data.held_reason}
@@ -184,11 +247,17 @@ export function AccountDrawer({
             </Callout>
           )}
 
+          {/* Above the tabs' content, because it is the account rather than one view of it. */}
           <IdentityCard account={data} phone={phone} />
 
-          <NoteSection phone={phone} note={data.notes ?? null} />
-
+          {tab === "session" && (
+            <>
           <ReadinessSection phone={phone} />
+
+          {/* The login code, where the operator selling in a buyer's bot with this drawer open
+              can reach it. Same reader as the hand-sale's step 2 (`useLoginCode`), same rule:
+              Telegram sends one only once the buyer has started the sign-in. */}
+          <LoginCodeSection phone={phone} account={data} />
 
           {sale && (
             <Section title="Sale" icon={<Icon.Sales size={13} {...ICON} />}>
@@ -342,6 +411,22 @@ export function AccountDrawer({
                 )}
               </Row>
             )}
+            {/* And nobody has to remember that date.
+                The button below is the operator's *sooner*, not the only way this happens: the
+                hourly sweep signs the other devices out of every sellable account the moment
+                the one-day rule allows it (**D57**), and the row goes ready on its own
+                afterwards. The drawer drew the deadline and a greyed-out button beside it,
+                which reads as *come back tomorrow and press this* — so it said the wait out
+                loud and kept the part that makes the wait harmless to itself. */}
+            {(data.other_sessions ?? 0) > 0 && data.availability !== "sold" && (
+              <Row label="On its own">
+                <span className="text-muted">
+                  {data.sessions_endable_at
+                    ? "the hourly sweep signs them out from then, and the account goes ready by itself"
+                    : "the hourly sweep signs them out on its next pass — the button below is only sooner"}
+                </span>
+              </Row>
+            )}
             {data.waiting_until && (
               <Row label="Waiting until">
                 {dayLabel(data.waiting_until)} {timeLabel(data.waiting_until)}
@@ -361,6 +446,13 @@ export function AccountDrawer({
               </div>
             )}
           </Section>
+
+            </>
+          )}
+
+          {tab === "sidecar" && (
+            <>
+          <NoteSection phone={phone} note={data.notes ?? null} />
 
           <Section title="Where it came from" icon={<Icon.Upload size={13} {...ICON} />}>
             <Row label="Imported">
@@ -392,8 +484,23 @@ export function AccountDrawer({
               dialog count does not. Two panels answering "what is in this account?" with
               different arithmetic is worse than either. Merged, with the scan's own
               classification preferred when it has run. */}
-          <ConversationScanSection phone={phone} account={data} />
+          <FilesSection phone={phone} only="sidecar" />
+            </>
+          )}
 
+          {tab === "chats" && <ConversationScanSection phone={phone} account={data} />}
+
+          {tab === "actions" && (
+            <ActionsTab
+              account={data}
+              phone={phone}
+              onSell={onSell}
+              Section={Section}
+              Row={Row}
+            />
+          )}
+
+          {tab === "session" && (
           <Section title="Device we present" icon={<Icon.Fingerprint size={13} {...ICON} />}>
             <Row label="api_id">{data.api_id ?? "—"}</Row>
             <SecretRow label="api_hash" phone={phone} field="api_hash" present={data.api_hash_present} />
@@ -432,9 +539,11 @@ export function AccountDrawer({
               <p className="py-2 text-[12.5px] text-faint">No fingerprint was recorded with this account.</p>
             )}
           </Section>
+          )}
 
-          <FilesSection phone={phone} />
+          {tab === "session" && <FilesSection phone={phone} only="session" />}
 
+          {tab === "activity" && (
           <Section title="Activity" icon={<Icon.Clock size={13} {...ICON} />}>
             {data.events.length === 0 ? (
               <p className="py-2 text-[12.5px] text-faint">No events yet.</p>
@@ -465,8 +574,9 @@ export function AccountDrawer({
               </ol>
             )}
           </Section>
-
+          )}
         </div>
+        </>
       )}
     </Drawer>
   );
@@ -1004,6 +1114,116 @@ function NoteSection({ phone, note }: { phone: string; note: string | null }) {
   );
 }
 
+/**
+ * The login code, on the Session tab.
+ *
+ * The registrator's console puts *Login code* beside the phone number on its Session tab, with
+ * one button that asks and one that copies, and that is the right place for it: an operator
+ * selling in a buyer's bot has this drawer open on the row they are selling, and closing it to
+ * open the sale drawer for six digits is a step nobody needs.
+ *
+ * The reader is `useLoginCode` — the same one the hand-sale's step 2 uses, so a code is read,
+ * held in the server's memory for five minutes, and handed over exactly once whichever screen
+ * asked (§86). What this one cannot know is whether the buyer has started the sign-in: the
+ * hand-sale watches that buyer's chat and says so (**D44**), and here it is a plain warning,
+ * because Telegram sends a code only once somebody is signing in and an early click spends a
+ * rate-limited attempt on silence (§77).
+ */
+function LoginCodeSection({ phone, account }: { phone: string; account: AccountDetail }) {
+  const reader = useLoginCode(phone);
+  const sold = account.availability === "sold";
+
+  return (
+    <Section title="Login code" icon={<Icon.Otp size={13} {...ICON} />}>
+      {sold ? (
+        <p className="py-2 text-[12.5px] text-faint">
+          This account is sold — its session is gone, so there is nothing left to read a code
+          with.
+        </p>
+      ) : (
+        <div className="py-1.5">
+          {reader.phase === "found" && reader.code ? (
+            <div
+              className={cx(
+                "rounded-[7px] border px-3 py-2.5",
+                reader.codeIsStale ? "border-warn bg-warn-soft" : "border-good bg-good-soft",
+              )}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span
+                  className={cx(
+                    "font-mono text-[26px] font-semibold tracking-[0.22em]",
+                    reader.codeIsStale ? "text-warn" : "text-good",
+                  )}
+                >
+                  {reader.code}
+                </span>
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className={cx(
+                      "font-mono tabular-nums text-[11.5px]",
+                      reader.codeIsStale ? "text-warn" : "text-muted",
+                    )}
+                  >
+                    {reader.codeAgeSeconds}s old
+                  </span>
+                  <CopyButton value={reader.code} label="Copy the code" />
+                </div>
+              </div>
+              <p
+                className={cx(
+                  "mt-1 text-[11.5px]",
+                  reader.codeIsStale ? "text-warn" : "text-good",
+                )}
+              >
+                {reader.codeIsStale
+                  ? "This code may have expired — Telegram's own last minutes. Ask the buyer to request another and read a new one."
+                  : `${reader.note} Paste it to the buyer now — codes expire in minutes.`}
+              </p>
+              <button
+                type="button"
+                onClick={reader.request}
+                className="mt-1.5 text-[11.5px] text-muted hover:text-ink hover:underline"
+              >
+                The buyer asked again — read a new code
+              </button>
+            </div>
+          ) : reader.phase === "waiting" ? (
+            <div className="flex items-center gap-2.5 rounded-[7px] border border-accent-line bg-accent-soft px-3 py-2.5 text-[12px] text-accent">
+              <Icon.Spinner size={14} {...ICON} className="animate-spin" />
+              <span>
+                Listening for the code…{" "}
+                <span className="font-mono tabular-nums">{reader.waitedSeconds}s</span>
+              </span>
+              <span className="ml-auto text-[11px] opacity-70">
+                the account is dialled through its own exit
+              </span>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {(reader.phase === "none" || reader.phase === "failed") && (
+                <Callout tone={reader.phase === "failed" ? "bad" : "warn"} compact>
+                  {reader.note}
+                </Callout>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="primary" onClick={reader.request} loading={reader.requesting}>
+                  <Icon.Otp size={12} {...ICON} />
+                  {reader.phase === "idle" ? "Read the login code" : "Try again"}
+                </Button>
+                <span className="text-[11.5px] text-faint">
+                  Telegram sends one once the buyer starts the sign-in. Reading early finds
+                  nothing.
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </Section>
+  );
+}
+
 function Section({ title, icon, children }: { title: string; icon?: ReactNode; children: ReactNode }) {
   return (
     <section>
@@ -1199,7 +1419,7 @@ function bytes(size: number | null): string {
  * Fetched when the section is opened rather than on drawer open — it reads two files and
  * hashes them, and most visits to this drawer are not asking this question.
  */
-function FilesSection({ phone }: { phone: string }) {
+function FilesSection({ phone, only }: { phone: string; only: "sidecar" | "session" }) {
   const [open, setOpen] = useState(false);
   const files = useQuery({
     queryKey: ["account-files", phone],
@@ -1207,6 +1427,14 @@ function FilesSection({ phone }: { phone: string }) {
     enabled: open,
   });
   const data = files.data;
+  /* One query, two halves. The tabs split what used to be one collapsible block — the sidecar
+     keys belong beside the provenance, the session database beside the health — and both halves
+     ask the same endpoint, so react-query serves the second from the first's cache. */
+  const label = only === "sidecar" ? "The sidecar file itself" : "The session file itself";
+  const blurb =
+    only === "sidecar"
+      ? "Every key the file carries, including the ones the import never read."
+      : "Which datacentre this credential belongs to, whether its key is whole, and both files on disk.";
 
   return (
     <section>
@@ -1216,18 +1444,14 @@ function FilesSection({ phone }: { phone: string }) {
         className="mb-1.5 flex w-full items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-faint hover:text-ink"
       >
         <Icon.File size={13} {...ICON} />
-        The files themselves
+        {label}
         <Icon.ChevronDown
           size={12}
           {...ICON}
           className={cx("ml-auto transition-transform", open && "rotate-180")}
         />
       </button>
-      {!open && (
-        <p className="pb-1 text-[12px] text-faint">
-          Every key in the sidecar, and what the session database holds — read from the vault.
-        </p>
-      )}
+      {!open && <p className="pb-1 text-[12px] text-faint">{blurb}</p>}
 
       {open && files.isLoading && <SkeletonText lines={6} />}
       {open && files.isError && <ErrorState error={files.error} onRetry={() => files.refetch()} />}
@@ -1237,7 +1461,7 @@ function FilesSection({ phone }: { phone: string }) {
           {/* Unfinished business first. These keys were written by hand to say what is still
               owed on the account — a reset timer, an SMS recovery, a sessions reset — and
               they are the reason this section is worth opening at all. */}
-          {Object.keys(data.sidecar.pending).length > 0 && (
+          {only === "sidecar" && Object.keys(data.sidecar.pending).length > 0 && (
             <Callout tone="warn" compact>
               <span className="font-medium">Still owed on this account</span>
               <dl className="mt-1">
@@ -1250,6 +1474,7 @@ function FilesSection({ phone }: { phone: string }) {
             </Callout>
           )}
 
+          {only === "sidecar" && (
           <Section title={`Sidecar · ${data.sidecar.keys} keys`}>
             {!data.sidecar.present ? (
               <p className="py-2 text-[12.5px] text-faint">
@@ -1283,6 +1508,10 @@ function FilesSection({ phone }: { phone: string }) {
             )}
           </Section>
 
+          )}
+
+          {only === "session" && (
+            <>
           <Section title="Session database">
             {!data.session.present ? (
               <p className="py-2 text-[12.5px] text-faint">
@@ -1366,6 +1595,8 @@ function FilesSection({ phone }: { phone: string }) {
               )}
             </Row>
           </Section>
+            </>
+          )}
         </div>
       )}
     </section>

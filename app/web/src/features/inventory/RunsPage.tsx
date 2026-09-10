@@ -35,6 +35,7 @@ import { useSearchParams } from "react-router-dom";
 import { api, type RunCard } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
+import { stopReasonWords } from "../../components/readiness";
 import { useToast } from "../../components/toast";
 import {
   Button,
@@ -83,12 +84,11 @@ const STATE_LABEL: Record<string, string> = {
   failed: "Failed",
 };
 
-/** Why a run ended, when that is not simply "it got to the end". */
+/** Why a run ended, when that is not simply "it got to the end". The words are shared with the
+ *  console, so the board and the panel behind it cannot describe one run two ways. */
 function ending(run: RunCard): string | null {
   if (LIVE.has(run.state)) return null;
-  if (!run.stop_reason || run.stop_reason === "completed") return null;
-  if (run.stop_reason === "error") return "stopped on an error";
-  return run.stop_reason.replace(/_/g, " ");
+  return stopReasonWords(run.stop_reason);
 }
 
 /* ------------------------------------------------------------------ one card */

@@ -820,7 +820,7 @@ def news(session: Session, now: datetime | None = None) -> list[Notice]:
             )
         )
 
-    # -- numbers Telegram refused (D41) ---------------------------------------------------
+    # -- numbers Telegram refused (D41, amended by D69) -----------------------------------
     gone = session.scalars(
         select(AuditEvent)
         .where(AuditEvent.action == "account.rejected", AuditEvent.at >= since)
@@ -842,12 +842,15 @@ def news(session: Session, now: datetime | None = None) -> list[Notice]:
             Notice(
                 key="left_inventory",
                 severity="warning",
-                title=f"{len(phones)} number(s) left inventory — Telegram refused them",
+                title=f"{len(phones)} number(s) cannot be sold — Telegram refused them",
                 detail=(
-                    f"{_named(phones)}: {said}. The pairs are in quarantine with the verdict "
-                    "on them."
+                    f"{_named(phones)}: {said}. Each is set aside under its fate with Telegram's "
+                    "own words on the row, and its pair is still in the vault."
                 ),
-                to="/imports",
+                # Where the numbers are, which since **D69** is the Inventory page rather than
+                # the Imports one: a refusal no longer deletes the row, so there is a row to
+                # open, read and re-verify if the number is ever registered again.
+                to="/inventory?disposition=dead",
                 at=gone[0].at,
                 count=len(phones),
                 phones=phones,

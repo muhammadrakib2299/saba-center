@@ -1,0 +1,301 @@
+"""Where a number goes when a run could not sell it — and the buyer's own words on the row.
+
+A run used to end and leave almost nothing behind. Nine of the ten things a buyer can say
+about a number put it straight back in the sellable pool with no fate and no note, so the next
+run offered a deleted account to the next buyer, and the operator's only record of *"❄️ - The
+account is frozen by the company"* was a transcript behind an offer id. One path did it
+properly — **D62**, a spam refusal arriving after the hand-over — and that path is the shape
+this module generalises.
+
+**The rule.** After every offer, the buyer's reply is read once more and the number is filed
+where that reply says it belongs, with a dated line in the buyer's own words appended to the
+account's note. The note is what the *Note* column on the Inventory table draws, so what
+happened to a number is on the row, not two clicks inside a drawer.
+
+**Only the number's own faults leave the pool** (operator's decision, 2026-09-10). Frozen,
+deleted, spam-limited and cloud-password-refused are properties of the account: it will be
+refused the same way tomorrow, so it is set aside with a fate. *This country is full*, *you
+still have an active session* and *the bot is under maintenance* are not — the first is the
+buyer's business, the second is ours, the third is nobody's — and a number set aside for one of
+those is stock removed from sale for a reason that will not survive the hour. Those get the
+note and stay sellable.
+
+**A duplicate is per-buyer, so it waits for the last buyer** (operator's decision, same day).
+*"Number already exists"* means *this* buyer has seen the number; on this installation 205 of
+242 priced countries have a second buyer paying for them, and quarantining on the first refusal
+throws that money away. The number keeps its note and stays sellable while any buyer that
+publishes a price for its country has not yet been offered it. Only when the last one has
+refused does it become **Duplicate** — which is then a true statement, rather than a guess made
+after one bot answered.
+
+Nothing here signs anything out, and nothing here touches a `sold` account: settlement is the
+one door (**B7**, **I3**), and a number that reached this module did not sell.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..domain.buyer_messages import BuyerEvent, EventKind
+from ..domain.states import AccountDisposition, AccountEventKind, Availability
+from ..infra.db import utcnow
+from ..infra.logging import get_logger
+from ..infra.models import Account, Buyer, BuyerCountryPrice, Offer
+from . import audit
+
+log = get_logger("outcomes")
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    """What one buyer reply means for the number it was about.
+
+    ``disposition`` and ``availability`` are ``None`` together for the replies that are not
+    about the account at all — the number stays exactly where it was and only the note is
+    written. ``words`` is the phrase the note uses, in the operator's vocabulary rather than
+    the buyer's: the buyer's own sentence is quoted after it.
+    """
+
+    words: str
+    availability: Availability | None = None
+    disposition: AccountDisposition | None = None
+
+    @property
+    def leaves_pool(self) -> bool:
+        return self.availability is not None
+
+
+#: The buyer refused the *number*, and would refuse it again tomorrow.
+_FROZEN = Outcome(
+    "frozen — the buyer will not take it", Availability.QUARANTINED, AccountDisposition.FROZEN
+)
+_SPAM = Outcome("spam-limited at Telegram", Availability.QUARANTINED, AccountDisposition.FROZEN)
+_DELETED = Outcome("the account is deleted", Availability.QUARANTINED, AccountDisposition.DELETED)
+#: A cloud password we hold cannot be sent to a buyer that wants it *removed*, and a buyer that
+#: asks for one we do not have cannot be answered either. Both end in the 2FA bucket, which is
+#: an availability rather than a fate — the account is fine, it is the password that is in the
+#: way, and clearing it (the drawer's seven-day reset, **D59**) puts the number straight back.
+_TWO_FA = Outcome("a cloud password is in the way", Availability.LOCKED_2FA)
+
+#: Nothing about the number: it stays sellable and the note says what was said.
+_NOT_THE_NUMBER = {
+    EventKind.FULL: Outcome("the buyer has stopped taking this country for now"),
+    EventKind.BLOCKED: Outcome("our own session was still live, so the buyer could not verify"),
+    EventKind.UNAVAILABLE: Outcome("the buyer was under maintenance"),
+}
+
+#: One reply, one destination. Keyed on the **event** rather than on the verdict, because the
+#: verdict cannot tell these apart: a freeze, a deletion and a spam limit are all `rejected`,
+#: and they are three different buckets. Markers decide what a run *does*; the buyer's own
+#: format decides where the number belongs afterwards.
+_BY_KIND: dict[EventKind, Outcome] = {
+    EventKind.FROZEN: _FROZEN,
+    EventKind.DELETED: _DELETED,
+    EventKind.SECRET_REQUIRED: _TWO_FA,
+    EventKind.TWO_STEP_REFUSED: _TWO_FA,
+    **_NOT_THE_NUMBER,
+}
+
+
+def outcome_for(event: BuyerEvent | None) -> Outcome | None:
+    """Where this reply puts the number, or ``None`` when it says nothing about one.
+
+    ``DUPLICATE`` is deliberately absent from the table: it is the one answer that depends on
+    something other than the reply — whether any buyer is left — so it has :func:`duplicate_outcome`
+    of its own. ``SOLD``, ``RECEIVED`` and ``CODE_REQUESTED`` are absent because a number that
+    reached any of them did not end up here.
+    """
+    if event is None:
+        return None
+    if event.kind is EventKind.REJECTED:
+        # `refusals.is_spam` reads the same prefix, so one sentence files to one bucket
+        # whichever of the three buyers said it and whichever path read it.
+        return _SPAM if event.detail.startswith("refused as spam") else _FROZEN
+    return _BY_KIND.get(event.kind)
+
+
+def priced_buyers_for(session: Session, account: Account) -> list[tuple[int, str]]:
+    """Every active buyer publishing a live, open price for this account's country.
+
+    Kept apart from :func:`buyers_left_for` because *nobody prices this country* and *everybody
+    who prices it has refused it* are opposite facts that both come back as an empty list, and
+    reading the first as the second is what turns a number nobody has offered anywhere into a
+    duplicate.
+    """
+    if not account.country_iso:
+        return []
+    return [
+        (buyer_id, key)
+        for buyer_id, key in session.execute(
+            select(Buyer.id, Buyer.key)
+            .join(BuyerCountryPrice, BuyerCountryPrice.buyer_id == Buyer.id)
+            .where(
+                Buyer.active.is_(True),
+                BuyerCountryPrice.country_iso == account.country_iso,
+                BuyerCountryPrice.delisted_at.is_(None),
+                BuyerCountryPrice.capacity != "full",
+            )
+        ).all()
+    ]
+
+
+def buyers_left_for(
+    session: Session, account: Account, *, exclude_buyer_id: int | None = None
+) -> list[str]:
+    """Which buyers could still be offered this number — active, publishing a price for its
+    country, not already spent on it.
+
+    The same three questions the run's own pre-flight asks (**B6**, **B27**), asked here about
+    *every* buyer rather than about the one in hand. An account with no country resolves to an
+    empty list: nothing can be routed without one, so there is no next buyer to wait for.
+    """
+    rows = priced_buyers_for(session, account)
+    # Spent already: any offer of this number to that buyer that reached a verdict of its own.
+    # `country_full` and `stopped` are not spent — the run never asked — which is the same
+    # exception `_preflight` makes when it decides whether a number is still offerable.
+    spent = set(
+        session.scalars(
+            select(Offer.buyer_id).where(
+                Offer.account_id == account.id,
+                Offer.dry_run.is_(False),
+                Offer.verdict.notin_(["country_full", "stopped"]),
+            )
+        ).all()
+    )
+    if exclude_buyer_id is not None:
+        spent.add(exclude_buyer_id)
+    return sorted(key for buyer_id, key in rows if buyer_id not in spent)
+
+
+def duplicate_outcome(session: Session, account: Account, *, buyer_id: int) -> Outcome:
+    """*Number already exists* — filed only once nobody is left to say it.
+
+    While another buyer publishes a price for this country and has not been offered this
+    number, the account keeps its place in the pool and the note records which buyer has seen
+    it. When the last one has, *Duplicate* stops being a guess.
+    """
+    # Nobody else prices this country *right now*, which is not the same as everybody having
+    # refused it — a price list is re-read every hour and a country reopens on its own. Reading
+    # the first as the second is how a number that has been offered exactly once, to one bot,
+    # ends up filed as a duplicate. It keeps the note and its place in the pool.
+    priced = priced_buyers_for(session, account)
+    if not any(other != buyer_id for other, _ in priced):
+        return Outcome("this buyer has seen it before; no other buyer is pricing this country")
+
+    left = buyers_left_for(session, account, exclude_buyer_id=buyer_id)
+    if left:
+        return Outcome(
+            "this buyer has seen it before — "
+            + (f"{len(left)} buyers left to try" if len(left) > 1 else f"{left[0]} left to try")
+        )
+    return Outcome(
+        "every buyer that pays for this country has seen it",
+        Availability.QUARANTINED,
+        AccountDisposition.DUPLICATE,
+    )
+
+
+def note_line(
+    buyer_name: str, outcome: Outcome, event: BuyerEvent | None, *, when: datetime
+) -> str:
+    """One dated line for the account's note, in the operator's words and then the buyer's.
+
+    The buyer's sentence is quoted rather than paraphrased and clipped to a line: it is the
+    evidence, it is what a marker would be written against, and a paraphrase of a bot's own
+    wording is the thing this app exists not to do. Newlines inside it are flattened so one
+    reply stays one line in a column that draws two.
+    """
+    said = " ".join((event.raw if event else "").split())[:120]
+    quoted = f' — "{said}"' if said else ""
+    return f"{when:%Y-%m-%d %H:%M}Z — {buyer_name}: {outcome.words}{quoted}"
+
+
+def file_outcome(
+    session: Session,
+    account: Account,
+    *,
+    buyer_name: str,
+    outcome: Outcome,
+    event: BuyerEvent | None,
+    when: datetime | None = None,
+    actor: str = "run",
+    offer_id: int | None = None,
+) -> bool:
+    """Write the note, and move the number if this outcome moves it. Says whether it moved.
+
+    **The note is appended, never overwritten.** It shares the field with whatever the operator
+    typed there themselves, and losing an operator's own note to a bot's sentence would be the
+    worst possible trade. The same rule `refuse_after_handover` has followed since **D62**.
+
+    **A sold account is not touched at all.** Nothing that reached here sold, but a read-back
+    can arrive after a settlement has already moved the row, and this must never be the thing
+    that takes a number out of `sold`.
+    """
+    when = when or utcnow()
+    if account.availability is Availability.SOLD:
+        return False
+
+    line = note_line(buyer_name, outcome, event, when=when)
+    account.notes = f"{account.notes.rstrip()}\n{line}" if account.notes else line
+    account.updated_at = when
+
+    if not outcome.leaves_pool:
+        return False
+    if account.availability is outcome.availability and account.disposition is outcome.disposition:
+        return False
+
+    previous, previous_disposition = account.availability, account.disposition
+    account.availability = outcome.availability
+    account.disposition = outcome.disposition
+    account.held_reason = None
+    account.waiting_until = None
+    account.waiting_kind = None
+    audit.account_event(
+        session,
+        account_id=account.id,
+        # `held` for the 2FA bucket: the account is out of the pool and nothing is wrong with
+        # it — the password is what is in the way, and clearing it puts the number straight
+        # back. There is no kind that means "locked on 2FA", and inventing one would put a
+        # word in the timeline that no other screen knows.
+        kind=(
+            AccountEventKind.QUARANTINED
+            if outcome.availability is Availability.QUARANTINED
+            else AccountEventKind.HELD
+        ),
+        from_state=previous.value,
+        to_state=outcome.availability.value,
+        actor=actor,
+        detail={
+            "disposition": outcome.disposition.value if outcome.disposition else None,
+            "reason": line,
+            "offer_id": offer_id,
+        },
+    )
+    audit.record(
+        session,
+        action="account.filed_by_buyer",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        before={
+            "availability": previous.value,
+            "disposition": previous_disposition.value if previous_disposition else None,
+        },
+        after={
+            "availability": outcome.availability.value,
+            "disposition": outcome.disposition.value if outcome.disposition else None,
+            "reason": line,
+        },
+    )
+    log.info(
+        "outcome.filed",
+        phone=account.phone,
+        buyer=buyer_name,
+        availability=outcome.availability.value,
+        disposition=outcome.disposition.value if outcome.disposition else None,
+    )
+    return True

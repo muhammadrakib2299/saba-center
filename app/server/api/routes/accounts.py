@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ...domain.errors import NotFoundError
+from ...domain.errors import ConflictError, NotFoundError
 from ...domain.phones import country_name, mask
 from ...domain.states import Availability
 from ...infra.models import Account, Buyer, ConversationScan, Offer, Proxy, Sale, SellerAccount
@@ -31,10 +31,17 @@ from ...services import (
     readiness,
     sellers,
 )
-from ...services.importing import refused_numbers
+from ...services.auth import Principal
 from ...services.inventory import AccountFilter
 from ...worker import enqueue
-from ..deps import db_session, require_operator, require_permission, stale_before
+from ..deps import (
+    ForbiddenError,
+    db_session,
+    require_operator,
+    require_permission,
+    require_principal,
+    stale_before,
+)
 from ..downloads import attachment
 from ..schemas import (
     AccountConversationOut,
@@ -48,6 +55,8 @@ from ..schemas import (
     ConversationScanCancelOut,
     ConversationScanOut,
     ConversationScanRequest,
+    ExitOut,
+    ExitRequest,
     LoginCodeRequest,
     ManualSaleCancelOut,
     ManualSaleOut,
@@ -60,7 +69,6 @@ from ..schemas import (
     ReadinessCheckOut,
     ReadinessOut,
     ReadinessSummaryOut,
-    RefusedNumbersOut,
     SecretOut,
     TaskOut,
 )
@@ -91,6 +99,7 @@ def _sales_for(session: Session, accounts: list, *, any_state: bool = False) -> 
             Sale,
             Buyer.key,
             Offer.signed_out,
+            Offer.error_detail,
             SellerAccount.label,
             SellerAccount.username,
             SellerAccount.phone,
@@ -102,12 +111,15 @@ def _sales_for(session: Session, accounts: list, *, any_state: bool = False) -> 
         .order_by(Sale.sold_at.desc())
     ).all()
     found: dict[str, Any] = {}
-    for sale, buyer_key, signed_out, label, username, seller_phone in rows:
+    for sale, buyer_key, signed_out, error_detail, label, username, seller_phone in rows:
         # First wins: the query is newest-first, so a re-sold number keeps its latest sale.
         if sale.account_phone not in found:
             sale.buyer_key = buyer_key
             # No offer means nothing to sign out from here, so it must not read as unfinished.
             sale.signed_out = True if signed_out is None else bool(signed_out)
+            # What this app read the buyer as saying when it handed the number back. Only
+            # meaningful on a refused sale; `from_account` asks for it only then.
+            sale.refused_detail = error_detail
             sale.seller_label = sellers.display_name(label, username, seller_phone)
             sale.seller_masked = mask(seller_phone) if seller_phone else None
             found[sale.account_phone] = sale
@@ -399,28 +411,6 @@ def reproxy_unreachable(
     return {"action": "refresh_exit", "unreachable": len(rows), "queued": queued}
 
 
-@router.get("/refused", response_model=RefusedNumbersOut)
-def refused(
-    import_id: int | None = None,
-    q: str | None = None,
-    limit: int = Query(200, ge=1, le=1000),
-    offset: int = Query(0, ge=0),
-    session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
-) -> RefusedNumbersOut:
-    """The numbers Telegram refused — dead stock, as numbers rather than as filenames.
-
-    Declared above ``/{phone}``, which would otherwise match it and answer *"No account with
-    the number refused."* — and it belongs here rather than under imports because it is what
-    the operator is asking about: these **were** accounts. They were taken in, dialled and
-    refused, and **D41** removed their rows; the Imports page could only ever show the files
-    left behind, two per number.
-    """
-    return RefusedNumbersOut(
-        **refused_numbers(session, import_id=import_id, q=q, limit=limit, offset=offset)
-    )
-
-
 @router.get("/{phone}", response_model=AccountDetail)
 def get_account(
     phone: str,
@@ -463,6 +453,7 @@ def get_account(
         photo_at=account.photo_at,
         dialogs=account.dialogs or {},
         dialogs_at=account.dialogs_at,
+        scrubbed_at=account.scrubbed_at,
         reg_outcome=account.reg_outcome,
         reg_provider=account.reg_provider,
         sidecar_country=account.sidecar_country,
@@ -661,6 +652,123 @@ def end_other_sessions(
     """
     task = manual_sales.end_other_sessions_now(session, phone, actor=actor)
     return TaskOut.model_validate(task)
+
+
+@router.post(
+    "/{phone}/exit",
+    response_model=ExitOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def set_exit(
+    phone: str,
+    payload: ExitRequest,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> ExitOut:
+    """Point this account at an exit the operator typed, and queue the proof.
+
+    Every other path picks the exit *for* the operator — the sidecar's on import, a fresh
+    kookeey session in the same country on *Try a fresh exit*, nothing at all once a pool is
+    down. None of them can use the line a provider handed over five minutes ago, and that is
+    the case a dead pool leaves an operator in.
+
+    Nothing dials inside this request: the line is parsed and written, and a verification is
+    queued, because a proved sign-in is the only thing that says an exit works for *this*
+    account (**B3**). A malformed line is refused with the shape it should have had rather than
+    written and discovered later by a run.
+    """
+    from ...services import proxies as proxy_service
+
+    account = inventory.get_account(session, phone)
+    if account.availability is Availability.SOLD:
+        from ...domain.errors import ConflictError
+
+        raise ConflictError("That account is sold; there is nothing left to dial.")
+
+    value = proxy_service.parse_line(payload.line, kind=payload.kind)
+    row = proxy_service.assign_to_account(session, account, value, actor=actor)
+    assert row is not None
+    task = None
+    if payload.verify:
+        task = enqueue(
+            session,
+            "verify_account",
+            {"phone": account.phone},
+            account_id=account.id,
+        )
+    return ExitOut(
+        phone=account.phone,
+        proxy=ProxyOut(
+            id=row.id,
+            kind=row.kind,
+            host=row.host,
+            port=row.port,
+            has_credentials=bool(row.username or row.password_enc),
+            health=row.health,
+        ),
+        verify_task_id=task.id if task is not None else None,
+        detail=(
+            f"{row.kind} {row.host}:{row.port} — verifying now"
+            if task is not None
+            else f"{row.kind} {row.host}:{row.port}"
+        ),
+    )
+
+
+@router.delete(
+    "/{phone}/exit",
+    response_model=ExitOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def clear_exit(
+    phone: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> ExitOut:
+    """Stop dialling this account through anything.
+
+    A real thing to want — an exit that no longer exists is worse than none — and a dangerous
+    one: the account is then reached from this machine's own address, which is not the address
+    Telegram registered it from. Nothing is verified afterwards, on purpose: a sign-in from
+    here is the very thing the exit exists to avoid.
+    """
+    from ...services import proxies as proxy_service
+
+    account = inventory.get_account(session, phone)
+    proxy_service.assign_to_account(session, account, None, actor=actor)
+    return ExitOut(
+        phone=account.phone,
+        proxy=None,
+        verify_task_id=None,
+        detail="no exit — this account would be dialled from this machine's own address",
+    )
+
+
+@router.post(
+    "/{phone}/scrub",
+    response_model=TaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def scrub(
+    phone: str,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> TaskOut:
+    """*Clear all data*: strip the account back to what a fresh signup looks like.
+
+    Photos, last name, bio, username, contacts, drafts, chat history, block list and every
+    other device — gone **at Telegram**, irreversibly. The first name stays (Telegram refuses
+    an empty one) and so does 2FA (removing a cloud password needs the password, **R2**).
+
+    **It is not a sign-out.** The credential is untouched, the account stays signed in and
+    stays exactly as sellable as it was; a sale still goes through the hand-sale drawer and
+    settlement's one and only door (**B7**, **I3**). Queued, because it dials Telegram; the
+    task's result names every step and what it did.
+    """
+    from ...services import scrubbing
+
+    return TaskOut.model_validate(scrubbing.queue(session, phone, actor=actor))
 
 
 @router.post(
@@ -1062,7 +1170,8 @@ def rescan_conversations(
 def bulk(
     payload: BulkAction,
     session: Session = Depends(db_session),
-    _: str = Depends(require_operator),
+    actor: str = Depends(require_operator),
+    principal: Principal = Depends(require_principal),
 ) -> dict:
     if payload.action == "verify":
         queued = []
@@ -1081,6 +1190,9 @@ def bulk(
             enqueue(session, "reproxy_and_verify", {"phone": account.phone}, account_id=account.id)
             queued.append(phone)
         return {"action": "refresh_exit", "changed": len(queued), "skipped": []}
+
+    if payload.action in {"set_exit", "end_sessions", "scrub"}:
+        return _console_actions(session, payload, actor=actor, principal=principal)
 
     from ...domain.states import AccountDisposition
 
@@ -1118,5 +1230,76 @@ def bulk(
             )
             changed += 1
         except Exception as exc:  # a bad row must not abort the batch
+            skipped.append({"phone": phone, "reason": str(exc)})
+    return {"action": payload.action, "changed": changed, "skipped": skipped}
+
+
+def _console_actions(
+    session: Session, payload: BulkAction, *, actor: str, principal: Principal
+) -> dict:
+    """Three of the registrator console's four per-account buttons, over a selection.
+
+    *Change proxy*, *Sign out other devices* and *Clear all data* each existed for one account
+    — in the drawer's Actions tab and on the row's ``…`` menu — and each was a menu per number
+    when the operator had already ticked twelve. Nothing new happens here: every phone goes
+    through the **same service the single-account route calls**, so the guards, the audit line
+    and the queued task are the ones already tested, and this loop only decides what a batch
+    does when one number refuses.
+
+    **It refuses that one and keeps going.** A sold account is not ours to clear, an `offered`
+    one is mid-conversation with a buyer, a number may not be here at all — and none of those
+    is a reason to abandon the other eleven. The refusal comes back named, in the service's own
+    words, under ``skipped``; the screen shows the first of them. Every refusal is raised
+    *before* anything is written, so the transaction the survivors share is never poisoned by
+    one that failed.
+
+    The console's fourth button, *Sign out*, is deliberately absent: here a sign-out **is** the
+    sale and settlement is its one door (**B7**, **I3**), so a bulk form of it would be a button
+    that destroys twelve credentials on one click.
+    """
+
+    # `end_sessions` dials Telegram on the operator's behalf and its own route is gated on
+    # `sell.run`, while this one is gated on `inventory.write`. Doing it to twelve accounts at
+    # once must not be the cheaper way in, so the stricter key is asked for by hand.
+    if payload.action == "end_sessions" and not principal.allows("sell.run"):
+        from ...services import permissions
+
+        raise ForbiddenError(
+            "Your role cannot do this. It needs: "
+            f"{permissions.BY_KEY['sell.run'].label}. Ask an owner for the permission."
+        )
+
+    # Parsed once, before a single account is touched: a malformed line is a bad request, not
+    # the same skip reported twelve times.
+    value = None
+    if payload.action == "set_exit":
+        from ...services import proxies as proxy_service
+
+        value = proxy_service.parse_line(payload.line or "", kind=payload.kind)
+
+    changed, skipped = 0, []
+    for phone in payload.phones:
+        try:
+            if payload.action == "scrub":
+                from ...services import scrubbing
+
+                scrubbing.queue(session, phone, actor=actor)
+            elif payload.action == "end_sessions":
+                manual_sales.end_other_sessions_now(session, phone, actor=actor)
+            else:
+                from ...services import proxies as proxy_service
+
+                account = inventory.get_account(session, phone)
+                if account.availability is Availability.SOLD:
+                    raise ConflictError("That account is sold; there is nothing left to dial.")
+                proxy_service.assign_to_account(session, account, value, actor=actor)
+                enqueue(
+                    session,
+                    "verify_account",
+                    {"phone": account.phone},
+                    account_id=account.id,
+                )
+            changed += 1
+        except Exception as exc:  # a refused number must not abort the batch
             skipped.append({"phone": phone, "reason": str(exc)})
     return {"action": payload.action, "changed": changed, "skipped": skipped}

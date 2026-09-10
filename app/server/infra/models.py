@@ -382,6 +382,14 @@ class Account(Base):
     """When a *Waiting* fate ends. Set with the fate — a sessions reset that Telegram will
     allow from this date, a cloud-password reset that completes then — and read by the hourly
     sweep, which puts the account back and re-checks it. ``NULL`` on every other row."""
+    scrubbed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When this account was last cleared back to what a fresh signup looks like.
+
+    A *clear all data* pass (``services/scrubbing``) deletes the photos, the last name, the
+    bio, the username, the contacts, the chat history and the block list **at Telegram**, and
+    keeps the account signed in. The date is here because the profile columns beside it are
+    emptied by that pass, and a blank username is a different fact from a number that never
+    had one — the operator asked for one of them."""
     waiting_kind: Mapped[str | None] = mapped_column(String(24))
     """*What* a Waiting account waits for, so the sweep knows what to do on the day:
     ``sessions`` (Telegram's day-old rule, **D57**) · ``twofa_reset`` (a cloud-password reset

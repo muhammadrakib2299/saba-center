@@ -47,8 +47,7 @@ import {
   selectClass,
   textareaClass,
 } from "../../components/ui";
-
-type Phase = "idle" | "waiting" | "found" | "none" | "failed";
+import { useLoginCode } from "./useLoginCode";
 
 export function ManualSellDrawer({
   account,
@@ -184,24 +183,17 @@ export function ManualSellDrawer({
   useEffect(() => setSignOut(null), [buyer]);
   const willSignOut = signOut ?? !!shown?.requires_sign_out;
 
-  /* ---- the login code -------------------------------------------------- */
-  const [phase, setPhase] = useState<Phase>("idle");
-  const [taskId, setTaskId] = useState<number | null>(null);
-  const [code, setCode] = useState<string | null>(null);
-  const [codeNote, setCodeNote] = useState<string>("");
-  const [startedAt, setStartedAt] = useState<number | null>(null);
-  const [revealedAt, setRevealedAt] = useState<number | null>(null);
-  const [now, setNow] = useState(Date.now());
-
-  // The clock runs while the reader is listening *and* while a code is on screen. A code used
-  // to sit there indefinitely, looking exactly as valid on minute six as on second one —
-  // Telegram's own expire in minutes, so a stale code reads as a buyer problem rather than the
-  // clock it actually is.
-  useEffect(() => {
-    if (phase !== "waiting" && phase !== "found") return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [phase]);
+  /* ---- the login code -------------------------------------------------
+   *
+   * The reader is `useLoginCode` (see that file): it dials the account through its own exit,
+   * polls the task, and takes the code from the server's short-lived memory exactly once —
+   * never from the database, never from a task result (§86). It moved out of this component
+   * when the account drawer's **Session** tab needed the same three sentences: a state machine
+   * that hands over a credential is not a thing to keep two copies of. What stays here is the
+   * layout, and the one fact only this screen has — whether the buyer has actually asked. */
+  const reader = useLoginCode(account.phone);
+  const { phase, code, note: codeNote, waitedSeconds, codeAgeSeconds, codeIsStale } = reader;
+  const fetchCode = { mutate: reader.request, isPending: reader.requesting };
 
   // Resume where the sale actually got to. The reservation carries its stage, and asking for
   // the code is what moves it past `submitting_number` — so a reload that finds it further on
@@ -211,79 +203,9 @@ export function ManualSellDrawer({
   useEffect(() => {
     const stage = reserve.data?.stage;
     if (!stage || stage === "submitting_number" || phase !== "idle") return;
-    setPhase("none");
-    setCodeNote("The buyer had already asked for a code in this sale. Read a fresh one.");
+    reader.markMissed("The buyer had already asked for a code in this sale. Read a fresh one.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reserve.data?.stage]);
-
-  const fetchCode = useMutation({
-    mutationFn: () => api.loginCode(account.phone),
-    onMutate: () => {
-      setPhase("waiting");
-      setCode(null);
-      setCodeNote("");
-      setStartedAt(Date.now());
-    },
-    onSuccess: (task) => setTaskId(task.id),
-    onError: (error) => {
-      setPhase("failed");
-      setCodeNote(problemOf(error)?.detail ?? (error as Error).message);
-    },
-  });
-
-  const task = useQuery({
-    queryKey: ["task", taskId],
-    queryFn: () => api.task(taskId as number),
-    enabled: taskId !== null && phase === "waiting",
-    refetchInterval: (query) =>
-      query.state.data && ["done", "failed", "dead"].includes(query.state.data.state) ? false : 1000,
-  });
-
-  // The code is never in the task result — a task result is written to the database and served
-  // by GET, which is no place for a login code. The reader reports that one arrived; this takes
-  // it from the server's short-lived memory, once, through an audited endpoint.
-  const reveal = useMutation({
-    mutationFn: () => api.revealLoginCode(account.phone),
-    onSuccess: (secret) => {
-      setCode(secret.value);
-      setRevealedAt(Date.now());
-      setPhase("found");
-    },
-    onError: (error) => {
-      setPhase("none");
-      setCodeNote(
-        problemOf(error)?.detail ??
-          "The code could not be read back. Ask the buyer to send another.",
-      );
-    },
-  });
-
-  useEffect(() => {
-    const finished = task.data;
-    if (!finished || phase !== "waiting") return;
-    if (finished.state === "done") {
-      const result = finished.result ?? {};
-      setTaskId(null);
-      if (result.code_available) {
-        setCodeNote(
-          result.source === "recent"
-            ? "It was already waiting in the account's service chat."
-            : `It arrived after ${result.waited_s ?? 0}s.`,
-        );
-        reveal.mutate();
-        return;
-      }
-      setPhase("none");
-      setCodeNote(
-        result.detail
-          ? String(result.detail)
-          : `Nothing arrived in ${result.waited_s ?? 0}s. Ask the buyer to try again, then click once more.`,
-      );
-    } else if (finished.state === "dead" || finished.state === "failed") {
-      setPhase("failed");
-      setCodeNote(finished.last_error ?? "The reader gave up.");
-      setTaskId(null);
-    }
-  }, [task.data, phase]);
 
   /* ---- recording ------------------------------------------------------- */
   const [price, setPrice] = useState<string>("");
@@ -343,11 +265,6 @@ export function ManualSellDrawer({
   const [confirming, setConfirming] = useState(false);
 
   const blocked = !!shown?.blockers.length;
-  const waitedSeconds = startedAt ? Math.round((now - startedAt) / 1000) : 0;
-  const codeAgeSeconds = revealedAt ? Math.round((now - revealedAt) / 1000) : 0;
-  //: Past this, say so. Telegram does not publish the lifetime and it varies, so this is a
-  //: prompt to check rather than a claim that the code is dead — hence "may have expired".
-  const codeIsStale = codeAgeSeconds >= 120;
 
   return (
     <Drawer

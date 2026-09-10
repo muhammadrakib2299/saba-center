@@ -63,19 +63,20 @@ import {
 } from "../../components/ui";
 import {
   NotStated,
-  SourceCell,
+  SaidCell,
   VerifiedPill,
   WhenCell,
   Window,
+  saidWord,
   sourceWord,
   underQuote,
   verifiedWord,
   windowSort,
   type SaleLike,
 } from "../../components/sale";
+import { ChangeExitDialog, ClearAllDialog } from "./AccountActions";
 import { AccountDrawer } from "./AccountDrawer";
 import { FATE_OPTIONS, ManualSellDrawer } from "./ManualSell";
-import { RefusedTable } from "./RefusedTable";
 import { LIVE_RUN_STATES, RunConsole } from "./RunConsole";
 
 import { SellSelectionModal } from "./SellSelection";
@@ -113,6 +114,45 @@ const FATE_LABEL: Record<string, string> = {
   waiting: "Waiting",
   duplicate: "Duplicate",
 };
+/** What a finished bulk action is called in the toast that reports it. A fate is not here:
+ *  its own name is the sentence (*moved to frozen*), which is the fallback. */
+const VERB: Record<string, string> = {
+  hold: "held",
+  release: "released",
+  quarantine: "set aside",
+  verify: "queued for verification",
+  refresh_exit: "queued for a fresh exit",
+  end_sessions: "queued to sign their other devices out",
+};
+
+/** The line under it, for the actions that only *start* something. Nothing where the verb
+ *  already says the whole of it — a hint that repeats the headline is noise. */
+const HINT: Record<string, string> = {
+  refresh_exit:
+    "Each gets a new exit IP in its own country, then is re-verified — a working one becomes sellable on its own.",
+  end_sessions:
+    "Ours keeps working. Each account's list is re-read once the worker has been through it.",
+};
+
+/** The actions that hand work to the worker rather than finishing in the request. The page
+ *  polls fast for a minute and a half afterwards, so the verdict lands on its own. */
+const QUEUES_WORK = new Set(["verify", "refresh_exit", "end_sessions"]);
+
+/** What the *Ready* cell is saying about one row, as the single word its filter matches on.
+ *
+ *  Empty where the cell draws a dash: readiness is a question about stock that could go out
+ *  today, and a sold or quarantined account is not being asked it. An empty value is left out
+ *  of the options, so the filter never offers a choice that means "the rows with no answer".
+ *
+ *  `ready` is its own word rather than the absence of a blocker, and every other value is the
+ *  blocker's key — `other_sessions` reads *shared* in the pill, which is the state an operator
+ *  most often wants this column narrowed to. */
+function readyKey(row: AccountSummary): string {
+  if (row.availability !== "sellable") return "";
+  if (row.ready) return "ready";
+  return row.blocker ?? "blocked";
+}
+
 const DEFAULT_PAGE_SIZE = 50;
 
 /** Server sort keys, and the table columns that map to them. */
@@ -142,9 +182,14 @@ type Offer = { cents: number; buyer: string; name: string };
 /** What a country is worth, and to whom — including the parts a single winner cannot say.
  *
  *  `tied` is every buyer paying the top price (one entry when nobody ties), so a free choice
- *  reads as a free choice. `runnerUp` is the best price *below* the top, which is what the
- *  country is still worth if the winner fills up. */
-type BestPrice = Offer & { tied: Offer[]; runnerUp: Offer | null };
+ *  reads as a free choice. `runnersUp` is the same list one price down — what the country is
+ *  still worth if the winner fills up, and *who* would pay it.
+ *
+ *  Both are lists for the same reason. A tie is not a detail: when three buyers pay $1.00 for
+ *  Germany, naming whichever one the price list yielded first prints a decision that was never
+ *  made. That is as true of the second price as of the first, and `runnerUp` used to be a
+ *  single offer — so a second place shared by two buyers showed one of them and hid the other. */
+type BestPrice = Offer & { tied: Offer[]; runnersUp: Offer[] };
 
 export function InventoryPage() {
   useTicker(60_000);
@@ -153,9 +198,23 @@ export function InventoryPage() {
   const navigate = useNavigate();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [openPhone, setOpenPhone] = useState<string | null>(null);
+  /* The two console actions that open a dialog of their own. The other two — sign the other
+     devices out, and the sale's sign-out — are a mutation and the hand-sale drawer, both of
+     which the page already has.
+
+     Held as a list of numbers, not as a row: the row's `…` menu opens each of these for one
+     account and the selection bar opens the same dialog for everything ticked, and one shape
+     that covers both is what keeps the two from becoming two dialogs that drift. A single
+     phone still names itself in the title. */
+  const [changingExit, setChangingExit] = useState<string[] | null>(null);
+  const [clearingAll, setClearingAll] = useState<string[] | null>(null);
   const [selling, setSelling] = useState<AccountSummary | null>(null);
   /** The sold account whose sign-out never completed, waiting on a confirmation. */
   const [signingOut, setSigningOut] = useState<AccountSummary | null>(null);
+  /** The same, over a ticked set: every selected sale whose credential is still live. One
+   *  confirmation for all of them, and a typed phrase on it — twelve one-way doors on one
+   *  click is exactly the click a plain yes/no does not deserve. */
+  const [signingOutMany, setSigningOutMany] = useState<AccountSummary[] | null>(null);
   /** Runs the operator put away without closing. They keep running either way — what this
    *  buys is the page underneath, and a way back that is not a menu. */
   const [minimized, setMinimized] = useState<number[]>([]);
@@ -372,14 +431,18 @@ export function InventoryPage() {
       offers.sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
       const top = offers[0];
       const tied = offers.filter((offer) => offer.cents === top.cents);
-      const runnerUp = offers.find((offer) => offer.cents < top.cents) ?? null;
+      // The *second price*, and everyone who pays it — not the second offer in the list. With
+      // three buyers at $1.00 and two at $0.90, the runner-up is $0.90 and it is both of them.
+      const nextCents = offers.find((offer) => offer.cents < top.cents)?.cents ?? null;
+      const runnersUp =
+        nextCents === null ? [] : offers.filter((offer) => offer.cents === nextCents);
       map.set(iso, {
         cents: top.cents,
         buyer: top.buyer,
         name: top.name,
         // Every buyer paying the top price, best-first — one entry when nobody ties.
         tied,
-        runnerUp,
+        runnersUp,
       });
     }
     return map;
@@ -404,25 +467,15 @@ export function InventoryPage() {
     onSuccess: (result) => {
       setSelected(new Set());
       setConfirm(null);
-      refreshInventory({ worker: result.action === "verify" || result.action === "refresh_exit" });
-      const verb =
-        result.action === "hold"
-          ? "held"
-          : result.action === "release"
-            ? "released"
-            : result.action === "verify"
-              ? "queued for verification"
-              : result.action === "refresh_exit"
-                ? "queued for a fresh exit"
-                : result.action === "quarantine"
-                  ? "set aside"
-                  : `moved to ${result.action}`;
-      const hint =
-        result.action === "refresh_exit"
-          ? "Each gets a new exit IP in its own country, then is re-verified — a working one becomes sellable on its own."
-          : result.skipped.length
-            ? `${result.skipped.length} skipped: ${result.skipped[0].reason}`
-            : undefined;
+      refreshInventory({ worker: QUEUES_WORK.has(result.action) });
+      // One word per action rather than a ladder of ternaries: the list grew a rung every
+      // time the bar learnt an action, and a fate — which is most of them — reached the
+      // bottom of it to be spelled out generically anyway.
+      const verb = VERB[result.action] ?? `moved to ${result.action}`;
+      // A skip is the one thing the operator cannot see for themselves, so it is said first.
+      const hint = result.skipped.length
+        ? `${result.skipped.length} skipped: ${result.skipped[0].reason}`
+        : HINT[result.action];
       toast.success(`${result.changed} account${result.changed === 1 ? "" : "s"} ${verb}`, hint);
     },
     onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
@@ -465,6 +518,46 @@ export function InventoryPage() {
     onError: (error) => toast.error("Could not sign it out", problemOf(error)?.detail),
   });
 
+  /* The same one-way door, once per unfinished sale.
+   *
+   * Not a new path and not a bulk `log_out`: `POST /offers/{id}/settle` is the resume that
+   * already existed, it re-checks the run's confirm token over that exact number, the
+   * hash-verified archive and the safety window (**D48**), and it is idempotent — what this
+   * saves is opening twelve row menus, not a single check. In series rather than at once,
+   * because every one of them writes; a refusal is counted and named rather than stopping
+   * the others. */
+  const signOutMany = useMutation({
+    mutationFn: async (offerIds: number[]) => {
+      const refused: string[] = [];
+      let queued = 0;
+      for (const id of offerIds) {
+        try {
+          await api.settleOffer(id);
+          queued += 1;
+        } catch (error) {
+          refused.push(problemOf(error)?.detail ?? "refused without saying why");
+        }
+      }
+      return { queued, refused };
+    },
+    onSuccess: ({ queued, refused }) => {
+      setSigningOutMany(null);
+      setSelected(new Set());
+      refreshInventory({ worker: true });
+      if (queued === 0) {
+        toast.error("Nothing was signed out", refused[0]);
+        return;
+      }
+      toast.success(
+        `${queued} sign-out${queued === 1 ? "" : "s"} queued`,
+        refused.length
+          ? `${refused.length} refused: ${refused[0]}`
+          : "Each credential is archived and hash-verified, then signed out and deleted. The rows follow when the worker is done.",
+      );
+    },
+    onError: (error) => toast.error("Could not sign them out", problemOf(error)?.detail),
+  });
+
   const endSessionsOne = useMutation({
     mutationFn: (phone: string) => api.endOtherSessions(phone),
     onSuccess: (_task, phone) => {
@@ -473,15 +566,6 @@ export function InventoryPage() {
     },
     onError: (error) => toast.error("Couldn't queue it", problemOf(error)?.detail),
   });
-  const verifyOne = useMutation({
-    mutationFn: (phone: string) => api.verifyAccount(phone),
-    onSuccess: (_task, phone) => {
-      refreshInventory({ worker: true });
-      toast.success("Verification queued", `+${phone} will be dialled by the worker in a moment.`);
-    },
-    onError: (error) => toast.error("Could not queue that", problemOf(error)?.detail),
-  });
-
   /* ---- URL helpers -------------------------------------------------------- */
   const patch = (key: string, value: string | null) => {
     const next = new URLSearchParams(params);
@@ -525,7 +609,6 @@ export function InventoryPage() {
     next.delete("disposition");
     next.delete("undispositioned");
     next.delete("ready");
-    next.delete("refused");
     next.delete("page");
     /* And the sort, so each tab opens on its own default.
        Sold now orders by the sale date and the others by the import date, and a `?sort=` left
@@ -535,10 +618,7 @@ export function InventoryPage() {
        Sellable, followed the operator to Sold where there is no such column to sort by. */
     next.delete("sort");
     next.delete(CLIENT_SORT_KEY);
-    /* *Refused* is not an availability and cannot be one: **D41** deleted the row, so there
-       is nothing left to carry a state. It is its own view over the quarantine record. */
-    if (value === "refused") next.set("refused", "true");
-    else if (value === "ready") next.set("ready", "true");
+    if (value === "ready") next.set("ready", "true");
     else if ((FATES as readonly string[]).includes(value)) next.append("disposition", value);
     else if (value === "quarantined") {
       // *Set aside* is generic quarantine only — the fated ones (frozen/banned/dead/deleted)
@@ -557,15 +637,6 @@ export function InventoryPage() {
      Ticking is **not** a decision. Nothing on the selection bar acts without a further click,
      and the one action that matters — Sell — still goes through the buyer's live-runs switch,
      a server-issued token over this exact set, and the buyer's name typed out (D48). */
-  /* How many numbers Telegram refused — the badge on the *Refused* tab. Cheap and separate:
-     these have no account row, so no `/accounts` query can ever count them (D41). */
-  const refusedCount = useQuery({
-    queryKey: ["refused-count"],
-    queryFn: () => api.refusedNumbers({ limit: 1 }),
-    select: (data) => data.total,
-  });
-  const showRefused = params.get("refused") === "true";
-
   const readyRows = rows.filter((row) => row.ready);
   /** Can anything actually carry an offer? Readiness asks seven questions about the account
    *  and none about the app, so with nothing connected every sellable account still reads *ready*
@@ -734,6 +805,32 @@ export function InventoryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accounts.data],
   );
+
+  /* What *Ready* is currently saying, and about how many rows.
+   *
+   * Built from the rows in view rather than from a fixed list of the seven checks
+   * `readiness.py` can fail, for the reason the country and best-buyer lists are: a choice
+   * that matches nothing on this page is a filter that empties the table, and the operator has
+   * to pick it to find that out. Ready leads because it is the question the page is open to
+   * ask; the rest follow commonest first, each in the pill's own words so the menu and the
+   * column say the same thing. */
+  const readyOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const key = readyKey(row);
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort((a, b) =>
+        a[0] === "ready" ? -1 : b[0] === "ready" ? 1 : b[1] - a[1] || a[0].localeCompare(b[0]),
+      )
+      .map(([key, count]) => ({
+        value: key,
+        label: `${key === "ready" ? "ready" : BLOCKER_LABEL[key] ?? key} · ${count}`,
+      }));
+    // `rows` is derived from `accounts.data` each render; key on the data instead.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts.data]);
 
   /* ---- columns --------------------------------------------------------------- */
   const baseColumns: Column<AccountSummary>[] = [
@@ -916,8 +1013,15 @@ export function InventoryPage() {
     {
       key: "ready",
       header: "Ready",
+      title: "Could this account go out today, and if not, what is in the way?",
       width: "132px",
-      value: (row) => (row.ready ? "ready" : row.blocker ?? ""),
+      /* Filtered in the browser, like *Worth*. The server narrows on `ready=true` — the tab
+         above the table — but it has never been asked *which check is in the way*, and that
+         is the question this column is here to answer. It rides in the URL as `col.ready`,
+         so a link to "the shared ones" survives a reload like every other filter. */
+      filter: "multi",
+      options: readyOptions,
+      value: readyKey,
       render: (row) =>
         row.availability !== "sellable" ? (
           <span className="text-[11px] text-faint">—</span>
@@ -931,22 +1035,31 @@ export function InventoryPage() {
              about twenty characters, and "someone else is still signed in" is not twenty. */
           /* This column owns the blocker, so it is the one that says when it lifts.
              *Status* used to carry a second line reading `shared · from 12:24 AM Se…` — the
-             same fact as the *ANOTHER DEVICE* pill one cell to the right, in a 130px box that
-             truncated it mid-month. One column, one statement, and the clock it turns on is
-             on this pill's own hover. */
+             same fact as this column's own *shared* pill one cell to the right, in a 130px box
+             that truncated it mid-month. One column, one statement, and the clock it turns on
+             is on this pill's own hover. */
+          /* *Shared* is blue, every other blocker amber.
+             They are not the same kind of news. A missing cloud password, a dead exit, a
+             country nobody could read — each is a fault somebody has to go and fix. *Shared*
+             is a clock: the hourly sweep signs the other device out as soon as Telegram's
+             one-day rule allows and the row goes ready on its own, so drawing it in the same
+             amber as the six real faults asked the operator to act on the one thing here
+             that needs no action. */
           <Pill
             value={row.blocker ? BLOCKER_LABEL[row.blocker] ?? row.blocker : "blocked"}
             title={[
               row.blocker ? BLOCKER_SENTENCE[row.blocker] ?? row.blocker : undefined,
               row.sessions_endable_at
                 ? `Telegram lets this session sign the other device out from ${new Date(row.sessions_endable_at).toLocaleString()} — a day after that session began. The hourly sweep does it then and this row becomes ready on its own.`
-                : undefined,
+                : row.blocker === "other_sessions"
+                  ? "Telegram allows the reset now. The hourly sweep signs the other device out and this row becomes ready on its own."
+                  : undefined,
             ]
               .filter(Boolean)
               .join("\n") || undefined}
             kind="plain"
             size="sm"
-            tone="warn"
+            tone={row.blocker === "other_sessions" ? "info" : "warn"}
           />
         ),
     },
@@ -969,9 +1082,11 @@ export function InventoryPage() {
       // Narrow drops detail before it scrolls — price and buyer, both secondary to knowing which account this is.
       hideBelow: "md",
       header: "Worth",
-      // +32px: the cell now carries a runner-up line under the winner, and a tie draws more
-      // than one name. Both are short names (`short_name`), which is what makes that fit.
-      width: "150px",
+      // +32px: the cell carries a runner-up line under the winner, and a tie draws more than
+      // one name. Both are short names (`short_name`), which is what makes that fit. +18px
+      // again when the runner-up came back onto the cell (2026-09-10): the second line is
+      // `then $1.10 TG GET`, which is the first line plus a word.
+      width: "168px",
       align: "right",
       // Filtered by **who would pay**, not by the amount. A price range is a poor question to
       // ask of this column — the figure is derived per country and moves on its own — whereas
@@ -1005,38 +1120,64 @@ export function InventoryPage() {
            still worth if the winner fills up — the question a page showing one number cannot
            answer at all. */
         const tie = entry.tied.length > 1;
-        const next = entry.runnerUp;
-        /* One line. The price and who pays it.
-           It was three: the money, the winner, and a third reading `then $0.90 TG_Lion` —
-           the runner-up. Three lines in one cell set the height of *every* row in the table
-           to eighty-three pixels, so fourteen accounts showed seven, and the operator scrolled
-           a page that had room for all of them. The runner-up is worth knowing and is not
-           worth a third of the table: it is on the hover, with the tie and the exact figures,
-           where the question "and if that buyer fills up?" is actually asked. */
+        const next = entry.runnersUp;
+        const nextTie = next.length > 1;
+        /* Two lines: what it is worth now, and what it is worth if that buyer fills up.
+
+           This has been one line and it has been three. Three — money, winner, runner-up, each
+           on its own — set the height of *every* row to eighty-three pixels, so fourteen
+           accounts showed seven and the operator scrolled a page that had room for all of them
+           (§182); one line answered *what is this worth* and could not answer *and then?* at
+           all, which left the second-best price on a hover nobody opens while scanning a
+           column. Two is the shape that answers both: the money and its buyers share a line,
+           and the next price sits under it in smaller, fainter type, drawn only when there
+           **is** one. A country with a single buyer stays one line high.
+
+           **A tie is named on both lines.** Every buyer at that price, `·`-joined, with an `=`
+           after them — because "$1.00 · New one" over a country three buyers pay $1.00 for
+           prints a decision that was never made, and that is as true of second place as of
+           first. */
+        const names = (offers: Offer[]) => offers.map((offer) => offer.name).join(" · ");
         return (
           <span
-            className="flex items-baseline justify-end gap-1.5 leading-tight"
+            className="flex flex-col items-end leading-tight"
             title={[
               tie
-                ? `${entry.tied.length} buyers pay ${money(entry.cents)} here: ${entry.tied.map((offer) => offer.name).join(", ")}`
+                ? `${entry.tied.length} buyers pay ${money(entry.cents)} here — the choice is free: ${names(entry.tied)}`
                 : `${entry.name} pays ${money(entry.cents)}`,
-              next ? `Next best: ${next.name} pays ${money(next.cents)}` : null,
+              next.length === 0
+                ? "No other buyer publishes a price for this country."
+                : nextTie
+                  ? `Next best, if that buyer fills up: ${next.length} buyers pay ${money(next[0].cents)} — ${names(next)}`
+                  : `Next best, if that buyer fills up: ${next[0].name} pays ${money(next[0].cents)}`,
             ]
               .filter(Boolean)
               .join("\n")}
           >
-            <span
-              className={cx(
-                "font-mono tabular-nums",
-                row.availability === "sellable" ? "font-semibold text-good" : "text-muted",
-              )}
-            >
-              {money(entry.cents)}
+            <span className="flex items-baseline gap-1.5">
+              <span
+                className={cx(
+                  "font-mono tabular-nums",
+                  row.availability === "sellable" ? "font-semibold text-good" : "text-muted",
+                )}
+              >
+                {money(entry.cents)}
+              </span>
+              <span className="min-w-0 truncate text-[10.5px] text-faint">
+                {names(entry.tied)}
+                {tie && <span className="ml-1 text-accent">=</span>}
+              </span>
             </span>
-            <span className="min-w-0 truncate text-[10.5px] text-faint">
-              {entry.tied.map((offer) => offer.name).join(" · ")}
-              {tie && <span className="ml-1 text-accent">=</span>}
-            </span>
+            {next.length > 0 && (
+              <span className="flex items-baseline gap-1 text-[10px] text-faint">
+                <span className="opacity-60">then</span>
+                <span className="font-mono tabular-nums">{money(next[0].cents)}</span>
+                <span className="min-w-0 truncate">
+                  {names(next)}
+                  {nextTie && <span className="ml-1 text-accent">=</span>}
+                </span>
+              </span>
+            )}
           </span>
         );
       },
@@ -1170,13 +1311,17 @@ export function InventoryPage() {
     },
     {
       key: "sold_how",
-      header: "Source",
-      title: "Which path put this on the books.",
-      width: "96px",
+      // The same cell the Sales page draws, for the same reason **D66** gives: one sale, one
+      // vocabulary, whichever screen it is read on. The buyer's own word leads, the provenance
+      // sits under it, and the sentence they were shortened from is on the hover.
+      header: "Buyer said",
+      title:
+        "The buyer's own words about this number — its confirmation, or its refusal once there is one — and how the sale reached the books.",
+      width: "128px",
       sortable: true,
       filter: "select",
-      value: (row) => sourceWord(row.sold_source),
-      render: (row) => <SourceCell source={row.sold_source} />,
+      value: (row) => saidWord(row.sold_said) || sourceWord(row.sold_source),
+      render: (row) => <SaidCell said={row.sold_said} source={row.sold_source} />,
     },
     {
       key: "sold_when",
@@ -1217,13 +1362,22 @@ export function InventoryPage() {
   const canSellByHand = (row: AccountSummary) =>
     !NOT_SELLABLE_BY_HAND.includes(row.availability) || row.hand_sale_offer_id !== null;
 
-  /* The state tabs. Hoisted out of the table's props because two tables render them
-     now: the accounts, and the numbers Telegram refused — which have no account row to
-     be a column of, and would otherwise lose the bar that got them there. */
+  /* The other two console actions, as rules rather than as conditions written twice.
+     The row menu stated both inline; the selection bar has to ask the same questions to know
+     which of the ticked rows an action can even reach, and a rule spelled out in two places
+     is a rule that drifts. Each is the server's own guard said early — the batch refuses the
+     same numbers by name, this only stops offering an action that would be all refusals. */
+  const canEndSessions = (row: AccountSummary) =>
+    row.availability !== "sold" && !!(row.other_sessions ?? 0) && !row.sessions_endable_at;
+  const canClearAll = (row: AccountSummary) =>
+    row.availability !== "sold" && row.availability !== "offered";
+  const canDial = (row: AccountSummary) => row.availability !== "sold";
+
+  /* The state tabs. Still hoisted out of the table's props: they were shared with a second
+     table (*Refused*) until **D69** folded that population into the **Dead** tab, and the shape
+     is worth keeping — the bar is one thing, and the table under it may not always be. */
   const quickTabs = {
-            value: showRefused
-              ? "refused"
-              : readyOnly
+            value: readyOnly
               ? "ready"
               : activeDisposition.length === 1
                 ? activeDisposition[0]
@@ -1235,8 +1389,29 @@ export function InventoryPage() {
                       ? "multi"
                       : "",
             onChange: (value: string) => setStateFilter(value),
+            /* Left to right, the life of a number: what we have, what went, what died —
+               and *All* last, because it is the escape hatch rather than the question
+               (2026-09-10, at the operator's request). It led the bar for as long as the bar
+               has existed, which put the one tab that answers nothing in the position the eye
+               lands on first, and pushed the stock an operator actually opens this page for
+               into second place behind a total. */
             options: [
-              { value: "", label: "All", count: stats.data?.total },
+              // **Active Stock** on the tab, **sellable** on the row.
+              //
+              // The same set said at two scales, and the two scales want two words. A tab is a
+              // heading over a list and reads as a place — *Active Stock*, beside *Sold* and
+              // *Dead*, which is a ledger: what we have, what went, what died. A stamp in the
+              // Status column is an answer about one number, and there the answer is
+              // *sellable* — the word the stored state, the URL and the API all use, so the
+              // stamp says what a link carries.
+              //
+              // Neither is *Live*, which was the other candidate. The **Health** column two
+              // cells right prints `ALIVE` and `DEAD` for a different axis entirely — whether
+              // the credential still signs in — and **Dead** is a tab three along in this same
+              // bar. A *Live* tab beside a *Dead* tab reads as that pair, and it is not: a
+              // number whose session is `alive` can be sold, held, refused or set aside, and
+              // the Dead tab is a *fate* rather than a liveness.
+              //
               // One tab, not two. `Ready` and `Sellable` are different questions — a
               // sellable account with a dead exit is sellable and not ready, which is
               // exactly what this machine showed at 2 sellable / 0 ready earlier on
@@ -1245,7 +1420,7 @@ export function InventoryPage() {
               // lives where it is actionable instead: the **Ready** column names each
               // row's blocker, and the header counts "N ready to sell". `?ready=true`
               // still works as a link and still shows a removable chip.
-              { value: "sellable", label: "Sellable", count: mix.sellable ?? 0 },
+              { value: "sellable", label: "Active Stock", count: mix.sellable ?? 0 },
               // Not a standing category. Imports are meant to produce accounts that sign
               // in, so in the ordinary case this is empty and the tab is not there.
               //
@@ -1282,21 +1457,18 @@ export function InventoryPage() {
                   ? [{ value: fate, label: FATE_LABEL[fate], count: dispo[fate] }]
                   : [],
               ),
-              // Since D41 an account Telegram refused has no row at all — its pair is in
-              // `data/quarantine/` instead. What is left here is what an operator set aside
-              // by hand *without* a stated fate; the fated ones are counted under their own
-              // tabs above, so this is the generic remainder.
+              // What an operator set aside by hand *without* a stated fate. The fated ones —
+              // including every number Telegram refused, which is filed as **Dead** since
+              // **D69** — are counted under their own tabs above, so this is the remainder.
               ...(setAsideGeneric > 0
                 ? [{ value: "quarantined", label: "Set aside", count: setAsideGeneric }]
                 : []),
-              /* The numbers Telegram refused. Not an availability — D41 removed their
-                 rows — and deliberately not merged into the fate tabs beside it: those are
-                 the operator's own verdict and can be undone, this one is Telegram's and
-                 cannot. Shown only when there are any. */
-              ...((refusedCount.data ?? 0) > 0
-                ? [{ value: "refused", label: "Refused", count: refusedCount.data }]
-                : []),
               ...(activeAvailability.length > 1 ? [{ value: "multi", label: `${activeAvailability.length} states` }] : []),
+              // Last, and on purpose. It is the way back rather than a state — every other
+              // tab here answers *where is this number in its life*, and this one answers
+              // nothing. At the head of the bar it took the position the eye lands on first
+              // and gave it to a total.
+              { value: "", label: "All", count: stats.data?.total },
             ],
   };
 
@@ -1430,16 +1602,10 @@ export function InventoryPage() {
           utilities win. */}
       <PageFill flush>
         <Panel fill bodyClassName="p-0" className="rounded-none border-0 shadow-none">
-          {/* Two tables, one tab bar. A refused number has no account row to be a column of
-              (D41), so it cannot be a filter over this table — it is its own view, and it
-              carries the same tabs so the way back is where it was. */}
-          {showRefused ? (
-            <RefusedTable
-              quick={quickTabs}
-              search={params.get("q") ?? ""}
-              onSearch={(value) => patch("q", value || null)}
-            />
-          ) : (
+          {/* One table. There used to be two — a second one for *Refused*, the numbers Telegram
+              would not accept, which under D41 had no account row to be a filter over. Since
+              **D69** a refusal keeps the row and is set aside as **Dead**, so the question that
+              screen answered is a tab on this one. */}
           <DataTable
             id="inventory"
             tourId="inventory-table"
@@ -1501,9 +1667,17 @@ export function InventoryPage() {
              * the row menu, so there is one vocabulary rather than two.
              *
              * Hold, Release and the fates are all reversible and make no Telegram call. The
-             * one irreversible action in this page — *Sign out* — is deliberately **not**
-             * here: it is per-sale, needs that sale's own confirm token, and a bulk version
-             * would be a button that destroys twelve credentials on one click. */
+             * three that reach Telegram — a fresh exit, a typed exit, the other devices — only
+             * queue a task per account, and *Clear all data* is destructive **there** and never
+             * to the credential.
+             *
+             * The one irreversible action in this page is *Sign out*, and it is here in exactly
+             * one form: **finishing a sale that never finished**. That runs through settlement's
+             * own door — the run's confirm token over that exact number, the hash-verified
+             * archive, the safety window (**D48**) — and it is guarded by the phrase typed out,
+             * because a list is not read the way a single number in a dialog is. There is still
+             * no bulk sign-out of stock that has not sold, and there should not be: that
+             * sign-out *is* the sale, so the item beside it opens the sale instead. */
             selectionActions={(chosen) => (
               <>
                 <Button
@@ -1542,6 +1716,21 @@ export function InventoryPage() {
                       close();
                       bulk.mutate({ action, phones });
                     };
+                    /* Which of the ticked rows each action can actually reach. A sold account
+                       is nobody's to dial, clear or sign out; an `offered` one is mid-sentence
+                       with a buyer; and *Sign other devices out* has nothing to do on an
+                       account with no other device, or one Telegram is still making us wait a
+                       day for. Asked here so an item that would be all refusals is offered
+                       greyed out with the reason on it, rather than run and reported back as a
+                       row of skips. */
+                    const picked = rows.filter((row) => chosen.has(row.phone));
+                    const dialable = picked.filter(canDial);
+                    const clearable = picked.filter(canClearAll);
+                    const withDevices = picked.filter(canEndSessions);
+                    const byHand = picked.filter(canSellByHand);
+                    const unfinished = picked.filter(
+                      (row) => row.sold_offer_id !== null && !row.sold_signed_out,
+                    );
                     return (
                       <div className="py-1">
                         <MenuLabel>{plural(phones.length, "account")}</MenuLabel>
@@ -1551,6 +1740,67 @@ export function InventoryPage() {
                           onClick={run("refresh_exit")}
                         >
                           Try a fresh exit
+                        </MenuItem>
+                        {/* The registrator console's own *Sign out other devices*, over the
+                            selection. It is the session we do **not** own that stops a buyer
+                            paying, and it is done before the hand-over rather than after
+                            (**D57**) — which is precisely the moment a whole batch is ticked. */}
+                        <MenuItem
+                          icon={<Icon.LogOut size={13} {...ICON} />}
+                          disabled={!withDevices.length}
+                          title={
+                            withDevices.length
+                              ? `Every other device signed out of ${plural(withDevices.length, "account")}. Ours keeps working.`
+                              : "None of these has another device to sign out — or Telegram is still holding the day it makes a new session wait."
+                          }
+                          onClick={() => {
+                            close();
+                            bulk.mutate({
+                              action: "end_sessions",
+                              phones: withDevices.map((row) => row.phone),
+                            });
+                          }}
+                        >
+                          Sign other devices out
+                        </MenuItem>
+                        {/* One typed line for all of them. *Try a fresh exit* above composes a
+                            new kookeey session per account and is the right answer nine times
+                            in ten; this is the answer when the pool itself is down and a
+                            provider has just handed over a host and a port. The dialog says
+                            what sharing one address costs before it saves. */}
+                        <MenuItem
+                          icon={<Icon.Link size={13} {...ICON} />}
+                          disabled={!dialable.length}
+                          title="Point every ticked account at one exit line — host:port, or host:port:user:pass."
+                          onClick={() => {
+                            close();
+                            setChangingExit(dialable.map((row) => row.phone));
+                          }}
+                        >
+                          Change proxy…
+                        </MenuItem>
+
+                        <MenuDivider />
+                        <MenuLabel>Clear them</MenuLabel>
+                        {/* Destructive **at Telegram** and not here — every account is wiped
+                            back to what a fresh signup looks like, stays signed in, and is as
+                            sellable afterwards as before. The dialog asks for the word typed
+                            out, over one account and over twelve. */}
+                        <MenuItem
+                          icon={<Icon.Alert size={13} {...ICON} />}
+                          tone="danger"
+                          disabled={!clearable.length}
+                          title={
+                            clearable.length
+                              ? "Photos, name, username, contacts, chats, drafts, block list and every other device — at Telegram. They stay signed in."
+                              : "Every ticked account is sold or is being offered to a buyer right now."
+                          }
+                          onClick={() => {
+                            close();
+                            setClearingAll(clearable.map((row) => row.phone));
+                          }}
+                        >
+                          Clear all data
                         </MenuItem>
 
                         <MenuDivider />
@@ -1579,6 +1829,49 @@ export function InventoryPage() {
                             {fate.label}
                           </MenuItem>
                         ))}
+
+                        {/* *Sign out* — the console's fourth button, and the one place this
+                            menu cannot simply copy it.
+                            There, sign-out is a bare `log_out` that files the pair under
+                            `sold` with no price and no buyer. Here a credential is destroyed
+                            by exactly one thing — settlement, for an account a confirmation
+                            token names, after the sale row is written (**B7**, **I3**) — so
+                            there are two honest bulk forms of it and no third. On stock that
+                            has not sold, it opens the sale these numbers would be sold
+                            through. On sales whose sign-out never completed, it re-runs that
+                            one door, which is the only case where a batch really does revoke
+                            credentials — hence the phrase typed out on its confirmation. */}
+                        {(byHand.length > 0 || unfinished.length > 0) && (
+                          <>
+                            <MenuDivider />
+                            <MenuLabel>Finish the sale</MenuLabel>
+                            {byHand.length > 0 && (
+                              <MenuItem
+                                icon={<Icon.Lock size={13} {...ICON} />}
+                                title="A sign-out here is the sale: record what the buyer paid, and settlement archives and revokes each session."
+                                onClick={() => {
+                                  close();
+                                  setSellingBatch(byHand.map((row) => row.phone));
+                                }}
+                              >
+                                Sign out (record the sale)
+                              </MenuItem>
+                            )}
+                            {unfinished.length > 0 && (
+                              <MenuItem
+                                icon={<Icon.Lock size={13} {...ICON} />}
+                                tone="danger"
+                                title="Sign these sold accounts out and delete their credentials — the step each of those sales never completed. It cannot be undone."
+                                onClick={() => {
+                                  close();
+                                  setSigningOutMany(unfinished);
+                                }}
+                              >
+                                Sign out {plural(unfinished.length, "sold account")}
+                              </MenuItem>
+                            )}
+                          </>
+                        )}
                       </div>
                     );
                   }}
@@ -1626,31 +1919,21 @@ export function InventoryPage() {
                      * the fates are the **drawer's five**, imported rather than re-listed, so
                      * one account offers the same choices wherever the operator reaches it.
                      * (Six became five when Frozen/Banned and Dead/Deleted were merged at the
-                     * operator's request; this menu had never caught up.) */
+                     * operator's request; this menu had never caught up.)
+                     *
+                     * **Four items came back off it on the operator's instruction**, and each
+                     * one has a nearer door than this menu:
+                     *
+                     *   *Open details* — the row itself opens the drawer, on any cell.
+                     *   *Sell by hand* — the button to the left of this `…`, always visible.
+                     *   *Verify now* — the selection bar's *Verify*, over the ticked rows.
+                     *   *Try a fresh exit* — the header button does every unreachable account
+                     *   at once, and the selection bar's ⋯ does the ticked ones.
+                     *
+                     * What is left is what this menu is *for*: the things that are only about
+                     * this one number, and cannot be got at from anywhere else on the page. */
                     <div className="py-1">
-                      <MenuItem
-                        icon={<Icon.Eye size={13} {...ICON} />}
-                        onClick={() => {
-                          close();
-                          setOpenPhone(row.phone);
-                        }}
-                        right={<Icon.ChevronRight size={12} {...ICON} />}
-                      >
-                        Open details
-                      </MenuItem>
-
-                      <MenuDivider />
                       <MenuLabel>Sell it</MenuLabel>
-                      <MenuItem
-                        icon={<Icon.SellByHand size={13} {...ICON} />}
-                        disabled={!canSellByHand(row)}
-                        onClick={() => {
-                          close();
-                          setSelling(row);
-                        }}
-                      >
-                        Sell by hand
-                      </MenuItem>
                       <MenuItem
                         icon={<Icon.Otp size={13} {...ICON} />}
                         disabled={!canSellByHand(row)}
@@ -1665,18 +1948,8 @@ export function InventoryPage() {
                       <MenuDivider />
                       <MenuLabel>Check it</MenuLabel>
                       <MenuItem
-                        icon={<Icon.Verify size={13} {...ICON} />}
-                        disabled={row.availability === "sold"}
-                        onClick={() => {
-                          close();
-                          verifyOne.mutate(row.phone);
-                        }}
-                      >
-                        Verify now
-                      </MenuItem>
-                      <MenuItem
                         icon={<Icon.LogOut size={13} {...ICON} />}
-                        disabled={row.availability === "sold" || !(row.other_sessions ?? 0) || !!row.sessions_endable_at}
+                        disabled={!canEndSessions(row)}
                         title={
                           row.sessions_endable_at
                             ? `Telegram lets this session sign the others out from ${new Date(row.sessions_endable_at).toLocaleString()}`
@@ -1689,17 +1962,47 @@ export function InventoryPage() {
                       >
                         Sign other devices out
                       </MenuItem>
-                      {/* For an unreachable account: a new exit IP in its own country, then a
-                          re-verify. A working one becomes sellable on its own. */}
+                      {/* The operator's own line, as opposed to a fresh one from the pool.
+                          *Try a fresh exit* — the header button, and the selection bar's ⋯ —
+                          composes a new kookeey session in the account's own country and is the
+                          right answer nine times in ten; this is the answer when the pool itself
+                          is down and a provider has just handed over a host and a port. Same
+                          dialog as the drawer's Actions tab. */}
                       <MenuItem
-                        icon={<Icon.Refresh size={13} {...ICON} />}
-                        disabled={row.availability === "sold"}
+                        icon={<Icon.Link size={13} {...ICON} />}
+                        disabled={!canDial(row)}
+                        title="Type the exit this account should dial through — host:port, or host:port:user:pass."
                         onClick={() => {
                           close();
-                          bulk.mutate({ action: "refresh_exit", phones: [row.phone] });
+                          setChangingExit([row.phone]);
                         }}
                       >
-                        Try a fresh exit
+                        Change proxy…
+                      </MenuItem>
+
+                      <MenuDivider />
+                      <MenuLabel>Clear it</MenuLabel>
+                      {/* Destructive **at Telegram** and not here, which is the whole distinction
+                          this item has to carry: the account is wiped back to what a fresh signup
+                          looks like and stays signed in, as sellable as it was. It is the step the
+                          operator used to leave the app to do. */}
+                      <MenuItem
+                        icon={<Icon.Alert size={13} {...ICON} />}
+                        tone="danger"
+                        disabled={!canClearAll(row)}
+                        title={
+                          row.availability === "sold"
+                            ? "A sold account is not ours to clear."
+                            : row.availability === "offered"
+                              ? "This account is being offered to a buyer right now."
+                              : "Photos, name, username, contacts, chats, drafts, block list and every other device — at Telegram. It stays signed in."
+                        }
+                        onClick={() => {
+                          close();
+                          setClearingAll([row.phone]);
+                        }}
+                      >
+                        Clear all data
                       </MenuItem>
 
                       <MenuDivider />
@@ -1756,6 +2059,30 @@ export function InventoryPage() {
                           not complete, through the same confirm token, the same archive and
                           the same safety window. There is no way here to sign out an account
                           that was never sold, and there should not be. */}
+                      {/* *Sign out*, on a row that has not sold yet.
+                          The other console signs out and files the pair under `sold` with no
+                          price and no buyer. Here the sign-out **is** the sale's last step and
+                          runs through settlement — sale row first, archive hash-verified, then
+                          the one `log_out` call site, only for the account a confirm token names
+                          (**B7**, **I3**). So the item is honest about where it goes: it opens
+                          the hand-sale, which is that sequence with a price on it. */}
+                      {canSellByHand(row) && (
+                        <>
+                          <MenuDivider />
+                          <MenuLabel>Finish the sale</MenuLabel>
+                          <MenuItem
+                            icon={<Icon.Lock size={13} {...ICON} />}
+                            title="A sign-out here is the sale: record what the buyer paid, and settlement archives and revokes the session."
+                            onClick={() => {
+                              close();
+                              setSelling(row);
+                            }}
+                          >
+                            Sign out (record the sale)
+                          </MenuItem>
+                        </>
+                      )}
+
                       {row.sold_offer_id !== null && !row.sold_signed_out && (
                         <>
                           <MenuDivider />
@@ -1847,25 +2174,18 @@ export function InventoryPage() {
                     </select>
                   </label>
                 )}
-                {/* What the rows on this page are worth, at the best buyer per country —
-                    the same figure the Worth column totals, said once where the eye ends up.
-                    It replaced the ready/blocked split, which repeated what the Ready column
-                    already draws on every row it applies to. */}
-                <span className="ml-auto flex items-center gap-1.5">
-                  <span className="text-faint">Worth</span>
-                  <span className="font-mono text-[12.5px] font-semibold tabular-nums text-good">
-                    {money(
-                      rows.reduce(
-                        (sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
-                        0,
-                      ),
-                    )}
-                  </span>
-                </span>
+                {/* No *Worth* here.
+                    This carried what the rows on the page are worth, and its own comment
+                    claimed the figure was "said once where the eye ends up" — which it was
+                    not: the table's own totals row says the same number, under the Worth
+                    column, above this bar and pinned there (`tfoot sticky bottom-0`). Two
+                    copies of one sum, a centimetre apart, and only one of them was under the
+                    column it totals. The Σ row is the one that is, so it is the one that
+                    stays; the footer keeps the count and the rows-per-page, neither of which
+                    is said anywhere else. */}
               </div>
             }
           />
-          )}
         </Panel>
       </PageFill>
 
@@ -1879,6 +2199,38 @@ export function InventoryPage() {
           }}
         />
       )}
+      {/* The two dialogs the row menu and the selection bar both open. The same components
+          the drawer's Actions tab uses, so *Change proxy* and *Clear all data* ask the same
+          question in the same words wherever the operator reaches them — one number or twelve.
+          Each open drawer behind them is refreshed by number, so a dialog that acted on the
+          selection does not leave a stale panel describing what it changed. */}
+      {changingExit && changingExit.length > 0 && (
+        <ChangeExitDialog
+          phones={changingExit}
+          onClose={() => setChangingExit(null)}
+          onSaved={() => {
+            setSelected(new Set());
+            queryClient.invalidateQueries({ queryKey: ["accounts"] });
+            changingExit.forEach((phone) =>
+              queryClient.invalidateQueries({ queryKey: ["account", phone] }),
+            );
+          }}
+        />
+      )}
+      {clearingAll && clearingAll.length > 0 && (
+        <ClearAllDialog
+          phones={clearingAll}
+          onClose={() => setClearingAll(null)}
+          onDone={() => {
+            setSelected(new Set());
+            queryClient.invalidateQueries({ queryKey: ["accounts"] });
+            clearingAll.forEach((phone) =>
+              queryClient.invalidateQueries({ queryKey: ["account", phone] }),
+            );
+          }}
+        />
+      )}
+
       {selling && (
         <ManualSellDrawer
           account={selling}
@@ -1987,6 +2339,46 @@ export function InventoryPage() {
           loading={signOut.isPending}
           onConfirm={() => signOut.mutate(signingOut.sold_offer_id!)}
           onCancel={() => setSigningOut(null)}
+        />
+      )}
+
+      {/* The same question over a ticked set, with the gate one account does not need.
+          A single row's dialog names the number and shows the buyer, and a plain yes/no in
+          front of that is a decision the operator can see all of. A list cannot be read the
+          same way, and the mistake it invites is the reflex click — so this asks for the
+          words typed out, the same gate a live run's buyer name is (**D48**, UI-UX §9). */}
+      {signingOutMany && signingOutMany.length > 0 && (
+        <ConfirmDialog
+          title={`Sign ${plural(signingOutMany.length, "account")} out?`}
+          icon={<Icon.Lock size={16} {...ICON} />}
+          tone="danger"
+          phrase="SIGN OUT"
+          body={
+            <div className="space-y-2">
+              <p>
+                <strong>{signingOutMany.length}</strong> sold account
+                {signingOutMany.length === 1 ? " is" : "s are"} signed out of Telegram and their
+                credentials deleted. <strong>This cannot be undone.</strong>
+              </p>
+              <p className="text-muted">
+                It is the step each of these sales never completed — a buyer will not confirm
+                the money while our own session is live on the number. Every credential is
+                archived and hash-verified first, and shredded after the retention window.
+              </p>
+              <ul className="ml-4 max-h-32 list-disc space-y-0.5 overflow-y-auto font-mono text-[11.5px] text-muted">
+                {signingOutMany.map((row) => (
+                  <li key={row.phone}>+{row.phone}</li>
+                ))}
+              </ul>
+            </div>
+          }
+          confirmLabel="Sign them out"
+          cancelLabel="Leave them signed in"
+          loading={signOutMany.isPending}
+          onConfirm={() =>
+            signOutMany.mutate(signingOutMany.map((row) => row.sold_offer_id!))
+          }
+          onCancel={() => setSigningOutMany(null)}
         />
       )}
 
@@ -2182,18 +2574,33 @@ function HealthCell({ row }: { row: AccountSummary }) {
 }
 
 /**
- * One account's note, edited where it is read.
+ * One account's note, edited where it is read — and *not* edited where it cannot be.
  *
  * Saved on blur and on Enter, put back on Escape, and only sent when the text actually
  * changed — a table where every click through a cell writes to the server is a table that
  * fights its own refetch. The row is patched in place on success rather than refetching the
  * page, so a note typed on row forty does not scroll row forty away.
+ *
+ * **A note with more than one line is read-only here, and that is a data-loss fix rather than
+ * a preference.** This cell is an `<input>`, and an `<input>` has no newlines: the browser
+ * strips them out of `value`, so a two-line note rendered as one string differs from the note
+ * on the server — and `commit` fires on blur whenever the draft differs. Clicking through the
+ * cell and clicking away would have saved the flattened version over the real one. Nothing
+ * wrote multi-line notes often enough for that to bite until a run began filing what the buyer
+ * said about each number (**D73**); now most of them have one.
+ *
+ * So: one line stays editable in place, which is what this cell was built for and what an
+ * operator does forty rows at a time. More than one and the cell shows the **newest** line —
+ * the last thing that happened to the number — with the whole note on its hover and the row's
+ * own drawer, whose editor is a `<textarea>`, one click away.
  */
 function NoteCell({ phone, note }: { phone: string; note: string | null }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [draft, setDraft] = useState(note ?? "");
   const [editing, setEditing] = useState(false);
+  const lines = (note ?? "").split("\n").filter((line) => line.trim());
+  const many = lines.length > 1;
 
   // A note changed elsewhere — the drawer, another tab — wins while this cell is idle.
   useEffect(() => {
@@ -2217,6 +2624,21 @@ function NoteCell({ phone, note }: { phone: string; note: string | null }) {
     if ((draft.trim() || "") === (note ?? "")) return;
     save.mutate(draft.trim());
   };
+
+  if (many) {
+    return (
+      <span
+        aria-label={`Note for ${phone}`}
+        title={note ?? undefined}
+        className="block truncate px-1 py-0.5 text-[12px] text-muted"
+      >
+        {lines[lines.length - 1]}
+        {/* How much is behind it. A cell that silently shows the last of six lines is a cell
+            that looks like the whole note; the count is what says to open the row. */}
+        <span className="ml-1 text-[10px] text-faint">+{lines.length - 1}</span>
+      </span>
+    );
+  }
 
   return (
     <input

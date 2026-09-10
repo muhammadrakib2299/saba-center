@@ -57,10 +57,20 @@ def ledger(data_dir):
     confirms sales without ever naming a figure — one of them old enough that a thirty-day
     default would have hidden it.
 
-    The recent pair is **hours** old, not a day. At exactly 24 hours they sit on the
-    dashboard's own boundary, and the fixture reads the clock a moment before the query does —
-    so under a loaded suite the sale fell out of the window it was written to be inside.
+    The recent pair has to land **inside today**, whatever hour the suite runs at.
+
+    It was written two hours back, which was right while *today* meant the last 24 hours and
+    stopped being right the moment it became a calendar day: between 00:00Z and 02:00Z, two
+    hours ago is *yesterday*, and this test failed for the first two hours of every UTC day
+    (caught at 01:39Z on 2026-09-10). Half of however much of today has already passed is
+    inside it at every hour and is still comfortably "hours old" for most of one — and it keeps
+    the original point, that the pair must not sit on a boundary the query reads a moment after
+    the fixture wrote it.
     """
+    now = utcnow()
+    recent = min(
+        timedelta(hours=2), (now - now.replace(hour=0, minute=0, second=0, microsecond=0)) / 2
+    )
     with session_scope() as session:
         buyers_service.seed_buyers(session)
         lion = _buyer(session, "tglion")
@@ -72,10 +82,10 @@ def ledger(data_dir):
             buyer=lion,
             phone=PRICED,
             cents=40,
-            ago=timedelta(hours=2),
+            ago=recent,
             verified_at=utcnow(),
         )
-        _sale(session, buyer=lion, phone="34600333216", cents=90, ago=timedelta(hours=2))  # pending
+        _sale(session, buyer=lion, phone="34600333216", cents=90, ago=recent)  # pending
         # Confirmed, no figure — the BOT - STAR shape.
         _sale(
             session,

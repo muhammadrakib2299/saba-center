@@ -175,8 +175,8 @@ two days. A standing item leaves when it is fixed, on its page.*
 
 *The working surface.*
 
-Filters (in the URL): availability · **ready** · liveness · country · offerable-to-buyer ·
-has 2FA · stale · import · search.
+Filters (in the URL): availability · **ready** · **which check is in the way** · liveness ·
+country · offerable-to-buyer · has 2FA · stale · import · search.
 
 `ready` is a different axis from `availability` and clears it (and is cleared by it): a
 `sellable` account with a dead exit is still `sellable`, so folding the two into one
@@ -243,7 +243,13 @@ so two stamps became **four lines**, and four lines set the height of every row 
 The date and the age are the two an operator scans a list for; `12:30` is the one you ask about
 a single account, which is what a tooltip is. The column is still the **150px** it always was.
 
-**Worth is the price and who pays it**, on one line (§182):
+**Worth is what it is worth now, and what it is worth next** — two lines (2026-09-10, §200, at
+the operator's request), in a **168px** column:
+
+```
+     $1.20  New one
+then $0.90  TG_Lion
+```
 
 * **The price**, at the best live offer for that country.
 * **Who pays it — all of them.** Buyers tie: three pay $1.00 for Germany, and naming whichever
@@ -251,11 +257,22 @@ a single account, which is what a tooltip is. The column is still the **150px** 
   Worse, filtering by *best buyer* hid the row from the two who would pay exactly the same. Ties
   are drawn together with a `=`, and the filter matches **any** of them (`filterValue`, a column
   may match on several values now).
-* **The next best is on the hover.** It had a third line of its own — `then $0.90 TG_Lion` —
-  from §152 to §182. *What is this country still worth if that buyer fills up* is a real
-  question and it is not worth a third of the table: three lines in one cell set every row in
-  the table to **83px**, so fourteen accounts showed seven. On the hover it sits beside the tie
-  and the exact figures, where that question is actually asked.
+* **The next best is on the cell, not only the hover.** It had a third line of its own — `then
+  $0.90 TG_Lion` — from §152 to §182, and §182 took it off: three lines in one cell set every
+  row in the table to **83px**, so fourteen accounts showed seven. That was the right fix for
+  *three* lines and the wrong resting place for the fact. *What is this country still worth if
+  that buyer fills up* is a question asked while **scanning a column**, and a hover is a thing
+  you open about one account. So the money and its buyers now share the first line — which is
+  what §182 actually bought — and the next price sits under them in smaller, fainter type. Two
+  lines, not three, and **only when there is a next price**: a country with one buyer stays one
+  line high. On this installation that is 205 countries of 242 that draw the second line.
+* **A tie is named on both lines** (§200). `runnerUp` was a single offer, so a second place
+  shared by two buyers showed one of them and hid the other — the same lie the first line had
+  been fixed for, one price down, on **30 of the 242** priced countries here. It is `runnersUp`
+  now: every buyer at the second price, `·`-joined, with its own `=`.
+* **The hover still carries the sentences** — *"3 buyers pay $1.00 here — the choice is free"*,
+  *"Next best, if that buyer fills up: …"*, and *"No other buyer publishes a price for this
+  country"* where the second line is absent, so its absence is an answer rather than a gap.
 
 **Health is one line** (§182): the liveness stamp, the exit as a coloured dot, and when it was
 last proved. The exit had a line to itself reading `● exit ok` — five characters and a colour
@@ -263,9 +280,9 @@ given a whole row of height, when the dot alone already carries the answer (gree
 grey) and the word is on its hover.
 
 **Status stopped repeating the Ready column** (§182). A sellable account with another device on
-it drew a second line under its stamp reading `shared · from 12:24 AM Se…` — the same fact as
-the *ANOTHER DEVICE* pill one cell to the right, in a 130px box that truncated it mid-month. One
-column owns the blocker, and the clock it turns on is on that pill's own hover.
+it drew a second line under its stamp reading `shared · from 12:24 AM Se…` — the same fact as the
+*shared* pill one cell to the right, in a 130px box that truncated it mid-month. One column owns
+the blocker, and the clock it turns on is on that pill's own hover.
 
 Together: **83px a row → 51px**, and fifteen rows visible where seven were.
 
@@ -325,7 +342,7 @@ fifty numbers have sold.
 
 *Verified* is the four-state stamp
 (*verified · pending · blocked · refused*), *Window* the buyer's own clock counted down,
-*Source* reads *run · by hand · buyer's chat*, *Sold* is the day, the clock and how long ago,
+*Buyer said* carries the bot's own sentence (below), *Sold* is the day, the clock and how long ago,
 and the number's mark answers *is the money confirmed* rather than repeating the tab. The
 stock columns said nothing about a number that has already gone, and the row carried no sale
 facts at all until §147; until §171 it read *Buyer · Price · Paid · How · Sold*, with *Paid* a
@@ -404,7 +421,13 @@ hover-to-copy control as the number, for the same reason: both get typed into a 
 by hand.
 
 **Paging sits beside View**, top right, as an icon stepper; the footer keeps the count and the
-total **Worth** of the rows in view.
+rows-per-page.
+
+**The total is said once** (2026-09-10, at the operator's request). It was said twice — the
+table's own totals row, `Σ` under the **Worth** column and pinned to the bottom of the scroll
+area (`tfoot sticky bottom-0`), and a second copy at the right-hand end of the footer bar a
+centimetre below it. Only one of them sat under the column it totals, and that is the one that
+stays.
 
 **The page is flush** (2026-09-05, §153) — `PageFill flush`, and the panel gives up its radius,
 its outer border and its shadow with it. This screen is one table filling the window, not a set
@@ -485,12 +508,33 @@ delivery whose unreachable accounts spanned three pages needed a click a page an
 the button described one of them (§138). A number already waiting for a re-proxy is not queued
 twice.
 
-State quick-tabs sit above the table with live counts:
-**All · Ready · Sellable · [Unverified] · [2FA] · [Held] · [Offered] · Sold · [Banned] ·
-[Frozen] · [Dead] · [Deleted] · [Waiting] · [Duplicate] · [Set aside]**.
+State quick-tabs sit above the table with live counts, and they read **left to right as the
+life of a number** (2026-09-10, §201, at the operator's request):
+**Active Stock · [Unverified] · [2FA] · [Held] · [Offered] · Sold · [Banned] · [Frozen] ·
+[Dead] · [Deleted] · [Waiting] · [Duplicate] · [Set aside] · All**.
 
 In the ordinary case that is four tabs. The bracketed ones appear only when they hold
 something.
+
+**Two changes came with that order.** *All* moved from the head of the bar to the end: every
+other tab answers *where is this number in its life* and that one answers nothing, so it had the
+position the eye lands on first and was giving it to a total. It is the way back, and the way
+back belongs at the end.
+
+And *Sellable* became **Active Stock** on the tab — **while the row keeps `sellable`**. They are
+the same set said at two scales, and the two scales want two words: a tab is a heading over a
+list and reads as a *place* (Active Stock, beside Sold and Dead — a ledger: what we have, what
+went, what died), while a stamp in the **Status** column is an answer about one number, and
+there the answer is *sellable*. That is also the word the stored state, the URL
+(`?availability=sellable`) and the API use, so what the stamp says is what a link carries.
+
+Neither is *Live*, which the operator offered as a candidate for both. The **Health** column two
+cells to the right prints `ALIVE` and `DEAD` for a different axis entirely — whether the
+credential still signs in — and **Dead** is a tab three along in the same bar. A *Live* tab
+beside a *Dead* tab reads as that pair and is not: a number whose session is `alive` can be
+active stock, held, offered, sold or set aside, and the Dead tab is a *fate*. A `LIVE` stamp
+beside an `ALIVE` stamp would be worse still — two words for two different questions, one row
+apart.
 
 The quick tabs are the **one** control for the availability axis (2026-09-01). The Status
 column used to carry a `multi` filter dropdown of the same states — the same axis under two
@@ -539,17 +583,83 @@ account mid-sale was invisible everywhere except *All* and the badges did not su
 total. Since **D41** an account Telegram refused has no row — its pair is in
 `data/quarantine/` — so *Quarantined* now means what an operator set aside by hand.
 
+**The tabs are one bucket per answer, and *Refused* is gone** (2026-09-10, **D69**). It sat
+beside **Dead** answering the same question from the quarantine table — because a refusal deleted
+the account row, so those numbers had nothing to be a column of. A refusal now sets the row aside
+as `dead` (or `banned`) with Telegram's own sentence in its note, so the Dead tab holds both what
+Telegram refused and what the operator set aside by hand, with one vocabulary and every filter,
+sort, search and page it already had. The 193 numbers refused before the change were given their
+rows back by the migration that came with it.
+
 A `sellable` row that is not ready is drawn **neutral, not green**, and the Ready column
 names the blocker (*exit not working*) instead of repeating the word "blocked" down the
 page. Green next to amber, in adjacent columns, was the screen contradicting itself.
+
+**Ready is a filter as well as a sentence** (2026-09-10, **D72**), at the operator's request. The
+column named the blocker and could not be narrowed to one, so *show me only the shared ones* meant
+reading 290 rows. Its heading now carries a **multi-select of the answers actually present**,
+counted from the rows in view — `ready · 3`, `shared · 4`, `no cloud password · 1` — for the same
+reason the country and best-buyer lists are built that way: a choice that matches nothing on this
+page is a filter that empties the table, and the operator has to pick it to find that out. It
+rides in the URL as `col.ready`, so a link to *the shared ones* survives a reload.
+
+**And *shared* is blue, not amber.** It was called *another device* — accurate, and the same
+sentence as the hover at pill length, so the column read as a description rather than as a state
+with a name. It is the operator's own word for it now, and it is drawn `info` rather than `warn`
+because it is **not the same kind of news** as the other six: a missing cloud password, a dead
+exit or an unreadable country is a fault somebody has to go and fix, while *shared* is a clock —
+the hourly sweep signs the other device out the moment Telegram's one-day rule allows and the row
+goes ready on its own (**D57**). Six ambers asked the operator to act on the one thing there that
+needs no action. The pill's hover says when, and now says so in both branches: the date when
+Telegram is still holding it, and *"the sweep does it on its next pass"* once it is not.
 
 The table, the tab counts and the header are refreshed together, and poll every 3s for 90s
 after any action that queues work — verifying only *queues* a dial, and at the resting 20s
 cadence a row the operator just acted on sat unchanged for most of a minute.
 
-Drawer, top to bottom: the **face** — profile photo, name, username, Telegram id — then
-readiness, identity, **conversations**, provenance (import, provider, register time), the
-**whole** device fingerprint, proxy (host and port only), and the event timeline.
+**The drawer is five tabs** (2026-09-10, **D68**), and the face sits above them, because it is
+the account rather than one view of it:
+
+| Tab | What it answers |
+|-----|-----------------|
+| **Session** | *Will this sign in, and can I get a code?* — readiness, the **login code** (the hand-sale's own reader, `useLoginCode`), the sale if it sold, health, 2FA with Telegram's seven-day reset, who else is signed in, the device we present, and the `.session` database itself |
+| **Sidecar** | *What does the file say?* — the note, the provenance, and every one of the sidecar's 37–46 keys, split into the ones the import became columns and the ones nothing has ever read |
+| **Actions** | The four per-account acts: **Change proxy · Sign out other devices · Clear all data · Sign out** |
+| **Chats** | The classification scan: what this account's conversations are made of |
+| **Activity** | The event timeline |
+
+The first three are the registrator console's own tabs, by its names and in its order. That is
+deliberate: the operator works in both tools on the same accounts, and it had grown to thirteen
+stacked sections here — an operator looking for the exit scrolled past the sale, the readiness
+list and the fingerprint to reach it.
+
+**The Actions tab draws the two pairs apart**, with that console's own warning between them,
+because it is earned: *Clear all data* wipes what the account has **at Telegram** and keeps it
+signed in, while *Sign out* ends this app's hold on the number. One click apart, and they read
+alike. And *Sign out* here opens the **hand-sale**, not a `log_out`: a credential is destroyed by
+settlement alone, after the sale row is written (**B7**, **I3**).
+
+**The row's `…` menu carries the same four**, because that is where an operator works from the
+table: *Change proxy…* and *Clear all data* open the same two dialogs the tab does, *Sign out
+other devices* is the row action it always was, and *Sign out (record the sale)* opens the
+hand-sale. There is deliberately **no *Open* button** in the actions cell — the row has been
+clickable since it was written, and the hand-sale has its own icon in that cell already.
+
+**Four items came back off that menu** (2026-09-10, **D71**, on the operator's instruction), and
+each has a nearer door than a menu two clicks deep: *Open details* (the row itself opens the
+drawer, on any cell), *Sell by hand* (the button immediately left of the `…`), *Verify now* (the
+selection bar's **Verify**, over the ticked rows) and *Try a fresh exit* (the header's *Fresh
+exit · N*, which does every unreachable account at once, and the bar's `⋯` for the ticked ones).
+What is left is what the menu is *for*: the acts that are only about that one number and cannot be
+reached from anywhere else on the page.
+
+**The bar carries the four over a whole selection** (**D71**). *Sign other devices out* and
+*Change proxy…* join *Try a fresh exit* under the count; *Clear all data* has a **Clear them**
+heading of its own; and *Sign out* appears under **Finish the sale** in the only two honest forms
+it has — *record the sale*, which opens the batch hand-sale, and *Sign out N sold accounts*, which
+re-runs the settlement those sales never completed and asks for **SIGN OUT** typed. Each item
+greys out with the reason when nothing ticked can take it: every row sold, none with another
+device, or Telegram still holding the day it makes a new session wait.
 
 It does **not** show offer history or transcripts, which this line claimed for three
 revisions. `GET /accounts/{phone}` has never returned them and the drawer has never
@@ -558,6 +668,21 @@ offer records. The **Needs reading** review surface that moved off-screen with t
 found its home in the run console: **Mark as read** sits on any unread reply the classifier
 could not place, beside the timeline it came from. What is still not on the *account* is that
 reply — it belongs to an offer, and the drawer does not draw offers.
+
+**The Note column is where a run leaves its record** (2026-09-10, **D73**). After every offer
+the number is filed where the buyer's reply says it belongs, and a dated line is appended to the
+account's note in the buyer's own words — *"2026-09-10 14:03Z — TG_Lion: the account is deleted
+— 🔴 Deleted +584248712668 No Add"*. So what happened to a number is on the row rather than two
+clicks inside a drawer.
+
+A note with **more than one line is read-only in the table**, and that is a data-loss fix rather
+than a preference: the cell is an `<input>`, an `<input>` has no newlines, and it saves on blur
+whenever the draft differs from the note — so clicking through a two-line note and clicking away
+would have saved the flattened version over the real one. Nothing wrote multi-line notes often
+enough for that to bite until a run began filing every reply. One line stays editable in place,
+which is what the cell was built for; more than one shows the **newest** line with a `+N` for
+the rest, the whole note on its hover, and the drawer — whose editor is a `<textarea>` — one
+click away.
 
 It does show **your notes**: a note, a held reason and **[Q1]**'s cost to produce.
 `PATCH /accounts/{phone}` has taken all three since P0 and no screen called it, so none of
@@ -827,6 +952,15 @@ window and scrolls in place), and then why — what moved, and what one country 
 below, at a fixed height). The window does not scroll, which is what every other screen in this
 app already does.
 
+**The buyer columns are in the order this installation knows them** (2026-09-10, at the
+operator's request): **TG-LioN · TG GET · NewOne · BOT - STAR**, then *Best · Trend · Spread*.
+They were alphabetical by `Buyer.key` — a machine order over a string no screen shows, which put
+*BOT - STAR* first and *TG-LioN* last on this table and on every buyer picker in the app. The
+new order is not a list written out for this page: it is `Buyer.id`, which is insertion order,
+which is `services/buyers.SEEDS` — so a buyer added later lands at the end, where a new thing
+belongs, rather than in the middle of a list that had settled. A buyer switched off still sinks
+below the ones in use.
+
 It ran the other way until §182: the feed and the chart came first at 2/5 and 3/5 of the width,
 the matrix sat under them at a fixed 520px, and the page scrolled to reach it. On the operator's
 own 1270px window that put a repeating feed and a chart of one flat line in **1,340 pixels above
@@ -998,10 +1132,41 @@ it into a live-price screen made a current-price surface read as half a stock re
 - Table: **Sold** (the day, the clock, how long ago) · number · country · buyer · **quoted** ·
   **paid** (*not stated* where the buyer named none) · **Verified** (*verified · pending ·
   blocked · refused* — four states since §171; a blocked sale read *pending* here and
-  *blocked · another device* two cells to the right) · **Window** · **Source** (*run · by hand
-  · buyer's chat*, the operator's words — it printed the column's own `app / manual /
-  buyer_history` until §171) · receipt. The same words, cells and tones as Inventory's Sold view
-  (**D66**), because they are the same rows read from two directions.
+  *blocked · another device* two cells to the right) · **Window** · **Buyer said** · receipt.
+  The same words, cells and tones as Inventory's Sold view (**D66**), because they are the same
+  rows read from two directions.
+
+**Source became *Buyer said*** (2026-09-10, at the operator's request). The column printed how
+a sale reached the books — *run · by hand · buyer's chat*, the operator's words since §171 —
+and on a reconciled page that is the same answer on every row: a column of one repeated word.
+Meanwhile the sentence behind every figure beside it was in the database the whole time.
+`Sale.raw_price_line` has held the bot's own line since P2 — **972 of 972** sales on this
+installation carry one — and it reached the CSV export and a per-sale evidence endpoint nothing
+links to.
+
+The cell is two lines: the buyer's own word on top, the provenance small and faint under it, and
+the sentence they were shortened from on the hover.
+
+    congrats                🎉 Congrats +14734059404 Add 0.60$
+    buyer's chat            Reconciliation read it back out of the buyer's own chat…
+
+The word comes from `saidWord` in `components/sale.tsx` — an ordered table of pattern → one
+short word, because a 128px column cannot print *"Congratulations, the number +… has been
+verified and 0.65$ has been added to your account"*. **Refusals are tested first**, for a
+concrete reason: TG GET refuses by *editing its own receipt*, so the refused bubble still
+carries the words that acknowledged the number, and testing the confirmations first would read
+a refusal as a sale. The same rule the classifier states for its own kinds (**B10**) — the
+order is in the code, not in a priority column. A sentence nothing matches is not forced into a
+word: its own opening is shown with the number and the money stripped, both of which have
+columns two cells away.
+
+**Uncoloured, deliberately.** *Verified* two cells to the left already stamps the state in
+colour, and a second colour system for the same fact one row apart is two things to read where
+there was one. The words are the point here.
+
+The provenance is kept rather than replaced: *run · by hand · buyer's chat* is the only thing
+that tells a sale this app made from one it read back out of a chat, and losing it to make room
+would have traded one fact for another.
 - **Window** is what the buyer said it would take, counted down: *5.5h left*, amber under an
   hour, then *overdue 2h* in red. **A window that ended says when** (2026-09-06, §174): a
   verified sale reads the clock it was confirmed at in green with *verified · 17h ago* under
@@ -1718,7 +1883,9 @@ hold and release — so a row stays recognisable and actionable while the middle
 the number is *not* there (removed 2026-09-01): the Number column already carries a copy button
 that fades in on hover, and the hand-sale drawer opens on a large *Copy number* of its own, so a
 third door to the same clipboard was spending width the real actions needed. A floating bar over the table carries the bulk actions while rows are
-ticked; the toolbar does not jump. `j`/`k`/`Enter` walk the rows.
+ticked — *Verify*, *Sell*, and a `⋯` holding everything an operator does to a **set**: a fresh
+exit, a typed exit, the other devices, *clear all data*, hold, release, the five fates, and the
+sale's own sign-out (**D71**); the toolbar does not jump. `j`/`k`/`Enter` walk the rows.
 
 Country cells carry a real SVG flag (Windows draws no flag emoji), the country's **name**,
 and the **dial code · ISO** underneath. Health is one glance: alive/dead, when it was last

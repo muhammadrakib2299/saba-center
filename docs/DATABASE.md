@@ -203,6 +203,7 @@ exit. Rows migrated from before the change carry the literal fingerprint `legacy
 | `session_created_at` | TEXT | When *our* session on this account was created, as Telegram lists it. Telegram lets a session end the others only once it is a day old, so this plus 24 h is when a shared account can be made ours alone (**D57**) |
 | `waiting_until` | TEXT | When a *Waiting* fate ends. Set with the fate — a sessions reset Telegram will allow from then, a cloud-password reset that completes then — and read by the hourly `possession_sweep`, which puts the account back and re-checks it. Indexed; `NULL` on every other row |
 | `waiting_kind` | TEXT | *What* it waits for, so the sweep knows what to do on the day: `sessions` (release, sign the other devices out — **D57**) · `twofa_reset` (ask Telegram again; only its *ok* puts the account back — **D59**) · `NULL` (a date the operator typed; release and re-verify) |
+| `scrubbed_at` | TEXT | When this account was last **cleared back to what a fresh signup looks like** — photos, bio, last name, username, contacts, drafts, chat history, block list and the other devices, gone *at Telegram* (**B37**, **D68**). Not a sign-out: the credential is untouched and the account stays as sellable as it was. The date is here because the profile columns beside it are emptied by the same pass, and a cleared username is a different fact from a number that never had one |
 | `held_reason` | TEXT | the `keep/` policy, finally written down (**M7**) |
 | `disposition` | TEXT | **nullable**, validated in Python (no CHECK) — `frozen` \| `banned` \| `dead` \| `deleted` \| `waiting` \| `duplicate`. *Why* an account was set aside by hand: the operator's own verdict on stock that did not sell (TG GET's `frozen by the company`, a session gone dead). Only ever non-null while `availability = quarantined`; `NULL` is the generic *Set aside*. Cleared on release. Since **D62** also the buyer's verdict: a number refused as spam *after* the hand-over is filed as `frozen` with a dated note — the one way a `sold` row leaves `sold`. Distinct from Telegram's refusal at verification, which removes the row (**D41**) |
 | `sold_offer_id` | INTEGER | Which offer sold it. Documented from P3 and **not migrated until 2026-08-26** — settlement and reconciliation both assigned it and SQLAlchemy dropped it on every flush. No FK: a legacy ledger row may name an offer that predates this database |
@@ -752,7 +753,10 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
   `e9c4d7f21a58` (no schema change: TG GET's spam marker, the buyer record re-read with today's
   parser, and superseded settlement attempts aborted — a refusal after the hand-over is read,
   **D62**) → `f3a8b2c9d4e1` (an attempt the previous revision had superseded by nothing is
-  reopened — its `EXISTS` ran over an aggregate; the operator's app had already applied it).
+  reopened — its `EXISTS` ran over an aggregate; the operator's app had already applied it) →
+  … → `d2f8b6c41e93` → `a1d4f7b28c65` (`accounts.scrubbed_at` — an account can be cleared back to
+  what a fresh signup looks like, **D68**; `account_events.kind` gains `scrubbed` and needs no
+  schema change, being a plain VARCHAR with no CHECK).
 - **One of those cannot be reversed, and says so.** `c7d1e93a5b28` nulls `tasks.result` for every
   historical `read_login_code` row; its `downgrade` is a deliberate no-op, because a migration
   cannot un-forget a secret. The task rows stay, so *that* a code was read on some date survives.

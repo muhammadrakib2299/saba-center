@@ -22,6 +22,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type LiveOffer, type LiveRun } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
+import { stopReasonWords } from "../../components/readiness";
 import { useToast } from "../../components/toast";
 import {
   Button,
@@ -325,11 +326,7 @@ export function RunConsole({
                 : run.dry_run
                   ? "a rehearsal — nothing sold"
                   : "nothing sold yet",
-              run.stop_reason && run.stop_reason !== "completed"
-                ? run.stop_reason === "error"
-                  ? "stopped on an error"
-                  : run.stop_reason.replace(/_/g, " ")
-                : "",
+              stopReasonWords(run.stop_reason) ?? "",
             ]
               .filter(Boolean)
               .join(" · ")

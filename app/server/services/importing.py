@@ -592,121 +592,12 @@ def schedule_scan(
 #: The two quarantine reasons that are about a **number** rather than a file. The rest —
 #: an orphan, an unreadable sidecar, a collision — are artefacts that never became an
 #: account, and belong to the import that could not read them.
+#:
+#: Nothing writes these two any more (**D69**: a refused account keeps its row and its pair stays
+#: in the vault). They are the historical record of every number refused before that, and the
+#: import report's ``files_only`` still uses this tuple to leave them out of *what could not be
+#: read* — which they never were.
 REFUSED_REASONS = (QuarantineReason.DEAD_SESSION, QuarantineReason.BANNED_ACCOUNT)
-
-
-def refused_numbers(
-    session: Session,
-    *,
-    import_id: int | None = None,
-    q: str | None = None,
-    limit: int = 200,
-    offset: int = 0,
-) -> dict:
-    """The numbers Telegram refused, one row each — the dead stock that has no account row.
-
-    **D41** removes the row when Telegram refuses a session and keeps the pair in
-    ``data/quarantine/`` with the verdict on it. That is the right call for every total the
-    operator reads: a revoked session is not stock. What it left behind was a population with
-    no screen — thirty-eight numbers on the operator's own machine that had been taken in,
-    dialled, and refused, visible only as a list of *filenames* on the Imports page.
-
-    One row per number, because rejection writes one quarantine row per artefact: a
-    ``.session`` and a ``.json`` per phone, so the only screen that showed them counted every
-    number twice. The country comes from the import's own line for that number — the
-    quarantine row has never carried one — and the note is the one written at the moment of
-    rejection, in Telegram's own words.
-    """
-    reasons = list(REFUSED_REASONS)
-    stmt = (
-        select(
-            QuarantineItem.phone,
-            QuarantineItem.reason,
-            func.min(QuarantineItem.created_at).label("refused_at"),
-            func.min(QuarantineItem.note).label("note"),
-            func.count(QuarantineItem.id).label("files"),
-            func.max(QuarantineItem.import_id).label("import_id"),
-        )
-        .where(
-            QuarantineItem.reason.in_(reasons),
-            QuarantineItem.resolved_at.is_(None),
-            QuarantineItem.phone.is_not(None),
-        )
-        .group_by(QuarantineItem.phone, QuarantineItem.reason)
-    )
-    if import_id is not None:
-        stmt = stmt.where(QuarantineItem.import_id == import_id)
-    if q:
-        stmt = stmt.where(QuarantineItem.phone.like(f"%{q.strip()}%"))
-
-    rows = session.execute(stmt.order_by(func.min(QuarantineItem.created_at).desc())).all()
-    total = len(rows)
-    page = rows[offset : offset + limit]
-
-    # The country, from the import line for that number. Two lookups rather than a join per
-    # row: a refused number is rare enough to fit in memory and a correlated subquery here
-    # would be one query per phone.
-    wanted = [r.phone for r in page if r.phone]
-    country: dict[str, str] = {}
-    detail: dict[str, str] = {}
-    if wanted:
-        for phone, iso, text in session.execute(
-            select(ImportItem.phone, ImportItem.country_iso, ImportItem.detail).where(
-                ImportItem.phone.in_(wanted)
-            )
-        ).all():
-            if iso and phone not in country:
-                country[phone] = iso
-            if text and phone not in detail:
-                detail[phone] = text
-
-    # The artefacts themselves, so the drawer can say *where* each half is without a second
-    # request. Nothing is destroyed by a rejection and this is the sentence that proves it.
-    files: dict[str, list[dict[str, str]]] = {}
-    if wanted:
-        for phone, filename, stored in session.execute(
-            select(QuarantineItem.phone, QuarantineItem.filename, QuarantineItem.stored_path)
-            .where(
-                QuarantineItem.phone.in_(wanted),
-                QuarantineItem.reason.in_(reasons),
-                QuarantineItem.resolved_at.is_(None),
-            )
-            .order_by(QuarantineItem.filename)
-        ).all():
-            files.setdefault(phone, []).append({"filename": filename, "stored_path": stored})
-
-    # The delivery it arrived in. The id alone is a number to look up somewhere else; the
-    # folder is what an operator recognises.
-    paths: dict[int, str] = {}
-    import_ids = [r.import_id for r in page if r.import_id]
-    if import_ids:
-        paths = dict(
-            session.execute(
-                select(ImportRun.id, ImportRun.source_path).where(ImportRun.id.in_(import_ids))
-            ).all()  # type: ignore[arg-type]
-        )
-
-    return {
-        "total": total,
-        "items": [
-            {
-                # In full. This table lives on Inventory, where every other screen prints the
-                # whole number — a masked one cannot be searched for, copied, or matched
-                # against a delivery folder, which is most of what it is here for.
-                "phone": row.phone,
-                "phone_masked": phones.mask(row.phone) if row.phone else None,
-                "country_iso": country.get(row.phone or ""),
-                "reason": row.reason.value,
-                "note": row.note,
-                "detail": detail.get(row.phone or ""),
-                "refused_at": row.refused_at,
-                "files": files.get(row.phone or "", []),
-                "import_id": row.import_id,
-                "import_path": paths.get(row.import_id) if row.import_id else None,
-            }
-            for row in page
-        ],
-    }
 
 
 def scan_status(session: Session, import_id: int) -> dict:

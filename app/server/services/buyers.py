@@ -401,7 +401,19 @@ def get_buyer(session: Session, key: str) -> Buyer:
 
 
 def list_buyers(session: Session, *, active_only: bool = False) -> list[Buyer]:
-    stmt = select(Buyer).order_by(Buyer.active.desc(), Buyer.key)
+    """Every buyer, switched-off ones last, **in the order this installation has known them**.
+
+    `Buyer.id` is insertion order, and insertion order is :data:`SEEDS` — TG-LioN, TG GET,
+    NewOne, BOT - STAR — which is the order the operator names them in and asked to read them
+    in (2026-09-10). It used to order by `Buyer.key`, alphabetically, which is a machine order
+    over a string no screen shows: it put *BOT - STAR* first and *TG-LioN* last on every picker
+    and on the price matrix's columns, for no reason a person could see. A buyer added later
+    lands at the end, where a new thing belongs, rather than in the middle of a list that had
+    settled.
+
+    `active` still leads, so a buyer that has been switched off sinks below the ones in use.
+    """
+    stmt = select(Buyer).order_by(Buyer.active.desc(), Buyer.id)
     if active_only:
         stmt = stmt.where(Buyer.active.is_(True))
     return list(session.scalars(stmt))

@@ -41,6 +41,8 @@ from .gateway import (
     PasswordReset,
     PinnedPeer,
     SafeModeError,
+    ScrubReport,
+    ScrubStep,
     ServiceChatState,
     SessionTooYoung,
     TelegramError,
@@ -53,6 +55,10 @@ from .gateway import (
 class FakeAccount:
     outcome: VerifyOutcome = VerifyOutcome.ALIVE
     user_id: int = 1000
+    first_name: str = ""
+    last_name: str = ""
+    """The names Telegram answers ``get_me`` with. A scrub clears the last one and keeps the
+    first, because Telegram refuses an empty first name."""
     username: str = ""
     login_code: str | None = "12345"
     recent_login_code: str | None = None
@@ -82,6 +88,14 @@ class FakeAccount:
     decline."""
     detail: str = ""
     retry_after_s: int | None = None
+    scrub_fails: str = ""
+    """Make one named scrub step fail — ``"username"``, ``"contacts"``, … — the way Telethon
+    refuses a call this account cannot make. The rest of the pass must still run."""
+    scrub_revokes: bool = False
+    """A scrub that leaves the account unauthorised. Nothing in the real adapter does this on
+    purpose, and the report exists to catch it if the API ever starts to."""
+    scrubbed: bool = False
+    """Set by ``scrub()``. What a test asserts when it wants to know the pass reached the end."""
     photo: bytes | None = None
     """What ``snapshot`` hands back as the profile photo. ``None`` is an account with none,
     which is a real case the UI has to draw."""
@@ -101,6 +115,8 @@ class FakeAccount:
     def identity(self, phone: str) -> Identity:
         return Identity(
             user_id=self.user_id,
+            first_name=self.first_name,
+            last_name=self.last_name,
             username=self.username,
             phone=phone,
             deleted=self.deleted,
@@ -294,6 +310,59 @@ class FakeAccountSession:
     async def cancel_cloud_password_reset(self) -> None:
         self._gateway.calls.append(("cancel_cloud_password_reset", self._credential.phone))
         self._state.reset_until = None
+
+    async def scrub(self) -> ScrubReport:
+        """Clear the account the way the adapter does, and keep it signed in.
+
+        The state it changes is the state the rest of the fake answers from — photo, username,
+        chat counts, other devices — so a test can assert the account *looks* new afterwards
+        rather than trusting the report about it.
+        """
+        self._gateway.calls.append(("scrub", self._credential.phone))
+        state = self._state
+        report = ScrubReport()
+        steps = (
+            "photos",
+            "bio and last name",
+            "username",
+            "contacts",
+            "drafts",
+            "conversations",
+            "block list",
+        )
+        for name in steps:
+            if state.scrub_fails == name:
+                report.steps.append(ScrubStep(name, False, "refused by Telegram"))
+                continue
+            report.steps.append(ScrubStep(name, True))
+            if name == "photos" and state.photo is not None:
+                report.photos_deleted = 1
+                state.photo = None
+            if name == "bio and last name":
+                state.last_name = ""
+            if name == "username":
+                state.username = ""
+            if name == "conversations":
+                counts = state.dialogs or {}
+                report.chats_cleared = int(counts.get("private", 0) or 0)
+                report.chats_left = int(counts.get("groups", 0) or 0) + int(
+                    counts.get("channels", 0) or 0
+                )
+                state.dialogs = dict.fromkeys(counts, 0) if counts else state.dialogs
+                state.conversations = []
+
+        try:
+            report.sessions_ended = await self.end_other_sessions()
+            report.steps.append(ScrubStep("other devices", True))
+        except SessionTooYoung as exc:
+            report.sessions_too_young_until = exc.until
+            report.steps.append(
+                ScrubStep("other devices", True, "Telegram refuses this within a day of signup")
+            )
+
+        state.scrubbed = True
+        report.still_signed_in = not state.scrub_revokes
+        return report
 
     async def log_out(self) -> None:
         # The same guard, asked the same question with the same phone, as the real adapter.

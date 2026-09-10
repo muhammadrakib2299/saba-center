@@ -9,71 +9,69 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
-## Where this stands — 2026-09-09
+## Where this stands — 2026-09-10
 
-**§200 is done, committed and pushed to `dev`.** NewOne — the buyer the app could never sell to
-— now has the best price list of the four, read from its own API.
+**§201, §202 and §203 are built and green, not committed yet.** Three things the operator asked
+for in one sitting, all in the inventory:
 
-**[Q13] is closed for reading.** The thing that blocked this buyer from the beginning was that
-nobody had ever seen what its mini app calls. It was read today **from the operator's own
-browser, with no account submitted and no sale spent**: their app is a Vite build that ships its
-whole API in one bundle, and the live API then answered directly.
+| § | What | Decision |
+|---|------|----------|
+| 201 | The four per-account actions the registrator's console has — **change proxy · sign out other devices · clear all data · sign out** — plus the drawer as five tabs (**Session · Sidecar · Actions · Chats · Activity**) | **D68** |
+| 202 | *Dead* and *Refused* were one question. A refusal keeps the row and is set aside as **dead**, with Telegram's own sentence on it; the *Refused* screen is gone | **D69** |
+| 203 | TG GET answering `/start` with *"under maintenance"* now **stops the run before the number goes out** | **D70** |
 
-| | |
-|---|---|
-| **Backend** | `https://numbernewone.com/api/v2` |
-| **Auth** | `POST /auth/twa/authenticate {"init_data": …}` → bearer, **`expires_in` 300** |
-| **Endpoints** | **33, the complete list**, in `docs/capture/newone-miniapp.md` |
-| **Prices** | `GET /orders` — **194 countries, was 44**, with capacity and per-country delays |
-| **Selling** | `send-code` → poll → `sign-in` → `check-password`. **Not built yet** |
+**New endpoints:** `POST`/`DELETE /accounts/{phone}/exit` · `POST /accounts/{phone}/scrub`.
+**Gone:** `GET /accounts/refused`.
+**Migrations:** `a1d4f7b28c65` (`accounts.scrubbed_at`) → `b7c2e91d4a68` (193 refused numbers get
+their rows back — rehearsed on a copy: 97 → 290 accounts, downgrade removes 160 and keeps the 33
+the books already name in a sale).
 
-### The first live pass
-
-```
-miniapp.authenticated  expires_in=300
-prices.ingested        buyer=newone source=orders
-                       195 prices · 155 changed · 0 full · 0 unreadable · 4 delisted
-newone: they flag freeze risk on UA — sell those elsewhere
-```
+`[!]` **The live app is still on `a1d4f7b28c65`.** It reloads on file change and has picked up the
+code, but the backfill runs at the next *start*, so the 193 rows appear then. Nothing is lost
+either way — restart when it suits.
 
 ---
 
 ## Done today
 
-- [x] Explore, and find what actually blocks selling to NewOne
-- [x] Read the app live in Chrome; confirm the record, read the bundle, call the live API
-- [x] `docs/capture/newone-miniapp.md` — the artefact **D20** asked for
-- [x] `app/server/infra/miniapp/` — a transport beside `bot_chat`, not a class per buyer
-- [x] `SellerSession.mini_app_init_data` — Telethon's `requestWebView`, minted per pass
-- [x] `price_sync` dispatches on `transport`; `pricing.ingest_quotes` shares every rule
-      with the text path and skips only the parser
-- [x] **17 new tests green**, 208 in the neighbourhood still green, lint and format clean
-- [x] Live pass against the real buyer: **44 countries → 194**
-- [x] Documents: DECISIONS (D20), ANALYSIS ([Q13], [Q15], N9, N11), BUYERS, ARCHITECTURE,
-      TECHNOLOGY, OPERATIONS, TODO, SESSION §200
+- [x] Read the reference project (`SBPRO-saba-mobela`, `:9999`) end to end — `accounts.js` for the
+      cell, the tabbed modal and the three tabs; `accountswork.py` for `proxy_set`, `proxy_reset`,
+      `terminateSessions`, `ClearAll`, `CloseCurrentSession`
+- [x] **§201** the two actions that had no door here: an exit typed by hand, and *clear all data*
+      (eight guarded steps, `first_name` and 2FA kept, the authorisation reset last, refused for
+      `sold` and `offered`, and the credential never touched)
+- [x] **§201** the drawer becomes five tabs; `useLoginCode` shared with the hand-sale; the `…` menu
+      carries the four actions — the operator's own correction, and the extra *Open* button the
+      first cut added came back out
+- [x] **§202** a refusal sets the account aside instead of deleting it; a proved sign-in clears a
+      `dead`/`banned` fate and no other; the *Refused* endpoint, service, table, tab and count are
+      gone; the 193 historical refusals restored by migration
+- [x] **§203** `EventKind.UNAVAILABLE`, the number never sent, the offer `aborted` so **B6** does
+      not count it, the run stopped with `buyer_unavailable`, and the stop reasons named in words
+      on both screens
+- [x] **New and amended tests: 49 green** across the five files the three tasks touch; `ruff check` / `ruff format` clean, `tsc` clean,
+      the UI builds
+- [x] Documents: DECISIONS (**D68**, **D69**, **D70**), PRODUCT (**B37**, **B3a**, §8), API,
+      WORKFLOWS (**B3** and the run's stop), UI-UX, DATABASE, SESSION §201–§203
 
 ## Next, when the work resumes
 
-- [ ] **1 · The selling path.** `POST /telegram/send-code` → `GET /telegram/{id}` →
-      `/sign-in` → `/check-password`, over the same port, behind the same offer and
-      transcript machinery. **Pre-flight matters more here than anywhere else**: their sell
-      screen says *"Rejected accounts are deleted right away and can't be returned."*
-- [ ] **2 · `[!]` One real sale**, to read the three things a bundle cannot give: the event
-      stream's frames (`/events/ticket` → `/events/changes`), what a completed sale returns,
-      and the refusal envelopes on the wire. Only the operator can decide to spend one.
-- [ ] **3 · Routing does not act on `high_freeze_risk`.** It is read and reported (Ukraine
-      today) and nothing stops stock going there.
-- [ ] **4 · Per-country verification delays are read and thrown away.** The buyer row carries
-      one number for all of them; the book says `86400`, `60000` and `120000`.
-- [ ] **5 · `GET /dashboard` is written and unused.** It is **D24**'s independent check in one
-      call — their count of our accounts and our money (12 · 11 accepted · 1 rejected ·
-      91.67% · $11 earned, all withdrawn).
-- [ ] **6 · From before today:** the account drawer's twelve sections want tabs; the Dashboard
-      still scrolls; Inventory and Sales are wider than a laptop window.
+- [ ] **1 · `[!]` Commit and push**, then PR into `main` with §200.
+- [ ] **2 · `[!]` Connect a Telegram account.** `seller_accounts` has been empty since 2026-09-09
+      16:34 (`seller.deleted`), so a run refuses with `run.no_seller` and the hand-sale watcher has
+      no chat to read. The login-code reader still works — it dials the account, not the seller.
+- [ ] **3 · `[!]` TG GET is under maintenance.** That is what §203 was found on. Nothing to fix;
+      the run will stop cleanly and say so until the bot is back.
+- [ ] **4 · One real clear, watched.** The Telethon half of `scrub()` has only ever run against the
+      fake. Do the first one on a number that is not going to a buyer today and read the task
+      result step by step.
+- [ ] **5 · From §200:** NewOne's selling path (`send-code` → `sign-in` → `check-password`),
+      routing on `high_freeze_risk`, the per-country verification delays, `GET /dashboard`.
+- [ ] **6 · From before:** the Dashboard still scrolls; Inventory and Sales are wider than a laptop
+      window.
 
 ## Owed to the operator
 
-`[!]` **PR #20 into `main`.** `dev` is ahead of the last merge (`e61efc0`, PR #19) by
-everything since — including today's work.
+`[!]` **PR into `main`.** `dev` is ahead by everything since `e61efc0` (PR #19), including §200–§203.
 
-**Last saved** 2026-09-09, after the push.
+**Last saved** 2026-09-10, with the full suite running.

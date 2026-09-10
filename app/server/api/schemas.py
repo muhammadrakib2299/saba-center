@@ -14,7 +14,14 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    field_validator,
+    model_validator,
+)
 
 from ..domain.phones import country_name, dial_code_for, mask
 from ..infra.db import iso_millis
@@ -150,6 +157,10 @@ class AccountSummary(BaseModel):
     sold_source: str | None = None
     """How it got onto the books: `app` (a run), `manual` (by hand), `buyer_history`
     (reconstructed from the buyer's own chat)."""
+    sold_said: str | None = None
+    """What the buyer said about this number, verbatim — its confirmation, or its refusal once
+    there is one. The same field the Sales page draws in its *Source* column, so one sale reads
+    the same on both screens (**D66**)."""
     sold_by: str | None = None
     """Which of the operator's own connected accounts sold it — the accounts on `/profile`.
 
@@ -202,6 +213,14 @@ class AccountSummary(BaseModel):
             sold_deadline_at=getattr(sale, "verification_deadline_at", None),
             sold_unpriced=getattr(sale, "price_source", None) == "unstated",
             sold_source=getattr(sale, "source", None),
+            # The refusal wins once there is one: after a buyer hands a number back, its own
+            # receipt is the sentence that stopped being true.
+            sold_said=(
+                getattr(sale, "refused_detail", None)
+                if getattr(sale, "rejected_at", None)
+                else None
+            )
+            or getattr(sale, "raw_price_line", None),
             # Attached by `_sales_for`, which does the join once for the whole page. Read with
             # `getattr` like every other field here, so a caller that passes a bare `Sale` —
             # the drawer's `any_state` path did until this joined too — degrades to null rather
@@ -288,6 +307,9 @@ class AccountDetail(AccountSummary):
     """Null means nobody has looked yet — different from an account with no photo."""
     dialogs: dict = Field(default_factory=dict)
     dialogs_at: Utc | None = None
+    scrubbed_at: Utc | None = None
+    """When this account was last cleared back to what a fresh signup looks like. An empty
+    username on a cleared account is a fact about the clear, not a gap in the sidecar."""
     reg_outcome: str | None = None
     reg_provider: str | None = None
     sidecar_country: str | None = None
@@ -390,21 +412,69 @@ class AccountPatch(BaseModel):
     cost_cents: int | None = Field(default=None, ge=0)
 
 
+class ExitRequest(BaseModel):
+    """One exit, typed by hand, in the format the providers publish.
+
+    ``line`` empty is not a request to clear — that is ``DELETE``, deliberately, because
+    "save an empty box" and "stop dialling through anything" read alike and only one of them
+    is what an operator meant to press.
+    """
+
+    line: str = Field(min_length=3, max_length=255)
+    """``host:port`` or ``host:port:username:password``."""
+    kind: str = Field(default="socks5", pattern="^(socks5|socks4|http)$")
+    verify: bool = True
+    """Prove it: queue a verification through the new exit. A sign-in is the only thing that
+    says an exit works for *this* account (**B3**)."""
+
+
+class ExitOut(BaseModel):
+    """What the account now dials through, and what was queued to prove it."""
+
+    phone: str
+    proxy: ProxyOut | None = None
+    verify_task_id: int | None = None
+    detail: str
+
+
 class BulkAction(BaseModel):
     action: str = Field(
-        pattern="^(hold|release|quarantine|verify|refresh_exit"
+        pattern="^(hold|release|quarantine|verify|refresh_exit|set_exit|end_sessions|scrub"
         "|frozen|banned|dead|deleted|waiting|duplicate)$"
     )
     """``hold`` · ``release`` · ``quarantine`` · ``verify`` are the standing actions;
     ``refresh_exit`` gives an unreachable account a fresh kookeey exit (a new IP in its own
     country) and re-verifies it; the six fates — ``frozen`` · ``banned`` · ``dead`` ·
     ``deleted`` · ``waiting`` · ``duplicate`` — set an account aside with a recorded
-    disposition, and every one of them is reversed by ``release``."""
+    disposition, and every one of them is reversed by ``release``.
+
+    ``set_exit`` · ``end_sessions`` · ``scrub`` are three of the registrator console's four
+    per-account buttons, over a selection instead of over one account: point them all at one
+    typed exit line and prove it, sign every *other* device out of each, and clear each back
+    to what a fresh signup looks like. Each is the single-account route's own service called
+    once per phone — same guards, same audit line, same queued task — so a batch can refuse
+    one number without abandoning the rest. The console's fourth button, *Sign out*, has no
+    bulk form on purpose: here a sign-out **is** the sale, and settlement is the one door
+    (**B7**, **I3**)."""
     phones: list[str] = Field(min_length=1, max_length=500)
     reason: str | None = None
     until: Utc | None = None
     """For ``waiting`` only: when the wait ends. The hourly sweep releases the account then
     and re-checks it, so the date is acted on rather than remembered (**D57**)."""
+    line: str | None = Field(default=None, min_length=3, max_length=255)
+    """For ``set_exit`` only: ``host:port`` or ``host:port:username:password``, the line a
+    provider published. Required there and refused as a request rather than discovered as a
+    skip — an empty box is not an instruction to clear every selected account's exit."""
+    kind: str = Field(default="socks5", pattern="^(socks5|socks4|http)$")
+    """For ``set_exit`` only: the transport that line speaks."""
+
+    @model_validator(mode="after")
+    def _line_belongs_to_set_exit(self) -> BulkAction:
+        if self.action == "set_exit" and not (self.line or "").strip():
+            raise ValueError("set_exit needs the exit line to point these accounts at.")
+        if self.action != "set_exit" and self.line is not None:
+            raise ValueError("line is only read by set_exit.")
+        return self
 
 
 class ImportRequest(BaseModel):
@@ -522,8 +592,9 @@ class ImportScanOut(BaseModel):
     admitted: int = 0
     """Still inventory: Telegram either accepted them or has not answered yet."""
     rejected: int = 0
-    """Telegram refused them, so they are not inventory (**D41**). The pairs are in
-    quarantine with the verdict; the accounts have no row."""
+    """Telegram refused them, so they are not sellable stock (**D41**). Since **D69** they are
+    still *rows*: set aside as `dead` or `banned`, with Telegram's own sentence in the note and
+    the pair still in the vault. `admitted` and this add up to what the import produced."""
     sellable: int
     outcomes: dict[str, int]
     proxies: list[dict]
@@ -584,8 +655,13 @@ class ImportSummary(BaseModel):
     history row said "Imported 11" and the operator would have read that as eleven accounts
     gained (**D41**: custody and admission are separate)."""
     refused: int = 0
-    """Distinct numbers this import put in quarantine and nobody has resolved — almost always
-    a session Telegram refused after the files were safely copied."""
+    """Numbers from this delivery that cannot be sold: accounts set aside as `dead` or `banned`.
+
+    Counted off the accounts since **D69** — a refusal keeps the row, so the quarantine table no
+    longer learns about it. Every refusal from before that is still counted, because the migration
+    that came with D69 gave those numbers their rows back. An account the *operator* later marks
+    dead by hand counts too, which is right for the question this column asks: what did this
+    folder bring in that turned out to be no good."""
 
 
 class ActiveImportOut(BaseModel):
@@ -657,40 +733,6 @@ class QuarantinedFileOut(BaseModel):
 
     filename: str
     stored_path: str
-
-
-class RefusedNumberOut(BaseModel):
-    """A number Telegram refused: dead stock, with no account row behind it (**D41**).
-
-    One per **number**, not per file. Rejection writes a quarantine row for the `.session`
-    and another for the `.json`, and the only screen that ever showed these listed the rows —
-    so every number appeared twice.
-    """
-
-    phone: str | None
-    """In full. This is Inventory, where every other screen prints the whole number — a masked
-    one cannot be searched for, copied, or matched against a delivery folder."""
-    phone_masked: str | None
-    """Still here for anywhere that must not print the whole thing."""
-    country_iso: str | None
-    reason: str
-    """`dead_session` or `banned_account`. The two differ commercially: a revoked session may
-    sit on a perfectly good number, a ban does not."""
-    note: str | None
-    """Written at the moment of rejection, in Telegram's own words."""
-    detail: str | None
-    """What the import recorded for this number, where it recorded anything."""
-    refused_at: Utc
-    files: list[QuarantinedFileOut]
-    """The artefacts still held — two for a whole pair, with the path to each."""
-    import_id: int | None
-    import_path: str | None
-    """The delivery folder it arrived in. The id alone is a number to look up somewhere else."""
-
-
-class RefusedNumbersOut(BaseModel):
-    total: int
-    items: list[RefusedNumberOut]
 
 
 class ConversationScanRequest(BaseModel):
@@ -1253,6 +1295,22 @@ class SaleOut(BaseModel):
     `notifications` and `reporting` and written by nothing, so a refused sale showed as
     *pending* for ever and was chased daily for money that could not come."""
     source: str
+    said: str | None = None
+    """**What the buyer actually said about this number**, verbatim.
+
+    The *Source* column used to print how the sale reached the books — *run · by hand ·
+    buyer's chat* — which answers a question nobody was asking twice in a row; every row on a
+    reconciled page said *buyer's chat*. What it could not say was the one thing behind every
+    figure in the row: the sentence the bot sent. `raw_price_line` has carried it since P2 (it
+    is on **all 972** sales on this installation) and reached exactly two places — the CSV
+    export and a per-sale evidence endpoint nothing links to.
+
+    A confirmed sale carries the confirmation — *"🎉 Congrats +14734059404 Add 0.60$"*,
+    *"Congratulations, the number … has been verified and 0.65$ has been added"*. A refused one
+    carries the refusal instead, because that is the sentence that matters once the money is
+    not coming, and it is the reading this app made of the buyer's own message
+    (`Offer.error_detail`, written by `services/refusals`). Never a guess: absent where nothing
+    was recorded."""
     seller_label: str | None = None
     """Which of the operator's own connected accounts sold it — the accounts on `/profile`.
 

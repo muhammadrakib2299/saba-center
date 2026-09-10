@@ -60,13 +60,22 @@ export function ImportReportModal({
      The rows below are written while the folder is being read, and the health scan refuses a
      session minutes later — so a number Telegram threw out still read "taken in · imported"
      here, and the page patched over it with a sentence pointing at another tab. The verdict
-     is a query away, scoped to this import, and a row that was refused should say so itself. */
+     is a query away, scoped to this import, and a row that was refused should say so itself.
+
+     Since **D69** the answer comes from the accounts themselves: a refusal keeps the row and
+     sets it aside under its fate, with Telegram's own sentence in the note. Before that it had
+     to be read out of the quarantine table, because the row had been deleted. */
   const refused = useQuery({
     queryKey: ["refused", "import", report.import_id],
-    queryFn: () => api.refusedNumbers({ import_id: report.import_id, limit: 1000 }),
+    queryFn: () =>
+      api.accounts({
+        import_id: report.import_id,
+        disposition: ["dead", "banned"],
+        page_size: 200,
+      }),
   });
   const refusedBy = useMemo(
-    () => new Map((refused.data?.items ?? []).map((row) => [row.phone_masked ?? "", row])),
+    () => new Map((refused.data?.items ?? []).map((row) => [row.phone_masked, row])),
     [refused.data],
   );
   const verdict = verdictOf(report, data);
@@ -161,7 +170,9 @@ export function ImportReportModal({
           label="Refused by Telegram"
           value={data?.rejected ?? 0}
           tone={data?.rejected ? "warn" : "faint"}
-          sub="in quarantine with the verdict"
+          // Since D69 they are rows, not filenames: set aside as dead, with Telegram's own
+          // sentence on each, in Inventory where the operator can read and re-verify them.
+          sub="set aside as dead, with the verdict"
         />
         {/* Keyed on accounts with **no verdict**, not on the depth of the queue.
             `scan.pending` counts queued and leased verify tasks, so the moment the last task
@@ -269,7 +280,7 @@ export function ImportReportModal({
                     onOpenRefused();
                   }}
                 >
-                  Inventory → Refused
+                  Inventory → Dead
                 </button>
                 .
               </>
@@ -338,7 +349,7 @@ export function ImportReportModal({
                   </td>
                   {/* Telegram's own words where it refused; the import's line otherwise. */}
                   <td className="px-3 py-1 text-[11px] text-muted">
-                    {refusedBy.get(item.phone_masked)?.note ?? item.detail}
+                    {refusedBy.get(item.phone_masked)?.notes ?? item.detail}
                   </td>
                   <td className="px-3 py-1 text-[11px] text-muted">
                     {item.country_iso ? (

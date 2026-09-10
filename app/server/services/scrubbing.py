@@ -1,0 +1,283 @@
+"""Clearing an account back to what a fresh signup looks like — *Clear all data*.
+
+The registrator's own console has had this button for months and this app did not, so the one
+thing an operator could not do from here was the thing they did before every hand sale: strip a
+number of the profile, the chats and the contacts a buyer can see, and hand over something that
+looks new. It was done in the other tool, on the same files, behind this app's back — which is
+the worst version of it: the vault's own record then describes a profile that no longer exists.
+
+Three things separate this from everything else in the module list:
+
+* **It is destructive on Telegram and not here.** Photos, the last name, the bio, the username,
+  contacts, drafts, chat history and the block list are gone *at Telegram*, irreversibly, for
+  the account's own real owner as much as for us. The credential is untouched: nothing in the
+  path may call ``log_out``, and the report's last line is Telegram's own answer to *are you
+  still authorised*.
+* **It keeps two things on purpose.** The first name, because Telegram refuses an empty one and
+  renaming the operator's stock is not what the button says. The cloud password, because
+  removing one needs the password (**R2**) — the account drawer's *Reset the cloud password* is
+  the way out of that, on Telegram's seven-day clock (**D59**).
+* **It is not a step in a sale.** No sale, no offer, no verdict, no money. It is inventory
+  maintenance the operator asks for, before a hand-over or after a rejection, and the account
+  comes back exactly as sellable as it was.
+
+The row follows the account, which is the part the other tool could never do: the profile
+columns the drawer reads are cleared in the same transaction that records the pass, so the
+screen stops describing a profile Telegram no longer has.
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import select
+
+from ..domain.errors import ConflictError
+from ..domain.states import AccountEventKind, Availability, TaskState
+from ..infra.db import session_scope, utcnow
+from ..infra.logging import get_logger
+from ..infra.models import Account, Task
+from ..infra.telegram import ScrubReport, get_gateway
+from ..infra.telegram.gateway import iso_utc
+from ..infra.vault import Vault
+from . import audit, inventory, possession
+
+log = get_logger("scrubbing")
+
+#: What a scrub is refused for. A sold account is not ours to touch, and an `offered` one is
+#: mid-conversation with a buyer — clearing its chats while a run is reading its login code
+#: would be a second client on one session at best and a lost sale at worst (**B23**).
+REFUSED = {
+    Availability.SOLD: "That account is sold — it is not ours to clear.",
+    Availability.OFFERED: (
+        "That account is being offered to a buyer right now. Finish or cancel the sale first."
+    ),
+}
+
+
+def guard(account: Account) -> None:
+    """Refuse the accounts a clear must never touch. Raises :class:`ConflictError`."""
+    refusal = REFUSED.get(account.availability)
+    if refusal is not None:
+        raise ConflictError(refusal, code="account.not_scrubbable")
+
+
+def queue(session, phone: str, *, actor: str):
+    """Queue one clearing pass for one account.
+
+    A task, not a request: it dials Telegram, and nothing that dials Telegram runs inside an
+    HTTP request (**WORKFLOWS §2**).
+
+    **A double click is one pass; a deliberate second pass is a second one.** Only work that has
+    not run yet blocks new work — an unfinished `scrub_account` for this number is handed back
+    rather than queued twice, and a finished one is no longer in the way. An idempotency key
+    would have been the shorter spelling and the wrong behaviour: `enqueue` matches a key for
+    ever, so a clear that got through six of its eight steps could not be retried until the key
+    changed, and the screen would have reported the old task as though something were happening
+    (the same trap `start_run` documents for runs).
+    """
+    from ..worker import enqueue
+
+    account = inventory.get_account(session, phone)
+    guard(account)
+    waiting = session.scalar(
+        select(Task).where(
+            Task.kind == "scrub_account",
+            Task.account_id == account.id,
+            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+        )
+    )
+    if waiting is not None:
+        return waiting
+    audit.record(
+        session,
+        action="account.scrub_requested",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        before={
+            "username": account.username,
+            "last_name": account.last_name,
+            "has_photo": account.has_photo,
+            "dialogs": dict(account.dialogs or {}),
+            "other_sessions": account.other_sessions,
+        },
+    )
+    return enqueue(
+        session,
+        "scrub_account",
+        {"phone": account.phone, "actor": actor},
+        account_id=account.id,
+    )
+
+
+async def scrub_account(phone: str, *, owner: str = "worker", actor: str = "operator") -> dict:
+    """Dial the account through its own exit and clear it. The worker's ``scrub_account``.
+
+    The same shape as every other account-scoped Telegram task in this application: take the
+    lease (**B23**), build the credential, do the one job, write what happened, release. The
+    report is stored on the row and in the audit trail whether or not every step ran — a clear
+    that got through six of eight steps is a fact worth keeping, not a failure to hide.
+    """
+    from . import verification
+
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        guard(account)
+        if not verification._acquire_lease(session, account, owner):
+            raise ConflictError(f"{phone} is already in use by {account.lease_owner}.")
+        credential = verification.build_credential(session, account)
+
+    client = None
+    try:
+        client = await get_gateway().account_session(credential)
+        report = await client.scrub()
+    except Exception as exc:
+        if not possession.session_revoked(exc):
+            raise
+        # The credential is gone — somebody else terminated it, or it was never registered.
+        # Not this module's verdict to record: verification is what takes a dead account out
+        # of inventory (**D41**), so queue it and say so.
+        with session_scope() as session:
+            account = inventory.get_account(session, phone)
+            from ..worker import enqueue
+
+            enqueue(
+                session,
+                "verify_account",
+                {"phone": phone},
+                idempotency_key=f"verify:{phone}:{utcnow():%Y%m%d%H}",
+                account_id=account.id,
+            )
+        log.warning("scrub.session_revoked", phone=phone, error=str(exc)[:160])
+        return {
+            "phone": phone,
+            "ok": False,
+            "detail": f"the session is revoked ({str(exc)[:120]}); verification queued",
+        }
+    finally:
+        if client is not None:
+            await client.close()
+        # **Always**, and not on each path separately. An unexpected exception re-raised above
+        # used to leave the lease standing until it expired, and the worker's own retry would
+        # then meet *"already in use by worker-1"* — a failure wearing the mask of a collision
+        # (**B23** is a guard, not a trap). `possession` and the login-code reader both release
+        # in a `finally` for the same reason.
+        with session_scope() as session:
+            held = session.scalar(select(Account).where(Account.phone == phone))
+            if held is not None:
+                verification._release_lease(held)
+
+    with session_scope() as session:
+        account = inventory.get_account(session, phone)
+        _record(session, account, report, actor=actor)
+        result = {"phone": phone, "ok": report.ok, **report.as_dict()}
+
+    log.info(
+        "scrub.done",
+        phone=phone,
+        ok=report.ok,
+        failed=",".join(report.failed),
+        chats_cleared=report.chats_cleared,
+        chats_left=report.chats_left,
+        sessions_ended=report.sessions_ended,
+    )
+    return result
+
+
+def _record(session, account: Account, report: ScrubReport, *, actor: str) -> None:
+    """Write the pass onto the account, so no screen describes a profile Telegram lost."""
+    now = utcnow()
+    before = {
+        "username": account.username,
+        "last_name": account.last_name,
+        "has_photo": account.has_photo,
+        "dialogs": dict(account.dialogs or {}),
+        "other_sessions": account.other_sessions,
+    }
+
+    if _ran(report, "username"):
+        account.username = ""
+    if _ran(report, "bio and last name"):
+        account.last_name = ""
+    if _ran(report, "photos"):
+        account.has_photo = False
+        account.photo_at = now
+        try:
+            Vault().photo_path(account.phone).unlink(missing_ok=True)
+        except OSError as exc:  # a cached JPEG is a courtesy, never a verdict
+            log.info("scrub.photo_kept", phone=account.phone, detail=str(exc)[:120])
+    if _ran(report, "conversations") and (account.dialogs or {}):
+        # Every count is zero *and* the reading is fresh. Only when there were counts to zero:
+        # `{}` with no timestamp means *nobody has ever looked*, and a scrub does not look —
+        # it clears. Stamping a date on an empty mapping would turn "unknown" into "none"
+        # without anybody having counted (**B32**).
+        account.dialogs = dict.fromkeys(account.dialogs, 0)
+        account.dialogs_at = now
+    if report.sessions_ended:
+        account.other_sessions = 0
+        account.other_sessions_at = now
+        account.other_sessions_detail = []
+
+    account.scrubbed_at = now
+    account.updated_at = now
+
+    detail = {
+        "steps": [step.as_dict() for step in report.steps],
+        "failed": report.failed,
+        "photos_deleted": report.photos_deleted,
+        "contacts_removed": report.contacts_removed,
+        "chats_cleared": report.chats_cleared,
+        "chats_left": report.chats_left,
+        "unblocked": report.unblocked,
+        "sessions_ended": report.sessions_ended,
+        "sessions_too_young_until": iso_utc(report.sessions_too_young_until),
+        "still_signed_in": report.still_signed_in,
+    }
+    audit.account_event(
+        session,
+        account_id=account.id,
+        kind=AccountEventKind.SCRUBBED,
+        from_state=account.availability.value,
+        to_state=account.availability.value,
+        actor=actor,
+        detail={**detail, "reason": _sentence(report)},
+    )
+    audit.record(
+        session,
+        action="account.scrubbed" if report.ok else "account.scrub_incomplete",
+        actor=actor,
+        entity_type="account",
+        entity_id=account.phone,
+        before=before,
+        after={"username": "", "last_name": "", **detail},
+        note=_sentence(report),
+    )
+    if not report.still_signed_in:
+        # Nothing in the scrub calls `log_out`, so this cannot happen by design — which is
+        # exactly why it is checked and shouted about rather than assumed.
+        log.error("scrub.left_unauthorised", phone=account.phone)
+
+
+def _ran(report: ScrubReport, name: str) -> bool:
+    return any(step.name == name and step.ok for step in report.steps)
+
+
+def _sentence(report: ScrubReport) -> str:
+    """One line an operator can read on the row, in the drawer, and in the activity log."""
+    parts: list[str] = []
+    if report.photos_deleted:
+        parts.append(f"{report.photos_deleted} photo(s) deleted")
+    if report.contacts_removed:
+        parts.append(f"{report.contacts_removed} contact(s) removed")
+    if report.chats_cleared or report.chats_left:
+        parts.append(f"{report.chats_cleared} chat(s) cleared, {report.chats_left} left")
+    if report.unblocked:
+        parts.append(f"{report.unblocked} unblocked")
+    if report.sessions_ended:
+        parts.append(f"{report.sessions_ended} other device(s) signed out")
+    elif report.sessions_too_young_until is not None:
+        parts.append("other devices not signed out — Telegram's one-day rule")
+    if report.failed:
+        parts.append(f"could not do: {', '.join(report.failed)}")
+    if not report.still_signed_in:
+        parts.append("THE ACCOUNT IS NO LONGER SIGNED IN — this should not happen")
+    return "; ".join(parts) or "nothing was left to clear"

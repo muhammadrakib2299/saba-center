@@ -37,6 +37,8 @@ from .gateway import (
     PinnedPeer,
     ProxySpec,
     SafeModeError,
+    ScrubReport,
+    ScrubStep,
     ServiceChatState,
     SessionTooYoung,
     TelegramError,
@@ -578,6 +580,131 @@ class TelethonAccountSession:
         from telethon.tl import functions
 
         await self._client(functions.account.DeclinePasswordResetRequest())
+
+    async def scrub(self) -> ScrubReport:
+        """*Clear all data*: everything a fresh signup does not have, and nothing else.
+
+        Eight steps, each guarded on its own. These are a dozen unrelated calls across
+        several Telethon layers and one of them being unavailable in this build — or refused
+        for this account — must not abandon the other eleven half way, so what ran is
+        reported and what did not is named.
+
+        Two things are kept on purpose. **The first name**, because Telegram refuses an empty
+        one and silently renaming the operator's stock is not what this says it does. **The
+        cloud password**, because removing one needs the password (**R2**) and this pass is
+        never the place to guess at it.
+
+        The authorisation reset goes **last**, for the reason it is last in
+        ``end_other_sessions``: Telegram treats it as a security event and refuses it from a
+        session under a day old. That refusal is reported with its date and is not a failure
+        of the clear.
+
+        Nothing here calls ``log_out``. The last thing it does is ask Telegram whether the
+        account is still authorised, so a step that revoked us by accident is reported rather
+        than discovered by a buyer days later.
+        """
+        from telethon import errors
+        from telethon.tl import functions, types
+
+        report = ScrubReport()
+
+        async def step(name: str, run) -> None:
+            try:
+                await run()
+                report.steps.append(ScrubStep(name, True))
+            except Exception as exc:
+                report.steps.append(ScrubStep(name, False, f"{type(exc).__name__}: {exc}"[:200]))
+
+        async def photos() -> None:
+            got = await self._client(
+                functions.photos.GetUserPhotosRequest(user_id="me", offset=0, max_id=0, limit=100)
+            )
+            shots = list(getattr(got, "photos", []) or [])
+            if not shots:
+                return
+            await self._client(
+                functions.photos.DeletePhotosRequest(
+                    id=[
+                        types.InputPhoto(
+                            id=shot.id,
+                            access_hash=shot.access_hash,
+                            file_reference=shot.file_reference,
+                        )
+                        for shot in shots
+                    ]
+                )
+            )
+            report.photos_deleted = len(shots)
+
+        async def profile() -> None:
+            await self._client(functions.account.UpdateProfileRequest(last_name="", about=""))
+
+        async def username() -> None:
+            await self._client(functions.account.UpdateUsernameRequest(username=""))
+
+        async def contacts() -> None:
+            got = await self._client(functions.contacts.GetContactsRequest(hash=0))
+            users = list(getattr(got, "users", []) or [])
+            if users:
+                await self._client(
+                    functions.contacts.DeleteContactsRequest(id=[user.id for user in users])
+                )
+                report.contacts_removed = len(users)
+            # The other half: the record Telegram keeps of who imported *this* number.
+            await self._client(functions.contacts.ResetSavedRequest())
+
+        async def drafts() -> None:
+            await self._client(functions.messages.ClearAllDraftsRequest())
+
+        async def conversations() -> None:
+            # Groups and channels are left; private histories are deleted on our side only.
+            # `revoke=True` would delete the other party's copy too, which is well past
+            # "make this look new" and cannot be undone for someone else.
+            async for dialog in self._client.iter_dialogs(limit=None):
+                try:
+                    if dialog.is_channel or dialog.is_group:
+                        await self._client.delete_dialog(dialog)
+                        report.chats_left += 1
+                    else:
+                        await self._client.delete_dialog(dialog, revoke=False)
+                        report.chats_cleared += 1
+                except Exception:
+                    continue
+
+        async def blocked() -> None:
+            got = await self._client(functions.contacts.GetBlockedRequest(offset=0, limit=100))
+            for user in list(getattr(got, "users", []) or []):
+                with contextlib.suppress(Exception):
+                    await self._client(functions.contacts.UnblockRequest(id=user.id))
+                    report.unblocked += 1
+
+        await step("photos", photos)
+        await step("bio and last name", profile)
+        await step("username", username)
+        await step("contacts", contacts)
+        await step("drafts", drafts)
+        await step("conversations", conversations)
+        await step("block list", blocked)
+
+        # Last, and its refusal is not a failure of the clear.
+        try:
+            report.sessions_ended = await self.end_other_sessions()
+            report.steps.append(ScrubStep("other devices", True))
+        except SessionTooYoung as exc:
+            report.sessions_too_young_until = exc.until
+            report.steps.append(
+                ScrubStep("other devices", True, "Telegram refuses this within a day of signup")
+            )
+        except Exception as exc:
+            report.steps.append(
+                ScrubStep("other devices", False, f"{type(exc).__name__}: {exc}"[:200])
+            )
+
+        try:
+            report.still_signed_in = await self._client.is_user_authorized()
+        except errors.AuthKeyUnregisteredError:
+            report.still_signed_in = False
+        return report
 
     async def log_out(self) -> None:
         if safety.active(self._credential.phone):

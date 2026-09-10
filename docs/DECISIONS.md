@@ -1585,3 +1585,355 @@ once, and none of it the way a person has seen a price drawn before.
 rest of the app is declarative, and a theme that has to be re-read by hand. **Reconsider
 if:** a second interactive chart is wanted that is not a price — then Recharts, and this
 one may move to it.
+
+### D68 — One account is five tabs, and the four the registrator console has are here
+
+*2026-09-10. The operator, pointing at the sibling project — the registrator these accounts
+arrive from, running on `:9999`: "in account page table last column … there have a column in
+that column rows have open button when use click the open button then open a modal … in that
+modal have three tab page session, sidecar and actions … in actions column have 4 things,
+change proxy, sign out from other devices, clear all data and signout. I need all the feature in
+our project in the inventory."*
+
+Then, on the first attempt: *"Why added new button… also there have sell by hand icon and also
+sell by hand button. Just add there also in have three dots button — need if user [clicks] the
+three dot then there need to show singout, proxy change, clear all data, singout from others
+device these options."*
+
+**What was actually missing.** Two of the four already existed here and two did not. *Sign out
+other devices* has been a row action and a run step since **D57**; *Sign out* is the sale, and it
+has been settlement's single door since P3. But **an exit typed by hand** and **clear all data**
+had no door at all — so before every hand sale the operator left this app, cleared the number in
+the other console, and came back to a drawer that still described the profile Telegram had just
+deleted. The worst of both: the act happened, and this app's record of it did not.
+
+**The choice.**
+
+- **The account drawer becomes five tabs**, the first three being that console's own, by its
+  names and in its order: **Session · Sidecar · Actions**, then **Chats** and **Activity**, which
+  are ours and fit inside none of them. It had grown to thirteen stacked sections and an operator
+  looking for the exit scrolled past the sale, the readiness list and the fingerprint to reach it
+  (the note in `TODO-NOW` asking for exactly this is closed by it). An operator who works in both
+  tools should not learn two shapes for one account.
+- **No new *Open* button.** The first cut added one, because that console has one. The operator
+  removed it: the row has been clickable since it was written, the `…` menu leads with *Open
+  details*, and the hand-sale has its own icon in the same cell — a fourth door to one drawer is
+  width spent on nothing. **The `…` menu carries the four actions instead**, which is the answer
+  to "where do I do this from the table".
+- **`POST /accounts/{phone}/exit`** takes the line a provider published — `host:port` or
+  `host:port:user:pass`, plus the transport. Nothing dials in the request: the line is parsed (a
+  malformed one is 422 and changes nothing), stored as a *new* exit configuration when the
+  credential differs, and a verification is queued, because a proved sign-in is the only thing
+  that says an exit works for this account (**B3**). Clearing it is its own `DELETE` and its own
+  confirmation — that console reads an empty box as *remove the proxy*, one keystroke from *save
+  this line*, and those two deserve different questions.
+- **`POST /accounts/{phone}/scrub`** is *clear all data*: photos, bio and last name, username,
+  contacts, drafts, every chat's history, the groups and channels, the block list, and the other
+  devices last. Eight steps, each guarded on its own, because they are a dozen unrelated calls
+  across several Telethon layers and one being unavailable in this build must not abandon the
+  other eleven. The first name stays — Telegram refuses an empty one, and silently renaming the
+  operator's stock is not what the button says — and 2FA stays, because removing a cloud password
+  needs the password (**R2**, and **D59** is the way out of that).
+- **A clear is not a sign-out, and the code says so twice.** Nothing in the path may call
+  `log_out`; the report's last line is Telegram's own answer to *are you still authorised*, and a
+  `False` there is logged as an error rather than swallowed. A test greps both the service and the
+  adapter for the call. The account comes back exactly as sellable as it was, and the row follows
+  it: username, last name, photo and chat counts are cleared in the same transaction that records
+  the pass, so no screen keeps describing what Telegram no longer has.
+- **Refused for `sold` and for `offered`.** A sold account is not ours; an `offered` one is
+  mid-conversation with a buyer, and wiping its chats while a run reads its login code is two
+  clients on one session at best and a lost sale at worst (**B23**).
+- **The menu's *Sign out* opens the hand-sale.** In that console it is a bare `log_out` that
+  files the pair under `sold` with no price and no buyer. Here a credential is destroyed by
+  exactly one thing — settlement, sale row first, archive hash-verified, one call site, only for
+  an account a confirm token names (**B7**, **I3**, WORKFLOWS §6). The item is where the operator
+  expects it and honest about where it goes: *Sign out (record the sale)*.
+- **The login code moves onto the Session tab**, because that console puts it beside the number
+  and an operator selling in a buyer's bot with the drawer open should not close it for six
+  digits. The reader itself became `useLoginCode`, shared with the hand-sale's step 2 — a state
+  machine that hands over a credential is not a thing to keep two copies of. The freshness rule
+  is unchanged: a code lives in the server's memory for five minutes, is handed over once,
+  audited by digit count, and never written down (§86).
+
+**This overrides a stated non-goal.** `PRODUCT.md §8` said editing inventory profiles was out of
+scope unless a buyer required it (**[Q11]**). The operator requires it, and the alternative was
+not "it does not happen" — it was "it happens in the other tool and this app's record goes
+stale". §8 now says so.
+
+**Cost:** one column (`accounts.scrubbed_at`), one migration, one gateway method with a real
+Telethon implementation the suite cannot exercise against live Telegram (the fake models it,
+including a refused step), and a destructive action reachable from two places rather than one.
+**Reconsider if:** buyers start paying *more* for a lived-in account than a fresh one — the clear
+would then be a price decision rather than hygiene, and it belongs beside routing.
+
+### D69 — A refused number is set aside, not deleted; *Dead* and *Refused* were one question
+
+*2026-09-10. The operator, with both views open —
+`/inventory?disposition=dead` and `/inventory?refused=true`: "telegram answered dead: Telegram
+holds no authorisation, that's means session dead. So import the number — if that number's account
+holds no authorizations then keep it in the dead with note. This two pages meaning same things, so
+combine them and remove the refused."*
+
+**This reverses half of D41, which was itself the operator's instruction.** That decision was right
+about the disease and went one step too far with the cure. Inventory had come to mean *files we
+hold*: 31 of 50 accounts on the laptop were revoked sessions and every screen counted them as
+stock, so a refusal deleted the row and kept the pair in `data/quarantine/dead_session/`.
+
+**What the deleted row cost.** A number with no row cannot be a filter, a column, a sort or a
+search — so it needed a screen of its own, and got one: a *Refused* view reading the quarantine
+table, with its own endpoint, its own service function, its own React table, its own count query
+and its own vocabulary. Beside it sat **Dead**, the fate an operator sets by hand from the
+sell-by-hand drawer, answering the same question about the same kind of number in different words.
+Two tables, two sources, one question — and the operator read them as one thing on sight.
+
+**The choice.** A refusal now sets the account aside:
+
+| | |
+|---|---|
+| `availability` | `quarantined` — outside every sellable count and every run's pre-flight, exactly as before |
+| `disposition` | `dead` (`AuthKeyUnregistered`) or `banned` (`PhoneNumberBanned`) — the same two fates the drawer writes (**D42**) |
+| `notes` | Telegram's own sentence: *"Telegram answered dead: Telegram holds no authorisation"* |
+| the pair | **stays in the vault**, where the row points at it. Nothing is copied, nothing is moved |
+
+So nothing D41 fixed comes back — `quarantined` was already excluded everywhere that matters — and
+the second screen, its endpoint, its service and its table are gone.
+
+**Three consequences worth stating.**
+
+- **The way back changed.** It used to be a re-delivery: the row was gone, so the folder imported
+  again and Telegram was asked again. A re-delivery is now a **duplicate** (**B1**), and the way
+  back is the button every other set-aside row has — *Verify now*, on a row sitting in the Dead tab
+  with Telegram's sentence on it.
+- **A fate about the session ends when the session comes back.** A number that signs in again
+  loses `dead`/`banned` and becomes sellable. Every *other* fate outranks a fresh sign-in and
+  stands — a `frozen` account is one a buyer refused (**D62**) and a live session is not the buyer
+  changing its mind, the way a `held` account stays held. Without that rule the row would have read
+  *sellable* while still carrying the fate that filed it under Dead: sellable and dead at once, in
+  two places, both true. A test caught it, not a screen.
+- **The 193 numbers refused before today got their rows back**, by migration `b7c2e91d4a68`, from
+  the quarantine evidence: the phone, the verdict in Telegram's own words, the delivery and the
+  moment. It does not go digging in the files for a fingerprint an account nobody can sign into will
+  never need. Rehearsed on a copy of the real database — 193 created, 160 removed again by the
+  downgrade, 33 kept because reconciliation had already matched them to a buyer's own record of a
+  sale and deleting one would take the only row tying that entry to a number.
+
+**Cost:** the inventory total grows by every number Telegram has ever refused (97 → 290 here), and
+that is the honest count of *numbers this installation holds* rather than of *stock*. **Reconsider
+if:** the Dead tab grows past what a person will scroll — then it wants an age filter and a purge,
+not a second screen.
+
+### D70 — A buyer that says it is under maintenance stops the run, before the number goes out
+
+*2026-09-10, from the operator's own console during a live run to TG GET:*
+
+```
+00:00  sent   /start
+00:00  buyer  -The bot is under maintenance, please be patient..
+00:00  sent   +584249590984
+       …Waiting for the buyer to ask · 00:28 and counting
+```
+
+**Three faults in three lines.** The maintenance notice parsed as **nothing**, so the script walked
+past it into `submit_account` and handed a number to a bot that had just said it was not serving.
+The wait then ran its full length on a code request that was never coming. And the run would have
+repeated all of it for every number behind that one: the two-in-a-row rules that stop a run on
+*errors* and on *blocked* do not fire on silence.
+
+**The choice.** `EventKind.UNAVAILABLE` — the only event in `domain/buyer_messages` that is about
+the **buyer** rather than about an account, and read before every per-account pattern, because no
+other reading of that sentence is a better one. Then:
+
+- it joins `NO_CODE_IS_COMING`, so the offer ends at the top of the next step — which is *before*
+  `submit_account`, so **the number never leaves**;
+- the offer is `aborted` with the reason, which keeps it out of **B6**'s "already offered" count:
+  the same accounts run again when the buyer is back, with no *offer the one this buyer has already
+  seen* tick required;
+- and the **run stops on the first one**, `stop_reason = buyer_unavailable`, rather than on the
+  second: a bot under maintenance answers every number the same way, and spending a second number
+  to learn what the first already said is the whole cost this exists to avoid.
+
+The pattern is deliberately narrow — `under maintenance` and `maintenance mode`. *Please be
+patient*, *busy* and *try again later* are ordinary chatter, and a matcher loose enough to catch
+them is one that ends a good run. A second wording is a second line in that file, added when a
+buyer is observed using it.
+
+**Cost:** one event kind, one flag on the interpreter, one branch in the run loop, and a stop an
+operator has to read the reason for — which the console and the board now name in words
+(*"stopped — the buyer is under maintenance"*) rather than printing the column value.
+**Reconsider if:** a buyer starts saying it is under maintenance while still serving, which would
+make this an expensive false stop.
+
+
+### D71 — The four actions reach a whole selection, and the row menu keeps only what is its own
+
+*2026-09-10. Asked for by the operator, in two messages: put the console's four buttons on the
+selection bar, then take four items off the row's `…` menu.*
+
+**The problem.** **D68** brought the registrator console's four per-account acts into this app —
+*Change proxy · Sign out other devices · Clear all data · Sign out* — in the drawer's Actions tab
+and on each row's `…` menu. Both are **per number**. An operator who had just ticked twelve rows
+and wanted a fresh exit typed into all of them opened twelve menus and twelve dialogs; the ticking
+was already done and then thrown away. Meanwhile that row menu had grown to thirteen items, four
+of which had a nearer door somewhere else on the same screen.
+
+**The choice.** Three of the four go over a selection through `POST /accounts/bulk` — the door the
+fates and the holds already use — as `set_exit`, `end_sessions` and `scrub`. Each is a **loop over
+the service the single-account route calls**, not a second implementation, so the guard, the audit
+line and the queued task are the ones already tested. The batch's own contribution is one rule:
+**one refusal is one refusal.** A `sold` account is not ours, an `offered` one is mid-conversation
+with a buyer (**B23**), a number may not be here at all — each comes back named under `skipped`,
+in the service's own words, and every other number still goes. Every refusal is raised before
+anything is written, so the transaction the survivors share is never poisoned by one that failed.
+
+Two things are settled before the loop:
+
+- a `set_exit` line is **parsed once**, so a malformed line is a single `422` that writes nothing
+  rather than the same skip repeated per account — and an empty box is refused as a request rather
+  than read as *clear every selected account's exit*, which is what the other console does with a
+  blank field one keystroke from *save*;
+- `end_sessions` additionally requires **`sell.run`**. Its per-account route carries that key and
+  `/accounts/bulk` carries `inventory.write`, and doing something to twelve accounts must never be
+  the cheaper way past a permission than doing it to one.
+
+**The fourth button is not copied, and this is where the two tools diverge on purpose.** There,
+*Sign out* is a bare `log_out` that files the pair under `sold` with no price and no buyer. Here a
+credential is destroyed by exactly one thing — settlement, for an account a confirm token names,
+after the sale row is written (**B7**, **I3**) — so *Sign out* appears in the two honest bulk forms
+that follow from that and no third: on stock that has not sold it **opens the batch hand-sale**,
+because that sign-out *is* the sale; on sales whose sign-out never completed it re-runs
+`POST /offers/{id}/settle` per offer — idempotent, same token, same hash-verified archive, same
+safety window (**D48**) — behind **SIGN OUT** typed out, because a list of twelve numbers is not
+read the way one number printed in a dialog is. A parametrised test asserts that `sign_out`,
+`log_out`, `settle` and `sell` are all `422` on the bulk endpoint, so a future bulk revoke has to
+be added deliberately rather than arrived at.
+
+**And four items came off the row menu**: *Open details* (the row opens the drawer on any cell),
+*Sell by hand* (the button immediately left of the `…`), *Verify now* (the bar's **Verify**, over
+the ticked rows) and *Try a fresh exit* (the header's *Fresh exit · N*, every unreachable account
+at once). Each is still one click away somewhere the eye already is; what is left in the menu is
+what is only about that one number. Three conditions the menu had stated inline became named rules
+beside `canSellByHand` — `canDial`, `canClearAll`, `canEndSessions` — because the bar asks the same
+questions to decide what to grey out, and a rule spelled out twice is a rule that drifts.
+
+**Cost:** three actions on one endpoint, one helper, two dialogs widened from `phone` to
+`phones[]`, and a `line` field on `BulkAction` that only one action may send.
+**Reconsider if:** an operator starts pointing large selections at one shared gateway as a habit
+rather than as the dead-pool remedy the dialog warns it is — that is a per-account exit defeated
+by hand, and the answer would be a server-side cap rather than a louder warning.
+
+
+### D72 — *Shared* is a state with a name and a clock, not one of six faults
+
+*2026-09-10. Asked for by the operator: put a filter on the Ready column, for **ready** and
+**shared**.*
+
+**The problem.** The Ready column names the first failed check in the row itself — *exit not
+working*, *no cloud password* — which **§182** introduced precisely so seven identical amber pills
+would stop conveying nothing. It could not be **narrowed to one**, so *show me only the shared
+ones* meant reading 290 rows; and the pill for `other_sessions` read *another device*, which is
+the hover sentence at pill length rather than the name of a state.
+
+**The choice.** Two changes, one idea: readiness has *answers*, and an answer you can name is an
+answer you can filter by.
+
+- The heading carries a **multi-select of the answers actually present**, counted from the rows in
+  view — `ready · 3`, `shared · 4`, `no cloud password · 1`. Built from the page rather than from
+  the seven checks `readiness.py` can fail, for the reason the country and best-buyer lists are:
+  a choice that matches nothing here is a filter that empties the table, and the operator has to
+  pick it to learn that. It rides in the URL as `col.ready` beside every other client-side filter,
+  so a link to *the shared ones* survives a reload. One function — `readyKey(row)` — is what the
+  cell, the filter and the option list all read, and it is empty exactly where the cell draws a
+  dash: readiness is a question about stock that could go out today, and a sold or quarantined
+  account is not being asked it.
+- The pill became **shared**, in `readiness.ts` so the Imports report says it too, and it is drawn
+  **`info` blue rather than `warn` amber**. The other six blockers are faults somebody has to go
+  and fix. *Shared* is a **clock**: the hourly `possession_sweep` signs the other device out the
+  moment Telegram's one-day rule allows it and the row goes ready on its own (**D57**). Six ambers
+  asked the operator to act on the one thing in that column that needs no action.
+
+**And the automatic half was made visible.** The sweep has done this since **D57** and no screen
+said so: the drawer drew *Can sign them out — from 11 Sept 01:36* beside a greyed-out button, which
+reads as *come back tomorrow and press this*. The drawer now carries an **On its own** row, the
+Actions tab says the button is a way of asking sooner, and the pill's hover says it in both
+branches — the date while Telegram is holding it, *"on its next pass"* once it is not.
+
+**Cost:** one filter, one `readyKey`, one word and one tone.
+**Reconsider if:** the page needs *which check is in the way* across the whole inventory rather
+than the page in view, which would mean a server-side parameter and an index behind it — the
+filter is applied in the browser today, like *Worth*.
+
+
+### D73 — A run files what it could not sell, in the buyer's own words
+
+*2026-09-10. Asked for by the operator, and the two questions in it answered by them:
+"after finish workflows move all unsold numbers based their conditions with buyer note that
+will need to show the account row note column".*
+
+**The problem.** A run ended and left almost nothing behind. Of the ten things a buyer can say
+about a number, **one** was filed — a spam refusal arriving after the hand-over (**D62**) — and
+the other nine put the account straight back to `sellable` with no fate and no note. So the next
+run offered a deleted number to the next buyer; the only record of *"❄️ - The account is frozen
+by the company"* was a transcript behind an offer id; and three of the buyers' commonest
+refusals were not read at all:
+
+| Reply | On the record | Was read as |
+|---|---|---|
+| `🔴 Deleted +… No Add` (TG-Lion) | 46× | nothing |
+| `🔴 Spam +… No Add` (TG-Lion) | 41× | nothing |
+| `Sorry, you must cancel two-step verification…` (TG GET, BOT - STAR) | 38× | nothing |
+
+**The choice.** Three things.
+
+**One table, keyed on the buyer's own event.** `services/outcomes.py` says where each reply puts
+the number, and it is keyed on `EventKind` rather than on the verdict because the verdict cannot
+tell these apart: a freeze, a deletion and a spam limit are all `rejected`, and they are three
+different buckets. Markers decide what a run *does* — they are the operator's, editable, and
+they gate the one-way door; the buyer's own message format decides where the number belongs
+afterwards, and that is not a thing to make editable. `parse_event` gained `DELETED` and
+`TWO_STEP_REFUSED` and the two TG-Lion patterns; re-parsing all 5,826 incoming messages on the
+operator's record classified **125 that had been read as nothing and changed the reading of
+none**.
+
+**Only the number's own faults leave the pool.** Frozen, deleted, spam-limited and
+cloud-password-refused are properties of the account: it will be refused the same way tomorrow,
+so it is set aside with a fate and the tab it belongs to fills. *This country is full*, *you
+have an active session you haven't logged out from* and *the bot is under maintenance* are not
+— the first is the buyer's business, the second is ours, the third is nobody's — and none of
+them will still be true in an hour. Those get the note and keep the number sellable. The
+alternative, filing everything unsold, empties the Sellable tab after every run and asks the
+operator to release stock by hand for reasons that have already passed.
+
+**A duplicate waits for the last buyer.** *"Number already exists"* is one bot's answer, not the
+number's fate, and on this installation **205 of 242 priced countries have a second buyer** — so
+quarantining on the first refusal throws that money away. The number keeps its note and its
+place while any buyer that publishes a live price for its country has not been offered it; only
+when the last one has does it become **Duplicate**, which is then a statement rather than a
+guess. *Nobody prices this country right now* is deliberately **not** read as *everybody has
+refused it*: a price list is re-read every hour and a country reopens on its own. Conflating
+those two was caught by an existing test, which is exactly what it was there for.
+
+**The note is the record, and it is appended.** One dated line per reply — who said it, what it
+means, and then the buyer's sentence quoted verbatim and flattened to one line. Quoted rather
+than paraphrased because it is the evidence a marker would be written against, and because
+paraphrasing a bot's own wording is the thing this app exists not to do. Appended rather than
+written, so an operator's own note survives a run; the same rule `refuse_after_handover` has
+followed since **D62**.
+
+**Nothing here signs anything out**, and nothing here touches a `sold` account: settlement is
+the one door (**B7**, **I3**), and a number that reached this module did not sell. A dry run
+files nothing at all — it never submits the number, so there is no answer to file it on, and a
+rehearsal with consequences is not a rehearsal.
+
+**One consequence had to be fixed with it.** The Inventory table's *Note* cell is an `<input>`,
+and an `<input>` has no newlines — the browser strips them, so a two-line note rendered there
+differs from the note on the server, and the cell saves on blur whenever the draft differs.
+Clicking through a cell and clicking away would have saved the flattened version over the real
+one. Multi-line notes were rare enough for that never to bite; now most rows have one. A note
+with more than one line is read-only in the table — newest line, a `+N` for the rest, the whole
+thing on hover — and edited in the drawer, whose editor is a `<textarea>`.
+
+**Cost:** one module, two event kinds, three patterns, one branch at the end of an offer, and a
+read-only Note cell for multi-line notes.
+**Reconsider if:** the operator starts releasing filed numbers in bulk — that would mean a
+bucket is catching something that is not a fault of the number, and the table is where to fix
+it rather than the release button.

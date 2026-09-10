@@ -12,8 +12,9 @@ Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
 | # | Flow | Trigger | Reversible? |
 |---|------|---------|-------------|
 | A | Import and verify | Operator gives a local path | Yes |
-| B | Sell a batch (dry or live) | Operator confirms a run | **Settlement is not** |
+| B | Sell a batch (dry or live) | Operator confirms a run | **Settlement is not**. Every number it could *not* sell is filed where the buyer's reply says it belongs, with that reply on the row (**D73**) — and every one of those fates is reversible by Release |
 | B2 | **Sell one account by hand** | Operator opens the drawer on a row | Until *Record sale*; **the sign-out is not** |
+| B3 | **Prepare an account, or a selection of them** — a new exit, the other devices, *clear all data* | Operator, from the drawer's Actions tab, the row's `…` menu, or the selection bar's `⋯` | The exit and the devices, yes. **The clear is not** — it deletes at Telegram |
 | C | Country full → retarget | A buyer says a country is full | Yes |
 | D | Real-time prices | Channels every 60s, bots hourly, or on demand | Yes |
 | E | Teach the classifier | An unknown transcript | Yes |
@@ -105,13 +106,21 @@ arrives in a later import, the pair is completed and the quarantine entry closes
 **Verification** (`verify_account`) is the only thing that may set `sellable` (**B3**), and
 since **D41** the only thing that admits an account to inventory at all:
 
-| Result | liveness | availability | in inventory? |
-|--------|----------|--------------|---------------|
+| Result | liveness | availability | sellable stock? |
+|--------|----------|--------------|-----------------|
 | Identity returned | `alive` | `sellable` (or `held` if a hold rule applies) | yes |
 | `SessionPasswordNeeded` | `alive` | `locked_2fa` | yes — the session works |
-| `AuthKeyUnregistered` | `dead` | — | **no**, pair → `quarantine/dead_session/` |
-| `PhoneNumberBanned` | `banned` | — | **no**, pair → `quarantine/banned_account/` |
+| `AuthKeyUnregistered` | `dead` | `quarantined` · `disposition=dead` | **no** — set aside, with Telegram's own sentence on the row (**D69**) |
+| `PhoneNumberBanned` | `banned` | `quarantined` · `disposition=banned` | **no** — as above |
 | Connection/proxy failure | unchanged | unchanged, `verify_result=unreachable`, retried | yes, still waiting |
+
+**A refusal keeps the row** (**D69**, 2026-09-10). It used to delete it and file the pair under
+`data/quarantine/`, which kept every total honest and left the number visible only as a filename —
+so the app grew a second screen, *Refused*, answering the same question as the **Dead** tab beside
+it. They were one question. The number is now an account that has been set aside, in the same
+bucket as the ones the operator sets aside by hand (**D42**), and the pair stays in the vault where
+its row points. `quarantined` was already outside every sellable count, so nothing D41 fixed comes
+back — and the way out is the button every other set-aside row has: *Verify now*.
 
 An unreachable account is **never** demoted and **never** removed — otherwise a proxy outage
 looks like dead stock, and one stale password would empty the inventory. Only Telegram's own
@@ -267,6 +276,12 @@ Sequential, one account at a time. Each offer:
  price→cents  price 0   no signout  NO ACTION    record capacity; that country's
  [B12]        [B8]      stays       review        remaining accounts stop at
    └── settlement (§6) ──┘ sellable  queue [B9]   pre-flight, every other goes on
+
+   a buyer that says **it** is down — TG GET's *"-The bot is under maintenance, please be
+   patient.."* — ends the offer at the top of the next step, which is *before* the number is
+   sent, and stops the run on the first one: a bot under maintenance answers every number the
+   same way (**D70**). The offer is `aborted`, so B6 does not count it and the same accounts
+   can run again when the buyer is back.
 
    an exception inside one account is that account's failure, on its offer row
    (`run.offer_error`): before the number went over → aborted, back to sellable;
@@ -424,6 +439,83 @@ The fifth — a cloud password we do not hold — has its own way out since **D5
 cloud password* in the account drawer asks Telegram, the account waits seven days under
 *Waiting · twofa_reset*, and the sweep finishes it.
 
+## 4c. Workflow B3 — prepare an account, or a selection of them
+
+*Goal: the three things done to a number **before** it is handed to anybody, none of which is a
+sale and none of which may touch the credential (**D68**).*
+
+Reachable from three places: the account drawer's **Actions** tab, the row's `…` menu, and — since
+**D71** — the selection bar's `⋯`, over every number the operator ticked.
+
+**Over a selection they go through one door**, `POST /accounts/bulk` with `set_exit` ·
+`end_sessions` · `scrub`, and that door is a **loop over the same services the single-account
+routes call** rather than a second implementation: the same guards, the same audit line, the same
+queued task per account. What the batch adds is what to do when one number refuses — it refuses
+that one, by name, under `skipped`, and keeps going. Two things are decided before the loop
+starts: a `set_exit` line is parsed once, so a malformed line is one `422` that writes nothing
+rather than the same skip repeated per account; and `end_sessions` is checked against `sell.run`,
+which its per-account route carries, because a batch must never be the cheaper way past a
+permission.
+
+**There is no bulk sign-out.** Here a sign-out *is* the sale (§6), so the selection bar's *Sign
+out* opens the batch hand-sale on stock that has not sold, and its one destructive form is
+finishing sales whose sign-out never completed — `POST /offers/{id}/settle` per offer, the resume
+that already existed, idempotent, through the same token, archive and safety window.
+
+```
+  Change proxy…                            POST /accounts/{phone}/exit {line, kind}
+        │  host:port · host:port:user:pass — the shape a provider publishes
+        │  parsed in the request (a bad line is 422 and writes nothing)
+        │  stored as a NEW exit configuration where the credential differs, so
+        │  accounts still on the old one are untouched
+        ▼  verify_account queued — a proved sign-in is the only proof (B3)
+  the row's Ready column answers within a minute, either way
+
+  Clear it                                 DELETE /accounts/{phone}/exit
+        └─ its own button and its own confirmation: an empty box is not a clear.
+           Nothing is verified afterwards — a sign-in from this machine is the
+           very thing an exit exists to avoid
+
+  Sign out other devices                   POST /accounts/{phone}/sessions/end
+        └─ D57, unchanged: from the account's own connection, before a hand-over
+           and never after one, and Telegram refuses it for a day after signup.
+           Nobody has to remember that date: the hourly `possession_sweep` does
+           it the moment the day is up and the row goes ready on its own, so this
+           button — and its bulk form — are ways of asking *sooner*
+
+  Clear all data                           POST /accounts/{phone}/scrub   → 202
+        │  typed confirmation: CLEAR
+        ▼  worker: scrub_account — lease (B23), dial through its own exit
+   1. photos deleted                 5. drafts cleared
+   2. bio + last name cleared        6. every chat's history deleted; groups and
+   3. username released                 channels left (never `revoke` — that would
+   4. contacts + contacts.resetSaved     delete the other party's copy too)
+                                     7. block list cleared
+                                     8. other devices — LAST, and a refusal here
+                                        (Telegram's one-day rule) is not a failure
+        ▼
+   still authorised?  ── no ──►  logged as an error. Nothing in the path calls
+        │                        log_out; this cannot happen by design, which is
+        │                        exactly why it is asked rather than assumed
+        ▼ yes
+   the ROW is emptied with the account — username, last name, photo, chat counts,
+   other devices, `scrubbed_at` — in the same transaction that records the pass,
+   so no screen keeps describing a profile Telegram has deleted
+```
+
+**What it keeps, and why.** The **first name** (Telegram refuses an empty one, and renaming the
+operator's stock is not what *clear all data* says) and **2FA** (removing a cloud password needs
+the password — **R2**, with **D59** as the way out).
+
+**What it refuses.** A `sold` account, which is not ours; and an `offered` one, which is
+mid-conversation with a buyer — wiping its chats while a run reads its login code is two clients
+on one session at best and a lost sale at worst (**B23**).
+
+**Each step reports for itself.** Eight unrelated calls across several Telethon layers: one being
+unavailable in this build, or refused for this account, must not abandon the other eleven. The
+task result names every step, what it did, and what it could not — and a column is only cleared
+when the step that clears it at Telegram actually ran.
+
 ## 5. Pre-flight
 
 Cheap, local, and the direct answer to **R2** and **R3**: *an offer is expensive, a pre-flight
@@ -439,6 +531,42 @@ is free.*
 | Not already offered to this buyer | `skipped_already_tried` | **B6**, enforced in SQL |
 | Buyer has capacity for the country | excluded from candidates | **B27** |
 | Price for that country is fresh | warn, or exclude | Selling blind to price is the old behaviour (**N9**) |
+
+---
+
+## 5b. Where a number goes when it did not sell
+
+*Goal: a run that ends leaves no number in the pool that the buyer has just told us about
+(**D73**).*
+
+Read once more from the buyer's own reply at the end of every offer — not from the verdict,
+which cannot tell these apart: a freeze, a deletion and a spam limit are all `rejected`, and
+they are three different buckets. Markers decide what the run *does*; the message format decides
+where the number belongs afterwards.
+
+| The buyer said | Event | The number goes | Note on the row |
+|---|---|---|---|
+| `❄️ … is frozen by the company` · `❄️ Freeze … No Add` | `frozen` · `rejected` | **Frozen or banned** | ✓ |
+| `🔴 Spam … No Add` · `rejected due to spam!` | `rejected` (spam) | **Frozen or banned** | ✓ |
+| `🔴 Deleted … No Add` | `deleted` | **Dead or deleted** | ✓ |
+| `-Send Password [two-step]` · `cancel two-step verification` | `secret_required` · `two_step_refused` | **2FA** | ✓ |
+| `Number already exists` | `duplicate` | **stays sellable** until the last buyer has said it; then **Duplicate** | ✓ |
+| `This country is full` | `country_full` | **stays sellable** | ✓ |
+| `you have an active session you haven't logged out from` | `blocked` | **stays sellable** | ✓ |
+| `The bot is under maintenance` | `unavailable` | **stays sellable** | ✓ |
+| anything unread | — | **stays sellable** | — |
+
+**Only the number's own faults leave the pool.** The last three are the buyer's business, ours
+and nobody's respectively, and none of them will still be true in an hour — a number set aside
+for one is stock removed from sale for a reason that has already passed.
+
+**One refusal is one line.** The note is *appended*, so an operator's own note survives a run and
+two buyers leave two lines; the buyer's sentence is quoted verbatim and flattened to one line,
+because it is the evidence a marker would be written against.
+
+**Nothing here signs anything out, and a dry run files nothing** — it never submits the number,
+so there is no answer to file it on. **D62**'s refusal path runs first and this is skipped when
+it has already set the account aside.
 
 ---
 

@@ -342,7 +342,7 @@ fifty numbers have sold.
 
 *Verified* is the four-state stamp
 (*verified · pending · blocked · refused*), *Window* the buyer's own clock counted down,
-*Source* reads *run · by hand · buyer's chat*, *Sold* is the day, the clock and how long ago,
+*Buyer said* carries the bot's own sentence (below), *Sold* is the day, the clock and how long ago,
 and the number's mark answers *is the money confirmed* rather than repeating the tab. The
 stock columns said nothing about a number that has already gone, and the row carried no sale
 facts at all until §147; until §171 it read *Buyer · Price · Paid · How · Sold*, with *Paid* a
@@ -952,6 +952,15 @@ window and scrolls in place), and then why — what moved, and what one country 
 below, at a fixed height). The window does not scroll, which is what every other screen in this
 app already does.
 
+**The buyer columns are in the order this installation knows them** (2026-09-10, at the
+operator's request): **TG-LioN · TG GET · NewOne · BOT - STAR**, then *Best · Trend · Spread*.
+They were alphabetical by `Buyer.key` — a machine order over a string no screen shows, which put
+*BOT - STAR* first and *TG-LioN* last on this table and on every buyer picker in the app. The
+new order is not a list written out for this page: it is `Buyer.id`, which is insertion order,
+which is `services/buyers.SEEDS` — so a buyer added later lands at the end, where a new thing
+belongs, rather than in the middle of a list that had settled. A buyer switched off still sinks
+below the ones in use.
+
 It ran the other way until §182: the feed and the chart came first at 2/5 and 3/5 of the width,
 the matrix sat under them at a fixed 520px, and the page scrolled to reach it. On the operator's
 own 1270px window that put a repeating feed and a chart of one flat line in **1,340 pixels above
@@ -1123,10 +1132,41 @@ it into a live-price screen made a current-price surface read as half a stock re
 - Table: **Sold** (the day, the clock, how long ago) · number · country · buyer · **quoted** ·
   **paid** (*not stated* where the buyer named none) · **Verified** (*verified · pending ·
   blocked · refused* — four states since §171; a blocked sale read *pending* here and
-  *blocked · another device* two cells to the right) · **Window** · **Source** (*run · by hand
-  · buyer's chat*, the operator's words — it printed the column's own `app / manual /
-  buyer_history` until §171) · receipt. The same words, cells and tones as Inventory's Sold view
-  (**D66**), because they are the same rows read from two directions.
+  *blocked · another device* two cells to the right) · **Window** · **Buyer said** · receipt.
+  The same words, cells and tones as Inventory's Sold view (**D66**), because they are the same
+  rows read from two directions.
+
+**Source became *Buyer said*** (2026-09-10, at the operator's request). The column printed how
+a sale reached the books — *run · by hand · buyer's chat*, the operator's words since §171 —
+and on a reconciled page that is the same answer on every row: a column of one repeated word.
+Meanwhile the sentence behind every figure beside it was in the database the whole time.
+`Sale.raw_price_line` has held the bot's own line since P2 — **972 of 972** sales on this
+installation carry one — and it reached the CSV export and a per-sale evidence endpoint nothing
+links to.
+
+The cell is two lines: the buyer's own word on top, the provenance small and faint under it, and
+the sentence they were shortened from on the hover.
+
+    congrats                🎉 Congrats +14734059404 Add 0.60$
+    buyer's chat            Reconciliation read it back out of the buyer's own chat…
+
+The word comes from `saidWord` in `components/sale.tsx` — an ordered table of pattern → one
+short word, because a 128px column cannot print *"Congratulations, the number +… has been
+verified and 0.65$ has been added to your account"*. **Refusals are tested first**, for a
+concrete reason: TG GET refuses by *editing its own receipt*, so the refused bubble still
+carries the words that acknowledged the number, and testing the confirmations first would read
+a refusal as a sale. The same rule the classifier states for its own kinds (**B10**) — the
+order is in the code, not in a priority column. A sentence nothing matches is not forced into a
+word: its own opening is shown with the number and the money stripped, both of which have
+columns two cells away.
+
+**Uncoloured, deliberately.** *Verified* two cells to the left already stamps the state in
+colour, and a second colour system for the same fact one row apart is two things to read where
+there was one. The words are the point here.
+
+The provenance is kept rather than replaced: *run · by hand · buyer's chat* is the only thing
+that tells a sale this app made from one it read back out of a chat, and losing it to make room
+would have traded one fact for another.
 - **Window** is what the buyer said it would take, counted down: *5.5h left*, amber under an
   hour, then *overdue 2h* in red. **A window that ended says when** (2026-09-06, §174): a
   verified sale reads the clock it was confirmed at in green with *verified · 17h ago* under

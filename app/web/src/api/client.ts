@@ -1226,6 +1226,11 @@ export type AccountSummary = {
   sold_unpriced: boolean;
   /** `app` (a run), `manual` (by hand), `buyer_history` (read back from the buyer's chat). */
   sold_source: string | null;
+  /** **What the buyer actually said about this number**, verbatim — its confirmation
+   *  (`🎉 Congrats +14734059404 Add 0.60$`) or, once there is one, its refusal. The Source
+   *  column draws a short form of it with the whole sentence on the hover. `null` where
+   *  nothing was recorded; never a guess. */
+  sold_said: string | null;
   sold_verified_at: string | null;
   sold_rejected_at: string | null;
   /** The buyer will not verify while our session is live — TG GET's "wait 24 hours". */
@@ -2383,6 +2388,11 @@ export type SaleRow = {
    *  out, refused never will. Without it a refused sale read *pending* for ever. */
   rejected_at: string | null;
   source: string;
+  /** **What the buyer actually said about this number**, verbatim — its confirmation
+   *  (`🎉 Congrats +14734059404 Add 0.60$`) or, once there is one, its refusal. The Source
+   *  column draws a short form of it with the whole sentence on the hover. `null` where
+   *  nothing was recorded; never a guess. */
+  said: string | null;
   /** Which of the operator's own connected accounts sold it. The picker above the table says
    *  this for the whole page; the column says it per row, which is the only reading that works
    *  with *All accounts* chosen. `null` is the picker's own third choice — not traceable to an

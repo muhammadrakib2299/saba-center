@@ -63,10 +63,11 @@ import {
 } from "../../components/ui";
 import {
   NotStated,
-  SourceCell,
+  SaidCell,
   VerifiedPill,
   WhenCell,
   Window,
+  saidWord,
   sourceWord,
   underQuote,
   verifiedWord,
@@ -1310,13 +1311,17 @@ export function InventoryPage() {
     },
     {
       key: "sold_how",
-      header: "Source",
-      title: "Which path put this on the books.",
-      width: "96px",
+      // The same cell the Sales page draws, for the same reason **D66** gives: one sale, one
+      // vocabulary, whichever screen it is read on. The buyer's own word leads, the provenance
+      // sits under it, and the sentence they were shortened from is on the hover.
+      header: "Buyer said",
+      title:
+        "The buyer's own words about this number — its confirmation, or its refusal once there is one — and how the sale reached the books.",
+      width: "128px",
       sortable: true,
       filter: "select",
-      value: (row) => sourceWord(row.sold_source),
-      render: (row) => <SourceCell source={row.sold_source} />,
+      value: (row) => saidWord(row.sold_said) || sourceWord(row.sold_source),
+      render: (row) => <SaidCell said={row.sold_said} source={row.sold_source} />,
     },
     {
       key: "sold_when",

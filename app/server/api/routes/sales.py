@@ -129,7 +129,17 @@ def list_sales(
     # join the summary's `by_account` does, and outer for the same reason — a sale whose offer
     # names no seller (a deleted account's chat, a hand sale) must still appear, saying so.
     stmt = (
-        select(Sale, Buyer.key, SellerAccount.label, SellerAccount.username, SellerAccount.phone)
+        select(
+            Sale,
+            Buyer.key,
+            SellerAccount.label,
+            SellerAccount.username,
+            SellerAccount.phone,
+            # What this app read the buyer as saying when it handed a number back. Off the
+            # join that is already here for the seller, so the buyer's last word on a refused
+            # sale costs no extra query.
+            Offer.error_detail,
+        )
         .join(Buyer, Buyer.id == Sale.buyer_id)
         .outerjoin(Offer, Offer.id == Sale.offer_id)
         .outerjoin(SellerAccount, SellerAccount.id == Offer.seller_account_id)
@@ -197,12 +207,23 @@ def list_sales(
                 blocked_at=sale.blocked_at,
                 rejected_at=sale.rejected_at,
                 source=sale.source,
+                # The buyer's own sentence: its confirmation, or its refusal once there is
+                # one — after a buyer hands a number back, its own receipt is the sentence
+                # that stopped being true.
+                said=(refused_detail if sale.rejected_at else None) or sale.raw_price_line,
                 seller_label=sellers.display_name(seller_label, seller_username, seller_phone),
                 seller_phone_masked=mask(seller_phone) if seller_phone else None,
                 adjustment_cents=int(adjustments.get(sale.id, 0)),
                 net_cents=sale.price_cents + int(adjustments.get(sale.id, 0)),
             )
-            for sale, buyer_key, seller_label, seller_username, seller_phone in rows
+            for (
+                sale,
+                buyer_key,
+                seller_label,
+                seller_username,
+                seller_phone,
+                refused_detail,
+            ) in rows
         ],
         page=page,
         page_size=page_size,

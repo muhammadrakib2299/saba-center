@@ -25,9 +25,10 @@ import { useToast } from "../../components/toast";
 import { AreaLine, HBars } from "../../components/charts";
 import {
   NotStated,
-  SourceCell,
+  SaidCell,
   VerifiedPill,
   Window,
+  saidWord,
   sourceWord,
   underQuote,
   verifiedWord,
@@ -495,13 +496,22 @@ export function SalesPage() {
     },
     {
       key: "source",
-      header: "Source",
-      // In the operator's words — *run · by hand · buyer's chat* — as the Sold view has always
-      // said them; this cell printed the column's own values (D66, §171).
-      width: "96px",
+      // **What the buyer said**, not only how the sale reached us.
+      //
+      // It printed the provenance alone — *run · by hand · buyer's chat*, in the operator's
+      // words (D66, §171) — and on a reconciled page that is the same answer on every row. The
+      // sentence behind the row was in the database the whole time (`raw_price_line`, on all
+      // 972 sales here) and reached the CSV export and nothing else. The buyer's own word
+      // leads now, with the provenance under it and the whole sentence on the hover.
+      header: "Buyer said",
+      title:
+        "The buyer's own words about this number — its confirmation, or its refusal once there is one — and how the sale reached the books.",
+      width: "128px",
       sortable: true,
-      value: (row) => sourceWord(row.source),
-      render: (row) => <SourceCell source={row.source} />,
+      // Sorted and filtered on the word, not the sentence: `Congrats` and
+      // `Congratulations, the number … has been verified` are one answer said twice.
+      value: (row) => saidWord(row.said) || sourceWord(row.source),
+      render: (row) => <SaidCell said={row.said} source={row.source} />,
       hideBelow: "xl",
     },
   ];

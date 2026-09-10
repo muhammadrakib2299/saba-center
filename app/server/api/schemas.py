@@ -157,6 +157,10 @@ class AccountSummary(BaseModel):
     sold_source: str | None = None
     """How it got onto the books: `app` (a run), `manual` (by hand), `buyer_history`
     (reconstructed from the buyer's own chat)."""
+    sold_said: str | None = None
+    """What the buyer said about this number, verbatim — its confirmation, or its refusal once
+    there is one. The same field the Sales page draws in its *Source* column, so one sale reads
+    the same on both screens (**D66**)."""
     sold_by: str | None = None
     """Which of the operator's own connected accounts sold it — the accounts on `/profile`.
 
@@ -209,6 +213,14 @@ class AccountSummary(BaseModel):
             sold_deadline_at=getattr(sale, "verification_deadline_at", None),
             sold_unpriced=getattr(sale, "price_source", None) == "unstated",
             sold_source=getattr(sale, "source", None),
+            # The refusal wins once there is one: after a buyer hands a number back, its own
+            # receipt is the sentence that stopped being true.
+            sold_said=(
+                getattr(sale, "refused_detail", None)
+                if getattr(sale, "rejected_at", None)
+                else None
+            )
+            or getattr(sale, "raw_price_line", None),
             # Attached by `_sales_for`, which does the join once for the whole page. Read with
             # `getattr` like every other field here, so a caller that passes a bare `Sale` —
             # the drawer's `any_state` path did until this joined too — degrades to null rather
@@ -1283,6 +1295,22 @@ class SaleOut(BaseModel):
     `notifications` and `reporting` and written by nothing, so a refused sale showed as
     *pending* for ever and was chased daily for money that could not come."""
     source: str
+    said: str | None = None
+    """**What the buyer actually said about this number**, verbatim.
+
+    The *Source* column used to print how the sale reached the books — *run · by hand ·
+    buyer's chat* — which answers a question nobody was asking twice in a row; every row on a
+    reconciled page said *buyer's chat*. What it could not say was the one thing behind every
+    figure in the row: the sentence the bot sent. `raw_price_line` has carried it since P2 (it
+    is on **all 972** sales on this installation) and reached exactly two places — the CSV
+    export and a per-sale evidence endpoint nothing links to.
+
+    A confirmed sale carries the confirmation — *"🎉 Congrats +14734059404 Add 0.60$"*,
+    *"Congratulations, the number … has been verified and 0.65$ has been added"*. A refused one
+    carries the refusal instead, because that is the sentence that matters once the money is
+    not coming, and it is the reading this app made of the buyer's own message
+    (`Offer.error_detail`, written by `services/refusals`). Never a guess: absent where nothing
+    was recorded."""
     seller_label: str | None = None
     """Which of the operator's own connected accounts sold it — the accounts on `/profile`.
 

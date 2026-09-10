@@ -17875,3 +17875,83 @@ password* to match the bulk actions §199 added. `reconciliation` reads the same
 -hourly and does **not** file outcomes; a refusal that only ever arrives outside a run still
 lands nowhere except the record. Both are worth a look once the buckets have a week of stock in
 them.
+
+---
+
+## §202 · The Source column says what the buyer said · 2026-09-10
+
+**Asked.** On `/sales`, the **Source** column shows *buyer's chat*; show the buyer's actual text
+instead, in short form — *"if buyer verified then congrations text and also have refeused thens
+show there refused text"* — and apply the same to Inventory's Sold tab.
+
+**What was already there.** `Sale.raw_price_line` has carried the bot's own sentence since P2.
+Read from `data/app.db`: **972 of 972** sales have one, in three shapes and no others —
+
+| | |
+|---|---|
+| 472 | `🎉 Congrats +14734059404 Add 0.60$` (TG-Lion) |
+| 354 | `🎉 Congratulations, the number +… has been verified and 0.65$ has been added…` (TG GET) |
+| 145 | `🎉 Congratulations, number +… confirmed…` (BOT - STAR) |
+
+It reached exactly two places: the CSV export and a per-sale evidence endpoint nothing links to.
+The column beside it printed the provenance, which on a reconciled page is *buyer's chat* on
+every row — a column of one repeated answer, next to a fact nobody could see.
+
+**Done.**
+
+* **`SaleOut.said` and `AccountSummary.sold_said`** — the confirmation normally, and the refusal
+  once `rejected_at` is set, because after a buyer hands a number back its own receipt is the
+  sentence that stopped being true. The refusal comes off `Offer.error_detail`, through the
+  outer join both routes already make for the seller, so it costs no extra query.
+* **`saidWord` and `SaidCell`** in `components/sale.tsx` — an ordered table of pattern → one
+  short word, and a two-line cell: the buyer's word on top, the provenance small under it, the
+  whole sentence on the hover. **Refusals are tested before confirmations**: TG GET refuses by
+  editing its own receipt, so the refused bubble still carries the words that acknowledged the
+  number, and the other order would read a refusal as a sale. Uncoloured on purpose — *Verified*
+  two cells left already stamps the state in colour, and one fact should not have two colour
+  systems a row apart.
+* The provenance is **kept**, not replaced: it is the only thing that tells a sale this app made
+  from one it read back out of a chat.
+* Both tables now draw the same cell, at 128px, headed **Buyer said** (**D66** — one sale, one
+  vocabulary, whichever screen it is read on).
+
+**Verified.** `tests/test_the_source_column_says_what_the_buyer_said.py` — **18 tests**. The
+vocabulary half reads `SAID_WORD` **out of the tsx** rather than restating it, so the table has
+one home and the test cannot drift from it: every confirmation shape on record and every refusal
+`parse_event` reads resolves to a word; an edited-over receipt reads *spam* rather than *congrats*;
+an unrecognised sentence is not forced into a word; and a property test holds the ordering, so no
+edit can quietly promote a confirmation above a refusal. The API half asserts `said` and
+`sold_said` carry the same line, and that a sale with no line says `null` rather than an invented
+sentence.
+
+**It found two gaps immediately**, which is why it reads the real wordings rather than examples:
+TG-Lion's own `❄️ Freeze +… No Add` and `🔴 Spam +… No Add` matched nothing — the patterns had
+been written against *frozen* and *rejected due to spam*, which are the other two buyers' words
+for the same news.
+
+Regression: the sold-tab/sales-table agreement, quoted-price, seller-attribution, ledger,
+sold-tab-ordering and `test_api` suites. Gates: `tsc --noEmit` clean · `vite build` clean ·
+`ruff check` and `ruff format --check` clean over **260 files**.
+
+**Two more things came with it.**
+
+* **The price matrix's buyer columns are resequenced** (asked mid-task): *TG-LioN · TG GET ·
+  NewOne · BOT - STAR*, then *Best · Trend · Spread*. `list_buyers` ordered by `Buyer.key`,
+  alphabetically — a machine order over a string no screen shows, which put *BOT - STAR* first
+  and *TG-LioN* last here and on every picker in the app. It orders by `Buyer.id` now, which is
+  insertion order, which is `SEEDS` — and `SEEDS` is already exactly the order the operator
+  asked for, so this is one line and no hardcoded list. A buyer added later lands at the end; a
+  switched-off one still sinks below the ones in use.
+* **A pre-existing flaky test is fixed.** `test_the_dashboard_reports_received_separately_from_agreed`
+  failed while this work was running, and it fails at `HEAD` too — the fixture writes its recent
+  pair **two hours** back, which was right while *today* meant the last 24 hours and stopped
+  being right when it became a calendar day. Between 00:00Z and 02:00Z two hours ago is
+  yesterday, so it failed for the first two hours of every UTC day; it was caught at 01:39Z. The
+  pair is now placed half-way into however much of today has passed, which is inside it at every
+  hour.
+
+**Left open.** A refused sale draws this app's reading of the refusal (`Offer.error_detail`)
+rather than the buyer's raw sentence, because that is what `services/refusals` stores. There are
+**0** refused sales on this installation, so nothing has exercised it yet; when one lands, the
+buyer's verbatim line is one field away in `buyer_messages` and worth carrying if the reading
+reads thin.

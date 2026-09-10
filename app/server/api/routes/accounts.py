@@ -99,6 +99,7 @@ def _sales_for(session: Session, accounts: list, *, any_state: bool = False) -> 
             Sale,
             Buyer.key,
             Offer.signed_out,
+            Offer.error_detail,
             SellerAccount.label,
             SellerAccount.username,
             SellerAccount.phone,
@@ -110,12 +111,15 @@ def _sales_for(session: Session, accounts: list, *, any_state: bool = False) -> 
         .order_by(Sale.sold_at.desc())
     ).all()
     found: dict[str, Any] = {}
-    for sale, buyer_key, signed_out, label, username, seller_phone in rows:
+    for sale, buyer_key, signed_out, error_detail, label, username, seller_phone in rows:
         # First wins: the query is newest-first, so a re-sold number keeps its latest sale.
         if sale.account_phone not in found:
             sale.buyer_key = buyer_key
             # No offer means nothing to sign out from here, so it must not read as unfinished.
             sale.signed_out = True if signed_out is None else bool(signed_out)
+            # What this app read the buyer as saying when it handed the number back. Only
+            # meaningful on a refused sale; `from_account` asks for it only then.
+            sale.refused_detail = error_detail
             sale.seller_label = sellers.display_name(label, username, seller_phone)
             sale.seller_masked = mask(seller_phone) if seller_phone else None
             found[sale.account_phone] = sale

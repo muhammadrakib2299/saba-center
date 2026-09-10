@@ -667,6 +667,14 @@ GET    /sales                    ?from=&to=&buyer=&country=&seller=&status=&pric
                                  summary counts with, so a figure on a tile opens as rows.
                                  An unrecognised value selects everything: a typo in a URL
                                  must not read as "there are no sales".
+                                 **`said` is what the buyer actually wrote** about this number
+                                 — its confirmation verbatim (`🎉 Congrats +14734059404 Add
+                                 0.60$`) or, once `rejected_at` is set, its refusal. Off
+                                 `Sale.raw_price_line`, which every sale on record carries and
+                                 which reached only the CSV export before. The same field rides
+                                 on `AccountSummary.sold_said`, so one sale reads the same on
+                                 `/sales` and on Inventory's Sold tab (**D66**). `null` where
+                                 nothing was recorded — never a guess
                                  **`price_display` is `"not stated"`, never `"$0.00"`,** for a
                                  sale whose buyer named no amount
                                  **`seller_label` / `seller_phone_masked` name the account it

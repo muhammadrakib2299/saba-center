@@ -421,7 +421,13 @@ hover-to-copy control as the number, for the same reason: both get typed into a 
 by hand.
 
 **Paging sits beside View**, top right, as an icon stepper; the footer keeps the count and the
-total **Worth** of the rows in view.
+rows-per-page.
+
+**The total is said once** (2026-09-10, at the operator's request). It was said twice — the
+table's own totals row, `Σ` under the **Worth** column and pinned to the bottom of the scroll
+area (`tfoot sticky bottom-0`), and a second copy at the right-hand end of the footer bar a
+centimetre below it. Only one of them sat under the column it totals, and that is the one that
+stays.
 
 **The page is flush** (2026-09-05, §153) — `PageFill flush`, and the panel gives up its radius,
 its outer border and its shadow with it. This screen is one table filling the window, not a set

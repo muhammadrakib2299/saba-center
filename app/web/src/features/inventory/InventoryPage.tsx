@@ -2169,21 +2169,15 @@ export function InventoryPage() {
                     </select>
                   </label>
                 )}
-                {/* What the rows on this page are worth, at the best buyer per country —
-                    the same figure the Worth column totals, said once where the eye ends up.
-                    It replaced the ready/blocked split, which repeated what the Ready column
-                    already draws on every row it applies to. */}
-                <span className="ml-auto flex items-center gap-1.5">
-                  <span className="text-faint">Worth</span>
-                  <span className="font-mono text-[12.5px] font-semibold tabular-nums text-good">
-                    {money(
-                      rows.reduce(
-                        (sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
-                        0,
-                      ),
-                    )}
-                  </span>
-                </span>
+                {/* No *Worth* here.
+                    This carried what the rows on the page are worth, and its own comment
+                    claimed the figure was "said once where the eye ends up" — which it was
+                    not: the table's own totals row says the same number, under the Worth
+                    column, above this bar and pinned there (`tfoot sticky bottom-0`). Two
+                    copies of one sum, a centimetre apart, and only one of them was under the
+                    column it totals. The Σ row is the one that is, so it is the one that
+                    stays; the footer keeps the count and the rows-per-page, neither of which
+                    is said anywhere else. */}
               </div>
             }
           />

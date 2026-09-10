@@ -262,10 +262,10 @@ async def test_a_confirmed_live_run_opens_the_door_for_its_own_accounts_only(
     seen: dict[str, bool] = {}
     original = settlement.settle
 
-    async def spy(offer_id: int, *, actor: str = "worker"):
+    async def spy(offer_id: int, *, actor: str = "worker", lease_owner: str | None = None):
         seen["door_open_for_this_one"] = not safety.active(PHONE)
         seen["other_still_guarded"] = safety.active(OTHER)
-        return await original(offer_id, actor=actor)
+        return await original(offer_id, actor=actor, lease_owner=lease_owner)
 
     monkeypatch.setattr(settlement, "settle", spy)
 

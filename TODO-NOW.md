@@ -17,8 +17,8 @@ account is connected** (`+880 1611 345818`, "Md. Rakib", default, syncing).
 
 **Baseline before today's work:** `run_suite_chunked.py` — **1,795 passed, 5 skipped, green**.
 
-**This session built §207 (money), §208 (UI), §209 (the missing sidecar) and §210 (the hand
-sale nobody could see).**
+**This session built §207 (money), §208 (UI), §209 (the missing sidecar), §210 (the hand
+sale nobody could see) and §211 (the run that dialled a number somebody else was on).**
 
 * All four are **committed and pushed** — `144f6db`, `934dbe2`, `f4ba766`, `63ab3d2`,
   `5c2225a`. `dev` is level with `origin/dev`. Suite after §208: **1,800 passed, 5 skipped**.
@@ -30,6 +30,10 @@ sale nobody could see).**
 
 The operator also asked about the shared numbers mid-session. That one needed no code — it is
 a switch, answered below.
+
+**Then they ran an automatic run and it failed on a lock.** That is §211, at the end of this
+file, and it is the one thing in this session that could have *lost an account* rather than
+merely mis-reported one.
 
 ---
 
@@ -239,6 +243,52 @@ its offer. **The rebooking has not run**: it needs a reconcile pass. The running
 predates the last two guards in `_mistaken_hand_sale`, so **restart the app first, then press
 *Sales → Reconcile***.
 
+## §211 — the run that dialled a number somebody else was already on · **working tree**
+
+**Found by the operator**, 2026-09-10, from *Inventory → sellable*. One row in the run console:
+`58424…984`, **Done**, **Failed**, *"could not connect through its exit: database is locked"*,
+timeline one line long. Nothing sent, nothing spent — **and the exit was fine.**
+
+`run.logs` has the minute: a `read_login_code` on that number ran 11:43:02 → 11:45:09, and at
+11:44:00 run 24 opened the account's **own** Telethon client on the same `.session` file. SQLite
+answers the second connection *"database is locked"*. (Bare, with no `(sqlite3.OperationalError)`
+prefix and no SQL — which is how you know it is Telethon's session store and not our database.)
+
+The operator had a hand sale open on the number, asked for its code, got none, closed the sale —
+which puts the account back to `sellable` — and started a run. The code read was already leased,
+and `_abandon_code_reads` leaves a leased one to finish because nothing can interrupt a task
+mid-dial.
+
+**Two guards should have caught it and neither could.** The **account lease** is what every
+dialler takes before it connects; a run never took it, and neither did settlement. And
+**`claim_one`** — whose docstring says it skips a task "whose account is already leased" — read
+*task* leases, so it could not see a `sell_run`, which names no account because it is a batch.
+`verify_lease_seconds` already spells out the stake: two clients on one `.session` can **corrupt
+it**, which loses the account. A lock was the lucky outcome.
+
+- [x] **`selling.hold_for_the_offer`** — the run holds each number for its turn, under `run 24`.
+      A number somebody else is on is an ordinary pre-flight stop: **Skipped**, naming the job to
+      wait for, nothing sent, still sellable, and **B6** has not spent it. Live offers only.
+- [x] **Given back** beside `safety.relock`, and again in the run's outer `finally`.
+- [x] **`settlement.settle` holds it too**, *before* the sale is written — a busy number refuses
+      cleanly (`settlement.account_in_use`) instead of leaving a sale on the books with no
+      sign-out. A run passes its own owner, which renews rather than fights.
+- [x] **`claim_one` reads the account lease as well**, so a task for a number a run is on simply
+      waits — still due, no attempt burned — instead of failing three times into a dead task.
+      Tasks with no `account_id` are untouched, so `watch_hand_sale` still polls (**D74**).
+- [x] **Startup gives every held number back** — `recover_stale_leases` now clears account leases
+      whatever their expiry. **This one is for this machine:** the hold is released in a
+      `finally`, so only a power cut leaves one, and a stale one would keep that number off the
+      queue and out of a run for up to twenty-two minutes with no way to see why.
+- [x] **The message stops blaming the exit** for a lock on the session file.
+- [x] **16 new tests** in `test_a_run_holds_the_number_it_is_dialling.py`, including the
+      operator's own case end to end. Three existing `settle` spies updated for the new keyword.
+- [x] Written up as **§211** in `SESSION.md` and **D76** in `docs/DECISIONS.md`.
+
+`[!]` **Nothing here needs a migration and nothing touches the running database.** It takes
+effect on the next app restart. Until then a run can still collide — so if a hand sale's code
+read is in flight, wait for it before starting a run.
+
 ## Next, when the work resumes
 
 - [~] **1 · §209 is committed and pushed** — `63ab3d2`, `dev` is level with `origin/dev`.
@@ -278,6 +328,6 @@ against 63 sold.
 every scope off for a read-only one. Shown once, stored as a hash. Nothing on the network can
 reach it; the loopback guard applies to keys as it does to the browser.
 
-**Last saved** 2026-09-10, with the *final* full suite running. Nothing is committed beyond
-`f4ba766`; all of §209 is the working tree — `importing.py`, one new test file, and four
-existing tests that described the world it replaces.
+**Last saved** 2026-09-10, evening. §207–§210 are committed and pushed on `dev` (through
+`8cf1659`). **§211 is the working tree** — `selling.py`, `settlement.py`, `verification.py`,
+`worker.py`, one new test file, three updated test spies, and the three md files.

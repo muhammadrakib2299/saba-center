@@ -18480,3 +18480,118 @@ number, the note on the row, and a real `sidecar.json` in the vault carrying
 is. The same folder run a second time reports 13 duplicates and leaves the staging directory
 **empty** — that is the leak, demonstrated on the exit that would have hit every number in
 every re-import. The delivery copy came out unchanged (**B20**).
+
+## §211 — The run that opened a second client on a number somebody else was already on
+
+**Found by the operator**, 2026-09-10, on `/inventory?availability=sellable`. They started an
+automatic selling run and the console showed one row and one sentence:
+
+> **1 · 58424…984 · Done · Failed** — VE 58424…984 · Account **Not sent** · Buyer **Not
+> contacted** · Verification — · Revenue — · *"could not connect through its exit: database is
+> locked"* · Timeline 00:00 system *"could not connect through its exit: database is locked"*
+
+Nothing was sent, nothing was spent, and **the exit had nothing to do with it**. `run.logs` has
+the whole sequence, one minute of it:
+
+| when | what |
+|---|---|
+| 11:40:56 → 11:43:01 | `read_login_code` on 58424…984 — waited 125 s, `source: none` |
+| 11:43:02 → 11:45:09 | a second `read_login_code` on the same number — 127 s |
+| 11:44:00.808 | `offer.failed` — 58424…984, *"could not connect through its exit: database is locked"* |
+| 11:44:01.286 | `run.finished` — run 24, tglion, `{'failed': 1}` |
+
+The operator had a hand sale open on that number and asked it for a login code. No code came.
+They closed the sale — which puts the account back to `sellable` — and started a run. The code
+read was **already leased by the worker**, and `manual_sales._abandon_code_reads` says in as
+many words that one already leased is left to finish: there is no way to interrupt a task
+mid-dial. So the run picked the freed number up and opened the account's own Telethon client on
+a `.session` file that already had one. SQLite answers the second connection *"database is
+locked"*.
+
+That the message is `sqlite3`'s and not SQLAlchemy's is how you know which file it is about: a
+SQLAlchemy error carries `(sqlite3.OperationalError)` and the SQL with it. This one is bare, so
+it is Telethon's own session store, not the app's database.
+
+### Two guards should each have caught it, and neither could
+
+**The account lease.** `Account.lease_owner` is what every dialler in the app takes before it
+connects — `verify_account`, `read_login_code`, `scrub_account`, `end_other_sessions`,
+`conversation_scan`, `reset_cloud_password`. A run did not, and neither did the settlement that
+signs an account out. `verification.verify_lease_seconds` was written around this exact rule and
+states the stake plainly: *"a lease that expires mid-dial lets a second worker claim the same
+account, and two Telethon clients on one `.session` corrupt it (B23, I6) — an account destroyed
+to save a few seconds of lock."* A lock is the lucky outcome.
+
+**`worker.claim_one`.** Its docstring says it claims *"the oldest due task whose account is not
+already leased (B23)"*. It read **task** leases, so it could only see work that *names* one
+account. A `sell_run` names none, because a run is a batch over many numbers — the guard written
+for precisely this was structurally blind to the one kind of work that holds several accounts at
+once.
+
+Availability was doing the job by accident until now: a hand sale sets `offered`, a run only
+takes `sellable`, so the two could not meet. **D74** did not create the hole — it widened the
+window by letting the interactive lane and the sell lane run side by side — and *closing the
+hand sale* is what opened it, by putting the number back in reach while a dial on it was still
+in flight.
+
+### What was built
+
+- [x] **`selling.hold_for_the_offer`** — pre-flight's last question and its only write. It takes
+      the account for the length of its turn under an owner named after the run (`run 24`), for
+      `RUN_ACCOUNT_SECONDS + OPERATION_SECONDS`, the same span the safety door already opens.
+      A number somebody else is on becomes an ordinary pre-flight stop: an **aborted** row that
+      reads *"in use by read_login_code right now — nothing was sent, and the number is still
+      sellable; offer it again once that has finished"*. The console shows **Skipped**, not
+      Failed, and **B6** has not spent the number on that buyer. Live offers only — a rehearsal
+      opens no client, and holding a number through one would block the code read the operator
+      is standing over for a conversation that never happens.
+- [x] **The run gives it back** beside `safety.relock(phone)`, where that account's turn already
+      ends, and again in the run's outer `finally` over every eligible number — belt and braces,
+      both owner-checked no-ops for a turn that ended cleanly.
+- [x] **`settlement.settle` holds it too**, and takes it *before* the sale is written, so a busy
+      number is a clean refusal (`settlement.account_in_use`) rather than a sale on the books and
+      a sign-out that did not happen. A run settling its own offer passes its own `lease_owner`,
+      which **renews** the hold instead of being refused by it; a `settle_offer` task arriving
+      alone mints one named after the offer, so a retry re-takes the same hold rather than
+      queueing behind itself. This is the most destructive path there is — one `log_out` call
+      site — and it was dialling with no hold at all.
+- [x] **`claim_one` reads the account lease as well as the task lease**, which makes its
+      docstring true. A task for a number a run is dialling is **not claimed yet** — still due,
+      no attempt burned — instead of claimed, refused with `ConflictError`, and dead on the third
+      attempt with a notice. A quiet wait, which is what it was before the lanes. Tasks with no
+      `account_id` are untouched, so `watch_hand_sale` still polls through a code read exactly as
+      **D74** intended.
+- [x] **Startup gives every held number back.** The hold is released in a `finally`, so only a
+      process that *dies* leaves one — and on this machine that means a power cut.
+      `worker.recover_stale_leases` already gave back expired **task** leases; it now clears
+      **account** leases whatever their expiry says, because nothing can be dialling before the
+      app has started. Without it the operator would come back up to a number the queue would
+      not touch and a run would refuse to offer, for up to twenty-two minutes, with no way to see
+      why.
+- [x] **`_why_the_dial_failed`** — the sentence stops blaming the exit. *"could not connect
+      through its exit: database is locked"* sends an operator to the proxy page for a fault that
+      is not there. A lock on the session file now says what it is; a real exit failure reads
+      exactly as it did before.
+- [x] **`verification.release_lease_held_by(phone, owner)`** — a give-back in a session of its
+      own, for a `finally` that has no open session left. **Owner-checked, not a blind clear**: a
+      hold that lapsed mid-work can already have been taken by somebody else, and clearing it
+      *then* is how two clients end up on one session file — the very thing the hold exists to
+      prevent.
+
+Recorded as **D76** in `docs/DECISIONS.md`.
+
+### Tested
+
+`tests/test_a_run_holds_the_number_it_is_dialling.py` — **16 tests**: the hold taken, refused by
+name, re-taken by its own owner, and lapsing; the give-back, and the refusal to give away
+somebody else's; a live run holding the number at the moment `account_session` is called and
+letting go at the end; a rehearsal holding nothing; **the operator's own case end to end** — a
+leased code read on the number, and the run comes back `skipped_already_tried` with the offer
+aborted, the account still `sellable` and not one message sent; the queue leaving that number
+alone and claiming it the moment the run lets go; the power-cut recovery; the message no longer
+blaming the exit, and still blaming it when it should; and settlement refused with nothing
+written.
+
+Three existing test doubles of `settlement.settle` were updated for the new keyword — the spy in
+`test_a_run_looks_after_itself.py` and two in `test_a_run_counts_as_it_goes.py` mirror the real
+signature and pass it through.

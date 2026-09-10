@@ -139,7 +139,12 @@ which is no exit at all for work that fails the same way every time.
 - **Leases, not locks.** A crashed process's leases expire and the work is reclaimed — how a
   run survives a restart (**I9**).
 - **Per-account exclusivity** (**B23**, **I6**): the worker refuses two tasks for one account,
-  with `accounts.lease_until` as the second guard.
+  and `accounts.lease_until` is the guard underneath it — taken by everything that dials an
+  account, read by `claim_one` as well as by the diallers themselves. It had to become both:
+  until **D76** the scheduler read only `tasks.account_id`, which cannot see a `sell_run`
+  (one task, many numbers, no `account_id`), so a run and a login-code read met on one
+  `.session` file. Startup gives every account lease back, because nothing can be dialling
+  before the app has started.
 - **Idempotency keys** on everything that touches money or credentials.
 - **Retry policy is per step.** Steps are `retryable` or `must_not_repeat`; `send_offer` and
   `sign_out` are the latter — on ambiguity they stop and ask, because a double-send burns an

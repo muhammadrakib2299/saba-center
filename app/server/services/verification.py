@@ -214,6 +214,23 @@ def _release_lease(account: Account) -> None:
     account.lease_until = None
 
 
+def release_lease_held_by(phone: str, owner: str) -> None:
+    """Give an account back — in a session of its own, and only if ``owner`` still holds it.
+
+    For the ``finally`` of a caller that took the lease several transactions ago and has no
+    open session left to give it back with: a run's offer, a settlement's sign-out.
+
+    It checks the owner rather than clearing the row, because a blind :func:`_release_lease`
+    hands somebody else's account away. A lease that lapsed mid-work can already have been
+    claimed by another task, and clearing it then is precisely how two Telethon clients end
+    up on one ``.session`` file (**B23**, **I6**). Missing, sold or already free is a no-op.
+    """
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == phone))
+        if account is not None and account.lease_owner == owner:
+            _release_lease(account)
+
+
 async def verify_account(phone: str, *, owner: str = "worker") -> VerificationReport:
     """Verify one account. Safe to call concurrently for different accounts."""
     with session_scope() as session:

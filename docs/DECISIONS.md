@@ -2158,3 +2158,73 @@ two callers to be right about, and the keyed one has no browser behind it to not
 **Reconsider if:** the consuming project moves off this machine. That is not a bigger key, it is
 TLS, a bind address, an allow-list and a threat model — the decision **§193** declined, and it
 should be declined again or taken properly, never half-taken.
+
+### D76 — A run holds the number it is dialling, and the queue can see that it does
+
+*2026-09-10, from the run console: `+58424…984`, **Done**, **Failed**, "could not connect
+through its exit: database is locked". Nothing had been sent. The exit was fine.*
+
+**What happened.** The operator had a hand sale open on that number, asked for its login code,
+got none, and closed the sale — which put the account back to `sellable`. The code read was
+already leased by the worker, and `manual_sales._abandon_code_reads` says in as many words that
+one already leased is left to finish: there is no way to interrupt a task mid-dial. Fifty-eight
+seconds later a run picked the freed number up and opened the account's **own** Telethon client
+on the same `.session` file. SQLite answers the second connection *"database is locked"*, and
+the offer died before its first message.
+
+**Two guards should each have caught it and neither could.**
+
+* **The account lease** (`Account.lease_owner`) is what every dialler in the app takes before it
+  connects — `verify_account`, `read_login_code`, `scrub_account`, `end_other_sessions`,
+  `conversation_scan`, `reset_cloud_password`. A run did not, and neither did the settlement
+  that signs an account out. `verification.verify_lease_seconds` was written around this exact
+  rule and says what is at stake: two clients on one session file can leave the file **corrupt**
+  (**B23**, **I6**). A lock is the lucky outcome; the unlucky one loses the account.
+* **`worker.claim_one`** says it claims "the oldest due task whose account is not already
+  leased", and it read *task* leases — so it could only see work that **names** one account. A
+  `sell_run` names none, because a run is a batch over many numbers. The one guard written for
+  precisely this was structurally blind to the one kind of work that holds several accounts.
+
+Availability was doing the job by accident until then: a hand sale sets `offered`, a run only
+takes `sellable`, so the two could not meet. **D74** did not create the hole — it widened the
+window, by letting the interactive lane and the sell lane run at the same time — and closing
+the sale is what opened it, because the account went back to `sellable` while a dial on it was
+still in flight.
+
+**The choice.** A run takes the same lease as everything else, and three things follow from it.
+
+* **`selling.hold_for_the_offer`** is pre-flight's last question and its only write: it takes
+  the account for the length of its turn under an owner named after the run, and a number
+  somebody else is on becomes an ordinary pre-flight stop — an aborted row reading *"in use by
+  read_login_code right now"*. Nothing is sent, **B6** does not spend the number on that buyer,
+  and it is sellable again the moment the other job lets go. The run gives it back beside
+  `safety.relock`, where that account's turn already ends.
+* **`settlement.settle`** takes it too, *before* the sale is written, so a busy number is a
+  clean refusal (`settlement.account_in_use`) rather than a sale on the books and a sign-out
+  that did not happen. A run settling its own offer passes its own owner, which renews the hold
+  instead of fighting it; a `settle_offer` task arriving alone mints one named after the offer,
+  so a retry re-takes the same hold.
+* **`claim_one` reads the account lease as well as the task lease**, which makes its docstring
+  true. A task for a number a run is dialling is simply **not claimed yet** — still due, no
+  attempt burned — instead of claimed and failed three times into a dead task and a notice. A
+  quiet wait, which is what it was before the lanes. Tasks with no `account_id` are untouched,
+  so `watch_hand_sale` still polls through a code read exactly as **D74** intended.
+
+**A dry run holds nothing.** It opens no client, so it has nothing to protect, and holding the
+number through a rehearsal would block the login-code read the operator is standing over for a
+conversation that never happens.
+
+**Startup gives every held number back.** The lease is released in a `finally`, so only a
+process that *dies* leaves one — and on this machine that means a power cut. Nothing can be
+dialling before the app has started, so `worker.recover_stale_leases` now clears account leases
+whatever their expiry says. Without it the operator would come back up to a number the queue
+would not touch and a run would refuse to offer, for up to twenty-two minutes, with no way to
+see why. It already did this for task leases; it does both now.
+
+**And the message stopped blaming the exit.** *"could not connect through its exit: database is
+locked"* sends an operator to the proxy page for a fault that is not there. A lock on the
+session file now says so.
+
+**Cost:** one more thing a run can stop on, and one more reason a background task waits. Both
+are visible and both name who to wait for. **Reconsider if:** an account ever needs two live
+clients on purpose — it does not today, and the file format is the reason, not the policy.

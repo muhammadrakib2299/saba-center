@@ -33,7 +33,9 @@ Rule references point at [`PRODUCT.md §6`](PRODUCT.md#6-business-rules).
 - **Ambiguity stops and asks.** No flow guesses its way past an unexpected state.
 - **One client per account, process-wide** (**B23**) — and since **D74** that is a
   process-wide lock rather than a scheduling promise, which is what lets the flows below
-  overlap without ever sharing a session file.
+  overlap without ever sharing a session file. **D76** is what made that true of a *run*: a
+  run holds each number for its turn like every other dialler, so an offer and a login-code
+  read can no longer meet on one file.
 - **Two flows run at the same time** (**D74**). Each kind of work has its own lane with its own
   width, so importing a folder, selling a batch and proving stock go on beside each other
   rather than in turn — and a full lane cannot hide another lane's work behind it. The two

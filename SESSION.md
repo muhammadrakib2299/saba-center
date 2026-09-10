@@ -10,57 +10,41 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-09-10, 06:15 local (00:15Z)
+## Where this stands · 2026-09-11
 
-*Read from `data/app.db` (read-only), from `git` after a `fetch`, from the migration files
-themselves and from `hostname` — not from memory. Replace this block each session rather than
-appending to it; the dated entries below are the history.*
+*Read from `data/app.db` (read-only, app not running), from `git`, from the migration files and
+from `hostname` — not from memory. Replace this block each session rather than appending to it;
+the dated entries below are the history.*
 
-> **This is DESKTOP-IPQ2GLC**, at `D:\SB Projects\Master TG-Sell\TG_Sell_Automation`. The block
-> that stood here was written on **DESKTOP-1USL5GS** (`D:\Projects\SB Pro\…`) and every figure in
-> its data table was that machine's. §194 settled the rule and it still holds: **code travels
-> between the two, data and `.env` do not.** The two data tables are not versions of one reading —
-> 77 accounts and 923 sales there, 290 and 925 here — and neither describes the other.
+> **This is DESKTOP-IPQ2GLC**, at `D:\SB Projects\Master TG-Sell\TG_Sell_Automation`. §194's rule
+> still holds: **code travels between the two machines, data and `.env` do not.**
 
 **The code — true everywhere.**
 
 | | |
 |---|---|
-| **Branch** | `dev`, **level with `origin/dev`** at `47c9471` (0 ahead, 0 behind). **`main` has caught up**: it is at `34c4642`, a merge of `dev`, so the gap is now **2 commits** — `8a41f4a` (find Python and Node where they are) and `47c9471` (D68/D69/D70). PR #20 as described in the last block is **done**; the two above are the next merge |
-| **Uncommitted** | §199's work, about to go out: five source files, four documents, one new test file |
-| **Tests** | **§199's own: 15 new + 84 regression, all passing** — and the docs and UI-contract suites with them. A **full `pytest -q` has still never completed on either machine**: the last attempts died on memory pressure, with 0 failures. Collection is clean — **1,715 tests across 157 files, 0 errors**, verified here |
-| **Gates** | `ruff check` and `ruff format --check` clean, **257 files**. `tsc --noEmit` clean. `vite build` builds |
-| **Schema** | **52 revisions, one root `83dddbc1496f`, one head `b7c2e91d4a68`** — verified by walking the `down_revision` chain, not by trusting a count. Linear, no forks. This database is at the head. *(The last block said 50 / `d2f8b6c41e93`, which was true of the code at `e6a507e`.)* |
-| **Secrets** | `.env` and `run.logs` untracked and gitignored (`.gitignore:38`, `:72`); `scan_secrets.py --tracked` **clean**. The purge of the two leaked strings (`3de426f`, `f3e3c49`) from history is **still owed** and is the operator's to run |
+| **Branch** | **`main`, and only `main`.** `dev` was deleted on 2026-09-11, locally and on `origin`, after `git diff main dev` came back empty — every PR through #24 is merged. Work commits to `main` directly now |
+| **Tests** | **The full chunked suite completed over the pulled tree**: **1,856 passed, 5 skipped, all six groups green** — the run §210 and §211 were owed. Plus 3 new this session, run alone. **1,859 tests across 168 files** |
+| **Gates** | `ruff check` and `ruff format --check` clean; `scan_secrets.py --tracked` clean; `npm run build` (`tsc -b && vite build`) clean |
+| **Schema** | **55 revisions, one root `83dddbc1496f`, one head `b7c5e91a04d2`** — no `down_revision` appears twice. This database is at the head |
+| **Secrets** | `.env` and the logs untracked and gitignored; the purge of the two leaked strings from history is **still owed** and is the operator's to run |
 
-**This machine's data, at 00:15Z.** *(DESKTOP-IPQ2GLC.)*
+**This machine's data, 2026-09-11.**
 
 | | |
 |---|---|
-| **Stock** | **290 accounts** — **7 sellable**, **48 sold** (29 with no fate, 19 also carrying `dead`), **235 quarantined as `dead`**. By liveness: 15 alive, 241 dead, 34 unknown. From **5 imports** |
-| **The 7 sellable** | **4 of them are shared** — another device signed in — and all four are inside Telegram's one-day window, due **18:09Z to 19:45Z today**. `possession_sweep` last ran **23:24:32Z** and has **0 overdue**; 10 `end_other_sessions` tasks have completed. The other 3 are ready |
-| **Ready for nobody** | **0 connected seller accounts.** Every ready number is ready for nobody, which is the banner the Inventory page draws — this installation cannot make a sale until a Telegram account is connected |
-| **Refused by Telegram** | **397 quarantine items** — 394 `dead_session`, 2 `bad_sidecar`, 1 `orphan_session`. Since **D69** a refusal keeps its account row and reads under *Dead* |
-| **Exits** | **292 proxy rows** — 288 `ok`, 3 `unknown`, 1 `dead`. **97 are assigned** to accounts |
-| **The books** | **925 sales / $557.77**, every one `verified`, none rejected or blocked. By buyer: TG-LioN **435 / $297.25**, TG GET **346 / $260.52**, BOT - STAR **144 / $0.00**. By source: `buyer_history` **924**, `app` **1** |
-| **Prices on sales** | `bot_field` 781, `unstated` 144 — the BOT - STAR history, which fills in as receipts come back |
-| **Prices** | **662** live buyer-country prices, 6,709 price-history rows, 7 alerts |
-| **The worker** | queue **empty** — 1,747 done, 2 dead, none pending or leased. Database **11.5 MB**, **29 backups** on disk |
-| **People** | 1 user, the owner `rakib06` |
-| **The machine** | 8 GB. One suite at a time, and not beside the app. Windows Defender scans every temp database the suite makes, which is why a full gate takes ~25 min here rather than the documented ~9 |
+| **Stock** | **388 accounts** — **2 sellable**, 50 sold, 2 unverified, 334 quarantined. From **9 imports** |
+| **The books** | **976 sales / $596.22** — 974 verified, 2 refused, 0 blocked. TG-LioN **473 / $329.65**, TG GET **358 / $266.22**, BOT - STAR **145 / $0.35**. By source: `buyer_history` 971, `app` 5. **0 sales without a sentence, 0 sold accounts naming no offer** — §210's two migrations have run here |
+| **Connected** | **1 account**, `+880 1611 345818`, default, authorised |
+| **Refused by Telegram** | **396 open quarantine items** — 394 `dead_session`, 2 `bad_sidecar`, **0 `orphan_session`** |
+| **Exits** | **398 proxy rows** |
+| **The record** | **2,946 buyer messages**, 715 incoming ones the parser still cannot read (price lists, mostly — §207's `reread_unparsed` looks at them every pass) |
+| **The worker** | 2,295 done, 5 dead, 1 pending, **2 leased** — and **1 account lease still held** with nothing running: the power-cut shape. §211's `recover_stale_leases` gives both back at the next startup |
+| **The machine** | 8 GB. One suite at a time, not beside the app, not beside a `vite build`: group 1 took 5:49 here against 3:16 on the 10th with the other project's app open |
 
-**Next, in order.** The build sequence in [`docs/TODO.md`](docs/TODO.md) is **finished — all 26
-steps**. What remains is not a phase:
-
-1. **Connect a Telegram account.** Nothing else on this list changes what the screen says: 3 ready
-   accounts, 0 sellers, and a page that says so in a banner. This is the block on selling here —
-   not the exits, which answer (288 of 292 `ok`).
-2. **The full `pytest -q` gate**, owed on both machines. Close the browser first. Adding the pytest
-   temp directory to Defender's exclusions would take it from ~25 minutes to ~9.
-3. **Merge `dev` into `main`** — 2 commits, plus §199 — and **purge the two leaked strings** from
-   history. Both are the operator's.
-
-[`TODO-NOW.md`](TODO-NOW.md) holds the step the current work is on.
+**Next, in order:** start the app (§211 and the scrub fix are in the tree, not in a running
+process), then *Sales → Reconcile* for §210's rebooking; the two items still open in
+[`TODO-NOW.md`](TODO-NOW.md) — no sellable stock, and the lanes under a real import.
 
 ---
 
@@ -17645,7 +17629,15 @@ afterwards without `retry_tried`, and that the transcript says why in the buyer'
 
 ---
 
-## §199 · The four actions reach a whole selection, the row menu keeps what is only its own, and *Ready* is a filter · 2026-09-10
+> **Numbering.** The four entries that follow were first headed §199–§202, colliding with
+> 199–202 above — sessions three hours apart sharing a number, and no 203 in the second series
+> at all. Renumbered on 2026-09-11 as **§203a–§203d**: they sit between 203 and §204 in time
+> and in this file, and nothing after them moves, so every §204+ reference in the commits and
+> the documents still holds. A commit message, PR #22/#23 or a document that cites §199–§202
+> for work dated **2026-09-10** means these four; cited for 2026-09-08/09 it means the entries
+> above.
+
+## §203a · The four actions reach a whole selection, the row menu keeps what is only its own, and *Ready* is a filter · 2026-09-10
 
 **Asked.** Four things, in the order they arrived. (1) On `?availability=sellable`, the selection
 bar's *More* should hold *change proxy · sign out · clear all data · sign out from all devices* —
@@ -17741,7 +17733,7 @@ server-side *which check is in the way* would need a new parameter and an index 
 
 ---
 
-## §200 · Worth says what a country is worth next, and a tie is named on both lines · 2026-09-10
+## §203b · Worth says what a country is worth next, and a tie is named on both lines · 2026-09-10
 
 **Asked.** On `?availability=sellable`, the **Worth** column shows the highest-paying buyer's
 name; show the **second-highest** too — *"and also when price are [same] then also need to show
@@ -17790,7 +17782,7 @@ removed, and evenness is not worth it.
 
 ---
 
-## §201 · A run files what it could not sell, and the tab bar reads as a ledger · 2026-09-10
+## §203c · A run files what it could not sell, and the tab bar reads as a ledger · 2026-09-10
 
 **Asked.** Two things, in three messages. (1) When a run sells automatically, read what the
 buyer replies and — after the workflow finishes — move each unsold number into the bucket its
@@ -17871,14 +17863,14 @@ clean · `vite build` clean · `ruff check` and `ruff format --check` clean.
 
 **Left open.** The 2FA bucket now fills from two different sentences, and the way out of it is
 the drawer's seven-day cloud-password reset one account at a time — there is no bulk *clear the
-password* to match the bulk actions §199 added. `reconciliation` reads the same events six
+password* to match the bulk actions §203a added. `reconciliation` reads the same events six
 -hourly and does **not** file outcomes; a refusal that only ever arrives outside a run still
 lands nowhere except the record. Both are worth a look once the buckets have a week of stock in
 them.
 
 ---
 
-## §202 · The Source column says what the buyer said · 2026-09-10
+## §203d · The Source column says what the buyer said · 2026-09-10
 
 **Asked.** On `/sales`, the **Source** column shows *buyer's chat*; show the buyer's actual text
 instead, in short form — *"if buyer verified then congrations text and also have refeused thens
@@ -18481,6 +18473,104 @@ is. The same folder run a second time reports 13 duplicates and leaves the stagi
 **empty** — that is the leak, demonstrated on the exit that would have hit every number in
 every re-import. The delivery copy came out unchanged (**B20**).
 
+## §210 — The hand sale nobody could see, and the buyer that actually had it
+
+*Written up on 2026-09-11 from commit `5c2225a` and the checkpoint in `TODO-NOW.md`. The
+session that built it committed the code and the checkpoint and never appended its entry
+here, so this file went from §209 to §211.*
+
+**Found by the operator**, 2026-09-10, on `/inventory?availability=sold` and `/sales`.
+`+584244951134` was sold by hand into **TG-LioN**, and in the drawer the operator picked
+**NewOne** by mistake. Confirmed against a snapshot of the live database: sale **943** — buyer
+NewOne, $1.20 (NewOne's own VE rate), quote 120, still pending; offer **1292** — `source=manual`,
+`seller_account_id` **NULL**; offer **1294** — `source=buyer_history`, buyer TG-LioN, quote 90,
+**no sale on it**; and TG-LioN's chat holding all three messages of the hand-over (out `+58…`,
+`Send Code`, the receipt at 06:42:36). Two things had gone wrong, and neither was the typo.
+
+**The sale was invisible.** `manual_sales.record` never set `offer.seller_account_id`, so a
+hand sale is traceable to no account — and `/sales` follows the connected account, where
+`earned_here` and `earned_by` deliberately exclude exactly that. The operator went to look for
+a number they had just sold and it was on no option the page offers, *All Accounts* included.
+A hand-over goes out through the Telegram this app is signed in as; `sellers.connected_account`
+is now the one rule that names it, and `hand_sale_watch._seller` delegates to the same one so
+the watch and the books cannot disagree about whose Telegram it went through. Stamped on the
+reservation at `start`, filled at `record` only if still blank.
+
+**The books could not be corrected.** Every lookup in `reconciliation._apply` is scoped to the
+buyer *our row* names — `_find_sale(buyer.id, …)`, `_find_offer(buyer.id, …)` — so TG-LioN's
+own receipt could not reach a sale filed under NewOne. It did what it does for a number it has
+never seen: wrote a second offer, same phone, same minute, no sale on it. The books held one
+sale naming a buyer with no record of the number and one offer naming the buyer that has all
+of it.
+
+**A sale moves now** — `_mistaken_hand_sale` and `_rebook` — and every one of six conditions
+has to hold, because moving a sale moves money between two buyers' ledgers: the message in
+hand **proves possession** (`REBOOKING_PROOF`: the code request, the receipt, the credit, or a
+verdict reached after signing in — never a refusal to take the number) and is **not from long
+before the sale** (`REBOOK_LEEWAY`, one day, against the copy-of-a-number case **D41**
+creates); this buyer has **no sale for the number already**; **exactly one** open hand sale is
+a candidate; it was **recorded by hand**, on the sale and on its offer; it is **still open**,
+no credit and no refusal; and the buyer named on it has **never mentioned the number**, in its
+own chat or on any other offer. The price the operator typed is left alone — **B19**, and the
+credit settles it through a `SaleAdjustment` like every other price disagreement. The quote
+moves, because a quote is a claim about what *this* buyer advertises and the one on the row was
+read off the wrong buyer's list. The reconstructed offer this bug wrote is folded; a run's own
+offer is not. Every move is `sale.buyer_corrected` in the audit, with both buyer keys.
+
+**Reaching the rows already written.** A message is applied once — `reconciled_at` — and the
+receipt that proves this was read six hours before the fix existed, so the fix would have
+repaired every mistake but the one the operator was looking at. `reopen_mistaken_hand_sales`
+unapplies exactly the messages naming a number whose hand sale is filed under a buyer with no
+record of it, and the ordinary pass applies them again through the one implementation rather
+than a second one written to reach old rows. It runs at the top of `reconcile_from_record`,
+beside §207's `reread_unparsed`.
+
+**Two more, found while reading the same rows.** A run sale recorded no sentence: `settlement`
+wrote `raw_price_line=None` while the buyer's receipt sat in that offer's transcript, so *Buyer
+said* read **nothing recorded** on three of the four numbers sold on 10 September — the fourth
+only spoke because it was sold by hand with a note typed in. `_what_the_buyer_said` reads the
+transcript now; the RECEIVED branch fills a blank sale too; and the credit **replaces** the
+receipt in `_finalize_sale`, because that column asks what the buyer's word about this number
+*is* rather than what it first was. And `accounts.sold_offer_id` was never set by a hand sale,
+though settlement and reconciliation have both set it since P3 —
+`inventory.record_manual_sale_state` sets it. Two migrations fill what the record already held
+and only that, conservative the same three ways as `f1a5b3c07e64`: `a3f6d20b8c41` (the
+sentence, from the offer's own transcript) and `b7c5e91a04d2` (`sold_offer_id`, from the sale).
+
+**The screens, as the operator asked.** The **Note** column comes off the Sold tab — a note is
+for an account you still hold and still have to decide something about (§144); `notes` is
+untouched underneath, still in the drawer and the CSV. The sale columns read **Verified · Sold ·
+Window · Buyer said**, so the clock and the moment it started are next to each other instead of
+four columns apart. *pending* becomes **waiting** on both screens — the pill, the tile, the
+slice control and the toasts; the API's `status=pending` is a contract and is untouched. And
+the receipt gets a word of its own, **account received**: it had fallen to the fallback, which
+sliced TG-Lion's sentence at 22 characters and left the operator's screen reading *"Account
+Received compl"*.
+
+**The second one — `+447368218319`.** The fix found a mistake the operator had not seen: four
+hours later, the same shape. The drawer opened at 10:43:37, the login code was read at
+10:43:46, TG-LioN's receipt landed at 10:43:57, and at 10:44:46 the sale was recorded to **TG
+GET**, which has never mentioned the number in its own chat. Run 22's own offer to TG-LioN
+(1297) was aborted before contact on a proxy failure and stays on the books as the failed
+attempt it was; the rebooking moves the sale to TG-LioN with the rest.
+
+**Tested.** `test_the_buyer_who_actually_received_it.py` — 23 on the two faults; 4 that read
+the column order and the vocabulary out of the browser's own source
+(`test_the_sold_tab_is_ordered_as_the_operator_reads_it.py`) so neither can drift back; 2 on
+the settlement sentence (`test_p3_settlement.py`) and 2 on the receipt's word
+(`test_the_source_column_says_what_the_buyer_said.py`). Neighbouring files: 25 settlement, 22
+said-column, 69 reconciliation, 119 across sales, manual sales and inventory.
+
+**Rehearsed on a snapshot of the live database.** 949 sales, $574.12, 942 verified, 2 refused,
+0 adjustments — every one unchanged. What moved: NewOne −1 sale (−$1.20), TG GET −1 (−$0.40),
+**TG-LioN +2 (+$1.60)**; offers 1299 → 1298 (offer 1294 folded); sales with no sentence 6 → 0;
+sold accounts naming no offer 1 → 0. A second pass rebooked nothing, so it settles. Both
+numbers land on `/sales` under the connected account.
+
+**Left open on the day.** The migrations ran on the live database at the 17:14 restart
+(`schema.upgraded revision=b7c5e91a04d2` in `run.logs`). The rebooking itself needs a reconcile
+pass on a process that carries the fix: restart the app, then *Sales → Reconcile*.
+
 ## §211 — The run that opened a second client on a number somebody else was already on
 
 **Found by the operator**, 2026-09-10, on `/inventory?availability=sellable`. They started an
@@ -18595,3 +18685,73 @@ written.
 Three existing test doubles of `settlement.settle` were updated for the new keyword — the spy in
 `test_a_run_looks_after_itself.py` and two in `test_a_run_counts_as_it_goes.py` mirror the real
 signature and pass it through.
+
+
+## §212 — The pulled code, verified end to end, and `dev` retired · 2026-09-11
+
+**Asked.** The operator pulled `dev` and `main` onto this machine — "lots of code" — and asked
+for all of it to be verified, any duplicate, bug, error or gap fixed, and then `dev` deleted so
+that only `main` remains.
+
+**What "all of it" was.** `git diff main dev` was empty: every PR through #24 is merged, and
+`main` is `dev` plus merge commits. The code nobody had finished checking was PR #24 — §207 to
+§211, 36 files, +3,843/−283 — because both §210 and §211 were committed at the operator's
+request with the full suite part-way through, and two of its batches (files 25–36 and 49–60)
+were killed for memory with no summary line. Everything before it had come back **1,795
+green** on the 10th.
+
+**The suite, run to the end.** `run_suite_chunked.py` over the pulled tree, the two small
+`python.exe`s of the other project's app open beside it and nothing else: **1,856
+passed, 5 skipped, all six groups green.** Slower than the 10th — group 1 took
+5:49 against 3:16 — which is the machine, not the tests. `ruff check`, `ruff format --check`
+and `scan_secrets.py --tracked` clean; `npm run build` clean, run only after the suite,
+because 0.84 GB was free and a `vite build` beside a pytest group is how a batch gets killed.
+Alembic: 55 revisions, one head `b7c5e91a04d2`, no `down_revision` used twice.
+
+**The code, read.** Every server file PR #24 touched and every web file, against the questions
+a reviewer would ask of each change. What was checked and held: `EventKind` is a `StrEnum`, so
+`reopen_mistaken_hand_sales`' `str(kind)` filter matches the stored value rather than
+`EventKind.SOLD`; the engine sets `PRAGMA foreign_keys=ON`, so folding a stray reconstructed
+offer cascades its transcript rather than orphaning it; `Importer()` is built per task, so the
+credentials borrowed for a rebuilt sidecar are per delivery and two imports cannot share them;
+`data/inbox` is created at startup and scanned by nothing, so staging a rebuilt sidecar there
+cannot start an import; `recover_stale_leases` is called once, in `lifespan`, before the
+worker, so clearing every account lease is safe; `claim_one` only consults `busy_accounts` for
+a task that names an account; a run's `settle` renews the run's own hold and its `finally`
+does not release it; `settle` binds `owner` before the only `try` that gives it back. One
+thing noted and left: `settle`'s hold is released only around step 4, so a failure in the
+archive step leaves it standing for at most three minutes, and a retry under the same owner
+name re-takes it. **No functional fault found.**
+
+**What was wrong, and fixed.**
+
+* **The scrub's username step** (`TODO-NOW` item 2, filed in §208). `UpdateUsernameRequest("")`
+  on an account with no username raises `UsernameNotModifiedError`, so the first real *Clear
+  all data* filed itself as *incomplete* over a step with nothing to do — and most registrator
+  stock has no username. The adapter now looks first (`get_me().username`), the shape
+  `photos()` already had, and treats the error itself as the account already being where the
+  step leaves it. `test_a_clear_with_no_username_is_not_a_failure.py` — three tests driving
+  the real adapter's `scrub` with a stub client, because the fake never modelled the error.
+* **§210 had no entry in this file.** Commit `5c2225a` touched `TODO-NOW.md` and not
+  `SESSION.md`, so the record went from §209 to §211. Written now, from the commit message
+  and the checkpoint, and it says so in its first line. **D77** records its rebooking rule —
+  six conditions, all required — which had no decision either.
+* **Two §201s** (item 4). The second series `## §199`…`## §202` is now **§203a–§203d**, sitting
+  between `## 203` and `## §204` where it belongs in time. Nothing after it moved, so every
+  §204+ reference in the commits and the documents still holds; the three `docs/UI-UX.md`
+  references and one in-file reference were updated, and a note above `## §203a` says which is
+  which for anything that still cites the old numbers.
+* **Stale counts.** `README.md` said 1,806 tests across 162 files, `docs/TECHNOLOGY.md` said
+  1,359 across 113, `docs/DECISIONS.md`'s head said 41 migrations. All read from the tree now.
+
+**Nothing duplicated.** The one duplication the diff might have introduced — a second rule for
+whose Telegram a hand sale goes through — is the one §210 removed (`hand_sale_watch._seller`
+delegates to `sellers.connected_account`). No test file is duplicated by name or by subject.
+
+**`dev` deleted**, `git branch -d dev` and `git push origin --delete dev`, after this session's
+commit was on `main` and pushed. The default branch on GitHub was already `main`.
+
+**Left open.** The app is not running: §211 and the scrub fix are in the tree, not in a
+process, and §210's rebooking still needs a reconcile pass under a process that carries the
+fix. One account lease and two task leases are standing in the database with nothing running —
+the power-cut shape — and startup gives them back.

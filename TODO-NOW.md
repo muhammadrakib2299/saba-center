@@ -9,31 +9,48 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ---
 
-## Where this stands — 2026-09-10, afternoon
+## Where this stands — 2026-09-11
 
-**§200–§206 are on `main`** — PR #23 merged, `dev` was 0 commits ahead when this session began.
-The two items this file owed on arrival are both closed: the PR landed, and **a Telegram
-account is connected** (`+880 1611 345818`, "Md. Rakib", default, syncing).
+**Everything is on `main`, and `main` is the only branch.** PR #24 (§207–§211) was merged on
+the 10th; the operator pulled it here on the 11th and asked for the pulled code to be verified
+end to end, anything wrong fixed, and `dev` deleted. That is §212, and it is done:
 
-**Baseline before today's work:** `run_suite_chunked.py` — **1,795 passed, 5 skipped, green**.
+* **The full suite completed over the pulled tree** — the check §210 and §211 were owed.
+  `run_suite_chunked.py`: **1,856 passed, 5 skipped, all six groups green**,
+  including the twenty-four files whose two batches were killed for memory on the 10th. Plus
+  **3 new** this session, run on their own. **1,859 tests across 168 files.**
+* `ruff check`, `ruff format --check`, `scan_secrets.py --tracked` clean; `npm run build`
+  (`tsc -b && vite build`) clean. Alembic: **55 revisions, one head `b7c5e91a04d2`**,
+  no forked `down_revision`.
+* **PR #24's code was read line by line** — `reconciliation`, `settlement`, `selling`,
+  `worker`, `verification`, `importing`, `manual_sales`, `sellers`, `hand_sale_watch`,
+  `inventory`, both migrations, and the six web files. **No functional fault found.** What was
+  checked and held: `EventKind` is a `StrEnum`, so the reopen query's `str(kind)` filter
+  matches the stored value; `PRAGMA foreign_keys=ON`, so folding a stray reconstructed offer
+  cascades its transcript; `Importer()` is built per task, so the borrowed credentials are per
+  delivery; `data/inbox` is created at startup and scanned by nothing; `recover_stale_leases`
+  runs once, at startup, before the worker; `claim_one` leaves tasks with no `account_id`
+  alone; a run's `settle` renews the hold and never releases it.
+* **Fixed:** the scrub's username step (`[!]` item 2 below — done); `SESSION.md`'s two §201s
+  (item 4 — done, the second series is **§203a–§203d**); **§210 had no entry in `SESSION.md`**
+  at all — the session that built it committed the code and this checkpoint and never
+  appended the record — written now, from the commit and this file; **D77** records §210's
+  rebooking rule, which had no decision; stale test counts in `README.md` and
+  `docs/TECHNOLOGY.md`; `docs/DECISIONS.md`'s head line said 41 migrations.
+* **`dev` is deleted**, locally and on `origin`. It was level with `main` (`git diff main dev`
+  empty). From here, commit to `main`.
 
-**This session built §207 (money), §208 (UI), §209 (the missing sidecar), §210 (the hand
-sale nobody could see) and §211 (the run that dialled a number somebody else was on).**
+**Live data on this machine, read read-only from `data/app.db` on 2026-09-11 (app not
+running):** 388 accounts — **2 sellable**, 50 sold, 2 unverified, 334 quarantined. **976 sales /
+$596.22**, 974 verified, 2 refused; TG-LioN 473 / $329.65, TG GET 358 / $266.22, BOT - STAR 145
+/ $0.35; `app` 5, `buyer_history` 971. **No sale without a sentence, no sold account without
+its offer** — §210's migrations ran. One connected account (`+880 1611 345818`, default).
+Quarantine: 394 `dead_session`, 2 `bad_sidecar`, **0 `orphan_session`**. 398 exits, 9 imports.
+Queue: 2,295 done, 5 dead, 1 pending, **2 leased and 1 account lease left standing** — the
+power-cut shape §211 guards; both are given back at the next startup.
 
-* All four are **committed and pushed** — `144f6db`, `934dbe2`, `f4ba766`, `63ab3d2`,
-  `5c2225a`. `dev` is level with `origin/dev`. Suite after §208: **1,800 passed, 5 skipped**.
-* `[!]` **§210 was committed at the operator's request while the full suite was still
-  running** over that tree. Green on everything run directly: its own 23 + 4 new, 25
-  settlement, 22 said-column, 69 reconciliation, 119 across sales, manual sales and inventory;
-  `ruff`, `ruff format` and the secret scan clean. **The full run is the outstanding check** —
-  if it turns anything up it lands on top of `5c2225a`.
-
-The operator also asked about the shared numbers mid-session. That one needed no code — it is
-a switch, answered below.
-
-**Then they ran an automatic run and it failed on a lock.** That is §211, at the end of this
-file, and it is the one thing in this session that could have *lost an account* rather than
-merely mis-reported one.
+`[!]` **The app is not running.** Start it to pick up §211 and the scrub fix; then *Sales →
+Reconcile* runs §210's rebooking (it needs a process that carries the fix).
 
 ---
 
@@ -291,31 +308,24 @@ read is in flight, wait for it before starting a run.
 
 ## Next, when the work resumes
 
-- [~] **1 · §209 is committed and pushed** — `63ab3d2`, `dev` is level with `origin/dev`.
-      The final full suite is still running over exactly that tree; **the PR is not opened
-      until it comes back green.** Pre-commit ran the secret scan, `ruff format --check` and
-      `ruff check`: all clean.
-      The run before it came back **1,808 passed, 5 skipped** with a single failure —
-      `test_api.py`'s import flow, since fixed and re-run green — and every other group green,
-      `test_p6` included. Next, on green: **PR `dev` → `main`**, carrying §207, §208 and §209.
-- [ ] **2 · `[!]` The scrub's username step.** The first real *Clear all data* ran today and
-      files itself as *incomplete* over a step that did nothing wrong:
-      `UpdateUsernameRequest(username="")` on an account with **no username** raises
-      `UsernameNotModifiedError`. Most registrator stock has no username, so most clears will
-      report this. `photos()` two functions above already has the shape — look first, return
-      early. Filed in `docs/TODO.md`. **Small.**
-- [ ] **3 · `[!]` No sellable stock.** 2,256 accounts: 2,200 set aside, 51 sold, 5 locked 2FA.
-      The 09 Sept delivery (`TG-2FA-03-84-07-SEPT-26`, 1,533 pairs) came back **1,484 dead, 42
-      unreachable, 0 alive**. Telegram answered, so this is the stock, not the exits.
-- [ ] **4 · `[!]` `SESSION.md` has two §201s.** The numbering collided on 2026-09-10 —
-      `## 197`…`## 203`, then `## §199`…`## §202`, then `## §204`. Every cross-reference
-      written from here is ambiguous until it is settled. Filed in `docs/TODO.md`.
+- [x] **1 · §209 is on `main`** — PR #24 merged 2026-09-10; the full suite over it came back
+      green on 2026-09-11 (above).
+- [x] **2 · The scrub's username step** — done 2026-09-11. The adapter looks first
+      (`get_me().username`) and returns early when there is nothing to clear, and treats
+      `UsernameNotModifiedError` as the account already being where the step leaves it.
+      `test_a_clear_with_no_username_is_not_a_failure.py` drives the real adapter's `scrub`
+      with a stub client.
+- [ ] **3 · `[!]` No sellable stock.** 2 sellable of 388 here. The 09 Sept delivery
+      (`TG-2FA-03-84-07-SEPT-26`, 1,533 pairs) came back **1,484 dead, 42 unreachable, 0
+      alive**. Telegram answered, so this is the stock, not the exits.
+- [x] **4 · `SESSION.md` has two §201s** — settled 2026-09-11: the second series is
+      **§203a–§203d**, nothing after it moved, and a note above `## §203a` says which is which.
 - [ ] **5 · Watch the lanes under a real import** (from §204) — everything in it is still
       proved only against fakes.
-- [ ] **6 · From §200:** NewOne's selling path, routing on `high_freeze_risk`, the per-country
-      verification delays, `GET /dashboard`.
-- [ ] **7 · Still open on screens:** the Dashboard scrolls (the one UI area not chosen today);
-      the account drawer's twelve sections want tabs.
+- [ ] **6 · From 200 (2026-09-09, the BOT - STAR price list):** NewOne's selling path, routing
+      on `high_freeze_risk`, the per-country verification delays, `GET /dashboard`.
+- [ ] **7 · Still open on screens:** the Dashboard scrolls (the one UI area not chosen on the
+      10th); the account drawer's twelve sections want tabs.
 
 ## Owed to the operator
 
@@ -328,19 +338,6 @@ against 63 sold.
 every scope off for a read-only one. Shown once, stored as a hash. Nothing on the network can
 reach it; the loopback guard applies to keys as it does to the browser.
 
-**Last saved** 2026-09-10, evening. §207–§211 are committed and pushed on `dev`, through
-`ed65884`, and `dev` is level with `origin/dev`. The app is **not running** — nothing is on
-:8765 — so **restart it** to pick §211 up.
-
-`[!]` **§211 was committed at the operator's request with the full suite part-way through.**
-Green on everything that ran: its own 16, plus batches 1–2, 4, 6, 7 and 8 — **763 tests, no
-failures** — and `ruff check`, `ruff format --check` and the staged secret scan all clean.
-**Two batches were killed with no summary line, not failed**: files 25–36 and 49–60. That is
-memory, not a red test — another project on this machine (`Saba Center/saba-mobela`) was
-running its own test processes at the same time, and the chunked runner exists because a
-single long pytest already outgrows this box. **Owed: re-run those twenty-four files alone.**
-Six of them touch selling or settlement and are the ones to look at first —
-`test_a_number_that_did_not_sell_lands_where_the_buyer_put_it`,
-`test_a_number_the_buyer_already_has_moves_on`, `test_a_receipt_is_not_a_reply_nobody_read`,
-`test_a_refusal_after_the_handover_is_read`, `test_a_refused_sale_is_not_money`,
-`test_a_refused_sale_stops_being_pending`.
+**Last saved** 2026-09-11. §212 is committed on `main` and pushed; `dev` is gone. The app is
+**not running** — nothing is on :8765 — so **start it** to pick §211 and the scrub fix up, then
+*Sales → Reconcile* for §210's rebooking.

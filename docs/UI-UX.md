@@ -243,7 +243,7 @@ so two stamps became **four lines**, and four lines set the height of every row 
 The date and the age are the two an operator scans a list for; `12:30` is the one you ask about
 a single account, which is what a tooltip is. The column is still the **150px** it always was.
 
-**Worth is what it is worth now, and what it is worth next** — two lines (2026-09-10, §200, at
+**Worth is what it is worth now, and what it is worth next** — two lines (2026-09-10, §203b, at
 the operator's request), in a **168px** column:
 
 ```
@@ -266,7 +266,7 @@ then $0.90  TG_Lion
   what §182 actually bought — and the next price sits under them in smaller, fainter type. Two
   lines, not three, and **only when there is a next price**: a country with one buyer stays one
   line high. On this installation that is 205 countries of 242 that draw the second line.
-* **A tie is named on both lines** (§200). `runnerUp` was a single offer, so a second place
+* **A tie is named on both lines** (§203b). `runnerUp` was a single offer, so a second place
   shared by two buyers showed one of them and hid the other — the same lie the first line had
   been fixed for, one price down, on **30 of the 242** priced countries here. It is `runnersUp`
   now: every buyer at the second price, `·`-joined, with its own `=`.
@@ -509,7 +509,7 @@ the button described one of them (§138). A number already waiting for a re-prox
 twice.
 
 State quick-tabs sit above the table with live counts, and they read **left to right as the
-life of a number** (2026-09-10, §201, at the operator's request):
+life of a number** (2026-09-10, §203c, at the operator's request):
 **Active Stock · [Unverified] · [2FA] · [Held] · [Offered] · Sold · [Banned] · [Frozen] ·
 [Dead] · [Deleted] · [Waiting] · [Duplicate] · [Set aside] · All**.
 

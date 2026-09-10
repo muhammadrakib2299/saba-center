@@ -6,7 +6,7 @@ the reason, what it costs, what would overturn it.
 All **Accepted**. P0–P7 are shipped and the automated path has sold: **17 accounts** offered,
 handed over, signed out and settled by live runs against real buyers on 2026-09-01–02, worth
 **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not).
-41 migrations, schema head `f2a9c4d7e1b3`; the test count is in `README.md`.
+55 migrations, schema head `b7c5e91a04d2`; the test count is in `README.md`.
 
 ---
 
@@ -2228,3 +2228,54 @@ session file now says so.
 **Cost:** one more thing a run can stop on, and one more reason a background task waits. Both
 are visible and both name who to wait for. **Reconsider if:** an account ever needs two live
 clients on purpose — it does not today, and the file format is the reason, not the policy.
+
+### D77 — A hand sale moves to the buyer whose own chat proves it received the number
+
+*2026-09-10, from `/sales`: `+584244951134` sold by hand, recorded to **NewOne** from the
+drawer's buyer list by mistake, received and receipted by **TG-LioN**. Recorded here on
+2026-09-11 from the code and the §210 entry; the session that built it wrote no decision.*
+
+**What happened.** Every lookup in `reconciliation._apply` is scoped to the buyer *our row*
+names, so TG-LioN's own receipt could not reach a sale filed under NewOne. Reconciliation did
+what it does for a number it has never seen: it wrote a second, reconstructed offer beside the
+sale. The books then held one sale naming a buyer with no record of the number and one offer
+naming the buyer that had all of it — and the sale was on no page the operator could reach,
+because a hand sale named no `seller_account_id` and `/sales` follows the connected account.
+
+**The choice.** The books correct themselves from the buyer's own words, under six conditions
+that must all hold, because moving a sale moves money between two buyers' ledgers:
+
+1. **The message proves possession** — the code request, the receipt, the credit, or a verdict
+   reached after signing in (`REBOOKING_PROOF`). A refusal to *take* the number (*country
+   full*, *already registered*, *send the password*) proves the opposite and moves nothing.
+2. **It is not from long before the sale** (`REBOOK_LEEWAY`, one day). A number Telegram
+   refuses comes back on the next import (**D41**); a receipt from weeks earlier is about a copy
+   that has already gone.
+3. **This buyer has no sale for the number already** — `sales` is unique on (buyer, phone), and
+   a buyer that already holds it on its own books settles the question.
+4. **Exactly one open hand sale is a candidate.** Two, under two buyers, is a number that
+   appears sold twice, not a dropdown mistake.
+5. **Recorded by hand**, on the sale and on its offer. A run offers to the buyer it ran against;
+   there is no field for a person to get wrong, so a sale the app made is never re-filed.
+6. **The named buyer has never mentioned the number**, in its own chat or on any other offer.
+
+What moves: the sale, its offer and the quote — a quote is a claim about what *this* buyer
+advertises. What does not: the price the operator typed (**B19** — the credit settles it through
+a `SaleAdjustment`) and a run's own offer. The reconstructed offer this bug wrote is folded.
+Every move is `sale.buyer_corrected` in the audit, naming both buyers.
+
+**Reaching what was already read.** A message is applied once (`reconciled_at`).
+`reopen_mistaken_hand_sales` unapplies exactly the messages naming a number whose hand sale is
+filed under a buyer with no record of it, and the ordinary pass applies them again through the
+one implementation. It settles: the candidate disappears the moment the sale moves.
+
+**And a hand sale names its account.** `sellers.connected_account` is the one rule for whose
+Telegram a hand-over went through; `manual_sales` stamps it on the reservation and
+`hand_sale_watch` reads the same rule, so the watch and the books cannot disagree.
+
+**Cost:** one more query per applied message of a proving kind, and a rule that moves money
+without a person — bounded by the six conditions above, every move audited, and rehearsed on
+the live record before it ran there (two sales moved, none un-verified). **Reconsider if:** a
+buyer ever legitimately mentions a number it did not receive, or the drawer stops letting a
+person pick the buyer — then the rule has nothing to correct and should be retired rather than
+kept.

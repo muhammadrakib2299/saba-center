@@ -7,7 +7,8 @@ dated entries in `SESSION.md` are the record of what was done and why.
 
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator
 
-Last updated: **2026-09-10, afternoon.** §209 — **a `.session` with no `.json` is rebuilt and
+Last updated: **2026-09-11.** §212 — **the pulled code verified, and `dev` retired**: the full chunked suite ran to the end over §207–§211 for the first time — **1,856 passed, 5 skipped, every group green** — with `ruff`, the format check, the secret scan and the web build clean; PR #24's server and web diffs were read line by line and no functional fault found. Two filed items closed (the scrub's username step, the two §201s), §210 was written into `SESSION.md` where the session that built it never appended it, D77 records its rebooking rule, and `dev` was deleted locally and on the remote: **`main` is the only branch now**, and work commits to it directly.
+§209 — **a `.session` with no `.json` is rebuilt and
 asked**: import #11 shelved `+584149155064` as *broken · sidecar missing* while 297 numbers sat
 in the same queue, each a good Telethon session waiting for a registrator file that was never
 coming. A lone session now borrows its delivery's own API credentials — api_id `6` is ~90% of
@@ -1381,29 +1382,23 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
 
 ### From the first real *Clear all data*, 2026-09-10
 
-- [ ] **A username that is already empty reports the clear as incomplete.** The first live
-      scrub ran today at 12:40 local on `+584244951134` — the account hand-sold to NewOne three
-      minutes later — and every step of it worked. It is filed as `account.scrub_incomplete`,
-      *"could not do: username"*, because `telethon_gateway` calls
-      `UpdateUsernameRequest(username="")` unconditionally and Telegram answers
-      **`UsernameNotModifiedError: The username is not different from the current username`**
-      when there is no username to clear. Most registrator stock has none, so most clears will
-      report a failure that did not happen — and this is the one step of the pass whose
-      failure the operator cannot check by eye. `photos()`, two functions above, already has
-      the shape: read first, return early when there is nothing to do. The rest of that report
-      is correct, including `sessions_too_young_until` — Telegram's one-day rule, reported and
-      rightly not counted as a failure. **Small**, and the fake never modelled the error, which
-      is why 1,795 green tests did not have it.
+- [x] **A username that is already empty reports the clear as incomplete** — done
+      2026-09-11. The adapter's `username` step looks first (`get_me().username`) and returns
+      early when there is nothing to clear — the shape `photos()` already had — and treats
+      `UsernameNotModifiedError` itself as the account already being where the step leaves it.
+      Three tests drive the real adapter's `scrub` with a stub client that answers the way
+      Telegram does (`test_a_clear_with_no_username_is_not_a_failure.py`), because the fake
+      never modelled the error, which is why 1,795 green tests did not have this.
 
 ### The record of this build has two §201s
 
-- [ ] **`SESSION.md`'s numbering collided on 2026-09-10.** Sections run `## 197` … `## 203`,
-      and then restart at `## §199` … `## §202` before jumping to `## §204` — so *§201* names
-      two different sessions three hours apart, *§199*, *§200* and *§202* likewise, and there
-      is no `§203` in the second series at all. `TODO-NOW.md` cites "§201–§203" meaning the
-      first series and this file cites both. Nothing is lost, but every cross-reference written
-      from here on is ambiguous until it is settled. Cheap now, expensive once anything else
-      cites it. *Renumber the second series, or date-qualify every reference.*
+- [x] **`SESSION.md`'s numbering collided on 2026-09-10** — settled 2026-09-11. The second
+      series `## §199` … `## §202` is now **§203a–§203d**, between `## 203` and `## §204` where
+      it belongs in time; nothing after it moved, so every §204+ reference in the commits and
+      in this file still holds. The three `docs/UI-UX.md` references to the second series
+      (§200 → §203b, §201 → §203c) and the one inside `SESSION.md` were updated, and a note
+      above `## §203a` says which is which for anything that still cites the old numbers.
+      The first series (197–203, dated 2026-09-08 to 10) keeps its numbers.
 
 ### From the first live run (SESSION §105)
 

@@ -640,7 +640,22 @@ class TelethonAccountSession:
             await self._client(functions.account.UpdateProfileRequest(last_name="", about=""))
 
         async def username() -> None:
-            await self._client(functions.account.UpdateUsernameRequest(username=""))
+            # Look first, the way `photos()` above does. `UpdateUsernameRequest(username="")`
+            # on an account that has no username raises `UsernameNotModifiedError` — Telegram
+            # saying nothing changed — and most registrator stock has none, so the first real
+            # *Clear all data* (2026-09-10) filed itself as *incomplete* over the one step of
+            # the pass whose result the operator cannot check by eye. Nothing to clear is the
+            # step having nothing to do, not the step failing.
+            me = await self._client.get_me()
+            if not (getattr(me, "username", None) or ""):
+                return
+            try:
+                await self._client(functions.account.UpdateUsernameRequest(username=""))
+            except errors.UsernameNotModifiedError:
+                # Gone between the look and the call, or a shape `get_me` reports and the
+                # request will not touch. Either way the account ends with no username, which
+                # is what this step promises.
+                return
 
         async def contacts() -> None:
             got = await self._client(functions.contacts.GetContactsRequest(hash=0))

@@ -17955,3 +17955,210 @@ rather than the buyer's raw sentence, because that is what `services/refusals` s
 **0** refused sales on this installation, so nothing has exercised it yet; when one lands, the
 buyer's verbatim line is one field away in `buyer_messages` and worth carrying if the reading
 reads thin.
+
+
+---
+
+## §204 — Two workflows at the same time: the queue runs in lanes (D74)
+
+**What the operator asked for**, 2026-09-10: *"I need at same time our system can do both things
+at the same — like user imports numbers workflows running, also user run the automatically
+selling workflows. I need this. Also add load balancer features in this project."*
+
+**It could not, and none of it was a safety decision.** `worker.loop` claimed a **batch**,
+`gather`ed it, and claimed nothing more until every task in that batch had finished:
+
+* `import_path` is not in `PARALLEL_KINDS`, so while an import ran the loop claimed **nothing at
+  all**. A run pressed during an import never began.
+* Reverse the order and it is the same wall from the other side. `sell_run` *is* in
+  `PARALLEL_KINDS`, and it is minutes of buyer conversation, so it held the batch window open
+  and an import queued behind it waited for the buyer to stop talking.
+
+Both directions blocked, because the queue had one door. The same flaw wasted slots *inside* a
+batch: three verifications finishing in four seconds sat idle until the fourth one's 45-second
+timeout expired.
+
+**What was built.** `app/server/lanes.py` — seven named lanes, one width each, every task kind
+in exactly one of them (asserted; a handler with no lane is a red test). `worker.loop` now fills
+lanes rather than a batch and waits on `FIRST_COMPLETED` rather than `gather`.
+
+The property that matters is a negative one: **a full lane contributes no kinds to the claim.**
+An import beginning while four hundred verifications are queued is not a priority that happens
+to work out — it is head-of-line blocking being structurally absent. Claiming itself is
+unchanged: one short write, `claim_one`'s account guard (**B23**), the same leases. A fill claims
+several tasks in one transaction so a task flushed as `leased` early in it is visible to the
+account guard later in it.
+
+`backup` and `purge_sessions` are an **exclusive** lane, and it is a *drain*: new work stops
+being admitted, the lanes empty, then it runs alone. Waiting for a gap is a different thing — on
+a busy installation a gap never comes.
+
+**The load balancer** (`services/balancer.py`). A width is a ceiling; three scarce things decide
+what is used:
+
+* **Connected accounts.** `run_offers` refuses a second run per account, so claiming four runs
+  with two free meant two `run.seller_busy` failures and a backoff. Capped now — *and only while
+  accounts exist*: with none connected the run is let through to be refused by name, because
+  *"Connect one in Profile first"* is actionable and a spinner that never resolves is not. That
+  case is its own test; a balancer that held a run for ever would have rebuilt the silence
+  `test_a_run_does_not_queue_behind_an_import` was written about.
+* **Exits.** `verify_per_exit` (2) per exit row. A crowded exit is **stepped over**, never
+  blocked.
+* **Flood waits.** Caught in the worker's own failure path now. The task is deferred past
+  Telegram's own figure (a wait is not an attempt — it used to burn 2s/4s/8s and die inside a
+  517-second wall) and the lane is **halved**, widening back one slot at a time: AIMD.
+
+**Two things had to be fixed first, and both were live bugs.**
+
+* **`_seller_lock` protected nobody.** It hung off the running event loop; `worker._call` gives
+  every task its own loop in its own thread, so every task got a *private* lock. The old test
+  could not see it — it ran both readers inside one loop, which is the one case the scheduler
+  already kept apart. Now a process-wide `threading.Lock`, acquired off the loop, with a
+  30-second wait: a run holds its account for the whole run, so a watcher that *waited* would
+  hold a worker thread for half an hour and then do stale work. Failing is a retry.
+* **The thread pool was narrower than the lanes.** `asyncio.to_thread` reaches for
+  `min(32, cpu + 4)`; the default widths total thirteen. The lanes would have been configured
+  wide and silently narrow, with tasks queued inside an executor no screen can see. Sized from
+  the lanes at startup.
+
+**One cost is paid rather than hidden.** With one connected account a price pass and a run now
+want the same session file, and the run holds it for its whole length. Under the old scheduler
+the pass waited in the queue; under the lanes it is claimed, meets the lock, and would have been
+a *failure* — attempt burned, 2s/4s/8s, dead task, a notice on the bell. The outcome was always
+"no prices until the run ends", so the only thing that would have changed is a column of red
+where there was a quiet wait. `SellerBusyError` is deferred in the worker (90s, the attempt given
+back) and `price_sync` finishes such a pass as **completed with a skip**. Found by reading the
+new lane table against the eleven `open_seller` call sites rather than by a test — no test
+exercises a live run and a price pass at the same moment, which is worth saying plainly.
+
+**On screen.** `GET /lanes` and a Lanes tab, built around the question the Scheduled-work tab
+could not answer: *idle because there is nothing to do, or idle because something is in the
+way?* Hence *Queued* (due now) apart from *Later* (a deferred retry, a flood wait being sat out),
+**Done/h** to separate *busy* from *moving*, and the balancer's reason printed in words.
+
+**One existing test now asserts the opposite of what it did.**
+`test_a_serial_kind_queued_behind_a_parallel_one_waits_its_turn` said a price pass must wait for
+a run to end. That guarantee moved from the scheduler onto the resource — where the file's own
+docstring always said it belonged — so the test is rewritten as
+`test_a_price_pass_runs_beside_a_run_instead_of_after_it`. It also had a bug worth noting: it
+keyed spans by kind in a dict, and the scheduler enqueues its own `sync_price_channels` at
+startup, so the second one to run overwrote the span being asserted on.
+
+**New tests:** `test_two_workflows_run_at_the_same_time.py` (9) and
+`test_the_queue_spreads_the_load_it_is_given.py` (8). Overlap is asserted as *overlap* — a later
+task began before an earlier one ended — never as elapsed time, which is a proxy that fails on a
+loaded runner and teaches people to re-run.
+
+---
+
+## §205 — Another project can read this one: API keys (D75)
+
+**What the operator asked for**, in the same sitting: *"Update all the APIs, review if any APIs
+we missed to create then also build them, because I want to connect this project with API with a
+different project — realtime pricing APIs, accounts informations APIs."*
+
+**The surface was not the problem.** About 170 endpoints across 12 routers already answer those
+questions. What was missing was a way for anything but a browser to *authenticate*: a session
+cookie plus `X-Requested-With`, and another program has neither. `allow_remote` was removed
+deliberately in §193, and `LoopbackOnly` refuses every request not addressed to this machine.
+Asked where the other project runs, the operator said **this machine** — so the loopback guard
+stays exactly as it is and nothing is exposed.
+
+**What was built.** `api_keys` table, `services/api_keys.py`, four routes, a Settings tab.
+`tgs_<prefix>_<secret>`, sent as `X-API-Key` or `Authorization: Bearer` (both, because one is
+what an HTTP library does and the other is what a person writing curl does).
+
+**A keyed request is exempt from the CSRF header and from nothing else** — the same reasoning
+that put the header there. It exists because a cookie is *ambient*; a key never is.
+
+What is **not** relaxed: the loopback guard runs first, keys included. Scopes are
+`services/permissions.PERMISSIONS`, checked by the same `require_permission`, so read-only is
+what holding no permissions *means* rather than a flag. A key cannot mint or revoke a key
+(`require_claimed`), which is the one escalation that would make a scoped credential unscoped.
+An owner-only permission cannot be given to one at all.
+
+**One endpoint was genuinely missing:** `GET /prices/best`. Who pays most for each country right
+now, best payer first, with every other buyer and the reason it did not win — **independent of
+stock**, which is what `POST /sell/overview` is not. Real-time is the existing SSE stream, which
+a key now opens.
+
+**Two bugs found and fixed while testing it.**
+
+* **`parse` split the token on every underscore** and required three parts. `token_urlsafe`
+  draws from an alphabet that includes `_`, so about a third of minted keys had four or five
+  parts and were rejected — a credential that worked or did not depending on which random bytes
+  it happened to be made from. It passed two runs in three, which is the shape of bug that
+  survives a suite. `split("_", 2)`.
+* **The audit log named the wrong actor.** `audit.record` reads a contextvar the ASGI middleware
+  sets from the *cookie*, and FastAPI hands sync dependencies a *copy* of the request context —
+  so nothing set in the dependency reaches the handler that writes the row. Everything a key did
+  was written down under whoever happened to be signed in. The middleware resolves the key too
+  now (read-only, and it does not touch `calls` — counting a request twice because it passed
+  through two functions would make the number that decides whether revoking is safe a lie).
+
+Also: an invalid key answered `401 auth.locked`, whose title is *"The vault is locked"* —
+telling a program whose key was revoked that the vault is locked sends whoever is debugging it
+to the wrong machine. It has its own error now, with one message for all four causes (unknown
+prefix, wrong secret, revoked, expired), because a reply that distinguished them would say
+whether a prefix exists.
+
+**New tests:** `test_another_program_can_read_this_one.py` (16). Documents: DECISIONS (**D74**,
+**D75**), ARCHITECTURE §4 — which still claimed *"there is no semaphore, no `gather` and no
+width setting"*, written before §148 and wrong since — API §2b/§4, DATABASE §3.28, WORKFLOWS §2,
+env, `.env.example`, README.
+
+
+---
+
+## §206 — Nine tests were red before any of this started, and one count did not add up
+
+Found while verifying §204 and §205, and worth separating from them: none of it was caused by
+that work. Every failure below reproduces at `d265e5b` — checked in a `git worktree` at HEAD
+before anything was changed, twice, because "it was already broken" is the easiest thing in the
+world to say and the easiest to be wrong about.
+
+**All nine are the same gap in **D69**'s landing.** That decision reversed half of **D41** three
+commits ago: Telegram's refusal at verification now *keeps* the account row and sets it aside as
+`quarantined` with `disposition = dead`, instead of deleting it. The services and the migration
+were updated; nine tests and one query were not.
+
+| Where | Asserted | Since D69 |
+|---|---|---|
+| `test_an_import_finishes_its_unreachable_accounts` ×2 | `_account() is None` | the row is kept, `quarantined` + `dead` |
+| `test_p1_verification::test_a_dead_account_is_never_photographed` | the row is gone | it is there, and unphotographed — which is what the test is *about* |
+| `test_p1_verification::test_an_unregistered_key_is_dead_and_quarantined` | two `QuarantineItem` rows | one account, and the pair stays in the vault |
+| `test_import_active` ×2 | quarantine rows counted as refusals | counted off the accounts |
+| `test_sellable_means_it_can_receive_a_code` ×2 | the row is gone | kept, `quarantined` + `banned` |
+| `test_the_bell_carries_news` | *"3 number(s) left inventory"*, → `/imports` | *"…cannot be sold"*, → `/inventory?disposition=dead` |
+
+**And a real bug behind two of them.** `GET /imports` computes `admitted` and `refused` side by
+side and prints them under a total. `refused` was updated for D69 — it counts accounts with a
+`dead`/`banned` disposition — and `admitted`, the query immediately above it, was left counting
+*every undeleted row*. A refused account now has one. So a delivery Telegram rejected entirely
+read **"Imported 11 · Admitted 11 · Refused 11"**, which is arithmetic nobody can read and is
+precisely the contradiction the comment beside that query exists to prevent — it was written
+about Batch08 reading "Imported 11" when nothing had been admitted at all.
+
+`admitted` now excludes the two fates **Telegram** hands down, and only those. An account the
+*operator* parked — Waiting, Duplicate, Set aside — was admitted and is still stock; it is
+parked, not rejected, and counting it out would answer a different question than the column
+asks. A test asserts `admitted + refused == imported`, because the two are printed together and
+a row where they do not add up is worse than a row with neither.
+
+**The bell one is the odd member.** The *notice* was updated with D69 — it says *cannot be
+sold* and points at Inventory rather than Imports, because there is a row to open now — and
+only its test was left behind. Its `key` stays `left_inventory` despite the wording moving
+on: that is an identifier the browser stores dismissals against, and renaming it would
+quietly un-dismiss every notice an operator has already dealt with.
+
+**Two of the rewritten tests now go through `inventory.refuse_account`** instead of staging the
+world by hand — deleting the account and inserting quarantine rows was how they came to describe
+an arrangement the app had stopped using. A test that builds the state itself cannot notice the
+state changing.
+
+**One more thing this pass produced.** The suite is 1,806 tests across 162 files, and one pytest
+process walking all of them is killed for memory on this machine — it got to 19% with no
+failures and was stopped by the OS. Nothing about that is a test problem: a long-lived pytest
+holds every module it imported and every engine a fixture built, and argon2 wants 64 MiB per
+hash on the way past. `scripts/run_suite_chunked.py` runs the same tests in the same order in
+groups of thirty files, one process each. CI has the memory and still runs `pytest` plainly.

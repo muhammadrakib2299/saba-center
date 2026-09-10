@@ -1453,17 +1453,24 @@ the selling paths, so **856 of 856 offers were NULL** and both readers were a si
 
 ### Found by the first real import of 40 accounts (SESSION §74)
 
-- [ ] **The worker runs one task at a time; the docs promise 4–8.** `run_once` claims and
+- [x] **The worker runs one task at a time; the docs promise 4–8.** `run_once` claims and
       runs exactly one task, so a 40-account import verified serially at ~20s each — about
       thirteen minutes. `WORKFLOWS.md:59` and `:503` both say "concurrency 4–8", and
       `schedule_scan`'s own docstring implies it. Either make it true or stop claiming it;
       per-account leases (**B23**) already make concurrency safe.
+      **Done twice.** §148 made verification four wide, and **D74** (§204) replaced the
+      batch it used with lanes, because a batch fixed the throughput and left the thing
+      that was actually costing the operator: an import and a run could not overlap in
+      either direction. Both documents now name the setting rather than a range.
 
-- [ ] **`check_proxies` queues behind every verification.** It is the cheap diagnostic that
+- [x] **`check_proxies` queues behind every verification.** It is the cheap diagnostic that
       *explains* the verifications — 40 exits dialled in seconds — and it is claimed last,
       so for the whole scan every screen said "exit not working" about exits the preview had
       just proved reachable. Put it ahead of the batch it belongs to, or run it before the
       verify tasks are enqueued.
+      **Done by the lanes (D74)**, and not by an ordering: `check_proxies` is housekeeping
+      and verification is its own lane, so the probe has a slot of its own and never
+      queues behind the work it is meant to explain.
 
 ### Left open by the Imports rebuild (SESSION §119)
 

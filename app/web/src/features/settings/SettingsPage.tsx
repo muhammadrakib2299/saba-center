@@ -46,6 +46,8 @@ import {
   problemOf,
   useTicker,
 } from "../../components/ui";
+import { ApiKeysTab } from "./ApiKeys";
+import { LanesTab } from "./Lanes";
 import { SiteSettingsTab } from "./SiteSettings";
 
 /** What the exit answered, in words. `health` says whether to trust it; this says why. */
@@ -58,8 +60,8 @@ const EXIT_REASON: Record<string, string> = {
   unsupported: "unsupported type",
 };
 
-type Tab = "site" | "exits" | "schedule";
-const TABS: Tab[] = ["site", "exits", "schedule"];
+type Tab = "site" | "lanes" | "keys" | "exits" | "schedule";
+const TABS: Tab[] = ["site", "lanes", "keys", "exits", "schedule"];
 
 /** The three tabs folded into Site Settings, so an old link still lands somewhere real. */
 const MOVED: Record<string, Tab> = { safety: "site", security: "site", backup: "site" };
@@ -83,6 +85,9 @@ export function SettingsPage() {
 
   const proxies = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: api.jobs, refetchInterval: 60_000 });
+  // Only for the tab's own badge, so the count is there before the tab is opened. The panel
+  // polls at its own much faster pace once it is on screen.
+  const lanes = useQuery({ queryKey: ["lanes"], queryFn: api.lanes, refetchInterval: 30_000 });
 
   const check = useMutation({
     mutationFn: api.checkProxies,
@@ -108,6 +113,9 @@ export function SettingsPage() {
 
   const deadExits = (proxies.data ?? []).filter((row) => row.health === "dead").length;
   const overdue = (jobs.data ?? []).filter((job) => job.due).length;
+  // A lane running narrower than it was configured for is the one thing here worth a badge:
+  // it is the queue quietly doing less than the operator asked, which is invisible otherwise.
+  const held = (lanes.data?.lanes ?? []).filter((row) => row.note).length;
 
   return (
     <Page>
@@ -125,6 +133,17 @@ export function SettingsPage() {
                 value: "site",
                 label: "Site Settings",
                 icon: <Icon.Settings size={12} {...ICON} />,
+              },
+              {
+                value: "lanes",
+                label: "Lanes",
+                icon: <Icon.Activity size={12} {...ICON} />,
+                count: held,
+              },
+              {
+                value: "keys",
+                label: "API keys",
+                icon: <Icon.Vault size={12} {...ICON} />,
               },
               {
                 value: "exits",
@@ -148,6 +167,10 @@ export function SettingsPage() {
                 backupPending={backup.isPending}
               />
             )}
+
+            {tab === "lanes" && <LanesTab />}
+
+            {tab === "keys" && <ApiKeysTab />}
 
             {tab === "exits" && (
               <ExitsTab

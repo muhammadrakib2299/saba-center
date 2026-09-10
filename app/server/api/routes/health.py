@@ -17,7 +17,14 @@ from ...infra.secrets import secret_box
 from ...services import app_settings
 from ...services.importing import open_quarantine_count
 from ..deps import db_session, require_operator
-from ..schemas import BackupFileOut, HealthOut, JobStatusOut
+from ..schemas import (
+    BackupFileOut,
+    HealthOut,
+    JobStatusOut,
+    LaneOut,
+    LanesOut,
+    SellerCapacityOut,
+)
 
 router = APIRouter(tags=["ops"])
 
@@ -30,6 +37,31 @@ def job_status(
     from ... import jobs
 
     return [JobStatusOut(**row) for row in jobs.status(session)]
+
+
+@router.get("/lanes", response_model=LanesOut)
+def lanes_status(
+    session: Session = Depends(db_session), _: str = Depends(require_operator)
+) -> LanesOut:
+    """What is running, what is waiting, and what is holding each lane back (**D74**).
+
+    One request for the whole panel rather than one per lane — the same rule the runs board
+    keeps (**D54**), and for the same reason: seven cards polling seven endpoints to draw one
+    line each is seven times the work to answer one question.
+
+    Read off the ``tasks`` table, so it is true after a restart and true about a worker
+    running in another process. ``worker_running`` is the one thing that cannot be: a lane
+    with eighty queued and a dead worker looks exactly like a lane that is merely busy, and
+    those need opposite reactions.
+    """
+    from ...main import worker_is_running
+    from ...services import balancer
+
+    return LanesOut(
+        lanes=[LaneOut(**row) for row in balancer.lane_status(session)],
+        sellers=SellerCapacityOut(**balancer.seller_capacity(session)),
+        worker_running=worker_is_running(),
+    )
 
 
 @router.get("/health", response_model=HealthOut)

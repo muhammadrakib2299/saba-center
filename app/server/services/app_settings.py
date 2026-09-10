@@ -61,7 +61,7 @@ PREFIX = "config."
 CACHE_TTL = 2.0
 
 Kind = Literal["bool", "int", "float"]
-Section = Literal["safety", "selling", "prices", "security", "backup"]
+Section = Literal["safety", "selling", "prices", "security", "backup", "workers"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,6 +321,119 @@ DEFINITIONS: tuple[Definition, ...] = (
         minimum=60,
         maximum=21600,
         unit="seconds",
+    ),
+    # ---------------------------------------------------------------- workers (D74)
+    #
+    # One width per lane. These are the only settings on this page that change what the
+    # machine *does at once* rather than how often it does it, so each description says what
+    # the number is bounded by in reality — a width the hardware or Telegram will not honour
+    # is a number that lies on a screen.
+    Definition(
+        key="lane_interactive_width",
+        kind="int",
+        section="workers",
+        label="Work you are standing over",
+        description=(
+            "How many login codes, settlements and hand-typed exits may run at once. These "
+            "have their own slots so a click is never behind a sweep."
+        ),
+        env_var="TGSELL_LANE_INTERACTIVE_WIDTH",
+        minimum=1,
+        maximum=8,
+        unit="at once",
+    ),
+    Definition(
+        key="lane_sell_width",
+        kind="int",
+        section="workers",
+        label="Selling",
+        description=(
+            "How many runs and hand-sale watches may go at once. A run also needs a "
+            "connected Telegram account nobody else is using, so the real number is this or "
+            "the number of free accounts, whichever is smaller — the Lanes panel says which "
+            "is binding."
+        ),
+        env_var="TGSELL_LANE_SELL_WIDTH",
+        minimum=1,
+        maximum=16,
+        unit="at once",
+    ),
+    Definition(
+        key="lane_import_width",
+        kind="int",
+        section="workers",
+        label="Imports",
+        description=(
+            "How many folders may be taken delivery of at once. One is the safe answer: two "
+            "imports of overlapping folders race on the phone number, and the loser's "
+            "accounts land in quarantine reading 'UNIQUE constraint failed' having imported "
+            "perfectly well a second earlier."
+        ),
+        env_var="TGSELL_LANE_IMPORT_WIDTH",
+        minimum=1,
+        maximum=4,
+        unit="at once",
+    ),
+    Definition(
+        key="verify_concurrency",
+        kind="int",
+        section="workers",
+        label="Proving stock",
+        description=(
+            "How many accounts prove their sign-in at once. This is the queue's bulk — a "
+            "thousand-account import queues a thousand of these — and it is also the "
+            "installation's flood-risk knob, because every account shares one api_id. A "
+            "flood wait halves this by itself and widens it back a slot at a time."
+        ),
+        env_var="TGSELL_VERIFY_CONCURRENCY",
+        minimum=1,
+        maximum=16,
+        unit="at once",
+    ),
+    Definition(
+        key="lane_sync_width",
+        kind="int",
+        section="workers",
+        label="Reading the buyers",
+        description=(
+            "How many price passes, buyer-book reads and record top-ups may run at once. "
+            "These speak through your own connected accounts; two on one account would be "
+            "two clients on one session file, so raise this only with several connected."
+        ),
+        env_var="TGSELL_LANE_SYNC_WIDTH",
+        minimum=1,
+        maximum=8,
+        unit="at once",
+    ),
+    Definition(
+        key="lane_maintenance_width",
+        kind="int",
+        section="workers",
+        label="Housekeeping",
+        description=(
+            "Sweeps, the exit probe and the reconcilers. The reconcilers rewrite the ledger, "
+            "so one at a time is the honest setting."
+        ),
+        env_var="TGSELL_LANE_MAINTENANCE_WIDTH",
+        minimum=1,
+        maximum=4,
+        unit="at once",
+    ),
+    Definition(
+        key="verify_per_exit",
+        kind="int",
+        section="workers",
+        label="Dials through one exit",
+        description=(
+            "The most accounts dialled through the same exit at the same time. Usually does "
+            "nothing — each account has its own — and it matters on a delivery where several "
+            "numbers arrived behind one IP, which is where simultaneous connections get an "
+            "exit throttled."
+        ),
+        env_var="TGSELL_VERIFY_PER_EXIT",
+        minimum=1,
+        maximum=8,
+        unit="at once",
     ),
 )
 

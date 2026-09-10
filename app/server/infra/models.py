@@ -1298,3 +1298,52 @@ class LoginEvent(Base):
         Index("ix_login_events_user_at", "user_id", "at"),
         Index("ix_login_events_status_at", "status", "at"),
     )
+
+
+class ApiKey(Base):
+    """A credential for a **program**, not a person (**D75**).
+
+    Everything in this app authenticates with a session cookie and a custom header, which is
+    exactly right for a browser on this machine and useless for anything else: a cookie is
+    ambient — it is attached by the browser, to any request, whether or not the code meant to
+    send it — and the CSRF header exists precisely because of that. A key is the opposite. It
+    is never attached by accident, because nothing but the caller knows it.
+
+    So a keyed request is exempt from the CSRF header and from nothing else. The loopback
+    check still applies to every route (``main.LoopbackOnly``), the vault must still be
+    unlocked for anything that reads a secret, and every scope on the key is a name from
+    ``services/permissions`` — one matrix for people and programs, not two.
+
+    **The secret is not here.** ``prefix`` is the half that is shown and looked up;
+    ``secret_hash`` is SHA-256 of the other half. Not argon2, deliberately, and this is the
+    one place in the app where that is the right call: argon2 stretches *low-entropy human
+    passwords*, at 64 MiB a verify. The secret here is 32 bytes from ``secrets.token_*``, so
+    there is no dictionary to run and nothing for stretching to buy — while 64 MiB on every
+    request would make a polling client a memory problem.
+    """
+
+    __tablename__ = "api_keys"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    """What it is for, in the operator's words — *"pricing site"*, *"ops dashboard"*. Shown
+    in the audit log as the actor, so a vague name here is a vague history later."""
+    prefix: Mapped[str] = mapped_column(String(16), unique=True, index=True)
+    """The public half. Identifies the row so exactly one hash is ever compared, which is
+    what keeps a lookup from being a table scan of argon2 verifies."""
+    secret_hash: Mapped[str] = mapped_column(String(64))
+    scopes: Mapped[list] = mapped_column(JSON, default=list)
+    """Permission keys from ``services/permissions.PERMISSIONS``. An empty list is a
+    **read-only** key: it may call anything that only needs ``require_operator``, and nothing
+    that names a permission. That is the shape a pricing feed wants, and it is the default."""
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """NULL never expires. A key with a date stops working at it, without anyone acting."""
+    revoked_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+    """Revoked, not deleted: the row is named by every audit entry the key ever wrote."""
+    last_used_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    last_used_ip: Mapped[str] = mapped_column(String(64), default="")
+    calls: Mapped[int] = mapped_column(Integer, default=0)
+    """How many requests this key has made. The cheap answer to *"is anything still using
+    it?"* — the question that decides whether revoking one is safe."""

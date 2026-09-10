@@ -38,6 +38,42 @@ passphrase alone, exactly as it did before people existed (**D55**). `/auth/clai
 first person becomes its owner; from then on `/auth/unlock` opens the vault for the process and
 issues no session, and `/auth/login` is the way in.
 
+### 2b. A program, not a person — API keys (D75)
+
+Another program **on this machine** authenticates with a key instead of a cookie:
+
+```
+X-API-Key: tgs_<prefix>_<secret>          or      Authorization: Bearer tgs_<prefix>_<secret>
+```
+
+Mint one under *Settings → API keys*, or `POST /api-keys`. It is shown once.
+
+**A keyed request is exempt from `X-Requested-With` and from nothing else.** That is not a
+relaxation — it is the same reasoning that put the header there. The header exists because a
+cookie is *ambient*: the browser attaches it to any request to this origin, including one made
+by a page the operator merely visited, so a second factor is needed to show the request came
+from our own code. A key is never ambient, so a header alongside it would prove nothing the key
+does not already prove.
+
+Everything else still applies, and this is the part worth reading twice:
+
+* **The loopback guard is unchanged.** `LoopbackOnly` refuses every request whose `Host` is not
+  `127.0.0.1`, `localhost` or `[::1]`, keys included. A key changes *who* may call, never *from
+  where* — remote access is still a different product (**§193**), not a header.
+* **Scopes are the permissions in `services/permissions.py`,** checked by the same
+  `require_permission` on the same routes. A key with `scopes: []` is read-only because every
+  route that changes something names a permission and this key holds none — not because of a
+  flag that could be got round.
+* **A key cannot mint or revoke a key.** Those routes need a signed-in person
+  (`require_claimed`), so a leaked `settings.manage` key cannot promote itself.
+* **The audit log names it** as `key:<name>`, resolved in the ASGI middleware, so a keyed
+  change and a person's change are tellable apart afterwards.
+
+What a read-only key is for: `GET /prices`, `GET /prices/best`, `GET /prices/history`,
+`GET /accounts`, `GET /accounts/stats`, `GET /sales`, `GET /sell/runs/live`, `GET /lanes`, and
+the live stream at `GET /events` — which is the real-time half, and needs no polling. The whole
+surface is described at `/api/openapi.json` and browsable at `/api/docs`.
+
 ```
 GET  /auth/session                 → {initialised, unlocked, authenticated, role, sessions,
                                    twofa_enrolled, twofa_required, twofa_pending_id,
@@ -437,9 +473,10 @@ POST   /imports                  {source_path, note?(≤500)}
                                  §142). The files are fast — 459 pairs copied, encrypted and
                                  inserted in **17.5 s**, measured — and the hours were always
                                  the proofs of sign-in, one Telegram dial each, run one at a
-                                 time. Only `verify_account`, `reproxy_and_verify` and
-                                 `conversation_scan` share a worker; sell runs, backups and the
-                                 reconcilers stay strictly serial
+                                 time. Those three are the **verify lane** (**D74**); the
+                                 import has a lane of its own, so it no longer blocks a selling
+                                 run and is no longer blocked by one, while backups and the
+                                 reconcilers still run alone
                                  and one check_proxies naming exactly the exits this import's
                                  accounts use — not every exit in the database.
                                  A second POST for a folder already in flight returns the
@@ -580,10 +617,24 @@ GET    /prices/moves                 ?hours=168&limit=400  *every* move inside t
                                      inside the window is read against its last row before it
 GET    /prices/sparklines            ?days=30  daily closes per `buyer:country`, oldest first,
                                      a day with no observation carrying the last one forward
+GET    /prices/best                  ?country=de&max_age_hours=6  **who pays most for each
+                                     country right now**, best payer first: the winner, what
+                                     it pays, why it won ("pays 0.15 more than tg_get2"), how
+                                     old that price is, and `alternatives` — every other buyer
+                                     with its own blocking reason (`country full`, `no price`,
+                                     `buyer inactive`, `price 41 min old`). Independent of
+                                     stock, which is what makes it different from the matrix
+                                     below (**D75**). A country nobody prices answers with
+                                     `buyer: null` and a reason rather than being omitted, so
+                                     *"nobody wants Cape Verde"* and *"you spelled it wrong"*
+                                     (409) are different replies
 ```
 
 The buyer × country matrix is `POST /sell/overview`, not a `/prices/matrix` — it takes a
-filter, so it is a POST.
+filter, so it is a POST. It answers the same question as `GET /prices/best` **about stock you
+hold**: it takes a count per country and returns expected revenue, so a country with no
+accounts in it is absent. That is right for the sell dialog and useless to a caller asking
+what the market is doing, which is why both exist.
 
 ### Selling
 
@@ -772,6 +823,18 @@ GET    /proxies                  + health, usage count. **Exits in service only*
                                  listed (D41 leaves an exit behind every refused number)
 POST   /proxies/check            dial every exit in service now, synchronously, and return
                                  the same shape as GET /proxies. No body, no task
+GET    /lanes                    → {lanes[], sellers, worker_running}. What each pool of
+                                 workers is doing right now (**D74**): `configured` (the
+                                 width the operator set) beside `width` (what the balancer
+                                 allows this moment), `running` and `running_kinds`, `queued`
+                                 (due now) apart from `scheduled_later` (a deferred retry or
+                                 a flood wait being sat out — a lane with fifty of those is
+                                 idle *correctly*), `done_last_hour`, and `note` — the reason
+                                 in words: *"all 2 connected accounts are mid-run"*,
+                                 *"narrowed to 1 of 4 — Telegram asked for 517s; takes a slot
+                                 back in 41s"*. `sellers` is the sell lane's real bound, since
+                                 a width of four with one connected account is one run. One
+                                 request for the whole panel, like the runs board (**D54**)
 GET    /sellers                  connected seller accounts, each with its derived state
                                  (connected · paused · needs_reconnect · cooldown · error),
                                  role, chat counts and sync health                   (B28)
@@ -1020,6 +1083,38 @@ PUT    /settings/{key}           {value} → the setting. Validated against the 
                                  `danger_off` setting **off** additionally needs the owner-only
                                  `safety.override`
 DELETE /settings/{key}           drop the override, so `.env` decides again
+```
+
+Seven of those keys are the **lanes** (**D74**) — `lane_interactive_width`, `lane_sell_width`,
+`lane_import_width`, `verify_concurrency`, `lane_sync_width`, `lane_maintenance_width` and
+`verify_per_exit`. They are the only settings on the page that change what the machine does
+*at once* rather than how often it does it, and the width a lane is actually running at is on
+`GET /lanes` rather than here: what the operator asked for and what the balancer allows are
+different numbers, and only one of them is a setting.
+
+### API keys
+
+A credential for a **program** rather than a person (**D75**). Minting is a person's action —
+a key cannot mint another key, which is the one escalation that would make a scoped credential
+unscoped. The secret is returned **once** and stored only as a SHA-256; there is no route that
+can show it again.
+
+```
+GET    /api-keys                 ?include_revoked=  every key: name, public prefix, scopes,
+                                 state (live · revoked · expired), calls, when it was last
+                                 used and from where. No secret — none is stored
+GET    /api-keys/scopes          what a key may be given: the same permissions a person
+                                 holds, minus the owner-only ones. Its own endpoint so a new
+                                 permission reaches the dialog without a second edit
+POST   /api-keys                 {name, scopes[], expires_in_days?} → 201 {key, token, note}.
+                                 **The only response in this API that carries a secret.**
+                                 `scopes: []` — the default — is a read-only key: everything
+                                 that only asks *are you authenticated*, and nothing that
+                                 names a permission. Needs `settings.manage` **and** a
+                                 signed-in person; a key calling this gets 403
+DELETE /api-keys/{key_id}        revoke. Immediate, and the row stays — the audit log names
+                                 the key that acted, so deleting it would lose the history.
+                                 A revoked key's next request is refused and written down
 ```
 
 ## 5. Destructive endpoints and the confirmation token

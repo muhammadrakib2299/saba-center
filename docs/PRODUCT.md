@@ -314,6 +314,8 @@ Numbered so code and tests can cite them.
 6. **Keep the pipeline healthy** — stale verifications, proxy failures, 2FA gaps, OTP
    failure rate per country.
 7. **Withhold stock** — hold accounts with a reason, release later.
+8. **Do two of these at once** (**D74**) — take delivery of a folder *while* a run sells, and prove stock beside both. Each kind of work has its own pool of workers, so one never waits on another; *Settings → Lanes* says what each is doing and what is in its way.
+9. **Let another project read this one** (**D75**) — a program on this machine holds an API key and reads prices, the best payer per country, inventory, sales and the live event stream. Read-only unless it is given a permission a person could hold.
 
 ## 8. Non-goals
 
@@ -322,6 +324,9 @@ Numbered so code and tests can cite them.
 - ~~Editing inventory profiles (name, photo, username)~~ — **no longer a non-goal** (**D68**, 2026-09-10). *Clear all data* strips an account back to what a fresh signup looks like, because that is what the operator does before a hand sale and the only question was whether it happened inside this app or in the registrator's console with our record going stale behind it (**B37**). Editing a profile to something *chosen* — a name, a photo, a handle — is still out of scope: nothing asks for it and **[Q11]** stands.
 - Gaming buyer VIP/leaderboard programmes.
 - Serving anyone but this operator, over anything but `127.0.0.1`, until there is a reason.
+  **D75 does not change this.** An API key lets another *program on this machine* call the
+  API; the loopback guard applies to it exactly as it does to the browser, so nothing new is
+  reachable from the network. Remote access is still a different product.
 
 ## 9. Invariants
 

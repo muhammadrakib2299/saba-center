@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from ..config import Settings, get_settings
 from ..domain.errors import AppError, LockedError
 from ..infra.db import get_session_factory, utcnow
-from ..services import app_settings, auth
+from ..services import api_keys, app_settings, auth
 from ..services.auth import Principal
 
 SESSION_COOKIE = "tgsell_session"
@@ -81,6 +81,24 @@ class PasswordChangeRequired(AppError):
     title = "Change your password first"
 
 
+class ApiKeyError(AppError):
+    """The key on this request is not one that works.
+
+    Its own class rather than ``LockedError``, which is what this reached for first: that
+    one's title is *"The vault is locked"*, and telling a program whose key was revoked that
+    the vault is locked sends whoever is debugging it to the wrong machine entirely.
+
+    Deliberately one message for every cause — unknown prefix, wrong secret, revoked, expired.
+    A reply that distinguished them would say whether a prefix exists, which is an oracle for
+    which keys are real. The *server* log records which of the four it was, because that is
+    the side that is allowed to know.
+    """
+
+    code = "auth.api_key"
+    http_status = 401
+    title = "That API key was not accepted"
+
+
 def host_of(header: str | None) -> str:
     """The name in a ``Host`` header without its port. ``[::1]:8765`` keeps its brackets.
 
@@ -125,10 +143,86 @@ def user_agent(request: Request) -> str:
     return request.headers.get("user-agent", "")
 
 
+API_KEY_HEADER = "x-api-key"
+
+
+def _presented_key(request: Request) -> str:
+    """The key on this request, from either header a client would reasonably reach for.
+
+    ``Authorization: Bearer …`` is what an HTTP library does by default; ``X-API-Key`` is what
+    a person writing a one-line ``curl`` reaches for. Accepting both costs three lines and
+    removes the commonest reason a first integration attempt fails.
+    """
+    header = request.headers.get("authorization", "")
+    if header[:7].lower() == "bearer ":
+        return header[7:].strip()
+    return request.headers.get(API_KEY_HEADER, "").strip()
+
+
+def _principal_for_key(request: Request, token: str) -> Principal | None:
+    """A :class:`Principal` for a program (**D75**), or None when the token is not ours.
+
+    The same object every route already takes, so a hundred routes did not need touching to
+    learn that a caller can be a program: ``require_permission`` reads ``.permissions``,
+    ``require_operator`` returns ``.username``, and the audit log writes ``key:<name>`` as the
+    actor — which is what makes a keyed action distinguishable from a person's in history.
+
+    ``kind="key"`` rather than ``"user"``, so a route that must be a person can say so;
+    ``require_claimed`` already refuses anything that is not a real user.
+    """
+    from ..infra.db import session_scope
+
+    with session_scope() as session:
+        row = api_keys.resolve(session, token, ip=client_ip(request))
+        if row is None:
+            return None
+        return Principal(
+            kind="key",
+            user_id=None,
+            username=f"key:{row.name}",
+            role="api_key",
+            permissions=frozenset(row.scopes or []),
+            session_id=f"key-{row.prefix}",
+            token="",
+        )
+
+
 def require_operator(request: Request) -> str:
-    """Any authenticated call. Returns the actor's name — the username, or ``operator``
-    for the passphrase-only session of an installation nobody has claimed."""
+    """Any authenticated call. Returns the actor's name — the username, ``operator`` for the
+    passphrase-only session of an installation nobody has claimed, or ``key:<name>`` for a
+    program calling with an API key (**D75**).
+
+    **A keyed request is exempt from the CSRF header and from nothing else.** That is not a
+    relaxation, it is the same reasoning that put the header there. The header exists because
+    a cookie is *ambient*: the browser attaches it to any request to this origin, including
+    one made by a page the operator merely visited, so a second factor is needed to prove the
+    request came from our own code. A key is never ambient — the only way it is on a request
+    is that the caller put it there — so demanding a header alongside it would prove nothing
+    that the key does not already prove.
+
+    Everything else still applies, and the order below is the point: the host check runs
+    first, for keys as much as for cookies, so a key cannot be used to reach this app from
+    anywhere but this machine.
+    """
     _check_host(request)
+
+    # A token *shaped like ours* is a claim to be judged; anything else is not a key at all
+    # and the cookie still decides. The distinction is worth the extra call to `parse`: some
+    # tool or proxy putting a stray `Authorization` header on a browser request must not lock
+    # the operator out of their own screen, while a real key that has been revoked or mistyped
+    # has to say so rather than silently falling back to whoever is signed in — an integration
+    # that "works" because a cookie was lying around is one that breaks the day it is deployed.
+    presented = _presented_key(request)
+    if presented and api_keys.parse(presented) is not None:
+        principal = _principal_for_key(request, presented)
+        if principal is None:
+            raise ApiKeyError(
+                "That API key is not valid, or has been revoked. Mint another under "
+                "Settings → API keys."
+            )
+        request.state.principal = principal
+        return principal.username
+
     token = request.cookies.get(SESSION_COOKIE)
     principal = auth.principal_for(token)
     if principal is None:
@@ -159,6 +253,10 @@ def require_claimed(principal: Principal = Depends(require_principal)) -> Princi
     owns and nobody can claim. The people routes are the owner's; the banner says how to
     become one.
     """
+    if principal.kind == "key":
+        raise ForbiddenError(
+            "This is a person's action, not a program's. It cannot be done with an API key."
+        )
     if principal.kind == "legacy":
         raise ForbiddenError(
             "Create the owner account first — the banner at the top of the page — and manage "

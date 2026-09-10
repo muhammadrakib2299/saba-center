@@ -62,6 +62,17 @@ scheduled work, so it no longer queues behind an import's thirty proxy dials —
 made fifteen silent minutes look like a broken button. Pressing *Sell* again over the same
 numbers is refused with a 409 rather than queueing a second run.
 
+Since **D74** the answer is on a screen: **Settings → Lanes**. The sell lane says in words why
+a run has not started — *"all 2 connected accounts are mid-run"* (wait; the first to finish
+takes it) or *"narrowed to 1 of 4 — Telegram asked for 517s"* (wait it out; the lane widens
+itself). **With no connected account the run is not held at all** — it is claimed and refused
+by name, deliberately, because a shortage that never ends must not become a silent queue.
+Check `worker_running` on the same panel first: a lane with eighty queued and a dead worker
+looks exactly like a lane that is merely busy, and they need opposite reactions.
+
+**An import and a run no longer wait for each other.** If one of them is not moving, it is not
+the other one's fault — before **D74** it very often was. Read the lane, not the queue depth.
+
 **The run heard no login code.** Read the transcript: it now names which of three things the
 account's own service chat held. *A code older than the window* means it **was** delivered and
 only the operator knows whether the buyer's request was recent enough to use it. *Traffic but

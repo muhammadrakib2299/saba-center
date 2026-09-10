@@ -52,13 +52,20 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     from app.server import config
     from app.server.infra import db
-    from app.server.services import app_settings, auth, safety
+    from app.server.services import app_settings, auth, balancer, safety, sellers
 
     config.reset_settings_cache()
     db.reset_engine()
     auth.reset_for_tests()
     safety.reset()
     app_settings.reset_cache()
+    # Both of these outlive a test on purpose (**D74**): the account locks are
+    # process-wide so they span the worker's per-task event loops, and the balancer's
+    # memory of a flood wait is about the process rather than the database. Which means
+    # a test can inherit either one from the test before it — a leaked lock would make an
+    # unrelated file wait thirty seconds and then fail on a busy account.
+    sellers.reset_locks()
+    balancer.reset()
 
     settings = config.get_settings()
     settings.ensure_dirs()
@@ -77,6 +84,8 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     auth.reset_for_tests()
     safety.reset()
     app_settings.reset_cache()
+    sellers.reset_locks()
+    balancer.reset()
 
 
 @pytest.fixture()

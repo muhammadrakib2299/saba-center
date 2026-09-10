@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ...domain.classifier import Marker, danger_report, rules_version
 from ...domain.errors import ConflictError, NotFoundError
-from ...domain.phones import country_name, mask
+from ...domain.phones import country_name, dial_code_for, mask
 from ...domain.states import (
     TERMINAL_OFFER_STATES,
     Availability,
@@ -36,6 +36,7 @@ from ...services import price_history, pricing, selling
 from ...worker import enqueue
 from ..deps import db_session, require_operator, require_permission
 from ..schemas import (
+    BestPriceOut,
     LiveOfferOut,
     LiveRunOut,
     LiveSaleOut,
@@ -128,7 +129,6 @@ def list_prices(
     stmt = select(BuyerCountryPrice)
     if buyer:
         stmt = stmt.where(BuyerCountryPrice.buyer_id == buyers_service.get_buyer(session, buyer).id)
-    from ...domain.phones import country_name, dial_code_for
 
     keys = {b.id: b.key for b in buyers_service.list_buyers(session)}
     return [
@@ -146,6 +146,80 @@ def list_prices(
         )
         for row in session.scalars(stmt.order_by(BuyerCountryPrice.country_iso))
     ]
+
+
+@router.get("/prices/best", response_model=list[BestPriceOut])
+def best_prices(
+    country: str | None = None,
+    max_age_hours: int = 6,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> list[BestPriceOut]:
+    """**Who pays most for each country, right now** — the routing answer, on its own.
+
+    Everything needed to compute this already existed and was reachable from nowhere. The
+    matrix (`POST /sell/overview`) answers it, but only *about stock you hold*: it takes a
+    count per country and returns expected revenue, so a country with no accounts in it is
+    simply absent. That is the right shape for the sell dialog and the wrong shape for
+    anything asking what the market is doing — a pricing screen elsewhere, a decision about
+    what to register next, an alert when a country becomes worth buying.
+
+    So this asks the same two functions the run itself asks — ``pricing.quotes_for`` and
+    ``routing.best_buyer`` — over every country **any buyer publishes**, with no reference to
+    inventory. One row per country: the winner, what it pays, why it won, and every other
+    buyer with the reason it did not, so a caller can show the whole column rather than
+    trusting a single number it cannot check.
+
+    ``max_age_hours`` is the staleness rule, exposed rather than assumed: a price nobody has
+    confirmed for six hours still routes by default, and a caller that wants a tighter rule
+    can say so instead of re-deriving one from ``observed_at``.
+    """
+    from ...domain.routing import best_buyer
+
+    wanted: list[str] | None = None
+    if country:
+        iso = country.strip().lower()
+        if len(iso) != 2 or not iso.isalpha():
+            raise ConflictError("country must be a two-letter ISO code, like 'de'.")
+        wanted = [iso]
+
+    isos = sorted(
+        {
+            row
+            for row in session.scalars(
+                select(BuyerCountryPrice.country_iso).where(BuyerCountryPrice.delisted_at.is_(None))
+            )
+            if row
+        }
+    )
+    if wanted is not None:
+        # Asked about a country nobody prices: answer it rather than returning nothing, so
+        # "no buyer wants Cape Verde" and "you spelled it wrong" are different replies.
+        isos = wanted
+
+    quotes = pricing.quotes_for(session, isos)
+    max_age = max(1, int(max_age_hours)) * 3600
+    out: list[BestPriceOut] = []
+    for iso in isos:
+        pick = best_buyer(iso, quotes.get(iso, []), max_price_age_seconds=max_age)
+        best = next(
+            (q for q in quotes.get(iso, []) if q.buyer_key == pick.buyer_key),
+            None,
+        )
+        out.append(
+            BestPriceOut(
+                country_iso=iso,
+                country_name=country_name(iso),
+                dial_code=dial_code_for(iso),
+                buyer=pick.buyer_key,
+                price_cents=pick.price_cents,
+                reason=pick.reason,
+                price_age_seconds=best.price_age_seconds if best else None,
+                alternatives=pick.alternatives,
+            )
+        )
+    out.sort(key=lambda row: (-(row.price_cents or 0), row.country_iso))
+    return out
 
 
 @router.get("/prices/alerts", response_model=list[dict])

@@ -48,7 +48,7 @@ from ..infra.models import (
 )
 from ..infra.telegram import Message, PinnedPeer, VerifyOutcome
 from . import app_settings, pricing, sync_runs
-from .sellers import open_seller
+from .sellers import SellerBusyError, open_seller
 
 log = get_logger("price_sync")
 
@@ -240,6 +240,9 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
     client = None
     used_phone: str | None = None
     used_seller_id: int | None = None
+    # An account somebody else is using is not an account that failed. Tracked apart from
+    # `errors` because the two end the pass differently — see below.
+    busy: list[str] = []
     for seller_id, phone in seller_choices:
         try:
             candidate = await open_seller(phone)
@@ -250,10 +253,39 @@ async def sync_all(*, actor: str = "scheduler", channels_only: bool = False) -> 
             await candidate.close()
             _note_cooldown(seller_id, who.retry_after_s)
             report.errors.append(f"seller {phone}: {who.detail or who.outcome.value}")
+        except SellerBusyError:
+            busy.append(phone)
         except Exception as exc:  # try the next account rather than failing the whole pass
             report.errors.append(f"seller {phone}: {exc}")
 
     if client is None:
+        # **Busy is not broken** (**D74**). Since the lanes, a price pass and a selling run go
+        # on at the same time, and with one connected account they want the same session file.
+        # The run wins — it holds the account for its whole length — and the pass comes back on
+        # its own clock a minute later.
+        #
+        # Ending that as FAILED would put a red row on the Sync runs page every minute of every
+        # run and log an outage that is not one. The old scheduler hid the collision by never
+        # letting these two run together; the collision is now deliberate, so the reporting has
+        # to tell "in use" from "unreachable" — they need opposite reactions from an operator.
+        all_busy = bool(busy) and not report.errors
+        if all_busy:
+            report.skipped.append(
+                f"{', '.join(busy)} is in use by another task — the prices are read on the "
+                "next pass"
+            )
+            with session_scope() as session:
+                sync_runs.finish(
+                    session,
+                    run_id,
+                    status=SyncRunStatus.COMPLETED,
+                    discovered=len(seller_choices),
+                    skipped=len(busy),
+                    next_run_at=next_run,
+                )
+            log.info("price_sync.seller_busy", phones=",".join(busy))
+            return report
+
         report.skipped.append("no connected account could be reached to pull prices")
         with session_scope() as session:
             sync_runs.finish(

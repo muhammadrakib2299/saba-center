@@ -360,10 +360,14 @@ three things happened when there genuinely is no code (**D50**).
 | **One reset per conversation** (§117, **D49**) | TG GET's `/start` is a reset, and a reset is worth doing once per run rather than once per number |
 | **CI** (§110) | The `server` job went from 23 minutes back to 7. Not a new test — a patient wait spinning in real time against a fake with no clock |
 
-**Still open, and named honestly.** The worker runs one task at a time while §4 of
-ARCHITECTURE once promised 4–8 wide; NewOne remains read-and-assist (**[Q13]**); BOT - STAR and
-NewOne rehearse nothing; and the two security items blocked on the operator — the git-history
-purge and the passphrase rotation — are unchanged. See [`TODO.md`](TODO.md).
+**Still open, and named honestly.** NewOne remains read-and-assist (**[Q13]**); BOT - STAR
+and NewOne rehearse nothing; and the two security items blocked on the operator — the
+git-history purge and the passphrase rotation — are unchanged. See [`TODO.md`](TODO.md).
+
+*The worker's serial queue used to be on that list, against §4 of ARCHITECTURE's promise of
+4–8 wide. §148 made verification four wide and **D74** (§204) replaced the batch with lanes,
+because the batch fixed the throughput and left the thing that was actually costing the
+operator: an import and a selling run could not overlap in either direction.*
 
 ## Later, only when a real need appears
 

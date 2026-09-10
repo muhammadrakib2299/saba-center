@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import secrets
+import threading
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -84,24 +85,75 @@ def seller_session_path(phone: str):
     return seller_session_dir() / f"{phone}.session"
 
 
-def _seller_lock(phone: str) -> asyncio.Lock:
-    """One lock per connected account, living on the loop that will use it.
+#: How long an opener waits for an account another task is holding before giving up.
+#:
+#: Short on purpose, and much shorter than the thing it queues behind. A live run holds its
+#: connected account for the whole run — half an hour on a big batch — and a hand-sale watch
+#: or a price pass that *waited* for it would hold a worker thread doing nothing for the
+#: duration, then do work that was half an hour stale. Failing here is a **retry**: the
+#: watcher re-queues itself in eight seconds, the price pass on its own clock, and both come
+#: back when the account is free. A stall is the only outcome with no way out.
+SELLER_LOCK_WAIT_S = 30.0
 
-    The registry hangs off the running loop rather than a module global on purpose.
-    ``worker._run`` calls ``asyncio.run(func(payload))``, so every task gets a *new* event loop
-    which is closed when the task ends; a lock cached across that boundary belongs to a dead
-    loop. Hanging it on the loop means it is created and discarded with it, and two coroutines
-    inside one batch -- which is where the concurrency actually is -- share the same one.
+
+class SellerBusyError(ConflictError):
+    """Another task is using this connected account right now.
+
+    A 409 with its own title, because a person can meet it: *Refresh prices*, *Read chats* and
+    *Sync now* all open a connected account, and since the lanes (**D74**) a run may be holding
+    it. ``ConflictError``'s own title — *"That conflicts with the current state"* — is true and
+    tells the operator nothing they can act on; *wait, or use another account* is the whole
+    answer.
     """
-    loop = asyncio.get_running_loop()
-    registry = getattr(loop, "_tgsell_seller_locks", None)
-    if registry is None:
-        registry = {}
-        loop._tgsell_seller_locks = registry  # type: ignore[attr-defined]
-    lock = registry.get(phone)
-    if lock is None:
-        lock = registry[phone] = asyncio.Lock()
-    return lock
+
+    code = "seller.busy"
+    title = "That account is in use"
+
+
+_lock_registry_guard = threading.Lock()
+_seller_locks: dict[str, threading.Lock] = {}
+
+
+def _seller_lock(phone: str) -> threading.Lock:
+    """One lock per connected account, for the whole **process**.
+
+    It used to hang off the running event loop. The reasoning was sound as far as it went --
+    ``worker._call`` runs an async handler with ``asyncio.run``, so a lock cached across that
+    boundary belongs to a closed loop -- but the conclusion was the wrong way round. Every
+    task gets its *own* loop, in its own thread, so a loop-local registry gives every task its
+    own private lock, and a private lock excludes nobody. It protected two coroutines inside
+    one loop, which is the one case the scheduler was already keeping apart, and not the case
+    the scheduler was relying on it for.
+
+    That was survivable while the worker ran one batch at a time and kept the price passes
+    away from the sell lane by scheduling. **D74** widens the lanes and lets those lanes run
+    beside each other on purpose, which puts the guarantee back where the file's own docstring
+    says it belongs: on the resource. A ``threading.Lock`` is the primitive that spans threads
+    *and* loops, which is exactly the boundary that is being crossed.
+
+    Acquired off the event loop (:func:`open_seller`), so waiting for an account never blocks
+    the loop that is waiting.
+    """
+    with _lock_registry_guard:
+        lock = _seller_locks.get(phone)
+        if lock is None:
+            lock = _seller_locks[phone] = threading.Lock()
+        return lock
+
+
+def reset_locks() -> None:
+    """Forget every account lock. Only the suite calls this, and it has to.
+
+    The registry is now process-wide, which is the whole point — and it means a lock lives
+    longer than the test that took it. One test that leaves a session open (a fake whose
+    ``close`` is stubbed, a failure path that skips the ``finally``) would make every later
+    test touching that number wait :data:`SELLER_LOCK_WAIT_S` and then fail on a busy
+    account, in a file that has nothing to do with the one that leaked it. That is the worst
+    kind of test failure: real, reproducible only in a full run, and pointing at the wrong
+    place. The old loop-local registry got this for free by being thrown away with its loop.
+    """
+    with _lock_registry_guard:
+        _seller_locks.clear()
 
 
 class _LockedSellerSession:
@@ -115,7 +167,7 @@ class _LockedSellerSession:
     Everything else is delegated untouched, so this is invisible to the code that uses it.
     """
 
-    def __init__(self, inner, lock: asyncio.Lock) -> None:
+    def __init__(self, inner, lock: threading.Lock) -> None:
         self._inner = inner
         self._lock = lock
         self._released = False
@@ -141,7 +193,12 @@ async def open_seller(phone: str) -> _LockedSellerSession:
     context manager new code should reach for.
     """
     lock = _seller_lock(phone)
-    await lock.acquire()
+    # Off the loop: a blocking acquire here would stop the very loop that has to run the
+    # holder's work before the lock can be given back.
+    if not await asyncio.to_thread(lock.acquire, True, SELLER_LOCK_WAIT_S):
+        raise SellerBusyError(
+            f"{phone} is being used by something else right now. It will be tried again.",
+        )
     try:
         inner = await get_gateway().seller_session(phone, seller_session_path(phone))
     except FloodWait as exc:

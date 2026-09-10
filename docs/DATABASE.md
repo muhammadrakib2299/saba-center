@@ -679,6 +679,28 @@ password_changed`). Indexes: `user_id`, `at`, `status`, `session_id`, `(user_id,
 
 **Never the password**, in any column, in any form.
 
+### 3.28 `api_keys`
+
+*Rules: I8 · **D75***
+
+A credential for a **program** rather than a person — the door another project on this machine
+comes in through. `id` · `name` (what it is for, and the actor in `audit_events` as
+`key:<name>`) · `prefix` (UNIQUE, indexed — the public half, and what a check looks up so
+exactly one hash is ever compared) · `secret_hash` · `scopes` (JSON list of keys from
+`services/permissions.PERMISSIONS`; `[]` is read-only) · `created_by` · `created_at` ·
+`expires_at` (NULL never expires) · `revoked_at` (indexed) · `last_used_at` · `last_used_ip` ·
+`calls`.
+
+**The secret is not here.** `secret_hash` is SHA-256 of a 32-byte `token_urlsafe` — not
+argon2, which is the right hash everywhere else in this app and the wrong one here. Argon2
+stretches *low-entropy human passwords*, at 64 MiB a verify; this secret has 256 bits, so there
+is no dictionary to run and stretching buys nothing, while 64 MiB per request would make a
+client polling a price feed a memory problem.
+
+**Revoked, not deleted.** Every audit row the key ever wrote names it, so the row gets a date
+and stays. `calls` is what makes revoking possible at all: nobody turns off a credential they
+cannot tell is unused.
+
 ## 4. The three queries that matter
 
 **Buyer × country matrix with prices** — one aggregate, no N+1:
